@@ -210,7 +210,7 @@ export interface CrewDayGroup {
 }
 export interface CrewDayOffered extends CrewDayOfferTerms {
   // In a pool only: every home says for itself what works, and nobody chooses for the others.
-  works?: CrewDayWorks | null; /** Whether this crew's days can be booked yet, and what that means for a yes. */ booking_open?: boolean; booking_text?: string; /** Its day is open: this home confirms there for itself. */ open_day?: { code: string; title: string; /** This home's own visit there, once it has one. Left out by a server that doesn't say. */ booking_id?: string | null } | null;
+  works?: CrewDayWorks | null; /** What it costs this home before it says anything; null: the crew prices it. */ price_for_me?: { cents: number; label: string } | null; /** Whether this crew's days can be booked yet, and what that means for a yes. */ booking_open?: boolean; booking_text?: string; /** Its day is open: this home confirms there for itself. */ open_day?: { code: string; title: string; /** This home's own visit there, once it has one. Left out by a server that doesn't say. */ booking_id?: string | null } | null;
   status: 'pending' | 'chosen' | 'expired'; crew: CrewDayCrew | null; fits_my_home: boolean; recommended_text: string | null; recommended_by_me: boolean; choose_text: string | null; asked_again: boolean;
   can: { /** In a pool: this home may say whether the offer works for it. */ works?: boolean; /** It may reserve this one before the crew has said yes. */ reserve?: boolean; choose: boolean; recommend: boolean; change_mind: boolean; ask_again: boolean };
 }
@@ -341,28 +341,29 @@ export const chooseOffer = (offerId: string) => post<CrewDayRequestPage>(`${offe
 /** What a home can reserve before any crew has said yes, and what it has reserved. Nothing is held by it. */
 export interface CrewDayReservable {
   offer_id: string; crew: CrewDayCrew; service_date: string; date_text: string; window_text: string; needs_text: string; options: { option_id: string; label: string; price_cents: number; tax_cents: number; /** Fits what this home said about itself. */ suggested: boolean }[]; add_ons: { id: string; label: string; price_cents: number }[];
-  rain_date?: { date_text: string; window_text: string } | null; works: { yes: boolean; first: boolean } | null; can: { reserve: boolean }; why: string | null;
+  rain_date?: { date_text: string; window_text: string } | null; /** What a rain date means, whole. */ rain_text?: string | null; works: { yes: boolean; first: boolean } | null; can: { reserve: boolean }; why: string | null;
 }
 export type CrewDayReserveMode = 'this_crew' | 'match_me';
-export interface CrewDayAlternative { offer_id: string; crew_name: string; when_text: string; price_cents: number; tax_cents: number; first: boolean; consent_text: string; line_items?: { kind: string; id: string; label: string; price_cents: number }[]; work_text?: string; state?: string; state_text?: string | null; rain_date?: { date_text: string; window_text: string } | null }
+export interface CrewDayAlternative { offer_id: string; crew_name: string; when_text: string; price_cents: number; tax_cents: number; first: boolean; consent_text: string; line_items?: { kind: string; id: string; label: string; price_cents: number }[]; work_text?: string; state?: string; state_text?: string | null; rain_date?: { date_text: string; window_text: string } | null; rain_text?: string | null; option_id?: string; add_on_ids?: string[] }
 /** Exactly the words this home agrees to. `version` names them. */
 export interface CrewDayReservePreview { mode: CrewDayReserveMode; version: string; consent_text: string; permission_text?: string | null; cancel_text?: string | null; alternatives: CrewDayAlternative[] }
 /** `status` is open, assigned, visit or ended; one that isn't known is drawn by its title and text. */
 export interface CrewDayReserved {
   id: string; mode: CrewDayReserveMode; status: string; title: string; text: string; last_text?: string | null; home_id: string; card: { label: string } | null; alternatives: CrewDayAlternative[]; answer_by_text?: string | null; ends_text?: string | null; booking_id: string | null;
-  can: { change: boolean; leave: boolean }; leave_text?: string | null;
+  can: { change: boolean; leave: boolean; /** It ends soon: a new yes to the same days keeps it. */ renew?: boolean }; leave_text?: string | null;
 }
-export interface CrewDayReservation { can: { reserve: boolean; match: boolean }; why: string | null; most: number; homes: { home_id: string; label: string }[]; offers: CrewDayReservable[]; mine: CrewDayReserved | null }
+export interface CrewDayReservation { can: { reserve: boolean; match: boolean }; why: string | null; most: number; /** The home the offers and prices are for. */ home_id?: string; homes: { home_id: string; label: string }[]; offers: CrewDayReservable[]; mine: CrewDayReserved | null }
 export type CrewDayReserveChoice = { mode: CrewDayReserveMode; home_id: string; options: { offer_id: string; option_id: string; add_on_ids: string[]; first?: boolean }[] };
 const reservation = (requestId: string) => `${request(requestId)}/reservation`;
-export const readReservation = (requestId: string) => get<{ reservation: CrewDayReservation }>(reservation(requestId));
+/** One person may have two homes on the street: the prices and the reservation are those of `homeId`. */
+export const readReservation = (requestId: string, homeId?: string | null) => get<{ reservation: CrewDayReservation }>(reservation(requestId), homeId ? { home_id: homeId } : undefined);
 /** The words before the yes. It writes nothing. */
 export const previewReservation = (requestId: string, data: CrewDayReserveChoice) => post<{ preview: CrewDayReservePreview }>(`${reservation(requestId)}/preview`, data);
 export const reservationCard = (requestId: string) => post<CrewDayCardSetup>(`${reservation(requestId)}/card-setup`, {});
 export const makeReservation = (requestId: string, data: CrewDayReserveChoice & { version: string; consent: true; setup_intent_id: string }) => post<{ reservation: CrewDayReservation }>(reservation(requestId), data);
 /** The card stays unless a new one is sent. */
 export const changeReservation = (requestId: string, data: CrewDayReserveChoice & { version: string; consent: true; setup_intent_id?: string }) => patch<{ reservation: CrewDayReservation }>(reservation(requestId), data);
-export const leaveReservation = (requestId: string) => del<{ reservation: CrewDayReservation }>(reservation(requestId));
+export const leaveReservation = (requestId: string, homeId: string) => del<{ reservation: CrewDayReservation }>(`${reservation(requestId)}?home_id=${encodeURIComponent(homeId)}`);
 /** This home's own yes, its first choice, or its yes taken back. */
 export const offerWorks = (offerId: string, data: { on?: boolean; first?: boolean }) => post<CrewDayRequestPage>(`${offer(offerId)}/works`, data);
 export const unchooseOffer = (offerId: string) => post<CrewDayRequestPage>(`${offer(offerId)}/change-mind`, {});

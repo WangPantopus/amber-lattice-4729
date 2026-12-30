@@ -81,7 +81,17 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   const [homes, setHomes] = useState<{ home_id: string; label: string }[]>([]);
   // One read failed and nothing is known yet: the next look, or a tap, tries again.
   const [unread, setUnread] = useState(false);
-  const readMine = useCallback(() => crewDays.readReservation(id).then((r) => { setMine(r.reservation.mine); setHomes(r.reservation.homes ?? []); setUnread(false); }).catch(() => setUnread(true)), [id]);
+  const readMine = useCallback(() => crewDays.readReservation(id).then(async ({ reservation: read }) => {
+    let found = read.mine;
+    // Somebody with two homes here may have reserved for the other one.
+    for (const other of found ? [] : read.homes.filter((one) => one.home_id !== read.home_id)) {
+      found = (await crewDays.readReservation(id, other.home_id)).reservation.mine;
+      if (found) break;
+    }
+    setMine(found);
+    setHomes(read.homes);
+    setUnread(!found);
+  }).catch(() => setUnread(true)), [id]);
   // Each look at the request looks at the reservation too: a crew that can't come changes it without another title.
   useEffect(() => { if (page && !isNearby(page.request) && page.request.reservation) void readMine(); else setMine(null); }, [page, readMine]);
   const [closed, setClosed] = useState('');
@@ -180,17 +190,21 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   const checking = offers.find((offer) => offer.status === 'chosen');
   const paused = page.paid_routes && !page.paid_routes.open ? page.paid_routes.text : null;
   const asking = request.status === 'requested';
+  // Its yes is given: the crew's yes makes the visit, and nothing on this page may say that it confirms again.
+  const held = reservation !== null && reservation.status !== 'visit' && reservation.status !== 'ended';
+  const settled = held || reservation?.status === 'visit';
   if (reserving) {
-    return <Reserve requestId={id} scopes={request.offers ?? []} start={reserving.offer} onBack={() => window.history.back()}
+    return <Reserve requestId={id} homeId={settled && mine ? mine.home_id : null} scopes={request.offers ?? []} start={reserving.offer} onBack={() => window.history.back()}
       onDone={(next) => { setMine(next.mine); if (window.location.hash === '#reserve') window.history.back(); toast.success('Reserved. Nothing is held or charged.'); setTimeout(() => { crewDays.readRequest(id).then(setPage).catch(() => {}); window.scrollTo({ top: 0 }); standing.current?.focus(); }, 300); }} />;
   }
   const mayReserve = !reservation || reservation.status === 'ended' ? (request.offers ?? []).filter((offer) => offer.can.reserve) : [];
   const leaveReserved = async () => {
+    if (!mine) return false;
     setBusy('unreserve');
     setProblem('');
     let left = false;
     try {
-      const after = (await crewDays.leaveReservation(id)).reservation.mine;
+      const after = (await crewDays.leaveReservation(id, mine.home_id)).reservation.mine;
       left = true;
       toast.success('You left. Nothing was held or charged.');
       // Both at once, so that the page never says two things.
@@ -202,9 +216,6 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
     setBusy('');
     return left;
   };
-  // Its yes is given: the crew's yes makes the visit, and nothing on this page may say that it confirms again.
-  const held = reservation !== null && reservation.status !== 'visit' && reservation.status !== 'ended';
-  const settled = held || reservation?.status === 'visit';
   const agreedTo = new Set(held ? mine?.alternatives.map((one) => one.offer_id) : []);
   // In a pool a day that opened comes first: there is something to do there, and only there.
   const openDays = request.pool ? offers.filter((offer) => offer.open_day) : [];
@@ -262,7 +273,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
           )}
         </div>
         <div className="space-y-5">
-          {!settled && request.steps && request.steps.length > 0 && <Card title="What happened"><Steps steps={request.steps} /></Card>}
+          {request.steps && request.steps.length > 0 && <Card title="What happened"><Steps steps={request.steps} /></Card>}
           {!request.offer && asking && page.role === 'starter' && can.show_neighbors && (
             <Card title="Nearby"><div className="space-y-3">
               {request.homes_text && <p className="text-sm leading-5 text-app-text-strong">{request.homes_text} near {request.street_label} are interested. Each decides alone.</p>}

@@ -18,14 +18,15 @@ export type Scope = Pick<crewDays.CrewDayOfferTerms, 'id' | 'included' | 'exclud
 const totalOf = (offer: Reservable, { option, extras }: Picked[string]) => (offer.options.find((one) => one.option_id === option)?.price_cents ?? 0) + offer.add_ons.filter((one) => extras.includes(one.id)).reduce((sum, one) => sum + one.price_cents, 0);
 const agreeWords = (count: number) => (count > 1 ? `I agree to this for each of these ${count} days.` : 'I agree to this.');
 
-export function Includes({ scope }: { scope: Scope | undefined }) {
-  if (!scope) return null;
+export function Includes({ scope, rain }: { scope: Scope | undefined; /** What the server says of a rain date; undefined where it says nothing. */ rain?: string | null }) {
+  if (!scope) return rain ? <Term name="Rain date">{rain}</Term> : null;
   return (
     <div className="space-y-2">
       {scope.included.length > 0 && <Checks items={scope.included} />}
       {scope.excluded.length > 0 && <Term name="Not included">{scope.excluded.join('. ')}.</Term>}
       {scope.prep_note && <Term name="Before the visit">{scope.prep_note}</Term>}
-      {scope.rain_date && <Term name="Rain date">{scope.rain_date.date_text}, {scope.rain_date.window_text}. If it rains the crew can offer you this day, and you choose it then, or cancel free.</Term>}
+      {rain && <Term name="Rain date">{rain}</Term>}
+      {rain === undefined && scope.rain_date && <Term name="Rain date">{scope.rain_date.date_text}, {scope.rain_date.window_text}. If it rains the crew can offer you this day, and you choose it then, or cancel free.</Term>}
     </div>
   );
 }
@@ -52,7 +53,7 @@ function SameCard({ label, words, wordIds, permission, busy, problem, onSend, on
  * Reserving before any crew has said yes: one crew, or every day that is fine. The home agrees once, to exactly the words that
  * are shown, for each alternative with its own total. The card is saved; nothing is held and nothing is charged by it.
  */
-export default function Reserve({ requestId, scopes, start, onBack, onDone }: { requestId: string; scopes: Scope[]; /** The offer it was opened from, or null for "Let Pantopus match me". */ start: string | null; onBack: () => void; onDone: (reservation: crewDays.CrewDayReservation) => void }) {
+export default function Reserve({ requestId, homeId, scopes, start, onBack, onDone }: { requestId: string; /** The home whose reservation is changed. */ homeId: string | null; scopes: Scope[]; /** The offer it was opened from, or null for "Let Pantopus match me". */ start: string | null; onBack: () => void; onDone: (reservation: crewDays.CrewDayReservation) => void }) {
   const [all, setAll] = useState<crewDays.CrewDayReservation | null>(null);
   const [problem, setProblem] = useState('');
   const [mode, setMode] = useState<Mode>(start ? 'this_crew' : 'match_me');
@@ -71,33 +72,35 @@ export default function Reserve({ requestId, scopes, start, onBack, onDone }: { 
   useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   const result = useRef<crewDays.CrewDayReservation | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  const usual = (offer: Reservable) => ({ option: (offer.options.find((one) => one.suggested) ?? offer.options[0])?.option_id ?? '', extras: [] as string[] });
+  const usual = (offer: Reservable) => ({ option: (offer.options.find((one) => one.suggested) ?? (offer.options.length === 1 ? offer.options[0] : undefined))?.option_id ?? '', extras: [] as string[] });
   /** `keep`: an offer went while the home was choosing. What it had picked and is still there stays picked. */
-  const load = useCallback((keep?: Picked) => {
+  const load = useCallback((keep?: Picked, forHome: string | null = homeId) => {
     setProblem('');
-    crewDays.readReservation(requestId).then(({ reservation }) => {
+    crewDays.readReservation(requestId, forHome).then(({ reservation }) => {
       setAll(reservation);
       const { mine } = reservation;
       const can = reservation.offers.filter((offer) => offer.can.reserve);
       if (keep) {
         setPicked(Object.fromEntries(Object.entries(keep).filter(([id, { option }]) => can.some((offer) => offer.offer_id === id && offer.options.some((one) => one.option_id === option)))));
-        if (!reservation.can.match) setMode('this_crew');
+        if (can.length < 2) setMode('this_crew');
         return;
       }
-      setHome(mine?.home_id ?? reservation.homes[0]?.home_id ?? '');
-      const matching = reservation.can.match && (mine?.can.change ? mine.mode === 'match_me' : !start);
+      setHome(mine?.home_id ?? reservation.home_id ?? forHome ?? reservation.homes[0]?.home_id ?? '');
+      // While it has a reservation `can` speaks of another one: what may be changed is said by the reservation itself.
+      const matching = mine?.can.change ? mine.mode === 'match_me' && can.length > 1 : reservation.can.match && !start;
       // Changing begins with what was agreed to; a new one with the offer it was opened from, or with every yes there is.
       const from = mine?.can.change ? mine.alternatives.filter((one) => one.state !== 'over').map((one) => one.offer_id) : start ? [start] : can.filter((offer) => offer.works?.yes).map((offer) => offer.offer_id);
       setPicked(Object.fromEntries(can.filter((offer) => from.includes(offer.offer_id)).slice(0, matching ? reservation.most : 1).map((offer) => {
         const agreed = mine?.can.change ? mine.alternatives.find((one) => one.offer_id === offer.offer_id) : undefined;
         const items = agreed?.line_items ?? [];
-        const option = items.find((item) => item.kind === 'option' && offer.options.some((one) => one.option_id === item.id));
-        return [offer.offer_id, option ? { option: option.id, extras: items.filter((item) => item.kind !== 'option').map((item) => item.id) } : agreed && offer.options.length > 1 ? { option: '', extras: [] } : usual(offer)];
+        const before = agreed?.option_id ?? items.find((item) => item.kind === 'option')?.id;
+        const option = offer.options.find((one) => one.option_id === before);
+        return [offer.offer_id, option ? { option: option.option_id, extras: (agreed?.add_on_ids ?? items.filter((item) => item.kind !== 'option').map((item) => item.id)).filter((id) => offer.add_ons.some((one) => one.id === id)) } : agreed && offer.options.length > 1 ? { option: '', extras: [] } : usual(offer)];
       })));
       setFirst((mine?.alternatives.find((one) => one.first) ?? null)?.offer_id ?? can.find((offer) => offer.works?.first)?.offer_id ?? null);
       setMode(matching ? 'match_me' : 'this_crew');
     }).catch((error) => setProblem(apiError(error).message));
-  }, [requestId, start]);
+  }, [requestId, homeId, start]);
   useEffect(() => { window.scrollTo({ top: 0 }); load(); }, [load]);
   // What was pressed to come here is gone: the keyboard and a screen reader go on from the title.
   const ready = all !== null;
@@ -105,6 +108,9 @@ export default function Reserve({ requestId, scopes, start, onBack, onDone }: { 
   const cardFor = useCallback(() => crewDays.reservationCard(requestId), [requestId]);
 
   const mine = all?.mine?.can.change ? all.mine : null;
+  const mayMatch = Boolean(all && (mine ? mine.mode === 'match_me' && all.offers.filter((offer) => offer.can.reserve).length > 1 : all.can.match));
+  // Agreed to and not on the list any more, as a day that has opened since: a change leaves it out, and that is said first.
+  const lost = mine && all ? mine.alternatives.filter((one) => one.state !== 'over' && !all.offers.some((offer) => offer.offer_id === one.offer_id && offer.can.reserve)) : [];
   const ids = Object.keys(picked);
   const choice: crewDays.CrewDayReserveChoice = { mode, home_id: home, options: ids.map((id) => ({ offer_id: id, option_id: picked[id].option, add_on_ids: picked[id].extras, ...(mode === 'match_me' && id === first ? { first: true } : {}) })) };
   const toStep = () => { window.scrollTo({ top: 0 }); requestAnimationFrame(() => title.current?.focus({ preventScroll: true })); };
@@ -150,6 +156,8 @@ export default function Reserve({ requestId, scopes, start, onBack, onDone }: { 
     const words = agreeWords(preview.alternatives.length);
     const wordIds = ['reserve-words', ...preview.alternatives.map((one) => `reserve-words-${one.offer_id}`)].join(' ');
     const homeLabel = all.homes.find((one) => one.home_id === home)?.label;
+    // Where the words to agree to already say it, it isn't asked twice.
+    const permission = preview.permission_text && !preview.consent_text.includes(preview.permission_text) ? preview.permission_text : null;
     const label = mine && !newCard ? mine.card?.label ?? null : null;
     return (
       <div className={`mx-auto max-w-5xl px-4 pt-4 lg:pb-8 ${aboveFoot}`}>
@@ -162,14 +170,14 @@ export default function Reserve({ requestId, scopes, start, onBack, onDone }: { 
               <li key={one.offer_id}><Card title={one.crew_name} aside={one.first && preview.alternatives.length > 1 ? <span className="inline-flex items-center gap-1 text-sm font-semibold text-app-text"><Star className="h-4 w-4 flex-none fill-current text-app-link" aria-hidden />My first choice</span> : undefined}>
                 <div className="space-y-3"><When>{one.when_text}</When>
                   <Rows rows={[...(one.line_items ?? []).map((item) => ({ label: item.label, value: dollars(item.price_cents) })), { label: one.tax_cents > 0 ? <>Total<span className="block text-[0.8125rem] font-normal text-app-text-secondary">Includes {dollars(one.tax_cents)} sales tax</span></> : 'Total', value: dollars(one.price_cents), strong: true }]} />
-                  <Includes scope={scopes.find((scope) => scope.id === one.offer_id)} />
+                  <Includes scope={scopes.find((scope) => scope.id === one.offer_id)} rain={one.rain_text} />
                   <p id={`reserve-words-${one.offer_id}`} className="text-sm leading-5 text-app-text-strong">{one.consent_text}</p></div></Card></li>))}</ul>
             <Card title="What you agree to"><p id="reserve-words" className="text-sm leading-6 text-app-text">{preview.consent_text}</p></Card>
           </div>
           <div className="contents lg:block lg:space-y-4"><div className="contents lg:sticky lg:top-6 lg:block lg:space-y-4">
-            {label ? <SameCard key={wording} label={label} words={words} wordIds={wordIds} permission={preview.permission_text ?? null} busy={busy} problem={problem} onOther={() => setNewCard(true)}
+            {label ? <SameCard key={wording} label={label} words={words} wordIds={wordIds} permission={permission} busy={busy} problem={problem} onOther={() => setNewCard(true)}
               onSend={() => { setBusy(true); setProblem(''); send(null).then(done).catch((error) => { if (nobodyKnows(error)) setUnsure(true); else setProblem(apiError(error).message); }).finally(() => setBusy(false)); }} />
-              : <CardForm page bookingId="" who={null} setupFor={cardFor} consent={words} consentIds={wordIds} consentTo={wording} permission={preview.permission_text ?? null} note="We save your card. Nothing is held until 24 to 48 hours before your visit." button={mine ? 'Change my reservation' : 'Reserve'}
+              : <CardForm page bookingId="" who={null} setupFor={cardFor} consent={words} consentIds={wordIds} consentTo={wording} permission={permission} note="We save your card. Nothing is held until 24 to 48 hours before your visit." button={mine ? 'Change my reservation' : 'Reserve'}
                 send={async (setupId) => { await send(setupId); return { booking: {} as crewDays.CrewDayVisit }; }} onDone={done} onUnsure={() => setUnsure(true)} />}
             <p className="text-center text-sm leading-5 text-app-text-secondary">{preview.cancel_text ?? 'You can leave free until the crew starts the work.'}</p>
           </div></div>
@@ -191,11 +199,12 @@ export default function Reserve({ requestId, scopes, start, onBack, onDone }: { 
       {back}{heading(mine ? 'Change your reservation' : 'Reserve your visit')}
       <p className="mb-5 mt-1 text-sm font-medium leading-5 text-app-text">Nothing is held now, and nothing is charged.</p>
       <div className="space-y-6">
-        {all.can.match && <fieldset className="space-y-2.5"><legend className="mb-2 text-lg font-bold text-app-text">How do you want to reserve?</legend>
+        {lost.length > 0 && <StateCard tone="warn" title={lost.length === 1 ? 'One of your days can only stay as it is' : 'Some of your days can only stay as they are'} body={`${lost.map((one) => `${one.crew_name}, ${one.when_text}`).join('; ')}. If you change your reservation, ${lost.length === 1 ? 'it is' : 'they are'} no longer part of it.`} />}
+        {mayMatch && <fieldset className="space-y-2.5"><legend className="mb-2 text-lg font-bold text-app-text">How do you want to reserve?</legend>
           <Choice name="reserve-mode" checked={mode === 'this_crew'} onChange={() => { setProblem(''); setMode('this_crew'); setPicked(ids.length > 1 ? {} : picked); }} title="Reserve one crew" detail="One crew on one day, and no other." />
           <Choice name="reserve-mode" checked={mode === 'match_me'} onChange={() => { setProblem(''); setMode('match_me'); }} title="Let Pantopus match me" detail={`Pick every day that's fine, up to ${all.most}. You get one of them, and no other.`} /></fieldset>}
-        {!all.can.match && all.why && <p className="text-sm leading-5 text-app-text-secondary">{all.why}</p>}
-        {all.homes.length > 1 && <fieldset className="space-y-2.5"><legend className="mb-2 text-lg font-bold text-app-text">Which home?</legend>{all.homes.map((one) => <Choice key={one.home_id} name="reserve-home" checked={home === one.home_id} onChange={() => setHome(one.home_id)} title={one.label} />)}</fieldset>}
+        {!mine && !all.can.match && all.why && <p className="text-sm leading-5 text-app-text-secondary">{all.why}</p>}
+        {all.homes.length > 1 && <fieldset className="space-y-2.5"><legend className="mb-2 text-lg font-bold text-app-text">Which home?</legend>{all.homes.map((one) => <Choice key={one.home_id} name="reserve-home" checked={home === one.home_id} disabled={Boolean(mine)} onChange={() => { setHome(one.home_id); setPicked({}); setFirst(null); load(undefined, one.home_id); }} title={one.label} />)}</fieldset>}
         <fieldset><legend className="mb-2 text-lg font-bold text-app-text">{mode === 'match_me' ? 'Which days are fine for you?' : 'Which crew and day?'}</legend>
           <ul className="space-y-3">{all.offers.map((offer) => {
             const mineNow = picked[offer.offer_id];
@@ -204,7 +213,7 @@ export default function Reserve({ requestId, scopes, start, onBack, onDone }: { 
               <li key={offer.offer_id} className="space-y-3 rounded-2xl border border-app-border bg-app-surface p-3">
                 <Choice type={mode === 'match_me' ? 'checkbox' : 'radio'} name="reserve-offer" checked={Boolean(mineNow)} disabled={!offer.can.reserve} onChange={() => pick(offer)} title={name} detail={offer.can.reserve ? `${offer.window_text}. ${offer.needs_text}` : offer.why ?? "This day can't be reserved."} aside={mineNow?.option ? <span className="text-sm font-semibold tabular-nums text-app-text">{dollars(totalOf(offer, mineNow))}</span> : undefined} />
                 {mineNow && <div className="space-y-4 px-1 pb-1">
-                  {!mineNow.option && <p className="text-sm leading-5 text-app-text-strong">{(() => { const before = mine?.alternatives.find((one) => one.offer_id === offer.offer_id)?.work_text; return before ? `You reserved: ${before}. Pick it again, extras too.` : 'Pick the work again, extras too.'; })()}</p>}
+                  {!mineNow.option && <p className="text-sm leading-5 text-app-text-strong">{(() => { const before = mine?.alternatives.find((one) => one.offer_id === offer.offer_id)?.work_text; return before ? `You reserved: ${before}. Pick it again, extras too.` : 'Pick what fits your home. The total follows from it.'; })()}</p>}
                   {offer.options.length > 1 ? <fieldset className="space-y-2"><legend className="mb-1.5 text-sm font-semibold text-app-text">What fits your home?</legend>{offer.options.map((one) => <Choice key={one.option_id} name={`option-${offer.offer_id}`} checked={mineNow.option === one.option_id} onChange={() => change(offer.offer_id, { option: one.option_id })} title={one.label} detail={one.suggested ? 'Fits what you told us' : null} aside={<span className="text-sm tabular-nums text-app-text">{dollars(one.price_cents)}</span>} />)}</fieldset>
                     : <p className="text-sm leading-5 text-app-text-strong">{offer.options[0]?.label}</p>}
                   {offer.add_ons.length > 0 && <fieldset className="space-y-2"><legend className="mb-1.5 text-sm font-semibold text-app-text">Anything else?</legend>{offer.add_ons.map((one) => <Choice key={one.id} type="checkbox" checked={mineNow.extras.includes(one.id)} onChange={() => change(offer.offer_id, { extras: mineNow.extras.includes(one.id) ? mineNow.extras.filter((id) => id !== one.id) : [...mineNow.extras, one.id] })} title={one.label} aside={<span className="text-sm tabular-nums text-app-text">+{dollars(one.price_cents)}</span>} />)}</fieldset>}

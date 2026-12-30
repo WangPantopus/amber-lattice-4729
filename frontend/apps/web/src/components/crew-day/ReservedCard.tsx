@@ -26,11 +26,11 @@ export default function ReservedCard({ mine, homeLabel, scopes, busy, problem, o
             <When>{one.when_text}</When>
             {one.work_text && <p className="text-sm leading-5 text-app-text-secondary">{one.work_text}{one.tax_cents > 0 ? ', including tax' : ''}</p>}
             {one.state_text && <Chip tone={one.state === 'chosen' ? 'info' : 'neutral'}>{one.state_text}</Chip>}
-            <details className="text-sm leading-5"><summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-app-link">The work and the words you agreed to</summary><div className="space-y-3 pt-1"><Includes scope={scopes.find((scope) => scope.id === one.offer_id)} /><p className="text-app-text-strong">{one.consent_text}</p></div></details>
+            <details className="text-sm leading-5"><summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-app-link">The work and the words you agreed to</summary><div className="space-y-3 pt-1"><Includes scope={scopes.find((scope) => scope.id === one.offer_id)} rain={one.rain_text} /><p className="text-app-text-strong">{one.consent_text}</p></div></details>
           </li>))}</ul></Card>
       )}
       {waiting && <div className="space-y-1 px-1 text-sm leading-5 text-app-text-strong">{mine.card && <p>Card: {mine.card.label}. Nothing is held yet.</p>}{mine.ends_text && <p>{mine.ends_text}</p>}</div>}
-      {(mine.can.change || mine.can.leave) && <div className="space-y-2">{mine.can.change && <button type="button" className={secondaryButton} disabled={busy} onClick={onChange}>Change my reservation</button>}{mine.can.leave && <button type="button" className={`${quietButton} w-full`} disabled={busy} onClick={() => setLeaving(true)}>Leave</button>}</div>}
+      {(mine.can.change || mine.can.leave) && <div className="space-y-2">{mine.can.change && <button type="button" className={secondaryButton} disabled={busy} onClick={onChange}>{mine.can.renew ? 'Keep or change my reservation' : 'Change my reservation'}</button>}{mine.can.leave && <button type="button" className={`${quietButton} w-full`} disabled={busy} onClick={() => setLeaving(true)}>Leave</button>}</div>}
       <BottomSheet open={leaving} onClose={() => setLeaving(false)} title="Leave your reservation?">
         <div className="space-y-4 pb-4"><p className="text-sm leading-5 text-app-text-strong">{mine.leave_text ?? 'Leaving is free.'}</p><Problem>{problem}</Problem>
           <button type="button" className={primaryButton} disabled={busy} onClick={() => { void onLeave().then((left) => { if (left) setLeaving(false); }); }}><Busy on={busy}>Yes, leave</Busy></button>

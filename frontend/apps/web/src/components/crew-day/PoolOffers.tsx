@@ -23,15 +23,18 @@ export default function PoolOffers({ offers, busy, onWorks, onFirst, onReserve }
         const name = offer.crew?.name ?? 'this crew';
         const which = `${name}, ${offer.date_text}`;
         const listed = offer.price_options.flatMap((o) => (o.price_cents === null ? [] : [o.price_cents]));
-        const cents = works ? works.price_cents : listed.length ? Math.min(...listed) : null;
+        // Its own price when the server says one: "From $149" is somebody else's.
+        const own = works ? works.price_cents : offer.price_for_me === undefined ? undefined : offer.price_for_me?.cents ?? null;
+        const cents = own !== undefined ? own : listed.length ? Math.min(...listed) : null;
+        const fits = works ? works.option_label : offer.price_for_me?.label;
         const open = offer.open_day;
         return (
           <li key={offer.id}><Card className={`flex h-full flex-col gap-3 ${open ? 'border-2 !border-primary-600' : ''}`}>
             {offer.crew && <CrewLine crew={offer.crew} href={offer.crew.username ? `/b/${offer.crew.username}` : null} />}
             {(open || offer.recommended_text) && <div className="flex flex-wrap items-center gap-2">{open && <Chip tone="good">{open.booking_id ? 'Reserved' : 'Open for booking'}</Chip>}{offer.recommended_text && <Chip>Works for other homes too</Chip>}</div>}
             <div className="space-y-1">
-              <p className="text-xl font-bold leading-7 tabular-nums text-app-text">{cents === null ? 'Private quote' : <>{!works && offer.price_options.length > 1 ? 'From ' : ''}{dollars(cents)}{offer.tax_included && <span className="ml-2 text-sm font-normal text-app-text-secondary">including tax</span>}</>}</p>
-              {works?.option_label && <p className="text-sm leading-5 text-app-text-secondary">For a home like yours: {works.option_label}</p>}
+              <p className="text-xl font-bold leading-7 tabular-nums text-app-text">{cents === null ? 'Private quote' : <>{own === undefined && offer.price_options.length > 1 ? 'From ' : ''}{dollars(cents)}{offer.tax_included && <span className="ml-2 text-sm font-normal text-app-text-secondary">including tax</span>}</>}</p>
+              {fits && <p className="text-sm leading-5 text-app-text-secondary">For a home like yours: {fits}</p>}
               <When>{offer.date_text}, {offer.window_text}</When>
             </div>
             <OfferTerms offer={offer} />

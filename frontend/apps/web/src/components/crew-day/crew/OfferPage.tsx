@@ -44,6 +44,8 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
   // The group this crew has read. The page looks again by itself, and another group must not slip under its yes.
   const [seen, setSeen] = useState<string | null>(null);
   const groupTop = useRef<HTMLDivElement>(null);
+  // Right after "Read it again" the yes stands where that was: a second tap of the same finger must not reach it.
+  const [resting, setResting] = useState(false);
   const show = useCallback((next: crewDays.CrewDayOfferCheck) => { setNow(next); const { group } = next.offer; setSeen((was) => (group ? was ?? groupKey(group) : null)); }, []);
   const load = useCallback(() => { crewDays.checkOffer(offerId).then(show).catch((error) => setProblem(apiError(error).message)); }, [offerId, show]);
   useEffect(() => { load(); const timer = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 30_000); return () => clearInterval(timer); }, [load]);
@@ -69,6 +71,8 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
   const changed = Boolean(group && seen !== null && seen !== groupKey(group));
   const deciding = offer.can.confirm && !group;
   const opens = Boolean(pool?.can_open) && !now.clash;
+  // Homes can reserve before this yes, and are on the day the moment it opens. How many is only said from two on, so the words hold for one, too.
+  const reservable = offer.reserved_text !== undefined;
   return (
     <div className={`mx-auto max-w-5xl px-4 pt-4 ${deciding || opens || group ? `lg:pb-8 ${aboveFoot}` : 'pb-4'} ${besideRound}`}>
       {back}
@@ -93,16 +97,16 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
             <div className={`${footBar} ${besidePlus} space-y-2.5`}>
               {changed ? <p role="alert" className="text-sm font-semibold leading-5 text-app-text">The group changed while you looked. Read how it stands now before you answer.</p> : <p className="text-sm leading-5 text-app-text-strong">Saying yes opens the day with these homes on it. Their cards are held 24 to 48 hours before.</p>}
               <Problem>{problem}</Problem>
-              {changed && <button type="button" className={crewButton} onClick={() => { setProblem(''); setSeen(groupKey(group)); groupTop.current?.scrollIntoView({ block: 'start' }); groupTop.current?.focus({ preventScroll: true }); }}>Read it again</button>}
-              {!changed && (group.can.accept || group.can.guarantee) && !now.clash && <button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => void act('yes', async () => { const { crew_day: day } = await crewDays.confirmOffer(offerId, found, { stops: group.stops, ...(group.total_cents === undefined ? {} : { total_cents: group.total_cents }), ...(group.can.accept ? {} : { guarantee: true as const }) }); toast.success('The day is open.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>{group.can.accept ? 'Yes, I come' : `Come for ${group.stops} ${group.stops === 1 ? 'home' : 'homes'}`}</Busy></button>}
-              {!changed && group.can.decline && <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => { setProblem(''); setSheet('no'); }}>{group.state === 'short' ? 'Let it go' : "I can't come"}</button>}
+              {changed && <button type="button" className={crewButton} onClick={() => { setProblem(''); setSeen(groupKey(group)); setResting(true); setTimeout(() => setResting(false), 900); groupTop.current?.scrollIntoView({ block: 'start' }); groupTop.current?.focus({ preventScroll: true }); }}>Read it again</button>}
+              {!changed && (group.can.accept || group.can.guarantee) && !now.clash && <button type="button" className={crewButton} disabled={Boolean(busy) || resting} onClick={() => void act('yes', async () => { const { crew_day: day } = await crewDays.confirmOffer(offerId, found, { stops: group.stops, ...(group.total_cents === undefined ? {} : { total_cents: group.total_cents }), ...(group.can.accept ? {} : { guarantee: true as const }) }); toast.success('The day is open.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>{group.can.accept ? 'Yes, I come' : `Come for ${group.stops} ${group.stops === 1 ? 'home' : 'homes'}`}</Busy></button>}
+              {!changed && group.can.decline && <button type="button" className={secondaryButton} disabled={Boolean(busy) || resting} onClick={() => { setProblem(''); setSheet('no'); }}>{group.state === 'short' ? 'Let it go' : "I can't come"}</button>}
             </div>
           )}
           {opens && !group && (
             <div className={`${footBar} ${besidePlus} space-y-2.5`}>
-              <p className="text-sm leading-5 text-app-text-strong">Check your phone jobs too. Opening it books nobody: homes that said yes hear it now, and each one confirms the work and the total for itself.</p>
+              <p className="text-sm leading-5 text-app-text-strong">{reservable ? 'Check your phone jobs too. Homes that reserved this day are on it at once. Homes that only said it works hear it now, and confirm for themselves.' : 'Check your phone jobs too. Opening it books nobody: homes that said yes hear it now, and each one confirms the work and the total for itself.'}</p>
               <Problem>{problem}</Problem>
-              <button type="button" className={pool?.enough ? crewButton : secondaryButton} disabled={Boolean(busy)} onClick={() => void act('yes', async () => { const { crew_day: day } = await crewDays.confirmOffer(offerId, found); toast.success('The day is open. Nobody is booked yet.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>Open this day</Busy></button>
+              <button type="button" className={pool?.enough ? crewButton : secondaryButton} disabled={Boolean(busy)} onClick={() => void act('yes', async () => { const { crew_day: day } = await crewDays.confirmOffer(offerId, found); toast.success(reservable ? 'The day is open.' : 'The day is open. Nobody is booked yet.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>Open this day</Busy></button>
             </div>
           )}
           {deciding && (
