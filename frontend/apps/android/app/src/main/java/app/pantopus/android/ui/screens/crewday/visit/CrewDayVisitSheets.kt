@@ -256,16 +256,16 @@ private fun CardYesSheet(
         },
     ) {
         if (saved && !waits) {
-            CrewDayIconLine(PantopusIcon.CreditCard, "Your new card is ready.", Modifier.testTag("crewDay.card.saved"))
+            CrewDayIconLine(PantopusIcon.CreditCard, "Your new card is ready. It's saved for this visit only.", Modifier.testTag("crewDay.card.saved"))
             CrewDayButton(
-                "Take a different card",
+                "Choose another card",
                 viewModel::typeAnother,
                 Modifier.testTag("crewDay.card.different"),
                 CrewDayButtonStyle.Quiet,
                 enabled = !asking,
             )
         } else if (!waits) {
-            CrewDayQuiet("Add the card first. Nothing is held or paid before you agree here.")
+            CrewDayQuiet("Nothing is held or charged yet. You say yes in the next step.")
         }
     }
 }
