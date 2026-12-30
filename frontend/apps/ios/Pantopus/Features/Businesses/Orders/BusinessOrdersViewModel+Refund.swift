@@ -20,7 +20,8 @@ extension BusinessOrdersViewModel {
             note: attempt.note,
             clientRequestId: attempt.requestId,
             askId: attempt.askId,
-            expectedRefundedCents: attempt.refundedBefore
+            expectedRefundedCents: attempt.refundedBefore,
+            giveRewardBack: attempt.givesRewardBack
         )
         do {
             let answer: BusinessOrderResponse = try await StorefrontAPI.send(

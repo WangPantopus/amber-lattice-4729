@@ -13,8 +13,8 @@
  * takes nothing new from that minute. Drafts, questions, prices and requests stay open to everybody, and a home that reserved
  * keeps its terms and its date: a new date is only checked for its day and its hours.
  *
- * Which days and which hours stands in RULES. The last hour goes by the visit's own date. A Saturday needs somebody at Pantopus who
- * accepted to be on duty (./duty.js).
+ * Which days and which hours stands in RULES. The last hour goes by the visit's own date. Every paid day needs two people at Pantopus who
+ * accepted to be on duty, one first and one as backup (./duty.js).
  *
  * A day that was opened before these rules (`binds`) takes no new home and no extra, but the homes it has move by the rule it was
  * opened with: one to three dates, on any day and at any hours. Apps in the stores send two or three, and it may have no rain date.
@@ -28,7 +28,7 @@ const { CrewDayError } = rules;
 const OPENED = ['open', 'in_progress'];
 const RULES = { states: new Set(['WA', 'WASHINGTON']), timezones: new Set(['America/Los_Angeles']), radius_m: 400, days: [3, 4, 5, 6], from: '10:00',
   // The last hour, from each date on.
-  until: [{ since: '2000-01-01', to: '15:00' }, { since: '2027-02-15', to: '16:00' }], duty_weekday: 6, first_weekday: 3 };
+  until: [{ since: '2000-01-01', to: '15:00' }, { since: '2027-02-15', to: '16:00' }], duty_days: [3, 4, 5, 6], first_weekday: 3 };
 const setting = {
   crews: () => new Set(String(process.env.CREW_DAY_PILOT_CREWS || '').toLowerCase().split(',').map((id) => id.trim()).filter((id) => /^[0-9a-f-]{36}$/.test(id))),
   services: () => new Set([String(process.env.CREW_DAY_PILOT_SERVICE || '').trim()].filter((key) => rules.SERVICE_KEYS.includes(key))),
@@ -45,28 +45,41 @@ const hoursText = (date) => `${clock(RULES.from)} to ${clock(lastHour(date))}`;
 const whenText = (date) => `In the pilot, Crew Days run ${DAYS_TEXT} between ${clock(RULES.from)} and ${clock(lastHour(date))}.`;
 const RAIN_TEXT = 'A rain date is one of the same days, at the same hours. Every home says yes to it by itself.';
 const isDay = (date) => RULES.days.includes(DateTime.fromISO(String(date)).weekday);
-const needsDuty = (date) => Boolean(RULES.duty_weekday) && DateTime.fromISO(String(date)).weekday === RULES.duty_weekday;
+const needsDuty = (date) => RULES.duty_days.includes(DateTime.fromISO(String(date)).weekday);
+const weekday = (date) => DateTime.fromISO(String(date)).toFormat('cccc');
+/** By when it is known whether a day takes place: noon on the day before. "Friday noon" */
+const noonBefore = (date) => `${DateTime.fromISO(String(date)).minus({ days: 1 }).toFormat('cccc')} noon`;
+const unsureTitle = (date) => `This ${weekday(date)} isn't sure yet`;
+const unsureText = (date) => `${unsureTitle(date)}. You hear by ${noonBefore(date)}.`;
 const DUTY_TEXT = {
-  day: 'A Saturday needs somebody at Pantopus on duty. Save the day as a draft and open it: we hear of it and look for somebody. Or pick another day.',
-  looking: 'Pantopus is looking for somebody to be on duty that Saturday. We tell you once somebody is there. Until then the day stays a draft.',
-  open: 'A Saturday needs somebody at Pantopus on duty. We heard that you want this one, and tell you once somebody is there. The day stays a draft.',
-  opened: 'This Saturday isn\'t sure yet. You hear by Friday noon. Until then it takes no new homes.',
-  off: 'This Saturday can\'t take place, so it takes no new homes.',
-  guest: 'This day takes no new reservations right now. You can check your price and ask questions. No card is needed.',
-  rain: 'Rain can move a day to a Saturday only once somebody at Pantopus is on duty then. Another day needs nobody.',
-  visit: 'A Saturday needs somebody at Pantopus on duty. We heard that you want this one, and tell you once somebody is there. Or offer another day.',
-  home: 'That Saturday isn\'t sure yet, so nothing changed. Try again later, or pick another day.',
+  day: () => 'Pantopus needs somebody on duty that day. Save it and open it: we hear that you want it, and tell you once somebody is there.',
+  looking: () => 'Pantopus is looking for somebody to be on duty that day. We tell you once somebody is there. Until then the day stays a draft.',
+  open: () => 'Pantopus needs somebody on duty that day. We heard that you want it, and tell you once somebody is there. The day stays a draft.',
+  opened: (date) => `${unsureText(date)} Until then it takes no new homes.`,
+  one: () => 'This day takes no new homes right now. The ones that reserved carry on.',
+  off: (date) => `This ${weekday(date)} can't take place, so it takes no new homes.`,
+  guest: () => 'This day takes no new reservations right now. You can check your price and ask questions. No card is needed.',
+  rain: () => 'Rain can move a day to this date only once somebody at Pantopus is on duty then. We are asked when it rains.',
+  visit: () => 'Pantopus needs somebody on duty that day. We heard that you want it, and tell you once somebody is there. Or offer another day.',
+  offer: () => 'Pantopus needs somebody on duty that day. We heard that this street chose you, and tell you once somebody is there. Then say yes here.',
+  home: (date) => `That ${weekday(date)} isn't sure yet, so nothing changed. Try again later, or pick another day.`,
 };
-/** Whether a visit of this day may be taken for this date as far as duty goes. */
-function dutyStands(day, date) {
-  if (!needsDuty(date)) return true;
-  const duty = day?.pilot?.duty?.[date];
-  return Boolean(duty?.accepted_at) && !duty.withdrawn_at;
-}
+const dutyText = (kind, date) => DUTY_TEXT[kind](date);
+const accepted = (one) => Boolean(one?.accepted_at) && !one.withdrawn_at;
+const dutyOn = (day, date) => day?.pilot?.duty?.[date] || null;
+/** Whether something new may be taken for this date as far as duty goes: both people have accepted. */
+const dutyStands = (day, date) => !needsDuty(date) || (accepted(dutyOn(day, date)) && accepted(dutyOn(day, date).backup));
+/** Noon of the day before, where the day is: then it is decided whether the date goes ahead. */
+const decidedAt = (date, timezone) => DateTime.fromISO(String(date), { zone: timezone }).minus({ days: 1 }).set({ hour: 12 });
+/**
+ * Whether a visit that is reserved already may move to this date. To a Saturday, or once it was decided, only when both people have accepted.
+ * To another day at once: staff hear that somebody is wanted, and noon of the day before decides like for any other (./duty.js).
+ */
+const mayMoveTo = (day, date) => (DateTime.fromISO(String(date)).weekday !== 6 && DateTime.now() < decidedAt(date, day.timezone)) || dutyStands(day, date);
+/** Whether anybody at all is there. Without it no visit that hasn't begun may begin. */
+const somebodyThere = (day, date) => !needsDuty(date) || accepted(dutyOn(day, date)) || accepted(dutyOn(day, date)?.backup);
 /** Whether Pantopus called this date of the day off, since nobody was on duty. That is final: the day doesn't run then any more, and takes no week (./pilotWeek.js). */
-const calledOff = (day, date = day?.service_date) => Boolean(day?.pilot?.duty?.[date]?.off_at) && !dutyStands(day, date);
-/** Why a date without anybody on duty can't be taken, in its crew's words. */
-const dutyText = (day, date) => (calledOff(day, date) ? DUTY_TEXT.off : OPENED.includes(day?.status) ? DUTY_TEXT.opened : day?.pilot?.duty?.[date] ? DUTY_TEXT.looking : DUTY_TEXT.day);
+const calledOff = (day, date = day?.service_date) => Boolean(dutyOn(day, date)?.off_at);
 const NOT_THIS_CREW = 'This crew doesn\'t take paid reservations yet. You can check your price and ask questions. No card is needed.';
 const NOT_THERE = 'Paid Crew Days are only in Washington for now. You can check your price and ask questions. No card is needed.';
 
@@ -88,7 +101,7 @@ const dayEnds = (date, timezone) => rules.localInstant(date, lastHour(date), tim
 const no = (code, message, field = null) => ({ code, message, field });
 
 /** The first rule a day doesn't keep, { code, message, field } in its crew's words, or null. `day`: a day, a form or an offer as one. */
-function whyNot(day) {
+function whyNot(day, { duty = true } = {}) {
   if (!setting.crews().has(String(day.business_user_id || '').toLowerCase())) return no('PILOT_CREW', 'Paid Crew Days start with a few crews in Washington. You can save a draft, answer questions and send prices.');
   if (takesNone(day)) return no('PILOT_DAY', TAKES_NONE);
   const services = setting.services();
@@ -101,35 +114,45 @@ function whyNot(day) {
   const at = { date: day.service_date, window_start: day.window_start, window_end: day.window_end };
   if (!fits(at)) return no('PILOT_HOURS', whenText(day.service_date), isDay(day.service_date) ? 'window_start' : 'service_date');
   if (day.pilot?.rain_date && !fits(day.pilot.rain_date)) return no('PILOT_HOURS', `${whenText(day.pilot.rain_date.date)} A rain date too.`, 'rain_date');
-  if (!dutyStands(day, day.service_date)) return no('NEEDS_DUTY', dutyText(day, day.service_date), OPENED.includes(day.status) ? null : 'service_date');
+  if (duty && !dutyStands(day, day.service_date)) {
+    const has = dutyOn(day, day.service_date);
+    if (!OPENED.includes(day.status)) return no('NEEDS_DUTY', dutyText(has ? 'looking' : 'day', day.service_date), 'service_date');
+    return no('NEEDS_DUTY', dutyText(has?.off_at ? 'off' : has?.decided_at ? 'one' : 'opened', day.service_date));
+  }
   return null;
 }
-const forHome = (why) => (why.code === 'NEEDS_DUTY' ? DUTY_TEXT.guest : NOT_THIS_CREW);
-const refusal = ({ code, message, field }) => new CrewDayError(field ? 422 : 409, code, message, field ? { field } : undefined);
+const forHome = (why) => (why.code === 'NEEDS_DUTY' ? dutyText('guest') : NOT_THIS_CREW);
+/** Which of the three gates a refusal belongs to (./gates.js). Everything of the pilot's own limits is none of them. */
+const gated = (error, code) => Object.assign(error, code === 'NEEDS_DUTY' ? { gate: 'people' } : {});
+const refusal = ({ code, message, field }) => gated(new CrewDayError(field ? 422 : 409, code, message, field ? { field } : undefined), code);
 
 /** Refuses a new paid commitment outside the pilot. The crew reads which rule; a home reads that this crew doesn't take any yet. */
-function mustTake(reader, day, home = null) {
-  const why = whyNot(day);
-  if (why) throw reader === 'crew' ? refusal(why) : new CrewDayError(409, 'PAID_ROUTES_PAUSED', forHome(why));
+function mustTake(reader, day, home = null, asked = {}) {
+  const why = whyNot(day, asked);
+  if (why) throw reader === 'crew' ? refusal(why) : gated(new CrewDayError(409, 'PAID_ROUTES_PAUSED', forHome(why)), why.code);
   if (home?.address_state && !inState(home.address_state)) throw new CrewDayError(409, 'PAID_ROUTES_PAUSED', NOT_THERE);
 }
 /** What a page says about this day: paidRoutes.view as it is, or closed for this one alone. */
-function within(paid, reader, day, home = null) {
+function within(paid, reader, day, home = null, asked = {}) {
   if (!paid.open) return paid;
-  const why = whyNot(day);
+  const why = whyNot(day, asked);
   if (why) return { open: false, text: reader === 'crew' ? why.message : forHome(why) };
   return home?.address_state && !inState(home.address_state) ? { open: false, text: NOT_THERE } : paid;
 }
 /** Whether a draft may be opened, or only waits for somebody on duty: opening it is how Pantopus hears that a crew wants that Saturday (./duty.js). */
-const mayOpen = (paid, day) => paid.open && [undefined, 'NEEDS_DUTY'].includes(whyNot(day)?.code);
+const mayOpen = (paid, day) => paid.open && !whyNot(day, { duty: false });
+/** Only somebody on duty is missing for this day. */
+const onlyDuty = (day) => whyNot(day)?.code === 'NEEDS_DUTY';
 /** The same before there is a day: only whether this crew takes part. */
 const takesPart = (businessUserId) => setting.crews().has(String(businessUserId || '').toLowerCase());
 const forCrew = (paid, businessUserId) => (!paid.open || takesPart(businessUserId) ? paid : { open: false, text: whyNot({ business_user_id: businessUserId }).message });
 
-/** A Saturday that homes have and nobody is on duty for. Until Friday noon somebody may still accept (./duty.js). */
-const unsure = (day, date) => binds(day) && !dutyStands(day, date);
+/** A date that homes have and that isn't decided: not both have accepted yet. At noon the day before it is (./duty.js). */
+const unsure = (day, date) => binds(day) && !dutyStands(day, date) && !dutyOn(day, date)?.decided_at;
+/** Whether a visit of this date that hasn't begun may begin. */
+const mayBegin = (day, date) => !binds(day) || somebodyThere(day, date);
 
-/** Refuses another date for a visit. That somebody is on duty on a Saturday is asked apart (./duty.js). */
+/** Refuses another date for a visit. That somebody is on duty then is asked apart (./duty.js). */
 function mustFit(day, to, { field = 'service_date' } = {}) {
   if (binds(day) && !fits(to)) throw new CrewDayError(422, 'PILOT_HOURS', whenText(to.date), { field });
 }
@@ -138,14 +161,14 @@ function mayBeOn(day, date, field) {
   if (binds(day) && !isDay(date)) throw new CrewDayError(422, 'PILOT_HOURS', `For now, visits are ${DAYS_TEXT}, ${hoursText(date)}. Name one of those days.`, { field });
 }
 function mustAllowExtras(day, reader = 'crew') {
-  if (!setting.extras() || !binds(day)) throw new CrewDayError(409, 'PILOT_EXTRAS', reader === 'crew' ? 'Extra work isn\'t part of the pilot. Finish what was agreed, or offer another visit.' : 'Extra work can\'t be added right now. Nothing was added, and your original agreement stands.');
+  if (!setting.extras() || !binds(day) || !require('./trials').mayAddExtras(day)) throw new CrewDayError(409, 'PILOT_EXTRAS', reader === 'crew' ? 'Extra work isn\'t part of the pilot. Finish what was agreed, or offer another visit.' : 'Extra work can\'t be added right now. Nothing was added, and your original agreement stands.');
 }
 
 /** The hours for every date there is, for forms: [{ first, last, from, to, text }], `first` null for "until now", `last` null for "from then on". They hold for rain dates too. */
 const hours = () => RULES.until.map((one, i) => ({ first: i ? one.since : null, last: RULES.until[i + 1] ? DateTime.fromISO(RULES.until[i + 1].since).minus({ days: 1 }).toISODate() : null, from: RULES.from, to: one.to, text: `${clock(RULES.from)} to ${clock(one.to)}` }));
 /** For the crew's form and its day, so that it can say the limits before anybody taps. `binds_day`: whether they hold for this day's dates; null without one. */
 const view = (businessUserId, day = null) => ({ on: true, binds_day: day ? !OPENED.includes(day.status) || binds(day) : null, takes_part: takesPart(businessUserId), services: [...setting.services()], days: RULES.days, days_text: DAYS_TEXT, from: RULES.from, to: lastHour(rules.todayIn()), hours_text: hoursText(rules.todayIn()), hours: hours(),
-  rain_days: RULES.days, rain_text: RAIN_TEXT, max_radius_m: RULES.radius_m, extras: setting.extras() });
+  rain_days: RULES.days, rain_text: RAIN_TEXT, max_radius_m: RULES.radius_m, extras: setting.extras() && require('./trials').mayAddExtras(day) });
 /** Homes of this day that are still being worked on after the pilot's hours, for whoever is on duty until the last one is done. */
 function stillWorking(day, rows, now = DateTime.now()) {
   const at = now.setZone(day.timezone);
@@ -162,4 +185,4 @@ function configured() {
   return { crews, services, extras: setting.extras(), missing: [...(crews.length ? [] : ['No crew is named.']), ...(services.length ? [] : ['No kind of work is named.'])] };
 }
 
-module.exports = { RULES, TAKES_NONE, setting, binds, takesNone, withinHours, dayEnds, whyNot, mustTake, within, mayOpen, takesPart, forCrew, stillWorking, returnHours, lastHour, hours, hoursText, whenText, isDay, needsDuty, dutyStands, calledOff, dutyText, unsure, DUTY_TEXT, needsCover, mustFit, mayBeOn, mustAllowExtras, view, configured };
+module.exports = { RULES, setting, binds, withinHours, dayEnds, whyNot, mustTake, within, mayOpen, takesPart, forCrew, stillWorking, returnHours, lastHour, hours, hoursText, whenText, isDay, needsDuty, dutyStands, mayMoveTo, decidedAt, mayBegin, somebodyThere, calledOff, onlyDuty, unsure, unsureTitle, unsureText, noonBefore, weekday, dutyText, needsCover, mustFit, mayBeOn, mustAllowExtras, view, configured, TAKES_NONE, takesNone };
