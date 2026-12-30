@@ -77,6 +77,47 @@ end $$;
 revoke all on function public.business_booking_options(uuid,uuid) from public, anon, authenticated;
 grant execute on function public.business_booking_options(uuid,uuid) to service_role;
 
+-- Moving a linked team updates the cohosts inside the primary's AFTER
+-- trigger, by then holding booking-selection. Take all staff locks first
+-- in the same order as insertTeam, including when the lead sorts last.
+create function public.booking_lock_linked_team() returns trigger
+language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+declare
+  member_id uuid;
+begin
+  if not exists (select from public."BusinessResourceClaim" c
+      where c.booking_id = old.id and c.released_at is null)
+    or not exists (select from public."Booking" b where b.cohost_of_booking_id = old.id) then
+    return new;
+  end if;
+
+  -- A previous writer may still be syncing copies in a separate request.
+  -- Never wait for its row while it can be waiting for a staff lock.
+  begin
+    perform from public."Booking" b where b.cohost_of_booking_id = old.id
+      order by b.id for update nowait;
+  exception when lock_not_available then
+    raise exception 'Service resources unavailable' using errcode = '23P01';
+  end;
+  for member_id in
+    select new.host_user_id
+    union
+    select b.host_user_id from public."Booking" b where b.cohost_of_booking_id = old.id
+      and b.status in ('pending','confirmed')
+    order by 1
+  loop
+    perform pg_advisory_xact_lock(hashtextextended('booking-host:' || member_id, 0));
+  end loop;
+  return new;
+end $$;
+revoke all on function public.booking_lock_linked_team() from public, anon, authenticated, service_role;
+-- Runs before booking_guard_staff_trg and booking_guard_time_trg.
+create trigger booking_guard_linked_team before update of status,start_at,end_at,buffer_before_min,buffer_after_min
+  on public."Booking" for each row
+  when (old.owner_type = 'business' and old.cohost_of_booking_id is null
+        and new.status in ('pending','confirmed'))
+  execute function public.booking_lock_linked_team();
+
 -- All writers pass this guard, including older clients and moves. The existing
 -- Booking exclusion already owns staff conflicts. One transaction reserves all
 -- the physical units or rolls the entire booking change back.
