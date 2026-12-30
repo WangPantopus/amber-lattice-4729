@@ -1327,12 +1327,12 @@ router.get('/discover', verifyToken, async (req, res) => {
     }
     const pageRows = rows.slice(safeOffset, safeOffset + safeLimit);
 
-    // 2) Which of them the person follows
-    const { data: follows } = pageRows.length ? await supabaseAdmin
-      .from('BusinessFollow')
-      .select('business_user_id')
-      .eq('user_id', viewerId)
-      .in('business_user_id', pageRows.map((b) => b.business_user_id)) : { data: [] };
+    // 2) Which of them the person follows, and the server's word that it showed them the ones that take orders (saleOrigin)
+    const ids = pageRows.map((b) => b.business_user_id);
+    const [{ data: follows }, marks] = ids.length ? await Promise.all([
+      supabaseAdmin.from('BusinessFollow').select('business_user_id').eq('user_id', viewerId).in('business_user_id', ids),
+      require('../services/businessCommerce/saleOrigin').marksOf(ids, { channels: ['global_search'], userId: viewerId }),
+    ]) : [{ data: [] }, new Map()];
     const followingSet = new Set((follows || []).map((f) => f.business_user_id));
 
     const result = pageRows.map((b) => ({
@@ -1351,6 +1351,7 @@ router.get('/discover', verifyToken, async (req, res) => {
       public_phone: b.public_phone || null,
       website: b.website || null,
       following: followingSet.has(b.business_user_id),
+      ...(marks.has(b.business_user_id) ? { origin_marks: marks.get(b.business_user_id) } : {}),
     }));
 
     // Optional catalog listings for Universal Search (when `include_listings=1` and `business_map` is on).
@@ -4667,6 +4668,9 @@ router.get('/:businessId/follow/status', verifyToken, async (req, res) => {
 
 // ============ BUSINESS PRIVATE (LEGAL / FINANCE) ============
 
+// Keep the legal settings response independent of any other preferences stored on the business.
+const BUSINESS_PRIVATE_FIELDS = 'business_user_id, legal_name, tax_id_last4, support_email, banking_info, legal_doc_ids, created_at, updated_at';
+
 /**
  * GET /:businessId/private — Get sensitive business data
  * Requires sensitive.view permission (owner only by default)
@@ -4683,7 +4687,7 @@ router.get('/:businessId/private', verifyToken, async (req, res) => {
 
     const { data: privateData, error } = await supabaseAdmin
       .from('BusinessPrivate')
-      .select('*')
+      .select(BUSINESS_PRIVATE_FIELDS)
       .eq('business_user_id', businessId)
       .single();
 
@@ -4740,7 +4744,7 @@ router.patch('/:businessId/private', verifyToken, async (req, res) => {
         .from('BusinessPrivate')
         .update(updates)
         .eq('business_user_id', businessId)
-        .select()
+        .select(BUSINESS_PRIVATE_FIELDS)
         .single();
       if (error) throw error;
       result = data;
@@ -4748,7 +4752,7 @@ router.patch('/:businessId/private', verifyToken, async (req, res) => {
       const { data, error } = await supabaseAdmin
         .from('BusinessPrivate')
         .insert({ business_user_id: businessId, ...updates })
-        .select()
+        .select(BUSINESS_PRIVATE_FIELDS)
         .single();
       if (error) throw error;
       result = data;

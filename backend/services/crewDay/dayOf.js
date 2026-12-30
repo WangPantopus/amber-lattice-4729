@@ -76,6 +76,8 @@ async function onItsDay(bookingId, userId, { late = false } = {}) {
   if (!booking.started_at && (await money.heldByNothing([booking])).length) booking = await money.correctHold(booking);
   if (booking.proposal?.letting_go && !booking.started_at) throw changing(booking);
   const held = money.covers(booking, day) ? booking : await money.placeHold(booking, day);
+  // It ran out, which only this very tap found, and the bank hasn't answered yet.
+  if (held.proposal?.letting_go && !held.started_at) throw changing(held);
   if (held.hold_state !== 'placed') throw new CrewDayError(409, 'CARD_NEEDS_ATTENTION', "This home's card needs attention, so it's off the route. We've asked the household to fix it.");
   return { booking: held, day };
 }

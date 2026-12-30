@@ -335,7 +335,7 @@ async function newDates(day, booking) {
     body: `${proposal.note ? `${proposal.note} ` : ''}${await crewName(day)} can come ${list.length > 1 ? `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}` : list[0]} at the same ${m(booking.price_cents)}. Answer by ${by(proposal.deadline_at, day)}, or your spot is released and you pay nothing.`, button: 'Pick a date' });
 }
 async function missed(day, booking) {
-  await household(day, booking, { type: visit('missed'), title: booking.cant_get_in_at ? 'Your visit didn\'t happen' : 'The crew didn\'t make it today', body: `Nothing was charged. ${await crewName(day)} can offer you a new time, or you can cancel free.` });
+  await household(day, booking, { type: visit('missed'), title: booking.cant_get_in_at ? 'Your visit didn\'t happen' : 'The crew didn\'t make it today', body: `${again.nothing(booking)} ${await crewName(day)} can offer you a new time, or you can cancel free.` });
   await crew(day, { type: visit('missed_home'), title: 'A home still needs its visit', body: `${day.title}: offer it a new time, or release it.`, booking, mail: true });
 }
 

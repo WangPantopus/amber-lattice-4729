@@ -155,11 +155,20 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     setBusy('');
   };
   /** Another card on the day itself is a new try: with it there is a visit, or the price stands as before, or nothing fits any more. */
-  const useCard = async (setupId: string) => {
-    try { return await crewDays.changeCard(id, { setup_intent_id: setupId }, who); } catch (error) {
-      if (!cardAsked) throw error;
+  const useCard = async (setupId: string, yes?: crewDays.CrewDayYes) => {
+    try { return await crewDays.changeCard(id, { setup_intent_id: setupId, ...(yes ? { yes } : {}) }, who); } catch (error) {
+      // What the yes was given to changed, or the earlier hold is being let go: the visit as it stands now.
+      const stale = ['QUOTE_CHANGED', 'REVIEW_PAYMENT', 'HOLD_CHANGING'].includes(String(apiError(error).code));
+      if (!cardAsked && !stale) throw error;
       const now = await crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null);
+      if (!cardAsked) {
+        if (now) setVisit(now);
+        // Another card isn't offered any more: why stands on the page, where the button was.
+        if (now && yes && !now.yes?.card && apiError(error).code !== 'HOLD_CHANGING') { setSheet(null); setProblem(apiError(error).message); showStanding(); }
+        throw error;
+      }
       if (now?.walk_up?.state === 'joined') return { booking: now };
+      if (stale && now?.walk_up?.state === 'asking') setVisit(now);
       if (now && now.walk_up?.state !== 'asking') notJoined(now, apiError(error));
       throw error;
     }
@@ -507,8 +516,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
 
       {who && visit.contact && <WhereUpdatesGo visit={visit} who={who} open={sheet === 'updates'} onClose={() => setSheet(null)} onVisit={setVisit} onToken={(token) => onToken?.(token)} onGone={(why) => onGone?.(why)} />}
       {quote || day.can_share ? <ShareSheet day={day} open={sheet === 'share'} onClose={() => setSheet(null)} /> : null}
-      <BottomSheet open={sheet === 'card'} onClose={() => setSheet(null)} title={cardAsked ? 'Try another card' : visit.status === 'payment_failed' ? 'Pay with another card' : 'Update your card'} subhead={cardAsked && total !== null ? `We hold ${dollars(total)} on it now and charge it after the work.` : agreement?.card_change_text} tall fill className={longSheet}>
-        <div className="pb-4"><CardForm bookingId={id} who={who} button={visit.status !== 'payment_failed' ? 'Use this card' : visit.pay ? `Pay ${dollars(visit.pay.total_cents)}` : total !== null && agreement?.card_change_text.includes(dollars(total)) ? `Pay ${dollars(total)}` : 'Pay with this card'} send={useCard} bankNote={cardAsked ? APPROVE_SOON : undefined} onOver={(message) => void crewDays.readVisit(id, who).then((r) => notJoined(r.booking, { message, code: 'TIME_TAKEN' })).catch(() => {})} onDone={(booking) => { setVisit(booking); setSheet(null); showStanding(); }} onUnsure={visit.status === 'payment_failed' ? (error) => notKnown(error, true) : undefined} /></div>
+      <BottomSheet open={sheet === 'card'} onClose={() => setSheet(null)} title={cardAsked ? 'Try another card' : visit.status === 'payment_failed' ? 'Pay with another card' : 'Update your card'} subhead={visit.yes ? undefined : cardAsked && total !== null ? `We hold ${dollars(total)} on it now and charge it after the work.` : agreement?.card_change_text} tall fill className={longSheet}>
+        <div className="pb-4"><CardForm bookingId={id} who={who} button={(terms) => (visit.status !== 'payment_failed' ? 'Use this card' : terms ? `Pay ${dollars(terms.total_cents)}` : visit.pay ? `Pay ${dollars(visit.pay.total_cents)}` : total !== null && agreement?.card_change_text.includes(dollars(total)) ? `Pay ${dollars(total)}` : 'Pay with this card')} terms={visit.yes?.card ?? null} send={useCard} bankNote={cardAsked ? APPROVE_SOON : undefined} onOver={(message) => void crewDays.readVisit(id, who).then((r) => notJoined(r.booking, { message, code: 'TIME_TAKEN' })).catch(() => {})} onDone={(booking) => { setVisit(booking); setSheet(null); showStanding(); }} onUnsure={visit.status === 'payment_failed' ? (error) => notKnown(error, true) : undefined} /></div>
       </BottomSheet>
       <BottomSheet open={sheet === 'extra_card' && Boolean(visit.extra)} onClose={() => setSheet(null)} title="Another card for the extra work" subhead={visit.extra ? `Only ${dollars(visit.extra.additional_cents ?? visit.extra.amount_cents)} more is held on it. Your first card stays as it is.` : undefined} tall fill className={longSheet}>
         {visit.extra && <div className="space-y-4 pb-4"><TimeLeft expiresAt={visit.extra.expires_at} serverNow={visit.extra.server_now} expiresText={visit.extra.expires_text} onOver={() => { setSheet(null); void crewDays.readVisit(id, who).then((r) => setVisit(r.booking)).catch(() => {}); }} />

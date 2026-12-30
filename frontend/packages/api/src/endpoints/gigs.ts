@@ -255,6 +255,14 @@ export function getGigOutreach(gigId: string): Promise<GigOutreach> {
   return get<GigOutreach>(`/api/gigs/${encodeURIComponent(gigId)}/outreach`);
 }
 
+/** Prepare only the direct room. Chat records the inquiry after the message is sent. */
+export function openTaskInquiryRoom(businessId: string) {
+  return post<{ roomId: string }>(
+    `/api/businesses/${encodeURIComponent(businessId)}/inbox/start`,
+    { source: 'gig_outreach' },
+  );
+}
+
 /**
  * Get a single gig by ID with full details
  */
