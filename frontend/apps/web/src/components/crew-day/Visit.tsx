@@ -91,7 +91,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   /** What the server says of a tap. True once a new one may be offered. */
   const endTap = useCallback((tap: SentTap, heard: Heard) => {
     const end = endOf(tap, heard.booking, tryOf(heard), Boolean(heard.byPage));
-    if (end === 'over') { dropTap(id, who, tap); if (doubt.current?.tap.id === tap.id) setDoubt(null); return true; }
+    if (end === 'over') { dropTap(id, tap); if (doubt.current?.tap.id === tap.id) setDoubt(null); return true; }
     setDoubt({ tap: end === 'ended' ? endedTap(id, who, tap) : tap, text: tryOf(heard)?.text ?? null });
     return false;
   }, [id, who, setDoubt]);
@@ -207,8 +207,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       return await (about === 'pay' || visit.tries?.includes('card') ? tapped('card', about, send) : send());
     } catch (error) {
       if (error instanceof NotKnown || error instanceof NotStarted) throw error;
-      // What the yes was given to changed, or the earlier hold is being let go: the visit as it stands now.
-      const stale = ['QUOTE_CHANGED', 'REVIEW_PAYMENT', 'HOLD_CHANGING', 'HOLD_STAYS', 'NOT_EDITABLE'].includes(String(apiError(error).code));
+      // The yes was for terms that are gone, also after a refused card, or the earlier hold is being let go: the visit as it stands now.
+      const stale = ['CARD_DECLINED', 'QUOTE_CHANGED', 'REVIEW_PAYMENT', 'HOLD_CHANGING', 'HOLD_STAYS', 'NOT_EDITABLE'].includes(String(apiError(error).code));
       if (!cardAsked && !stale) throw error;
       const now = await crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null);
       if (!cardAsked) {
@@ -259,13 +259,13 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       // A refusal carries no visit. The note goes together with the page as it stands now, or the old one would offer its button and its old terms again.
       const now = await crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null);
       if (now) { setVisit(now); if (now.yes?.card || !cardFor.yes) setCardFor(now); }
-      if (now && (became ? became.again : true)) dropTap(id, who, tap); else setDoubt({ tap: endedTap(id, who, tap), text: became?.text ?? null });
+      if (now && (became ? became.again : true)) dropTap(id, tap); else setDoubt({ tap: endedTap(id, who, tap), text: became?.text ?? null });
       throw error;
     }
     // The bank said yes and the payment isn't there yet: not a refusal.
     const unheard = tap.numbered ? answer.try?.id !== tap.id || !answer.try.known : way === 'card-check' && about === 'pay' && answer.booking.status === 'payment_failed';
     if (unheard) { setVisit(answer.booking); throw await open(answer.try?.text); }
-    if (tap.numbered) endTap(tap, answer); else dropTap(id, who, tap);
+    if (tap.numbered) endTap(tap, answer); else dropTap(id, tap);
     return answer;
   };
   /** The bank's own page, a step with a number of its own. */
