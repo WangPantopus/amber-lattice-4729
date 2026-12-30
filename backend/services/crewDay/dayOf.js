@@ -20,6 +20,7 @@ const bookings = require('./bookings');
 const money = require('./money');
 const notices = require('./notices');
 const photos = require('./photos');
+const photoGone = require('./photoGone');
 
 const { CrewDayError, ON_ROUTE } = rules;
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
@@ -72,17 +73,29 @@ function etaInstant(value, field) {
   return at.toUTC();
 }
 
+/** So much too early a crew waits at the door. More of it is another time, and the home is asked. */
+const EARLY_MINUTES = 15;
 /** POST /bookings/:id/on-the-way { eta_start, eta_end }: tells the household; a later call moves the time. */
 async function onTheWay(bookingId, userId, body = {}) {
   const { booking, day } = await onItsDay(bookingId, userId);
-  const start = etaInstant(body.eta_start, 'eta_start');
-  const end = etaInstant(body.eta_end, 'eta_end');
+  let start = etaInstant(body.eta_start, 'eta_start');
+  let end = etaInstant(body.eta_end, 'eta_end');
   if (end <= start || end.diff(start, 'hours').hours > 4) throw invalid('Give a window of up to four hours.', 'eta_end');
   if (rules.skipped(booking)) throw new CrewDayError(409, 'ACCESS_NEEDED', 'You skipped this home. Say that there is a way in first.');
-  // On a pilot day nothing later than it agreed to is said for a home: it is asked first (./late.js).
+  if (start.setZone(day.timezone).toISODate() !== booking.service_date) {
+    throw new CrewDayError(409, 'OUTSIDE_WINDOW', 'That is another date than the one this home agreed to. Offer it another day. It moves when it says yes.', { field: 'eta_start', kind: 'date', asked_until_text: null, next: 'new_time' });
+  }
+  // On a pilot day nothing later or earlier than it agreed to is said for a home: it is asked first (./late.js).
   const bound = require('./pilot').binds(day);
   if (bound && start >= rules.localInstant(booking.service_date, booking.window_end, day.timezone)) return require('./late').outsideOnTheWay(booking, day, userId, start, end);
+  const agreed = rules.localInstant(booking.service_date, booking.window_start, day.timezone);
+  if (bound && start < agreed) {
+    if (agreed.diff(start, 'minutes').minutes > EARLY_MINUTES) return require('./late').earlyOnTheWay(booking, day, userId, start, end);
+    // A few minutes early it waits: the home is told the time it agreed to.
+    [start, end] = [agreed, agreed.plus(end.diff(start))];
+  }
   const moved = booking.status === 'on_the_way';
+  if (!moved) mustHaveCover(booking, day);
   const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', eta_start: start.toISO(), eta_end: end.toISO(), eta_updated_at: nowIso(),
     ...(bound && (booking.proposal?.cant_reach || booking.proposal?.late_ask) ? { proposal: require('./late').inTime(booking) } : {}) });
   await startDay(day);
@@ -145,9 +158,15 @@ async function accessRestored(bookingId, userId) {
 }
 
 /** POST /bookings/:id/start: the crew begins. From here the visit can't be cancelled free. */
+/** Nobody at Pantopus is there any more: what has begun is finished, and nothing else begins (./duty.js). Reporting work is always possible. */
+function mustHaveCover(booking, day) {
+  if (booking.started_at || require('./pilot').mayBegin(day, booking.service_date)) return;
+  throw new CrewDayError(409, 'NEEDS_DUTY', 'Nobody at Pantopus is on duty right now, so this visit can\'t start yet. We are looking for somebody. Finish what you have begun.');
+}
 async function startWork(bookingId, userId) {
   const { booking, day } = await onItsDay(bookingId, userId);
   if (booking.started_at) return booking;
+  mustHaveCover(booking, day);
   if (rules.skipped(booking)) throw new CrewDayError(409, 'ACCESS_NEEDED', 'You skipped this home. Say that there is a way in first.');
   const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', started_at: nowIso(), cant_get_in_at: null }, notStopped);
   await startDay(day);
@@ -253,7 +272,8 @@ async function markDone(bookingId, userId, body = {}) {
   if (!summary) throw invalid('Write a short summary of the work.', 'summary');
   const doneAt = DateTime.now().toUTC();
   const capturedAt = photoTime(body.captured_at, booking, day);
-  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'done', done_at: doneAt.toISO(), started_at: late ? null : booking.started_at || doneAt.toISO(), done_by: userId, missed_at: null,
+  // Nobody tapped Start: when the work began stays unknown. The report's own time is never written down for it.
+  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'done', done_at: doneAt.toISO(), done_by: userId, missed_at: null,
     ...(late ? require('./cases').lateCase(booking, day) : {}),
     done_note: summary, photo_paths: paths, // The household's 24 hours start once it was told (./review.js). A late report has its own rule.
     charge_due_at: late ? doneAt.plus({ hours: rules.CHARGE_DELAY_HOURS }).toISO() : null, access_note: null, cant_get_in_at: null },
@@ -274,7 +294,13 @@ async function markDone(bookingId, userId, body = {}) {
 async function upload(bookingId, { who, crewUserId = null, purpose, buffer }) {
   const { booking } = crewUserId ? await bookings.crewBooking(bookingId, crewUserId) : await bookings.householdBooking(bookingId, who);
   if (!buffer?.length) throw invalid('Add a photo.', 'photo');
-  return { path: await photos.store({ booking, purpose, buffer }) };
+  return { path: await photos.store({ booking, purpose, buffer, sender: photoGone.senderOf(booking, crewUserId ? { userId: crewUserId } : who) }) };
 }
 
-module.exports = { here, skip, accessRestored, reportBy, order, onTheWay, startWork, runningLate, nearVisit, gateReady, cantGetIn, markDone, upload };
+/** POST /…/uploads/left-out { path }: a photo that whoever sent it doesn't want to be used. */
+async function leaveOut(bookingId, { who, crewUserId = null, path }) {
+  const { booking, day } = crewUserId ? await bookings.crewBooking(bookingId, crewUserId) : await bookings.householdBooking(bookingId, who);
+  return photoGone.leaveOut(day, booking, photoGone.senderOf(booking, crewUserId ? { userId: crewUserId } : who), path, crewUserId ? ['done', 'extra', 'answer'] : ['request', 'problem']);
+}
+
+module.exports = { here, skip, accessRestored, reportBy, order, onTheWay, startWork, runningLate, nearVisit, gateReady, cantGetIn, markDone, upload, leaveOut };

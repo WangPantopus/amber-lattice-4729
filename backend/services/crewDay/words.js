@@ -70,7 +70,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       if (paid && !paid.open) return state('price_ready', 'good', `Your price is ${m(b.price_cents)}. Not reserved yet.`, paid.text, null, b.quote_expires_at, 'Price good until');
       return state('price_ready', 'good', `Your price is ${m(b.price_cents)}. Not reserved yet.`, `${b.tax_cents ? 'Including tax. ' : ''}${waiting ? `The day goes ahead with ${minimum}. If it falls short, you pay nothing.` : 'Reserve to take your spot. No payment today.'}`, 'you', b.quote_expires_at, 'Reserve by');
     case 'new_dates': {
-      const why = { rain: 'Rain moved your visit', missed: 'A new time for your missed visit', blocked: 'Let\'s find another time', crew: 'The crew needs another time', unsure: 'Your Saturday visit can\'t take place' }[b.proposal?.reason] || 'New dates for your visit';
+      const why = { rain: 'Rain moved your visit', missed: 'A new time for your missed visit', blocked: 'Let\'s find another time', crew: 'The crew needs another time', unsure: `Your ${pilot.weekday(b.service_date)} visit can't take place` }[b.proposal?.reason] || 'New dates for your visit';
       if (!b.proposal?.dates?.length) return state('new_dates', 'warn', why, `Nothing is held or charged. ${crewName} can offer you another day at the same ${m(b.price_cents)}, or you can end it free. Without a new day your spot is released, and you pay nothing.`, 'crew', b.proposal?.deadline_at, 'Another day by');
       return state('new_dates', 'warn', why, `${b.proposal?.note ? `${b.proposal.note} ` : ''}Pick a date at the same ${m(b.price_cents)}, or cancel free. Without an answer your spot is released and you pay nothing.`, 'you', b.proposal?.deadline_at, 'Pick a date by');
     }
@@ -84,7 +84,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       if (rules.extraOpen(b)) return extraState(b, state);
       if (b.cant_get_in_at) return state('blocked', 'warn', `${crewName} can't get in`, 'Open the gate or tell them how to get in. If they can\'t, they\'ll offer you another time.', 'you');
       if (lateState(b, day, crewName, state)) return lateState(b, day, crewName, state);
-      if (pilot.unsure(day, b.service_date)) return state('unsure', 'warn', 'This Saturday isn\'t sure yet', `You hear by Friday noon. Your visit stays yours until then, and nothing is charged.`, null);
+      if (pilot.unsure(day, b.service_date)) return state('unsure', 'warn', pilot.unsureTitle(b.service_date), `You hear by ${pilot.noonBefore(b.service_date)}. Your visit stays yours until then, and nothing is charged.`, null);
       if (waiting) return state('reserved', 'info', 'Your spot is reserved', `The day goes ahead with ${minimum}. We'll tell you either way. No charge or hold today.`, null);
       if (b.hold_state === 'placed') return state('ready', 'good', 'Ready for your visit', `${cards.label(b)} is holding ${m(b.price_cents)}. Nothing has been charged.`, null);
       return state('confirmed', 'good', 'Your visit is confirmed', `${crewName} is coming. We'll hold ${m(b.price_cents)} on ${cards.label(b)} 24 to 48 hours before, and charge it after the work.`, null);
@@ -129,7 +129,7 @@ function lateState(b, day, crewName, state) {
   const agreed = rules.formatWindow(b.window_start, b.window_end);
   if (late.live(b)) {
     const { offer, due_at: due } = late.askOf(b);
-    return state('late_asked', 'warn', `${crewName} asks to come ${rules.formatWindow(offer.window_start, offer.window_end)}`, `They're running late. Nothing changes unless you say yes: without an answer your visit stays ${agreed}.`, 'you', due, 'Answer by');
+    return state('late_asked', 'warn', `${crewName} asks to come ${rules.formatWindow(offer.window_start, offer.window_end)}`, `${late.lateOr({ offer })} Nothing changes unless you say yes: without an answer your visit stays ${agreed}.`, 'you', due, 'Answer by');
   }
   return b.proposal?.cant_reach ? state('late', 'warn', `${crewName} may not make it today`, `They're running late and can't come ${agreed} any more. They'll offer you another day, and your visit moves only if you say yes. You can also end it free.`, 'crew') : null;
 }
@@ -153,7 +153,7 @@ function problemWords(b, day, state, paused) {
   const at = (v) => `${rules.formatDay(v.date)}, ${rules.formatWindow(v.window_start, v.window_end)}`;
   const theirs = (title, body) => state('problem', 'warn', title, `${body} ${paused}`, 'you', b.problem_due_at, 'Pantopus support steps in by');
   if (visit?.status === 'reported') return theirs('The crew came back and finished', 'Take a look, and say if it\'s right now.');
-  if (visit?.status === 'booked') return state('problem', 'info', `The crew comes back ${at(visit)}`, `${pilot.unsure(day, visit.date) ? 'This Saturday isn\'t sure yet. You hear by Friday noon. ' : ''}${paused}`, 'crew');
+  if (visit?.status === 'booked') return state('problem', 'info', `The crew comes back ${at(visit)}`, `${pilot.unsure(day, visit.date) ? `${pilot.unsureText(visit.date)} ` : ''}${paused}`, 'crew');
   if (offer?.status === 'open') return offer.kind === 'finish' ? theirs('The crew offers to come back', `${at(offer)}.`) : theirs(offer.total_cents ? `The crew offers ${rules.formatReceipt(offer.total_cents)}` : 'The crew offers to take the whole price off', 'Accept it, decline it, or ask us for help.');
   if (b.proposal?.case?.stopped && !visit && offer?.status !== 'open') return state('problem', 'warn', 'The crew stopped before finishing', 'You agree with them on a price for what was done. Until then nothing is charged. You can ask us for help at any time.', 'crew', b.problem_due_at, 'Pantopus support steps in by');
   if (late) return state('problem', 'warn', 'The crew sent its report late', 'It came after midnight, with no start time, so Pantopus is checking it. Nothing is charged unless you say it looks good.', 'you', b.problem_due_at, 'We\'ll answer by');
@@ -167,7 +167,7 @@ function problemWords(b, day, state, paused) {
 function crewProblem(b, day, state, line, canEdit) {
   if (require('./giveBack').pending(b)) return state('reported', 'Refund on its way', 'info', 'You agreed on this. The report closes once the household has its money.');
   const { offer, return: visit } = b.proposal?.case || {};
-  if (visit?.status === 'booked') return state('ready', 'Come back', 'warn', `${rules.formatDay(visit.date)}, ${rules.formatWindow(visit.window_start, visit.window_end)}. ${pilot.unsure(day, visit.date) ? 'This Saturday isn\'t sure yet. You hear by Friday noon. ' : ''}${line}`);
+  if (visit?.status === 'booked') return state('ready', 'Come back', 'warn', `${rules.formatDay(visit.date)}, ${rules.formatWindow(visit.window_start, visit.window_end)}. ${pilot.unsure(day, visit.date) ? `${pilot.unsureText(visit.date)} ` : ''}${line}`);
   if (offer?.status === 'checking') return state('reported', 'Pantopus checks the day', 'info', line);
   if (visit?.status === 'reported' || offer?.status === 'open') return state('reported', 'Waiting for their answer', 'info', line);
   if (b.proposal?.case?.stopped) return state('needs_reply', 'Stopped', 'warn', `${canEdit ? 'Offer a price for what was done.' : 'Your manager offers a price for what was done.'} ${line}`);
@@ -215,6 +215,9 @@ function householdActions(b, day, { near = false, taking = false, reserving = tr
 /** The crew set this price itself, for this home (not from its list). */
 const isOwnQuote = (b) => (b.line_items || []).some((item) => item.kind === 'quote');
 
+/** A home's own question for another day that its crew hasn't answered, or null. */
+const askedDay = (b) => { const { live, askOf } = require('./askDate'); return live(b) && askOf(b).state === 'open' ? askOf(b) : null; };
+
 /** A home on the crew's list: its group, its chip and one line. `money` false: whoever reads it may not see amounts. */
 function crewHome(b, day, { needsReply = false, money = true, canEdit = true } = {}) {
   const at = (iso) => rules.formatDeadline(iso, day.timezone);
@@ -234,11 +237,13 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true } =
       if (b.hold_state === 'failed') return state('waiting', 'Card needs attention', 'warn', `Off the route. Fixes its card by ${at(b.hold_fix_by)}`, b.hold_fix_by);
       if (rules.extraOpen(b)) return state('ready', 'Deciding on extra', 'warn', `${b.extra.description}${money ? `, ${m(b.extra.amount_cents)}` : ''}. They have until ${rules.formatTime(rules.extraExpiresAt(b.extra), day.timezone)}.`, rules.extraExpiresAt(b.extra));
       if (rules.skipped(b)) return state('ready', 'Skipped for now', 'warn', 'At the end of today\'s route until there is a way in. The card hold stays.');
-      if (!b.started_at && require('./late').live(b)) return state('waiting', 'Asked about a later time', 'warn', `Answers by ${at(b.proposal.late_ask.due_at)}`, b.proposal.late_ask.due_at);
+      if (!b.started_at && require('./late').live(b)) return state('waiting', `Asked about ${b.proposal.late_ask.offer?.early ? 'an earlier' : 'a later'} time`, 'warn', `Answers by ${at(b.proposal.late_ask.due_at)}`, b.proposal.late_ask.due_at);
       if (!b.started_at && b.proposal?.cant_reach) return state('needs_reply', 'Can\'t be reached today', 'warn', 'Offer another time. It stays as it is until it says yes.');
       if (b.cant_get_in_at) return state('ready', 'Can\'t get in', 'warn', 'We asked the household.');
+      // It waits for the crew as a price does. Once the crew has answered, it is the home's turn.
+      if (askedDay(b)) return state('needs_reply', 'Asks for another day', 'warn', `Answer by ${at(askedDay(b).due_at)}. Its visit stays as it is until then.`, askedDay(b).due_at);
       if (needsReply) return state('needs_reply', 'Question', 'warn', asked);
-      if (pilot.unsure(day, b.service_date)) return state('reserved', 'Not sure yet', 'warn', 'This Saturday isn\'t sure yet. You hear by Friday noon.');
+      if (pilot.unsure(day, b.service_date)) return state('reserved', 'Not sure yet', 'warn', pilot.unsureText(b.service_date));
       if (!day.confirmed_at) return state('reserved', 'Reserved', 'info');
       return b.hold_state === 'placed' ? state('ready', b.gate_ready_at ? 'Gate is ready' : 'Ready', 'good', 'Card hold placed.') : state('reserved', 'Reserved', 'good', 'Card hold is placed 24 to 48 hours before.');
     case 'on_the_way':
@@ -247,7 +252,7 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true } =
       if (rules.extraOpen(b)) return state('ready', 'Deciding on extra', 'warn', `${b.extra.description}${money ? `, ${m(b.extra.amount_cents)}` : ''}. They have until ${rules.formatTime(rules.extraExpiresAt(b.extra), day.timezone)}.`, rules.extraExpiresAt(b.extra));
       if (b.started_at) return state('ready', 'Working', 'good', null);
       if (rules.skipped(b)) return state('ready', 'Skipped for now', 'warn', 'At the end of today\'s route until there is a way in. The card hold stays.');
-      if (!b.started_at && require('./late').live(b)) return state('waiting', 'Asked about a later time', 'warn', `Answers by ${at(b.proposal.late_ask.due_at)}`, b.proposal.late_ask.due_at);
+      if (!b.started_at && require('./late').live(b)) return state('waiting', `Asked about ${b.proposal.late_ask.offer?.early ? 'an earlier' : 'a later'} time`, 'warn', `Answers by ${at(b.proposal.late_ask.due_at)}`, b.proposal.late_ask.due_at);
       if (!b.started_at && b.proposal?.cant_reach) return state('needs_reply', 'Can\'t be reached today', 'warn', 'Offer another time. It stays as it is until it says yes.');
       if (b.cant_get_in_at) return state('ready', 'Can\'t get in', 'warn', 'We asked the household.');
       return state('ready', b.gate_ready_at ? 'Gate is ready' : 'On the way', 'good', `Told ${rules.formatInstantWindow(b.eta_start, b.eta_end, day.timezone)}`);
@@ -350,7 +355,7 @@ function crewDay(day, rows) {
     return waiting ? state('moving', 'Moving', 'warn', `Waiting on ${count(waiting, 'home')}`, `Pantopus had nobody for ${rules.formatDay(day.service_date)}. That visit is off for them until they pick a date.`)
       : state('called_off', 'Called off', 'neutral', 'Pantopus had nobody for this day', `${committed ? `${count(committed, 'home')} moved to another day.` : 'Nobody was charged.'} ${another}`);
   }
-  if (['open', 'in_progress'].includes(day.status) && pilot.unsure(day, day.service_date) && rows.some((b) => b.service_date === day.service_date && rules.ON_ROUTE.includes(b.status) && !b.started_at)) return state('unsure', 'Not sure yet', 'warn', 'This Saturday isn\'t sure yet', 'You hear by Friday noon. Until then it takes no new homes.');
+  if (['open', 'in_progress'].includes(day.status) && pilot.unsure(day, day.service_date) && rows.some((b) => b.service_date === day.service_date && rules.ON_ROUTE.includes(b.status) && !b.started_at)) return state('unsure', 'Not sure yet', 'warn', pilot.unsureTitle(day.service_date), `You hear by ${pilot.noonBefore(day.service_date)}. Until then it takes no new homes.`);
   if (rows.some((b) => b.status === 'new_dates')) {
     const waiting = rows.filter((b) => b.status === 'new_dates').length;
     return state('moving', 'Moving', 'warn', `Waiting on ${count(waiting, 'home')}`, 'The original visit is off for them until they pick a date.');
@@ -367,7 +372,7 @@ function crewDay(day, rows) {
       ? state('wrapping_up', 'No homes left', 'neutral', 'No homes left on the route', 'Nobody on this day is left to visit, and nobody is charged for work that wasn\'t done.')
       : state('wrapping_up', 'Work done', 'good', 'Every home is reported done', 'Each household has 24 hours to look before its card is charged.');
   }
-  const left = day.capacity - committed;
+  const left = require('./places').leftOf(day, committed);
   return state('open', 'Confirmed', 'good', committed ? `Confirmed with ${count(committed, 'home')}` : 'You\'re committed to this day',
     pilot.takesNone(day) ? pilot.TAKES_NONE : left > 0 ? `${count(left, 'spot')} open. Every reservation stands, whoever else joins.` : 'The route is full. New homes join a waitlist.');
 }
@@ -394,13 +399,14 @@ function threadLine(event, day, side, { money = true } = {}) {
     case 'date_refused': return `${the} can't come another day. The visit stays as it is.${d.note ? ` ${d.note}` : ''}`;
     case 'date_kept': return `${them} kept the visit as it is.`;
     case 'date_moved': return `The visit moved to ${require('./askDate').timeText(d.to)}.`;
-    case 'date_ask_ended': return d.by === 'household' ? `${them} took back the question about another day.` : 'The question about another day ended. The visit stays as it is.';
+    case 'date_waits': return `The visit is to move to ${require('./askDate').timeText(d.to)}. We're finishing it.`;
+    case 'date_ask_ended': return d.by === 'bank' ? 'Moving the visit couldn\'t be finished in time. It stays as it is.' : d.by === 'household' ? `${them} took back the question about another day.` : 'The question about another day ended. The visit stays as it is.';
     case 'ask_sent': return d.kind === 'photo' ? `${the} asked for one more photo.${d.note ? ` ${d.note}` : ''}` : `${the} asked to see the address.`;
     case 'ask_answered': return d.answer === 'photo' ? `${them} sent a photo.` : `${them} said to quote without ${d.kind === 'photo' ? 'another photo' : 'the address'}.`;
     case 'late_asked': return `Crew asked to come ${rules.formatWindow(d.offer.window_start, d.offer.window_end)}.`;
     case 'late_accepted': return `${them} said yes to ${rules.formatWindow(d.offer.window_start, d.offer.window_end)}.`;
     case 'late_kept': return `${them} kept the agreed time.`;
-    case 'late_unanswered': return 'Nobody answered about coming later. The visit stays as agreed.';
+    case 'late_unanswered': return `Nobody answered about coming ${d.offer?.early ? 'earlier' : 'later'}. The visit stays as agreed.`;
     case 'address_shared': return `${them} shared the address for this price.`;
     case 'address_closed': return `${them} stopped sharing the address.`;
     case 'work_stopped': return `${the} stopped work. ${require('./stops').REASONS[d.reason][you ? 'home' : 'crew']}${you || !d.note ? '' : ` ${d.note}`}`;

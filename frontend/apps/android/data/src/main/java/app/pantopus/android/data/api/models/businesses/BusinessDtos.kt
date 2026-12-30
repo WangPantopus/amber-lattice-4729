@@ -788,6 +788,19 @@ data class CreateBusinessLocationRequest(
     @Json(name = "place_id") val placeId: String? = null,
 )
 
+/** `DELETE …/locations/:locationId`: what the removed location leaves to be done. */
+@JsonClass(generateAdapter = true)
+data class BusinessLocationRemovedResponse(
+    /** How many items were sold only there. */
+    @Json(name = "items_sold_nowhere") val itemsSoldNowhere: Int? = null,
+    /** How many orders are still to be picked up there; null when the server couldn't count them, [NOT_SAID] from one that doesn't say. */
+    @Json(name = "open_orders") val openOrders: Int? = NOT_SAID,
+) {
+    companion object {
+        const val NOT_SAID = -1
+    }
+}
+
 /** Generic `{ message }` envelope from publish / update success paths. */
 @JsonClass(generateAdapter = true)
 data class BusinessMutationMessageResponse(

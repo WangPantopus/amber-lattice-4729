@@ -154,6 +154,10 @@ async function runDeadlines({ now = new Date() } = {}) {
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) result.people_forgotten = await require('./people').forget(now.getTime()).catch((err) => { logger.warn('crewDay.people_not_forgotten', { error: err.message }); return 0; });
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) result.crews_told = (await requests.keepLooking()).told;
 
+  // Another job on the crew's calendar takes places away, and gives them back when it goes.
+  const counted = await read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').in('status', ['open', 'in_progress']).not('minutes_per_home', 'is', null).gte('service_date', at.slice(0, 10)).order('service_date').order('id').limit(200), 'counted_days');
+  await step('places_kept', counted, async (day) => (await require('./places').keep(day)).capacity !== day.capacity);
+
   // A spot that opened, or that the last home asked let go: the next in line hears.
   const lines = [...new Set((await read(supabaseAdmin.from('CrewDayBooking').select('crew_day_id').eq('status', 'waitlisted'), 'waitlists')).map((b) => String(b.crew_day_id)))];
   await step('spots_offered', lines.map((id) => ({ id })), async ({ id }) => (await bookings.offerSpots(id)) > 0);
@@ -186,7 +190,7 @@ async function runDeadlines({ now = new Date() } = {}) {
     return endFor('missed')(b, day);
   });
 
-  // Saturdays of the pilot nobody accepted by Friday noon.
+  // Days of the pilot nobody was on duty for by noon the day before.
   result.saturdays_off = await require('./duty').run(now).catch((err) => { logger.warn('crewDay.saturdays_later', { error: err.message }); return 0; });
 
   // Finished work whose household wasn't told: tried again. Its 24 hours haven't started.

@@ -50,11 +50,12 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         /// When the card is used, before anything is.
         @KeptList var cardSteps: [CrewDayStepDTO]
         @KeptList var whoSees: [CrewDayLineOfWordsDTO]
+        @KeptPart var compare: CrewDayCompareDTO?
         /// The words beside "may I arrange this work"; nil from a server that doesn't ask.
         @KeptPart var permissionText: String?
 
         private enum CodingKeys: String, CodingKey {
-            case no, items, scope
+            case no, items, scope, compare
             case totalCents = "total_cents"
             case taxCents = "tax_cents"
             case consentText = "consent_text"
@@ -162,6 +163,10 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @Kept var addressShared: Bool
     @Kept var canShareAddress: Bool
     @KeptPart var proposal: CrewDayDatesDTO?
+    /// What is asked between them now, and how the last one ended.
+    @KeptList var asks: [CrewDayAskDTO]
+    /// Nil where another day can't be asked for now.
+    @KeptPart var canAskDate: CrewDayCanAskDateDTO?
     @KeptPart var access: Access?
     @KeptPart var work: Work?
     @KeptPart var problem: CrewDayProblemDTO?
@@ -180,6 +185,8 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptList var thread: [CrewDayThreadItemDTO]
     @Kept var canMessage: Bool
     @KeptPart var calendar: Calendar?
+    /// The same work without the street, while this home has no visit yet or none any more.
+    @KeptPart var byItself: CrewDayByItselfDTO?
     /// Joining on the day itself; nil anywhere else.
     @KeptPart var walkUp: CrewDayWalkUpDTO?
     @KeptPart var paidRoutes: CrewDayPaidRoutesDTO?
@@ -189,17 +196,19 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, status, day, state, actions, visit, address, request, quote, agreement, extra, proposal, access, work, problem, receipt
-        case thread, calendar, receipts, steps, stop, pay, reminder
+        case thread, calendar, receipts, steps, stop, pay, asks, reminder
         case existingDamage = "existing_damage"
         case whoSees = "who_sees"
         case extraLast = "extra_last"
         case paidRoutes = "paid_routes"
         case addressShared = "address_shared"
         case canShareAddress = "can_share_address"
+        case canAskDate = "can_ask_date"
         case problemKinds = "problem_kinds"
         case remindNextSeason = "remind_next_season"
         case hearAgain = "hear_again"
         case walkUp = "walk_up"
+        case byItself = "by_itself"
         case canMessage = "can_message"
     }
 }
@@ -270,13 +279,19 @@ struct CrewDayHomeSaveDTO: Decodable, Hashable {
     }
 
     @Kept var canSave: Bool
+    /// Why it can't be saved, and "age" where a date of birth in the profile would help.
+    @KeptPart var why: String?
+    @KeptPart var whyKey: String?
     @Kept var saved: Bool
     @KeptPart var entry: Entry?
     @KeptPart var priceCents: Int?
     @Kept var readersText: String
+    /// Stands for those readers and that price: it goes back with the save. Nil from an older server.
+    @KeptPart var shown: String?
 
     private enum CodingKeys: String, CodingKey {
-        case saved, entry
+        case saved, entry, shown, why
+        case whyKey = "why_key"
         case canSave = "can_save"
         case priceCents = "price_cents"
         case readersText = "readers_text"

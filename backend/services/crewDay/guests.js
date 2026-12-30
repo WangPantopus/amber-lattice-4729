@@ -44,6 +44,8 @@ const same = (a, b) => {
   const [x, y] = [Buffer.from(String(a)), Buffer.from(String(b))];
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 };
+/** The signs by which a photo's name tells its sender again (./photos.js), the one for new photos first. */
+const photoSigns = (id, sender) => keys().map((key) => crypto.createHmac('sha256', key).update(`pantopus:crew-day-photo:v1:${id}:${sender}`).digest('hex').slice(0, 24));
 const linkText = (booking) => `pantopus:crew-day-link:v1:${booking.id}:${booking.link_version}`;
 
 /** The private link's token: the booking's id, then its signature. */
@@ -219,4 +221,4 @@ async function keepReceipt(booking) {
   return !error && data?.ok === true;
 }
 
-module.exports = { tokenOf, idFor, stopsFor, tokenFor, pagePath, withNext, pastEveryLink, startNext, idIn, opens, closed, same, hashCode, emailFrom, contactFrom, checkStarts, sendCode, checkCode, customerFor, claim, keepReceipt, RESEND_SECONDS, CODE_TRIES, CODE_MINUTES, CODES_PER_REQUEST };
+module.exports = { photoSigns, tokenOf, idFor, stopsFor, tokenFor, pagePath, withNext, pastEveryLink, startNext, idIn, opens, closed, same, hashCode, emailFrom, contactFrom, checkStarts, sendCode, checkCode, customerFor, claim, keepReceipt, RESEND_SECONDS, CODE_TRIES, CODE_MINUTES, CODES_PER_REQUEST };

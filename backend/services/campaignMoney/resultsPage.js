@@ -41,6 +41,8 @@ const INSIDE = {
   clipped: ['opened', 'shown', 'delivered'], code: ['clipped', 'opened', 'shown', 'delivered'],
   order: ['clipped', 'opened', 'shown', 'delivered'],
   uses: ['clipped', 'opened', 'shown', 'delivered'], uses_in_store: ['code'], uses_online: ['order'],
+  // With those whose sale went back: the page says how many they are, too.
+  used: ['clipped', 'opened', 'shown', 'delivered'], used_online: ['order'],
   either: ['opened', 'shown', 'delivered'], directions: ['either', 'opened', 'shown', 'delivered'],
   profile: ['either', 'opened', 'shown', 'delivered'], website: ['opened', 'shown', 'delivered'],
   shared: ['opened', 'shown', 'delivered'], dismissed: ['shown', 'delivered'], stopped: ['shown', 'delivered'],
@@ -123,6 +125,11 @@ function countsOf(campaign, { note, coupon, budget }) {
     counts.uses_online = Number(campaign.redeemed_online_count) || 0;
     counts.uses = counts.uses_in_store + counts.uses_online;
     own.push('uses', 'uses_in_store', 'uses_online');
+    const back = n('sales_back');
+    if (back) {
+      Object.assign(counts, { used: counts.uses + back, used_online: counts.uses_online + back });
+      own.push('used', 'used_online');
+    }
   }
   return { counts, own, counted };
 }
@@ -163,18 +170,20 @@ function read(campaign, budget, now = new Date()) {
     campaign, budget, now, note, coupon, counts, counted, status, running, age, arrived,
     shown: sift(counts, own),
     uses: counts.uses || 0,
+    // Used, and the whole sale went back: in no count of uses.
+    back: coupon ? Number(extra.sales_back) || 0 : 0,
     reads: budget ? budget.billed_reads : 0,
     spent: budget ? budget.spent_cents : 0,
     paper: counts.delivered >= K ? counts.delivered * shared.PAPER_COST_PER_HOME_CENTS : null,
     // The first two days: most homes haven't had their mail out yet, so nothing is judged and nothing suggested.
     early: arrived && running && age < 48,
-    ended: ['settling', 'completed', 'cancelled'].includes(status),
+    ended: ['settling', 'completed', 'cancelled'].includes(status) || takenBack({ campaign, status }),
     sales: {
       net: sales, missing,
       refunded: Number(campaign.refunded_sales_cents) || 0,
       collected: Number(extra.collected_cents ?? sales) || 0,
       open: Number(campaign.booked_open_cents) || 0,
-      booked: Number(extra.booked_cents) || 0,
+      booked: Math.max(0, (Number(extra.booked_cents) || 0) - (Number(extra.booked_back_cents) || 0)),
       bookings: Number(extra.bookings) || 0,
       discount: Number(extra.discount_cents) || 0,
       discountsUnknown: Number(extra.discounts_unknown) || 0,
@@ -189,8 +198,15 @@ function read(campaign, budget, now = new Date()) {
 /** What is still to go back to the card. */
 const leftOver = (budget) => (budget ? budget.refund_pending_cents || budget.refundable_cents || 0 : 0);
 
+/** The bank decided for the business: nothing more comes of the campaign, and nothing is refunded here. */
+const takenBack = ({ campaign, status }) => status === 'disputed' && campaign.close_reason === shared.DISPUTE_LOST;
+
+/** What wasn't spent should have gone back by now: a read still waits (its reader's reward, up to seven days). */
+const isLate = ({ campaign, status, now }) => status === 'settling' && Boolean(campaign.ends_at) && now.getTime() > new Date(campaign.ends_at).getTime() + shared.CLEARING_MS + 24 * HOUR;
+
 function statusOf(c) {
   const { campaign, status, note } = c;
+  if (takenBack(c)) return { text: 'Over · your bank decided', tone: 'neutral' };
   if (note && !['draft', 'cancelled'].includes(status)) return c.arrived ? { text: 'Sent · free', tone: 'info' } : { text: `Goes out ${day(campaign, campaign.starts_at)}`, tone: 'info' };
   if (status === 'disputed') return { text: 'On hold · payment disputed', tone: 'error' };
   if (c.budget?.refund_note) return { text: 'Refund came back', tone: 'error' };
@@ -208,9 +224,11 @@ function statusOf(c) {
 function stateOf(c) {
   const { campaign, status, budget } = c;
   const until = campaign.ends_at ? longDay(campaign, campaign.ends_at) : null;
-  if (status === 'disputed') return { title: 'Your bank is looking into this payment.', body: 'No new reads are charged while it does. Your results stay here, and clipped coupons still work.' };
+  if (takenBack(c)) return { title: 'Your bank decided in your favor.', body: 'The campaign is over, and no more reads are charged.' };
+  if (status === 'disputed') return { title: 'Your bank is looking into this payment.', body: 'No new reads are charged while it does. Your results stay here.' + (c.coupon ? ' Homes can’t use its coupon in the app meanwhile.' : '') };
   if (budget?.refund_note) {
-    return { title: budget.refund_note, body: 'We still owe it to you, and someone at Pantopus is looking at it.' };
+    // The bank has the whole payment in a dispute as well: what is owed isn't known until somebody has looked.
+    return { title: budget.refund_note, body: budget.disputed_cents > 0 ? 'Your bank also has this payment in a dispute, so someone at Pantopus is checking what is still owed.' : 'We still owe it to you, and someone at Pantopus is looking at it.' };
   }
   if (status === 'paused' && c.item?.sold_out) {
     const { why, todo } = require('../mailCampaigns/remaining').gone(c.item);
@@ -222,6 +240,7 @@ function stateOf(c) {
   }
   if (status === 'settling' && leftOver(budget) > 0) {
     const after = campaign.ends_at ? at(campaign, new Date(campaign.ends_at).getTime() + shared.CLEARING_MS).toFormat('cccc') : null;
+    if (isLate(c)) return { title: `${cash(leftOver(budget))} goes back to your card.`, body: 'This one is taking longer than usual. There is nothing for you to do.' };
     return { title: `${cash(leftOver(budget))} goes back to your card${after ? ` after ${after}` : ''}.`, body: 'We wait 48 hours so late reads are counted.' };
   }
   if (c.note || !c.arrived || !c.running) return null;
@@ -236,14 +255,22 @@ function stateOf(c) {
   return null;
 }
 
-function meterOf({ budget, status, reads }) {
+function meterOf(c) {
+  const { budget, status, reads } = c;
   if (!budget) return null;
   let foot = 'What isn’t spent goes back to your card 48 hours after it ends.';
-  if (status === 'disputed') foot = 'Refunds wait until your bank decides.';
+  if (takenBack(c)) {
+    // Over a part of it, what is left isn't sent back by itself: the alert of the lost dispute asks somebody to look.
+    const rest = budget.disputed_cents > 0 && budget.funded_cents - budget.spent_cents - budget.disputed_cents > 0;
+    foot = budget.disputed_cents > 0 ? `${cash(budget.disputed_cents)} comes back from your bank.${rest ? ' Pantopus has to look at the rest.' : ''}` : 'The money comes back from your bank.';
+  }
+  else if (status === 'disputed') foot = 'Refunds wait until your bank decides.';
   else if (budget.refunded_cents > 0) foot = `${cash(budget.refunded_cents)} went back to your card.`;
+  else if (budget.refund_note && budget.disputed_cents > 0) foot = 'We are checking what is still owed to you.';
   else if (budget.refund_note) foot = budget.refund_pending_cents > 0 ? `${cash(budget.refund_pending_cents)} is still owed to you.` : 'What wasn’t spent is still owed to you.';
   else if (budget.refund_pending_cents > 0) foot = `${cash(budget.refund_pending_cents)} is on its way back to your card.`;
   else if (status === 'budget_exhausted') foot = 'All of it was read.';
+  else if (isLate(c) && leftOver(budget) > 0) foot = 'What wasn’t spent goes back once the last reads are settled.';
   else if (status === 'completed' || (status === 'settling' && leftOver(budget) === 0)) foot = 'Nothing was left to send back.';
   return {
     text: `${cash(budget.spent_cents)} spent of ${cash(budget.funded_cents)}`,
@@ -314,6 +341,9 @@ function happenedOf(c) {
   const spent = c.spent ? `, for ${short(c.spent)} spent` : '';
   const missing = sales.missing
     ? `${plural(sales.missing, 'in-store use')} had no amount typed in, so real sales are higher.` : null;
+  if (!uses && c.back) {
+    return { text: `${reads ? `${plural(reads, 'home')} read it. ` : ''}${plural(c.back, 'coupon was', 'coupons were')} used, and ${c.back === 1 ? 'that sale' : 'those sales'} went back in full.`, note: null, tiles: [] };
+  }
   if (!uses) {
     if (!reads) return { text: c.ended ? 'No home read it.' : 'No home has read it yet.', note: null, tiles: [] };
     return { text: `${plural(reads, 'home')} read it, and no coupons were used${c.ended ? '' : ' yet'}.`, note: null, tiles: [] };
@@ -390,9 +420,9 @@ function nextOf(c, { notesLeft = null, notesAgainOn = null, couponSince = null, 
   if (c.coupon && uses >= 3 && sales.missing >= 3 && sales.missing * 2 >= uses) {
     return { title: `${plural(sales.missing, 'use')} had no amount.`, body: 'Tap an amount when you scan a coupon, and this page can say what your mail brings in.', action: { kind: 'scan_coupon', label: 'Open Scan coupon' } };
   }
-  if (c.coupon && shown.order >= K && c.counts.uses_online * 2 < shown.order) {
+  if (c.coupon && shown.order >= K && (c.counts.uses_online + c.back) * 2 < shown.order) {
     return {
-      title: `At least ${num(shown.order)} homes started an order, and ${num(c.counts.uses_online)} finished.`,
+      title: `At least ${num(shown.order)} homes started an order, and ${num(c.counts.uses_online + c.back)} finished.`,
       body: 'The minimum, the pickup times or the total may be stopping them. Place an order yourself, as a customer would, and see where it gets hard.',
       action: { kind: 'ordering_settings', label: 'Review ordering settings' },
     };
@@ -518,6 +548,7 @@ function salesSection(c) {
   if (!c.coupon || !uses) return null;
   const least = (text) => (sales.least ? `At least ${text}` : text);
   const gave = sales.discountsUnknown > 0 ? (sales.discount > 0 ? `At least ${cash(sales.discount)}` : 'Not known') : cash(sales.discount);
+  const wentBack = c.back ? `${plural(c.back, 'sale')} went back in full, so ${c.back === 1 ? 'its coupon isn’t' : 'their coupons aren’t'} counted as used` : null;
   const used = line('Coupons used', num(uses), { strong: true, sub: `${num(counts.uses_in_store)} in store · ${num(counts.uses_online)} on Pantopus` });
   const cost = [
     RULE, line('Advertising', cash(spent)),
@@ -530,7 +561,7 @@ function salesSection(c) {
       rows: [
         used, line('Booked', cash(sales.booked), { sub: 'After the discount' }), line('Discounts you gave', gave), RULE,
         line('Collected', cash(sales.collected), { sub: 'Deposits, and visits already paid' }),
-        ...(sales.refunded > 0 ? [line('Refunded', `− ${cash(sales.refunded)}`), line('Collected, after refunds', cash(sales.net), { strong: true })] : []),
+        ...(sales.refunded > 0 ? [line('Refunded', `− ${cash(sales.refunded)}`, { sub: wentBack }), line('Collected, after refunds', cash(sales.net), { strong: true })] : []),
         RULE, line('Still to collect', cash(sales.open), { sub: 'Booked, less what was collected' }), ...cost,
       ],
       note: { icon: 'info', text: 'Booked work counts as sales once it’s paid for.' },
@@ -544,7 +575,7 @@ function salesSection(c) {
       used,
       line('Recorded sales', withAmount > 0 ? least(cash(sales.net)) : 'No amount yet', { strong: true, sub: sales.missing ? `After the discount, from ${num(withAmount)} of ${plural(uses, 'use')}` : 'After the discount' }),
       ...(sales.missing ? [line('Uses with no amount', num(sales.missing))] : []),
-      line('Discounts you gave', gave), line('Refunds', cash(sales.refunded)), ...cost,
+      line('Discounts you gave', gave, { sub: c.back ? 'Also on the sales that went back' : null }), line('Refunds', cash(sales.refunded), { sub: wentBack }), ...cost,
     ],
     note: null,
   };
@@ -707,8 +738,8 @@ function pageFor(campaign, budget, { compare = null, notes = null, around = null
   const c = { ...read(campaign, budget, now), around, endFee, margin, item: stock?.item || null };
   const head = headOf(c);
   if (!c.arrived) {
-    const expect = expectSection(c);
-    return { version: 1, head, happened: null, worth: null, next: null, sections: expect ? [expect] : [], footer: { icon: 'clock', text: 'Numbers start here the morning it arrives.' } };
+    const expect = takenBack(c) ? null : expectSection(c);
+    return { version: 1, head, happened: null, worth: null, next: null, sections: expect ? [expect] : [], footer: { icon: 'clock', text: takenBack(c) ? 'It was never delivered.' : 'Numbers start here the morning it arrives.' } };
   }
   const when = c.shown.days
     ? { key: 'when', icon: 'clock', title: 'When they opened it', summary: c.shown.days[0] ? `${plus(c.shown.days[0])} on the first day` : `${plus(c.shown.opened)} opened`, intro: null, rows: whenRows(c.shown).slice(1), callout: null, note: null }

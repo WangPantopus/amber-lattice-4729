@@ -24,9 +24,13 @@ struct CrewDayRouteSections: View {
             CrewDayKeptReports(dayId: day.id, homes: stops).crewDaySection(.leading, 1)
         }
         if day.onRoute != false {
+            if !model.needAnotherDay.isEmpty {
+                CrewDayLateHomes(words: model.late?.text, homes: model.needAnotherDay) { onOpen($0, $1) }.crewDaySection(.leading, 1)
+            }
             ForEach(model.stopped) { home in
                 CrewDayStoppedStop(home: home, model: model) { onOpen(home, $0) }.crewDaySection(.leading, 1)
             }
+            if model.sheet == nil, let words = model.problemElsewhere { CrewDayProblemNote(text: words).crewDaySection(.leading, 1) }
         }
         if day.onRoute == false {
             CrewDayStateCard(
@@ -54,6 +58,7 @@ struct CrewDayRouteSections: View {
             CrewDayStateCard(tone: day.card.state.tone, title: day.card.state.title, words: day.card.state.body).crewDaySection(.leading, 2)
         }
         if model.isOnDay, day.onRoute != false { others }
+        if let note = day.addressNoteText { CrewDayQuietLine(icon: .info, text: note).crewDaySection(.trailing, 10) }
     }
 
     // MARK: Its parts
@@ -186,7 +191,7 @@ struct CrewDayCantNow: View {
             // The next home is often next door: nobody has to say first that they are on the way.
             if let start = action("start"), start.style != "primary" {
                 CrewDayIconButton(title: "Already here? Start work", icon: .hammer, isBusy: model.busy == start.key) {
-                    Task { await model.atStop(start.key, CrewDayCrewEndpoints.start(home: home.id)) }
+                    Task { await model.atStop(start.key, CrewDayCrewEndpoints.start(home: home.id), home: home.id) }
                 }
                 .disabled(model.busy != nil)
                 .accessibilityIdentifier("crewDay.next.alreadyHere")

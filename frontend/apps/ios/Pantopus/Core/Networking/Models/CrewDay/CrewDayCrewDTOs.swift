@@ -188,6 +188,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     @KeptPart var priceCents: Int?
     @KeptPart var fee: CrewDayFeeDTO?
     @KeptPart var scope: String?
+    @KeptPart var serviceDate: String?
     @Kept var visitText: String
     @Kept var unread: Bool
     @KeptPart var address: CrewDayAddressDTO?
@@ -218,6 +219,8 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     /// The crew's own minutes for this home, and "About 10:55 AM" until it is on its way there.
     @KeptPart var minutes: Int?
     @KeptPart var aboutText: String?
+    /// "until 12 PM": how long the hours it agreed to last.
+    @KeptPart var agreedUntilText: String?
     /// What the household pays after refunds: the most a lower price can be.
     @KeptPart var paysNowCents: Int?
     @KeptList var extras: [CrewDayTakenExtraDTO]
@@ -262,9 +265,11 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
         case startedText = "started_text"
         case existingDamage = "existing_damage"
         case timeText = "time_text"
+        case agreedUntilText = "agreed_until_text"
         case paysNowCents = "pays_now_cents"
         case managerPhone = "manager_phone"
         case priceCents = "price_cents"
+        case serviceDate = "service_date"
         case visitText = "visit_text"
         case accessNote = "access_note"
         case hasAccessNote = "has_access_note"
@@ -298,13 +303,14 @@ struct CrewDayHomePageDTO: Decodable, Hashable, Identifiable {
     @KeptPart var netCents: Int?
     @Kept var included: [String]
     @Kept var canMessage: Bool
+    @KeptList var asks: [CrewDayAskDTO]
 
     var id: String {
         home.id
     }
 
     private enum CodingKeys: String, CodingKey {
-        case day, thread, photos, summary, included
+        case day, thread, photos, summary, included, asks
         case requestPhotos = "request_photos"
         case problemPhotos = "problem_photos"
         case netCents = "net_cents"
@@ -323,6 +329,7 @@ struct CrewDayHomePageDTO: Decodable, Hashable, Identifiable {
         _netCents = try container.decode(KeptPart<Int>.self, forKey: .netCents)
         _included = try container.decode(Kept<[String]>.self, forKey: .included)
         _canMessage = try container.decode(Kept<Bool>.self, forKey: .canMessage)
+        _asks = try container.decode(KeptList<CrewDayAskDTO>.self, forKey: .asks)
     }
 }
 
@@ -412,6 +419,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     @KeptPart var money: CrewDayMoneyDTO?
     @KeptList var groups: [Group]
     @KeptList var routes: [Route]
+    @KeptPart var runningLate: CrewDayRunningLateDTO?
     @KeptPart var walkUps: CrewDayWalkUpsDTO?
     @KeptPart var rain: Rain?
     @KeptPart var rainCheck: RainCheck?
@@ -422,6 +430,8 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     @KeptPart var cancelText: String?
     @Kept var pastCustomers: Int
     @Kept var invitationsOpened: Int
+    /// That Pantopus keeps a note of who opened a home's address; nil from a server that keeps none.
+    @KeptPart var addressNoteText: String?
 
     var id: String {
         offer.id
@@ -433,6 +443,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         case canEdit = "can_edit"
         case onRoute = "on_route"
         case publicStanding = "public_standing"
+        case runningLate = "running_late"
         case walkUps = "walk_ups"
         case managerPhone = "manager_phone"
         case editableFields = "editable_fields"
@@ -442,6 +453,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         case rainCheck = "rain_check"
         case paidRoutes = "paid_routes"
         case invitationsOpened = "invitations_opened"
+        case addressNoteText = "address_note_text"
     }
 
     init(from decoder: any Decoder) throws {
@@ -462,6 +474,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         _money = try container.decode(KeptPart<CrewDayMoneyDTO>.self, forKey: .money)
         _groups = try container.decode(KeptList<Group>.self, forKey: .groups)
         _routes = try container.decode(KeptList<Route>.self, forKey: .routes)
+        _runningLate = try container.decode(KeptPart<CrewDayRunningLateDTO>.self, forKey: .runningLate)
         _walkUps = try container.decode(KeptPart<CrewDayWalkUpsDTO>.self, forKey: .walkUps)
         _rain = try container.decode(KeptPart<Rain>.self, forKey: .rain)
         _rainCheck = try container.decode(KeptPart<RainCheck>.self, forKey: .rainCheck)
@@ -471,5 +484,6 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         _cancelText = try container.decode(KeptPart<String>.self, forKey: .cancelText)
         _pastCustomers = try container.decode(Kept<Int>.self, forKey: .pastCustomers)
         _invitationsOpened = try container.decode(Kept<Int>.self, forKey: .invitationsOpened)
+        _addressNoteText = try container.decode(KeptPart<String>.self, forKey: .addressNoteText)
     }
 }

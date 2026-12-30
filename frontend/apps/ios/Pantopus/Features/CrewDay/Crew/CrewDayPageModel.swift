@@ -26,6 +26,14 @@ final class CrewDayPageModel {
     var problem: String?
     /// The step that was refused last.
     private(set) var problemKey: String?
+    /// The home whose step was refused; nil for a step about the whole day.
+    private(set) var problemAt: String?
+    /// The code of a refused step at the next stop, where more than its words helps.
+    private(set) var problemCode: String?
+    /// What the server says is left to do about it: `new_time` or `release`.
+    private(set) var problemNext: String?
+    /// What came of "Running late", while a home can't be reached that day.
+    var late: CrewDayDetailAnswer.Result?
     var toast: ToastMessage?
     var sheet: Sheet?
     /// The stop whose "Problem" was pressed.
@@ -80,6 +88,7 @@ final class CrewDayPageModel {
 
     func open(_ next: Sheet) {
         problem = nil
+        problemAt = nil
         sheet = next
     }
 
@@ -92,6 +101,7 @@ final class CrewDayPageModel {
         guard busy == nil else { return }
         busy = key
         problem = nil
+        problemAt = nil
         defer { busy = nil }
         do {
             let answer: CrewDayDetailAnswer = try await APIClient.shared.request(endpoint)
@@ -107,10 +117,12 @@ final class CrewDayPageModel {
     }
 
     /// A step at the next stop, straight from the route.
-    func atStop(_ key: String, _ endpoint: Endpoint) async {
+    func atStop(_ key: String, _ endpoint: Endpoint, home id: String) async {
         guard busy == nil else { return }
         busy = key
         problem = nil
+        problemAt = id
+        problemCode = nil
         do {
             _ = try await APIClient.shared.request(endpoint, as: CrewDayHomeAnswer.self)
             // The same home open beside the day reads again too.
@@ -118,7 +130,15 @@ final class CrewDayPageModel {
             if let tap = CrewDayTap(key) { toast = ToastMessage(text: tap.said, kind: .success) }
         } catch {
             problemKey = key
-            problem = CrewDayErrors.message(error)
+            problemCode = CrewDayErrors.code(error)
+            problemNext = CrewDayErrors.next(error)
+            // Outside its hours the home was asked instead: nothing went wrong, and it answers by itself.
+            if problemCode == "HOME_ASKED" {
+                toast = ToastMessage(text: CrewDayErrors.message(error), kind: .neutral)
+                NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+            } else {
+                problem = CrewDayErrors.message(error)
+            }
         }
         busy = nil
         await load()
@@ -126,7 +146,7 @@ final class CrewDayPageModel {
 
     func tap(_ key: String, home id: String) async {
         guard let tap = CrewDayTap(key) else { return }
-        await atStop(key, tap.endpoint(home: id))
+        await atStop(key, tap.endpoint(home: id), home: id)
     }
 
     func readTeam() async {
@@ -140,6 +160,7 @@ final class CrewDayPageModel {
         } catch is CancellationError {
             return
         } catch {
+            problemAt = nil
             problem = "We couldn't read your team. Check your connection, close this and open it again."
         }
     }
@@ -156,6 +177,13 @@ final class CrewDayPageModel {
     var isOnDay: Bool {
         guard let day else { return false }
         return day.status == "in_progress" || day.routes.contains { $0.stops.contains { $0.address != nil } }
+    }
+
+    /// What was refused at a home that isn't the next stop any more, with its name: "This home" is said of that one, never of the next.
+    var problemElsewhere: String? {
+        guard let problem, let problemAt, problemAt != nextStop?.id else { return nil }
+        let homes = (route?.stops ?? []) + (route?.offRoute ?? []) + (phase.value?.groups.flatMap(\.homes) ?? [])
+        return homes.first { $0.id == problemAt }.map { "\($0.shownName): \(problem)" } ?? problem
     }
 
     /// The first home still to be worked on, on the day itself.

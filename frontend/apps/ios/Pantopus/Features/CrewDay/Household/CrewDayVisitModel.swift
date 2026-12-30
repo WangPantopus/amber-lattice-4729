@@ -13,7 +13,7 @@ import Observation
 @MainActor
 final class CrewDayVisitModel {
     enum Sheet: String, Identifiable {
-        case reserve, card, details, access, dates, report, leave, dropDates, calendar, appeal
+        case reserve, card, details, access, dates, report, leave, dropDates, calendar, appeal, anotherDay
 
         var id: String {
             rawValue
@@ -72,6 +72,13 @@ final class CrewDayVisitModel {
         phase = .loaded(visit)
     }
 
+    /// The question whose answer was refused last: the reason stands with it.
+    private(set) var failedAsk: String?
+    /// The card said no to another day: a different one can be used, and the same yes given again.
+    private(set) var askNeedsCard = false
+    /// What the page said when "Ask for another day" was opened: the sheet stays while the page reads itself again.
+    private(set) var mayAskDate: CrewDayCanAskDateDTO?
+
     /// The last step was refused for what was left out: an older server wants a report's words with it.
     @ObservationIgnored private var wantsWordsFirst = false
 
@@ -93,11 +100,14 @@ final class CrewDayVisitModel {
         guard busy == nil else { return false }
         busy = key
         problem = nil
+        failedAsk = nil
+        askNeedsCard = false
         wantsWordsFirst = false
         defer { busy = nil }
         do {
             let answer: CrewDayVisitAnswer = try await APIClient.shared.request(endpoint)
-            if answer.booking.state != visit?.state { stepped += 1 }
+            // A question that was just asked or answered stands at the top too.
+            if answer.booking.state != visit?.state || answer.booking.asks != visit?.asks { stepped += 1 }
             took(answer.booking, done: done)
             return true
         } catch {
@@ -105,6 +115,7 @@ final class CrewDayVisitModel {
             if case .clientError(status: 422, _) = error as? APIError { wantsWordsFirst = true }
             let code = CrewDayErrors.code(error) ?? ""
             extraNeedsCard = code == "EXTRA_CARD_FAILED"
+            askNeedsCard = code == "CARD_DECLINED" && key == "yes"
             if Self.changed.contains(code) {
                 await readAgain()
             }
@@ -115,7 +126,10 @@ final class CrewDayVisitModel {
     /// What the page showed isn't so any more: it reads again under the reason.
     private static let changed: Set<String> = [
         "CHANGED", "QUOTE_CHANGED", "DEADLINE_PASSED", "QUOTE_EXPIRED", "EXTRA_EXPIRED", "EXTRA_NO_TIME", "EXTRA_CLOSED",
-        "OFFER_CLOSED", "NO_OPEN_PROBLEM", "NOTHING_DECIDED", "ALREADY_APPEALED", "NOTHING_TO_PAY", "CARD_DECLINED"
+        "ASK_CLOSED", "TIME_TAKEN", "NOT_ASKABLE", "ALREADY_ASKED", "OFFER_CLOSED", "NO_OPEN_PROBLEM", "NOTHING_DECIDED",
+        "ALREADY_APPEALED",
+        "NOTHING_TO_PAY",
+        "CARD_DECLINED"
     ]
 
     /// One press pauses the charge; what is wrong is asked after. A server that wants the words first still gets them first.
@@ -130,6 +144,26 @@ final class CrewDayVisitModel {
     /// `shown` is the sentence that stood beside a yes, where it asks the card anew.
     func answer(_ offer: CrewDayProblemDTO.Offer?, _ answer: String, shown: CrewDayPayDTO? = nil) async {
         await run("case_\(answer)", CrewDayEndpoints.answerOffer(visit: id, offer: offer, answer: answer, shown: shown))
+    }
+
+    func askForAnotherDay() {
+        mayAskDate = visit?.canAskDate
+        open(.anotherDay)
+    }
+
+    /// An answer to what is asked, or the household's own question taken back. A yes goes with the card and the sum beside it.
+    func answer(_ ask: CrewDayAskDTO, _ answer: String) async {
+        let endpoint = answer == "end"
+            ? CrewDayEndpoints.endAsk(visit: id, ask: ask.id)
+            : CrewDayEndpoints.answerAsk(visit: id, .init(ask, answer: answer))
+        if await !run(answer, endpoint) { failedAsk = ask.id }
+    }
+
+    /// A photo that comes the usual way answers the crew too.
+    func sendPhotos(_ paths: [String], for ask: CrewDayAskDTO) async {
+        let had = Set((visit?.request?.photos ?? []).compactMap(\.path))
+        let done = Set(paths).isSubset(of: had) ? "Removed, for the crew too." : "Sent to the crew."
+        if await !run("photos", CrewDayEndpoints.photos(visit: id, paths: paths), done: done) { failedAsk = ask.id }
     }
 
     /// Approves a payment that waits: this sum, on this card, as the page said it.

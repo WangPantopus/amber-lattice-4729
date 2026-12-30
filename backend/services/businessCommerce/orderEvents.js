@@ -16,6 +16,8 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const { endedText } = require('./endedWords');
+const endNotice = require('./endNotice');
 const logger = require('../../utils/logger');
 const { pickupNames } = require('./soldAt');
 const shared = require('../businessMoney/shared');
@@ -150,15 +152,15 @@ async function settleAsked(order, words) {
 /** What a card and a gift card each pay of the order, in words (orderTender.partsOf). */
 const partsOf = (order) => require('./orderTender').partsOf(order);
 
-/** A notice to the buyer (an account; a guest gets none). `key`: for a notice an order can have more than one of. */
-async function toBuyer(order, { type, title, body, key = null }) {
-  if (!order.customer_user_id) return;
-  await notify({
+/** A notice to the buyer (an account; a guest gets none). `key`: for a notice an order can have more than one of. Answers it when this call stored it, else null. */
+async function toBuyer(order, { type, title, body, key = null, notAfter = null }) {
+  if (!order.customer_user_id) return null;
+  return notify({
     userId: order.customer_user_id, type, title, body, icon: '🛍️',
     link: `/order/${order.id}`,
     metadata: { order_id: order.id, business_id: order.business_user_id, order_number: order.order_number, status: order.status,
       deep_link: `pantopus://order/${order.id}` },
-    idempotencyKey: `${type}:${order.id}${key ? `:${key}` : ''}`,
+    idempotencyKey: `${type}:${order.id}${key ? `:${key}` : ''}`, notAfter,
   });
 }
 
@@ -328,13 +330,17 @@ async function refundChanged(payment) {
   }
 }
 
+// orderPayments.settleCard's answers.
+const CARD_STATE = { released: 'released', refunded: 'refunded', pending: 'pending', none: 'released' };
+
 /**
  * The order ended without being picked up. `by`: 'business' (declined, or cancelled after accepting), 'buyer' (they
  * cancelled), 'timeout' (nobody accepted in time), 'checkout' (the buyer never finished paying: nobody is told). `settled`:
- * what is known of its money (orderPayments.settleEnded); the words promise nothing that isn't confirmed.
+ * what is known of its money (orderPayments.settleEnded); the words promise nothing that isn't confirmed. Answers whether this call stored the notice
+ * of the buyer: not when they have it already, nor for a guest.
  */
 async function closed(order, { by, settled = {} }) {
-  if (by === 'checkout') return;
+  if (by === 'checkout') return false;
   const business = await businessOf(order);
   await toQueue(order);
   toBuyerSockets(order, business.name);
@@ -344,9 +350,11 @@ async function closed(order, { by, settled = {} }) {
   const tender = require('./orderTender');
   const gone = giftPart > 0 && await (order.accepted_at ? tender.cardVoided(order) : tender.cardEnded(order).catch(() => false));
   const gift = gone ? 0 : giftPart;
-  const restBack = settled.restBack === true;
-  const rewardBack = !reward ? '' : restBack ? ' Your reward is back on your punch card.' : ' Your reward is on its way back to your punch card.';
-  const giftBack = restBack ? `Your gift card has its ${giftText} back.` : `${giftText} is on its way back to your gift card.`;
+  const giftIsBack = settled.giftBack === true;
+  // As the order's page says it (endedWords.js). The gift card on it can have been refunded to its buyer since: it gets nothing back then.
+  const text = endedText({ card: card > 0 ? CARD_STATE[settled.card] || 'pending' : null, gift: gone ? 'gone' : gift > 0 ? (giftIsBack ? 'back' : 'later') : null, giftText,
+    reward: reward ? settled.reward || 'later' : null });
+  const giftBack = giftIsBack ? `Your gift card has its ${giftText} back.` : `${giftText} is on its way back to your gift card.`;
   // Turned down or run out of time: the card was only held, unless its charge crossed the end.
   const cardBack = settled.card === 'released' ? 'Your card hold was released.' : settled.card === 'refunded' ? 'Your card had been charged, and all of it is being refunded.'
     : "We're still settling your card. Your order shows how it stands.";
@@ -359,30 +367,30 @@ async function closed(order, { by, settled = {} }) {
       await toTeam(order, { type: 'business_order_cancelled', key: 'order-cancelled', title: `${first} cancelled order ${order.order_number}`, body: null })
         .catch(() => null);
     }
-    return;
+    return false;
   }
   if (by === 'timeout') {
     await toTeam(order, { type: 'business_order_expired', key: 'order-expired', title: `Order ${order.order_number} expired`,
       body: 'Nobody accepted it in time, so it was cancelled.' }).catch(() => null);
   }
+  const notAfter = endNotice.notAfter(order);
+  let told;
   if (order.status === 'cancelled') {
-    await toBuyer(order, { type: 'order_cancelled', title: `${business.name} cancelled order ${order.order_number}`,
-      body: `${card > 0 ? (gift > 0 ? `Your payment is being refunded; ${giftText} of it ${restBack ? 'is back on' : 'is on its way back to'} your gift card.` : 'Your payment is being refunded.')
-        : gift > 0 ? `${giftText} is ${restBack ? 'back on' : 'on its way back to'} your gift card.` : giftPart > 0 ? 'The gift card that paid for it is no longer active.' : 'Nothing was charged.'}${rewardBack}` });
+    told = await toBuyer(order, { type: 'order_cancelled', title: `${business.name} cancelled order ${order.order_number}`, body: text, notAfter });
     const refunded = [card > 0 ? `Your payment of ${cardText} is being refunded to your card; your bank can take a few days to show it.` : null,
-      gift > 0 ? `${giftText} is ${restBack ? 'back on' : 'on its way back to'} your gift card.` : giftPart > 0 ? `The gift card that paid ${card > 0 ? 'the rest' : 'for it'} is no longer active, so nothing goes back to it.` : null].filter(Boolean).join(' ');
+      gift > 0 ? `${giftText} is ${giftIsBack ? 'back on' : 'on its way back to'} your gift card.` : giftPart > 0 ? `The gift card that paid ${card > 0 ? 'the rest' : 'for it'} is no longer active, so nothing goes back to it.` : null].filter(Boolean).join(' ');
     await emailGuest(order, { subject: `${business.name} cancelled your order ${order.order_number}`,
       // "Refunded" isn't a reason, and the words about the money follow.
       words: `${business.name} cancelled your order ${order.order_number}${order.decline_reason && order.decline_reason !== 'Refunded' ? ` (${order.decline_reason})` : ''}. ${refunded}` });
   } else {
-    await toBuyer(order, { type: order.status === 'expired' ? 'order_expired' : 'order_declined',
-      title: `${business.name} couldn't take order ${order.order_number}`, body: `${[card > 0 ? cardBack : null, gift > 0 ? giftBack : null].filter(Boolean).join(' ') || 'Nothing was charged.'}${gone ? ' The gift card on it can’t be used.' : ''}${rewardBack}` });
+    told = await toBuyer(order, { type: order.status === 'expired' ? 'order_expired' : 'order_declined', title: `${business.name} couldn't take order ${order.order_number}`, body: text, notAfter });
     const released = [card > 0 ? (settled.card === 'released' ? 'Your card was not charged, and the hold on it has been released.' : cardBack) : null, gift > 0 ? giftBack : null]
       .filter(Boolean).join(' ');
     const why = order.status === 'expired' ? "didn't answer in time, so your order was cancelled" : `couldn't take your order ${order.order_number}${order.decline_reason ? ` (${order.decline_reason})` : ''}`;
     await emailGuest(order, { subject: `${business.name} couldn't take your order ${order.order_number}`,
       words: `${business.name} ${why}. ${released}` });
   }
+  return Boolean(told);
 }
 
 /** The business put part or all of an order's money back on the gift card that paid it. `key`: the refund's own, once each. */
@@ -409,4 +417,4 @@ async function addressCorrected(order) {
     words: `Pantopus support changed the email address on your order from ${business.name} to this one. Open it to confirm it's you.` });
 }
 
-module.exports = { addressCorrected, helpChanged, refundChanged, giftRefunded, giftRefundStored, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms };
+module.exports = { addressCorrected, guestOrderLink, helpChanged, refundChanged, giftRefunded, giftRefundStored, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms };
