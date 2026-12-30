@@ -70,9 +70,20 @@ data class PickupTimeUi(
      * for half a minute on its way here, so it can go on offering one that is full or gone meanwhile.
      */
     val lost: Map<Instant, LostWindow> = emptyMap(),
+    /** What is in the bag, while one of it is a batch with a pickup window of its own; else nothing. */
+    val batchBag: List<String> = emptyList(),
+    /** Its window hasn't begun: a time is all there is to choose. */
+    val mustChoose: Boolean = false,
+    /** Two things in the bag are never picked up at one time: one has to go first. */
+    val apart: Boolean = false,
+    /**
+     * The window was chosen for a batch that isn't one any more, at a store that takes no orders for later: only a yes makes it an order for
+     * now.
+     */
+    val dropped: Boolean = false,
 ) {
     /** For later, with no window chosen yet. */
-    val owesTime: Boolean get() = later && slot == null
+    val owesTime: Boolean get() = later && slot == null && !apart
 
     /** What the order is sent with; null for now. */
     val chosen: PickupSlotDto? get() = slot?.takeIf { later }
@@ -165,16 +176,20 @@ internal fun PickupTimeCard(
     enabled: Boolean,
     viewModel: StorefrontCheckoutViewModel,
 ) {
-    if (!pickup.offered) return
+    if (pickup.dropped) return DroppedTime(enabled, viewModel::takeItNow)
+    if (!pickup.offered || pickup.apart) return
     val palette = commercePalette
     CommerceCard(modifier = Modifier.testTag("checkout.pickupTime")) {
         CommerceLabel("Pickup time")
-        MoneySegmented(
-            options = listOf("As soon as possible", "Schedule"),
-            selectedIndex = if (pickup.later) 1 else 0,
-            onSelect = { if (enabled) viewModel.pickUpLater(it == 1) },
-            testTagPrefix = "checkout.pickupTime.mode",
-        )
+        // Before a batch's window begins there is nothing to have as soon as possible.
+        if (!pickup.mustChoose) {
+            MoneySegmented(
+                options = listOf("As soon as possible", "Schedule"),
+                selectedIndex = if (pickup.later) 1 else 0,
+                onSelect = { if (enabled) viewModel.pickUpLater(it == 1) },
+                testTagPrefix = "checkout.pickupTime.mode",
+            )
+        }
         if (!pickup.later) return@CommerceCard
         pickup.gone?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("checkout.pickupTime.gone")) }
         val slot = pickup.slot
@@ -194,7 +209,7 @@ internal fun PickupTimeCard(
             }
             pickup.days.isEmpty() ->
                 Text(
-                    "There are no pickup times to choose from right now.",
+                    if (pickup.batchBag.size > 1) NO_COMMON_TIME else "There are no pickup times to choose from right now.",
                     color = palette.textSecondary,
                     fontSize = 13.5.sp,
                     modifier = Modifier.testTag("checkout.pickupTime.none"),
@@ -204,6 +219,24 @@ internal fun PickupTimeCard(
         storeClockNote(pickup.timezone)?.takeIf { pickup.days.isNotEmpty() }?.let {
             Text(it, color = palette.textSecondary, fontSize = 12.5.sp)
         }
+    }
+}
+
+/** The time they chose was a batch's, and isn't offered any more. */
+@Composable
+private fun DroppedTime(
+    enabled: Boolean,
+    onNow: () -> Unit,
+) {
+    CommerceBanner("The pickup time you chose isn't offered any more.", CommerceTone.Wait, modifier = Modifier.testTag("checkout.when.gone")) {
+        CommerceButton(
+            "Pick it up as soon as it's ready",
+            onNow,
+            style = CommerceButtonStyle.Outline,
+            enabled = enabled,
+            minHeight = 44.dp,
+            modifier = Modifier.testTag("checkout.when.now"),
+        )
     }
 }
 
@@ -285,6 +318,8 @@ private fun WindowPicker(
     }
     Text("Choose a time to place your order.", color = palette.textSecondary, fontSize = 12.5.sp)
 }
+
+private const val NO_COMMON_TIME = "No pickup time fits everything in your bag. Order what has its own pickup time by itself."
 
 /** A long day's windows are drawn this many at a time. */
 private const val SLOTS_AT_ONCE = 12

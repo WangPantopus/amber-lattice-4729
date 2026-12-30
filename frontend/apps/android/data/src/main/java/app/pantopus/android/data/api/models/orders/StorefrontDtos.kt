@@ -217,6 +217,8 @@ data class OrderPreviewDto(
     @Json(name = "cancel_line") val cancelLine: String? = null,
     /** What happens with their money, until when the shop answers and whether they can cancel; null from an older server. */
     @Json(name = "before_you_pay") val beforeYouPay: OrderBeforeYouPayDto? = null,
+    /** Only while a batch is in the bag: when all of it can be picked up. */
+    @Json(name = "pickup_window") val pickupWindow: PickupWindowDto? = null,
 )
 
 /** The server's words beside the bag's button. */

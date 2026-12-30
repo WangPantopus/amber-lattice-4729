@@ -6,7 +6,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemRequest
-import app.pantopus.android.data.api.models.businesses.BusinessCatalogManagedItemDto
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.data.api.models.businesses.CatalogItemPhotoDto
 import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
@@ -22,13 +21,13 @@ import app.pantopus.android.ui.screens.businesses.BusinessAccessCheck
 import app.pantopus.android.ui.screens.businesses.BusinessAccessState
 import app.pantopus.android.ui.screens.businesses.setsStock
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.UUID
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.UUID
-import javax.inject.Inject
 
 /**
  * Nav-arg key for the owned business UUID. The catalog manager is an
@@ -281,7 +280,7 @@ class BusinessCatalogViewModel
             when (itemsResult) {
                 is NetworkResult.Failure -> _state.value = BusinessCatalogUiState.Error(message(itemsResult.error))
                 is NetworkResult.Success -> {
-                    val rows = itemsResult.data.items.map(::row)
+                    val rows = itemsResult.data.items.map { it.asRow() }
                     _state.value =
                         if (rows.isEmpty()) {
                             loadArchived()
@@ -376,7 +375,7 @@ class BusinessCatalogViewModel
             viewModelScope.launch {
                 _archived.value =
                     when (val result = repo.items(businessId, BusinessCatalogStatus.Archived.wire)) {
-                        is NetworkResult.Success -> BusinessCatalogArchive.Loaded(result.data.items.map(::row))
+                        is NetworkResult.Success -> BusinessCatalogArchive.Loaded(result.data.items.map { it.asRow() })
                         is NetworkResult.Failure -> BusinessCatalogArchive.Failed(message(result.error))
                     }
             }
@@ -523,32 +522,4 @@ class BusinessCatalogViewModel
                 NetworkError.NotFound -> "This business no longer exists."
                 else -> error.message
             }
-
-        private fun row(dto: BusinessCatalogManagedItemDto): BusinessCatalogItemRow =
-            BusinessCatalogItemRow(
-                id = dto.id,
-                name = dto.name,
-                description = dto.description,
-                kind = BusinessCatalogKind.from(dto.kind),
-                status = BusinessCatalogStatus.from(dto.status),
-                priceCents = dto.priceCents,
-                priceMaxCents = dto.priceMaxCents,
-                priceUnit = dto.priceUnit,
-                durationMinutes = dto.durationMinutes,
-                isFeatured = dto.isFeatured == true,
-                taxDeductible = dto.taxDeductible == true,
-                suggestedAmounts = dto.suggestedAmounts.orEmpty(),
-                categoryId = dto.categoryId,
-                categoryName = dto.category?.name,
-                booksOnline = dto.booking?.on == true,
-                orderable = dto.isOrderable,
-                inStock = dto.inStock != false,
-                stockLeft = dto.stockQuantity.takeIf { dto.trackInventory == true },
-                syncedBy = dto.externalProvider,
-                imageUrl = dto.imageUrl,
-                imageFileId = dto.imageFileId,
-                prepMinutes = dto.prepMinutes,
-                options = dto.modifiers.orEmpty(),
-                soldAt = dto.soldAt.orEmpty(),
-            )
     }

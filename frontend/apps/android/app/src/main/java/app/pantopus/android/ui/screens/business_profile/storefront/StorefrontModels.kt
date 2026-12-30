@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.business_profile.storefront
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemDto
 import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import app.pantopus.android.data.api.models.orders.CatalogModifierOptionDto
+import app.pantopus.android.data.api.models.orders.ItemBatchDto
 import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
 import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.data.orders.clockWords
@@ -33,11 +34,22 @@ data class StorefrontItem(
     val prepMinutes: Int? = null,
     /** The shop counted it by hand a while ago, and it may have run out since. */
     val stockUnsure: Boolean = false,
+    /** Its pickup window and last moment to order, where it is offered as a batch. */
+    val batch: ItemBatchDto? = null,
 ) {
     val hasChoices: Boolean get() = choices.any { !it.options.isNullOrEmpty() }
 
     /** It can go in a bag now. */
-    val canAdd: Boolean get() = orderable && inStock && priceCents != null
+    val canAdd: Boolean get() = orderable && whyNot == null && priceCents != null
+
+    /** Why it can't be had, for its row and the bag: sold out, or its batch is over; null while it can. */
+    val whyNot: String?
+        get() =
+            when (batch?.stateNow()) {
+                ItemBatchDto.CLOSED -> "Orders closed"
+                ItemBatchDto.OFF -> "Not offered right now"
+                else -> "Sold out".takeUnless { inStock }
+            }
 
     fun line(
         optionIds: Set<String>,
@@ -139,6 +151,7 @@ data class StorefrontItem(
             onlyAt = onlyAt,
             prepMinutes = dto.prepMinutes,
             stockUnsure = dto.stockUnsure == true,
+            batch = dto.batch,
         )
     }
 }

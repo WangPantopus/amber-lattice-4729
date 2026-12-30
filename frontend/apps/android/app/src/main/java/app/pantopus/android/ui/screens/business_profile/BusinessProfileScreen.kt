@@ -363,9 +363,11 @@ fun BusinessProfileScreen(
             return@LaunchedEffect
         }
         val item = loaded.storefront.item(opening.itemId)
-        if (item?.inStock == false) viewModel.showToast("${item.name} is sold out right now.")
+        // A batch says in its own sheet why it can't be ordered: sold out, too late or stopped.
+        val saysWhy = item?.orderable == true && item.batch != null
+        if (item?.inStock == false && !saysWhy) viewModel.showToast("${item.name} is sold out right now.")
         opening.offerDeliveryId?.let { bagViewModel.useCoupon(it, BusinessBeaconSource.MailCoupon.key) }
-        if (item?.canAdd == true) {
+        if (item != null && (item.canAdd || saysWhy)) {
             choosing = item.id
         } else if ((opening.itemId == null || item != null) && opensBag(loaded.businessId)) {
             // An item that isn't on the page comes before the bag, which waits until it is known.
@@ -406,9 +408,9 @@ fun BusinessProfileScreen(
                     if (choosing == wanted) choosing = null
                 }
                 opening.marksItem -> Unit
-                found?.inStock == false -> viewModel.showToast("${found.name} is sold out right now.")
+                found?.inStock == false && found.batch == null -> viewModel.showToast("${found.name} is sold out right now.")
                 // Never over something they opened meanwhile.
-                found?.canAdd == true && !showsBag && choosing == null -> choosing = found.id
+                found != null && found.orderable && (found.canAdd || found.batch != null) && !showsBag && choosing == null -> choosing = found.id
             }
             if (wanted == toMark) marked = wanted
             val wasLinked = wanted == opening.itemId && !opening.marksItem

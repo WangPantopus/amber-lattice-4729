@@ -109,6 +109,8 @@ internal fun EmptyCatalogWithImport(actions: CatalogStorefrontActions) {
 internal fun CatalogItemStock(
     row: BusinessCatalogItemRow,
     actions: CatalogStorefrontActions,
+    /** Opens its batch, where it has one. */
+    onBatch: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -124,7 +126,11 @@ internal fun CatalogItemStock(
                 inStock = row.inStock,
                 working = row.id in actions.stockWorking,
                 tag = "businessCatalog.stock.${row.id}",
-                onToggle = { actions.onSetInStock(row.id, !row.inStock) },
+                onToggle = {
+                    // A batch is so many: back in stock, it asks how many.
+                    val asksHowMany = !row.inStock && row.batch != null && (row.stockLeft ?: 0) == 0
+                    if (asksHowMany && onBatch != null) onBatch() else actions.onSetInStock(row.id, !row.inStock)
+                },
             )
         }
     }

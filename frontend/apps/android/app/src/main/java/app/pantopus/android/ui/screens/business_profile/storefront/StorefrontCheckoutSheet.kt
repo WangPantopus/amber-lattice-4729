@@ -292,6 +292,13 @@ private fun BagLines(
                 gone = ui.soldOut.firstOrNull { it.itemId == line.itemId },
                 notHere = "Not sold here. $elsewhere.".takeUnless { here },
                 changed = changed,
+                batchPickup =
+                    ui.preview
+                        ?.pickupWindow
+                        ?.items
+                        ?.firstOrNull { it.itemId == line.itemId }
+                        ?.pickupText,
+                parted = ui.pickup.apart,
                 onChooseAgain = { onChooseAgain(line) },
                 enabled = !ui.placing,
             ) {
@@ -309,18 +316,23 @@ private fun BagLineRow(
     notHere: String?,
     /** Its options aren't what they were. */
     changed: Boolean,
+    /** "Sat, Jan 2, 9:00 AM – 12:00 PM": the window it is picked up in, for a batch. */
+    batchPickup: String?,
+    /** The things in the bag share no time: a batch can be taken out. */
+    parted: Boolean,
     onChooseAgain: () -> Unit,
     enabled: Boolean,
     onStep: (Int) -> Unit,
 ) {
     val palette = commercePalette
     val tone = CommerceTone.Bad
+    val takesOut = parted && batchPickup != null
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .then(
-                    if (gone != null || notHere != null || changed) {
+                    if (gone != null || notHere != null || changed || takesOut) {
                         Modifier.border(1.dp, palette.down, RoundedCornerShape(Radii.md)).padding(Spacing.s2)
                     } else {
                         Modifier
@@ -333,6 +345,9 @@ private fun BagLineRow(
             Text(line.name, color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
             listOfNotNull(line.modifiersSummary, line.note).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
                 Text(it, color = palette.textSecondary, fontSize = 12.5.sp)
+            }
+            batchPickup?.takeIf { gone == null }?.let {
+                Text("Pickup $it", color = palette.textSecondary, fontSize = 12.5.sp, modifier = Modifier.testTag("checkout.line.batch"))
             }
             Text(MoneyText.money(line.totalCents), color = palette.textSecondary, fontSize = 13.sp)
             notHere?.let {
@@ -360,11 +375,11 @@ private fun BagLineRow(
             }
             gone?.takeIf { notHere == null }?.let {
                 val left = it.available ?: 0
-                CommercePill(if (left > 0) "Only $left left" else "Sold out", tone)
+                CommercePill(if (left > 0) "Only $left left" else if (it.closed != null) "Not offered any more" else "Sold out", tone)
             }
         }
         val soldOut = gone != null && (gone.available ?: 0) <= 0
-        if (notHere != null || changed || soldOut) {
+        if (notHere != null || changed || soldOut || takesOut) {
             CommerceButton(
                 title = "Take out",
                 onClick = { onStep(-line.quantity) },
@@ -722,6 +737,8 @@ private fun PlaceButton(
                 when {
                     ui.couponOut -> "Review the new total to go on"
                     ui.notHere.isNotEmpty() -> "Fix what's marked above to go on"
+                    ui.pickup.apart -> "Take one out to go on"
+                    ui.pickup.dropped -> "Look at your pickup time to go on"
                     ui.pickup.owesTime -> "Choose a pickup time"
                     total == null -> "Place order"
                     ui.nothingDue -> "Place order · $total due"

@@ -30,6 +30,7 @@ import app.pantopus.android.data.orders.StorefrontBag
 import app.pantopus.android.data.orders.StorefrontBagStore
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.data.orders.capWords
+import app.pantopus.android.data.orders.closedWords
 import app.pantopus.android.data.orders.commerceInstant
 import app.pantopus.android.data.orders.commerceProblem
 import app.pantopus.android.data.orders.commerceWords
@@ -43,6 +44,9 @@ import app.pantopus.android.ui.screens.orders.Became
 import app.pantopus.android.ui.screens.orders.became
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.Instant
+import javax.inject.Inject
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -57,9 +61,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.Instant
-import javax.inject.Inject
-import kotlin.math.roundToInt
 
 /** What the person adds for the team; only with a card. */
 sealed interface TipChoice {
@@ -188,7 +189,7 @@ data class StorefrontCheckoutUi(
         get() =
             !couponOut &&
                 preview != null && !pricing && !placing && !unheard && failed == null && warning == null && !bag.isEmpty && !tipWrong &&
-                !pickup.owesTime && notHere.isEmpty() &&
+                !pickup.owesTime && !pickup.dropped && !pickup.apart && notHere.isEmpty() &&
                 (if (isPrepaid) takesCards else takesPickupPay && pickupRefusal == null)
 }
 
@@ -273,6 +274,9 @@ class StorefrontCheckoutViewModel
         /** The location the pickup windows were last read for. */
         private var timesAt: String? = null
 
+        /** The page says that the store takes orders for later; a batch in the bag has its window all the same. */
+        private var storeOffersLater = false
+
         /** The window a link asked for, until the store's windows have been read once. */
         private var askedPickupAt: String? = null
         private var heardPickupAt: String? = null
@@ -314,6 +318,7 @@ class StorefrontCheckoutViewModel
             _ui.update {
                 val kept = it.takeIf { sameBusiness }
                 val fresh = pickupTimeOf(commerce)
+                storeOffersLater = fresh.offered || commerce == null
                 StorefrontCheckoutUi(
                     businessName = businessName,
                     places = places,
@@ -322,7 +327,7 @@ class StorefrontCheckoutViewModel
                     // The page's word that the store takes no orders for later now (switched off, or paused) wins over
                     // what was read before.
                     pickup =
-                        (kept?.pickup?.takeIf { time -> time.offered && (commerce == null || fresh.offered) } ?: fresh)
+                        (kept?.pickup?.takeIf { time -> time.offered && (commerce == null || fresh.offered || time.batchBag.isNotEmpty()) } ?: fresh)
                             // Until its window is read, a link that asked for one isn't an order for now.
                             .let { time -> if (askedPickupAt != null && time.offered) time.copy(later = true) else time },
                     giftCode = kept?.giftCode,
@@ -433,9 +438,10 @@ class StorefrontCheckoutViewModel
             timesJob =
                 viewModelScope.launch {
                     val before = _ui.value.pickup
-                    when (val result = orders.pickupSlots(businessId, fresh, timesAt)) {
+                    when (val result = orders.pickupSlots(businessId, fresh, timesAt, items = before.batchBag)) {
                         is NetworkResult.Success -> {
-                            val off = result.data.enabled != true
+                            // A batch has times of its own, also at a store that takes no other orders for later.
+                            val off = result.data.enabled != true && before.batchBag.isEmpty()
                             val asked = askedPickupAt
                             _ui.update {
                                 val read = it.pickup.reading(result.data.days.orEmpty(), result.data.timezone)
@@ -460,6 +466,45 @@ class StorefrontCheckoutViewModel
                             }
                     }
                 }
+        }
+
+        /**
+         * The server says whether a batch is in the bag, and when it can be picked up: its window's times are read, for this very bag. One that
+         * was in it and isn't any more leaves the store's own times, or none.
+         */
+        private fun knowWindow(preview: OrderPreviewDto) {
+            val window = preview.pickupWindow
+            val time = _ui.value.pickup
+            val apart = preview.warnings.orEmpty().any { it.code == CommerceCode.NO_SHARED_TIME }
+            val items = if (window == null) emptyList() else _ui.value.here.map { it.itemId }.distinct().sorted()
+            if (items == time.batchBag) {
+                _ui.update { it.copy(pickup = it.pickup.copy(apart = apart, mustChoose = window?.isAhead == true)) }
+                return
+            }
+            val offered = storeOffersLater || items.isNotEmpty()
+            val must = window?.isAhead == true
+            _ui.update {
+                it.copy(
+                    pickup =
+                        PickupTimeUi(
+                            offered = offered,
+                            later = must || (offered && time.later),
+                            batchBag = items,
+                            mustChoose = must,
+                            apart = apart,
+                            // Chosen while a batch was in the bag, and no time can be chosen any more.
+                            dropped = !offered && (time.chosen != null || time.dropped),
+                        ),
+                )
+            }
+            if (_ui.value.pickup.later) readPickupTimes()
+        }
+
+        /** Yes to picking it up as soon as it is ready, instead of at the time that is gone. */
+        fun takeItNow() {
+            if (_ui.value.placing) return
+            _ui.update { it.copy(pickup = it.pickup.copy(dropped = false), notice = null) }
+            price()
         }
 
         /** The chosen window filled up, or went: the others come up to choose from, and the sentence says why. */
@@ -636,9 +681,11 @@ class StorefrontCheckoutViewModel
             }
 
         private fun show(preview: OrderPreviewDto) {
+            val sent = _ui.value.pickup.chosen
+            knowWindow(preview)
             val current = _ui.value
             val gone = preview.warnings.orEmpty().firstOrNull { it.code in CommerceCode.WINDOW_GONE }
-            if (gone != null && current.pickup.chosen != null) {
+            if (gone != null && sent != null && current.pickup.chosen != null) {
                 return windowGone(gone.message ?: WINDOW_GONE, full = gone.code == CommerceCode.SLOT_FULL)
             }
             val other = preview.paymentModesAvailable?.let { otherWay(current.isPrepaid, it) }
@@ -652,7 +699,10 @@ class StorefrontCheckoutViewModel
                     pricing = false,
                     failed = null,
                     payMode = other ?: it.payMode,
-                    warning = warning?.let { w -> commerceWords(w.code.orEmpty(), w.details, w.message ?: CANT_ORDER) },
+                    warning =
+                        warning?.let { w ->
+                            closedWords(soldOutLines(w.details)) ?: commerceWords(w.code.orEmpty(), w.details, w.message ?: CANT_ORDER)
+                        },
                     warningCode = warning?.code,
                     soldOut = preview.warnings.orEmpty().filter(::isSoldOut).flatMap { w -> soldOutLines(w.details) },
                     giftCards = if (refreshCards) it.giftCards?.filterNot { card -> card.id == rejectedCardId } else it.giftCards,
@@ -699,6 +749,8 @@ class StorefrontCheckoutViewModel
                 CommerceCode.CANNOT_RECEIVE -> mode == OrderPaymentMode.PREPAID
                 // Closed now is no matter to an order for later; its window is still to be chosen.
                 CommerceCode.STORE_CLOSED -> !_ui.value.pickup.owesTime
+                // A time in a batch's window is still to be chosen: the button says so.
+                CommerceCode.PICKUP_TIME_NEEDED -> !_ui.value.pickup.owesTime
                 else -> true
             }
 

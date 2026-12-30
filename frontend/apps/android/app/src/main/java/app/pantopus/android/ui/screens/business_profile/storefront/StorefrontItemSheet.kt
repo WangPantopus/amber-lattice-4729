@@ -77,6 +77,7 @@ internal fun StorefrontItemSheet(
     /** The line it is in the bag already: what was chosen and is still there stays, and the button changes that line. */
     before: BagLine? = null,
 ) {
+    if (item.batch != null && item.whyNot != null) return StorefrontItemGone(item, businessName, onDismiss)
     val palette = commercePalette
     var picked by rememberSaveable(item.id) {
         mutableStateOf(item.startsWith(before, suggested).toList())
@@ -125,6 +126,7 @@ internal fun StorefrontItemSheet(
                 }
                 item.description?.let { Text(it, color = palette.textSecondary, fontSize = 14.sp, lineHeight = 20.sp) }
                 item.onlyAt?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+                item.batch?.let { BatchWords(it, size = 14.sp, modifier = Modifier.testTag("storefront.itemSheet.batch")) }
                 item.choices.filter { !it.options.isNullOrEmpty() }.forEach { group ->
                     ChoiceGroup(group, choices) { option -> picked = item.choosing(choices, group, option).toList() }
                 }
