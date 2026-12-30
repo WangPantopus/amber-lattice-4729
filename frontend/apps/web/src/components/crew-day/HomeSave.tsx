@@ -21,7 +21,12 @@ export default function HomeSave({ bookingId }: { bookingId: string }) {
   const save = async () => {
     setBusy(true);
     setProblem('');
-    try { setNow(await crewDays.saveToHome(bookingId, price)); setOpen(false); follow(); } catch (error) { setProblem(apiError(error).message); }
+    try { setNow(await crewDays.saveToHome(bookingId, price, now.shown)); setOpen(false); follow(); } catch (error) {
+      setProblem(apiError(error).message);
+      // Somebody else can read it by now, or the price changed: what stands there is new, and so is the yes to it.
+      const next = (error as { data?: { preview?: crewDays.CrewDayHomeSave } })?.data?.preview;
+      if (apiError(error).code === 'CHANGED' && next) { setNow(next); setPrice(false); follow(); }
+    }
     setBusy(false);
   };
   return (

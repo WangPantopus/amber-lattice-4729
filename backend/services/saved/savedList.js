@@ -14,9 +14,11 @@ const logger = require('../../utils/logger');
 const { inWords } = require('../../utils/inWords');
 const { wantedText } = require('../../utils/wantedBudget');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
+const { releasedGig, releasedGigs } = require('../gigSides');
 const blockService = require('../blockService');
 const { searchWords, watchEnds, watchIsOver } = require('../marketplace/savedSearchWords');
 const { setListingSaved } = require('./listingSaves');
+const { directoryOnlyTaskSearch } = require('../../utils/clinicalDirectory');
 const { undoToken } = require('./savedUndo');
 
 const CATEGORIES = [
@@ -38,6 +40,7 @@ const MOST = 5000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const GONE = {
+  task_search: "This task search isn't available any more",
   post: "This post isn't available any more", plan: "This plan isn't available any more", task: "This task isn't available any more",
   item: "This item isn't available any more", product: "This product or service isn't available any more",
   business: "This business isn't available any more", offer: "This offer isn't available any more",
@@ -234,8 +237,8 @@ const IMAGE = /\.(jpe?g|png|webp|gif|heic|avif)(\?|$)/i;
 
 async function taskRows(keys, user, blocked) {
   const { loadTaskPosterFields } = require('../../utils/listingCreatorIdentity');
-  const tasks = (await readIn(keys.map((key) => key.id), (some) => supabaseAdmin.from('Gig')
-    .select('id, title, price, pay_type, category, status, user_id, created_by, attachments').in('id', some), 'tasks'))
+  const columns = 'id, title, price, pay_type, category, status, user_id, created_by, attachments';
+  const tasks = (await readIn(keys.map((key) => key.id), (some) => releasedGigs(columns).in('id', some), 'tasks'))
     .filter((task) => !blocked.has(String(task.user_id)) && !blocked.has(String(task.created_by)));
   const poster = await loadTaskPosterFields(tasks);
   const byId = new Map(tasks.map((task) => [task.id, task]));
@@ -419,6 +422,7 @@ const searchLink = (path, words) => {
 const searchRows = async () => (key) => {
   const { row } = key;
   if (key.kind === 'task_search') {
+    if (directoryOnlyTaskSearch(row)) return null;
     const range = row.min_price != null && row.max_price != null ? `${dollars(row.min_price) || '$0'} to ${dollars(row.max_price)}`
       : row.min_price != null ? `${dollars(row.min_price) || '$0'} and up` : row.max_price != null ? `Up to ${dollars(row.max_price)}` : null;
     return {
@@ -584,6 +588,11 @@ async function remove(user, kind, id) {
     if (kind === 'post' && !taken.length) await take('PostSave', (query) => query.eq('id', id).is('post_id', null));
   }
   if (taken.some(({ table }) => table === 'SavedPlace')) placesChanged(user.id);
+  // Removing an unavailable Task is final. A failed lookup must not undo the removal.
+  if (kind === 'task' && taken.length) {
+    const { data, error } = await releasedGig(id, 'id');
+    if (error || !data) return { removed: true, undo: null };
+  }
   return { removed: true, undo: undoToken(user.id, taken) };
 }
 
