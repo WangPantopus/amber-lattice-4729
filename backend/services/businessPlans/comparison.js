@@ -16,6 +16,7 @@
  * Only reads.
  */
 
+const { createHash } = require('node:crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const statement = require('../businessStatement');
@@ -139,28 +140,43 @@ async function termsOf(businessId, profile) {
   };
 }
 
+/** A business's locations, open and closed since, its main one first. */
+const locationsOf = (businessId) => rows(supabaseAdmin.from('BusinessLocation').select('id, business_user_id, label, city, is_primary, is_active').eq('business_user_id', businessId)
+  .order('is_primary', { ascending: false }).order('created_at').order('id'));
+
+/** The month's payments with where each belongs: { payments, origin, locations (open ones), groupOf(p): a location's id, 'closed' or 'elsewhere' }. */
+async function allocated(businessId, range, { profile, all }) {
+  const payments = await statement.monthPayments(businessId, range);
+  const locations = all.filter((l) => l.is_active);
+  const main = (all.find((l) => l.id === profile?.primary_location_id) || locations.find((l) => l.is_primary) || locations[0])?.id || null;
+  const origin = await origins(businessId, payments, main);
+  const only = all.length === 1 ? all[0].id : null;
+  const here = new Set(locations.map((l) => l.id));
+  const groupOf = (p) => {
+    const at = origin.get(p.id).location_id || only;
+    return !at ? 'elsewhere' : here.has(at) ? at : 'closed';
+  };
+  return { payments, origin, locations, groupOf };
+}
+
 /** The comparison of one business for `month` (YYYY-MM, this one when none is given). Throws { statusCode, code, message }. */
 async function read(businessId, month) {
   if (!UUID.test(String(businessId))) throw fail(404, 'NOT_FOUND', "We couldn't find that business.");
   const [[business], [profile], all] = await Promise.all([
     rows(supabaseAdmin.from('User').select('id, name, username').eq('id', businessId).eq('account_type', 'business')),
     rows(supabaseAdmin.from('BusinessProfile').select('founding_badge, founding_benefit_expires_at, primary_location_id').eq('business_user_id', businessId)),
-    rows(supabaseAdmin.from('BusinessLocation').select('id, business_user_id, label, city, is_primary, is_active').eq('business_user_id', businessId)
-      .order('is_primary', { ascending: false }).order('created_at').order('id')),
+    locationsOf(businessId),
   ]);
   if (!business) throw fail(404, 'NOT_FOUND', "We couldn't find that business.");
   const range = statement.monthRange(month, await require('../businessInsights').timezoneOf(businessId));
   if (!range) throw fail(400, 'INVALID_MONTH', 'Choose a month.');
-  const [payments, terms] = await Promise.all([statement.monthPayments(businessId, range), termsOf(businessId, profile)]);
+  const [{ payments, origin, locations, groupOf }, terms] = await Promise.all([allocated(businessId, range, { profile, all }), termsOf(businessId, profile)]);
   // Which shares a dispute holds is told as on the statement: by what the wallet still has, too.
   await statement.markInWallet(businessId, payments);
-  const locations = all.filter((l) => l.is_active);
-  const main = (all.find((l) => l.id === profile?.primary_location_id) || locations.find((l) => l.is_primary) || locations[0])?.id || null;
-  const origin = await origins(businessId, payments, main);
-  const only = all.length === 1 ? all[0].id : null;
-  const at = (p) => origin.get(p.id).location_id || only;
-  const here = new Set(locations.map((l) => l.id));
-  const some = (list) => (list.length ? monthOf(list, origin) : null);
+  const some = (group) => {
+    const list = payments.filter((p) => groupOf(p) === group);
+    return list.length ? monthOf(list, origin) : null;
+  };
   logger.info('businessPlans.compared', { businessId, month: range.month });
   return {
     business: { id: business.id, name: (business.name || business.username || 'A business').trim(), username: business.username || null },
@@ -168,12 +184,97 @@ async function read(businessId, month) {
     locations: locations.map((location) => ({
       id: location.id, name: [location.label, location.city].filter(Boolean).join(', ') || 'A location', is_primary: location.is_primary === true,
       location_plan: locationPlan(location),
-      month: monthOf(payments.filter((p) => at(p) === location.id), origin),
+      month: monthOf(payments.filter((p) => groupOf(p) === location.id), origin),
     })),
-    closed: some(payments.filter((p) => at(p) && !here.has(at(p)))),
-    elsewhere: some(payments.filter((p) => !at(p))),
+    closed: some('closed'),
+    elsewhere: some('elsewhere'),
     total: monthOf(payments, origin).total,
   };
 }
 
-module.exports = { find, read };
+// ── For the one combined report of a closed month (businessInsights/closedMonth) ─────────────
+
+/** How many payments monthPayments must find, counted on its own. */
+async function countOf(businessId, range) {
+  const count = (whose) => whose(supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true })).in('payment_status', statement.CAPTURED)
+    .gte('captured_at', range.from).lt('captured_at', range.to);
+  const [to, forIt] = await Promise.all([count((q) => q.eq('payee_id', businessId)),
+    count((q) => q.eq('metadata->>business_user_id', businessId).neq('payee_id', businessId))]);
+  if (to.error || forIt.error) throw new Error("The month's payments couldn't be counted.");
+  return to.count + forIt.count;
+}
+
+/**
+ * Every group a payment is counted in, whichever way the month is cut: all of it, its product, its location, both together, and each group it
+ * is left out of ("not:"), so that no small group can be worked out from two others.
+ */
+function cellsOf(product, group, products, groups) {
+  const cut = (prefix, own, every) => every.map((one) => (one === own ? `${prefix}${one}` : `${prefix}not:${one}`));
+  return ['payment:total', ...cut('payment:product:', product, products), ...cut('payment:location:', group, groups),
+    ...cut(`payment:location:${group}:product:`, product, products), ...cut(`payment:product:${product}:location:`, group, groups)];
+}
+
+/**
+ * Private input to that report, never an answer to anybody: no route calls it, and its facts are not stored or logged. For one business and one
+ * whole month that is over, `range` as businessStatement.monthRange gives it: { facts, count, value }, or null when the month isn't that one.
+ *
+ *  - facts: one for each payment. `revision` changes with an amount, a refund, a fee, a dispute, or the product or location it is counted for; a
+ *    payout on its way changes nothing.
+ *  - value: payments, and what is left after refunds and fees, by location and product. Refunds, fees and disputes are left out as numbers of their
+ *    own: one of them can be a single customer's. Its `payments` is null while any group has fewer than LEAST_CUSTOMERS different accounts. Who is
+ *    in several groups at once is for the report to look at, with the facts of every product together.
+ */
+async function readClosedMonth({ businessUserId, actorUserId, range }) {
+  const business = String(businessUserId || '').toLowerCase();
+  if (!UUID.test(business) || typeof range?.month !== 'string' || !/^\d{4}-\d{2}$/.test(range.month)) return null;
+  const allowed = async () => {
+    const access = await require('../businessActing').actingForBusiness({ businessUserId: business, actorUserId, permission: 'finance.view' });
+    if (!access.ok) throw fail(access.status, access.code, access.error);
+  };
+  await allowed();
+  const own = statement.monthRange(range.month, await require('../businessInsights').timezoneOf(business, { fresh: true }));
+  if (!own || own.time_zone !== range.time_zone || own.from !== range.from || own.to !== range.to || !(Date.parse(own.to) <= Date.now())) return null;
+  const [[profile], all] = await Promise.all([rows(supabaseAdmin.from('BusinessProfile').select('primary_location_id').eq('business_user_id', business)), locationsOf(business)]);
+  const { payments, origin, locations, groupOf } = await allocated(business, own, { profile, all });
+  const count = await countOf(business, own);
+  if (count !== payments.length) throw new Error("The month's payments changed while they were read.");
+
+  const products = Object.keys(PRODUCTS);
+  const groups = [...locations.map((l) => l.id), 'closed', 'elsewhere'];
+  const sums = new Map();
+  const facts = payments.map((p) => {
+    const line = statement.lineOf(p);
+    const { product } = origin.get(p.id);
+    const group = groupOf(p);
+    const key = `${group}:${product}`;
+    if (!sums.has(key)) sums.set(key, { group, product, payments: 0, cents: 0, accounts: new Set() });
+    const sum = sums.get(key);
+    sum.payments += 1;
+    sum.cents += line.share;
+    if (p.payer_id) sum.accounts.add(p.payer_id);
+    return {
+      businessUserId: business, id: `payment:${p.id}`, customerId: p.payer_id || null, at: p.captured_at, cells: cellsOf(product, group, products, groups),
+      revision: createHash('sha256').update(JSON.stringify([product, group, p.amount_total, line.refunded, line.fee, line.card, line.share, line.full,
+        p.dispute_id || null, p.dispute_status || null, statement.disputeHolds(p)])).digest('hex'),
+    };
+  });
+  const cut = [...sums.values()];
+  const enough = cut.length > 0 && cut.every((one) => one.accounts.size >= LEAST_CUSTOMERS);
+  const total = (list) => ({ payments: list.reduce((n, one) => n + one.payments, 0), after_refunds_and_fees_cents: list.reduce((n, one) => n + one.cents, 0) });
+  const value = {
+    month: own.month, time_zone: own.time_zone, currency: 'USD', min_distinct_customers: LEAST_CUSTOMERS, threshold_basis: 'linked_customer_accounts',
+    counted: 'payments',
+    not_measured: ['item_cost', 'margin', 'staff_time', 'finished_jobs', 'incremental_sales', 'cash_at_the_counter'],
+    payments: enough ? {
+      ...total(cut),
+      by_location: groups.map((group) => [group, cut.filter((one) => one.group === group)]).filter(([, list]) => list.length).map(([group, list]) => ({
+        location_id: ['closed', 'elsewhere'].includes(group) ? null : group, group: ['closed', 'elsewhere'].includes(group) ? group : 'location', ...total(list),
+        by_product: list.map((one) => ({ product: one.product, ...total([one]) })),
+      })),
+    } : null,
+  };
+  await allowed();
+  return { facts, count, value };
+}
+
+module.exports = { find, read, readClosedMonth };
