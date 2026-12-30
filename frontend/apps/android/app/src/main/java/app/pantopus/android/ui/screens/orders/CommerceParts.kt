@@ -111,9 +111,10 @@ fun CommercePill(
     }
 }
 
-/** How a Wave D button looks: the violet one the screen is for, a quiet one, a green "done", or a red one. */
-
-/** [Waits]: it says what is missing before it can be tapped, so its words stay readable. */
+/**
+ * How a Wave D button looks: the violet one the screen is for, a quiet one, a green "done", or a red one. [Waits]: it says what is
+ * missing before it can be tapped, so its words stay readable.
+ */
 enum class CommerceButtonStyle { Filled, Outline, Good, Danger, Waits }
 
 /** A full-height button (48 dp) whose words wrap rather than cut at large text. */

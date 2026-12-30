@@ -341,14 +341,18 @@ struct StorefrontItemSheet: View {
         if let missing { return "Choose \(missing.name)" }
         return "\(before != nil ? "Update bag" : "Add to bag") \u{00B7} \(BusinessMoneyFormat.money(line.eachCents * quantity))"
     }
+}
 
-    private func button(_ title: String, enabled: Bool, filled: Bool, action: @escaping () -> Void) -> some View {
+private extension StorefrontItemSheet {
+    func button(_ title: String, enabled: Bool, filled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .scaledFont(16, weight: .semibold)
                 .foregroundStyle(filled ? Theme.Color.appTextInverse : Theme.Color.business)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, Spacing.s3).padding(.vertical, Spacing.s1).frame(maxWidth: .infinity, minHeight: 48)
+                .padding(.horizontal, Spacing.s3)
+                .padding(.vertical, Spacing.s1)
+                .frame(maxWidth: .infinity, minHeight: 48)
                 .background(
                     filled ? Theme.Color.businessSolid : Theme.Color.businessBg,
                     in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
