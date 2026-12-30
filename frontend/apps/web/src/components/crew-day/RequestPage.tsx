@@ -7,9 +7,12 @@ import { crewDays } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
+import AskLine from './AskLine';
 import HomeFit, { Answers, fitText } from './HomeFit';
 import Months from './Months';
 import Offers, { OfferTerms } from './Offers';
+import OffersBeside from './OffersBeside';
+import { useShown } from './newest';
 import { Busy, Card, Choice, CrewLine, Fact, Problem, StateCard, Steps, When, besideRound, primaryButton, quietButton, secondaryButton } from './parts';
 
 type Page = crewDays.CrewDayRequestPage;
@@ -55,7 +58,7 @@ const CHANGES: Record<string, { label: string; data: Parameters<typeof crewDays.
 
 /** One request, as its home, a neighbor who joined or one who could sees it: where it stands, the offers, and what they may do. */
 export default function RequestPage({ id, onBack }: { id: string; onBack: () => void }) {
-  const [page, setPage] = useState<Page | null>(null);
+  const [page, setPage, begin] = useShown<Page | null>(null);
   const [gone, setGone] = useState('');
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState('');
@@ -67,13 +70,21 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   // The day a crew opened for this request, to say who comes and when before anyone leaves for its page.
   const [opened, setOpened] = useState<crewDays.CrewDayInvitation | null>(null);
   const code = page && !isNearby(page.request) ? page.request.offer?.code ?? null : null;
-  useEffect(() => { setOpened(null); if (code) crewDays.invitation(code).then(setOpened).catch(() => {}); }, [code]);
+  useEffect(() => {
+    let live = true;
+    setOpened(null);
+    if (code) crewDays.invitation(code).then((r) => { if (live) setOpened(r); }).catch(() => {});
+    return () => { live = false; };
+  }, [code]);
   const working = useRef(false);
   working.current = Boolean(busy) || sheet !== null;
+  /** The request itself isn't there for this person any more. */
+  const over = useCallback(() => { setPage(null); setGone("This request isn't open to you any more. It may have ended, or been taken back."); }, [setPage]);
   const read = useCallback(() => {
     if (working.current) return;
-    crewDays.readRequest(id).then((now) => { if (!working.current) setPage(now); }).catch((error) => { if (apiError(error).status === 404) { setPage(null); setGone("This request isn't open to you any more. It may have ended, or been taken back."); } else setGone((was) => was || apiError(error).message); });
-  }, [id]);
+    const turn = begin();
+    crewDays.readRequest(id).then((now) => { if (!working.current) turn.show(now); }).catch((error) => { if (!turn.wanted()) return; if (apiError(error).status === 404) over(); else setGone((was) => was || apiError(error).message); });
+  }, [id, begin, over]);
   useEffect(() => {
     window.scrollTo({ top: 0 });
     read();
@@ -93,8 +104,8 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
       if (done) toast.success(done);
     } catch (error) {
       setProblem(apiError(error).message);
-      // Somebody else was first, or its time ran out: what stands now is shown under the words.
-      if (apiError(error).status === 409) { setSheet(null); crewDays.readRequest(id).then(setPage).catch(() => {}); }
+      // Somebody else was first, its time ran out, or the offer isn't there for this home any more: what stands now is shown under the words.
+      if ([404, 409].includes(apiError(error).status ?? 0)) { setSheet(null); crewDays.readRequest(id).then(setPage).catch((again) => { if (apiError(again).status === 404) over(); }); }
     }
     setBusy('');
   };
@@ -149,6 +160,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
       <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start lg:gap-10">
         <div className="space-y-5">
           <div ref={standing} tabIndex={-1} className="outline-none"><StateCard tone={request.offer ? 'good' : checking ? 'info' : live.length ? 'good' : request.status === 'no_crew' ? 'neutral' : can.ask_others || can.renew || can.still_right ? 'warn' : 'info'} title={request.status_text} body={request.answer_note} deadline={can.renew ? request.ends_text : null} /></div>
+          {request.last_no && !checking && !request.offer && <StateCard tone="neutral" title="That day won't take place" body={request.last_no.text}>{request.last_no.note && <p className="mt-1 text-sm leading-5 text-app-text-strong">“{request.last_no.note}”</p>}</StateCard>}
           <Problem>{problem}</Problem>
           {opened && <Card>{opened.crew && <CrewLine crew={opened.crew} href={opened.crew.username ? `/b/${opened.crew.username}` : null} />}<div className={opened.crew ? 'mt-3' : ''}><When>{opened.date_text}, {opened.window_text}</When></div></Card>}
           {request.offer && <Link href={`/crew-day/${request.offer.code}?via=request`} className={primaryButton}>Check my price</Link>}
@@ -171,6 +183,8 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
               <h2 id="crew-day-offers" className="text-lg font-bold text-app-text">{live.length > 1 ? 'Compare the offers' : live.length ? 'The offer' : 'Offers that ended'}</h2>
               {live.length > 0 && !checking && <p className="text-sm leading-5 text-app-text-secondary">{!live.some((offer) => offer.can.choose) && live.some((offer) => offer.can.recommend) ? 'Recommend the one you like. The home that asked chooses first, and nothing is booked by that.' : <>Asking a crew to confirm doesn&apos;t book your visit or anyone else&apos;s.{live.length > 1 ? ' The other offers stay until they end.' : ''}</>}</p>}
               {paused && <StateCard tone="neutral" title="Paid Crew Days aren't open right now" body={paused} />}
+              <OffersBeside beside={'beside' in request ? request.beside : null} />
+              {live.length > 0 && <AskLine surface="crew_day_request" id={id} label={live.length > 1 ? 'Ask about these offers' : 'Ask about this offer'} question={live.length > 1 ? 'How do these offers differ?' : 'What does this offer include?'} page={`/app/crew-days?request=${id}`} className="-ml-3" />}
               <Offers offers={offers} waiting={Boolean(checking)} closed={Boolean(paused)} busy={busy} onChoose={(offer) => { setPicked(offer); setProblem(''); setSheet('choose'); }}
                 onChangeMind={(offer) => void run(`change${offer.id}`, () => crewDays.unchooseOffer(offer.id), 'Changed. The offers are open to choose again.')}
                 onRecommend={(offer) => void run(`recommend${offer.id}`, () => crewDays.recommendOffer(offer.id, !offer.recommended_by_me))}

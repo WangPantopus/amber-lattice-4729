@@ -52,14 +52,23 @@ There is no switch: once merged and released it is available, and it does nothin
 9. **Privacy.** The invitation shows the offer, and a count only on a group-minimum day whose crew chose to show it. A home's
    messages, notes and steps are for the people on its route and the business's owners and editors. A crew reads a home's address while it prices that home, then only from 5 PM the evening before to the end of the day, and only the
    people on the route. Access instructions are asked for after booking, go when the work is done, and can be taken back any
-   time. A crew's calendar is used as hours, never whose job it was.
+   time. A crew's calendar is used as hours, never whose job it was. Whoever sent a photo can cover a part of it, which is then
+   gone from the file, and one that is left out or replaced is deleted from the storage once nothing of the visit uses it
+   (`backend/services/crewDay/photoGone.js`).
 10. **Who can open a day.** A published business with payouts on. One whose documents Pantopus has checked opens at once; any
     other waits for Pantopus. A day Pantopus sets up waits for the crew's yes.
 11. **The waitlist goes first.** A spot that opens is offered to the home that waited longest, for 24 hours, then to the next;
    a newcomer gets a price only when a spot is free beyond the line.
 12. **One charge, for the total agreed.** A hold is only ever taken for exactly the current total, by the card the page names.
    A charge that keeps failing for something other than the card is tried less often, and Pantopus is told.
-13. **A saving is shown only** against the crew's own published catalog price for the same work.
+13. **A saving is shown only** against the crew's own published catalog price for the same work, both totals as a home would pay
+    them. The crew confirms once for each price that it is the same work and whether sales tax is in the catalog price, and is
+    asked again when a price, its words, the work or the tax change. Tax that is added to the catalog price gives no comparison
+    until it is looked up for each home; the crew reads that. Nor is there one across a block, or for a crew whose page is off.
+    It is read anew each time, said as "if the day goes ahead" until that is sure, and not at all while the day takes no new
+    homes. Homes aren't told why a saving is missing; the crew is. The visit by itself stays possible whatever becomes of the
+    day: the crew's own booking page, or a message nobody has sent yet. Neither books or holds anything
+    (`backend/services/crewDay/compare.js`).
 14. **A request that names no crew goes to the crews that can take it.** Every published business within 25 miles whose
     categories, name, description or catalog say it does the work (or work that goes with it) finds the street in its Crew
     Days and on Business Home. The twelve that fit best also get a notice and an email, three new streets a day at most.

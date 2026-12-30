@@ -1,89 +1,168 @@
 'use strict';
 
 /**
- * The bank itself is asked whether a visit's holds stand, right before a crew sets off to it, or before it starts where it never set off
- * (docs/product/crew-day/README.md, rule 3). Our own record says what we believe; only the bank knows.
+ * Whether what stands on homes' cards is what their visits say (docs/product/crew-day/README.md), before a visit is paid. Rules only, like ./reconcile.js: it is
+ * handed the records and answers what doesn't agree. ./moneyCheck.js reads them.
  *
- *  - Once for each visit: not for a page, a list or a changed arrival time. Again when the answer is older than two hours: longer than a drive between two
- *    homes and the arrival hours most crews name, so that hardly any start asks twice, and short enough that a crew held up all morning isn't let in on it.
- *  - Under the visit's claim, so that no card is asked, swapped or let go meanwhile.
- *  - Every hold has to be there for exactly its sum. If one isn't, it goes the way of every lost hold (./money.js, endLost). If the bank doesn't answer in
- *    time, nothing is known and nothing changes: this visit waits, the others go on, and it counts to what is at risk like any other.
+ *  - **Every payment of a visit stands in exactly one place:** held for it, held beside it, under way, taken, or not known. No cent is counted twice and none is left
+ *    out, and `of` throws when that doesn't come out.
+ *  - Where the bank was asked, its word counts: what can still be taken, not what was asked for first. A reader that doesn't say it leaves the hold `not_known`: then
+ *    the check isn't whole, and nothing is guessed.
+ *  - Money that was taken before the work was done is a difference at once, whether our own record knows of it or only the bank.
+ *  - We never ask a card again by ourselves (the owner of payments, December 30): the home confirms.
  */
 
-const logger = require('../../utils/logger');
-const { assertAuthorizedIntent } = require('../../stripe/gigPaymentProof');
-const again = require('./again');
-const rules = require('./rules');
-const money = require('./money');
+const { finder, at, m, sum, newest } = require('./reconcile');
 
-const { CrewDayError } = rules;
-const GOOD_FOR_MS = 2 * 60 * 60 * 1000;
-// Somebody stands at the truck and waits for the answer. The bank's own client would try for most of a minute.
-const PATIENCE_MS = 8000;
+const DAY = 24 * 60 * 60 * 1000;
+/** Our own record says that the money was taken. */
+const TOOK = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refund_pending', 'refunded_partial', 'refunded_full', 'disputed'];
+const OVER = ['canceled', 'authorization_failed'];
+/** From here on the work is done, and money may be taken for it. */
+const WORKED = ['done', 'payment_failed', 'paid', 'refunded'];
+const YES_AGAIN = 'The home has to confirm its card again before the crew comes.';
 
-const waits = () => new CrewDayError(409, 'HOLD_CHANGING', 'This home\'s bank hasn\'t answered yet. Go on to the next home, or try again in a minute.');
-const holdsOf = (b) => [b.invoice_id, ...rules.extraHolds(b).filter((hold) => !hold.paid).map((hold) => hold.invoice_id)];
-const same = (a, b) => a.length === b.length && a.every((id) => b.includes(id));
-/** The bank said, not long ago, that these very holds stand. */
-const fresh = (b, now = Date.now()) => Boolean(b.proposal?.bank) && now - Date.parse(b.proposal.bank.at) < GOOD_FOR_MS && same(b.proposal.bank.holds, holdsOf(b));
-
-/** Whether the bank has this hold, for this sum and this payer. Throws when it can't be told. */
-async function standsAtBank(invoiceId) {
-  const [rail, stripe] = [require('../businessMoney/invoicePayments'), require('../../stripe/stripeService')];
-  const invoice = await rail.readInvoice(invoiceId);
-  const payment = invoice?.payment_id ? await rail.readPayment(invoice.payment_id) : null;
-  if (!payment?.stripe_payment_intent_id) return false;
-  const intent = await stripe.retrievePaymentIntent(payment.stripe_payment_intent_id);
-  try {
-    assertAuthorizedIntent(payment, intent);
-  } catch (_) {
-    logger.error('crewDay.hold_not_at_bank', { invoiceId, status: intent?.status, amount: intent?.amount_capturable, agreed: invoice.total_cents });
-    return false;
-  }
-  return intent.amount_capturable === invoice.total_cents;
+const took = (p) => Boolean(p.captured_at) || TOOK.includes(p.payment_status);
+const whole = (cents) => Number.isInteger(cents) && cents >= 0;
+/**
+ * Where one payment stands, in cents: { held, moving, taken, not_known }. `bank`: what the bank says of it (undefined when nobody asked it, null when it said
+ * nothing of this one): { intent_status, amount, captured, capturable, refunds }.
+ */
+function standOf(p, bank) {
+  const nothing = { held: 0, moving: 0, taken: 0, not_known: 0 };
+  if (took(p)) return { ...nothing, taken: Math.max(0, p.amount_total - (p.refunded_amount || 0)) };
+  const asked = ['authorized', 'capture_pending'].includes(p.payment_status);
+  if (bank === undefined) return { ...nothing, [p.payment_status === 'capture_pending' ? 'moving' : 'held']: asked ? p.amount_total : 0 };
+  const state = bank?.intent_status || (bank?.captured > 0 ? 'succeeded' : null);
+  if (!state) return { ...nothing, not_known: asked ? p.amount_total : 0 };
+  const taken = Math.max(0, (bank.captured || 0) - sum((bank.refunds || []).filter((r) => r.status === 'succeeded'), (r) => r.amount));
+  if (state === 'processing') return { ...nothing, moving: whole(bank.amount) ? bank.amount : p.amount_total };
+  if (state !== 'requires_capture') return { ...nothing, taken };
+  return whole(bank.capturable) ? { ...nothing, taken, held: bank.capturable } : { ...nothing, taken, not_known: Math.max(0, p.amount_total - (bank.captured || 0)) };
 }
 
-/** Answers the visit as it is now, with its holds confirmed; throws the refusal the crew reads. */
-async function mustStand(booking) {
-  if (booking.started_at || fresh(booking)) return booking;
-  let claimed = await money.claimToLetGo(booking.id);
-  // Somebody else asks right now, as a rule the same crew with a second tap: its answer is ours too.
-  for (let i = 0; !claimed && i < 8; i += 1) {
-    /* eslint-disable no-await-in-loop -- one look after the other */
-    await new Promise((resolve) => { setTimeout(resolve, 400); });
-    const now = await money.readBooking(booking.id);
-    if (now?.started_at || (now && now.hold_state === 'placed' && !now.proposal?.letting_go && fresh(now))) return now;
-    claimed = await money.claimToLetGo(booking.id);
-    /* eslint-enable no-await-in-loop */
+/**
+ * One visit before it is paid. `one`: { booking, date_text, holds: what it says is placed [{ ref, invoice_id, cents, expires_at, closed }], payments: every one of ours for it
+ * [{ payment, bank }], claimed: its card is being asked or charged this moment, now }. Answers { found, sums }.
+ */
+function of({ booking, date_text: date, holds, payments, claimed = false, now }) {
+  const find = finder({ payment_id: null, booking_id: booking.id, day_id: booking.crew_day_id || null, business_user_id: booking.business_user_id || null }, now);
+  const early = !WORKED.includes(booking.status);
+  const mark = booking.letting_go || null;
+  const all = payments.map(({ payment, bank }) => ({ payment, invoice: String(payment.metadata?.invoice_id || ''), asked: bank !== undefined, ...standOf(payment, bank) }));
+  const more = (ref, extra = {}) => ({ ref, date: booking.service_date, ...extra });
+
+  // What was taken after the work is a charge like any other, and compared there.
+  const taken = early ? all.filter((one) => one.taken > 0) : [];
+  for (const one of taken) {
+    const lost = mark?.lost && String(mark.invoice_id) === one.invoice;
+    find.unexplained('taken_early', one.taken, one.payment.captured_at, `${m(one.taken)} was taken for the visit on ${date} before the work was done${lost ? ', after its hold counted as lost' : ''}. Nothing goes back by itself.`, more(one.payment.id, { payment_id: one.payment.id }));
   }
-  if (!claimed) throw waits();
-  const holds = holdsOf(claimed);
-  let timer;
-  const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('no answer in time')), PATIENCE_MS); });
-  let answers;
-  try {
-    if (!rules.ON_ROUTE.includes(claimed.status) || claimed.hold_state !== 'placed' || claimed.proposal?.letting_go) throw new Error('its hold changed just now');
-    answers = await Promise.race([Promise.all(holds.map(standsAtBank)), late]);
-  } catch (err) {
-    logger.warn('crewDay.hold_not_confirmed', { bookingId: booking.id, error: err.message });
-    await money.unclaimQuietly(claimed);
-    throw waits();
-  } finally {
-    clearTimeout(timer);
+  const gone = new Set(taken.map((one) => one.invoice));
+  // The bank told us at an earlier look, and our payment doesn't say it.
+  if (early && mark?.taken_cents && !gone.has(String(mark.invoice_id)) && !all.some((one) => one.asked)) {
+    const own = all.find((one) => one.invoice === String(mark.invoice_id))?.payment.id || null;
+    find.unexplained('taken_early', mark.taken_cents, mark.told_at || mark.since, `${m(mark.taken_cents)} was taken for the visit on ${date} before the work was done, after its hold counted as lost. Nothing goes back by itself.`, more(own || mark.invoice_id, { payment_id: own }));
+    gone.add(String(mark.invoice_id));
   }
-  if (answers.every(Boolean)) {
-    const known = await money.patch(claimed.id, { hold_claimed_at: null, proposal: { ...(claimed.proposal || {}), bank: { at: new Date().toISOString(), holds } } }, (q) => money.own(claimed)(q.eq('updated_at', claimed.updated_at)));
-    if (known) return known;
-    // Something else of the visit changed in this moment: a note, a stop. The next tap asks again.
-    await money.unclaimQuietly(claimed);
-    throw waits();
+
+  const letting = mark && !gone.has(String(mark.invoice_id)) ? mark : null;
+  const said = holds.filter((h) => !gone.has(String(h.invoice_id)));
+  const names = new Set([...said.map((h) => String(h.invoice_id)), ...(letting ? [String(letting.invoice_id)] : [])]);
+  const standing = all.filter((one) => one.held > 0);
+  const beside = standing.filter((one) => !names.has(one.invoice));
+  const sums = { said: sum(holds, (h) => h.cents), held: sum(standing.filter((one) => names.has(one.invoice)), (one) => one.held), beside: sum(beside, (one) => one.held), under_way: sum(all, (one) => one.moving), not_known: sum(all, (one) => one.not_known),
+    not_known_count: all.filter((one) => one.not_known > 0).length, taken_early: sum(taken, (one) => one.taken), taken_unrecorded: sum(taken.filter((one) => !took(one.payment)), (one) => one.taken) };
+  // Everything that is on this home's cards and in no charge of ours: each payment once.
+  sums.open = sums.held + sums.beside + sums.under_way + sums.not_known + sums.taken_unrecorded;
+  if (sums.open !== sum(all, (one) => one.held + one.moving + one.not_known + (early && !took(one.payment) ? one.taken : 0))) throw new Error('the holds of a visit do not add up');
+  if (claimed) return { found: find.found, sums };
+
+  // Two authorizations for one hold: both can be taken, also where together they come to the right sum. Said once, with everything of theirs in it.
+  const across = beside.length > 0 && standing.length > 1;
+  const doubled = across ? [] : [...names].map((invoice) => all.filter((one) => one.invoice === invoice && one.held + one.moving > 0)).filter((rows) => rows.length > 1);
+  for (const one of all.filter((x) => x.moving > 0 && !doubled.flat().includes(x))) find.missing('hold_processing', one.moving, one.payment.updated_at, `${m(one.moving)} for the visit on ${date} is under way at the bank, neither held nor taken yet.`, more(one.payment.id));
+  const says = (h) => `The visit on ${date} says that ${m(h.cents)} ${h.ref ? 'for extra work ' : ''}is held`;
+  const saying = said.length ? `says that ${m(sum(said, (h) => h.cents))} is held` : 'names no hold';
+  let handled = new Set();
+  if (across) {
+    // Its own is in this sum too, so nothing more is said of it.
+    const total = sum(standing, (one) => one.held);
+    find.unexplained('two_holds', total, newest(beside.map((one) => one.payment.created_at)), `The visit on ${date} ${saying}, and ${standing.length} holds stand at the same time: ${standing.map((one) => m(one.held)).join(' and ')}, ${m(total)} together.`, more(null, { payments: standing.map((one) => ({ payment_id: one.payment.id, cents: one.held })) }));
+    handled = new Set(standing.map((one) => one.invoice));
+  } else if (beside.length) {
+    const [one] = beside;
+    const own = said.find((h) => !h.ref && !all.some((x) => x.invoice === String(h.invoice_id) && x.held + x.moving + x.not_known > 0));
+    if (own) {
+      find.unexplained('hold_elsewhere', one.held, newest(one.payment.updated_at, one.payment.created_at), `${says(own)}, and the payment that holds ${m(one.held)} isn't the one it names. ${YES_AGAIN}`, more(null));
+      handled.add(String(own.invoice_id));
+    } else find.missing('hold_unsaid', one.held, newest(one.payment.updated_at, one.payment.created_at), `${m(one.held)} is held for the visit on ${date}, and the visit doesn't say so.`, more(one.payment.id));
   }
-  const free = await money.unclaimQuietly(claimed);
-  // Extra work held apart that isn't there any more: all of it is let go, and the household confirms the whole at once.
-  const after = await money.endLost(free || claimed, { all: answers.slice(1).some((stands) => !stands) });
-  if (after.proposal?.letting_go) throw again.lookedInto(after) ? new CrewDayError(409, 'HOLD_CHANGING', 'Pantopus is looking into this home\'s payment. Go on to the next home.') : waits();
-  throw new CrewDayError(409, 'CARD_NEEDS_ATTENTION', "This home's card needs attention, so it's off the route. We've asked the household to fix it.");
+  for (const rows of doubled) {
+    const own = said.find((h) => String(h.invoice_id) === rows[0].invoice);
+    const cents = (one) => one.held + one.moving;
+    const total = sum(rows, cents);
+    find.unexplained('two_holds', total, newest(rows.map((one) => one.payment.created_at)), `${own ? `${says(own)}, and for this one hold` : `For one hold of the visit on ${date}`} ${rows.length} authorizations stand at the same time: ${rows.map((one) => `${m(cents(one))}${one.moving ? ' under way' : ''}`).join(' and ')}, ${m(total)} together.`, more(own?.ref || null, { payments: rows.map((one) => ({ payment_id: one.payment.id, cents: cents(one) })) }));
+    handled.add(rows[0].invoice);
+  }
+  if (letting && !handled.has(String(letting.invoice_id))) {
+    const cents = said.find((h) => String(h.invoice_id) === String(letting.invoice_id))?.cents ?? booking.price_cents;
+    if (letting.lost) find.unexplained('hold_lost', cents, letting.since, `The visit on ${date} lost its hold of ${m(cents)}. The bank is asked, and hasn't said yet that nothing stands or was taken. No card is asked again before that.`, more(null, { late: find.old(letting.since, DAY) }));
+    else find.missing('hold_letting_go', cents, letting.since, `The visit on ${date} says that ${m(cents)} is held. It is being let go, and the bank hasn't said that it is gone.`, more(null));
+    handled.add(String(letting.invoice_id));
+  }
+  for (const h of said.filter((x) => !handled.has(String(x.invoice_id)))) {
+    const rows = all.filter((one) => h.invoice_id && one.invoice === String(h.invoice_id));
+    const held = sum(rows, (one) => one.held);
+    const ended = at(h.expires_at) !== null && at(h.expires_at) <= now;
+    const last = rows.map((one) => one.payment).sort((a, b) => (at(b.created_at) || 0) - (at(a.created_at) || 0))[0];
+    const since = last ? newest(last.updated_at, last.created_at) : null;
+    const stands = held > 0 || rows.some((one) => one.not_known > 0);
+    if (h.closed && stands && !ended) {
+      find.unexplained('hold_missing', h.cents, since, `${says(h)}, and its invoice was closed, so nothing can be charged by it. ${YES_AGAIN}`, more(h.ref));
+      continue; // eslint-disable-line no-continue
+    }
+    // Under way or not known: said above, or in the sums. Work that began goes on without its hold, and its home is asked after it (./again.js).
+    if (rows.some((one) => one.moving > 0 || one.not_known > 0 || one.taken > 0) || (ended && (booking.started_at || !early))) continue; // eslint-disable-line no-continue
+    if (ended) find.missing('hold_ended', h.cents, h.expires_at, `${says(h)}, and that hold ran out.`, more(h.ref));
+    else if (!held) {
+      const why = !last ? 'no payment for it was ever written down' : OVER.includes(last.payment_status) ? 'its payment was canceled' : rows[0].asked ? 'the bank holds nothing for it' : 'its payment holds nothing';
+      find.unexplained('hold_missing', h.cents, since, `${says(h)}, and nothing is: ${why}. ${YES_AGAIN}`, more(h.ref));
+    } else if (rows.some((one) => one.held > 0 && OVER.includes(one.payment.payment_status))) find.unexplained('hold_missing', held, since, `${says(h)}. Our payment was canceled, and the bank still holds ${m(held)}.`, more(h.ref));
+    else if (held !== h.cents) find.unexplained('hold_amount', held - h.cents, since, `${says(h)}, and ${rows.some((one) => one.asked) ? `${m(held)} can be taken at the bank` : `its payment holds ${m(held)}`}. ${YES_AGAIN}`, more(h.ref));
+  }
+  return { found: find.found, sums };
 }
 
-module.exports = { mustStand, GOOD_FOR_MS, PATIENCE_MS };
+/** A hold that stands for a visit which needs none any more: { found, open }. The clock lets it go (./money.js, releaseStrays); it is named when that takes long. */
+function stray({ payment, bank, booking_id: booking, business_user_id: crew, now }) {
+  const one = standOf(payment, bank);
+  const find = finder({ payment_id: payment.id, booking_id: booking || null, day_id: null, business_user_id: crew || null }, now);
+  const open = one.held + one.moving + one.not_known;
+  if (one.held + one.moving) find.missing('hold_stray', one.held + one.moving, newest(payment.updated_at, payment.created_at), `${m(one.held + one.moving)} is held on a home's card, and its visit needs no hold any more.`);
+  return { found: find.found, open, not_known: one.not_known };
+}
+
+const EMPTY = { visits: 0, said: 0, held: 0, beside: 0, under_way: 0, not_known: 0, not_known_count: 0, stray: 0, taken_early: 0, taken_unrecorded: 0, open: 0 };
+/** All of them: { found, sums }. `sums.open` is what is on cards and in no charge of ours; `taken_early` that our record knows of is in the charges as well, and not in `open`. */
+function together(visits, strays) {
+  const sums = { ...EMPTY, visits: visits.length };
+  for (const one of visits) for (const key of Object.keys(one.sums)) sums[key] += one.sums[key];
+  for (const one of strays) {
+    sums.stray += one.open - one.not_known;
+    sums.not_known += one.not_known;
+    sums.not_known_count += one.not_known ? 1 : 0;
+    sums.open += one.open;
+  }
+  return { found: [...visits, ...strays].flatMap((one) => one.found), sums };
+}
+
+// What this file names. For one visit the bank's word says more than ours, so only one of the two counts (./moneyCheck.js, onceEach).
+const KINDS = ['taken_early', 'two_holds', 'hold_elsewhere', 'hold_unsaid', 'hold_lost', 'hold_letting_go', 'hold_ended', 'hold_missing', 'hold_amount', 'hold_processing', 'hold_stray'];
+/** `seen` with the bank and `ours` without it: what only the bank showed is called so, and stands until a later look with the bank finds it gone. */
+function markBank(seen, ours) {
+  const known = new Set(ours.map((one) => `${one.key}|${one.cents}`));
+  return seen.map((one) => (known.has(`${one.key}|${one.cents}`) ? one : { ...one, what: `bank_${one.what}`, key: one.key.replace(`:${one.what}`, `:bank_${one.what}`) }));
+}
+
+module.exports = { WORKED, KINDS, standOf, of, stray, together, markBank };

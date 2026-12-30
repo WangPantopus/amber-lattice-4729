@@ -33,6 +33,16 @@ import type {
 
 // ─── Streaming Chat ──────────────────────────────────────────
 
+/** An older API cannot answer about this screen. The manual page still works. */
+export async function supportsCrewDayReads(): Promise<boolean> {
+  try {
+    const response = await get<{ crew_day_reads?: number }>('/api/ai/health');
+    return response.crew_day_reads === 1;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Stream a chat message to the AI agent via SSE.
  * Returns an object with methods to subscribe to events and abort.
