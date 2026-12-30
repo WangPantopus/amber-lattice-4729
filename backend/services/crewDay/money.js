@@ -264,6 +264,7 @@ const staleBefore = () => new Date(Date.now() - CLAIM_STALE_MS).toISOString();
 const unclaimed = (column) => (q) => q.or(`${column}.is.null,${column}.lt.${staleBefore()}`);
 const claimLive = (at) => Boolean(at) && Date.parse(at) >= Date.parse(staleBefore());
 /** No other card while nobody knows whether the earlier hold stands or was even taken: never two for one visit. */
+const holdStays = (b) => new CrewDayError(409, 'HOLD_STAYS', `The crew is on its way, so the hold on ${cards.label(b)} stays as it is. You can change your card for the payment after the work if this one doesn't go through.`);
 const asksBank = (b) => new CrewDayError(409, 'HOLD_CHANGING', again.lookedInto(b) ? 'Pantopus is looking into the earlier hold on your card, so we didn\'t ask another one. You don\'t have to do anything. This page says when it\'s settled.'
   : 'We\'re still asking your bank about the earlier hold on your card, so we didn\'t ask another one. Please try again in a few minutes.');
 const busyNow = () => new CrewDayError(409, 'CHANGED', 'Your card is being checked right now. Refresh in a moment to see where it stands.');
@@ -294,12 +295,22 @@ function cardFailure(err) {
   return null;
 }
 
+const unsure = () => new CrewDayError(503, 'HOLD_UNSURE', 'Your bank hasn\'t confirmed yet that the earlier hold is gone, so we didn\'t ask for a second one. Nothing was charged. Please try again in a few minutes.');
+/** Lets go of what this visit still has, and whether nothing of it stands with the bank now. False when nobody can say. Whoever calls has the visit's claim, to hold or to charge. */
+async function noneStands(booking) {
+  // An invoice without a payment written down proves nothing: the bank is asked for it as well (invoiceSettled).
+  if (booking.invoice_id && !(await invoiceSettled(booking.invoice_id, booking))) return false;
+  return allKnown(booking, { mine: claimLive(booking.charge_claimed_at) ? booking.charge_claimed_at : booking.hold_claimed_at });
+}
+
 /**
  * Asks the card for `whole`'s first agreement on a fresh invoice, or with `part` for exactly what it is given (extraPart).
  * Answers { invoice, payment } once it is held; { failure } when the card refused; { sheet, invoice } when `onSession` and the bank wants the household to approve it. Throws otherwise,
  * with the invoice closed.
  */
 async function authorize(day, whole, { onSession = false, part = false } = {}) {
+  // The one door to every new hold of a visit: never while an earlier one may still stand, whatever the reason. Extra work is held apart.
+  if (!part && !(await noneStands(whole))) throw unsure();
   const booking = part ? whole : rules.basePart(whole);
   const invoice = await makeInvoice(day, booking, { part });
   try {
@@ -370,9 +381,10 @@ const stillGood = (b) => b.hold_state === 'placed' && (Boolean(b.started_at) || 
 /**
  * Holds a home's total for its visit. Answers the booking as it stands after: held, or marked as needing its card fixed.
  * `quiet`: the caller tells the household itself (it is waiting for the answer on its screen). `first`: it is only just
- * reserving, so a refusal is told to nobody else and leaves nothing on its timeline.
+ * reserving, so a refusal is told to nobody else and leaves nothing on its timeline. `aloud`: it throws where nobody knows whether an earlier hold is gone.
+ * `yes`: its household gave or confirmed the card just now; with { total_cents, payment_method_id } (./paymentYes.js) no other sum and no other card is asked.
  */
-async function placeHold(row, day, { quiet = false, first = false, yes = false } = {}) {
+async function placeHold(row, day, { quiet = false, first = false, yes = false, aloud = first } = {}) {
   // A card that was refused, or whose hold is gone, is never asked again by itself: only once its household gave or confirmed one (`yes`).
   if (row.hold_state === 'failed' && !yes) return row;
   // Its hold is being let go, and the bank hasn't said that it is gone.
@@ -391,13 +403,20 @@ async function placeHold(row, day, { quiet = false, first = false, yes = false }
   if (!booking) return readBooking(row.id);
   // Its hold came meanwhile, or is being let go.
   if (booking.hold_state === 'placed' || booking.proposal?.letting_go || booking.proposal?.late_holds || (booking.hold_state === 'failed' && !yes)) return await unclaim(booking) || readBooking(booking.id);
+  // The visit under its claim is what is asked for. Changed since the yes: that yes was for something else, and the clock doesn't ask the card for the rest either.
+  if (yes?.payment_method_id && (rules.basePart(booking).price_cents !== yes.total_cents || booking.payment_method_id !== yes.payment_method_id)) {
+    await patch(booking.id, { hold_claimed_at: null, ...(booking.hold_state === 'failed' ? {} : { hold_state: 'failed', hold_failure: again.CONFIRM, hold_fix_by: fixBy(booking, day) }) }, own(booking));
+    throw new CrewDayError(409, 'QUOTE_CHANGED', 'The amount or the card changed. Check both and try again.');
+  }
   if (!first && !booking.hold_state && !(await allKnown(booking, { mine: booking.hold_claimed_at }).catch(async (err) => { await unclaim(booking); throw err; }))) return await unclaim(booking) || readBooking(booking.id);
   const before = booking.invoice_id;
   let asked;
   try {
     asked = await authorize(day, booking);
   } catch (err) {
-    await unclaim(booking);
+    const after = await unclaim(booking);
+    // Nobody knows yet whether an earlier hold is gone. Only the home that waits for an answer reads that; the clock comes back to the visit.
+    if (err.code === 'HOLD_UNSURE' && !aloud) return after || readBooking(booking.id);
     throw err;
   }
   if (asked.failure) {
@@ -417,7 +436,7 @@ async function placeHold(row, day, { quiet = false, first = false, yes = false }
 }
 
 /** What of a visit's bank is still asked, for whoever writes `proposal` anew: it goes on, whatever becomes of the visit. */
-const marksOf = (booking) => Object.fromEntries(['letting_go', 'late_holds', 'try'].filter((key) => booking.proposal?.[key]).map((key) => [key, booking.proposal[key]]));
+const marksOf = (booking) => Object.fromEntries(['letting_go', 'late_holds', 'new_card', 'try'].filter((key) => booking.proposal?.[key]).map((key) => [key, booking.proposal[key]]));
 /** Another hold beside the one that `letting_go` is about, once each. */
 const besides = (booking, one) => [...(booking.proposal?.late_holds || []).filter((other) => other.invoice_id !== one.invoice_id), one];
 
@@ -605,18 +624,20 @@ async function allEnded(booking) {
  * { booking, gone }, or null when the visit changed meanwhile.
  */
 async function finishLost(booking) {
-  const { letting_go: _mark, late_holds: _late, ...proposal } = booking.proposal;
+  // A card the home gave meanwhile is its card from now on. It is never asked by this: a new hold needs its own yes.
+  const { letting_go: _mark, late_holds: _late, new_card: other, ...proposal } = booking.proposal;
   let failure = null;
   const gone = await allEnded(booking).catch((err) => { failure = err; logger.warn('crewDay.hold_letting_go', { bookingId: booking.id, error: err.message }); return false; });
   if (!gone) return { booking: await askAbout(booking, failure), gone };
-  const free = await patch(booking.id, { proposal: Object.keys(proposal).length ? proposal : null }, (q) => q.eq('updated_at', booking.updated_at));
+  const free = await patch(booking.id, { ...(other || {}), proposal: Object.keys(proposal).length ? proposal : null }, (q) => q.eq('updated_at', booking.updated_at));
   return free && { booking: free, gone };
 }
 /**
  * Lets a visit's hold go and waits for the bank to say so: { booking, gone }, or null when the visit changed meanwhile. Until it is gone the hold stays on record
- * with `proposal.letting_go`, so that nobody asks for a second one; the clock asks again (./askDate.js, finishMoves).
+ * with `proposal.letting_go`, so that nobody asks for a second one; the clock asks again (./askDate.js, finishMoves). `card`: the one that takes its place. It waits in
+ * `proposal.new_card` and is the visit's own once the first hold is gone.
  */
-async function letGoForSure(given, { lost = false, all = false } = {}) {
+async function letGoForSure(given, { card = null, lost = false, all = false } = {}) {
   let booking = given;
   // A server from before `late_holds` finished the mark and left what stood beside it: that is the mark now.
   if (!booking.proposal?.letting_go && booking.proposal?.late_holds?.length) {
@@ -636,28 +657,28 @@ async function letGoForSure(given, { lost = false, all = false } = {}) {
   const invoice = booking.invoice_id;
   let now = booking;
   if (!now.proposal?.letting_go || now.proposal.letting_go.invoice_id !== invoice) {
-    now = await patch(booking.id, { proposal: { ...(booking.proposal || {}), letting_go: { invoice_id: invoice, since: nowIso(), ...(lost ? { lost } : {}), ...(all ? { also: heldApart(booking).map((hold) => hold.invoice_id) } : {}) } } }, (q) => unclaimed('charge_claimed_at')(unclaimed('hold_claimed_at')((lost ? q.in('status', rules.ON_ROUTE) : q.eq('status', 'booked')).is('started_at', null).eq('updated_at', booking.updated_at))));
+    now = await patch(booking.id, { proposal: { ...(booking.proposal || {}), letting_go: { invoice_id: invoice, since: nowIso(), ...(lost ? { lost } : {}), ...(all ? { also: heldApart(booking).map((hold) => hold.invoice_id) } : {}) }, ...(card ? { new_card: card } : {}) } }, (q) => unclaimed('charge_claimed_at')(unclaimed('hold_claimed_at')((lost ? q.in('status', rules.ON_ROUTE) : q.eq('status', 'booked')).is('started_at', null).eq('updated_at', booking.updated_at))));
     if (!now) return null;
   }
   let [gone, failure] = [false, null];
   try {
-    // Where our own record says already that it ended, only the bank can tell whether that is so.
-    // With others beside it each is asked by itself: none waits for this one.
-    const each = now.proposal.late_holds || now.proposal.letting_go.lost || (await endedInvoices([invoice], { paid: unworked(now) })).has(invoice);
-    gone = each ? await allEnded(now) : await invoiceSettled(invoice, now);
+    // Of every hold only the bank can tell whether it is gone, whatever our own record says. Money that was taken instead is told to staff at once (askAbout).
+    gone = await allEnded(now);
   } catch (err) {
     failure = err;
     logger.warn('crewDay.hold_letting_go', { bookingId: booking.id, error: err.message });
   }
   if (!gone || !await allKnown(now)) return { booking: await askAbout(now, failure), gone: false };
-  const { letting_go: { lost: wasLost, also = [] }, late_holds: _late, ...proposal } = now.proposal;
-  const day = wasLost ? await store.getDay(now.crew_day_id) : null;
+  const { letting_go: { lost: wasLost, also = [] }, late_holds: _late, new_card: other, ...proposal } = now.proposal;
+  // The home gave another card and waited in vain for its bank: it says yes once more, and nothing is asked by itself (the owner of payments, December 30).
+  const confirms = wasLost || Boolean(other && !card);
+  const day = confirms ? await store.getDay(now.crew_day_id) : null;
   // One that was let go leaves its place to the next. One that was lost leads to its household, which confirms its card again.
-  const then = wasLost ? { hold_state: 'failed', hold_failure: again.LOST, hold_fix_by: fixBy(now, day),
+  const then = confirms ? { hold_state: 'failed', hold_failure: other ? again.CONFIRM : again.LOST, hold_fix_by: fixBy(now, day),
     ...(also.length ? { extra: { ...now.extra, holds: rules.extraHolds(now).filter((hold) => !also.includes(hold.invoice_id)) } } : {}) } : { hold_state: null, hold_failure: null, hold_fix_by: null };
-  const free = await patch(now.id, { invoice_id: null, hold_expires_at: null, ...then, proposal: Object.keys(proposal).length ? proposal : null }, (q) => (invoice ? q.eq('invoice_id', invoice) : q.is('invoice_id', null)).eq('updated_at', now.updated_at));
-  if (free && wasLost) {
-    await store.addEvent({ day, booking: free, actorRole: 'system', kind: 'hold_failed', data: { fix_by: free.hold_fix_by, lost: true }, visibleTo: 'both' });
+  const free = await patch(now.id, { ...(other || {}), invoice_id: null, hold_expires_at: null, ...then, proposal: Object.keys(proposal).length ? proposal : null }, (q) => (invoice ? q.eq('invoice_id', invoice) : q.is('invoice_id', null)).eq('updated_at', now.updated_at));
+  if (free && confirms) {
+    await store.addEvent({ day, booking: free, actorRole: 'system', kind: 'hold_failed', data: { fix_by: free.hold_fix_by, ...(wasLost ? { lost: true } : { confirm: true }) }, visibleTo: 'both' });
     await notices.holdFailed(day, free).catch(() => {});
     await notices.homeNeedsCard(day, free).catch(() => {});
   }
@@ -692,7 +713,7 @@ async function moveVisit(booking, day, fields) {
   if (!free) return { failure: 'busy' };
   if (!free.gone) return { failure: 'bank', booking: free.booking };
   if (booking.hold_state === 'placed') {
-    const { letting_go: _gone, late_holds: _late, ...kept } = fields.proposal || {};
+    const { letting_go: _gone, late_holds: _late, new_card: _card, ...kept } = fields.proposal || {};
     const moved = await patch(booking.id, { ...fields, proposal: kept }, (q) => q.eq('status', 'booked').is('started_at', null).eq('updated_at', free.booking.updated_at));
     // It has its new time from here on, whatever its card says: one that is refused is repaired as after any refused hold.
     return moved ? { booking: await placeHold(moved, day) || moved } : { failure: 'busy' };
@@ -831,7 +852,7 @@ async function holdExtra(booking, day, { hold, card, fields, guard }) {
  * The household saved another card, or approved one with its bank. Tries what the card is needed for now: the hold, or the
  * charge that failed. Answers { booking, approve }: `approve` opens the bank's own approval when it asks for one.
  */
-async function useCard(given, day, card) {
+async function useCard(given, day, card, { checked = false, agreed = true } = {}) {
   let booking = given;
   if (claimLive(booking.hold_claimed_at) || claimLive(booking.charge_claimed_at)) throw busyNow();
   // Lost, and nobody has seen it yet: found now, so that this card can take its place at once.
@@ -842,56 +863,55 @@ async function useCard(given, day, card) {
     if (!free?.gone) throw asksBank(free?.booking || booking);
     ({ booking } = free);
   }
-  if (rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'placed') {
-    const swapped = await swapCard(booking, day, card);
-    if (!swapped.settled) return { booking: swapped, approve: null };
-    booking = swapped.settled;
-  }
+  if (rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'placed') return swapCard(booking, day, card, checked, agreed);
   // Finished work: this card, given now, is the yes to be charged what is due. It stays on record until the bank has answered.
   const yes = booking.status === 'payment_failed' ? { proposal: again.withPay(booking, { approved: { total_cents: rules.dueCents(booking), payment_method_id: card.payment_method_id, at: nowIso() } }) } : {};
-  let current = await patch(booking.id, { ...card, ...yes }, (q) => unclaimed('charge_claimed_at')(unclaimed('hold_claimed_at')(q.eq('status', booking.status))));
+  // A card that can't be held yet is no refused one any more: it is saved, under the yes it was given with.
+  const waits = rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'failed' && !await holdsNow(booking, day) ? { hold_state: null, hold_failure: null, hold_fix_by: null } : {};
+  const current = await patch(booking.id, { ...card, ...yes, ...waits }, (q) => unclaimed('charge_claimed_at')(unclaimed('hold_claimed_at')(q.eq('status', booking.status).eq('price_cents', booking.price_cents))));
   if (!current) throw busyNow();
   const needsCharge = current.status === 'payment_failed';
   const needsHold = rules.ON_ROUTE.includes(current.status) && current.hold_state === 'failed';
   if (!needsCharge && !needsHold) return { booking: current, approve: null };
   if (needsCharge) return afterCharge(await charge(current, { reason: 'new_card', quiet: true }), day);
-  current = await placeHold(current, day, { quiet: true, yes: true });
+  return holdNow(current, day, { agreed });
+}
+/** Whether a card given this moment is held at once. Else it is saved, and the clock holds it when its time comes (runHolds): too early, too few homes, or nobody there for that date yet. */
+async function holdsNow(booking, day) {
+  if (booking.started_at || booking.status === 'on_the_way') return true;
+  return !require('./pilot').unsure(day, booking.service_date) && rules.hoursUntil(booking.service_date, booking.window_start, day.timezone) <= rules.holdHours(day) && enoughHomes(day);
+}
+/** Asks the visit's card now: { booking, approve }, or a refusal in the home's words. `gone`: an earlier hold was let go for it. */
+async function holdNow(booking, day, { gone = false, agreed = true } = {}) {
+  const current = await placeHold(booking, day, { quiet: true, aloud: true, yes: agreed });
   if (current.hold_state !== 'failed') return { booking: current, approve: null };
   if (claimLive(current.hold_claimed_at) || claimLive(current.charge_claimed_at)) throw busyNow();
+  // Its bank is being asked about an earlier hold: this card wasn't, so nobody reads that it was refused.
+  if (current.proposal?.letting_go || current.proposal?.late_holds) throw asksBank(current);
   if (current.hold_failure !== 'authentication_required') {
-    throw new CrewDayError(402, 'CARD_DECLINED', `${cards.label(current)} was declined. Nothing was charged. Try another card.`);
+    throw new CrewDayError(402, 'CARD_DECLINED', `${cards.label(current)} was declined. Nothing was charged. ${gone ? 'The earlier hold is gone too, so this visit needs a card that works. ' : ''}Try another card.`);
   }
   return approval(current, day);
 }
 
-/** Another card while one is holding the total: the new one holds it first, then the old hold is let go. A refusal changes nothing. */
-async function swapCard(booking, day, card) {
-  if (card.payment_method_id === booking.payment_method_id) return booking;
-  const claimed = await claimHold(booking);
-  if (!claimed) throw busyNow();
-  // Its hold is being let go, or is lost and nobody has seen it yet: then the bank is asked first (endLost), whatever our own record says.
-  const lost = !claimed.proposal?.letting_go && (!claimed.invoice_id || (await endedInvoices([claimed.invoice_id], { paid: unworked(claimed) }).catch(async (err) => { await unclaim(claimed); throw err; })).has(claimed.invoice_id));
-  if (lost || claimed.proposal?.letting_go) {
-    const free = await unclaim(claimed);
-    const after = free && lost ? await endLost(free) : null;
-    // The bank has answered at once: this card, given now, is the yes for a new hold.
-    if (after?.hold_state === 'failed') return { settled: after };
-    throw asksBank(after || claimed);
-  }
-  let asked;
-  try {
-    asked = await authorize(day, { ...claimed, ...card });
-  } catch (err) {
-    await unclaim(claimed);
-    throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't check your card just now, so nothing changed. Please try again.");
-  }
-  if (asked.failure) {
-    await unclaim(claimed);
-    throw new CrewDayError(402, 'CARD_DECLINED', `${cards.label(card)} didn't go through, so ${cards.label(booking)} still holds your spot. Try another card.`);
-  }
-  const held = await keepHold(day, claimed, asked, booking.invoice_id, card);
-  if (held?.payment_method_id !== card.payment_method_id) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
-  return held;
+/**
+ * Another card while a hold stands: { booking, approve }. Never two holds: the new card is checked without one, the first hold goes, and only once the bank has said so the new card is asked. While the bank
+ * is silent the first card stays the visit's and the new one waits; the clock asks the bank again (./askDate.js, finishMoves), and once it has answered the home confirms the new card: it is never
+ * asked by itself. A new card that is refused is repaired as after any refused hold: the visit keeps its place meanwhile.
+ */
+async function swapCard(booking, day, card, checked, agreed) {
+  if (card.payment_method_id === booking.payment_method_id && !booking.proposal?.letting_go) return { booking, approve: null };
+  // Without a hold at the door the crew couldn't begin.
+  if (booking.status !== 'booked' || booking.started_at) throw holdStays(booking);
+  // Its hold is being let go already, for another card or another date: one thing after the other.
+  if (booking.proposal?.letting_go || booking.proposal?.late_holds) throw asksBank(booking);
+  // A good hold isn't given up for a card that doesn't work. This asks the bank without holding anything.
+  if (!checked) await cards.check(booking, card);
+  const free = await letGoForSure(booking, { card });
+  if (!free) throw busyNow();
+  // One far ahead waits for its own time.
+  if (!free.gone || !await holdsNow(free.booking, day)) return { booking: free.booking, approve: null };
+  return holdNow(free.booking, day, { gone: true, agreed });
 }
 
 /**
@@ -901,6 +921,11 @@ async function swapCard(booking, day, card) {
  */
 async function approval(current, day) {
   if (claimLive(current.charge_claimed_at)) throw busyNow();
+  if (current.invoice_id) {
+    // The bank may have said yes to the last one, with nobody told: then there is nothing to ask.
+    const now = await checkCard(current.id);
+    if (now.hold_state === 'placed' || now.status === 'paid') return { booking: now, approve: null };
+  }
   const claimed = await claimToLetGo(current.id);
   if (!claimed) throw busyNow();
   // As it is now: paid or cancelled meanwhile, there is nothing to approve.
@@ -908,7 +933,7 @@ async function approval(current, day) {
     await unclaimQuietly(claimed);
     throw busyNow();
   }
-  const { sheet, invoice } = await authorize(day, current, { onSession: true }).catch(async (err) => { await unclaimQuietly(claimed); throw err; });
+  const { sheet, invoice } = await authorize(day, { ...current, hold_claimed_at: claimed.hold_claimed_at }, { onSession: true }).catch(async (err) => { await unclaimQuietly(claimed); throw err; });
   const waiting = await patch(current.id, { invoice_id: invoice.id, hold_claimed_at: null }, (q) => {
     const same = own(claimed)(unclaimed('charge_claimed_at')(q).eq('status', current.status).eq('price_cents', current.price_cents));
     return current.invoice_id ? same.eq('invoice_id', current.invoice_id) : same.is('invoice_id', null);
@@ -1453,7 +1478,7 @@ async function allKnown(booking, { cents = null, since = null, mine = null, fenc
   // The visit after them, as it is now: a check on this list is finished and the visit names it, or whoever asks it still has its claim. That one is nobody's to let go.
   const now = await readBooking(booking.id);
   if (!now) return false;
-  if (!fenced && ((claimLive(now.hold_claimed_at) && now.hold_claimed_at !== mine) || claimLive(now.charge_claimed_at))) return false;
+  if (!fenced && ((claimLive(now.hold_claimed_at) && now.hold_claimed_at !== mine) || (claimLive(now.charge_claimed_at) && now.charge_claimed_at !== mine))) return false;
   // Of extra work only its own: another card check of this home may be under way. A minute for clocks that differ.
   const about = (one) => cents === null || (one.total_cents === cents && Date.parse(one.created_at) >= Date.parse(since) - 60 * 1000);
   const open = (visit) => invoices.filter((one) => ![...invoicesOf(booking), ...invoicesOf(visit)].includes(one.id) && about(one) && !isClosed(one, written));
@@ -1586,6 +1611,6 @@ async function runCharges({ now = new Date() } = {}) {
 }
 
 module.exports = {
-  marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, endLost, heldByNothing, correctHold, letGoForSure, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
+  asksBank, holdStays, marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, endLost, heldByNothing, correctHold, letGoForSure, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
   approval, checkCard, mayCapture, charge, onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges, enoughHomes, holdDay,
 };

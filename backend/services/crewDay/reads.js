@@ -289,6 +289,8 @@ async function householdPage(booking, given = null) {
       outcome_text: words.outcomeText(booking, outcomeNote), ...await cases.view(booking, day, 'household', events) } : null,
     // Beside a tap that pays when the card has to be asked anew: `with` pay, looks_good, or answer ("It's right now").
     pay: payView(booking),
+    // For every tap that asks the card: what is shown beside it, and the code that comes back with it (./paymentYes.js).
+    yes: require('./paymentYes').page(booking, day),
     // The taps that take a number of the app's own (./tries.js).
     tries: require('./tries').offered(),
     problem_kinds: Object.entries(problems.KINDS).map(([key, label]) => ({ key, label })),

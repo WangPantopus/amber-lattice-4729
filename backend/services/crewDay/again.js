@@ -19,6 +19,8 @@ const cards = require('./cards');
 const { CrewDayError } = rules;
 // Before the work: the hold went and nobody can say that its bank ended it. Its home confirms its card again.
 const LOST = 'hold_lost';
+// The home gave another card, and its bank took its time to end the earlier hold: the home confirms the new card before it is asked.
+const CONFIRM = 'card_confirm';
 /** Somebody at Pantopus was told of it: its bank has taken the money, or hasn't answered for a while. */
 const lookedInto = (b) => Boolean(b?.proposal?.letting_go?.told_at);
 const WHY = { ended: 'hold_ended', lower: 'price_lowered', changed: 'total_changed' };
@@ -156,4 +158,4 @@ function line(b, side) {
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { LOST, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
