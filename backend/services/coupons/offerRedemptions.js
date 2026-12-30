@@ -727,6 +727,9 @@ async function releaseForResident({ deliveryId, user, expectedReservationVersion
     // An order already sent to the shop must be cancelled from that order, not by removing a coupon in Mail.
     await recoverOrderCoupon({ orderId: payment.metadata?.order_id, paymentId: payment.id, redemptionId: redemption.id });
   } else if (payment.booking_id || payment.payment_type === 'booking_payment' || meta?.kind === 'booking') {
+    // A delayed cleanup from an older picker names only the delivery. It
+    // cannot tell this booking from a later one using the same coupon.
+    if (!expectedReservationVersion) throw changed();
     // A partially linked booking must never fall through to invoice cancellation.
     // Pass the original hold through to the locked decision, not just the booking ID.
     const bookingId = payment.booking_id;
