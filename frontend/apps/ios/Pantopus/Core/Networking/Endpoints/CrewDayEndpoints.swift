@@ -189,6 +189,21 @@ enum CrewDayEndpoints {
         return Endpoint(method: .post, path: "\(visit(id))/extra-answer", body: answer, timeout: 45)
     }
 
+    /// `POST /visits/:id/ask-answer`: yes or no to another time. A yes that moves the hold may take the bank a while.
+    static func answerAsk(visit id: String, _ body: CrewDayAskAnswerBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/ask-answer", body: body, timeout: 45)
+    }
+
+    /// `POST /visits/:id/ask-end`: the household takes its question back.
+    static func endAsk(visit id: String, ask: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/ask-end", body: ["id": ask])
+    }
+
+    /// `POST /visits/:id/ask-date`: days that would suit a home that has reserved.
+    static func askDate(visit id: String, _ body: CrewDayWishBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/ask-date", body: body)
+    }
+
     /// `POST /visits/:id/hear-again`: whether this crew may write when it is back.
     static func hearAgain(visit id: String, isOn: Bool) -> Endpoint {
         Endpoint(method: .post, path: "\(visit(id))/hear-again", body: ["on": isOn])
