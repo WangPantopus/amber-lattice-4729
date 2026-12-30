@@ -3,13 +3,13 @@ import { Card } from './parts';
 
 type Beside = crewDays.CrewDayBeside;
 
-/** One row of what differs: beside each other where there is room, under each other with each crew's name on a phone. */
+/** One row of what differs: beside each other where there is room, under each other on a phone. Each value names its crew: to the eye on a phone, to a screen reader everywhere. */
 function Row({ row, offers }: { row: Beside['differs'][number]; offers: Beside['offers'] }) {
   const said = (id: string) => row.values.find((value) => value.offer_id === id)?.text ?? 'Not said';
   return (
     <tr className="block border-t border-app-border py-3 md:table-row md:py-0">
       <th scope="row" className="block pb-1 text-left text-[0.8125rem] font-semibold leading-5 text-app-text-secondary md:table-cell md:py-3 md:pr-4 md:align-top">{row.label}</th>
-      {offers.map((offer) => <td key={offer.id} className="flex gap-3 py-0.5 text-[0.9375rem] leading-6 text-app-text md:table-cell md:py-3 md:pr-4 md:align-top"><span className="w-28 flex-none break-words text-sm leading-6 text-app-text-secondary md:hidden">{offer.name}</span><span className="min-w-0 break-words tabular-nums">{said(offer.id)}</span></td>)}
+      {offers.map((offer) => <td key={offer.id} className="flex gap-3 py-0.5 text-[0.9375rem] leading-6 text-app-text md:table-cell md:py-3 md:pr-4 md:align-top"><span className="w-28 flex-none break-words text-sm leading-6 text-app-text-secondary md:sr-only">{offer.name}<span className="sr-only">: </span></span><span className="min-w-0 break-words tabular-nums">{said(offer.id)}</span></td>)}
     </tr>
   );
 }
