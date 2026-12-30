@@ -867,6 +867,6 @@ async function tellGivenBack(payment, redemption, loaded) {
 
 module.exports = {
   HOLD_MINUTES, readRedemption, redemptionForDelivery, withOrderHold, held, clip, fileCoupon, qrFor, verifyForStaff, redeemForStaff,
-  reserve, release, releaseForResident, recoverOrderCoupon, burn, burnCaptured, previewForResident, couponForSale, afterBurn, giveBackFor, saleChanged, uuidFrom,
+  reserve, release, releaseForResident, recoverOrderCoupon, burn, burnCaptured, previewForResident, couponForSale, afterBurn, giveBackFor, onlyADepositBack, saleChanged, uuidFrom,
   dayOf, previewSale, COUPON_GONE, counterRefusal,
 };

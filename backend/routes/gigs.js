@@ -2011,30 +2011,17 @@ router.get('/received-offers', verifyToken, async (req, res) => {
     ]);
     const ownerIds = Array.from(new Set([userId, ...managedBusinessIds]));
 
-    // 2) Get gig IDs owned by any allowed owner profile
-    const { data: myGigs, error: gigsErr } = await supabaseAdmin
-      .from('Gig')
-      .select('id, title, description, price, category, status, user_id')
-      .in('user_id', ownerIds);
-
-    if (gigsErr) {
-      logger.error('Error fetching user gigs for received offers', { error: gigsErr.message });
-      return res.status(500).json({ error: 'Failed to fetch your gigs' });
-    }
-
-    const gigIds = (myGigs || []).map((g) => g.id);
-    if (gigIds.length === 0) {
-      return res.json({ offers: [], total: 0 });
-    }
-
-    // 3) Get all bids on those gigs
+    // Filter through the current owner before limiting. Listing every Task ID in
+    // the request can exceed the URL limit and miss offers beyond the first page.
     let q = supabaseAdmin
       .from('GigBid')
       .select(
-        'id, gig_id, user_id, bid_amount, message, proposed_time, status, created_at, updated_at'
+        'id, gig_id, user_id, bid_amount, message, proposed_time, status, created_at, updated_at, '
+        + 'gig:Gig!GigBid_gig_id_fkey!inner(id, title, description, price, category, status, user_id)'
       )
-      .in('gig_id', gigIds)
+      .in('gig.user_id', ownerIds)
       .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .limit(parseInt(limit, 10));
 
     if (statusFilter && statusFilter.length > 0) {
@@ -2050,18 +2037,15 @@ router.get('/received-offers', verifyToken, async (req, res) => {
 
     const safeBids = bids || [];
 
-    // 4) Each bidder, named by their Local Profile as on the task's bid list
+    // Keep profile requests bounded even when the caller asks for a larger page.
     const bidders = safeBids.map((b) => ({ user_id: b.user_id }));
-    await hydrateListingCreatorIdentities(bidders);
+    const batchSize = 80;
+    for (let i = 0; i < bidders.length; i += batchSize) {
+      await hydrateListingCreatorIdentities(bidders.slice(i, i + batchSize));
+    }
 
-    // 5) Build gigs lookup
-    const gigsById = {};
-    for (const g of myGigs) gigsById[g.id] = g;
-
-    // 6) Merge
     const merged = safeBids.map((b, i) => ({
       ...b,
-      gig: gigsById[b.gig_id] || null,
       bidder: serializeTaskPerson(bidders[i].creator),
     }));
 

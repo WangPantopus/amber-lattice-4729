@@ -79,8 +79,18 @@ enum CrewDayEndpoints {
         Endpoint(method: .get, path: "\(visit(id))/home-save")
     }
 
-    static func saveToHome(visit id: String, showsPrice: Bool) -> Endpoint {
-        Endpoint(method: .post, path: "\(visit(id))/home-save", body: ["show_price": showsPrice])
+    /// `shown`: what the preview said of who can read it and of the price. If either changed since, nothing is saved.
+    static func saveToHome(visit id: String, showsPrice: Bool, shown: String?) -> Endpoint {
+        struct Body: Encodable {
+            let showPrice: Bool
+            let shown: String?
+
+            private enum CodingKeys: String, CodingKey {
+                case shown
+                case showPrice = "show_price"
+            }
+        }
+        return Endpoint(method: .post, path: "\(visit(id))/home-save", body: Body(showPrice: showsPrice, shown: shown))
     }
 
     // MARK: A street's request
@@ -95,8 +105,13 @@ enum CrewDayEndpoints {
     }
 
     /// "Count me in", for one home. It books, holds and charges nothing.
-    static func join(request id: String, homeId: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(base)/requests/\(id)/interest", body: ["home_id": homeId])
+    static func join(request id: String, homeId: String, fit: CrewDayFit) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/requests/\(id)/interest", body: CrewDayInterestBody(homeId: homeId, fit: fit))
+    }
+
+    /// `GET /questions`: what a home is asked for each kind of work. An older server has no such page.
+    static func questions() -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/questions")
     }
 
     /// Out again: for one home, or for all of theirs.
@@ -184,9 +199,37 @@ enum CrewDayEndpoints {
         return Endpoint(method: .post, path: "\(visit(id))/extra-answer", body: answer, timeout: 45)
     }
 
+    /// `POST /visits/:id/ask-answer`: yes or no to another time. A yes that moves the hold may take the bank a while.
+    static func answerAsk(visit id: String, _ body: CrewDayAskAnswerBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/ask-answer", body: body, timeout: 45)
+    }
+
+    /// `POST /visits/:id/ask-end`: the household takes its question back.
+    static func endAsk(visit id: String, ask: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/ask-end", body: ["id": ask])
+    }
+
+    /// `POST /visits/:id/ask-date`: days that would suit a home that has reserved.
+    static func askDate(visit id: String, _ body: CrewDayWishBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/ask-date", body: body)
+    }
+
+    /// `POST /visits/:id/hear-again`: whether this crew may write when it is back.
+    static func hearAgain(visit id: String, isOn: Bool) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/hear-again", body: ["on": isOn])
+    }
+
     /// `POST /visits/:id/looks-good`. Route `backend/routes/crewDays.js:101`.
-    static func looksGood(visit id: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(visit(id))/looks-good", body: [String: String](), timeout: 45)
+    /// `shown`: the sentence beside the button, where it asks the card anew.
+    static func looksGood(visit id: String, shown: CrewDayPayDTO?) -> Endpoint {
+        let body = CrewDayChargeBody(chargeOk: CrewDayChargeOk(shown))
+        return Endpoint(method: .post, path: "\(visit(id))/looks-good", body: body, timeout: 45)
+    }
+
+    /// `POST /visits/:id/pay`: a payment that waits, on the card that is saved. It may answer with the bank's own approval.
+    static func pay(visit id: String, shown: CrewDayPayDTO) -> Endpoint {
+        let body = CrewDayChargeBody(chargeOk: CrewDayChargeOk(shown))
+        return Endpoint(method: .post, path: "\(visit(id))/pay", body: body, timeout: 45)
     }
 
     /// `POST /visits/:id/problem`. Route `backend/routes/crewDays.js:105`.
@@ -205,12 +248,23 @@ enum CrewDayEndpoints {
     }
 
     /// `POST /visits/:id/problem-answer`: yes or no to the crew's offer, for exactly the total it saw, or a hand from support.
-    static func answerOffer(visit id: String, offer: CrewDayProblemDTO.Offer?, answer: String) -> Endpoint {
+    /// `shown`: the sentence beside a yes that asks the card anew.
+    static func answerOffer(
+        visit id: String,
+        offer: CrewDayProblemDTO.Offer?,
+        answer: String,
+        shown: CrewDayPayDTO? = nil
+    ) -> Endpoint {
         let total = answer == "accept" && offer?.kind == "lower_price" ? offer?.totalCents : nil
         return Endpoint(
             method: .post,
             path: "\(visit(id))/problem-answer",
-            body: OfferAnswer(offerId: offer?.id, answer: answer, totalCents: total),
+            body: OfferAnswer(
+                offerId: offer?.id,
+                answer: answer,
+                totalCents: total,
+                chargeOk: answer == "accept" ? CrewDayChargeOk(shown) : nil
+            ),
             timeout: 45
         )
     }
@@ -219,9 +273,11 @@ enum CrewDayEndpoints {
         let offerId: String?
         let answer: String
         let totalCents: Int?
+        let chargeOk: CrewDayChargeOk?
 
         private enum CodingKeys: String, CodingKey {
             case answer
+            case chargeOk = "charge_ok"
             case offerId = "offer_id"
             case totalCents = "total_cents"
         }
@@ -237,7 +293,17 @@ enum CrewDayEndpoints {
         Endpoint(method: .put, path: "\(visit(id))/photos", body: ["photo_paths": paths])
     }
 
-    /// `PATCH /visits/:id`. Route `backend/routes/crewDays.js:107`.
+    /// `POST /visits/:id/reminder`: one reminder, in half a year or a year. Route `backend/routes/crewDays.js`.
+    static func remind(visit id: String, isOn: Bool, months: Int) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/reminder", body: Remind(on: isOn, months: months))
+    }
+
+    private struct Remind: Encodable {
+        let on: Bool
+        let months: Int
+    }
+
+    /// The same switch on a server from before the choice. `PATCH /visits/:id`. Route `backend/routes/crewDays.js:107`.
     static func remind(visit id: String, isOn: Bool) -> Endpoint {
         Endpoint(method: .patch, path: visit(id), body: ["remind_next_season": isOn])
     }

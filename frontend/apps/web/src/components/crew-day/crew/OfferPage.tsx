@@ -10,6 +10,7 @@ import { businessTabHref } from '@/components/business/workspaceTabs';
 import { apiError } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { OfferTerms } from '../Offers';
+import { useShown } from '../newest';
 import { Busy, Card, Choice, Field, Problem, Rows, StateCard, TextArea, When, aboveFoot, besidePlus, besideRound, crewButton, dollars, footBar, quietButton, secondaryButton } from '../parts';
 import { FEW_YET } from './CrewDaysTab';
 import DayStrip from './DayStrip';
@@ -35,7 +36,7 @@ function Group({ group, clash }: { group: crewDays.CrewDayGroup; clash: boolean 
 /** One offer for its crew: where it stands, and, once a home picked it, the calendar to check before a yes opens the day. */
 export default function OfferPage({ businessId, offerId }: { businessId: string; offerId: string }) {
   const router = useRouter();
-  const [now, setNow] = useState<crewDays.CrewDayOfferCheck | null>(null);
+  const [now, setNow, begin] = useShown<crewDays.CrewDayOfferCheck | null>(null);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState('');
   const [sheet, setSheet] = useState<'no' | 'back' | null>(null);
@@ -46,16 +47,25 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
   const groupTop = useRef<HTMLDivElement>(null);
   // Right after "Read it again" the yes stands where that was: a second tap of the same finger must not reach it.
   const [resting, setResting] = useState(false);
-  const show = useCallback((next: crewDays.CrewDayOfferCheck) => { setNow(next); const { group } = next.offer; setSeen((was) => (group ? was ?? groupKey(group) : null)); }, []);
-  const load = useCallback(() => { crewDays.checkOffer(offerId).then(show).catch((error) => setProblem(apiError(error).message)); }, [offerId, show]);
+  const keepSeen = useCallback((next: crewDays.CrewDayOfferCheck) => { const { group } = next.offer; setSeen((was) => (group ? was ?? groupKey(group) : null)); }, []);
+  const [heard, setHeard] = useState('');
+  // Why it couldn't be read goes with the next reading that is answered; what a step here was refused for stays.
+  const unread = useRef(false);
+  const load = useCallback(() => {
+    const turn = begin();
+    crewDays.checkOffer(offerId).then((r) => { if (!turn.show(r)) return; keepSeen(r); if (unread.current) { unread.current = false; setProblem(''); } }).catch((error) => { if (turn.wanted()) { unread.current = true; setProblem(apiError(error).message); } });
+  }, [offerId, begin, keepSeen]);
   useEffect(() => { load(); const timer = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 30_000); return () => clearInterval(timer); }, [load]);
   const act = async (key: string, step: () => Promise<void>) => {
     if (busy) return;
     setBusy(key);
     setProblem('');
+    setHeard('');
     try { await step(); } catch (error) {
       const next = (error as { data?: { group?: crewDays.CrewDayGroup } })?.data?.group;
-      if (apiError(error).code === 'GROUP_CHANGED' && next) setNow((was) => (was ? { ...was, offer: { ...was.offer, group: next } } : was)); else setProblem(apiError(error).message);
+      if (apiError(error).code === 'GROUP_CHANGED' && next) setNow((was) => (was ? { ...was, offer: { ...was.offer, group: next } } : was));
+      // Not a fault: the crew's yes was heard, and Pantopus looks for somebody for that day.
+      else if (apiError(error).code === 'NEEDS_DUTY') setHeard(apiError(error).message); else setProblem(apiError(error).message);
       setSheet(null);
       load();
     }
@@ -69,10 +79,11 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
   // Homes reserved before this yes, and enough of them are ready: the crew says yes to exactly this group.
   const group = offer.group ?? null;
   // Its homes are ready, and the day still can't open: the server says why. A job at that time has its own words above.
-  const waits = Boolean(group?.waits_for_pantopus);
+  const waits = Boolean(group ? group.waits_for_pantopus : offer.waits_for_pantopus);
   const stuck = Boolean(group) && !waits && !now.can_confirm && !now.clash;
   const changed = Boolean(group && seen !== null && seen !== groupKey(group));
-  const deciding = offer.can.confirm && !group;
+  // Chosen without a group: while Pantopus still looks for somebody the crew can look at its calendar, or say no.
+  const deciding = !group && (offer.can.confirm || waits);
   const opens = Boolean(pool?.can_open) && !now.clash;
   // Homes can reserve before this yes, and are on the day the moment it opens. How many is only said from two on, so the words hold for one, too.
   const reservable = offer.reserved_text !== undefined;
@@ -84,18 +95,19 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
       <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start lg:gap-10">
         <div className="space-y-5">
           {group && <div ref={groupTop} tabIndex={-1} className="scroll-mt-20 space-y-5 outline-none"><Group group={group} clash={now.clash} />{stuck && <StateCard tone="warn" title="This day can't open now" body={now.text} />}</div>}
-          {!group && <StateCard tone={pool?.enough && !now.clash ? 'good' : TONE[offer.status] ?? 'info'} title={pool ? pool.works_text ?? 'Your offer is out' : offer.title} body={pool ? [pool.works_text ? null : FEW_YET, now.clash ? null : pool.open_text].filter(Boolean).join(' ') : offer.text} deadline={pool ? offer.expires_text : null} />}
+          {!group && <StateCard tone={pool?.enough && !now.clash ? 'good' : waits ? 'info' : TONE[offer.status] ?? 'info'} title={pool ? pool.works_text ?? 'Your offer is out' : offer.title} body={pool ? [pool.works_text ? null : FEW_YET, now.clash ? null : pool.open_text].filter(Boolean).join(' ') : offer.text} deadline={pool ? offer.expires_text : null} />}
           {!group && offer.reserved_text && <p className="px-1 text-sm font-semibold leading-5 text-app-text">{offer.reserved_text}</p>}
           {pool && now.clash && <StateCard tone="warn" title="You already have work then" body="You can't open this day over it. Offer another day, or take this one back." />}
           {(deciding || offer.status === 'pending') && <DayStrip date={offer.service_date} from={offer.window_start} to={offer.window_end} jobs={now.jobs} label="This trip" />}
-          {deciding && <StateCard tone={now.clash ? 'warn' : 'info'} title={now.clash ? 'You already have work then' : now.can_confirm ? 'Is your team really free?' : 'This day can\'t open'} body={now.text} />}
+          {deciding && (!waits || now.clash) && <StateCard tone={now.clash ? 'warn' : 'info'} title={now.clash ? 'You already have work then' : now.can_confirm ? 'Is your team really free?' : 'This day can\'t open'} body={now.text} />}
+          {heard && (opens || ((deciding || group) && !waits)) && <div role="status"><StateCard tone="info" title="Pantopus looks for somebody on duty" body={heard} /></div>}
           {!deciding && !opens && !group && <Problem>{problem}</Problem>}
           {offer.status === 'opened' && offer.crew_day_id && <Link href={`/app/businesses/${businessId}/crew-days/d/${offer.crew_day_id}`} className={crewButton}>Open the day</Link>}
         </div>
         <div className="contents lg:sticky lg:top-20 lg:block lg:space-y-5">
           <Card title="What you offered"><OfferTerms offer={offer} />{offer.note && <p className="mt-3 text-sm leading-5 text-app-text-strong">“{offer.note}”</p>}</Card>
           {offer.can.withdraw && <button type="button" className={`${quietButton} w-full`} disabled={Boolean(busy)} onClick={() => { setProblem(''); setSheet('back'); }}>Take this offer back</button>}
-          {(opens || (group && !now.clash && !stuck && !waits) || (deciding && now.can_confirm)) && <Choice crew type="checkbox" checked={found} onChange={() => setFound(!found)} title="Let people nearby on Pantopus find it too" detail="Without this, only the homes that asked and people with the link see the day." />}
+          {(opens || (group && !now.clash && !stuck && !waits) || (deciding && offer.can.confirm && now.can_confirm)) && <Choice crew type="checkbox" checked={found} onChange={() => setFound(!found)} title="Let people nearby on Pantopus find it too" detail="Without this, only the homes that asked and people with the link see the day." />}
           {group && (
             <div className={`${footBar} ${besidePlus} space-y-2.5`}>
               {changed ? <p role="alert" className="text-sm font-semibold leading-5 text-app-text">The group changed while you looked. Read how it stands now before you answer.</p> : !stuck && !waits && !now.clash && <p className="text-sm leading-5 text-app-text-strong">Saying yes opens the day with these homes on it. Their cards are held 24 to 48 hours before.</p>}
@@ -115,7 +127,7 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
           {deciding && (
             <div className={`${footBar} ${besidePlus} space-y-2.5`}>
               <Problem>{problem}</Problem>
-              {now.can_confirm && <button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => void act('yes', async () => { const { crew_day: day } = await crewDays.confirmOffer(offerId, found); toast.success('The day is open. Nobody is booked yet.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>We&apos;re free. Open the day</Busy></button>}
+              {offer.can.confirm && now.can_confirm && <button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => void act('yes', async () => { const { crew_day: day } = await crewDays.confirmOffer(offerId, found); toast.success('The day is open. Nobody is booked yet.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>We&apos;re free. Open the day</Busy></button>}
               <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => { setProblem(''); setSheet('no'); }}>We can&apos;t do it</button>
             </div>
           )}

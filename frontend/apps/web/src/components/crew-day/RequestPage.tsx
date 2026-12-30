@@ -13,6 +13,8 @@ import PoolOffers from './PoolOffers';
 import Reserve from './Reserve';
 import ReservedCard from './ReservedCard';
 import Offers, { OfferTerms } from './Offers';
+import OffersBeside from './OffersBeside';
+import { useShown } from './newest';
 import { Busy, Card, Choice, CrewLine, Fact, Problem, StateCard, Steps, When, besideRound, primaryButton, quietButton, secondaryButton } from './parts';
 
 type Page = crewDays.CrewDayRequestPage;
@@ -61,7 +63,7 @@ const CHANGES: Record<string, { label: string; data: Parameters<typeof crewDays.
 
 /** One request, as its home, a neighbor who joined or one who could sees it: where it stands, the offers, and what they may do. */
 export default function RequestPage({ id, onBack }: { id: string; onBack: () => void }) {
-  const [page, setPage] = useState<Page | null>(null);
+  const [page, setPage, begin] = useShown<Page | null>(null);
   const [gone, setGone] = useState('');
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState('');
@@ -73,7 +75,12 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   // The day a crew opened for this request, to say who comes and when before anyone leaves for its page.
   const [opened, setOpened] = useState<crewDays.CrewDayInvitation | null>(null);
   const code = page && !isNearby(page.request) ? page.request.offer?.code ?? null : null;
-  useEffect(() => { setOpened(null); if (code) crewDays.invitation(code).then(setOpened).catch(() => {}); }, [code]);
+  useEffect(() => {
+    let live = true;
+    setOpened(null);
+    if (code) crewDays.invitation(code).then((r) => { if (live) setOpened(r); }).catch(() => {});
+    return () => { live = false; };
+  }, [code]);
   // Reserving before a crew's yes: a page of its own, which the browser's Back leaves again.
   const [reserving, setReserving] = useState<{ offer: string | null } | null>(null);
   const [mine, setMine] = useState<crewDays.CrewDayReserved | null>(null);
@@ -100,8 +107,9 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   working.current = Boolean(busy) || sheet !== null || reserving !== null;
   const read = useCallback(() => {
     if (working.current) return;
-    crewDays.readRequest(id).then((now) => { if (!working.current) setPage(now); }).catch((error) => { if (apiError(error).status === 404) { setPage(null); setGone("This request isn't open to you any more. It may have ended, or been taken back."); } else setGone((was) => was || apiError(error).message); });
-  }, [id]);
+    const turn = begin();
+    crewDays.readRequest(id).then((now) => { if (!working.current) turn.show(now); }).catch((error) => { if (!turn.wanted()) return; if (apiError(error).status === 404) { setPage(null); setGone("This request isn't open to you any more. It may have ended, or been taken back."); } else setGone((was) => was || apiError(error).message); });
+  }, [id, begin]);
   useEffect(() => {
     window.scrollTo({ top: 0 });
     read();
@@ -225,6 +233,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
           <div ref={standing} tabIndex={-1} className="space-y-4 outline-none">
             {endedId && closed !== endedId && reservation && <div className="rounded-xl bg-app-surface-sunken p-3"><p className="text-sm font-semibold leading-5 text-app-text">{reservation.title}</p><p className="text-sm leading-5 text-app-text-strong">{reservation.text}</p><button type="button" className={`${quietButton} -mb-2 -ml-3`} onClick={closeEnded}>Close</button></div>}
             {settled && mine ? <ReservedCard mine={mine} homeLabel={homes.find((one) => one.home_id === mine.home_id)?.label ?? null} scopes={offers} busy={busy === 'unreserve'} problem={problem} onChange={() => openReserve(null)} onLeave={leaveReserved} /> : settled && reservation ? <StateCard tone="info" title={reservation.title} body={reservation.text}>{reservation.booking_id ? <Link href={`/app/crew-days/bookings/${reservation.booking_id}`} className={primaryButton}>Open my visit</Link> : unread ? <button type="button" className={secondaryButton} onClick={() => void readMine()}>See my reservation</button> : undefined}</StateCard> : <StateCard tone={request.offer ? 'good' : checking ? 'info' : live.length ? 'good' : request.status === 'no_crew' ? 'neutral' : can.ask_others || can.renew || can.still_right ? 'warn' : 'info'} title={reserved ? "You've reserved" : openDays.length ? (openDays.length === 1 ? `${openDays[0].crew?.name ?? 'A crew'} opened ${openDays[0].date_text}` : `${openDays.length} days are open`) : request.status_text} body={reserved ? 'Your visit has its own page.' : openDays.length ? 'Check the work and the total, and reserve if you like.' : running.some((offer) => offer.can.works) ? 'Say which days work for you, as many as you like.' : request.answer_note} deadline={can.renew ? request.ends_text : null} />}</div>
+          {request.last_no && !checking && !request.offer && !settled && <StateCard tone="neutral" title="That day won't take place" body={request.last_no.text}>{request.last_no.note && <p className="mt-1 text-sm leading-5 text-app-text-strong">“{request.last_no.note}”</p>}</StateCard>}
           <Problem>{problem}</Problem>
           {opened && <Card>{opened.crew && <CrewLine crew={opened.crew} href={opened.crew.username ? `/b/${opened.crew.username}` : null} />}<div className={opened.crew ? 'mt-3' : ''}><When>{opened.date_text}, {opened.window_text}</When></div></Card>}
           {request.offer && <Link href={`/crew-day/${request.offer.code}?via=request`} className={primaryButton}>Check my price</Link>}
@@ -256,6 +265,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
               <h2 id="crew-day-offers" className="text-lg font-bold text-app-text">{live.length > 1 ? 'Compare the offers' : live.length ? 'The offer' : 'Offers that ended'}</h2>
               {live.length > 0 && !checking && <p className="text-sm leading-5 text-app-text-secondary">{!live.some((offer) => offer.can.choose) && live.some((offer) => offer.can.recommend) ? 'Recommend the one you like. The home that asked chooses first, and nothing is booked by that.' : <>Asking a crew to confirm doesn&apos;t book your visit or anyone else&apos;s.{live.length > 1 ? ' The other offers stay until they end.' : ''}</>}</p>}
               {paused && <StateCard tone="neutral" title="Paid Crew Days aren't open right now" body={paused} />}
+              <OffersBeside beside={'beside' in request ? request.beside : null} />
               <Offers offers={offers} waiting={Boolean(checking)} closed={Boolean(paused)} busy={busy} onChoose={(offer) => { setPicked(offer); setProblem(''); setSheet('choose'); }}
                 onChangeMind={(offer) => void run(`change${offer.id}`, () => crewDays.unchooseOffer(offer.id), 'Changed. The offers are open to choose again.')}
                 onRecommend={(offer) => void run(`recommend${offer.id}`, () => crewDays.recommendOffer(offer.id, !offer.recommended_by_me))}
