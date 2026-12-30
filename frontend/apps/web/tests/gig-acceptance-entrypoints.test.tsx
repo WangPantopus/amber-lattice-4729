@@ -242,7 +242,8 @@ test('a current matching owner receipt refreshes the existing list', async () =>
 
 
 const workerBid = { id: 'bid-worker', user_id: 'worker-a', gig_id: 'gig-a', status: 'accepted', bid_amount: 25,
-  created_at: '2026-09-15T00:00:00Z', gig: { ...ownedGig, status: 'in_progress' } };
+  created_at: '2026-09-15T00:00:00Z', gig: { ...ownedGig, status: 'in_progress', accepted_by: 'worker-a',
+    accepted_at: '2026-09-15T01:00:00.123456+00:00', payment_id: null, started_at: '2026-09-15T02:00:00Z' } };
 
 test('My bids clears private rows on a same-cookie session replacement', async () => {
   mockMyBids.mockResolvedValue({ bids: [workerBid] }); renderMyGigs(MyBidsPage);
@@ -273,7 +274,7 @@ test('My bids cannot accept an empty completion receipt as a saved task', async 
   expect(mockMyBids).toHaveBeenCalledTimes(1);
 });
 
-const workerReceipt = { id: 'gig-a', status: 'completed', accepted_by: 'worker-a', worker_completed_at: '2026-09-15T12:00:00Z', completion_note: null, completion_photos: [] };
+const workerReceipt = { ...workerBid.gig, status: 'completed', worker_completed_at: '2026-09-15T12:00:00Z', completion_note: null, completion_photos: [] };
 
 test.each([
   { id: 'other' }, { status: 'in_progress' }, { accepted_by: 'other' }, { worker_completed_at: null },
@@ -289,7 +290,11 @@ test('My bids refreshes the existing list after its matching worker receipt', as
   mockMyBids.mockResolvedValueOnce({ bids: [workerBid] }).mockResolvedValueOnce({ bids: [{ ...workerBid, gig: { ...workerBid.gig, status: 'completed', title: 'Saved task' } }] });
   mockMark.mockResolvedValue({ gig: workerReceipt }); jest.mocked(confirmStore.open).mockResolvedValue(true);
   renderMyGigs(MyBidsPage); fireEvent.click(await screen.findByRole('button', { name: 'Mark Complete' }));
-  await screen.findByText('Saved task'); expect(mockMark).toHaveBeenCalledWith('gig-a');
+  await screen.findByText('Saved task');
+  expect(mockMark).toHaveBeenCalledWith('gig-a', undefined, {
+    expectedAcceptedAt: workerBid.gig.accepted_at, expectedStartedAt: workerBid.gig.started_at,
+    expectedPrice: 25, expectedPaymentId: null,
+  });
   expect(screen.queryByRole('button', { name: 'Mark Complete' })).not.toBeInTheDocument();
   expect(toast.error).not.toHaveBeenCalled();
 });
@@ -336,7 +341,7 @@ test('My bids preserves a reopened withdrawal modal after the old request finish
 });
 
 test.each([
-  ['Start Work', { ...workerBid, gig: { ...workerBid.gig, status: 'assigned' } }, mockStart],
+  ['Start Work', { ...workerBid, gig: { ...ownedGig, status: 'assigned' } }, mockStart],
   ['Accept $30', { ...workerBid, status: 'countered', counter_status: 'pending', counter_amount: 30 }, mockAcceptCounter],
   ['Decline', { ...workerBid, status: 'countered', counter_status: 'pending', counter_amount: 30 }, mockDeclineCounter],
 ] as const)('My bids current %s preserves its command and refresh', async (label, bid, command) => {

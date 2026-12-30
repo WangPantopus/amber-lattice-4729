@@ -517,6 +517,7 @@ private fun ThisDay(day: CrewDayDetailDto) {
             ),
         )
         day.taxText?.takeIf { day.canEdit }?.let { CrewDayQuiet(it) }
+        SavingsWaiting(day.priceOptions.orEmpty())
     }
 }
 

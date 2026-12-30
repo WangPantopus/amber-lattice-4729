@@ -215,10 +215,12 @@ open class CrewDaysRepository
 
         open suspend fun homeSave(id: String): NetworkResult<CrewDayHomeSaveDto> = crewDayCall { api.homeSave(id) }
 
+        /** [shown]: the code of what was read before the yes. */
         open suspend fun saveToHome(
             id: String,
             showPrice: Boolean,
-        ): NetworkResult<CrewDayHomeSaveDto> = crewDayCall { api.saveToHome(id, CrewDayHomeSaveBody(showPrice)) }
+            shown: String?,
+        ): NetworkResult<CrewDayHomeSaveDto> = crewDayCall { api.saveToHome(id, CrewDayHomeSaveBody(showPrice, shown)) }
 
         open suspend fun withdrawProblem(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.withdrawProblem(id) }
 
@@ -286,6 +288,10 @@ private fun NetworkError.crewDayBody(): JSONObject? =
 /** What was refused, for the app: `QUOTE_CHANGED`, `CARD_DECLINED`, `BOOKING_CLOSED`… */
 val NetworkError.crewDayCode: String?
     get() = crewDayBody()?.optString("code")?.takeIf { it.isNotBlank() }
+
+/** The step a refusal still leaves open: `new_time`, `release`; null for none. */
+val NetworkError.crewDayNext: String?
+    get() = crewDayBody()?.takeUnless { it.isNull("next") }?.optString("next")?.takeIf { it.isNotBlank() }
 
 /** The server's own sentence, else this error's plain words. */
 val NetworkError.crewDayMessage: String

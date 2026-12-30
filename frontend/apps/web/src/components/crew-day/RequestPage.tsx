@@ -10,6 +10,7 @@ import { toast } from '@/components/ui/toast-store';
 import HomeFit, { Answers, fitText } from './HomeFit';
 import Months from './Months';
 import Offers, { OfferTerms } from './Offers';
+import OffersBeside from './OffersBeside';
 import { useShown } from './newest';
 import { Busy, Card, Choice, CrewLine, Fact, Problem, StateCard, Steps, When, besideRound, primaryButton, quietButton, secondaryButton } from './parts';
 
@@ -76,11 +77,13 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   }, [code]);
   const working = useRef(false);
   working.current = Boolean(busy) || sheet !== null;
+  /** The request itself isn't there for this person any more. */
+  const over = useCallback(() => { setPage(null); setGone("This request isn't open to you any more. It may have ended, or been taken back."); }, [setPage]);
   const read = useCallback(() => {
     if (working.current) return;
     const turn = begin();
-    crewDays.readRequest(id).then((now) => { if (!working.current) turn.show(now); }).catch((error) => { if (!turn.wanted()) return; if (apiError(error).status === 404) { setPage(null); setGone("This request isn't open to you any more. It may have ended, or been taken back."); } else setGone((was) => was || apiError(error).message); });
-  }, [id, begin]);
+    crewDays.readRequest(id).then((now) => { if (!working.current) turn.show(now); }).catch((error) => { if (!turn.wanted()) return; if (apiError(error).status === 404) over(); else setGone((was) => was || apiError(error).message); });
+  }, [id, begin, over]);
   useEffect(() => {
     window.scrollTo({ top: 0 });
     read();
@@ -100,8 +103,8 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
       if (done) toast.success(done);
     } catch (error) {
       setProblem(apiError(error).message);
-      // Somebody else was first, or its time ran out: what stands now is shown under the words.
-      if (apiError(error).status === 409) { setSheet(null); crewDays.readRequest(id).then(setPage).catch(() => {}); }
+      // Somebody else was first, its time ran out, or the offer isn't there for this home any more: what stands now is shown under the words.
+      if ([404, 409].includes(apiError(error).status ?? 0)) { setSheet(null); crewDays.readRequest(id).then(setPage).catch((again) => { if (apiError(again).status === 404) over(); }); }
     }
     setBusy('');
   };
@@ -179,6 +182,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
               <h2 id="crew-day-offers" className="text-lg font-bold text-app-text">{live.length > 1 ? 'Compare the offers' : live.length ? 'The offer' : 'Offers that ended'}</h2>
               {live.length > 0 && !checking && <p className="text-sm leading-5 text-app-text-secondary">{!live.some((offer) => offer.can.choose) && live.some((offer) => offer.can.recommend) ? 'Recommend the one you like. The home that asked chooses first, and nothing is booked by that.' : <>Asking a crew to confirm doesn&apos;t book your visit or anyone else&apos;s.{live.length > 1 ? ' The other offers stay until they end.' : ''}</>}</p>}
               {paused && <StateCard tone="neutral" title="Paid Crew Days aren't open right now" body={paused} />}
+              <OffersBeside beside={'beside' in request ? request.beside : null} />
               <Offers offers={offers} waiting={Boolean(checking)} closed={Boolean(paused)} busy={busy} onChoose={(offer) => { setPicked(offer); setProblem(''); setSheet('choose'); }}
                 onChangeMind={(offer) => void run(`change${offer.id}`, () => crewDays.unchooseOffer(offer.id), 'Changed. The offers are open to choose again.')}
                 onRecommend={(offer) => void run(`recommend${offer.id}`, () => crewDays.recommendOffer(offer.id, !offer.recommended_by_me))}
