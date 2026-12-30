@@ -33,6 +33,7 @@ const interest = require('./interest');
 const paidRoutes = require('./paidRoutes');
 
 const pool = () => require('./pool');
+const reservations = () => require('./reservations');
 
 const { CrewDayError } = rules;
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
@@ -736,6 +737,11 @@ async function pages(list, userId) {
     // A page without them is a page all the same.
     whole.alternatives = await alternativesFor(r, { point, userId, months: starter ? r.request_months : own_[0]?.months || ['any'], whole: starter ? whole : { can: {} }, offers: shown }).catch(() => []);
     whole.next_word = words.get(id) || null;
+    if (reservations().isOn(r) && pools.has(id)) {
+      const { can, mine } = await reservations().forPage(r, pools.get(id).homes, offers.get(id), facts, paid, userId);
+      whole.reservation = mine;
+      for (const o of shown) o.can.reserve = can.has(String(o.id));
+    }
     if (pools.has(id)) Object.assign(whole, { pool: { text: pool().EACH_TEXT }, answer_note: shown.some((o) => o.can.works) ? 'Say which days work for you, as many as you like.' : whole.answer_note, steps: poolSteps(whole.steps, shown) });
     if (starter) return [id, whole];
     const { note: _note, neighbors: _neighbors, fit: _fit, ends_text: _ends, steps, can: _can, months: _months, months_text: _text, answer_note: answerNote, ...theirs } = whole;

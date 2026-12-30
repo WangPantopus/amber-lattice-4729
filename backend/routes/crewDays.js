@@ -44,6 +44,7 @@ const stops = require('../services/crewDay/stops');
 const review = require('../services/crewDay/review');
 const paidRoutes = require('../services/crewDay/paidRoutes');
 const requests = require('../services/crewDay/requests');
+const reservations = require('../services/crewDay/reservations');
 
 const router = express.Router();
 
@@ -197,6 +198,15 @@ router.post('/requests/:id/interest', verifyToken, about('join', (id, userId, bo
 router.delete('/requests/:id/interest', verifyToken, answer('request_leave', (req) => interest.leave(req.params.id, req.user.id, req.query.home_id || null)));
 router.post('/requests/:id/not-interested', verifyToken, answer('request_dismiss', (req) => interest.dismiss(req.params.id, req.user.id)));
 router.post('/requests/:id/offers', verifyToken, answer('offer_send', async (req) => ({ offer: await offers.send(req.params.id, req.user.id, req.body || {}) }), 201));
+
+// Reserving before a crew's yes: 404 while it is off (services/crewDay/reservations.js).
+const reserving = (where, fn, status = 200) => answer(`reservation_${where}`, async (req) => ({ reservation: await fn(req.params.id, req.user.id, req.body || {}, req) }), status);
+router.get('/requests/:id/reservation', verifyToken, reserving('read', (id, userId, _body, req) => reservations.view(id, userId, req.query.home_id || null)));
+router.post('/requests/:id/reservation/preview', verifyToken, answer('reservation_preview', async (req) => ({ preview: await reservations.preview(req.params.id, req.user.id, req.body || {}) })));
+router.post('/requests/:id/reservation/card-setup', verifyToken, answer('reservation_card', (req) => reservations.cardSetup(req.params.id, req.user.id)));
+router.post('/requests/:id/reservation', verifyToken, reserving('make', reservations.make, 201));
+router.patch('/requests/:id/reservation', verifyToken, reserving('change', reservations.change));
+router.delete('/requests/:id/reservation', verifyToken, reserving('leave', (id, userId, _body, req) => reservations.leave(id, userId, req.query.home_id || null)));
 
 /** What a home does with an offer: the whole request comes back. */
 const chooses = (where, fn) => answer(`offer_${where}`, async (req) => requestPage(await fn(req.params.id, req.user.id, req.body || {}), req.user.id));

@@ -23,13 +23,16 @@ async function customerOf(booking) {
 
 /** POST /bookings/:id/card-setup: what the card form opens with. */
 async function setup(booking) {
-  const customer = await customerOf(booking);
+  return setupFor(await customerOf(booking), { crew_day_booking_id: booking.id });
+}
+/** `about`: whom the card is for. Stripe keeps it with the form, and only a card saved for the same is taken. */
+async function setupFor(customer, about) {
   let intent;
   try {
     intent = await stripe().setupIntents.create({ customer, usage: 'off_session', payment_method_types: ['card'],
-      metadata: { type: 'crew_day_card', crew_day_booking_id: booking.id } });
+      metadata: { type: 'crew_day_card', ...about } });
   } catch (err) {
-    require('../../utils/logger').error('crewDay.card_setup_failed', { bookingId: booking.id, error: err.message });
+    require('../../utils/logger').error('crewDay.card_setup_failed', { ...about, error: err.message });
     throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't open the card form. Please try again in a moment.");
   }
   const ephemeral = await stripeService().createEphemeralKey(customer).catch(() => null);
@@ -68,6 +71,22 @@ function label(booking) {
   return `${String(booking.card_brand || 'card').replace(/^\w/, (c) => c.toUpperCase())} ending ${booking.card_last4}`;
 }
 
+/** The card of an account that reserves before its day is open: { payment_method_id, card_customer_id, card_brand, card_last4 }. `about` as when the form was opened. */
+async function chosenFor(userId, about, body = {}) {
+  if (body.setup_intent_id) {
+    const customer = await stripeService().getOrCreateCustomer(userId);
+    const intent = /^seti_[A-Za-z0-9_]+$/.test(String(body.setup_intent_id)) ? await stripe().setupIntents.retrieve(String(body.setup_intent_id), { expand: ['payment_method'] }).catch(() => null) : null;
+    const theirs = typeof intent?.customer === 'string' ? intent.customer : intent?.customer?.id;
+    if (!intent || theirs !== customer || Object.entries(about).some(([key, value]) => intent.metadata?.[key] !== String(value)) || intent.status !== 'succeeded' || !intent.payment_method?.id) throw notSaved();
+    return { payment_method_id: intent.payment_method.id, card_customer_id: null, card_brand: intent.payment_method.card?.brand || 'card', card_last4: intent.payment_method.card?.last4 || null };
+  }
+  const saved = body.payment_method_id ? await store.savedCard(userId, String(body.payment_method_id)) : null;
+  if (!saved) throw notSaved();
+  return { payment_method_id: saved.stripe_payment_method_id, card_customer_id: null, card_brand: saved.card_brand || 'card', card_last4: saved.card_last4 || null };
+}
+/** The form for it. */
+const openFor = async (userId, about) => setupFor(await stripeService().getOrCreateCustomer(userId), about);
+
 /** The words the household agrees to when it reserves; kept on the booking as they were shown. */
 function consentText(day, totalCents, timezone = day.timezone, visit = day) {
   const total = rules.formatMoney(totalCents);
@@ -75,6 +94,9 @@ function consentText(day, totalCents, timezone = day.timezone, visit = day) {
   return `Save this card for this visit only. ${near ? `Hold ${total} now` : `Hold ${total} 24 to 48 hours before the visit`}, and charge it `
     + 'when I say the work looks good, or 24 hours after the crew reports it done unless I report a problem.';
 }
+
+/** The same, said before there is a day: for a home that reserves before its crew has said yes (./reservations.js). */
+const holdText = (totalCents) => `Hold ${rules.formatMoney(totalCents)} on this card 24 to 48 hours before the visit, and charge it when I say the work looks good, or 24 hours after the crew reports it done unless I report a problem.`;
 
 /** What approving extra work does to the card: shown beside the button, and kept as the new consent. */
 function extraConsent(booking, extra, card = null) {
@@ -90,4 +112,4 @@ function payText(day, booking) {
   return near ? `We hold ${total} on your card now and charge it after the work.` : `Nothing today. We hold ${total} 24 to 48 hours before the visit and charge it after the work.`;
 }
 
-module.exports = { paysAsGuest, setup, chosen, label, consentText, extraConsent, payText };
+module.exports = { paysAsGuest, setup, openFor, chosen, chosenFor, label, consentText, holdText, extraConsent, payText };

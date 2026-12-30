@@ -102,8 +102,10 @@ async function transition(booking, from, fields, guard = (q) => q) {
   if (error) {
     if (/CREW_DAY_FULL/.test(error.message)) throw new CrewDayError(409, 'DAY_FULL', 'This Crew Day filled up while you were reserving.');
     if (/CREW_DAY_NOT_OPEN/.test(error.message)) throw new CrewDayError(409, 'DAY_NOT_OPEN', "This Crew Day isn't taking homes any more.");
-    if (error.code === '23505') {
-      throw /one_per_home/.test(error.message)
+    // The database's own word about a home that reserved before its day was open (./reservations.js).
+    if (/CREW_DAY_NOT_AGREED/.test(error.message)) throw new CrewDayError(409, 'NOT_AGREED', 'This isn\'t what the home agreed to.');
+    if (error.code === '23505' || /CREW_DAY_HOME_COUNTED/.test(error.message)) {
+      throw /one_per_home|CREW_DAY_HOME_COUNTED/.test(error.message)
         // The same words whoever is behind it: nobody learns that someone else asked for this home.
         ? new CrewDayError(409, 'HOME_TAKEN', "We couldn't finish this online. Sign in or open the link in your email if you asked before, or write to the crew for help.")
         : new CrewDayError(409, 'ALREADY_BOOKED', 'You already have a question open on this Crew Day.');
@@ -537,7 +539,14 @@ async function reserve(bookingId, who, body = {}) {
   // An app made before this was asked sends nothing, and nothing is kept as said.
   if (body.may_arrange === false) throw invalid('Tick this to go on, or ask the owner to book.', 'may_arrange');
   if (walking) await walkUp().mustBeKnown(booking);
-  const card = await cards.chosen(booking, body);
+  return place(booking, day, { card: await cards.chosen(booking, body), who, walking, arrange: body.may_arrange === true });
+}
+
+/**
+ * A home whose price and card are settled takes its place: { booking, approve }. `agreed`: { consent_text, consent_at } of a home that said yes to exactly
+ * this before its day was open (./reservations.js). It hears so in its own words, and is never put on a waitlist.
+ */
+async function place(booking, day, { card, who, walking = false, arrange = false, agreed = null }) {
   // Its claim is written first, where every other commitment being made sees it; only then is there room or not (./paidRoutes.js).
   // One of the same home that still runs is another tap: that one goes on, and this one hears so.
   await claims().mustBeSettled(booking.id, 'home');
@@ -554,10 +563,10 @@ async function reserve(bookingId, who, body = {}) {
   }
   let reserved;
   try {
-    reserved = await transition(booking, ['price_offered'], { ...card, status: 'booked', proposal: walking ? walkUp().asked(booking) : booking.proposal?.walk_unsure ? { walk_unsure: booking.proposal.walk_unsure } : null, consent_at: nowIso(),
-      consent_text: walking ? walkUp().consentText(booking) : cards.consentText(day, booking.price_cents, day.timezone, booking), quote_accepted_at: nowIso() }, (q) => claims().stands('home', mark)(q.eq('quote_no', booking.quote_no)));
+    reserved = await transition(booking, ['price_offered'], { ...card, status: 'booked', proposal: walking ? walkUp().asked(booking) : booking.proposal?.walk_unsure ? { walk_unsure: booking.proposal.walk_unsure } : null, consent_at: agreed?.consent_at || nowIso(),
+      consent_text: agreed ? agreed.consent_text : walking ? walkUp().consentText(booking) : cards.consentText(day, booking.price_cents, day.timezone, booking), quote_accepted_at: nowIso() }, (q) => claims().stands('home', mark)(q.eq('quote_no', booking.quote_no)));
   } catch (err) {
-    if (err.code !== 'DAY_FULL') {
+    if (err.code !== 'DAY_FULL' || agreed) {
       await letGo(mark);
       throw err;
     }
@@ -585,10 +594,11 @@ async function reserve(bookingId, who, body = {}) {
     } else if (!held.unread) reserved = held;
   }
   await store.addEvent({ day, booking: reserved, actorUserId: who.userId, actorRole: 'household', kind: 'quote_accepted', visibleTo: 'both',
-    data: { quote_no: reserved.quote_no, total_cents: reserved.price_cents, consent: reserved.consent_text, ...(body.may_arrange === true ? { permission: require('./steps').PERMISSION } : {}) } });
-  await notices.reserved(today, reserved).catch(() => {});
-  await notices.homeReserved(today, reserved, await committedCount(day.id)).catch(() => {});
+    data: { quote_no: reserved.quote_no, total_cents: reserved.price_cents, consent: reserved.consent_text, ...(arrange ? { permission: require('./steps').PERMISSION } : {}), ...(agreed ? { agreed_at: agreed.consent_at } : {}) } });
+  if (!agreed) await notices.reserved(today, reserved).catch(() => {});
+  if (!agreed) await notices.homeReserved(today, reserved, await committedCount(day.id)).catch(() => {});
   if (today.confirmed_by === 'minimum') await require('./days').announceConfirmed(today, { except: reserved.id });
+  if (!agreed) await require('./reservations').bookedElsewhere(reserved, day).catch((err) => logger.warn('crewDay.reservation_later', { bookingId: reserved.id, error: err.message }));
   return { booking: reserved, approve };
 }
 
@@ -601,6 +611,7 @@ async function end(day, booking, { by, reason, note = null, actorUserId = null, 
     cancel_reason: note ? `${reason}|${note}` : reason }, guard);
   await money.letGo(ended);
   await store.addEvent({ day, booking: ended, actorUserId, actorRole: by, kind: 'home_ended', data: { reason, ...(note ? { note } : {}) }, visibleTo: 'both' });
+  if (ended.reservation_id) await require('./reservations').visitEnded(ended, day).catch((err) => logger.warn('crewDay.reservation_later', { bookingId: ended.id, error: err.message }));
   if ([...rules.COMMITTED, ...rules.ASKING].includes(booking.status)) await offerSpots(day.id).catch((err) => logger.warn('crewDay.waitlist_later', { crewDayId: day.id, error: err.message }));
   return ended;
 }
@@ -722,7 +733,7 @@ async function dismiss(dayId, userId) {
 }
 
 module.exports = {
-  loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, transition, priceFor, quote, isTaking, mustBeTaking, offeredFromLine, answerBy, start, resend, verify, details,
+  place, detailsFrom, loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, transition, priceFor, quote, isTaking, mustBeTaking, offeredFromLine, answerBy, start, resend, verify, details,
   requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, useCard, payAgain,
   dismiss, detailsLabel, text,
 };

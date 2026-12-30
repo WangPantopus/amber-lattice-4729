@@ -1,0 +1,581 @@
+'use strict';
+
+/**
+ * Reserving before a crew has said yes (docs/product/crew-day/README.md). Off, and never in the pilot.
+ *
+ *   CREW_DAY_RESERVE_FIRST=on   a home of a pooled street says once: this crew and day, this work, this total, this card
+ *   CREW_DAY_MATCH_ME=on        with two to five alternatives, of which Pantopus may take one and no other
+ *
+ *  - RESERVED ISN'T FUNDED. The card is saved, nothing is held, and no page says more than that.
+ *  - One home has one reservation for a kind of work, is in one trip at a time and gets one visit from it. The database keeps that,
+ *    whoever comes second (supabase/migrations, "crew_day_reservations").
+ *  - A home agrees to exact words for each alternative: crew, day, work, total, when its card is held and charged. An offer's terms never
+ *    change, so a yes is always to exactly these. The visit that comes of it takes those words and their time over as they are.
+ *  - When the crew's day opens, each reservation becomes a visit by the very steps a home's own tap takes (./bookings.js, place): room
+ *    for money first, then the place. One that can't stays reserved with its other alternatives.
+ *  - Switched off while homes wait: none of them gets a visit by itself. They can leave with their street, and the clock ends the rest.
+ *  - When it ends its card is forgotten in the same step. Thirty days later the rest is deleted.
+ */
+
+const crypto = require('crypto');
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const cards = require('./cards');
+const interest = require('./interest');
+const pilot = require('./pilot');
+const pool = require('./pool');
+const rules = require('./rules');
+const store = require('./store');
+const switches = require('./switches');
+
+const { CrewDayError } = rules;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MOST = 5;
+const KEPT_DAYS = 60;
+const SOON_DAYS = 53;
+const GONE_DAYS = 30;
+// An assignment whose day opened and that isn't a visit yet belongs to a run under way, or to one that died.
+const TAKING_MS = 3 * 60 * 1000;
+const WORDS_MOST = 600;
+// What a home agrees to says that its card is held 24 to 48 hours before the visit: no visit comes of it later than that.
+const LATEST_HOURS = 24;
+const LIVE = ['open', 'assigned', 'visit'];
+const OVER = 'reservation_over';
+const NO_TABLE = ['42P01', 'PGRST205'];
+
+const nowIso = () => new Date().toISOString();
+const bookings = () => require('./bookings');
+const offers = () => require('./offers');
+const notices = () => require('./notices');
+const refuse = (code, message, extra) => new CrewDayError(409, code, message, extra);
+const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, { field });
+const notFound = () => new CrewDayError(404, 'NOT_FOUND', "We couldn't find that request.");
+const failed = (error, where) => (/CREW_DAY_FULL/.test(error?.message) ? refuse('DAY_FULL', 'This day is full.') : /CREW_DAY_HOME_COUNTED/.test(error?.message) ? refuse('HAS_VISIT', 'This home has a visit for this work already.')
+  : /CREW_DAY_(OFFER_OVER|ALREADY_ASSIGNED|NOT_ASSIGNED)/.test(error?.message) ? refuse('OFFER_ENDED', 'This offer has ended.') : store.unavailable(where, error));
+
+const isOn = (request) => switches.on('reserve_first') && pool.isPooled(request);
+const mayMatch = () => switches.on('match_me');
+const FRAME = { this_crew: 'Reserve me with this crew on this day, and with no other.', match_me: 'Pantopus may put me with one of these crews and days, and with no other.' };
+const FREE = 'Nothing is held or charged now. I can leave free until the crew starts the work.';
+
+// ── Reading ────────────────────────────────────────────────────
+
+/** This person's homes on the street, and every offer to it: { request, homes, list: [{ offer, asked }], facts, paid }. */
+async function about(requestId, userId) {
+  const request = await store.getDay(requestId, { kind: 'request' });
+  if (!request || !switches.on('reserve_first')) throw notFound();
+  const street = await pool.street(request);
+  const homes = await pool.homesOf(street, userId);
+  if (!homes.length) throw notFound();
+  const rows = await offers().rowsOf(street.map((one) => one.id));
+  const askedOf = new Map(street.map((one) => [String(one.id), one]));
+  const list = [...rows].flatMap(([id, some]) => some.map((offer) => ({ offer, asked: askedOf.get(String(id)) })));
+  const [facts, paid] = await Promise.all([store.crewFacts(list.map(({ offer }) => offer.business_user_id)), require('./paidRoutes').view('household')]);
+  return { request, homes, list, facts, paid };
+}
+
+/** The reservation of a home for a kind of work that isn't deleted yet, the live one before the ended, with its alternatives. By address: a home is one, whoever lives there. */
+async function ofHomes(keys, service) {
+  if (!keys.length) return new Map();
+  const { data, error } = await supabaseAdmin.from('CrewDayReservation').select('*, options:CrewDayReservationOption!CrewDayReservationOption_reservation_id_fkey(*)').in('address_key', keys).eq('service', service).order('created_at');
+  if (error) throw store.unavailable('reservation_read', error);
+  const map = new Map();
+  for (const one of data) if (!map.has(one.address_key) || map.get(one.address_key).status === 'ended') map.set(one.address_key, one);
+  return map;
+}
+/** Whether this home has a visit for this work that isn't over. */
+async function hasVisit(addressKey, service, exceptReservation = null) {
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('id, reservation_id, day:crew_day_id!inner(service)').eq('address_key', addressKey).eq('day.service', service).in('status', ['booked', 'new_dates', 'on_the_way', 'done', 'payment_failed']).limit(5);
+  if (error) throw store.unavailable('reservation_visit', error);
+  return data.some((b) => !exceptReservation || String(b.reservation_id) !== String(exceptReservation));
+}
+
+const priceable = (offer) => (offer.price_options || []).filter((one) => !one.needs_look && one.price_cents);
+const quoteOf = (offer, optionId, addOnIds) => bookings().priceFor(offer, optionId, addOnIds);
+const whenText = (offer) => `${rules.formatDay(offer.service_date, { long: true })}, ${rules.formatWindow(offer.window_start, offer.window_end)}`;
+const nameOf = (facts, offer) => facts.get(String(offer.business_user_id))?.name || 'The crew';
+const needsText = (offer) => (offer.commitment !== 'conditional' ? 'Comes for one home' : offer.min_homes ? `Goes ahead with ${offer.min_homes} homes` : 'Goes ahead once enough work is booked on this street.');
+
+/** Why this home can't reserve this offer, or null. */
+function whyNot({ offer, asked }, home, { facts, paid }) {
+  if (offers().standing(offer) !== 'pending') return 'This offer has ended.';
+  if (!pool.reaches(offer, asked, home)) return 'This offer doesn\'t reach your home, or isn\'t in a month you asked for.';
+  if (!paid.open) return paid.text;
+  const taken = pilot.within(paid, 'household', { ...offers().dayOf(offer, asked), status: 'draft' });
+  if (!taken.open && !pilot.onlyDuty({ ...offers().dayOf(offer, asked), status: 'draft' })) return taken.text;
+  if (!facts.get(String(offer.business_user_id))?.payouts_enabled) return pool.CLOSED_TEXT;
+  if (!priceable(offer).length) return 'The crew prices your home first.';
+  if (!offers().fitsNow(offer, asked.timezone)) return 'It is too late for this day: homes and the crew need time to answer.';
+  return null;
+}
+
+/** What stands on the page of a street: { can, why, most, homes, offers, mine }. */
+async function view(requestId, userId, homeId = null) {
+  const found = await about(requestId, userId);
+  const { homes, list, facts } = found;
+  const home = pickHome(homes, homeId);
+  const [mine, visit, labels, yeses] = await Promise.all([ofHomes([home.address_key], found.request.service).then((map) => map.get(home.address_key) || null), hasVisit(home.address_key, found.request.service),
+    labelsOf(homes), pool.yesesTo(list.map(({ offer }) => offer.id))]);
+  const own = mine && String(mine.user_id) === String(userId) ? mine : null;
+  const shown = list.filter(({ offer }) => offers().standing(offer) === 'pending').map((one) => {
+    const { offer, asked } = one;
+    const why = whyNot(one, home, found);
+    const suits = pool.priceFor(offer, home, asked.service)?.id;
+    const yes = (yeses.get(String(offer.id)) || []).find((row) => row.address_key === home.address_key && String(row.user_id) === String(userId));
+    return { offer_id: offer.id, crew: store.publicCrew(facts.get(String(offer.business_user_id))), service_date: offer.service_date, date_text: rules.formatDay(offer.service_date, { long: true }), window_text: rules.formatWindow(offer.window_start, offer.window_end), needs_text: needsText(offer),
+      options: priceable(offer).map((option) => ({ option_id: option.id, label: option.label, price_cents: option.price_cents, tax_cents: rules.taxInside(option.price_cents, offer.tax_rate_bp), suggested: option.id === suits })), add_ons: offer.add_ons || [],
+      works: yes ? { yes: true, first: yes.first_choice } : null, can: { reserve: !why }, why };
+  });
+  const could = shown.filter((one) => one.can.reserve).length;
+  const taken = mine && mine.status !== 'ended';
+  const why = taken && !own ? 'This home has a reservation for this work already.' : !taken && visit ? 'This home has a visit for this work already.' : could ? null : shown.find((one) => one.why)?.why || 'No crew has made an offer yet.';
+  const may = !taken && !visit && could > 0;
+  return { can: { reserve: may, match: may && mayMatch() && could > 1 }, why: may ? null : why, most: MOST, homes: homes.map((one) => ({ home_id: one.home_id, label: labels.get(String(one.home_id)) || 'Your home' })), offers: shown, mine: own ? await mineView(own, found) : null };
+}
+function pickHome(homes, homeId) {
+  const home = homeId ? homes.find((one) => String(one.home_id) === String(homeId)) : homes[0];
+  if (!home) throw invalid('Pick one of your homes on this street.', 'home_id');
+  return home;
+}
+async function labelsOf(homes) {
+  const { data, error } = await supabaseAdmin.from('Home').select('id, address, address2').in('id', homes.map((one) => one.home_id));
+  if (error) throw store.unavailable('reservation_homes', error);
+  return new Map(data.map((one) => [String(one.id), one.address2 ? `${one.address}, ${one.address2}` : one.address]));
+}
+
+// ── The words, and the yes ─────────────────────────────────────
+
+/** The words a home agrees to for one alternative. They stay with the visit, so they are never longer than it can keep. */
+function wordsFor(offer, name, quote) {
+  const total = rules.formatMoney(quote.price_cents);
+  const pay = cards.holdText(quote.price_cents);
+  const [first, ...more] = quote.line_items.map((item) => item.label);
+  const say = (work) => `${name}, ${whenText(offer)}. ${work}, ${total}${quote.tax_cents ? ' including tax' : ''}. ${pay}`;
+  const whole = say([first, ...more].join(', '));
+  return whole.length <= WORDS_MOST ? whole : say(`${first} and ${more.length} more`).slice(0, WORDS_MOST);
+}
+
+/** What a home picked, checked and priced: { mode, home, consent_text, alternatives, version }. */
+function parse(found, body = {}) {
+  const mode = body.mode;
+  if (!Object.hasOwn(FRAME, String(mode))) throw invalid('Pick one crew, or let Pantopus match you.', 'mode');
+  const picked = Array.isArray(body.options) ? body.options : [];
+  if (mode === 'this_crew' && picked.length !== 1) throw invalid('Pick one crew and day.', 'options');
+  if (mode === 'match_me' && !mayMatch()) throw invalid('Pick one crew and day.', 'mode');
+  if (mode === 'match_me' && (picked.length < 2 || picked.length > MOST)) throw invalid(`Pick two to ${MOST} days that work for you.`, 'options');
+  if (new Set(picked.map((one) => String(one?.offer_id))).size !== picked.length) throw invalid('Pick each day once.', 'options');
+  if (picked.filter((one) => one?.first === true).length > 1) throw invalid('Only one can be your first choice.', 'options');
+  const home = pickHome(found.homes, body.home_id);
+  const alternatives = picked.map((one, i) => {
+    const row = found.list.find(({ offer }) => String(offer.id) === String(one?.offer_id));
+    if (!row) throw invalid('Pick one of the offers.', `options.${i}.offer_id`);
+    const why = whyNot(row, home, found);
+    if (why) throw refuse(offers().standing(row.offer) === 'pending' ? found.paid.open ? 'NOT_POSSIBLE' : 'PAID_ROUTES_PAUSED' : 'OFFER_ENDED', why, { field: `options.${i}` });
+    let quote;
+    try { quote = quoteOf(row.offer, one.option_id, one.add_on_ids || []); } catch (err) { throw err.extra?.field ? invalid(err.message, `options.${i}.${err.extra.field}`) : err; }
+    if (quote.needs_look || !quote.price_cents) throw invalid('The crew prices your home first.', `options.${i}.option_id`);
+    const name = nameOf(found.facts, row.offer);
+    return { offer_id: row.offer.id, crew_name: name, when_text: whenText(row.offer), option_id: quote.option_id, add_on_ids: quote.add_on_ids, line_items: quote.line_items, price_cents: quote.price_cents, tax_cents: quote.tax_cents, first: one.first === true, consent_text: wordsFor(row.offer, name, quote) };
+  });
+  const consent = `${FRAME[mode]} ${FREE}`;
+  const version = crypto.createHash('sha256').update(JSON.stringify([mode, String(home.home_id), consent, alternatives.map((one) => [one.offer_id, one.option_id, one.add_on_ids, one.price_cents, one.first, one.consent_text])])).digest('hex').slice(0, 16);
+  return { mode, home, consent_text: consent, alternatives, version };
+}
+const shownOf = ({ mode, consent_text: consent, alternatives, version }) => ({ mode, version, consent_text: consent, alternatives: alternatives.map(({ option_id: _option, add_on_ids: _addOns, ...one }) => one) });
+
+/** POST /requests/:id/reservation/preview: the exact words and totals. Writes nothing. */
+const preview = async (requestId, userId, body) => shownOf(parse(await about(requestId, userId), body));
+
+const cardAbout = (requestId, userId) => ({ crew_day_request_id: String(requestId), user_id: String(userId) });
+/** POST /requests/:id/reservation/card-setup */
+async function cardSetup(requestId, userId) {
+  await about(requestId, userId);
+  return cards.openFor(userId, cardAbout(requestId, userId));
+}
+
+const rowsFor = (reservationId, alternatives, at) => alternatives.map((one) => ({ reservation_id: reservationId, proposal_id: one.offer_id, option_id: one.option_id, add_on_ids: one.add_on_ids, line_items: one.line_items, price_cents: one.price_cents, tax_cents: one.tax_cents, first_choice: one.first, consent_text: one.consent_text, consent_at: at }));
+/** Agreed to exactly what was shown, or the new words and a question again. */
+function mustAgree(picked, body) {
+  if (body.version !== picked.version) throw refuse('CHANGED', 'Something changed since you looked. Check it once more.', { preview: shownOf(picked) });
+  if (body.consent !== true) throw invalid('Tick the box to agree.', 'consent');
+}
+
+/** POST /requests/:id/reservation */
+async function make(requestId, userId, body = {}) {
+  const found = await about(requestId, userId);
+  const picked = parse(found, body);
+  const { home } = picked;
+  const { service } = found.request;
+  const same = (one) => one && String(one.user_id) === String(userId) && one.status === 'open' && one.mode === picked.mode && one.options.length === picked.alternatives.length && picked.alternatives.every((alt) => one.options.some((o) => String(o.proposal_id) === String(alt.offer_id) && o.consent_text === alt.consent_text));
+  const before = (await ofHomes([home.address_key], service)).get(home.address_key);
+  // The same tap twice.
+  if (same(before)) return view(requestId, userId, home.home_id);
+  if (before && before.status !== 'ended') throw refuse('ONE_RESERVATION', 'This home has a reservation for this work already.');
+  if (await hasVisit(home.address_key, service)) throw refuse('HAS_VISIT', 'This home has a visit for this work already.');
+  mustAgree(picked, body);
+  await require('./paidRoutes').mustBeOpen('household', { about: { day: found.request } });
+  const card = await cards.chosenFor(userId, cardAbout(requestId, userId), body);
+  const at = nowIso();
+  const { data: made, error } = await supabaseAdmin.from('CrewDayReservation').insert({ request_id: home.request_id, service, user_id: userId, home_id: home.home_id, address_key: home.address_key, mode: picked.mode, ...card, consent_at: at, consent_text: picked.consent_text }).select('*').single();
+  if (error?.code === '23505') {
+    // Two taps at once, or another resident: the first one stands.
+    const there = (await ofHomes([home.address_key], service)).get(home.address_key);
+    if (String(there?.user_id) === String(userId)) return view(requestId, userId, home.home_id);
+    throw refuse('ONE_RESERVATION', 'This home has a reservation for this work already.');
+  }
+  if (error) throw failed(error, 'reservation_make');
+  const { error: unsaved } = await supabaseAdmin.from('CrewDayReservationOption').insert(rowsFor(made.id, picked.alternatives, at));
+  if (unsaved) {
+    await supabaseAdmin.from('CrewDayReservation').delete().eq('id', made.id).eq('status', 'open');
+    throw failed(unsaved, 'reservation_options');
+  }
+  await store.addEvent({ day: found.request, actorUserId: userId, actorRole: 'household', kind: 'reservation_made', data: { reservation_id: made.id, mode: picked.mode, offers: picked.alternatives.map((one) => one.offer_id) }, visibleTo: 'operator' });
+  return view(requestId, userId, home.home_id);
+}
+
+/** This person's own reservation there. */
+async function mustOwn(requestId, userId, homeId) {
+  const found = await about(requestId, userId);
+  const all = await ofHomes(found.homes.map((one) => one.address_key), found.request.service);
+  const mine = [...all.values()].filter((one) => String(one.user_id) === String(userId) && one.status !== 'ended' && (!homeId || String(one.home_id) === String(homeId)));
+  if (!mine.length) throw refuse('NO_RESERVATION', 'You have no reservation here.');
+  return { found, mine: mine[0] };
+}
+
+/** PATCH /requests/:id/reservation: other alternatives, each with its own yes. */
+async function change(requestId, userId, body = {}) {
+  const { found, mine } = await mustOwn(requestId, userId, body.home_id);
+  if (mine.status !== 'open') throw refuse('BEING_CHECKED', mine.status === 'visit' ? 'Your visit is booked. Change it there.' : 'A crew is checking this day right now. You can still leave free.');
+  const picked = parse(found, { ...body, home_id: mine.home_id });
+  mustAgree(picked, body);
+  const card = body.setup_intent_id || body.payment_method_id ? await cards.chosenFor(userId, cardAbout(requestId, userId), body) : {};
+  const at = nowIso();
+  // Whoever takes this home into a trip meanwhile was first: then nothing here is written.
+  const { data: taken, error } = await supabaseAdmin.from('CrewDayReservation').update({ mode: picked.mode, ...card, consent_at: at, consent_text: picked.consent_text, updated_at: at }).eq('id', mine.id).eq('status', 'open').eq('updated_at', mine.updated_at).select('id').maybeSingle();
+  if (error) throw failed(error, 'reservation_change');
+  if (!taken) throw refuse('BEING_CHECKED', 'This just changed. Refresh and look again.');
+  const rows = () => supabaseAdmin.from('CrewDayReservationOption');
+  const steps = [() => rows().update({ first_choice: false }).eq('reservation_id', mine.id), () => rows().upsert(rowsFor(mine.id, picked.alternatives, at), { onConflict: 'reservation_id,proposal_id' }),
+    () => rows().delete().eq('reservation_id', mine.id).not('proposal_id', 'in', `(${picked.alternatives.map((one) => one.offer_id).join(',')})`)];
+  for (const step of steps) {
+    const { error: unsaved } = await step(); // eslint-disable-line no-await-in-loop -- one after the other
+    if (unsaved) throw failed(unsaved, 'reservation_change_options');
+  }
+  return view(requestId, userId, mine.home_id);
+}
+
+/** It ends, and its card is forgotten in the same step. `from`: what it may be now. False when it changed meanwhile. */
+async function finish(reservation, reason, from = ['open', 'assigned', 'visit']) {
+  const { data, error } = await supabaseAdmin.from('CrewDayReservation').update({ status: 'ended', ended_at: nowIso(), ended_reason: reason, assigned_option_id: null, assigned_at: null, protected_until: null,
+    payment_method_id: null, card_customer_id: null, card_brand: null, card_last4: null, updated_at: nowIso() }).eq('id', reservation.id).in('status', from).select('id').maybeSingle();
+  if (error) throw failed(error, 'reservation_end');
+  return Boolean(data);
+}
+/** DELETE /requests/:id/reservation: free, at any time before there is a visit. */
+async function leave(requestId, userId, homeId = null) {
+  const { found, mine } = await mustOwn(requestId, userId, homeId);
+  if (mine.status === 'visit') throw refuse('BEING_CHECKED', 'Your visit is booked. You can cancel it free there, until the crew starts the work.');
+  if (!await finish(mine, 'left', ['open', 'assigned'])) throw refuse('CHANGED', 'This just changed. Refresh and look again.');
+  await store.addEvent({ day: found.request, actorUserId: userId, actorRole: 'household', kind: 'reservation_ended', data: { reservation_id: mine.id, reason: 'left' }, visibleTo: 'operator' });
+  return view(requestId, userId, mine.home_id);
+}
+
+// ── What a home reads of its own ───────────────────────────────
+
+const ENDED = {
+  left: ['You left', 'Nothing was held or charged, and your card is forgotten.'],
+  no_crew: ['No crew can come this time', 'None of the days you picked can take place. Nothing was charged, and your card is forgotten. Your request stays open.'],
+  too_long: ['Your reservation ended after 60 days', 'No crew came in that time. Nothing was charged. You can reserve again.'],
+  own_visit: ['You booked another visit', 'A home has one visit for this work at a time, so this reservation ended.'],
+  done: ['Done', 'The visit has its own page.'],
+};
+/** Where one alternative stands for a home that waits: { state, text }. `day`: the one its offer opened, or null. */
+function stateOf(offer, day, full) {
+  const over = (text) => ({ state: 'over', state_text: text });
+  const status = offers().standing(offer);
+  if (status === 'pending' || status === 'chosen') return { state: 'possible', state_text: null };
+  if (status !== 'opened') return over(['withdrawn', 'declined', 'closed'].includes(status) ? 'Can\'t come' : 'Ended');
+  if (!day || !bookings().isTaking(day)) return over(day?.status === 'cancelled' || pilot.calledOff(day) ? 'Can\'t come' : 'Closed');
+  if (rules.hoursUntil(day.service_date, day.window_start, day.timezone) < LATEST_HOURS) return over('Too late');
+  return full ? over('Full') : { state: 'possible', state_text: null };
+}
+/** For each option: its offer, its day and where it stands. */
+async function standOf(options) {
+  const { data, error } = options.length ? await store.inParts(options.map((o) => o.proposal_id), 50, (some) => supabaseAdmin.from('CrewDayProposal').select('*').in('id', some)) : { data: [], error: null };
+  if (error) throw store.unavailable('reservation_offers', error);
+  const offerOf = new Map(data.map((o) => [String(o.id), o]));
+  const dayIds = data.map((o) => o.crew_day_id).filter(Boolean);
+  const [days, rows, asked] = await Promise.all([store.daysById(dayIds), store.bookingsByDay(dayIds), store.daysById(data.map((o) => o.request_id))]);
+  return new Map(options.map((o) => {
+    const offer = offerOf.get(String(o.proposal_id));
+    const day = days.get(String(offer?.crew_day_id)) || null;
+    const full = Boolean(day) && (rows.get(String(day.id)) || []).filter((b) => rules.COMMITTED.includes(b.status)).length >= day.capacity;
+    return [String(o.id), { offer, day, asked: asked.get(String(offer?.request_id)), ...(offer ? stateOf(offer, day, full) : { state: 'over', state_text: 'Ended' }) }];
+  }));
+}
+/** The newest thing that became of an alternative since the home last said yes, as a sentence. */
+async function lastText(reservation) {
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('kind', OVER).eq('data->>reservation_id', reservation.id).gt('created_at', reservation.consent_at).order('created_at', { ascending: false }).limit(1);
+  if (error) throw store.unavailable('reservation_last', error);
+  return data[0]?.data.text || null;
+}
+async function mineView(mine, { facts }) {
+  const base = { id: mine.id, mode: mine.mode, status: mine.status, home_id: mine.home_id, last_text: null, card: null, alternatives: [], assigned_offer_id: null, answer_by: null, answer_by_text: null, ends_text: null, booking_id: null, ended_reason: null, can: { change: false, leave: false }, leave_text: null };
+  if (mine.status === 'ended') {
+    const [title, text] = ENDED[mine.ended_reason] || ENDED.no_crew;
+    return { ...base, title, text, ended_reason: mine.ended_reason };
+  }
+  const [stand, last, visit] = await Promise.all([standOf(mine.options), lastText(mine), mine.status === 'visit' ? visitOf(mine) : null]);
+  const more = await store.crewFacts([...stand.values()].filter((one) => one.offer && !facts.has(String(one.offer.business_user_id))).map((one) => one.offer.business_user_id));
+  const name = (offer) => nameOf(facts.has(String(offer.business_user_id)) ? facts : more, offer);
+  const assigned = mine.options.find((o) => String(o.id) === String(mine.assigned_option_id)) || null;
+  const theirs = assigned && stand.get(String(assigned.id)).offer;
+  const label = cards.label(mine);
+  const alternatives = [...mine.options].sort((a, b) => Number(b.first_choice) - Number(a.first_choice) || stand.get(String(a.id)).offer.service_date.localeCompare(stand.get(String(b.id)).offer.service_date)).map((o) => {
+    const { offer, state, state_text: text } = stand.get(String(o.id));
+    const chosen = assigned && o.id === assigned.id;
+    return { offer_id: offer.id, crew_name: name(offer), when_text: whenText(offer), work_text: o.line_items.map((item) => item.label).join(', '), price_cents: o.price_cents, tax_cents: o.tax_cents, first: o.first_choice, consent_text: o.consent_text,
+      ...(chosen ? { state: 'chosen', state_text: mine.status === 'visit' ? 'Booked' : 'Being checked' } : assigned && state === 'possible' ? { state: 'kept', state_text: `Kept for you in case ${name(theirs)} can't come` } : { state, state_text: text }) };
+  });
+  const whole = { ...base, alternatives, last_text: last, card: { brand: mine.card_brand, last4: mine.card_last4, label }, assigned_offer_id: theirs?.id || null };
+  if (mine.status === 'visit') {
+    const booked = visit || assigned;
+    return { ...whole, last_text: null, title: `${name(theirs)} comes on ${rules.formatDay(visit?.service_date || theirs.service_date, { long: true })}`, text: `${rules.formatMoney(booked.price_cents)} is held on ${label} 24 to 48 hours before the visit. You don't have to do anything.`, booking_id: visit?.id || null };
+  }
+  const leaving = { can: { change: mine.status === 'open', leave: true }, leave_text: 'Leaving is free. We forget your card at once.' };
+  if (mine.status === 'assigned') {
+    const by = mine.protected_until;
+    const zone = stand.get(String(assigned.id)).asked?.timezone || rules.DEFAULT_TIMEZONE;
+    return { ...whole, ...leaving, last_text: null, title: `${name(theirs)} is checking its calendar`, text: `There are enough homes for ${rules.formatDay(theirs.service_date, { long: true })}. Nothing is held yet.`, answer_by: by, answer_by_text: by ? `It answers by ${rules.formatDeadline(by, zone)}.` : null };
+  }
+  const possible = alternatives.filter((one) => one.state === 'possible');
+  const ends = rules.formatDay(new Date(Date.parse(mine.consent_at) + KEPT_DAYS * DAY_MS).toISOString().slice(0, 10));
+  return { ...whole, ...leaving, ...(last ? { title: 'You\'re still reserved', text: `${possible.length === 1 ? `${possible[0].crew_name} on ${rules.formatDay(stand.get(String(mine.options.find((o) => String(o.proposal_id) === String(possible[0].offer_id)).id)).offer.service_date, { long: true })} is` : 'Your other days are'} still possible. Nothing is held or charged.` }
+    : { title: 'You\'ve reserved. No crew has said yes yet.', text: 'Nothing is held or charged. We tell you as soon as there is a crew for you.' }), ends_text: `It ends by itself on ${ends} if no crew can come.` };
+}
+async function visitOf(reservation) {
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('reservation_id', reservation.id).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw store.unavailable('reservation_booking', error);
+  return data;
+}
+/** For the request page: { can: ids of the offers this home can reserve, mine: its reservation in a few words, or null }. */
+async function forPage(request, homes, list, facts, paid, userId) {
+  const mine = await brief(request, homes, userId);
+  const free = mine === null || mine.status === 'ended';
+  return { mine, can: new Set(free && homes.length ? list.filter((offer) => !whyNot({ offer, asked: request }, homes[0], { facts, paid })).map((offer) => String(offer.id)) : []) };
+}
+async function brief(request, homes, userId) {
+  if (!homes.length) return null;
+  const mine = [...(await ofHomes(homes.map((one) => one.address_key), request.service)).values()].find((one) => String(one.user_id) === String(userId));
+  if (!mine) return null;
+  const { id, status, title, text, booking_id: booking } = await mineView(mine, { facts: new Map() });
+  return { id, status, title, text, booking_id: booking };
+}
+/** For an offer's crew: how many homes reserved it, as a band. One home alone says nothing. Map of offer id → text or null. */
+async function bandsFor(offerIds) {
+  if (!switches.on('reserve_first') || !offerIds.length) return new Map();
+  const { data, error } = await store.inParts(offerIds, 50, (some) => supabaseAdmin.from('CrewDayReservationOption').select('proposal_id, reservation:reservation_id!inner(address_key, status)').in('proposal_id', some).in('reservation.status', ['open', 'assigned']).limit(1000));
+  if (error) throw store.unavailable('reservation_bands', error);
+  return new Map(offerIds.map((id) => { const homes = new Set(data.filter((o) => String(o.proposal_id) === String(id)).map((o) => o.reservation.address_key)).size; const text = interest.bandText(homes); return [String(id), text ? `${text} have reserved` : null]; }));
+}
+
+// ── Into a trip, and into a visit ──────────────────────────────
+
+/** Takes a home that waits into one trip. The database decides who was first. */
+async function assign(reservation, option, until = null) {
+  const { data, error } = await supabaseAdmin.from('CrewDayReservation').update({ status: 'assigned', assigned_option_id: option.id, assigned_at: nowIso(), protected_until: until, updated_at: nowIso() }).eq('id', reservation.id).eq('status', 'open').select('*').maybeSingle();
+  if (error) throw failed(error, 'reservation_assign');
+  if (!data) throw refuse('CHANGED', 'This reservation just changed.');
+  return data;
+}
+/** Waiting again, and nothing more. Null when it changed meanwhile. */
+async function back(reservation, from) {
+  const { data, error } = await supabaseAdmin.from('CrewDayReservation').update({ status: 'open', assigned_option_id: null, assigned_at: null, protected_until: null, updated_at: nowIso() }).eq('id', reservation.id).in('status', from).select('*, options:CrewDayReservationOption!CrewDayReservationOption_reservation_id_fkey(*)').maybeSingle();
+  if (error) throw failed(error, 'reservation_release');
+  return data;
+}
+/** Its other alternatives whose day is open already and has a place: the first that works, each tried once. True when it is settled, or left to the clock. */
+async function elsewhere(reservation, stand, tried) {
+  if (!switches.on('reserve_first') || !mayMatch()) return false;
+  const open = reservation.options.map((option) => ({ option, reservation, ...stand.get(String(option.id)) })).filter((one) => one.state === 'possible' && one.offer.status === 'opened' && !tried.includes(String(one.offer.id)));
+  for (const { option, offer, day } of open.sort((a, b) => byTurn(a, b) || a.day.service_date.localeCompare(b.day.service_date))) {
+    /* eslint-disable no-await-in-loop -- four at most, one after the other */
+    try {
+      await toVisit(await assign(reservation, option), option, offer, day);
+      return true;
+    } catch (err) {
+      logger.warn('crewDay.reservation_no_visit', { reservationId: reservation.id, code: err.code, error: err.message });
+      if (err.code === 'HOLD_UNSURE' || err.status >= 500) return true;
+      await back(reservation, ['assigned']);
+    }
+    /* eslint-enable no-await-in-loop */
+  }
+  return false;
+}
+/** Waits again, or goes at once to another day it agreed to that is open, or ends when none is left. `text`: what became of the one it had, null says nothing. `tried`: offers that just didn't work out. */
+async function release(reservation, { text = null, tell = true, from = ['assigned', 'visit'], tried = [] } = {}) {
+  const data = await back(reservation, from);
+  if (!data) return null;
+  const request = await store.getDay(data.request_id, { kind: 'request' });
+  if (text && request) await store.addEvent({ day: request, actorRole: 'system', kind: OVER, data: { reservation_id: data.id, text }, visibleTo: 'operator' });
+  const stand = await standOf(data.options);
+  if (![...stand.values()].some((one) => one.state === 'possible')) return endAsUnable(data, request);
+  if (await elsewhere(data, stand, tried)) return null;
+  if (tell && text && request) await notices().reservationAgain(request, data, text).catch(() => {});
+  return data;
+}
+async function endIfNoneLeft(reservation) {
+  const { data, error } = await supabaseAdmin.from('CrewDayReservationOption').select('*').eq('reservation_id', reservation.id);
+  if (error) throw store.unavailable('reservation_left_over', error);
+  if (![...(await standOf(data)).values()].some((one) => one.state === 'possible')) await endAsUnable(reservation, await store.getDay(reservation.request_id, { kind: 'request' }));
+}
+async function endAsUnable(reservation, request) {
+  if (!await finish(reservation, 'no_crew', ['open'])) return null;
+  if (request) await notices().reservationEnded(request, reservation, ...ENDED.no_crew).catch(() => {});
+  return null;
+}
+
+/** One home that is in the trip gets its visit on the open day. Answers it, or null when it couldn't be. */
+async function toVisit(reservation, option, offer, day) {
+  const who = { userId: reservation.user_id };
+  let booking = await visitOf(reservation);
+  if (!booking || !rules.LIVE.includes(booking.status)) {
+    const details = await bookings().detailsFrom(day, { home_id: reservation.home_id, option_id: option.option_id, add_on_ids: option.add_on_ids }, reservation.user_id);
+    const { data, error } = await supabaseAdmin.from('CrewDayBooking').insert({ crew_day_id: day.id, household_user_id: reservation.user_id, ...details, status: 'price_offered', price_cents: option.price_cents, tax_cents: option.tax_cents, line_items: option.line_items, quote_no: 1, quote_expires_at: new Date(Date.now() + DAY_MS).toISOString(),
+      service_date: day.service_date, window_start: day.window_start, window_end: day.window_end, client_request_id: `reservation:${reservation.id}:${option.id}`, reservation_id: reservation.id }).select('*').single();
+    if (error) throw failed(error, 'reservation_booking');
+    booking = data;
+    require('./brought').came(day, booking, {});
+  }
+  if (booking.status === 'price_offered') {
+    try {
+      ({ booking } = await bookings().place(booking, day, { card: { payment_method_id: reservation.payment_method_id, card_brand: reservation.card_brand, card_last4: reservation.card_last4 }, who, agreed: { consent_text: option.consent_text, consent_at: option.consent_at } }));
+    } catch (err) {
+      // It never was a visit: nothing of it stays. One whose card a bank is being asked about is left to whoever settles that.
+      if (err.code !== 'HOLD_UNSURE') await supabaseAdmin.from('CrewDayBooking').delete().eq('id', booking.id).eq('status', 'price_offered').is('invoice_id', null);
+      throw err;
+    }
+  }
+  const { error } = await supabaseAdmin.from('CrewDayReservation').update({ status: 'visit', protected_until: null, updated_at: nowIso() }).eq('id', reservation.id).eq('status', 'assigned').eq('assigned_option_id', option.id);
+  if (error) throw failed(error, 'reservation_visit');
+  await notices().reservationVisit(day, booking, reservation).catch(() => {});
+  return booking;
+}
+
+const byTurn = (a, b) => Number(b.option.first_choice) - Number(a.option.first_choice) || String(a.reservation.created_at).localeCompare(String(b.reservation.created_at));
+/** Everybody who reserved this offer and waits, or is in its trip: [{ reservation, option }], in the order they are taken. */
+async function waitingFor(offerId) {
+  const { data, error } = await supabaseAdmin.from('CrewDayReservationOption').select('*, reservation:CrewDayReservation!CrewDayReservationOption_reservation_id_fkey!inner(*)').eq('proposal_id', offerId).in('reservation.status', ['open', 'assigned']).limit(200);
+  // A database from before the table has nobody waiting.
+  if (error && NO_TABLE.includes(error.code) && !switches.on('reserve_first')) return [];
+  if (error) throw store.unavailable('reservation_waiting', error);
+  const list = data.map(({ reservation, ...option }) => ({ reservation, option })).filter(({ reservation, option }) => reservation.status === 'open' || String(reservation.assigned_option_id) === String(option.id));
+  return [...list.filter((one) => one.reservation.status === 'assigned').sort(byTurn), ...list.filter((one) => one.reservation.status === 'open').sort(byTurn)];
+}
+const WHY = { DAY_FULL: (name) => `${name}'s day filled up before it was your turn.`, PAID_ROUTES_PAUSED: (name, date) => `${name} on ${date} couldn't take another home.` };
+/**
+ * The crew's day is open: its homes become visits, those of its group first, then whoever else reserved it, while there are places. Answers how many.
+ * It may be called again after a crash and goes on where it stopped.
+ */
+async function takeAll(offer, day) {
+  if (!offer?.crew_day_id || !day) return 0;
+  let taken = 0;
+  const facts = await store.crewFacts([offer.business_user_id]);
+  const [name, date] = [nameOf(facts, offer), rules.formatDay(offer.service_date, { long: true })];
+  for (const { reservation, option } of await waitingFor(offer.id)) {
+    /* eslint-disable no-await-in-loop -- eight at most get a place, one after the other under the lock for room */
+    let theirs = reservation;
+    try {
+      // Off: nobody gets a visit without a tap of their own any more. One that was already made is still noted.
+      if (!switches.on('reserve_first') && !rules.COMMITTED.includes((await visitOf(reservation))?.status)) {
+        if (reservation.status === 'assigned') await release(reservation, { from: ['assigned'], tell: false });
+        continue; // eslint-disable-line no-continue -- it waits, ends by the clock, or leaves
+      }
+      if (reservation.status === 'open') theirs = await assign(reservation, option);
+      if (await toVisit(theirs, option, offer, day)) taken += 1;
+    } catch (err) {
+      logger.warn('crewDay.reservation_no_visit', { reservationId: reservation.id, code: err.code, error: err.message });
+      if (err.code === 'HOLD_UNSURE' || err.status >= 500) continue; // eslint-disable-line no-continue -- the clock tries again
+      if (theirs.status === 'assigned') await release(theirs, { from: ['assigned'], tried: [String(offer.id)], text: (WHY[err.code] || ((n, d) => `${n} on ${d} didn't work out.`))(name, date) }).catch((again) => logger.warn('crewDay.reservation_not_released', { reservationId: reservation.id, error: again.message }));
+      // It missed the last place: it waits for its other days, or hears at once that there is none.
+      else if (err.code === 'DAY_FULL') await endIfNoneLeft(reservation).catch((again) => logger.warn('crewDay.reservation_later', { reservationId: reservation.id, error: again.message }));
+    }
+    /* eslint-enable no-await-in-loop */
+  }
+  return taken;
+}
+
+/** A visit that came of a reservation ended (./bookings.js, end). The home's own choice ends both; else its other alternatives count again. */
+async function visitEnded(booking, day) {
+  const { data: reservation, error } = await supabaseAdmin.from('CrewDayReservation').select('*').eq('id', booking.reservation_id).eq('status', 'visit').maybeSingle();
+  if (error) throw store.unavailable('reservation_visit_ended', error);
+  if (!reservation) return;
+  if (booking.cancelled_by === 'household') {
+    await finish(reservation, 'left', ['visit']);
+    return;
+  }
+  const facts = await store.crewFacts([day.business_user_id]);
+  await release(reservation, { from: ['visit'], text: `${nameOf(facts, day)} can't come on ${rules.formatDay(booking.service_date, { long: true })}. You don't have to do anything.` });
+}
+
+/** This home booked a visit for this work by itself: what it had reserved and wasn't taken yet ends. */
+async function bookedElsewhere(booking, day) {
+  if (!switches.on('reserve_first') || !booking.address_key) return;
+  const mine = (await ofHomes([booking.address_key], day.service)).get(booking.address_key);
+  if (mine?.status === 'open') await finish(mine, 'own_visit', ['open']);
+}
+/** It left the street, or took its request back: with it goes what it had reserved there. */
+async function leftStreet(requestId, userId, homeId = null) {
+  let query = supabaseAdmin.from('CrewDayReservation').select('id').eq('request_id', requestId).eq('user_id', userId).in('status', ['open', 'assigned']);
+  if (homeId) query = query.eq('home_id', homeId);
+  const { data, error } = await query;
+  if (error && NO_TABLE.includes(error.code)) return;
+  if (error) throw store.unavailable('reservation_left', error);
+  for (const one of data) await finish(one, 'left', ['open', 'assigned']); // eslint-disable-line no-await-in-loop -- one or two homes
+}
+
+// ── The clock ──────────────────────────────────────────────────
+
+/** Ends what lasted too long or can't take place any more, goes on where a server stopped, and deletes what ended thirty days ago. Runs also while it is off. */
+async function run(now = Date.now()) {
+  const at = (days) => new Date(now - days * DAY_MS).toISOString();
+  const result = { reservations_ended: 0, reservations_told: 0, reservations_deleted: 0 };
+  const { count, error } = await supabaseAdmin.from('CrewDayReservation').delete({ count: 'exact' }).eq('status', 'ended').lte('ended_at', at(GONE_DAYS));
+  // A database from before the table has none of them.
+  if (error && NO_TABLE.includes(error.code)) return result;
+  if (error) throw store.unavailable('reservation_delete', error);
+  result.reservations_deleted = count || 0;
+  const data = await require('./clock').everyRow(() => supabaseAdmin.from('CrewDayReservation').select('*, options:CrewDayReservationOption!CrewDayReservationOption_reservation_id_fkey(*)').in('status', LIVE), 'reservation_run');
+  const stand = await standOf(data.flatMap((one) => one.options));
+  for (const one of data) {
+    /* eslint-disable no-await-in-loop -- one home after the other */
+    try {
+      const request = () => store.getDay(one.request_id, { kind: 'request' });
+      if (one.status === 'open' && one.consent_at <= at(KEPT_DAYS)) {
+        if (await finish(one, 'too_long', ['open'])) { result.reservations_ended += 1; const asked = await request(); if (asked) await notices().reservationEnded(asked, one, ...ENDED.too_long).catch(() => {}); }
+      } else if (one.status === 'open' && !one.options.some((o) => stand.get(String(o.id)).state === 'possible')) {
+        await endAsUnable(one, await request());
+        result.reservations_ended += 1;
+      } else if (one.status === 'open' && one.consent_at <= at(SOON_DAYS)) {
+        const asked = await request();
+        if (asked && await notices().reservationEnding(asked, one, new Date(Date.parse(one.consent_at) + KEPT_DAYS * DAY_MS)).catch(() => false)) result.reservations_told += 1;
+      } else if (one.status === 'visit') {
+        const visit = await visitOf(one);
+        if (!visit || visit.status === 'paid' || rules.doneFree(visit)) await finish(one, 'done', ['visit']);
+        else if (rules.ENDED.includes(visit.status)) await visitEnded(visit, await store.getDay(visit.crew_day_id));
+      } else if (one.status === 'assigned' && now - Date.parse(one.updated_at) > TAKING_MS) {
+        const option = one.options.find((o) => String(o.id) === String(one.assigned_option_id));
+        const { offer, day, state } = stand.get(String(option.id));
+        if (offer?.status === 'opened' && day && state === 'possible') await takeAll(offer, day);
+        else if (!offer || !['pending', 'chosen'].includes(offers().standing(offer))) await release(one, { from: ['assigned'], text: 'That day can\'t take place.' });
+      }
+    } catch (err) {
+      logger.warn('crewDay.reservation_later', { reservationId: one.id, error: err.message });
+    }
+    /* eslint-enable no-await-in-loop */
+  }
+  return result;
+}
+
+module.exports = { MOST, KEPT_DAYS, GONE_DAYS, isOn, view, preview, cardSetup, make, change, leave, forPage, bandsFor, assign, release, takeAll, visitEnded, bookedElsewhere, leftStreet, run };
