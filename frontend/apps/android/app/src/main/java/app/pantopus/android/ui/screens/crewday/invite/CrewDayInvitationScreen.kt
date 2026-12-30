@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.R
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOptionDto
+import app.pantopus.android.data.api.models.crewday.CrewDayTodayDto
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.screens.crewday.CrewDayBottomBar
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
@@ -62,10 +63,13 @@ import app.pantopus.android.ui.screens.crewday.CrewDayPaused
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayProgress
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
+import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
+import app.pantopus.android.ui.screens.crewday.SLOW_REFRESH_MS
 import app.pantopus.android.ui.screens.crewday.crewDollars
+import app.pantopus.android.ui.screens.crewday.loaded
 import app.pantopus.android.ui.screens.crewday.sentences
 import app.pantopus.android.ui.screens.crewday.shareCrewDay
 import app.pantopus.android.ui.screens.crewday.smallBold
@@ -98,6 +102,8 @@ fun CrewDayInvitationScreen(
     }
     LaunchedEffect(Unit) { viewModel.started.collect { actions.onOpenVisit(it.bookingId, it.review) } }
     BackHandler(enabled = ui.step != CrewDayInviteStep.Offer) { viewModel.go(CrewDayInviteStep.Offer) }
+    // Whether a visit still fits today changes by the minute.
+    if (state.loaded?.today != null && ui.step == CrewDayInviteStep.Offer) CrewDayRefreshing(SLOW_REFRESH_MS) { viewModel.lookAgain() }
     CrewDayPage(
         title = "Crew Day",
         onBack = { if (ui.step == CrewDayInviteStep.Offer) actions.onBack() else viewModel.go(CrewDayInviteStep.Offer) },
@@ -139,18 +145,17 @@ fun CrewDayOfferView(
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
             CrewDayHeading(day.serviceLabel, style = PantopusTextStyle.h1)
             CrewDayIconLine(PantopusIcon.CalendarDays, "${day.dateText}, ${day.windowText}")
+            day.joining?.untilText?.let { Text(it, style = smallBold, color = PantopusColors.appText) }
         }
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             day.priceFrom?.let { price -> price.priceCents?.let { Price(day, price, it) } }
             // The crew is coming anyway: said beside the price. A day that needs homes, or is full or off, says so in a box.
-            day.card?.takeIf { it.tone == "good" }?.let {
+            day.card?.takeIf { it.tone == "good" && day.joining == null }?.let {
                 Text(listOfNotNull("${it.title}.", it.body).joinToString(" "), style = smallBold, color = PantopusColors.appText)
             }
         }
         day.crew?.let { crew -> CrewDayCrewLine(crew, onOpen = onOpenBusiness?.let { open -> { open(crew.businessUserId) } }) }
-        day.card?.takeIf { it.tone != "good" }?.let { card ->
-            CrewDayStateCard(card.tone, card.title, card.body, content = card.progress?.let { { CrewDayProgress(it) } })
-        }
+        Standing(day)
         CrewDayPaused(day.paidRoutes)
         buttons?.let { CrewDayCard(content = it) }
         Prices(day)
@@ -160,21 +165,40 @@ fun CrewDayOfferView(
             day.prepNote?.takeIf(String::isNotBlank)?.let { CrewDayNamed("Before the visit", it) }
             if (day.outsideOnly) CrewDayQuiet("Outside only. You don't need to be home.")
         }
-        CrewDayCard(title = "Paying, canceling and privacy") {
-            day.rainDate?.let { CrewDayNamed("Rain date", it.text ?: "${it.dateText}, ${it.windowText}. It moves only if you agree.") }
-            CrewDayNamed(
-                "Paying",
-                "Your card is held 24 to 48 hours before the visit, or right away if you book later. It's charged after the work, " +
-                    "once you say it looks good, or a day later if nothing's wrong.",
-            )
-            CrewDayNamed("Canceling", "Free any time before the crew starts. If a neighbor cancels, your price stays the same.")
-            CrewDayNamed("Your address", "It stays between you, the crew and Pantopus.")
-        }
+        PayingAndPrivacy(day)
         CrewDayQuiet(
             "${day.crew?.name ?: "The crew"} does the work. Pantopus takes the payment for the crew and helps if something goes wrong.",
         )
     }
 }
+
+/** Whether the day goes ahead, is full or off; on the day itself, whether one more visit fits. */
+@Composable
+private fun Standing(day: CrewDayOfferDto) {
+    // Whether one more fits is nothing to somebody who has a visit already: its own page says how it stands.
+    day.joining?.takeIf { day.viewer?.bookingId == null }?.let {
+        CrewDayStateCard(if (it.open) "good" else "warn", it.title, it.text, Modifier.testTag("crewDay.joining"))
+    }
+    day.card?.takeIf { it.tone != "good" && day.joining == null }?.let { card ->
+        CrewDayStateCard(card.tone, card.title, card.body, content = card.progress?.let { { CrewDayProgress(it) } })
+    }
+}
+
+/** When the card is held and charged, and what stays private; on the day itself without rain and without waiting. */
+@Composable
+private fun PayingAndPrivacy(day: CrewDayOfferDto) =
+    CrewDayCard(title = "Paying, canceling and privacy") {
+        day.rainDate?.takeUnless { day.joins }?.let {
+            CrewDayNamed("Rain date", it.text ?: "${it.dateText}, ${it.windowText}. It moves only if you agree.")
+        }
+        CrewDayNamed(
+            "Paying",
+            (if (day.joins) JOINING_PAY else USUAL_PAY) + "It's charged after the work, " +
+                "once you say it looks good, or a day later if nothing's wrong.",
+        )
+        CrewDayNamed("Canceling", "Free any time before the crew starts. If a neighbor cancels, your price stays the same.")
+        CrewDayNamed("Your address", "It stays between you, the crew and Pantopus.")
+    }
 
 @Composable
 private fun Street(day: CrewDayOfferDto) {
@@ -253,6 +277,13 @@ private fun Price(
 }
 
 private val GONE = setOf("cancelled", "fell_through")
+private const val USUAL_PAY = "Your card is held 24 to 48 hours before the visit, or right away if you book later. "
+private const val JOINING_PAY = "Your card is held as you book. "
+
+/** The crew is on the street today and takes homes as they come. While nothing paid is taken nobody can join, whatever fits. */
+private val CrewDayOfferDto.joining: CrewDayTodayDto? get() = today?.takeIf { paidRoutes?.open != false }
+private val CrewDayOfferDto.joins: Boolean get() = joining?.open == true
+private val CrewDayOfferDto.isOpen: Boolean get() = joins || availability == "open"
 
 @Composable
 private fun OfferActions(
@@ -261,8 +292,8 @@ private fun OfferActions(
     viewModel: CrewDayInvitationViewModel,
 ) {
     val context = LocalContext.current
-    val isOpen = day.availability == "open"
-    val canPrice = isOpen || day.availability == "full"
+    val isOpen = day.isOpen
+    val canPrice = isOpen || (day.availability == "full" && day.joining == null)
     val visit = day.viewer?.bookingId?.takeIf { day.viewer.role == "household" }
     val crew = day.crew?.takeIf { day.viewer?.role == "crew" }
     when {
@@ -336,11 +367,14 @@ private fun PriceStep(
     viewModel: CrewDayInvitationViewModel,
 ) {
     val details by viewModel.details.ui.collectAsStateWithLifecycle()
-    val isOpen = day.availability == "open"
+    val isOpen = day.isOpen
     Column(modifier = Modifier.fillMaxSize()) {
         CrewDayColumn(modifier = Modifier.weight(1f)) {
             StepHead(if (isOpen) "Check my price" else "Join the waitlist", day)
-            CrewDayHomeDetailsForm(viewModel.details, details, day.priceOptions, day.addOns, ui.homes, enabled = !ui.sending)
+            // Nobody can come and look first today: only listed prices.
+            val options = if (day.joins) day.priceOptions.filter { it.id in day.today?.optionIds.orEmpty() } else day.priceOptions
+            val addOns = if (day.joins) day.addOns.filterNot { it.needsLook } else day.addOns
+            CrewDayHomeDetailsForm(viewModel.details, details, options, addOns, ui.homes, enabled = !ui.sending)
         }
         CrewDayBottomBar {
             CrewDayProblem(ui.problem)
