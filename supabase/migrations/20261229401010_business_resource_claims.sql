@@ -11,13 +11,19 @@ set local lock_timeout = '5s';
 alter table public."BusinessPrivate" add column booking_resources jsonb;
 
 create table public."BusinessResourceClaim" (
-  booking_id uuid not null references public."Booking"(id) on delete cascade,
+  id uuid primary key default gen_random_uuid(),
+  booking_id uuid references public."Booking"(id) on delete cascade,
+  crew_day_id uuid references public."CrewDay"(id) on delete cascade,
   unit_id uuid not null,
   business_id uuid not null references public."User"(id),
   guard_start timestamptz not null,
   guard_end timestamptz not null,
   released_at timestamptz,
-  primary key (booking_id, unit_id),
+  -- An appointment holds each unit once. A route can hold it for several
+  -- separate intervals. Both owners compete for the same buffered capacity.
+  check (num_nonnulls(booking_id, crew_day_id) = 1),
+  unique (booking_id, unit_id),
+  unique (crew_day_id, unit_id, guard_start),
   check (guard_end > guard_start),
   constraint business_unit_available exclude using gist (
     business_id with =, unit_id with =, tstzrange(guard_start, guard_end, '[)') with &&
@@ -193,7 +199,7 @@ begin
   )
   select a.ids into selected from alternatives a where cardinality(a.ids) > 0 and not exists (
     select from public."BusinessResourceClaim" c where c.business_id = business and c.released_at is null
-      and c.booking_id <> new.id and c.unit_id = any(a.ids)
+      and c.booking_id is distinct from new.id and c.unit_id = any(a.ids)
       and c.guard_start < new.guard_end and c.guard_end > new.guard_start
   ) order by (a.ids = previous) desc, a.ord limit 1;
   if selected is null then

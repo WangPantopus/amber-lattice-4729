@@ -29,6 +29,7 @@ const { rrulestr } = require('rrule');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { userFacing } = require('../../utils/userFacingError');
+const { isUuid } = require('../../utils/pagingValues');
 const { readByIds } = require('../businessMoney/shared');
 const { loadBusinessHours, openWindows } = require('./businessHours');
 
@@ -942,7 +943,9 @@ async function withAvailableResources(businessId, eventType, slots, excludeBooki
     .select('unit_id, guard_start, guard_end', { count: 'exact' })
     .eq('business_id', businessId).is('released_at', null)
     .lt('guard_start', new Date(last).toISOString()).gt('guard_end', new Date(first).toISOString());
-  if (excludeBookingId) query = query.neq('booking_id', excludeBookingId);
+  // A route claim has no booking id. A plain inequality would also
+  // discard those claims when checking a move.
+  if (excludeBookingId) query = query.or(`booking_id.is.null,booking_id.neq.${excludeBookingId}`);
   const busy = new Map();
   for (const row of checked(await query)) {
     const start = Date.parse(row.guard_start);
@@ -970,6 +973,7 @@ async function withAvailableResources(businessId, eventType, slots, excludeBooki
  * @returns {Promise<Array<{ start: string, end: string, startLocal: string, eligibleHosts: string[] }>>}
  */
 async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTimezone, now, memberOverride, excludeBookingId, durationMin, hostUserId }) {
+  if (excludeBookingId && !isUuid(excludeBookingId)) throw scheduleUnavailable();
   const nowMs = now ? new Date(now).getTime() : Date.now();
   // Clamp `from` to now: slots can't start in the past, and a deeply back-dated `from`
   // otherwise exhausts buildWeeklyWindows' fixed expansion guard before reaching the
