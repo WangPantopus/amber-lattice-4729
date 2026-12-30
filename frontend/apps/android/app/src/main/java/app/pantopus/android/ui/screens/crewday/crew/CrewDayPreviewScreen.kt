@@ -33,7 +33,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayCardDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
-import app.pantopus.android.data.api.models.crewday.CrewDayProgressDto
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
@@ -160,6 +159,9 @@ fun CrewDayPreviewScreen(
     }
 }
 
+/** The server's status for a trip with a minimum that no home has joined. Homes read a status, never how many have joined. */
+private const val NO_HOMES_YET = "Gathering interest"
+
 /**
  * The invitation of a day nobody can open yet, from the crew's own read of it: the server answers the public one only once
  * the day is open. What it says about going ahead is the server's own wording for a day with no homes yet
@@ -179,21 +181,14 @@ private fun CrewDayDetailDto.offer(): CrewDayOfferDto {
     val needed = minHomes ?: 0
     val conditional = commitment == "conditional"
     val card =
-        when {
-            !conditional -> CrewDayCardDto("good", "The crew is coming", "Your booking is guaranteed, even if no one else joins.")
-            !showCount ->
-                CrewDayCardDto(
-                    "info",
-                    "Waiting for the minimum",
-                    "The day goes ahead with $needed homes by ${decideByText.orEmpty()}. If it falls short, you pay nothing.",
-                )
-            else ->
-                CrewDayCardDto(
-                    "info",
-                    "0 of $needed homes committed",
-                    "$needed more homes needed by ${decideByText.orEmpty()}. If the day falls through, you pay nothing.",
-                    CrewDayProgressDto(0, needed),
-                )
+        if (!conditional) {
+            CrewDayCardDto("good", "The crew is coming", "Your booking is guaranteed, even if no one else joins.")
+        } else {
+            CrewDayCardDto(
+                "info",
+                publicStanding?.label ?: NO_HOMES_YET,
+                "The day goes ahead with $needed homes by ${decideByText.orEmpty()}. If it falls short, you pay nothing.",
+            )
         }
     return CrewDayOfferDto(
         id = id,

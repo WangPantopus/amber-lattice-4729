@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayBusyDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPointDto
+import app.pantopus.android.data.crewday.CrewDayForm
 import app.pantopus.android.data.crewday.crewKeepsCents
 import app.pantopus.android.ui.components.AddressSuggestionList
 import app.pantopus.android.ui.components.rememberAddressSuggestions
@@ -49,6 +50,7 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
 
@@ -60,6 +62,7 @@ private const val MOST_EXTRAS = 4
 private const val MOST_INCLUDED = 6
 private const val MOST_EXCLUDED = 4
 private const val DECIDE_HOUR = 18
+private const val BUSY_HOURS = 2L
 
 /** The parts of a day's form, each while it may still change. */
 @Composable
@@ -81,7 +84,7 @@ private fun WorkAndTime(
     if (ui.can("service") && !viewModel.offering) {
         CrewDayCard(title = "The work") {
             CrewDaySelect("Service", ui.list.services.map { it.key to it.label }, ui.form.service, viewModel::pickService)
-            ui.outside?.service?.let { CrewDayCaution(it) }
+            ui.otherService?.let { CrewDayCaution(it) }
         }
     }
     if (ui.can("service_date")) WhereAndWhen(ui, viewModel)
@@ -121,11 +124,13 @@ private fun RainDate(
                 earliest = visit.plusDays(1),
                 hint = listOfNotNull("Within $RAIN_DAYS days of the visit.", ui.limits?.rainText).joinToString(" "),
             )
-            ui.outside?.rainDate?.let { CrewDayCaution(it) }
+            val rain = ui.rainDay.about(form.rainDate)
+            rain?.why?.let { CrewDayCaution(it) }
+            rain?.note?.let { CrewDayQuiet(it) }
             CrewDayHours(form.rainStart.ifEmpty { form.windowStart }, form.rainEnd.ifEmpty { form.windowEnd }) { start, end ->
                 viewModel.change { it.copy(rainStart = start, rainEnd = end) }
             }
-            ui.outside?.rainWindow?.let { CrewDayCaution(it) }
+            rain?.hoursText?.let { CrewDayQuiet("Hours on that date: $it.") }
             CrewDayCaution("This time isn't held for you. We check your calendar again before you offer it.", icon = PantopusIcon.Clock)
         }
     }
@@ -182,20 +187,15 @@ private fun WhereAndWhen(
             },
             Modifier.testTag("crewDay.editor.date"),
             earliest = viewModel.firstOfferDate(ui),
+            latest = LocalDate.now().plusDays(ui.list.limits.horizonDays.toLong()),
         )
-        ui.outside?.date?.let { CrewDayCaution(it) }
+        val picked = ui.pilotDay.about(form.serviceDate)
+        picked?.why?.let { CrewDayCaution(it) }
+        picked?.note?.let { CrewDayQuiet(it) }
         CrewDayHours(form.windowStart, form.windowEnd) { start, end ->
-            viewModel.change {
-                val moved = start != it.windowStart
-                it.copy(
-                    windowStart = start,
-                    windowEnd = end,
-                    decideBy = it.decideBy.takeUnless { moved },
-                    bookingClosesAt = it.bookingClosesAt.takeUnless { moved },
-                )
-            }
+            viewModel.change { it.at(start, end) }
         }
-        ui.outside?.window?.let { CrewDayCaution(it) }
+        picked?.hoursText?.let { CrewDayQuiet("Hours on that date: $it.") }
         CrewDayChoice(
             ui.otherWork,
             { viewModel.setOtherWork(!ui.otherWork) },
@@ -309,6 +309,12 @@ private fun OfferWords(viewModel: CrewDayEditorViewModel) {
 /** "123 Maple Lane" as "Maple Lane": the street, never the house. */
 private fun String.streetOnly(): String = replace(Regex("^\\s*\\d+\\S*\\s+"), "").substringBefore(',').trim()
 
+/** The day's first two hours, to start a busy time with. */
+private fun CrewDayForm.firstHours(): CrewDayBusyDto {
+    val end = runCatching { LocalTime.parse(windowStart).plusHours(BUSY_HOURS).toString() }.getOrDefault(windowEnd)
+    return CrewDayBusyDto(windowStart, if (end > windowStart) minOf(end, windowEnd) else windowEnd)
+}
+
 @Composable
 private fun OtherWork(
     ui: CrewDayEditorUi,
@@ -332,7 +338,7 @@ private fun OtherWork(
         }
     }
     if (form.busy.size < MOST_BUSY && form.serviceDate.isNotEmpty()) {
-        Add("Add busy hours") { viewModel.change { it.copy(busy = it.busy + CrewDayBusyDto(it.windowStart, "10:00")) } }
+        Add("Add busy hours") { viewModel.change { it.copy(busy = it.busy + it.firstHours()) } }
     }
     val fits = ui.fits
     CrewDayField(
@@ -364,11 +370,12 @@ private fun HowManyHomes(
             "How many homes can you do?",
             (1..most).map { it to if (fits != null && it > fits) "$it (more than fits)" else "$it" },
             form.capacity,
-            { homes -> viewModel.change { it.copy(capacity = homes, minHomes = minOf(it.minHomes, homes)) } },
+            viewModel::pickHomes,
             Modifier.testTag("crewDay.editor.capacity"),
             hint = "Up to $most. A full route offers a waitlist.",
         )
-        if (ui.can("commitment")) {
+        // Around jobs it has anyway the crew comes whoever books, so that isn't asked.
+        if (ui.can("commitment") && !viewModel.fill) {
             Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 CrewDayHeading("When does it go ahead?", style = smallBold)
                 CrewDayChoice(
@@ -396,15 +403,6 @@ private fun HowManyHomes(
                 form.decideBy?.let(::localDate).orEmpty(),
                 { date -> viewModel.change { it.copy(decideBy = sixPm(date)) } },
                 hint = "At least two days before. Empty: a week before.",
-            )
-        }
-        if (form.conditional && ui.can("show_count")) {
-            CrewDayChoice(
-                form.showCount,
-                { viewModel.change { it.copy(showCount = !it.showCount) } },
-                "Show how many homes have joined",
-                detail = "A number on the invitation, never who or which homes.",
-                multiple = true,
             )
         }
     }

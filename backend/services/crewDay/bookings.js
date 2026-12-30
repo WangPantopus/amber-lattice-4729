@@ -372,6 +372,8 @@ async function settle(day, booking, { message = null } = {}) {
     placed = await transition(booking, ['unverified'], { ...await placeFor(day, booking), contact_verified_at: nowIso(), code_hash: null, code_expires_at: null,
       ...(message ? { last_household_message_at: nowIso() } : {}) });
   } catch (err) {
+    // That it happened, never who it was (./people.js).
+    if (err.code === 'HOME_TAKEN') await require('./people').secondTry(booking).catch((e) => logger.warn('crewDay.second_try_unsaved', { error: e.message }));
     if (['HOME_TAKEN', 'ALREADY_BOOKED', 'NO_TIME_TODAY', 'NEEDS_LOOK', 'BOOKING_CLOSED'].includes(err.code)) await supabaseAdmin.from('CrewDayBooking').delete().eq('id', booking.id).eq('status', 'unverified');
     throw err;
   }
@@ -540,12 +542,14 @@ async function reserve(bookingId, who, body = {}) {
   // One of the same home that still runs is another tap: that one goes on, and this one hears so.
   await claims().mustBeSettled(booking.id, 'home');
   const letGo = (mark) => claims().giveBack(booking.id, 'home', mark);
-  const mark = await paidRoutes.take({ key: `home:${booking.id}`, cents: booking.price_cents, letGo,
+  const mark = await paidRoutes.take({ key: `home:${booking.id}`, cents: booking.price_cents, letGo, about: { day, booking },
     claim: () => claims().write(booking.id, 'home', (now) => now.status === 'price_offered' && now.quote_no === booking.quote_no) });
   try {
-    pilot.mustTake('household', day, booking);
+    // Read again: whoever was on duty may have withdrawn since this page was opened.
+    pilot.mustTake('household', await store.getDay(day.id), booking);
   } catch (err) {
     await letGo(mark);
+    if (err.gate) require('./checks').refused({ day, booking, gate: err.gate });
     throw err;
   }
   let reserved;

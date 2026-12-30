@@ -5,6 +5,7 @@ package app.pantopus.android.core.routing
 import android.net.Uri
 import app.pantopus.android.core.LaunchFeature
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.api.models.crewday.CrewDayVia
 import app.pantopus.android.data.auth.OAuthSessionStore
 import app.pantopus.android.data.pulse.ReinventedPoint
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -537,8 +538,11 @@ object DeepLinkRouter {
          */
         data class Dispatch(val dispatchId: String, val businessId: String? = null) : Destination
 
-        /** `/crew-day/:code`: one street invitation. `/crew-day/visit/:token` is a guest's private link, and stays the web's. */
-        data class CrewDayInvitation(val code: String) : Destination
+        /**
+         * `/crew-day/:code[?via=]`: one street invitation, and who passed the link on, when it is a way the server knows.
+         * `/crew-day/visit/:token` is a guest's private link, and stays the web's.
+         */
+        data class CrewDayInvitation(val code: String, val via: String? = null) : Destination
 
         /** `/app/crew-days/bookings/:id`: one of the person's own Crew Day visits. */
         data class CrewDayVisit(val bookingId: String) : Destination
@@ -1709,7 +1713,9 @@ object DeepLinkRouter {
                         Destination.Dispatch(id.lowercase(), business?.lowercase())
                     } ?: Destination.Unknown(raw)
             "crew-day" ->
-                segments.getOrNull(1)?.takeIf { segments.size == 2 && CREW_DAY_CODE.matches(it) }?.let(Destination::CrewDayInvitation)
+                segments.getOrNull(1)
+                    ?.takeIf { segments.size == 2 && CREW_DAY_CODE.matches(it) }
+                    ?.let { Destination.CrewDayInvitation(it, CrewDayVia.inLink(queryPart)) }
                     ?: Destination.Unknown(raw)
             "crew-days" -> crewDays(segments, queryPart) ?: Destination.Unknown(raw)
             "pos-connected" -> posConnected(queryPart) ?: Destination.Unknown(raw)
