@@ -236,9 +236,22 @@ data class BusinessOrderDto(
     @Json(name = "refund_ask") val refundAsk: RefundAskDto? = null,
     /** "The bank sent back $3.00 of Maya's refund. Pantopus is repaying it, so don't refund it again." */
     @Json(name = "returned_note") val returnedNote: String? = null,
+    /** The punch-card reward the customer used on it, for who may refund. A live message leaves it out. */
+    @Json(name = "reward_back") val rewardBack: RewardBackDto? = null,
 ) {
     val isPrepaid: Boolean get() = paymentMode == OrderPaymentMode.PREPAID
 }
+
+/** "Give their $5 reward back too", and what that means: for a refund of all that can still go back. */
+@JsonClass(generateAdapter = true)
+data class RewardBackDto(
+    val title: String = "",
+    val text: String = "",
+    /** False once the reward has run out. */
+    @Json(name = "can_give") val canGive: Boolean = false,
+    /** A refund of less leaves something paid, and the line out. */
+    @Json(name = "all_back_cents") val allBackCents: Int = Int.MAX_VALUE,
+)
 
 /** How many orders stand where, for the queue's tabs. */
 @JsonClass(generateAdapter = true)
@@ -310,6 +323,8 @@ data class RefundOrderRequest(
      * REFUND_STATE_CHANGED`). Left out where the order didn't say it, as in a live message: missing isn't 0.
      */
     @Json(name = "expected_refunded_cents") val expectedRefundedCents: Int? = null,
+    /** Whether the reward the customer used comes back too; left out where nobody was asked. */
+    @Json(name = "give_reward_back") val giveRewardBack: Boolean? = null,
 )
 
 /** Sold out, or back in stock; a null count is left out, which keeps what the item tracks. */
