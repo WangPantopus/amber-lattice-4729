@@ -195,6 +195,10 @@ struct StorefrontItemSheet: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let batch = item.batch, item.whyNot == nil {
+                    StorefrontBatchWords(batch: batch, size: 14)
+                        .accessibilityIdentifier("storefront.item.batch")
+                }
             }
             Spacer(minLength: Spacing.s0)
         }

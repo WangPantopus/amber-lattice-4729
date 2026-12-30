@@ -30,6 +30,8 @@ struct BusinessCatalogItemCard: View {
     let onStatus: @MainActor (BusinessCatalogStatus) -> Void
     /// The item's own link and its code to print; nil where that isn't known.
     var onLink: (@MainActor () -> Void)?
+    /// Its batch, or the way to offer one; nil for what can't be one.
+    var onBatch: (@MainActor () -> Void)?
     let onDelete: @MainActor () -> Void
     /// Open in the editor beside the list, on a big screen.
     var isOpen = false
@@ -47,7 +49,8 @@ struct BusinessCatalogItemCard: View {
                 } else {
                     detail
                 }
-                if row.isOrderable {
+                // A batch that is over isn't in stock, whatever its count says.
+                if row.isOrderable, row.batch.map({ $0.state() == .open }) ?? true {
                     if rights.changesStock { stock } else { stockWords }
                 }
             }
@@ -67,6 +70,7 @@ struct BusinessCatalogItemCard: View {
     /// Everything else, by name: a bin alone said nothing of what it did.
     private var more: some View {
         Menu {
+            if let onBatch { Button(row.batch == nil ? "Offer a batch" : "Batch") { onBatch() } }
             if let onLink { Button("Link and code") { onLink() } }
             if rights.edits {
                 Button("Copy into a new item") { onCopy() }
@@ -176,6 +180,13 @@ struct BusinessCatalogItemCard: View {
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let batchWords {
+                    Text(batchWords)
+                        .scaledFont(11)
+                        .foregroundStyle(row.batch?.state() == .open ? Theme.Color.appText : Theme.Color.appTextMuted)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: Spacing.s2)
             if let priceLabel = row.priceLabel {
@@ -186,7 +197,7 @@ struct BusinessCatalogItemCard: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel([row.name, row.metaLabel, row.priceLabel, soldAt].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([row.name, row.metaLabel, row.priceLabel, soldAt, batchWords].compactMap { $0 }.joined(separator: ", "))
         .accessibilityHint(rights.edits ? "Opens the item editor" : "")
         .accessibilityAddTraits(isOpen ? .isSelected : [])
     }
@@ -227,6 +238,11 @@ struct BusinessCatalogItemCard: View {
         }
         if row.taxDeductible { badge("Tax-deductible", tint: Theme.Color.success, bg: Theme.Color.successBg) }
         if row.status == .draft { badge("Draft", tint: Theme.Color.warning, bg: Theme.Color.warningBg) }
+    }
+
+    private var batchWords: String? {
+        guard let batch = row.batch else { return nil }
+        return "Batch: \(batch.pickupLine)\n\(batch.state() == .off ? "Orders stopped" : batch.closedOrOpenLine)"
     }
 
     /// Its only locations were removed since.

@@ -236,6 +236,9 @@ extension StorefrontCheckoutModel {
             await price(saying: read.text)
         case .slotUnavailable, .slotFull:
             loseTime(saying: read.text, full: failure.code == .slotFull)
+        case .pickupTimeNeeded where bag?.pickup != nil:
+            // The shop moved its batch's window meanwhile.
+            loseTime(saying: read.text, full: false)
         case .validation, nil:
             notice = failure.message(or: "Couldn't place your order. Please try again.")
         default:

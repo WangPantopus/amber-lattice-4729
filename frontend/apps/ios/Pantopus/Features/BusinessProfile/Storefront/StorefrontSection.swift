@@ -309,6 +309,9 @@ struct StorefrontItemWords: View {
                         .foregroundStyle(Theme.Color.warningStrong)
                 }
             }
+            if let batch = item.batch, item.whyNot == nil {
+                StorefrontBatchWords(batch: batch)
+            }
         }
         .multilineTextAlignment(.leading)
     }
@@ -323,8 +326,8 @@ struct StorefrontItemControl: View {
     var fillsWidth = false
 
     var body: some View {
-        if !item.inStock {
-            Text("Sold out")
+        if let why = item.whyNot {
+            Text(why.words)
                 .scaledFont(12, weight: .semibold)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .padding(.horizontal, Spacing.s3)

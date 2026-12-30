@@ -280,7 +280,7 @@ extension StorefrontCheckoutSheet {
             GhostButton(title: "Schedule for later") { model.schedule(true) }
                 .accessibilityIdentifier("checkout.fix.schedule")
         case .takeOutSoldOut:
-            GhostButton(title: "Take out what's sold out") { model.takeOutSoldOut() }
+            GhostButton(title: model.problem?.over.isEmpty == false ? "Take it out" : "Take out what's sold out") { model.takeOutSoldOut() }
                 .accessibilityIdentifier("checkout.fix.soldOut")
         case .verify:
             // Until it is known which of them this person can verify, only the card is offered.
@@ -433,6 +433,8 @@ extension StorefrontCheckoutSheet {
     var placeTitle: String {
         if model.asksForNewTotal { return "Review the new total to go on" }
         if !model.linesNotHere.isEmpty { return "Fix what\u{2019}s marked above to go on" }
+        if model.isApart { return "Take one out to go on" }
+        if model.timeGone { return "Look at your pickup time to go on" }
         if model.needsTime { return "Choose a pickup time" }
         guard let preview = model.preview else { return "Place order" }
         guard model.mode == .prepaid else { return "Place order \u{00B7} Pay \(preview.totalText) at pickup" }

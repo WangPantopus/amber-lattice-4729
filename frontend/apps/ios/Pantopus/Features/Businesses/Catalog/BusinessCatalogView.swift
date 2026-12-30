@@ -28,6 +28,8 @@ public struct BusinessCatalogView: View {
     @State private var isImporting = false
     /// Whose link and code are open.
     @State private var linked: BusinessCatalogItemRow?
+    /// "Offer a batch" is open (`+Batch`).
+    @State var batching: OfferBatchTarget?
     @State var filter = BusinessCatalogFilter()
     /// The item Insights' "Update … stock" asked for: its editor opens over the list, once.
     @State private var asked: String?
@@ -146,6 +148,7 @@ public struct BusinessCatalogView: View {
                 takesOrders: viewModel.takesOrders
             )
         }
+        .sheet(item: $batching) { OfferBatchSheet(catalog: viewModel, target: $0) }
         .sheet(isPresented: $isImporting) {
             CatalogImportSheet(
                 businessId: viewModel.businessId,
@@ -323,7 +326,11 @@ public struct BusinessCatalogView: View {
                 canReorder: filter.isWhole,
                 isChangingStock: viewModel.changingStock.contains(row.id),
                 places: viewModel.places,
-                onStock: { inStock in Task { await viewModel.setInStock(inStock, itemId: row.id) } },
+                onStock: { inStock in
+                    // A batch is so many: back in stock, it asks how many.
+                    if inStock, row.batch?.state() == .open, (row.stockQuantity ?? 0) == 0, let open = batchAction(row) { return open() }
+                    Task { await viewModel.setInStock(inStock, itemId: row.id) }
+                },
                 canMoveUp: index > 0 && !viewModel.isMutating,
                 canMoveDown: index < shown.count - 1 && !viewModel.isMutating,
                 onEdit: { open(.edit(row), beside: beside) },
@@ -331,6 +338,7 @@ public struct BusinessCatalogView: View {
                 onCopy: { open(.copy(row), beside: beside) },
                 onStatus: { status in Task { await viewModel.setStatus(status, of: row) } },
                 onLink: linkAction(row),
+                onBatch: batchAction(row),
                 onDelete: { pendingDelete = row },
                 isOpen: beside && form.item?.id == row.id,
                 archiveQuestion: archiveQuestion
@@ -372,6 +380,24 @@ private extension BusinessCatalogView {
     }
 
     func dock(beside: Bool) -> some View {
+        HStack(spacing: Spacing.s2) {
+            offerBatchButton
+            addItemButton(beside: beside)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+        .padding(.bottom, Spacing.s2)
+        .background(
+            Theme.Color.appSurface
+                .opacity(0.97)
+                .overlay(alignment: .top) {
+                    Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+                }
+                .ignoresSafeArea(edges: .bottom)
+        )
+    }
+
+    func addItemButton(beside: Bool) -> some View {
         Button { open(.create, beside: beside) } label: {
             HStack(spacing: Spacing.s1) {
                 Icon(.plus, size: 16, strokeWidth: 2.4, color: Theme.Color.appTextInverse)
@@ -386,32 +412,8 @@ private extension BusinessCatalogView {
             .pointerLift()
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 14)
-        .padding(.top, 10)
-        .padding(.bottom, Spacing.s2)
-        .background(
-            Theme.Color.appSurface
-                .opacity(0.97)
-                .overlay(alignment: .top) {
-                    Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
-                }
-                .ignoresSafeArea(edges: .bottom)
-        )
         .accessibilityIdentifier("businessCatalog.addItem")
         .offersKeys(create: AppCommandAction(title: "Add Item") { open(.create, beside: beside) })
-    }
-
-    @ViewBuilder var toastOverlay: some View {
-        if let toast = viewModel.toast {
-            ToastView(message: toast)
-                .besideFold()
-                .padding(.bottom, 96)
-                .dismissToast(after: toast, minimum: 2) {
-                    viewModel.toast = nil
-                }
-                .transition(.opacity)
-                .accessibilityIdentifier("businessCatalog.toast")
-        }
     }
 }
 

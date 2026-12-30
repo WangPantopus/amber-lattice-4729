@@ -45,6 +45,10 @@ public enum StorefrontRefusalCode: String, Sendable, Hashable {
     case noShowTooEarly = "NO_SHOW_TOO_EARLY"
     case slotUnavailable = "SLOT_UNAVAILABLE"
     case slotFull = "SLOT_FULL"
+    /// A batch in the bag is picked up in its own window: a time in it has to be chosen.
+    case pickupTimeNeeded = "PICKUP_TIME_NEEDED"
+    /// Two things in the bag are never picked up at one time.
+    case noSharedPickupTime = "NO_SHARED_PICKUP_TIME"
     case rewardUnavailable = "LOYALTY_REWARD_UNAVAILABLE"
     case giftCardInvalid = "GIFT_CARD_INVALID"
     case giftCardBalanceChanged = "GIFT_CARD_BALANCE_CHANGED"
@@ -95,9 +99,11 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
         public let catalogItemId: String
         public let name: String?
         public let available: Int?
+        /// "Orders for Country loaf closed Fri, Jan 1, 12:00 PM.": it isn't sold out, its batch is over.
+        public let closed: String?
 
         private enum CodingKeys: String, CodingKey {
-            case name, available
+            case name, available, closed
             case catalogItemId = "catalog_item_id"
         }
     }

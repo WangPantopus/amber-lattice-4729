@@ -23,13 +23,20 @@ public enum StorefrontEndpoints {
         Endpoint(method: .post, path: "/api/businesses/\(businessId)/orders", body: body, timeout: 40)
     }
 
-    /// `GET /api/businesses/:businessId/pickup-slots?location_id=&prep_minutes=` — the times an order for later can be
+    /// `GET /api/businesses/:businessId/pickup-slots?location_id=&prep_minutes=&items=` — the times an order for later can be
     /// picked up, as many days ahead as the business takes them; with `prepMinutes`, only those that leave so long to make it.
+    /// `items`: what is in the bag, where one of them is a batch with a pickup window of its own.
     /// Route `backend/routes/businessOrders.js` (businessRouter).
-    public static func pickupSlots(businessId: String, locationId: String?, prepMinutes: Int? = nil) -> Endpoint {
+    public static func pickupSlots(
+        businessId: String,
+        locationId: String?,
+        prepMinutes: Int? = nil,
+        items: [String] = []
+    ) -> Endpoint {
         var query: [String: String] = [:]
         if let locationId { query["location_id"] = locationId }
         if let prepMinutes { query["prep_minutes"] = String(prepMinutes) }
+        if !items.isEmpty { query["items"] = items.joined(separator: ",") }
         return Endpoint(
             method: .get,
             path: "/api/businesses/\(businessId)/pickup-slots",
@@ -155,6 +162,29 @@ public enum StorefrontEndpoints {
             method: .patch,
             path: "/api/businesses/\(businessId)/catalog/items/\(itemId)/stock",
             body: CatalogItemStockBody(inStock: inStock)
+        )
+    }
+
+    /// `GET`, `POST` and `DELETE …/catalog/items/:itemId/batch` (`catalog.edit`): how an item's batch stands; offering, changing or
+    /// looking at one; and stopping it, or with `ordinary` selling the item without a batch again. Route
+    /// `backend/routes/businessOrders.js` (businessRouter).
+    public static func batch(businessId: String, itemId: String) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/businesses/\(businessId)/catalog/items/\(itemId)/batch",
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
+    public static func offerBatch(businessId: String, itemId: String, body: ItemBatchBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/businesses/\(businessId)/catalog/items/\(itemId)/batch", body: body)
+    }
+
+    public static func stopBatch(businessId: String, itemId: String, ordinary: Bool) -> Endpoint {
+        Endpoint(
+            method: .delete,
+            path: "/api/businesses/\(businessId)/catalog/items/\(itemId)/batch",
+            query: ordinary ? ["ordinary": "1"] : [:]
         )
     }
 

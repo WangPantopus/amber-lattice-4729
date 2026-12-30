@@ -25,7 +25,7 @@ struct StorefrontActions {
 
     /// Tapping the item opens its sheet.
     func opens(_ item: StorefrontItem) -> Bool {
-        item.canOrder && item.inStock && canBuy
+        item.canOrder && item.whyNot == nil && canBuy
     }
 }
 

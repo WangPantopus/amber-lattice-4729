@@ -18,6 +18,8 @@ struct StorefrontCheckoutTarget: Identifiable, Hashable {
     var soldAt: [String: [String]] = [:]
     var takesCards = true
     var takesSchedule = false
+    /// The items that are offered as a batch.
+    var batches: [String: ItemBatchDTO] = [:]
     /// The pickup time a link asked for.
     var pickupAt: Date?
     /// What of a suggestion couldn't go in the bag.
@@ -40,6 +42,7 @@ extension StorefrontCheckoutTarget {
             soldAt: Dictionary(storefront.items.compactMap { item in item.soldAt.map { (item.id, $0) } }) { first, _ in first },
             takesCards: storefront.commerce.prepaidAvailable,
             takesSchedule: storefront.takesSchedule,
+            batches: Dictionary(storefront.items.compactMap { item in item.batch.map { (item.id, $0) } }) { first, _ in first },
             pickupAt: pickupAt
         )
     }
@@ -77,6 +80,7 @@ struct StorefrontCheckoutSheet: View {
             soldAt: target.soldAt,
             startsWith: target.takesCards ? .prepaid : .payAtPickup,
             takesSchedule: target.takesSchedule,
+            batches: target.batches,
             pickupAt: target.pickupAt
         ))
         missing = target.missing
@@ -129,7 +133,8 @@ struct StorefrontCheckoutSheet: View {
                             WideColumns {
                                 VStack(alignment: .leading, spacing: Spacing.s4) {
                                     pickup()
-                                    if model.takesSchedule { pickupTime(bag) }
+                                    if model.timeGone { timeGone }
+                                    if model.takesSchedule, !model.isApart { pickupTime(bag) }
                                     priceChanged
                                     lines(bag)
                                     reward(bag)
@@ -194,6 +199,7 @@ struct StorefrontCheckoutSheet: View {
                 businessName: model.businessName,
                 times: model.times,
                 picked: model.bag?.pickup,
+                noneWords: model.noTimesWords,
                 onRead: { await model.readTimes() },
                 onPick: { model.pick($0) }
             )
@@ -301,16 +307,29 @@ extension StorefrontCheckoutSheet {
         }
     }
 
+    /// The time they chose was a batch's, and isn't offered any more.
+    var timeGone: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            StorefrontNotice(icon: .info, text: "The pickup time you chose isn't offered any more.", tone: .warning)
+                .accessibilityIdentifier("checkout.when.gone")
+            GhostButton(title: "Pick it up as soon as it's ready") { model.takeItNow() }
+                .accessibilityIdentifier("checkout.when.now")
+        }
+    }
+
     /// As soon as possible, or a time they choose (Phase C1).
     func pickupTime(_ bag: StorefrontBag) -> some View {
         card {
             title("Pickup time")
-            Picker("Pickup time", selection: Binding(get: { model.isScheduling }, set: { model.schedule($0) })) {
-                Text("As soon as possible").tag(false)
-                Text("Schedule").tag(true)
+            // Before a batch's window begins there is nothing to have as soon as possible.
+            if !model.mustSchedule {
+                Picker("Pickup time", selection: Binding(get: { model.isScheduling }, set: { model.schedule($0) })) {
+                    Text("As soon as possible").tag(false)
+                    Text("Schedule").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("checkout.when")
             }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("checkout.when")
             if model.isScheduling {
                 Button { picksTime = true } label: {
                     HStack(spacing: Spacing.s2) {
@@ -338,7 +357,7 @@ extension StorefrontCheckoutSheet {
                         .foregroundStyle(Theme.Color.warningStrong)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("checkout.when.lost")
-                } else if model.preview?.storeOpenNow == false {
+                } else if model.preview?.storeOpenNow == false, !model.mustSchedule {
                     Text("\(model.pickupPlaceName) is closed right now.")
                         .scaledFont(13)
                         .foregroundStyle(Theme.Color.appTextSecondary)
@@ -411,14 +430,24 @@ extension StorefrontCheckoutSheet {
                             .accessibilityIdentifier("checkout.line.cantChoose")
                     }
                 } else if let left {
-                    Text(left > 0 ? "Only \(left) left" : "Sold out")
+                    Text(left > 0 ? "Only \(left) left" : model.problem?.over
+                        .contains(line.itemId) == true ? "Not offered any more" : "Sold out")
                         .scaledFont(12.5, weight: .semibold)
                         .foregroundStyle(Theme.Color.error)
-                } else if let price = priced(line) {
-                    Text(price)
-                        .scaledFont(13, weight: .semibold)
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.Color.appTextSecondary)
+                } else {
+                    if let batch = model.batches[line.itemId], batch.state() == .open {
+                        Text(batch.pickupWords)
+                            .scaledFont(12.5)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("checkout.line.batch")
+                    }
+                    if let price = priced(line) {
+                        Text(price)
+                            .scaledFont(13, weight: .semibold)
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
                 }
             }
             Spacer(minLength: Spacing.s2)

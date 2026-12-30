@@ -365,7 +365,8 @@ public final class BusinessCatalogViewModel {
             externalProvider: dto.externalProvider,
             imageUrl: dto.imageUrl,
             imageFileId: dto.imageFileId,
-            soldAt: dto.soldAt ?? []
+            soldAt: dto.soldAt ?? [],
+            batch: dto.batch
         )
     }
 }

@@ -52,6 +52,10 @@ final class StorefrontPresenter {
     func add(_ line: StorefrontBagLine, to page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
         let bags = StorefrontBags.shared
         let isFirst = bags.bag(page.businessId) == nil
+        // A batch has a window and one place of its own: a time chosen before it went in may have been another place's.
+        if !isFirst, (menu ?? page.storefront)?.item(line.itemId)?.batch != nil, bags.count(line.itemId, at: page.businessId) == 0 {
+            bags.setPickup(nil, businessId: page.businessId)
+        }
         bags.add(
             line,
             businessId: page.businessId,
@@ -120,7 +124,8 @@ final class StorefrontPresenter {
     }
 
     private func open(itemId: String, on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
-        if let found = page.storefront?.item(itemId), found.canOrder, found.inStock {
+        // The link of a batch opens its sheet in every state: open, sold out, too late or stopped.
+        if let found = page.storefront?.item(itemId), found.canOrder, found.whyNot == nil || found.batch != nil {
             item = found
         } else {
             booking = page.services.first { $0.id == itemId }?.booking
@@ -171,8 +176,12 @@ struct StorefrontSheets: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(item: $presenter.item, onDismiss: { presenter.itemClosed() }, content: { item in
-                StorefrontItemSheet(item: item, shop: page.flatMap(StorefrontShop.init)) { line in
-                    if let page { presenter.add(line, to: page, viewModel: viewModel) }
+                if let why = item.whyNot {
+                    StorefrontItemGoneSheet(item: item, why: why, shop: page.flatMap(StorefrontShop.init))
+                } else {
+                    StorefrontItemSheet(item: item, shop: page.flatMap(StorefrontShop.init)) { line in
+                        if let page { presenter.add(line, to: page, viewModel: viewModel) }
+                    }
                 }
             })
             .sheet(item: $presenter.checkout, onDismiss: { Task { await viewModel.refresh() } }, content: {

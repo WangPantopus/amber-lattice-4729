@@ -75,6 +75,8 @@ struct StorefrontBag: Codable, Hashable {
         let endAt: String
         /// As it was picked, then as the server says it ("Sun, Dec 20 · 9:00 AM – 9:15 AM").
         var words: String
+        /// Chosen for a batch in the bag: gone with it, the time is never quietly dropped for "as soon as possible".
+        var forBatch: Bool?
     }
 
     let businessId: String

@@ -165,9 +165,11 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
     public let modifiers: [StorefrontModifierGroupDTO]
     /// The locations it is sold at; nil is every one.
     public let soldAt: [String]?
+    /// Its pickup window and last moment to order, where it is offered as a batch.
+    public let batch: ItemBatchDTO?
 
     private enum CodingKeys: String, CodingKey {
-        case modifiers
+        case modifiers, batch
         case soldAt = "sold_at_location_ids"
         case categoryId = "category_id"
         case categoryName = "category_name"
@@ -189,6 +191,7 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
         prepMinutes = c.lenient(Int.self, forKey: .prepMinutes)
         modifiers = c.lossyList(StorefrontModifierGroupDTO.self, forKey: .modifiers)
         soldAt = c.lenient([String].self, forKey: .soldAt)
+        batch = c.lenient(ItemBatchDTO.self, forKey: .batch)
     }
 
     init(
@@ -200,9 +203,11 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
         stockUnsure: Bool = false,
         prepMinutes: Int? = nil,
         modifiers: [StorefrontModifierGroupDTO] = [],
-        soldAt: [String]? = nil
+        soldAt: [String]? = nil,
+        batch: ItemBatchDTO? = nil
     ) {
         self.soldAt = soldAt
+        self.batch = batch
         self.categoryId = categoryId
         self.categoryName = categoryName
         self.isOrderable = isOrderable

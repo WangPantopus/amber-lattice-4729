@@ -26,6 +26,8 @@ struct StorefrontItem: Hashable, Identifiable {
     var soldAt: [String]?
     /// "Only at Downtown, Camas".
     var onlyAt: String?
+    /// Its pickup window and last moment to order, where it is offered as a batch.
+    var batch: ItemBatchDTO?
 
     var id: String {
         service.id
@@ -41,6 +43,33 @@ struct StorefrontItem: Hashable, Identifiable {
 }
 
 extension StorefrontItem {
+    /// Why it can't be had.
+    enum WhyNot: Hashable {
+        case soldOut
+        /// Its batch's last moment to order has passed.
+        case closed
+        /// The shop stopped its batch.
+        case off
+
+        /// On its row, and in the bag.
+        var words: String {
+            switch self {
+            case .soldOut: "Sold out"
+            case .closed: "Orders closed"
+            case .off: "Not offered right now"
+            }
+        }
+    }
+
+    /// Nil while it can be had.
+    var whyNot: WhyNot? {
+        switch batch?.state() {
+        case .closed: .closed
+        case .off: .off
+        case .open, nil: inStock ? nil : .soldOut
+        }
+    }
+
     /// `fields`: what the catalog row says about being ordered. `places`: where the business sells.
     init(
         _ item: BusinessCatalogItemDTO,
@@ -60,7 +89,8 @@ extension StorefrontItem {
             prepMinutes: fields?.prepMinutes,
             options: fields?.modifiers.filter { !$0.options.isEmpty } ?? [],
             soldAt: fields?.soldAt,
-            onlyAt: SoldAt.words(fields?.soldAt, of: places)
+            onlyAt: SoldAt.words(fields?.soldAt, of: places),
+            batch: fields?.batch
         )
     }
 }

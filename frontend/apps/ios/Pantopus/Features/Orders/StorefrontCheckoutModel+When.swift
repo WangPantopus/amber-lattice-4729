@@ -11,13 +11,57 @@ import Foundation
 extension StorefrontCheckoutModel {
     /// "Schedule" is picked and no time is: choosing one is the next step.
     var needsTime: Bool {
-        isScheduling && bag?.pickup == nil
+        isScheduling && bag?.pickup == nil && !isApart
+    }
+
+    /// What is in the bag, while one of it is a batch with a pickup window of its own; else nothing.
+    var batchBag: [String] {
+        let ids = Set(bag?.lines.map(\.itemId) ?? [])
+        guard preview?.pickupWindow != nil || ids.contains(where: { batches[$0]?.state() == .open }) else { return [] }
+        return ids.sorted()
+    }
+
+    /// A time can be chosen: the shop takes orders for later, or a batch in the bag has its window.
+    var takesSchedule: Bool {
+        offersLater || !batchBag.isEmpty
+    }
+
+    /// A batch whose window hasn't begun can't be had as soon as possible: a time is all there is to choose.
+    var mustSchedule: Bool {
+        guard !batchBag.isEmpty else { return false }
+        let starts = [preview?.pickupWindow?.from] + batchBag.map { batches[$0]?.pickupFrom }
+        return starts.contains { StorefrontTime.date($0).map { $0 > Date() } ?? false }
+    }
+
+    /// Two things in the bag are never picked up at one time: one has to go, and there is no time to choose.
+    var isApart: Bool {
+        problem?.code == .noSharedPickupTime
+    }
+
+    /// The time was chosen for a batch that isn't one any more, at a shop that takes no orders for later: only a yes makes it
+    /// an order for now.
+    var timeGone: Bool {
+        bag?.pickup?.forBatch == true && !takesSchedule && problem?.code != .storePaused
+    }
+
+    func takeItNow() {
+        bags.setPickup(nil, businessId: businessId)
+        changed(after: .zero)
+    }
+
+    /// Why no time is offered for a bag with a batch in it.
+    var noTimesWords: String? {
+        guard let window = preview?.pickupWindow, let bag else { return nil }
+        let own = Set(window.items.map(\.catalogItemId))
+        guard bag.lines.contains(where: { !own.contains($0.itemId) }) else { return "No pickup times are left for this." }
+        let name = window.items.count == 1 ? window.items[0].name : "what has its own pickup time"
+        return "No pickup time fits everything in your bag. Order \(name) by itself."
     }
 
     /// The bag may have a time already, or a link asked for one; a time that isn't offered any more is let go.
     func openTimes() async {
         guard takesSchedule else {
-            if bag?.pickup != nil { bags.setPickup(nil, businessId: businessId) }
+            if bag?.pickup != nil, !timeGone { bags.setPickup(nil, businessId: businessId) }
             return
         }
         if let wanted = wantedPickup {
@@ -33,11 +77,11 @@ extension StorefrontCheckoutModel {
                 return
             }
         }
-        isScheduling = bag?.pickup != nil
+        isScheduling = bag?.pickup != nil || mustSchedule
     }
 
     func readTimes() async {
-        await times.read(at: pickupPlaceId)
+        await times.read(at: pickupPlaceId, for: batchBag)
     }
 
     func schedule(_ on: Bool) {
@@ -51,6 +95,8 @@ extension StorefrontCheckoutModel {
     }
 
     func pick(_ pickup: StorefrontBag.Pickup) {
+        var pickup = pickup
+        if !batchBag.isEmpty { pickup.forBatch = true }
         isScheduling = true
         closedChoseSchedule = false
         timeLost = nil
@@ -72,6 +118,8 @@ extension StorefrontCheckoutModel {
 
     /// What the server says of the pickup time: its words, that it is gone, or that now isn't possible.
     func takeTime(_ answer: StorefrontPreviewDTO) {
+        // The batch left the bag, or came into it.
+        if mustSchedule { isScheduling = true } else if !takesSchedule { isScheduling = false }
         if let words = answer.scheduledPickupText, var kept = bag?.pickup, kept.words != words {
             kept.words = words
             bags.setPickup(kept, businessId: businessId)
@@ -82,6 +130,15 @@ extension StorefrontCheckoutModel {
                 saying: problem?.text ?? "That pickup time is no longer available. Choose another time.",
                 full: problem?.code == .slotFull
             )
+        case .pickupTimeNeeded:
+            if bag?.pickup != nil {
+                // The shop moved the window meanwhile.
+                loseTime(saying: problem?.text ?? "That pickup time is no longer available. Choose another time.", full: false)
+            } else {
+                // Choosing one is the next step, and the button says so.
+                isScheduling = true
+                problem = nil
+            }
         case .storeClosed where takesSchedule && !choseNow && bag?.pickup == nil:
             // Closed now is no reason to stop: they choose when to pick it up.
             isScheduling = true
