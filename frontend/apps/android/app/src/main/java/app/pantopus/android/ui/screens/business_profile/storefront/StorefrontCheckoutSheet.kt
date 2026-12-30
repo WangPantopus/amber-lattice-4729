@@ -144,28 +144,37 @@ internal fun StorefrontCheckoutSheet(
             )
             GiftCardRow(ui, viewModel)
             Totals(ui)
-            // "Your ginger bowl is $13.90 now": the price moved since Pantopus suggested it.
-            ui.preview?.changed?.takeIf { ui.bag.seenCents != null }?.let {
-                CommerceBanner(it.line.orEmpty(), CommerceTone.Wait, title = it.title, modifier = Modifier.testTag("checkout.priceMoved"))
-            }
-            // "Saturday harvest box is $42.00 now": since it was ordered before.
-            ui.bag.priceMove?.let {
-                CommerceBanner(it.line.orEmpty(), CommerceTone.Wait, title = it.title, modifier = Modifier.testTag("checkout.priceMove"))
-            }
-            ui.warning?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("checkout.warning")) }
-            ui.noticeToShow?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("checkout.notice")) }
-            ui.failed?.let {
-                CommerceBanner(it, CommerceTone.Bad, modifier = Modifier.testTag("checkout.failed"))
-                if (ui.chooseAgain == null) {
-                    CommerceButton(
-                        "Try again",
-                        viewModel::priceAgain,
-                        style = CommerceButtonStyle.Outline,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
+            BagNotices(ui, viewModel)
             PlaceButton(ui, viewModel)
+        }
+    }
+}
+
+/** What the bag has to say above its button: a price that moved, what stands in the way, and what went wrong. */
+@Composable
+private fun BagNotices(
+    ui: StorefrontCheckoutUi,
+    viewModel: StorefrontCheckoutViewModel,
+) {
+    // "Your ginger bowl is $13.90 now": the price moved since Pantopus suggested it.
+    ui.preview?.changed?.takeIf { ui.bag.seenCents != null }?.let {
+        CommerceBanner(it.line.orEmpty(), CommerceTone.Wait, title = it.title, modifier = Modifier.testTag("checkout.priceMoved"))
+    }
+    // "Saturday harvest box is $42.00 now": since it was ordered before.
+    ui.bag.priceMove?.let {
+        CommerceBanner(it.line.orEmpty(), CommerceTone.Wait, title = it.title, modifier = Modifier.testTag("checkout.priceMove"))
+    }
+    ui.warning?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("checkout.warning")) }
+    ui.noticeToShow?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("checkout.notice")) }
+    ui.failed?.let {
+        CommerceBanner(it, CommerceTone.Bad, modifier = Modifier.testTag("checkout.failed"))
+        if (ui.chooseAgain == null) {
+            CommerceButton(
+                "Try again",
+                viewModel::priceAgain,
+                style = CommerceButtonStyle.Outline,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
