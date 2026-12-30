@@ -9,7 +9,7 @@ const [LEAST, MOST] = [10, 600];
 
 /** Whether each kind of home has minutes of its own. An emptied field is 0 here, and still one of them. */
 export const hasOwn = (prices: Price[]) => prices.some((price) => typeof price.minutes === 'number');
-const longest = (prices: Price[]) => Math.max(...prices.map((price) => price.minutes ?? 0)) || null;
+export const longest = (prices: Price[]) => Math.max(...prices.map((price) => price.minutes ?? 0)) || null;
 const nameOf = (price: Price, i: number) => price.label.trim() || `kind ${i + 1}`;
 
 /**

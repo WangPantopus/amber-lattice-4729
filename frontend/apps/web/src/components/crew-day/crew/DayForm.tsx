@@ -6,7 +6,7 @@ import { crewDays } from '@pantopus/api';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { apiError, parseDollars } from '@/components/money/money';
 import { OfferTerms } from '../Offers';
-import KindMinutes, { hasOwn, inOrder, wrongKind } from './KindMinutes';
+import KindMinutes, { hasOwn, inOrder, longest, wrongKind } from './KindMinutes';
 import OfferPreview, { clock } from './OfferPreview';
 import { limitsLine, limitsOf, onlyPayouts, outside, usePilotDate } from './pilot';
 import PriceFor from './PriceFor';
@@ -413,7 +413,10 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const calendar = asksMinutes && !useTime && jobs?.length ? ` On your calendar: ${[...new Set(jobs.map((job) => `${job.what}, ${job.time_text}`))].join('; ')}.` : '';
   const fitsText = fits === null ? '' : fits > 0 ? `${fits} ${fits === 1 ? 'home fits' : 'homes fit'} ${inTime}.` : `No home fits ${inTime}.`;
   const refusedKind = Number(/^price_options\.(\d+)\.minutes$/.exec(refused?.field ?? '')?.[1] ?? -1);
-  const mixed = `${fitsText || (form.minutes_per_home ? '' : 'Fill in each kind to see how many homes fit.')}${form.minutes_per_home ? ` Until a day can mix short and long homes, each one counts as ${form.minutes_per_home} minutes.` : ''}${calendar}`.trim();
+  // The server's own number for an open day can be longer than its longest kind: a home reserved one that is gone since, and counts with it until it leaves.
+  const stays = !can('minutes_per_home') && hasOwn(start.price_options) && (start.minutes_per_home ?? 0) > (longest(start.price_options) ?? 0) ? start.minutes_per_home ?? 0 : 0;
+  const counts = Math.max(form.minutes_per_home ?? 0, stays);
+  const mixed = `${fitsText || (counts ? '' : 'Fill in each kind to see how many homes fit.')}${counts ? ` Until a day can mix short and long homes, each one counts as ${counts} minutes.` : ''}${calendar}`.trim();
   const kinds = kindsAsked && <KindMinutes prices={form.price_options} day={form.minutes_per_home} wrong={refusedKind >= 0 ? { index: refusedKind, text: refused?.text ?? '' } : pressed ? kindWrong : null} note={mixed} onChange={setPrices} />;
   const minutesField = (
     <div className="space-y-3">
