@@ -77,7 +77,10 @@ const isPublished = (item, businessUserId) => Boolean(item) && item.kind === 'se
 async function withUsualPrices(businessUserId, options, day = null, rows = []) {
   const ids = [...new Set(options.map((o) => o.usual_item_id).filter(Boolean))];
   if (ids.some((id) => !UUID.test(id))) throw invalid('Pick the usual price from your catalog.', 'price_options');
-  const items = await known(ids);
+  // An edit doesn't fail because the booking pages can't be read: then nothing is worked out anew.
+  let whole = true;
+  const items = await known(ids).catch(async (err) => { logger.warn('crewDay.compare_unread', { businessUserId, what: 'write', error: err.message }); whole = false; return itemsOf(ids); });
+  const history = day && worthIt.historyOnce({ ...day, business_user_id: businessUserId });
   const reserved = rows.filter((b) => rules.COMMITTED.includes(b.status)).length;
   const now = new Date().toISOString();
   const out = [];
@@ -94,25 +97,22 @@ async function withUsualPrices(businessUserId, options, day = null, rows = []) {
       const { usual_item_id: _gone, same: _same, ...plain } = option;
       return plain;
     }
-    const whole = day && { ...day, business_user_id: businessUserId };
+    const on = day && { ...day, business_user_id: businessUserId };
+    const standing = (tax) => (whole ? worthIt.standingOf(on, option, alone(item, tax, day), history) : null);
     if (said && day) {
       const field = `price_options.${i}.same_work`;
       if (!isPublished(item, businessUserId) || !isFixed(item)) throw invalid('Only a published service with one fixed price can be compared.', field);
       if (item.price_cents !== said.price_cents) throw invalid(`Your catalog price is ${m(item.price_cents)} now. Open this page again and look at it once more.`, field);
       if (said.tax === 'none' && day.tax_rate_bp > 0) throw invalid('Say whether sales tax is in your catalog price.', field);
-      const worth = await worthIt.standingOf(whole, option, alone(item, said.tax, day), reserved);
+      const worth = await standing(said.tax) || { pays: null };
+      const homes = worthIt.homesFor(on, reserved);
       // What homes read no saving for comes back at one of the fixed times.
-      const back = was && worthIt.paused(whole, was, rows) ? { back_from: now } : {};
-      return { ...option, same: { mark: markOf(option, day, item), tax: said.tax, at: now, worth, ...back } };
+      const back = was && worthIt.paused(on, was, rows) ? { back_from: now } : {};
+      return { ...option, same: { mark: markOf(option, day, item), tax: said.tax, at: now, worth, homes, knew: worthIt.verdictAt(worth, homes), ...back } };
     }
     const { same } = option;
-    // An edit of its minutes, places or minimum can turn it round for the crew.
-    if (!same || !day || !same.worth || same.mark !== markOf(option, day, item)) return option;
-    const worth = await worthIt.standingOf(whole, option, alone(item, same.tax, day), reserved);
-    if (worth.verdict === 'worse' && same.worth.verdict !== 'worse') return { ...option, same: { ...same, look_from: same.look_from || now } };
-    if (!same.look_from) return option;
-    const { look_from: _look, ...clear } = same;
-    return { ...option, same: { ...clear, ...(worthIt.paused(whole, same, rows) ? { back_from: now } : {}) } };
+    if (!same || !day || same.mark !== markOf(option, day, item)) return option;
+    return { ...option, same: worthIt.afterEdit(on, same, await standing(same.tax), rows, now) };
   }
 }
 
@@ -140,7 +140,7 @@ function stateOf(option, day, items, rows = []) {
   if (option.same.mark !== markOf(option, day, item)) return { state: 'changed', item };
   const total = alone(item, option.same.tax, day);
   if (total.cents <= option.price_cents) return { state: 'not_lower', item, tax: option.same.tax, ...total };
-  return { state: worthIt.looks(day, option.same, rows) ? 'look' : 'shown', paused: worthIt.paused(day, option.same, rows), verdict: option.same.worth?.verdict || 'unknown', item, tax: option.same.tax, ...total };
+  return { state: worthIt.looks(day, option.same, rows) ? 'look' : 'shown', paused: worthIt.paused(day, option.same, rows), promoted: worthIt.promoted(day, option.same), item, tax: option.same.tax, ...total };
 }
 
 /** Which of these services can be booked online now. Asked apart, because `attachBooking` answers none when it couldn't read. */
@@ -160,9 +160,10 @@ async function known(ids) {
   if (booked.some((item) => open.has(String(item.id)) && !item.book_url)) throw store.unavailable('usual_booking', new Error('booking pages unread'));
   return new Map(booked.map((item) => [String(item.id), item]));
 }
-/** Where each price of this day stands, read now: a function (option, day). `rows`: its homes. */
-async function read(day, rows = []) {
-  const items = await known([...new Set((day.price_options || []).map((o) => o.usual_item_id).filter(Boolean).map(String))]);
+const servicesOf = (days) => [...new Set(days.flatMap((day) => (day.price_options || []).map((o) => o.usual_item_id)).filter((id) => UUID.test(id || '')).map(String))];
+/** Where each price of this day stands, read now: a function (option, day). `rows`: its homes. `given`: its services, read for several days at once. */
+async function read(day, rows = [], given = null) {
+  const items = given || await known(servicesOf([day]));
   return (option) => stateOf(option, day, items, rows);
 }
 
@@ -176,8 +177,8 @@ function saving(option, day, stand) {
     text: `${m(option.price_cents)} with the street${certain ? '' : ', if the day goes ahead'}. ${m(now.cents)} by itself.` };
 }
 
-/** The same, only where the crew's own hour isn't worse for it: nothing outside a day's own page promotes any other. */
-const worthSaying = (option, day, stand) => (stand(option, day)?.verdict === 'better' ? saving(option, day, stand) : null);
+/** The same, only where it is known that the crew's own hour isn't worse for it: nothing outside a day's own page promotes any other. */
+const worthSaying = (option, day, stand) => (stand(option, day)?.promoted ? saving(option, day, stand) : null);
 
 // ── By itself ──────────────────────────────────────────────────
 
@@ -256,12 +257,14 @@ async function forVisit(booking, day, { facts, taking }) {
   }) || none;
 }
 
-/** For ./facts.js: the lowest price's comparison, where it may be promoted, and the way by itself for somebody we don't know. */
-async function outside(day, { lowest, rows, crewName }) {
-  return await quietly('facts', day, async () => {
-    const stand = await read(day, rows);
+/** For ./facts.js: a function (day, { lowest, rows, crewName }) → the lowest price's comparison, where it may be promoted, and the way by itself for somebody we don't know. The services of all these days are read once. */
+async function outside(days) {
+  const items = days.length ? await quietly('facts', days[0], () => known(servicesOf(days))) : null;
+  return async (day, { lowest, rows, crewName }) => {
+    if (!items) return { compare: null, by_itself: null };
+    const stand = await read(day, rows, items);
     return { compare: lowest ? worthSaying(lowest, day, stand) : null, by_itself: way(day, lowest || null, stand, crewName) };
-  }) || { compare: null, by_itself: null };
+  };
 }
 
 // ── For the crew ───────────────────────────────────────────────
@@ -272,7 +275,7 @@ const TEXTS = {
   changed: () => 'Something changed since you confirmed it. Homes see no saving until you look again.',
   not_lower: () => 'Your catalog price isn\'t higher than this one, so there is no saving to show.',
   not_fixed: () => 'That catalog price is a range or by the hour. Only one fixed price can be compared.',
-  look: () => 'This trip may pay you less for an hour than single visits now. Homes see no saving until you confirm the price again.',
+  look: () => 'This trip may pay you less for an hour than single visits now. From the next 9 AM or 5 PM on, homes see no saving until you confirm the price again.',
   gone: () => 'That service isn\'t in your published catalog now.',
   tax: () => 'Say first how much sales tax is in this day\'s prices.',
 };
@@ -296,7 +299,7 @@ async function forCrew(day, { seesMoney = false, rows = [] } = {}) {
 
 /** Pure of the page around it: what a home would pay by itself for each price of a form or a day, as far as the crew said it. */
 async function totalsFor(day) {
-  const items = await known([...new Set((day.price_options || []).map((o) => o.usual_item_id).filter((id) => UUID.test(id || '')).map(String))]);
+  const items = await known(servicesOf([day]));
   return (option) => {
     const item = items.get(String(option.usual_item_id));
     if (option.needs_look || !option.price_cents || !isPublished(item, day.business_user_id) || !isFixed(item)) return null;

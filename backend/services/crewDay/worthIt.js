@@ -78,7 +78,7 @@ async function keptOf(day, total, tax, byItself) {
 function forOne({ kept, homes, byItself, known }) {
   const { failed, back, rain, at, between, trip, work_cents: work, trip_cents: road } = known;
   const on = byItself ? 1 : homes;
-  const cents = kept * (1 - failed) * (1 - back) * (1 - rain) - (work || 0) - (road || 0) / on;
+  const cents = kept * (1 - failed) * (1 - back) * (1 - rain) - (work || 0) * (1 - failed) - (road || 0) / on;
   // Who drove there in vain spent the way and no work.
   const once = trip === null ? null : trip / on;
   const minutes = at === null || once === null ? null : at * (1 - failed) + once + (byItself || on < 2 ? 0 : (between * (on - 1)) / on);
@@ -118,42 +118,54 @@ function knownFor(day, option, history) {
 const VERDICTS = {
   better: ['Pays you more for an hour', 'With the discount, an hour on this trip leaves you at least what single visits do.'],
   worse: ['Pays you less for an hour', 'With the discount, an hour on this trip leaves you less than single visits do.'],
-  unknown: ['We can\'t tell yet', 'What is missing stands below. You can still show homes both prices: both are true.'],
+  loss: ['Doesn\'t cover your costs', 'With the discount, this trip leaves you nothing after what it costs you.'],
+  unknown: ['We can\'t tell yet', 'What we don\'t know stands below. You can still show homes both prices: both are true.'],
 };
 
-/** One price of a day against its catalog price: { ways, verdict, least_homes, change, … }. `total`: what a home pays by itself, { cents, with_tax }. */
-async function forPrice(day, option, total, history, homes) {
+/** Both ways of one price: { known, single, trip(kept, homes?, known?), kept: { before, after }, pays }. `pays`: with how many homes the trip pays at least what single visits do, or null when that can't be known. */
+async function bothWays(day, option, total, history) {
   const known = knownFor(day, option, history);
   const taxOf = (cents, has = true) => (has ? rules.taxInside(cents, day.tax_rate_bp) : 0);
   const onTrip = (price) => keptOf(day, price, taxOf(price), false);
   const [alone, before, after] = await Promise.all([keptOf(day, total.cents, taxOf(total.cents, total.with_tax), true), onTrip(total.cents), onTrip(option.price_cents)]);
-  const single = forOne({ kept: alone, byItself: true, known });
-  const trip = (kept, n = homes, other = known) => forOne({ kept, homes: n, byItself: false, known: other });
-  const good = (one, than = single) => one.hour !== null && than.hour !== null && one.hour >= than.hour;
-  const now = trip(after);
-  const key = now.hour === null || single.hour === null ? 'unknown' : good(now) ? 'better' : 'worse';
-  const places = Array.from({ length: day.capacity || homes }, (_, i) => i + 1);
-  const least = key === 'unknown' ? null : places.find((n) => good(trip(after, n))) ?? null;
+  const singly = (other = known) => forOne({ kept: alone, byItself: true, known: other });
+  const trip = (kept, homes, other = known) => forOne({ kept, homes, byItself: false, known: other });
+  // What leaves nothing never pays, however little the other way leaves.
+  const good = (one, than) => one.cents > 0 && one.hour >= than.hour;
+  const tells = trip(after, 1).hour !== null && singly().hour !== null;
+  const pays = tells ? Array.from({ length: day.capacity || 1 }, (_, n) => n + 1).filter((n) => good(trip(after, n), singly())) : null;
+  return { known, singly, trip, good, onTrip, before, after, pays };
+}
+
+/** One price of a day against its catalog price: { ways, verdict, least_homes, change, … }. `total`: what a home pays by itself, { cents, with_tax }. */
+async function forPrice(day, option, total, history, homes) {
+  const { known, singly, trip, good, onTrip, before, after, pays } = await bothWays(day, option, total, history);
+  const now = trip(after, homes);
+  const single = singly();
+  const key = pays ? (good(now, single) ? 'better' : 'worse') : 'unknown';
+  const words = VERDICTS[key === 'worse' && now.cents <= 0 ? 'loss' : key];
   const change = [];
   if (key === 'worse') {
-    if (least && least > homes) change.push(`${homesText(least)} instead of ${homes}`);
+    const more = pays.find((n) => n > homes);
+    if (more) change.push(`${homesText(more)} instead of ${homes}`);
     // Never fewer minutes than its own finished days show.
     if (history?.least_minutes_at != null) {
-      for (let at = Math.ceil(known.at) - 1; at >= Math.ceil(history.least_minutes_at); at -= 1) {
+      for (let at = Math.round(known.at) - 1; at >= Math.ceil(history.least_minutes_at); at -= 1) {
         const quicker = { ...known, at };
-        if (good(trip(after, homes, quicker), forOne({ kept: alone, byItself: true, known: quicker }))) { change.push(`${at} minutes at a home instead of ${Math.round(known.at)}`); break; }
+        if (good(trip(after, homes, quicker), singly(quicker))) { change.push(`${at} minutes at a home instead of ${Math.round(known.at)}`); break; }
       }
     }
     // The lowest whole dollar that does, below the catalog price.
     let [low, high] = [Math.floor(option.price_cents / 100) + 1, Math.ceil(total.cents / 100) - 1];
-    if (low <= high && good(trip(await onTrip(high * 100)))) {
-      while (low < high) { const middle = Math.floor((low + high) / 2); if (good(trip(await onTrip(middle * 100)))) high = middle; else low = middle + 1; } // eslint-disable-line no-await-in-loop -- a handful of halves
-      change.push(`A price of ${m(high * 100)}`);
+    const does = async (dollars) => good(trip(await onTrip(dollars * 100), homes), single);
+    if (low <= high && await does(high)) {
+      while (low < high) { const middle = Math.floor((low + high) / 2); if (await does(middle)) high = middle; else low = middle + 1; } // eslint-disable-line no-await-in-loop -- a handful of halves
+      change.push(`A price of ${m(high * 100)}${day.tax_rate_bp > 0 ? ' with tax' : ''}`);
     }
   }
-  const way = (name, one, words) => ({ key: name, home_cents: one.cents, minutes: one.minutes === null ? null : Math.round(one.minutes), hour_cents: one.hour === null ? null : Math.round(one.hour), text: `${words}: ${signed(one.cents)} for a home${one.hour === null ? '' : `, ${signed(Math.round(one.hour))} for an hour`}` });
-  return { option_id: option.id || null, label: option.label, ways: [way('by_itself', single, 'By itself'), way('route_before', trip(before), 'On this trip at your catalog price'), way('route_after', now, 'On this trip at your Crew Day price')],
-    verdict: { key, title: VERDICTS[key][0], text: VERDICTS[key][1] }, least_homes: least, change, counted: known.counted, missing: known.missing };
+  const way = (name, one, text) => ({ key: name, home_cents: one.cents, minutes: one.minutes === null ? null : Math.round(one.minutes), hour_cents: one.hour === null ? null : Math.round(one.hour), text: `${text}: ${signed(one.cents)} for a home${one.hour === null ? '' : `, ${signed(Math.round(one.hour))} for an hour`}` });
+  return { option_id: option.id || null, label: option.label, ways: [way('by_itself', single, 'By itself'), way('route_before', trip(before, homes), 'On this trip at your catalog price'), way('route_after', now, 'On this trip at your Crew Day price')],
+    verdict: { key, title: words[0], text: words[1] }, least_homes: pays?.[0] ?? null, change, counted: known.counted, missing: known.missing };
 }
 
 /** How many homes a day is worked out for: who reserved, and while it isn't sure yet never fewer than it needs to go. */
@@ -166,37 +178,56 @@ async function of(day, totalOf, reserved = 0) {
   const history = options.length ? await historyOf(day.business_user_id, day.service) : null;
   const prices = await Promise.all(options.map(({ option, total }) => forPrice(day, option, total, history, homes)));
   const both = (key) => [...new Set(prices.flatMap((one) => one[key]))];
-  return { prices: prices.map(({ counted: _c, missing: _m, ...one }) => one), homes, homes_text: `Worked out for ${homesText(homes)}.`, counted: both('counted'), missing: [...(options.some((one) => one.total.unsaid) ? ['Whether sales tax is in your catalog price. We take it as in it.'] : []), ...both('missing')],
+  return { prices: prices.map(({ counted: _c, missing: _m, ...one }) => one), homes, homes_text: `Worked out for ${homesText(homes)}.`, counted: both('counted'), missing: [...(day.tax_unsaid ? ['How much sales tax is in your prices. You say it further down.'] : []), ...(options.some((one) => one.total.unsaid) ? ['Whether sales tax is in your catalog price. We take it as in it.'] : []), ...both('missing')],
     text: prices.length ? 'Only people who see money here can read this. Estimates after tax and fees.' : 'Pick a catalog price for the same work to compare it.' };
 }
 
 // ── When the crew has to look again ────────────────────────────
 
-/** What stands with a confirmation: { verdict, least_homes }. A comparison that can't be worked out is unknown and stops nothing. */
-async function standingOf(day, option, total, reserved) {
+/**
+ * What stands with a confirmation, `same`: `worth.pays` as in `bothWays`, renewed at every edit; `homes` and `knew`, how many homes it
+ * was confirmed for and what the crew read then. Who confirmed a price that pays less knew it, and isn't asked again for that.
+ * Null when it couldn't be read: then nothing that stands is touched.
+ */
+async function standingOf(day, option, total, history) {
   try {
-    const one = await forPrice(day, option, total, await historyOf(day.business_user_id, day.service), homesFor(day, reserved));
-    return { verdict: one.verdict.key, least_homes: one.least_homes };
+    return { pays: (await bothWays(day, option, total, await history())).pays };
   } catch (err) {
     logger.warn('crewDay.worth_unread', { businessUserId: day.business_user_id, error: err.message });
-    return { verdict: 'unknown', least_homes: null };
+    return null;
   }
 }
+const verdictAt = (worth, homes) => (!worth?.pays ? 'unknown' : worth.pays.includes(homes) ? 'better' : 'worse');
+/** The history of this work, read once however many prices ask. */
+function historyOnce(day) {
+  let read = null;
+  return () => { read = read || historyOf(day.business_user_id, day.service); return read; };
+}
 
-/** Whether homes left since the crew confirmed, and fewer stay than the trip needs to pay. A trip that isn't sure yet doesn't go with fewer. `at`: ms. */
+const isoBefore = (iso, at) => Boolean(iso) && Date.parse(iso) <= at;
+/** Whether homes left since the crew confirmed, and with the ones that stay the trip doesn't pay. A trip that isn't sure yet doesn't go with fewer. `at`: ms. */
 function tooFew(day, same, rows, at) {
-  const least = same.worth?.least_homes;
-  if (!day.confirmed_at || !(least > 1) || same.worth.verdict === 'worse') return false;
-  const left = rows.some((b) => b.status === 'cancelled' && !rules.doneFree(b) && (b.quote_accepted_at || b.consent_at) && b.cancelled_at && b.cancelled_at > same.at && publicly.before(b.cancelled_at, at));
-  return left && publicly.reservedAt(rows, at) < least;
+  if (!day.confirmed_at || same.knew === 'worse' || !same.worth?.pays) return false;
+  const left = rows.some((b) => b.status === 'cancelled' && !rules.doneFree(b) && (b.quote_accepted_at || b.consent_at) && b.cancelled_at && Date.parse(b.cancelled_at) > Date.parse(same.at) && isoBefore(b.cancelled_at, at));
+  return left && verdictAt(same.worth, Math.max(1, publicly.reservedAt(rows, at))) === 'worse';
 }
 /** The crew is asked at once. */
 const looks = (day, same, rows, now = Date.now()) => Boolean(same.look_from) || tooFew(day, same, rows, now);
 /** Homes read no saving from the next fixed time on, and none again before one of them. */
 function paused(day, same, rows, now = Date.now()) {
   const at = publicly.lastTime(day.timezone, now);
-  return Boolean(same.back_from && !publicly.before(same.back_from, at)) || Boolean(same.look_from && publicly.before(same.look_from, at)) || tooFew(day, same, rows, at);
+  return Boolean(same.back_from && !isoBefore(same.back_from, at)) || isoBefore(same.look_from, at) || tooFew(day, same, rows, at);
 }
+/** `same` after an edit: with the new numbers, and asked again when the crew's own minutes, places or prices turned it round for the homes it was confirmed for. Homes that come and go are `tooFew`'s. */
+function afterEdit(day, same, worth, rows, now) {
+  if (!worth) return same;
+  const { look_from: asked, ...rest } = same;
+  const turned = same.knew !== 'worse' && verdictAt(worth, Math.min(same.homes || 1, day.capacity || 1)) === 'worse';
+  if (turned) return { ...same, worth, look_from: asked || now };
+  return { ...rest, worth, ...(asked && paused(day, same, rows) ? { back_from: now } : {}) };
+}
+/** Whether it may be promoted outside: for the homes everybody knows it needs, never for how many joined, which would show in it. */
+const promoted = (day, same) => verdictAt(same.worth, day.commitment === 'conditional' && day.confirmed_by !== 'crew' ? day.min_homes || 2 : 1) === 'better';
 
 // ── The page ───────────────────────────────────────────────────
 
@@ -204,7 +235,7 @@ const whole = (value, least, most) => (Number.isInteger(value) && value >= least
 /** The form as it stands, half filled in or not: what can't be used is left out and named, never refused. */
 function draftOf(businessId, body) {
   const minutes = whole(body.minutes_per_home, 10, 600);
-  return { business_user_id: businessId, service: rules.SERVICES[body.service] ? body.service : 'other', tax_rate_bp: whole(body.tax_rate_bp, 0, 1500) || 0, minutes_per_home: minutes, capacity: whole(body.capacity, 1, rules.CAPACITY.max) || rules.CAPACITY.max,
+  return { business_user_id: businessId, service: rules.SERVICES[body.service] ? body.service : 'other', tax_rate_bp: whole(body.tax_rate_bp, 0, 1500) || 0, tax_unsaid: !whole(body.tax_rate_bp, 1, 1500) && body.not_taxed !== true, minutes_per_home: minutes, capacity: whole(body.capacity, 1, rules.CAPACITY.max) || rules.CAPACITY.max,
     commitment: body.commitment === 'conditional' ? 'conditional' : 'guaranteed', min_homes: whole(body.min_homes, 2, rules.CAPACITY.max),
     price_options: (Array.isArray(body.price_options) ? body.price_options : []).slice(0, 6).map((raw, i) => ({ id: raw?.id ? String(raw.id) : null, label: String(raw?.label || '').slice(0, 60) || `Price ${i + 1}`, needs_look: Boolean(raw?.needs_look), price_cents: whole(raw?.price_cents, 100, 1000000),
       usual_item_id: raw?.usual_item_id ? String(raw.usual_item_id) : null, ...(raw?.same_work ? { same_work: { tax: raw.same_work.tax } } : {}), ...(raw?.usual?.tax && raw.same_work === undefined ? { same: { tax: raw.usual.tax } } : {}), ...tripOf(raw, null, `price_options.${i}.trip`) })) };
@@ -224,7 +255,7 @@ async function ofDay(dayId, userId) {
   const day = await store.getDay(dayId, { kind: 'offer' });
   await require('./days').requireCrew(day, userId);
   await require('./statement').mustSeeMoney(day.business_user_id, userId);
-  return of(day, await require('./compare').totalsFor(day), await reservedOn(day));
+  return of({ ...day, tax_unsaid: !require('./days').taxSaid(day) }, await require('./compare').totalsFor(day), await reservedOn(day));
 }
 
-module.exports = { ofForm, ofDay, tripOf, of, standingOf, looks, paused, forOne, forPrice, homesFor };
+module.exports = { ofForm, ofDay, tripOf, of, standingOf, historyOnce, verdictAt, homesFor, afterEdit, promoted, looks, paused, forOne, forPrice };

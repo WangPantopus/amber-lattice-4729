@@ -32,18 +32,18 @@ function untilOf(day, now) {
   return new Date(Math.min(...ends)).toISOString();
 }
 
-async function factsOf(day, rows, crew, paid, now) {
+async function factsOf(day, rows, crew, paid, now, compared) {
   const reads = require('./reads');
   const offer = reads.offer(day);
   const lowest = offer.price_from && day.price_options.find((one) => one.id === offer.price_from.id);
   // A comparison that can't be read is left out, as on the day's own page.
-  const both = await compare.outside(day, { lowest, rows, crewName: crew.name });
+  const both = await compared(day, { lowest, rows, crewName: crew.name });
   const goes = publicly.goesAhead(day, publicly.lastTime(day.timezone, now));
   return {
     code: day.share_code, url: rules.webUrl(`/crew-day/${day.share_code}`), title: `${offer.service_label} in ${offer.city}`, service: offer.service, service_label: offer.service_label, city: offer.city, region: offer.region,
     date: day.service_date, date_text: offer.date_text, window_text: offer.window_text, timezone: day.timezone, tax_included: offer.tax_included,
     price_from: lowest ? { label: lowest.label, price_cents: lowest.price_cents } : null, compare: both.compare, by_itself: both.by_itself && { kind: both.by_itself.kind, label: both.by_itself.label, path: both.by_itself.path, total_cents: both.by_itself.total_cents },
-    status: publicly.forNew(day, rows, now), min_homes: goes ? null : day.min_homes, decide_by_text: goes ? null : offer.decide_by_text, book_by_line: reads.bookBy(day, goes),
+    status: publicly.forNew(day, rows, now), min_homes: goes ? null : day.min_homes, decide_by_text: goes ? null : offer.decide_by_text, book_by_line: paid.open ? reads.bookBy(day, goes) : null,
     crew: { business_user_id: crew.business_user_id, name: crew.name, username: crew.username }, paid_open: paid.open, read_at: new Date(now).toISOString(), until: untilOf(day, now),
   };
 }
@@ -58,16 +58,34 @@ async function read({ businessId = null, codes = null, near = null, service = nu
   if (businessId) query = query.eq('business_user_id', businessId);
   if (good) query = query.in('share_code', good);
   if (service) query = query.eq('service', service);
+  if (near) {
+    // Only the days that could reach: a crew far away never takes the place of one nearby.
+    const reach = near.meters || rules.RADIUS_M.max;
+    const [lats, lons] = [near.points.map((point) => point.latitude), near.points.map((point) => point.longitude)];
+    const [up, along] = [reach / 111000, reach / (111000 * Math.max(0.2, Math.cos((Math.max(...lats.map(Math.abs)) * Math.PI) / 180)))];
+    query = query.gte('center_latitude', Math.min(...lats) - up).lte('center_latitude', Math.max(...lats) + up).gte('center_longitude', Math.min(...lons) - along).lte('center_longitude', Math.max(...lons) + along);
+  }
   const { data, error } = await query;
   if (error) throw store.unavailable('facts', error);
   const { isTaking } = require('./bookings');
   const reaches = (day, point) => (near.meters ? rules.distanceMeters({ latitude: day.center_latitude, longitude: day.center_longitude }, point) <= near.meters : rules.inArea(day, point));
   const days = (data || []).filter((day) => isTaking(day) && (!near || near.points.some((point) => reaches(day, point))));
   if (!days.length) return [];
-  const [rowsOf, crews, routes] = await Promise.all([store.bookingsByDay(days.map((day) => day.id)), store.crewFacts(days.map((day) => day.business_user_id)), require('./paidRoutes').view('household')]);
-  const rows = (day) => rowsOf.get(String(day.id)) || [];
-  const said = days.filter((day) => crews.get(String(day.business_user_id))?.published && !publicly.isFull(day, rows(day), now) && publicly.forNew(day, rows(day), now).key !== 'closed').slice(0, Math.min(MOST, Math.max(1, limit)));
-  return Promise.all(said.map(async (day) => ({ day, facts: await factsOf(day, rows(day), crews.get(String(day.business_user_id)), require('./pilot').within(routes, 'household', day), now) })));
+  const most = Math.min(MOST, Math.max(1, limit));
+  const routes = await require('./paidRoutes').view('household');
+  const said = [];
+  // A few more than are asked for at a time: their homes are read only to know whether they are full.
+  for (let i = 0; i < days.length && said.length < most; i += most * 2) {
+    const some = days.slice(i, i + most * 2);
+    const [rowsOf, crews] = await Promise.all([store.bookingsByDay(some.map((day) => day.id)), store.crewFacts(some.map((day) => day.business_user_id))]); // eslint-disable-line no-await-in-loop
+    for (const day of some) {
+      const [rows, crew] = [rowsOf.get(String(day.id)) || [], crews.get(String(day.business_user_id))];
+      if (crew?.published && !publicly.isFull(day, rows, now) && publicly.forNew(day, rows, now).key !== 'closed') said.push({ day, rows, crew });
+    }
+  }
+  const shown = said.slice(0, most);
+  const compared = await compare.outside(shown.map((one) => one.day));
+  return Promise.all(shown.map(async ({ day, rows, crew }) => ({ day, facts: await factsOf(day, rows, crew, require('./pilot').within(routes, 'household', day), now, compared) })));
 }
 
 /** For search, sharing and another way to the same work: { businessId | codes | near: { points, meters? }, service?, limit? } → the days, soonest first. */
