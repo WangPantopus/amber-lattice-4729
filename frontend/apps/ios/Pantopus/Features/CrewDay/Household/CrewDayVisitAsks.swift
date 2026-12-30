@@ -43,6 +43,9 @@ struct CrewDayAnotherDaySheet: View {
             detents: [.large],
             onClose: model.close
         ) {
+            if let days = may.daysText, !days.isEmpty {
+                CrewDayQuietLine(icon: .info, text: "The crew comes \([days, may.hoursText].compactMap { $0 }.joined(separator: ", ")).")
+            }
             ForEach($wishes) { $wish in
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     CrewDayDateBox(

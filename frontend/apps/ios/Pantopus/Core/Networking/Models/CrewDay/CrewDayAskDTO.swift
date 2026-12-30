@@ -89,8 +89,13 @@ struct CrewDayCanAskDateDTO: Decodable, Hashable {
     @KeptPart var cardText: String?
     @KeptPart var totalCents: Int?
     @KeptPart var cardLast4: String?
+    /// "Wednesday to Saturday" and "10 AM to 3 PM", where not every day will do.
+    @KeptPart var daysText: String?
+    @KeptPart var hoursText: String?
 
     private enum CodingKeys: String, CodingKey {
+        case daysText = "days_text"
+        case hoursText = "hours_text"
         case untilText = "until_text"
         case firstDate = "first_date"
         case lastDate = "last_date"

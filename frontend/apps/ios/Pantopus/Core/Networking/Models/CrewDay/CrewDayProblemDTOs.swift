@@ -42,15 +42,35 @@ struct CrewDayProblemDTO: Decodable, Hashable {
 
     /// When a crew may come back, and the hours it begins with. `text`: which times the household is asked about at once.
     struct ReturnDays: Decodable, Hashable {
+        /// One day it can be, with the hours that day takes.
+        struct Day: Decodable, Hashable {
+            @Kept var date: String
+            @Kept var windowStart: String
+            @Kept var windowEnd: String
+            @Kept var hoursText: String
+            /// False: Pantopus is asked first, and then the household.
+            @Kept var atOnce: Bool
+
+            private enum CodingKeys: String, CodingKey {
+                case date
+                case windowStart = "window_start"
+                case windowEnd = "window_end"
+                case hoursText = "hours_text"
+                case atOnce = "at_once"
+            }
+        }
+
         @Kept var first: String
         /// The last day there is.
         @Kept var until: String
         @KeptPart var windowStart: String?
         @KeptPart var windowEnd: String?
         @KeptPart var text: String?
+        /// Empty from a server whose hours are the same every day.
+        @KeptList var dates: [Day]
 
         private enum CodingKeys: String, CodingKey {
-            case first, until, text
+            case first, until, text, dates
             case windowStart = "window_start"
             case windowEnd = "window_end"
         }

@@ -62,6 +62,8 @@ struct CrewDayCaseSheet: View {
     @State private var date: Date?
     @State private var from: Date
     @State private var until: Date
+    /// The hours the form filled in last: as long as they stand, nobody chose any.
+    @State private var given: [String]
     @State private var tray: CrewDayPhotoTray
     @State private var pressed = false
 
@@ -72,6 +74,8 @@ struct CrewDayCaseSheet: View {
         let days = page.home.problem?.returnDays
         _from = State(initialValue: CrewDayClock.time(days?.windowStart ?? page.day.windowStart))
         _until = State(initialValue: CrewDayClock.time(days?.windowEnd ?? page.day.windowEnd))
+        _given = State(initialValue: [days?.windowStart ?? page.day.windowStart, days?.windowEnd ?? page.day.windowEnd]
+            .map { String($0.prefix(5)) })
         _tray = State(initialValue: CrewDayPhotoTray(place: .answer(homeId: page.id), most: step == .returned ? 8 : 4))
     }
 
@@ -157,14 +161,29 @@ struct CrewDayCaseSheet: View {
         return first...last
     }
 
+    /// What the server says about the day that was picked.
+    private var picked: CrewDayProblemDTO.ReturnDays.Day? {
+        date.map(CrewDayClock.day(_:)).flatMap { day in page.home.problem?.returnDays?.dates.first { $0.date == day } }
+    }
+
+    /// Hours nobody chose follow the day.
+    private func keepToDay() {
+        guard let picked, [CrewDayClock.hour(from), CrewDayClock.hour(until)] == given else { return }
+        from = CrewDayClock.time(picked.windowStart)
+        until = CrewDayClock.time(picked.windowEnd)
+        given = [CrewDayClock.hour(from), CrewDayClock.hour(until)]
+    }
+
     @ViewBuilder private var when: some View {
         CrewDayDateBox(
             label: "When can you come?",
             date: $date,
             range: range,
+            hint: picked.map { $0.atOnce ? $0.hoursText : "\($0.hoursText). Pantopus is asked first." },
             problem: pressed && date == nil ? "Pick when you can come." : nil,
             identifier: "crewDay.case.date"
         )
+        .onChange(of: date) { _, _ in keepToDay() }
         CrewDayBeside(spacing: Spacing.s3, alignment: .top) {
             CrewDayTimeBox(label: "From", time: $from)
             CrewDayTimeBox(label: "Until", time: $until)
