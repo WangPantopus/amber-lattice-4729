@@ -212,6 +212,10 @@ export default function DayForm({ businessId, start: given, list, editable = nul
     const taken = [...form.busy].sort((a, b) => a.start.localeCompare(b.start)).reduce((sum, job) => sum + Math.max(0, Math.min(to, minutes(job.end)) - Math.max(from, minutes(job.start))), 0);
     return Math.max(0, Math.floor((to - from - taken) / form.minutes_per_home));
   }, [useTime, form.minutes_per_home, form.window_start, form.window_end, form.busy]);
+  // Filling a gap: as many homes as fit in the time that is left, until the crew picks a number itself.
+  const ownHomes = useRef(!fill || Boolean(kept) || saved);
+  const usualHomes = useRef(start.capacity);
+  useEffect(() => { if (!ownHomes.current && date && fits !== null) setForm((now) => ({ ...now, capacity: Math.max(1, Math.min(fits, usualHomes.current)) })); }, [fits, date]);
   const service = list.services.find((s) => s.key === form.service);
   const max = list.limits.capacity;
 
@@ -337,7 +341,8 @@ export default function DayForm({ businessId, start: given, list, editable = nul
           )}
     </>
   );
-  const commitment = can('commitment') && (
+  // Around jobs it has anyway the crew comes whoever books, so that isn't asked.
+  const commitment = can('commitment') && !fill && (
     <fieldset className="space-y-2"><legend className="mb-1.5 text-sm font-semibold text-app-text">Are you already coming here?</legend>
       <Choice crew name="crew-day-commitment" checked={form.commitment === 'guaranteed'} onChange={() => set({ commitment: 'guaranteed' })} title="Yes, I have a job nearby" detail="You come whoever books. One home is enough." />
       <Choice crew name="crew-day-commitment" checked={form.commitment === 'conditional'} onChange={() => { const homes = Math.max(2, Math.min(form.min_homes ?? 3, max)); set({ commitment: 'conditional', min_homes: homes, capacity: Math.max(homes, form.capacity) }); }} title="No, it's a separate trip" detail="It goes ahead only with enough homes. If it falls short, nobody pays." /></fieldset>
@@ -352,7 +357,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
     </div></Card>
   );
   const capacity = can('capacity') && (
-    <Pills legend="Maximum homes" name="crew-day-capacity" values={Array.from({ length: max }, (_, i) => i + 1).filter((n) => form.commitment !== 'conditional' || !can('min_homes') || n >= (form.min_homes ?? 2))} value={form.capacity} onPick={(n) => set({ capacity: n })}
+    <Pills legend="Maximum homes" name="crew-day-capacity" values={Array.from({ length: max }, (_, i) => i + 1).filter((n) => form.commitment !== 'conditional' || !can('min_homes') || n >= (form.min_homes ?? 2))} value={form.capacity} onPick={(n) => { ownHomes.current = true; set({ capacity: n }); }}
       hint={fits !== null && form.capacity > fits ? <span className="text-app-error">{fits > 0 ? `Only ${fits} ${fits === 1 ? 'fits' : 'fit'} in the time you have left that day.` : 'Your other jobs take the whole window.'}</span> : 'When the route is full, homes can join a waitlist.'} />
   );
   const rain = can('rain_date') && <RainDate businessId={businessId} form={form} pilot={pilot} wrong={wrong} onChange={(next) => set({ rain_date: next })} />;
