@@ -38,7 +38,12 @@ const BUSINESS_REFUND = 'Business refund';
  * was made with.
  */
 const WITH_REWARD = `${BUSINESS_REFUND}, reward back`;
-const givesRewardBack = (request) => request?.description === WITH_REWARD || String(request?.description || '').startsWith(`${WITH_REWARD}:`);
+/** The words alone say nothing: only on the business's own refund of all that was left. */
+const givesRewardBack = (request) => request?.actor_mode === 'policy' && request.operation === 'refund' && request.requested_amount === null
+  && (request.description === WITH_REWARD || String(request.description || '').startsWith(`${WITH_REWARD}:`));
+/** Whether this is the payment of that storefront order, as both say. */
+const isPaymentOfOrder = (payment, order) => Boolean(payment?.id && order?.id) && payment.metadata?.type === 'catalog_order'
+  && String(payment.metadata.order_id) === String(order.id) && order.payment_id === payment.id;
 /** How far back a refund is still news: an older one, recorded again, is told to nobody. */
 const NEWS_MS = 7 * 24 * 60 * 60 * 1000;
 /** How long one run has to say it: past that it was cut off, and another may. Under the webhook's lease (2 minutes). */
@@ -467,7 +472,7 @@ async function tellPayer(payment) {
   if (!rows?.length) return;
   const ids = rows.map((r) => r.metadata?.refund_request_id).filter(Boolean);
   const { data: requests, error: unread } = ids.length
-    ? await supabaseAdmin.from('PaymentRefundRequest').select('id, actor_mode, description').in('id', ids) : { data: [] };
+    ? await supabaseAdmin.from('PaymentRefundRequest').select('id, payment_id, actor_mode, operation, requested_amount, description').in('id', ids).eq('payment_id', payment.id) : { data: [] };
   if (unread) throw new Error(unread.message);
   const requestOf = new Map((requests || []).map((r) => [r.id, r]));
   const telling = rows.filter((r) => tellsPayer(payment, requestOf.get(r.metadata?.refund_request_id)));
@@ -559,20 +564,23 @@ async function onRefundRecorded(payment) {
   await tellPayer(payment);
 }
 
-/** Whether a refund of this payment that went through was made with the choice to give the customer's reward back. */
-async function rewardChosen(paymentId) {
-  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('description').eq('payment_id', paymentId)
-    .eq('operation', 'refund').eq('status', 'succeeded').like('description', `${WITH_REWARD}%`);
+// A refund the business made itself, of all that was left of the payment, that Stripe's own receipt says went through.
+const REWARD_REFUND = 'id, payment_id, actor_mode, operation, requested_amount, description, receipt:PaymentRefundReceipt!inner(status)';
+const rewardRefunds = (columns, options) => supabaseAdmin.from('PaymentRefundRequest').select(columns, options).eq('actor_mode', 'policy').eq('operation', 'refund')
+  .eq('status', 'succeeded').is('requested_amount', null).like('description', `${WITH_REWARD}%`).eq('receipt.status', 'succeeded');
+
+/** Whether this very payment of this very order was refunded with the choice to give the customer's reward back. */
+async function rewardChosen(payment, order) {
+  if (!isPaymentOfOrder(payment, order)) return false;
+  const { data, error } = await rewardRefunds(REWARD_REFUND).eq('payment_id', payment.id);
   if (error) throw new Error(error.message);
   return (data || []).some(givesRewardBack);
 }
 
-/** The payments with such a refund since then. */
-async function rewardRefundsSince(since, { limit = 200 } = {}) {
-  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('payment_id, description').eq('operation', 'refund').eq('status', 'succeeded')
-    .like('description', `${WITH_REWARD}%`).gte('updated_at', since.toISOString()).order('updated_at', { ascending: false }).limit(limit);
-  if (error) throw new Error(error.message);
-  return [...new Set((data || []).filter(givesRewardBack).map((row) => row.payment_id))];
+/** The payments with such a refund since then, however many. */
+async function rewardRefundsSince(since) {
+  const rows = await shared.readAllRows((a, b) => rewardRefunds(REWARD_REFUND, { count: 'exact' }).gte('updated_at', since).order('id').range(a, b));
+  return [...new Set(rows.filter(givesRewardBack).map((row) => row.payment_id))];
 }
 
 /**
@@ -591,5 +599,5 @@ async function assertRefundable(paymentId, clientRequestId) {
 
 module.exports = {
   REPRICEABLE, isBusinessRepriceablePayment, kindOf, businessOf, repricedShare, repriceAfterPartialRefund, refundableOf,
-  packageCreditOf, assertRefundable, amountRefusal, MIN_REFUND_CENTS, refundBusinessPayment, cardFeeOwedByBusiness, revokedSessions, settlePackageHolds, onRefundRecorded, rewardChosen, rewardRefundsSince, requestIdFor, uuidFrom,
+  packageCreditOf, assertRefundable, amountRefusal, MIN_REFUND_CENTS, refundBusinessPayment, cardFeeOwedByBusiness, revokedSessions, settlePackageHolds, onRefundRecorded, rewardChosen, rewardRefundsSince, isPaymentOfOrder, requestIdFor, uuidFrom,
 };

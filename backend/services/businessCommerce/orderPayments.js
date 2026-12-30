@@ -415,7 +415,7 @@ async function onRefundRecorded(payment) {
     if (giftBack >= giftPaid) await tender().afterFullRefund(order);
     // The shop chose, with this very refund, to give the punch-card reward back too. A refund nobody chose for (a dispute, the
     // bank, an app that doesn't ask) leaves it used.
-    if (tender().rewardMayComeBack(order) && await require('../businessMoney/refunds').rewardChosen(payment.id)) await tender().giveRewardBack(order);
+    if (tender().rewardMayComeBack(order) && await require('../businessMoney/refunds').rewardChosen(payment, order)) await tender().giveRewardBack(order);
   } catch (err) {
     logger.warn('orderPayments.refunded_order_not_closed', { paymentId: payment?.id, error: err.message });
   }
@@ -453,7 +453,7 @@ async function releasable(payment, nowMs = Date.now()) {
 /** What the notice of a refund that was to give a reward back adds: that it is back, or nothing. Never throws. */
 async function rewardBackWords(payment) {
   const order = await orderOf(payment).catch(() => null);
-  return order ? tender().rewardBackWords(order) : '';
+  return require('../businessMoney/refunds').isPaymentOfOrder(payment, order) ? tender().rewardBackWords(order) : '';
 }
 
 module.exports = {
