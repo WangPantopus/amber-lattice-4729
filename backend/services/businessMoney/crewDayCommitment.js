@@ -46,7 +46,8 @@ async function checkCommitment({ key, target, attemptId, expectedVersion, charge
     if (!standing) throw closed();
     const state = await standing(now);
     const { config, counted, outstanding_cents: outstanding, ceiling_cents: ceiling } = state;
-    if (state.state !== 'open' || !config.on || !config.funding.good || config.missing.length || state.stopped.length) throw closed();
+    // The alarm check is part of the same snapshot. Older exports stay closed.
+    if (state.state !== 'open' || state.woken !== true || !config.on || !config.funding.good || config.missing.length || state.stopped.length) throw closed();
     if (!whole(outstanding) || !whole(ceiling) || !whole(config.extra_cents)
       || ceiling !== commitment.ceiling(config) || !config.funding.good_until
       || counted.some(row => !whole(row.cents) || row.risk_cents !== commitment.atRisk(row, config))

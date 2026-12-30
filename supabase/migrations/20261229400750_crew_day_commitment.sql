@@ -18,7 +18,7 @@ SET search_path = pg_catalog, pg_temp AS $$
     SELECT 'home' AS source, id, xmin AS version FROM public."CrewDayBooking"
     UNION ALL SELECT 'day', id, xmin FROM public."CrewDay"
     UNION ALL SELECT 'dispatch', id, xmin FROM public."Dispatch" WHERE route_mode = 'crew_day'
-    UNION ALL SELECT 'review', id, xmin FROM public."CrewDayEvent" WHERE kind = 'exposure_review'
+    UNION ALL SELECT 'review', id, xmin FROM public."CrewDayEvent" WHERE kind IN ('exposure_review','alarm')
     UNION ALL SELECT 'payment', id, version FROM charges
     UNION ALL SELECT 'bill', id, version FROM bills
     UNION ALL SELECT 'recovery', r.payment_id, r.xmin FROM public."PaymentRefundRecovery" r JOIN charges c ON c.id = r.payment_id
@@ -75,6 +75,8 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('pantopus:crew_day:commitment', 0));
   SELECT * INTO b FROM public."CrewDayBooking" WHERE id = p_booking FOR UPDATE;
   IF NOT FOUND OR b.updated_at IS DISTINCT FROM p_updated_at
+     OR (b.proposal IS NOT NULL AND jsonb_typeof(b.proposal) <> 'object')
+     OR (b.extra IS NOT NULL AND jsonb_typeof(b.extra) <> 'object')
      OR b.proposal->'claim' IS NOT NULL OR b.extra->'claim' IS NOT NULL
      OR b.proposal->'walk_unsure' IS NOT NULL THEN RETURN 'changed'; END IF;
 
@@ -88,8 +90,8 @@ BEGIN
 
   claim := jsonb_build_object('mark', p_mark, 'state', 'written', 'since', now_at, 'moved_at', now_at);
   IF p_extra IS NULL THEN
-    IF b.status IS DISTINCT FROM 'price_offered' OR b.quote_no IS DISTINCT FROM p_quote
-       OR b.price_cents IS DISTINCT FROM p_cents OR b.quote_expires_at <= now_at
+    IF p_quote < 1 OR b.status IS DISTINCT FROM 'price_offered' OR b.quote_no IS DISTINCT FROM p_quote
+       OR b.price_cents IS DISTINCT FROM p_cents OR b.quote_expires_at IS NULL OR b.quote_expires_at <= now_at
        OR coalesce(jsonb_array_length(b.extra->'holds'), 0) <> 0 THEN RETURN 'changed'; END IF;
     UPDATE public."CrewDayBooking"
        SET proposal = coalesce(b.proposal, '{}'::jsonb) || jsonb_build_object('claim', claim), updated_at = now_at
