@@ -201,6 +201,7 @@ export interface CrewDayOfferTerms {
 }
 /** An offer as a home compares it. Choosing one asks that crew to check its calendar: it opens nothing and ends no other offer. */
 export interface CrewDayOffered extends CrewDayOfferTerms {
+  /** What it costs this home, tax said, or "Private quote". Left out by an older server. */ price_text?: string;
   status: 'pending' | 'chosen' | 'expired'; crew: CrewDayCrew | null; fits_my_home: boolean; recommended_text: string | null; recommended_by_me: boolean; choose_text: string | null; asked_again: boolean;
   can: { choose: boolean; recommend: boolean; change_mind: boolean; ask_again: boolean };
 }
