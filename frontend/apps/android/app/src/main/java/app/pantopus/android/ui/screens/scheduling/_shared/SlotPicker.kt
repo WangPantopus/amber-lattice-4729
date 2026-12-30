@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling._shared
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,10 +13,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -92,6 +98,7 @@ fun SlotTimeList(
     modifier: Modifier = Modifier,
     accent: Color = PantopusColors.primary600,
     disabledStarts: Set<String> = emptySet(),
+    revealSelection: Boolean = false,
     hostHintFor: (SlotDto) -> String? = { null },
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -111,6 +118,7 @@ fun SlotTimeList(
                     disabled = slot.start in disabledStarts,
                     accent = accent,
                     hostHint = hostHintFor(slot),
+                    revealSelection = revealSelection,
                     onClick = { onSelect(slot) },
                 )
             }
@@ -118,6 +126,7 @@ fun SlotTimeList(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SlotRow(
     slot: SlotDto,
@@ -125,14 +134,27 @@ private fun SlotRow(
     disabled: Boolean,
     accent: Color,
     hostHint: String?,
+    revealSelection: Boolean,
     onClick: () -> Unit,
 ) {
     val border = if (chosen) accent else PantopusColors.appBorder
     val container = if (chosen) PantopusColors.primary50 else PantopusColors.appSurface
     val label = slotTimeLabel(slot)
+    val rowModifier =
+        if (chosen && revealSelection) {
+            val requester = remember { BringIntoViewRequester() }
+            LaunchedEffect(slot.start) {
+                // Continue appears with the selection. Wait for the smaller viewport.
+                withFrameNanos { }
+                requester.bringIntoView()
+            }
+            Modifier.bringIntoViewRequester(requester)
+        } else {
+            Modifier
+        }
     Row(
         modifier =
-            Modifier
+            rowModifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(Radii.lg))
                 .background(if (chosen) container else PantopusColors.appSurface)
