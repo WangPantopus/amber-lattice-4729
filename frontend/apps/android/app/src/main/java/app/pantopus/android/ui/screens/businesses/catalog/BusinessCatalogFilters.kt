@@ -51,6 +51,8 @@ internal data class CatalogMoreActions(
     val onStatus: ((BusinessCatalogItemRow, BusinessCatalogStatus) -> Unit)?,
     /** Opens the item's own link and its code; null until the business's page is known. */
     val onLink: ((BusinessCatalogItemRow) -> Unit)? = null,
+    /** Opens an item's batch, or the way to its first one. */
+    val onBatch: ((BusinessCatalogItemRow) -> Unit)? = null,
     /** Where the business sells, to say which locations have an item. */
     val places: List<StorefrontPlace> = emptyList(),
 )

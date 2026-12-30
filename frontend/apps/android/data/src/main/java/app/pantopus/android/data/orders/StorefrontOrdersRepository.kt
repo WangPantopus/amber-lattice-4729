@@ -13,6 +13,9 @@ import app.pantopus.android.data.api.models.orders.CreateOrderResponse
 import app.pantopus.android.data.api.models.orders.DeclineOrderRequest
 import app.pantopus.android.data.api.models.orders.DeclineRefundAskRequest
 import app.pantopus.android.data.api.models.orders.HandOverRequest
+import app.pantopus.android.data.api.models.orders.ItemBatchRequest
+import app.pantopus.android.data.api.models.orders.ItemBatchResponse
+import app.pantopus.android.data.api.models.orders.ItemOptionRef
 import app.pantopus.android.data.api.models.orders.ItemStockDto
 import app.pantopus.android.data.api.models.orders.ItemStockRequest
 import app.pantopus.android.data.api.models.orders.MakeOrderableRequest
@@ -90,8 +93,18 @@ open class StorefrontOrdersRepository
             fresh: Boolean = false,
             locationId: String? = null,
             prepMinutes: Int? = null,
+            /** What is in the bag, where one of it is a batch. */
+            items: List<String> = emptyList(),
         ): NetworkResult<PickupSlotsResponse> =
-            safeApiCall { api.pickupSlots(businessId, if (fresh) "no-cache" else null, locationId, prepMinutes) }
+            safeApiCall {
+                api.pickupSlots(
+                    businessId,
+                    if (fresh) "no-cache" else null,
+                    locationId,
+                    prepMinutes,
+                    items.joinToString(",").ifEmpty { null },
+                )
+            }
 
         open suspend fun create(
             businessId: String,
@@ -262,12 +275,33 @@ open class StorefrontOrdersRepository
         ): OrderAnswer<BusinessOrderDto> =
             safeApiCall { api.declineRefundAsk(businessId, orderId, DeclineRefundAskRequest(note)).order }.answer(businessAdapter)
 
-        /** One tap for sold out, and one for back in stock. */
+        /** One tap for sold out, and one for back in stock; with [option], only that size or extra. */
         open suspend fun setInStock(
             businessId: String,
             itemId: String,
             inStock: Boolean,
-        ): NetworkResult<ItemStockDto> = safeApiCall { api.setStock(businessId, itemId, ItemStockRequest(inStock)).item }
+            option: ItemOptionRef? = null,
+        ): NetworkResult<ItemStockDto> = safeApiCall { api.setStock(businessId, itemId, ItemStockRequest(inStock, option = option)).item }
+
+        /** How an item's batch stands. */
+        open suspend fun batch(
+            businessId: String,
+            itemId: String,
+        ): NetworkResult<ItemBatchResponse> = safeApiCall { api.batch(businessId, itemId) }
+
+        /** Offers a batch, changes it, offers it again, or only looks at one. */
+        open suspend fun offerBatch(
+            businessId: String,
+            itemId: String,
+            body: ItemBatchRequest,
+        ): NetworkResult<ItemBatchResponse> = safeApiCall { api.offerBatch(businessId, itemId, body) }
+
+        /** Stops a batch's orders; with [ordinary] the item is sold without a batch again. */
+        open suspend fun stopBatch(
+            businessId: String,
+            itemId: String,
+            ordinary: Boolean,
+        ): NetworkResult<ItemBatchResponse> = safeApiCall { api.stopBatch(businessId, itemId, "1".takeIf { ordinary }) }
 
         /** Lets people order [itemIds]; answers how many changed, with the settings counted again. */
         open suspend fun makeOrderable(

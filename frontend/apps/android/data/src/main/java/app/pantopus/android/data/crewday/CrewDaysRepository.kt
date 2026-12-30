@@ -59,6 +59,14 @@ open class CrewDaysRepository
     ) {
         open suspend fun invitation(code: String): NetworkResult<CrewDayOfferDto> = crewDayCall { api.invitation(code) }
 
+        private var askReads = false
+
+        /** A yes holds as long as the app runs; a no is asked again, since the server may be newer by then. */
+        open suspend fun askReadsCrewDays(): Boolean {
+            if (!askReads) askReads = (crewDayCall { api.askReads() } as? NetworkResult.Success)?.data?.crewDayReads == 1
+            return askReads
+        }
+
         /** Never fails the page: only a count for the crew. */
         open suspend fun opened(code: String) {
             crewDayCall { counting.opened(code) }
@@ -288,6 +296,10 @@ private fun NetworkError.crewDayBody(): JSONObject? =
 /** What was refused, for the app: `QUOTE_CHANGED`, `CARD_DECLINED`, `BOOKING_CLOSED`… */
 val NetworkError.crewDayCode: String?
     get() = crewDayBody()?.optString("code")?.takeIf { it.isNotBlank() }
+
+/** What of a form was refused, by the server's own name for it: `capacity`, `minutes_per_home`… */
+val NetworkError.crewDayField: String?
+    get() = crewDayBody()?.takeUnless { it.isNull("field") }?.optString("field")?.takeIf { it.isNotBlank() }
 
 /** The step a refusal still leaves open: `new_time`, `release`; null for none. */
 val NetworkError.crewDayNext: String?

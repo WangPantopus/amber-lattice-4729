@@ -117,6 +117,8 @@ public struct BusinessCatalogItemRow: Sendable, Hashable, Identifiable {
     public let imageFileId: String?
     /// The locations it is sold at; empty is every one.
     public let soldAt: [String]
+    /// Offered as one batch, open or over.
+    public let batch: ItemBatchDTO?
 
     public init(
         id: String,
@@ -141,9 +143,11 @@ public struct BusinessCatalogItemRow: Sendable, Hashable, Identifiable {
         externalProvider: String? = nil,
         imageUrl: String? = nil,
         imageFileId: String? = nil,
-        soldAt: [String] = []
+        soldAt: [String] = [],
+        batch: ItemBatchDTO? = nil
     ) {
         self.soldAt = soldAt
+        self.batch = batch
         self.imageUrl = imageUrl
         self.imageFileId = imageFileId
         self.prepMinutes = prepMinutes
