@@ -237,13 +237,27 @@ async function waitingForPick(batch) {
 /** Tells a poster, once per task and offer, that the time to pick is nearly up. */
 async function remindToPick() {
   const now = Date.now();
-  const { data: bids, error } = await supabaseAdmin.from('GigBid').select('id, gig_id, expires_at, updated_at')
-    .eq('status', 'pending').not('posted_price', 'is', null)
-    .gt('expires_at', new Date(now).toISOString()).lt('expires_at', new Date(now + REMIND_HOURS * HOUR_MS).toISOString())
-    .order('expires_at', { ascending: true }).order('id').limit(1000);
-  if (error) throw new Error(error.message);
+  const from = new Date(now).toISOString();
+  const until = new Date(now + REMIND_HOURS * HOUR_MS).toISOString();
   const first = new Map();
-  for (const bid of bids || []) if (!first.has(bid.gig_id)) first.set(bid.gig_id, bid);
+  // Pending offers can leave the window mid-sweep. Resume after the last pair,
+  // including ties at the page boundary, and keep one earliest offer across pages.
+  let cursor;
+  const pageSize = 500;
+  for (;;) {
+    let query = supabaseAdmin.from('GigBid').select('id, gig_id, expires_at, updated_at')
+      .eq('status', 'pending').not('posted_price', 'is', null)
+      .gt('expires_at', from).lt('expires_at', until)
+      .order('expires_at').order('id').limit(pageSize);
+    if (cursor) {
+      query = query.or(`expires_at.gt.${cursor.expires_at},and(expires_at.eq.${cursor.expires_at},id.gt.${cursor.id})`);
+    }
+    const { data: bids, error } = await query;
+    if (error || !Array.isArray(bids)) throw new Error('Could not check expiring offers');
+    for (const bid of bids) if (!first.has(bid.gig_id)) first.set(bid.gig_id, bid);
+    if (bids.length < pageSize) break;
+    cursor = bids[bids.length - 1];
+  }
   const candidates = [...first.values()];
   let reminded = 0;
   // Keep both ID lists short and recheck close to the notice, even in a busy sweep.
