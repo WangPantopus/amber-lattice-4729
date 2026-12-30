@@ -472,8 +472,9 @@ class CrewDayEditorViewModel
 
         fun useTemplate(template: CrewDayTemplateDto) =
             ui {
-                val form = it.form.using(template)
+                val used = it.form.using(template)
                 template.capacity?.let { homes -> kept[USUAL_HOMES] = homes }
+                val form = if (fill && kept.get<Boolean>(OWN_HOMES) == true) used.copy(capacity = it.form.capacity) else used
                 it.copy(
                     form = form,
                     homes = form.priceOptions.map(::line),
