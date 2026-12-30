@@ -117,7 +117,10 @@ struct SchedulingHubScreen: View {
                             .schedulingSection(.leading, order: 3, spacing: Spacing.s0)
                             statusRow.schedulingSection(.leading, order: 4, spacing: Spacing.s0)
                         } else {
-                            draftPage.schedulingSection(.leading, order: 3, spacing: Spacing.s0)
+                            HubDraftPage(canEdit: model.canEdit) {
+                                model.push(.bookingPageManagement(owner: model.owner))
+                            }
+                            .schedulingSection(.leading, order: 3, spacing: Spacing.s0)
                         }
                         // A Group, so each of the agenda's headers and days is a card of its own.
                         Group { agenda }.schedulingSection(.trailing, order: 5, spacing: Spacing.s0)
@@ -453,23 +456,6 @@ private extension SchedulingHubScreen {
         .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
         .background(Theme.Color.appBg)
-    }
-
-    var draftPage: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text("Booking page is a draft")
-                .font(.headline).foregroundStyle(Theme.Color.appText)
-            Text("Customers can’t book through this link yet. Existing bookings stay on your calendar.")
-                .font(.subheadline).foregroundStyle(Theme.Color.appTextSecondary)
-            if model.canEdit {
-                HubManageRows(items: [
-                    HubManageItem(id: "page", icon: .link, label: "Review booking page") {
-                        model.push(.bookingPageManagement(owner: model.owner))
-                    }
-                ])
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     var statusFooter: some View {
