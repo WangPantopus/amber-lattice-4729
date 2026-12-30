@@ -96,12 +96,15 @@ enum class CrewDayVisitSheet { Reserve, Card, Details, Access, Dates, NoDate, Re
 /** Whether the visit still has what this sheet is about. */
 private fun CrewDayVisitSheet.fits(
     visit: CrewDayVisitDto,
-    /** The terms of another card that are being read: they stay open until the server refuses them, and then the page says why. */
+    /**
+     * The terms of another card that are being read: they stay open until the server refuses them, and then the page says why. Only an
+     * older server, which knows no yes, still opens the sheet without them.
+     */
     card: CrewDayCardRead?,
 ): Boolean =
     when (this) {
         CrewDayVisitSheet.Reserve -> visit.canReserve()
-        CrewDayVisitSheet.Card -> card != null || visit.actions.any { it.key == "fix_card" }
+        CrewDayVisitSheet.Card -> card != null || (visit.yes == null && visit.actions.any { it.key == "fix_card" })
         CrewDayVisitSheet.Dates, CrewDayVisitSheet.NoDate -> visit.proposal != null
         CrewDayVisitSheet.AskPhoto -> visit.photoAsk() != null
         CrewDayVisitSheet.AskDate -> visit.canAskDate != null
