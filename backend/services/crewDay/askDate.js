@@ -255,7 +255,8 @@ function view(b, day, side, { crewName = 'The crew', works = true } = {}) {
   const asked = askOf(b);
   if (!asked || !rules.COMMITTED.includes(b.status)) return null;
   const home = side === 'household';
-  const state = live(b) ? asked.state : ['open', 'offered'].includes(asked.state) ? 'ended' : asked.state;
+  // Over from its last moment on, and not only once the clock has come by.
+  const state = live(b) && Date.parse(asked.due_at) > Date.now() ? asked.state : ['open', 'offered'].includes(asked.state) ? 'ended' : asked.state;
   const due = rules.formatDeadline(asked.due_at, day.timezone);
   const stays = `${home ? 'Your' : 'Its'} ${DateTime.fromISO(b.service_date).toFormat('cccc')} visit stays as it is until ${home ? 'they agree' : 'you agree'}.`;
   const base = { id: asked.id, kind: 'date', by: 'household', state, note: asked.note, crew_note: asked.crew_note || null, dates: asked.dates.map((d) => ({ ...d, date_text: rules.formatDay(d.date, { long: true }), part_text: PARTS[d.part] })),
@@ -266,7 +267,8 @@ function view(b, day, side, { crewName = 'The crew', works = true } = {}) {
   }
   if (state === 'offered') {
     return home ? { ...base, title: `${crewName} can come ${timeText(asked.offer)}`, text: `${WHY[asked.why] || WHY.changed} Until you say yes, your ${DateTime.fromISO(b.service_date).toFormat('cccc')} visit stays as it is.`, ends_text: `Answer by ${due}.`,
-      card: { total_cents: b.price_cents, card_last4: b.card_last4, text: cardText(b) }, actions: [act('yes', `Move my visit to ${dayText(asked.offer.date)}`, 'primary'), act('no', `Keep ${dayText(b.service_date)}`)] }
+      // The card on file couldn't be held for that day: the page offers another one at once.
+      needs_card: asked.why === 'card', card: { total_cents: b.price_cents, card_last4: b.card_last4, text: cardText(b) }, actions: [act('yes', `Move my visit to ${dayText(asked.offer.date)}`, 'primary'), act('no', `Keep ${dayText(b.service_date)}`)] }
       : { ...base, title: `You agreed to ${timeText(asked.offer)}`, text: `The home has to say yes. Until then its visit stays on ${dayText(b.service_date)}.`, ends_text: `It answers by ${due}.` };
   }
   const answers = { answered: `The visit moved to ${dayText(asked.offer?.date || b.service_date)}.`, taken_back: home ? 'You took it back. Your visit stays as it is.' : 'It took this back. The visit stays as it is.', ended: 'Nobody answered in time. The visit stays as it is.',

@@ -132,11 +132,13 @@ function sentence(homes) {
 }
 const KIND_TEXT = { told: 'Heard it', asked: 'Asked whether later is fine', cannot: 'Can\'t be reached today. Offer another day.' };
 
-/** The same tap by somebody within two minutes: written once, and whoever comes second reads its answer. */
+/** The same tap by somebody within two minutes, with no other in between: written once, and whoever comes second reads its answer. */
 async function once(day, date, minutes, userId, run) {
-  const { data: last, error } = await supabaseAdmin.from('CrewDayEvent').select('id, data').eq('crew_day_id', day.id).eq('kind', RECORD).eq('data->>date', date).eq('data->minutes', minutes).gte('created_at', new Date(Date.now() - SAME_TAP_MS).toISOString()).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  const { data: newest, error } = await supabaseAdmin.from('CrewDayEvent').select('id, data').eq('crew_day_id', day.id).eq('kind', RECORD).eq('data->>date', date).gte('created_at', new Date(Date.now() - SAME_TAP_MS).toISOString()).order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (error) throw store.unavailable('late_before', error);
-  const h = crypto.createHash('sha256').update([RECORD, day.id, date, minutes, Math.floor(Date.now() / SAME_TAP_MS)].join('|')).digest('hex');
+  // 60, then 90, then 60 again is a new 60: what the first one asked is over.
+  const last = newest?.data?.minutes === minutes ? newest : null;
+  const h = crypto.createHash('sha256').update([RECORD, day.id, date, minutes, newest?.id || Math.floor(Date.now() / SAME_TAP_MS)].join('|')).digest('hex');
   const id = last?.id || `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
   if (!last) {
     const { data: mine, error: unsaved } = await supabaseAdmin.from('CrewDayEvent').upsert({ id, crew_day_id: day.id, actor_user_id: userId, actor_role: 'crew', kind: RECORD, visible_to: 'operator', data: { date, minutes } }, { onConflict: 'id', ignoreDuplicates: true }).select('id');
