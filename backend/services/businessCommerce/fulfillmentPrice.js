@@ -10,7 +10,8 @@
  *  - A big item's charge stands by itself, by name, also when shipping is free.
  *  - None of it is in what Pantopus takes its percentage of: that stays the sale (pricing.js), after coupons and rewards.
  *
- * Nothing offers delivery or shipping yet: the shop can't set these keys, an order can't be placed with them, and no screen reads this.
+ * Nothing offers delivery or shipping yet: an order can't be placed with them, and no customer sees them. A shop can fill in its own delivery
+ * (delivery.js), which asks this for its example order.
  * All in whole cents.
  */
 

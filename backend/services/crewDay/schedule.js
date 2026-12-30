@@ -150,6 +150,7 @@ async function runDeadlines({ now = new Date() } = {}) {
   result.households_asked = waited.asked_household;
   Object.assign(result, await require('./offers').run());
   Object.assign(result, await require('./matching').keepWord(now).catch((err) => { logger.warn('crewDay.words_later', { error: err.message }); return { homes_told: 0 }; }));
+  Object.assign(result, await require('./pool').run(now.getTime()));
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) await require('./links').forgetUnproven();
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) result.people_forgotten = await require('./people').forget(now.getTime()).catch((err) => { logger.warn('crewDay.people_not_forgotten', { error: err.message }); return 0; });
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) result.crews_told = (await requests.keepLooking()).told;
@@ -183,7 +184,8 @@ async function runDeadlines({ now = new Date() } = {}) {
       if (!missed) return false;
       await money.letGo(missed);
       await store.addEvent({ day, booking: missed, actorRole: 'system', kind: 'visit_missed', data: { blocked: Boolean(b.cant_get_in_at) }, visibleTo: 'both' });
-      await notices.missed(day, missed).catch(() => {});
+      // As it is after its hold was let go: whether the bank has answered.
+      await notices.missed(day, await money.readBooking(missed.id).catch(() => null) || missed).catch(() => {});
       return true;
     }
     if (now - Date.parse(b.missed_at) < MISSED_KEPT_DAYS * 24 * HOUR) return false;

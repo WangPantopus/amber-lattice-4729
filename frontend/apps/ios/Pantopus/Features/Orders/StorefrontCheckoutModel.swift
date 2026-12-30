@@ -236,7 +236,7 @@ final class StorefrontCheckoutModel {
 
     func body(tipCents: Int) -> StorefrontOrderBody? {
         guard let bag else { return nil }
-        return StorefrontOrderBody(
+        var body = StorefrontOrderBody(
             locationId: pickupPlaceId,
             paymentMode: mode,
             items: bag.lines.filter { isSold($0.itemId, at: pickupPlace) }.map {
@@ -256,6 +256,8 @@ final class StorefrontCheckoutModel {
             appliesReward: mode == .prepaid ? bag.usesReward : nil,
             giftCardId: mode == .prepaid ? bag.giftCardId : nil
         )
+        body.originMarks = bag.originMarks
+        return body
     }
 
     private func tipCents(on preview: StorefrontPreviewDTO?) -> Int {
