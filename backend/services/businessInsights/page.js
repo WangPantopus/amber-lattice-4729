@@ -122,11 +122,10 @@ function bringsCard(value, finance, place) {
   const mailCents = Number(story.mail_cents) || 0;
   let words = null;
   if (mail && mail.fresh > 0 && newest.has('mail')) {
-    words = `Mail brought ${plural(mail.fresh, 'new customer', 'new customers')}${finance && mailCents > 0 ? `, for ${one(Math.round(mailCents / mail.fresh))} of ads each` : ''}.`;
+    words = `${plural(mail.fresh, 'new customer', 'new customers')} first came through Digital Mail.`;
+    if (finance && mailCents > 0) words += ` Mail ad spend averaged ${one(Math.round(mailCents / mail.fresh))} per new customer in this group.`;
   } else if (best) {
-    // "The most" only beside another that shows: alone, it would say how small the hidden ones are.
-    const others = all.filter((p) => p.fresh > 0 && newest.has(p.key)).length > 1;
-    words = others ? `${best.label} brought the most new customers: ${count(best.fresh)}.` : `${best.label} brought ${plural(best.fresh, 'new customer', 'new customers')}.`;
+    words = `${plural(best.fresh, 'new customer', 'new customers')} first came through ${best.label}.`;
   }
   const foot = [
     anySales ? 'Sales are everything bought by people who first found you that way.' : null,
@@ -146,7 +145,7 @@ function bringsCard(value, finance, place) {
     words ? say(words) : null,
     foot ? note(foot) : null,
     cellsKept ? note('Kept private: too few people to show without pointing at someone.') : null,
-    hidden.length ? note(`${hidden.join(' and ').replace(/^./, (c) => c.toUpperCase())} show for a place once it has brought at least ten customers.`) : null,
+    hidden.length ? note(`${hidden.join(' and ').replace(/^./, (c) => c.toUpperCase())} show for a source once at least ten customers first came through it.`) : null,
   ]);
 }
 

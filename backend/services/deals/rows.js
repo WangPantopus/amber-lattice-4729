@@ -17,6 +17,7 @@ const badges = require('./badge');
 const places = require('./places');
 const scope = require('./scope');
 const { dealsOn, itemDealsOn, scopeOn, learningOn } = require('./switches');
+const { releasedGigs } = require('../gigSides');
 const compare = require('./compare');
 const { hasPermission } = require('../../utils/businessPermissions');
 // Buying and selling items has rows of its own (items/board.js), with the same controls.
@@ -34,7 +35,7 @@ async function readFor(rows, known = null, { telling = false } = {}) {
   const helperId = rows.find((row) => row.config.role === 'helper' && row.enabled)?.user_id;
   const plans = rows.filter((row) => row.config.plan && row.enabled && Date.parse(row.ends_at) > Date.now());
   const [gigs, bids, booked, talking, yeses, schedules] = await Promise.all([
-    gigIds.length ? supabaseAdmin.from('Gig').select(GIG_FIELDS).in('id', gigIds) : { data: [] },
+    gigIds.length ? releasedGigs(GIG_FIELDS).in('id', gigIds) : { data: [] },
     gigIds.length ? supabaseAdmin.from('GigBid').select('id, gig_id, user_id, status, expires_at').in('gig_id', gigIds).in('status', ['pending', 'countered', 'accepted', 'pending_payment']) : { data: [] },
     helperId ? places.bookedOf(helperId) : [],
     require('./talk/brief').countsOf(rows.filter((row) => row.config.level === 'negotiate')),
@@ -225,7 +226,7 @@ async function pausePreview(user, { others = 0, now }) {
   const cards = said.length ? [{
     tone: 'plain', title: `${words.listed([said[0], ...said.slice(1).map(words.lower)])} will pause`,
     line: `No new ${words.listed(kinds, 'or')} from ${all.length === 1 ? 'it' : 'them'}.${negotiating ? (takes ? ' What was suggested in a discussion stays until it runs out.' : ' Offers already sent stay until they run out.') : ''}${others ? ' Other standing tasks will pause too.' : ''}`, link: null,
-  }] : [{ tone: 'plain', title: 'Everything Pantopus does by itself will pause', line: 'Weekly and repeating plans, pickup reminders, check-backs and plan alerts stop.', link: null }];
+  }] : [{ tone: 'plain', title: 'Everything Pantopus does by itself will pause', line: 'Weekly and repeating plans, pickup reminders, check-backs, plan alerts and shop watches stop.', link: null }];
   cards.push(...stay.map(({ takes: _takes, ...one }) => one));
   // Whom Pantopus booked by itself stays booked.
   for (const one of await require('./spend/taskBooking').bookedOf(user.id).catch((err) => { logger.warn('deals.bookings_not_read', { userId: user.id, error: err.message }); return []; })) cards.push({ tone: 'plain', title: `${one.name} stays booked for ${one.day}`, line: 'Pausing doesn’t cancel it. Open it to cancel it.', link: `pantopus://gigs/${one.gig_id}` });

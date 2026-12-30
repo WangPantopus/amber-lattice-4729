@@ -7,7 +7,7 @@ import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { apiError, parseDollars } from '@/components/money/money';
 import { OfferTerms } from '../Offers';
 import OfferPreview, { clock } from './OfferPreview';
-import { limitsLine, limitsOf, outside } from './pilot';
+import { limitsLine, limitsOf, outside, usePilotDate } from './pilot';
 import PriceFor from './PriceFor';
 import TaxSaid, { TAX_ASK, rateOf, taxOpen } from './TaxSaid';
 import { Busy, Card, Choice, DollarInput, Field, Problem, Rows, StateCard, TextArea, TextInput, When, aboveFoot, besidePlus, crewButton, dollars, footBar, inputClass, quietButton, secondaryButton, toFirstMissing } from '../parts';
@@ -26,6 +26,11 @@ export const blankForm = (service: string, included: string[]): Form => ({
   show_count: true, discoverable: false, minutes_per_home: null, busy: [], reply_hours: 24, tax_rate_bp: 0, included, excluded: ['Repairs need separate approval'], outside_only: true, prep_note: '', rain_date: null,
   price_options: [{ label: 'One story', price_cents: null, needs_look: false }, { label: 'Two stories', price_cents: null, needs_look: true }], add_ons: [],
 });
+
+type Route = NonNullable<crewDays.CrewDayPilot['next_route']>;
+/** The form in the shape the pilot's next paid day has to have. */
+const shaped = (form: Form, route: Route | null): Form => ({ ...form, ...(route?.commitment ? { commitment: route.commitment } : {}), ...(route?.capacity ? { capacity: route.capacity } : {}), ...(route?.min_homes ? { min_homes: route.min_homes } : {}) });
+const hasShape = (form: Form, route: Route) => (!route.commitment || form.commitment === route.commitment) && (!route.capacity || form.capacity === route.capacity) && (!route.min_homes || form.min_homes === route.min_homes);
 
 /** A form filled from what this crew keeps for its work. Nothing about a street or a date is in it. */
 export const withTemplate = (form: Form, templates: crewDays.CrewDayTemplate[] = []): Form => {
@@ -78,7 +83,7 @@ type StepKey = 'work' | 'prices' | 'preview';
 const STEPS: [StepKey, string, string][] = [['work', 'Work and time', ''], ['prices', 'Prices', '#prices'], ['preview', 'Preview', '#preview']];
 
 /** The date to offer if it rains: never held, so what else is on the calendar that day is said here. */
-function RainDate({ businessId, form, onChange, pilot, wrong }: { businessId: string; form: Form; onChange: (rain: Form['rain_date']) => void; pilot: crewDays.CrewDayPilot | null; wrong: ReturnType<typeof outside> }) {
+function RainDate({ businessId, form, onChange, said, wrong }: { businessId: string; form: Form; onChange: (rain: Form['rain_date']) => void; /** What the server says of this date. */ said: crewDays.CrewDayPilotDate | null; wrong: ReturnType<typeof outside> }) {
   const rain = form.rain_date ?? null;
   const after = (iso: string, days: number) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   const [jobs, setJobs] = useState<{ date: string; what: string[] } | null>(null);
@@ -96,7 +101,7 @@ function RainDate({ businessId, form, onChange, pilot, wrong }: { businessId: st
       <Choice crew type="checkbox" checked={Boolean(rain)} disabled={!form.service_date} onChange={() => onChange(rain ? null : { date: after(form.service_date, 1), window_start: form.window_start, window_end: form.window_end })} title="Offer a rain date" detail={form.service_date ? 'Each home chooses it or cancels free.' : 'Pick the date of the day first.'} />
       {rain && (
         <>
-          <Field label="Rain date" error={wrong.rain_date} hint={pilot?.rain_text}>{(p) => <TextInput {...p} type="date" min={after(form.service_date, 1)} max={after(form.service_date, 14)} value={rain.date} onChange={(e) => onChange({ ...rain, date: e.target.value })} />}</Field>
+          <Field label="Rain date" error={wrong.rain_date} hint={said?.note ?? undefined}>{(p) => <TextInput {...p} type="date" min={after(form.service_date, 1)} max={after(form.service_date, 14)} value={rain.date} onChange={(e) => onChange({ ...rain, date: e.target.value })} />}</Field>
           <div className="grid grid-cols-2 gap-4">
             <Field label="Rain date, from" error={wrong.rain_hours}>{(p) => <TextInput {...p} type="time" step={900} value={from} onChange={(e) => onChange({ ...rain, window_start: e.target.value })} />}</Field>
             <Field label="Rain date, until" error={wrong.rain_hours}>{(p) => <TextInput {...p} type="time" step={900} value={to} onChange={(e) => onChange({ ...rain, window_end: e.target.value })} />}</Field>
@@ -151,7 +156,9 @@ export const dropKept = (key: string) => { try { window.sessionStorage.removeIte
  * may still change (null: all of them). `fill` starts from the other jobs of the date, as hours, so only the time left is
  * offered.
  */
-export default function DayForm({ businessId, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit, pantopus = false, saved = false, steps = false, keepAs = null, offering = null }: {
+export default function DayForm({ businessId, dayId = null, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit, pantopus = false, saved = false, steps = false, keepAs = null, offering = null, nextRoute = null }: {
+  /** For a saved draft: what the pilot's next paid day has to be. A new day finds it in `list`. */ nextRoute?: Route | null;
+  /** The saved day this form is for. */ dayId?: string | null;
   businessId: string; start: Form; list: Pick<crewDays.CrewDayList, 'services' | 'usual_prices' | 'limits'> & { /** What Pantopus keeps from a customer new to the crew. Null: whoever fills this in doesn't know the crew's rate. */ fee_pct: number | null } & Partial<Pick<crewDays.CrewDayList, 'readiness' | 'paid_routes' | 'templates' | 'pilot'>>; editable?: string[] | null; fill?: boolean; submitLabel: string; draftLabel?: string;
   onSubmit: (form: Form, open: boolean, said: { note: string; hours: number }) => Promise<void>; pantopus?: boolean; /** A day that is there already: what it still needs is asked when it opens. */ saved?: boolean;
   /** The street these terms are an offer to: its place and service are its own, and sending opens nothing. */ offering?: string | null;
@@ -162,8 +169,25 @@ export default function DayForm({ businessId, start: given, list, editable = nul
   // What the first paid days keep to: said at each field, and asked for when it opens. A draft may be any day.
   const pilot = pantopus ? null : limitsOf(list.pilot);
   // A new day begins with the hours it may have.
-  const [form, setForm] = useState(() => (pilot && !kept && !saved && !given.street_label && given.window_start === '08:00' && given.window_end === '14:00' ? { ...start, window_start: pilot.from, window_end: pilot.to } : start));
-  const wrong = outside(pilot, form);
+  const first = saved || offering ? null : pilot?.next_route ?? null;
+  const [form, setForm] = useState(() => (kept ? start : shaped(pilot && !saved && !given.street_label && given.window_start === '08:00' && given.window_end === '14:00' ? { ...start, window_start: pilot.from, window_end: pilot.to } : start, first)));
+  const date0 = form.service_date;
+  // The pilot's next paid day has a shape of its own: a new form begins with it, and it is said above the form. What was typed before stays.
+  const [route, setRoute] = useState(offering ? null : nextRoute ?? first);
+  const pilotDay = usePilotDate(businessId, date0, { on: Boolean(pilot), day: dayId });
+  const rainDay = usePilotDate(businessId, form.rain_date?.date ?? '', { on: Boolean(pilot && form.service_date), day: dayId, rainFor: form.service_date });
+  const wrong = outside(pilot, form, pilotDay, rainDay);
+  // The hours a picked date begins with, as long as nobody has put in their own.
+  const begun = useRef({ from: form.window_start, to: form.window_end });
+  // Before that answer, or without one, the hours known for that time of the year.
+  const usual = date0 ? pilot?.hours?.find((one) => (!one.first || one.first <= date0) && (!one.last || date0 <= one.last)) : undefined;
+  const [opens, closes] = pilotDay ? [pilotDay.ok ? pilotDay.from : null, pilotDay.ok ? pilotDay.to : null] : [usual?.from ?? null, usual?.to ?? null];
+  useEffect(() => {
+    if (!opens || !closes || saved) return;
+    const was = begun.current;
+    begun.current = { from: opens, to: closes };
+    setForm((now) => (now.window_start === was.from && now.window_end === was.to ? { ...now, window_start: opens, window_end: closes } : now));
+  }, [opens, closes, saved]);
   const [typed, setTyped] = useState(start.street_label ? `${start.street_label}, ${start.city}` : '');
   const [jobs, setJobs] = useState<{ id: string; what: string; start: string; end: string; time_text: string }[] | null>(null);
   const [useTime, setUseTime] = useState(kept?.useTime ?? (fill || start.busy.length > 0 || start.minutes_per_home !== null));
@@ -214,8 +238,10 @@ export default function DayForm({ businessId, start: given, list, editable = nul
     return Math.max(0, Math.floor((to - from - taken) / form.minutes_per_home));
   }, [useTime, form.minutes_per_home, form.window_start, form.window_end, form.busy]);
   // Filling a gap: as many homes as fit in the time that is left, until the crew picks a number itself.
-  const ownHomes = useRef(!fill || Boolean(kept) || saved);
+  const ownHomes = useRef(!fill || Boolean(kept) || saved || Boolean(first?.capacity));
   const usualHomes = useRef(start.capacity);
+  // A number the crew picked, also before a reload, is its own: no template replaces it.
+  const pickedHomes = useRef(Boolean(kept) || saved);
   useEffect(() => { if (!ownHomes.current && date && fits !== null) setForm((now) => ({ ...now, capacity: Math.max(1, Math.min(fits, usualHomes.current)) })); }, [fits, date]);
   const service = list.services.find((s) => s.key === form.service);
   const max = list.limits.capacity;
@@ -274,6 +300,20 @@ export default function DayForm({ businessId, start: given, list, editable = nul
     if (busy) return;
     setProblem('');
     // Only what would be refused on opening: an offer or a draft can still be changed.
+    // What the next paid day has to be may have changed since this page opened. A crew whose papers are still to be checked goes there first.
+    if (open && !saved && route && list.readiness?.documents_verified) {
+      setBusy('open');
+      const now = await crewDays.crewList(businessId).then((r) => r.pilot?.next_route ?? null).catch(() => null);
+      setBusy(null);
+      setRoute(now);
+      if (now && (!now.open || !hasShape(form, now))) {
+        // To the step where it is set: the number of homes stands with the prices.
+        const at: StepKey = (now.commitment && form.commitment !== now.commitment) || (now.min_homes && form.min_homes !== now.min_homes) ? 'work' : 'prices';
+        if (now.open && steps && step !== at) goTo(at);
+        stop(`${now.text ?? 'The next paid day has to look different.'}${now.open ? ' Change the day, or keep it as a draft.' : ''}`);
+        return;
+      }
+    }
     if (open && !saved && !offering && !list.readiness?.missing.length && Object.keys(wrong).length > 0) {
       if (step !== 'work' && steps) goTo('work');
       setFolds((now) => ({ ...now, trip: true }));
@@ -306,6 +346,15 @@ export default function DayForm({ businessId, start: given, list, editable = nul
             // Another kind of work starts from its own template, as long as nothing was priced by hand yet.
             if (next && list.templates?.length && JSON.stringify(form.price_options) === JSON.stringify(start.price_options)) {
               const own = withTemplate({ ...form, ...pricesOf(blankForm(next.key, next.included)), service: next.key, not_taxed: false }, list.templates);
+              if (pickedHomes.current) own.capacity = form.capacity;
+              else if (!ownHomes.current) {
+                usualHomes.current = own.capacity;
+                if (form.service_date && fits !== null) own.capacity = Math.max(1, Math.min(fits, own.capacity));
+              }
+              // A trip that needs three homes has room for three.
+              if (own.commitment === 'conditional') own.capacity = Math.max(own.min_homes ?? 2, own.capacity);
+              // What the pilot's next day must be comes before both.
+              Object.assign(own, shaped(own, saved ? null : route));
               setTax(own.tax_rate_bp ? String(own.tax_rate_bp / 100) : '');
               set(own);
               return;
@@ -323,7 +372,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
           {pilot && <p className="rounded-xl bg-app-surface-sunken p-3 text-sm leading-5 text-app-text-strong">{limitsLine(pilot)}</p>}
           <Field label="How far you'll go" error={wrong.radius_m}>{(p) => <select {...p} className={inputClass} value={form.radius_m} onChange={(e) => set({ radius_m: Number(e.target.value) })}>{REACH.filter(([m]) => !pilot || m <= pilot.max_radius_m || m === form.radius_m).map(([m, label]) => <option key={m} value={m}>{label}</option>)}{!REACH.some(([m]) => m === form.radius_m) && <option value={form.radius_m}>{form.radius_m} meters</option>}</select>}</Field>
           <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="Date" error={pressed && !form.service_date ? 'Pick the date.' : wrong.service_date}>{(p) => <TextInput {...p} type="date" min={dayFromNow(0)} max={dayFromNow(list.limits.horizon_days)} value={form.service_date} onChange={(e) => set({ service_date: e.target.value, busy: [], decide_by: null, booking_closes_at: null, rain_date: null })} />}</Field>
+            <Field label="Date" error={pressed && !form.service_date ? 'Pick the date.' : wrong.service_date} hint={pilotDay?.note ?? undefined}>{(p) => <TextInput {...p} type="date" min={dayFromNow(0)} max={dayFromNow(list.limits.horizon_days)} value={form.service_date} onChange={(e) => set({ service_date: e.target.value, busy: [], decide_by: null, booking_closes_at: null, rain_date: null })} />}</Field>
             <Field label="From" error={wrong.hours}>{(p) => <TextInput {...p} type="time" step={900} value={form.window_start} onChange={(e) => set({ window_start: e.target.value, decide_by: null, booking_closes_at: null })} />}</Field>
             <Field label="Until" error={wrong.hours}>{(p) => <TextInput {...p} type="time" step={900} value={form.window_end} onChange={(e) => set({ window_end: e.target.value })} />}</Field>
           </div>
@@ -344,25 +393,25 @@ export default function DayForm({ businessId, start: given, list, editable = nul
     </>
   );
   // Around jobs it has anyway the crew comes whoever books, so that isn't asked.
-  const commitment = can('commitment') && !fill && (
+  // A gap is a trip the crew makes anyway. Only when the pilot asks for a minimum is it said and shown.
+  const commitment = can('commitment') && (!fill || form.commitment === 'conditional') && (
     <fieldset className="space-y-2"><legend className="mb-1.5 text-sm font-semibold text-app-text">Are you already coming here?</legend>
       <Choice crew name="crew-day-commitment" checked={form.commitment === 'guaranteed'} onChange={() => set({ commitment: 'guaranteed' })} title="Yes, I have a job nearby" detail="You come whoever books. One home is enough." />
       <Choice crew name="crew-day-commitment" checked={form.commitment === 'conditional'} onChange={() => { const homes = Math.max(2, Math.min(form.min_homes ?? 3, max)); set({ commitment: 'conditional', min_homes: homes, capacity: Math.max(homes, form.capacity) }); }} title="No, it's a separate trip" detail="It goes ahead only with enough homes. If it falls short, nobody pays." /></fieldset>
   );
-  const minimum = form.commitment === 'conditional' && (can('min_homes') || can('show_count')) && (
+  const minimum = form.commitment === 'conditional' && can('min_homes') && (
     <Card title="How many homes make it worth the trip?"><div className="space-y-4">
       {can('min_homes') && <>
         <Pills legend="Homes you need" name="crew-day-minimum" values={Array.from({ length: max - 1 }, (_, i) => i + 2)} value={form.min_homes ?? 2} onPick={(n) => set({ min_homes: n, capacity: Math.max(n, form.capacity) })} hint="The day confirms by itself at this number. You can confirm sooner at the same prices." />
         {can('decide_by') && <Field label="Decide by" hint="At least two days before. Empty: a week before.">{(p) => <TextInput {...p} type="date" min={dayFromNow(0)} max={form.service_date || undefined} value={form.decide_by ? form.decide_by.slice(0, 10) : ''} onChange={(e) => set({ decide_by: e.target.value ? new Date(`${e.target.value}T18:00:00`).toISOString() : null })} />}</Field>}
       </>}
-          {form.commitment === 'conditional' && can('show_count') && <Choice crew type="checkbox" checked={form.show_count} onChange={() => set({ show_count: !form.show_count })} title="Show how many homes have joined" detail="A number on the invitation, never who or which homes." />}
     </div></Card>
   );
   const capacity = can('capacity') && (
-    <Pills legend="Maximum homes" name="crew-day-capacity" values={Array.from({ length: max }, (_, i) => i + 1).filter((n) => form.commitment !== 'conditional' || !can('min_homes') || n >= (form.min_homes ?? 2))} value={form.capacity} onPick={(n) => { ownHomes.current = true; set({ capacity: n }); }}
+    <Pills legend="Maximum homes" name="crew-day-capacity" values={Array.from({ length: max }, (_, i) => i + 1).filter((n) => form.commitment !== 'conditional' || !can('min_homes') || n >= (form.min_homes ?? 2))} value={form.capacity} onPick={(n) => { ownHomes.current = true; pickedHomes.current = true; set({ capacity: n }); }}
       hint={fits !== null && form.capacity > fits ? <span className="text-app-error">{fits > 0 ? `Only ${fits} ${fits === 1 ? 'fits' : 'fit'} in the time you have left that day.` : 'Your other jobs take the whole window.'}</span> : 'When the route is full, homes can join a waitlist.'} />
   );
-  const rain = can('rain_date') && <RainDate businessId={businessId} form={form} pilot={pilot} wrong={wrong} onChange={(next) => set({ rain_date: next })} />;
+  const rain = can('rain_date') && <RainDate businessId={businessId} form={form} said={rainDay} wrong={wrong} onChange={(next) => set({ rain_date: next })} />;
   const priceIntro = <p className="text-sm leading-5 text-app-text-secondary">Totals homes pay, tax included. {feePct === null ? 'The crew sees what it keeps before it says yes.' : `From a customer new to you, Pantopus keeps ${feePct}% of the price before tax and pays the card's fee. What you keep is worked out from that. One who paid you before has another rate.`} The price stays the same if someone cancels.</p>;
   const priceRows = (
     <>
@@ -462,6 +511,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
       {step === 'work' && (
         <div className={columns}>
           <div className="space-y-5">
+            {route?.text && <p className={`rounded-xl p-3 text-sm font-medium leading-5 text-app-text ${route.open ? 'bg-app-business-bg' : 'bg-app-warning-bg'}`}>{route.text}</p>}
             {folds.trip ? <Card title="Your trip"><div className="space-y-4">{serviceField}{tripFields}</div></Card> : (
               <Card title="Your trip">
                 <p className="text-[0.9375rem] font-semibold leading-6 text-app-text">{form.street_label}, {form.city}. {form.service_date ? `${short(form.service_date)}, ${clock(form.window_start)} to ${clock(form.window_end)}.` : ''}</p>

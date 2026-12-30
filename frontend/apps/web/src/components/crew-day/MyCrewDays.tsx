@@ -28,7 +28,7 @@ export function NearbyRow({ day }: { day: crewDays.CrewDayNearby }) {
   return (
     <Link href={`/crew-day/${day.code}?via=nearby`} className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface p-4 hover:bg-app-hover">
       <span className="min-w-0 flex-1"><span className="block font-semibold leading-6 text-app-text">{day.title}</span>
-        <span className="block text-sm leading-5 text-app-text-secondary">{[day.crew?.name, day.date_text].filter(Boolean).join(', ')}</span></span>
+        <span className="block text-sm leading-5 text-app-text-secondary">{[day.crew?.name, day.date_text].filter(Boolean).join(', ')}</span>{day.standing && <span className="block text-sm leading-5 text-app-text-strong">{day.standing.label}</span>}</span>
       {day.price_from?.price_cents && <span className="flex-none text-right text-sm text-app-text-secondary">from <strong className="text-base text-app-text">{dollars(day.price_from.price_cents)}</strong></span>}
       <ChevronRight className="h-5 w-5 flex-none text-app-text-muted" aria-hidden />
     </Link>
@@ -43,7 +43,7 @@ function RequestRow({ request }: { request: crewDays.CrewDayRequest }) {
     <Link href={`/app/crew-days?request=${request.id}`} className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface p-4 hover:bg-app-hover">
       <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold leading-6 text-app-text">{request.service_label} on {request.street_label}</span><Chip tone={askedTone(request)}>{request.status_text}</Chip></span>
         <span className="block text-sm leading-5 text-app-text-secondary">{[request.joined ? 'You counted yourself in' : request.crew?.name ?? 'Any local crew', request.months_text, request.homes_text].filter(Boolean).join(', ')}</span>
-        {request.answer_note && <span className="mt-0.5 block text-sm leading-5 text-app-text-strong">{request.answer_note}</span>}</span>
+        {request.answer_note && <span className="mt-0.5 block text-sm leading-5 text-app-text-strong">{request.answer_note}</span>}{request.next_word && <span className="mt-0.5 block text-sm leading-5 text-app-text-secondary">{request.next_word.text}</span>}</span>
       <ChevronRight className="h-5 w-5 flex-none text-app-text-muted" aria-hidden />
     </Link>
   );

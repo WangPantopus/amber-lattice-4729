@@ -63,7 +63,7 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
       {problem && !start && <div className="space-y-3"><p role="alert" className="text-sm text-app-text">{problem}</p><Link href={back} className={secondaryButton}>Go back</Link></div>}
       {!start && !problem && <p role="status" className="text-sm text-app-text-secondary">Loading…</p>}
       {start && list && (
-        <DayForm businessId={businessId} start={start} list={list} editable={isOpen ? day?.editable_fields : offerTo ? OFFER_FIELDS : null} offering={offerTo ? asked?.street_label ?? 'this street' : null} fill={fill} submitLabel={dayId ? 'Save changes' : offerTo ? 'Send this offer' : 'Open for booking'} draftLabel={dayId || offerTo ? undefined : 'Save as a draft'} saved={Boolean(dayId)} steps={!isOpen} keepAs={keepAs}
+        <DayForm businessId={businessId} dayId={dayId} start={start} list={list} editable={isOpen ? day?.editable_fields : offerTo ? OFFER_FIELDS : null} offering={offerTo ? asked?.street_label ?? 'this street' : null} fill={fill} submitLabel={dayId ? 'Save changes' : offerTo ? 'Send this offer' : 'Open for booking'} draftLabel={dayId || offerTo ? undefined : 'Save as a draft'} saved={Boolean(dayId)} steps={!isOpen} keepAs={keepAs} nextRoute={dayId ? day?.pilot?.next_route ?? null : null}
           onSubmit={async (form, open, said) => {
             if (offerTo) {
               const { service: _service, street_label: _street, city: _city, state: _state, center: _center, discoverable: _found, ...terms } = form;

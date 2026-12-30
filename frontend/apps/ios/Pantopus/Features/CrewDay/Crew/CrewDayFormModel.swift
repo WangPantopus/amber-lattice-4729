@@ -59,7 +59,6 @@ final class CrewDayFormModel {
         var isConditional = false
         var minHomes = 3
         var decideBy: Date?
-        var showsCount = true
         var isDiscoverable = false
         var replyHours = 24
         var tax = ""
@@ -89,9 +88,13 @@ final class CrewDayFormModel {
     private(set) var saved: CrewDayDetailDTO?
     var draft = Draft()
     private(set) var original = Draft()
-    private(set) var jobs: [CrewDayJobsDTO.Job]?
+    /// Its other jobs on the date, and what may be on it (`CrewDayFormDates`).
+    var onDate: CrewDayJobsDTO?
     /// The crew's other jobs on the rain date, to say whether it is free; nil until they are read.
-    private(set) var rainJobs: [CrewDayJobsDTO.Job]?
+    var onRainDate: CrewDayJobsDTO?
+    /// The hours the form began with, and the last ones a date brought: as long as they stand, nobody chose any.
+    var startHours: [String] = []
+    var givenHours: [String] = []
     private(set) var step = Step.work
     private(set) var busy: String?
     var problem: String?
@@ -99,6 +102,8 @@ final class CrewDayFormModel {
     private(set) var asked = 0
     /// The terms the form started from, for as long as nobody changed them.
     private(set) var given: Terms?
+    /// The crew chose how many homes itself.
+    var hasPickedPlaces = false
     /// What just happened to the crew's usual terms.
     private(set) var usualSaid: String?
 
@@ -106,7 +111,12 @@ final class CrewDayFormModel {
         self.businessId = businessId
         self.start = start
         self.editing = editing
-        if start == .remaining { draft.hasOtherWork = true }
+        if isGap { draft.hasOtherWork = true }
+    }
+
+    /// Guaranteed visits around the jobs a day already has: one home is enough, and nobody waits for a group.
+    var isGap: Bool {
+        start == .remaining
     }
 
     var list: CrewDayListDTO? {
@@ -150,8 +160,9 @@ final class CrewDayFormModel {
             } else {
                 begin(list)
             }
-            original = draft
             phase = .loaded(list)
+            fillPlaces()
+            original = draft
         } catch is CancellationError {
             return
         } catch {
@@ -171,7 +182,14 @@ final class CrewDayFormModel {
         }
         draft.included = included(for: draft.service, in: list).map(Line.init(text:))
         draft.capacity = min(draft.capacity, max(list.limits.capacity, 1))
+        startInsideHours(list.pilot)
+        startHours = [CrewDayClock.hour(draft.from), CrewDayClock.hour(draft.until)]
         startFromUsual(list)
+        // The usual terms may ask for enough homes. And without homes nearby nobody finds a gap.
+        if isGap {
+            draft.isConditional = false
+            draft.isDiscoverable = true
+        }
     }
 
     /// The street that asked, for a day or for an offer.
@@ -182,7 +200,14 @@ final class CrewDayFormModel {
 
     private func startFromUsual(_ list: CrewDayListDTO) {
         if let template = list.templates?.first(where: { $0.service == draft.service }) {
+            let picked = hasPickedPlaces ? draft.capacity : nil
             Self.fill(&draft, from: template, most: max(list.limits.capacity, 1))
+            // A number the crew picked itself stays, whatever it usually takes. Its usual one never goes below the homes it needs.
+            if let picked {
+                draft.capacity = picked
+            } else if draft.isConditional {
+                draft.capacity = max(draft.capacity, draft.minHomes)
+            }
         }
         given = terms
     }
@@ -218,7 +243,6 @@ final class CrewDayFormModel {
         draft.isConditional = form.commitment == "conditional"
         draft.minHomes = day.offer.minHomes ?? 3
         draft.decideBy = repeats ? nil : StorefrontTime.date(form.decideBy)
-        draft.showsCount = form.showCount || !draft.isConditional
         draft.isDiscoverable = day.discoverable
         draft.replyHours = form.replyHours
         draft.tax = form.taxRateBp > 0 ? (Double(form.taxRateBp) / 100).formatted(.number.grouping(.never)) : ""
@@ -456,30 +480,6 @@ extension CrewDayFormModel {
         draft.city = address.city ?? ""
         draft.state = address.state ?? ""
         draft.center = CrewDayPoint(latitude: latitude, longitude: longitude)
-    }
-
-    /// The crew's other jobs on the day, as hours, so only the time left is offered.
-    func readJobs() async {
-        jobs = nil
-        guard draft.hasOtherWork, can("busy"), let date = draft.date else { return }
-        let read: CrewDayJobsDTO? = try? await APIClient.shared.request(
-            CrewDayCrewEndpoints.jobs(businessId: businessId, date: CrewDayClock.day(date))
-        )
-        guard !Task.isCancelled else { return }
-        jobs = read?.jobs ?? []
-        if draft.busy.isEmpty {
-            draft.busy = (read?.jobs ?? []).map { Hours(from: CrewDayClock.time($0.start), until: CrewDayClock.time($0.end)) }
-        }
-    }
-
-    func readRainJobs() async {
-        rainJobs = nil
-        guard draft.hasRainDate, can("rain_date"), let date = draft.rainDate else { return }
-        let read: CrewDayJobsDTO? = try? await APIClient.shared.request(
-            CrewDayCrewEndpoints.jobs(businessId: businessId, date: CrewDayClock.day(date))
-        )
-        guard !Task.isCancelled else { return }
-        rainJobs = read?.jobs
     }
 
     /// How many homes fit in the time left, to say as they fill it in; the server has the last word.

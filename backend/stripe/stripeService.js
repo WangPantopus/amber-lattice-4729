@@ -535,17 +535,35 @@ class StripeService {
    */
   async cancelUnrecordedIntents({ customerId, invoiceId, since }) {
     const created = Math.floor(Date.parse(since) / 1000) - 60;
-    const { data: intents } = await stripe.paymentIntents.list({ customer: customerId, created: { gte: created }, limit: 100 });
+    const unknown = (why) => new Error(`Unrecorded payments are not known: ${why}`);
+    if (!customerId || !invoiceId || !Number.isFinite(created)) throw unknown('nothing to look for');
     let cancelled = 0;
-    for (const intent of intents) {
-      if (intent.metadata?.invoice_id !== invoiceId || ['canceled', 'succeeded', 'processing'].includes(intent.status)) continue;
-      const { data: known, error } = await supabaseAdmin.from('Payment').select('id').eq('stripe_payment_intent_id', intent.id).maybeSingle();
-      if (error) throw new Error('Could not look for the payment');
-      if (known) continue;
-      await stripe.paymentIntents.cancel(intent.id);
-      cancelled += 1;
+    let after;
+    const cursors = new Set();
+    // Every page, and only an answer that is whole and certain: a payment left out would be a hold nobody asked about.
+    for (let page = 0; page < 50; page += 1) {
+      const batch = await stripe.paymentIntents.list({ customer: customerId, created: { gte: created }, limit: 100, ...(after ? { starting_after: after } : {}) });
+      if (!Array.isArray(batch?.data) || typeof batch.has_more !== 'boolean') throw unknown('no list');
+      for (const intent of batch.data) {
+        if (typeof intent?.id !== 'string' || !intent.id || typeof intent.status !== 'string' || typeof intent.metadata !== 'object' || !intent.metadata) throw unknown('an entry that is no payment');
+        if (intent.metadata.invoice_id !== invoiceId) continue;
+        const { data: known, error } = await supabaseAdmin.from('Payment').select('id').eq('stripe_payment_intent_id', intent.id).maybeSingle();
+        if (error) throw new Error('Could not look for the payment');
+        if (known) continue;
+        if ((intent.customer?.id || intent.customer) !== customerId) throw unknown('another customer');
+        if (intent.status === 'canceled') continue;
+        // Under way, taken, or a state we don't know, and nowhere written down: that isn't gone.
+        if (!['requires_payment_method', 'requires_confirmation', 'requires_action', 'requires_capture'].includes(intent.status)) throw unknown(`one is ${intent.status}`);
+        const gone = await stripe.paymentIntents.cancel(intent.id);
+        if (gone?.id !== intent.id || gone.status !== 'canceled') throw unknown('a cancel was not confirmed');
+        cancelled += 1;
+      }
+      if (!batch.has_more) return cancelled;
+      after = batch.data.at(-1)?.id;
+      if (!after || cursors.has(after)) throw unknown('the pages do not go on');
+      cursors.add(after);
     }
-    return cancelled;
+    throw unknown('too many pages');
   }
 
   async retrievePaymentIntent(paymentIntentId) {

@@ -46,6 +46,7 @@
 //   - sweepOverdueInvoices       → daily at 17:05 UTC (business invoices past their due day: marked, one reminder each)
 //   - businessOrderSweeper       → every minute (storefront orders: unpaid checkouts, the 2-minute reminder, the accept deadline)
 //   - crewDayExtras              → every minute (reminders and expiry for proposed extra work)
+//   - crewDaySeasons             → hourly (opted-in reminders for next season)
 //   - posSyncSweep               → hourly at :40 (Square and Shopify registers not read whole for 20 hours)
 //   - dispatchGoodsSweeper       → every 5 minutes (item dispatches: offers, approvals, handoffs and watches that ran out)
 //   - dispatchSweep              → every 5 minutes (Real-World Dispatch: held invite pushes, requests nobody took, the day-after capture)
@@ -374,6 +375,8 @@ function startJobs(options = {}) {
   scheduleCron('8,23,38,53 * * * *', wrapJob('crewDayDeadlines', crewDayJobs.crewDayDeadlines), { scheduled: true, timezone: 'UTC' });
   // A proposal can expire before the next visit reminder, including after a restart.
   scheduleCron('* * * * *', wrapJob('crewDayExtras', crewDayJobs.crewDayExtras), { scheduled: true, timezone: 'UTC' });
+  // The season handler checks its own switch and the local time at each home.
+  scheduleCron('31 * * * *', wrapJob('crewDaySeasons', crewDayJobs.crewDaySeasons), { scheduled: true, timezone: 'UTC' });
 
   scheduleCron('*/5 * * * *', wrapJob('reconcilePaymentRefunds', reconcilePaymentRefunds), { scheduled: true, timezone: 'UTC' });
   scheduleCron('*/5 * * * *', wrapJob('reconcileMailPieces', reconcileMailPieces), { scheduled: true, timezone: 'UTC' });
