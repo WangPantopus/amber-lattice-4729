@@ -225,33 +225,32 @@ const WAY_WORDS = { local_delivery: 'Delivery', shipping: 'Shipping' };
  * What it cost to bring or send an order, line by line, as a receipt names it: the shop's fee ("Free" where the shop asked none), then
  * each big item's own charge. Read from the order as it was placed, never from the shop's settings of today. Empty for a pickup, and for
  * a delivery from before orders carried what it costs.
- * @returns {Array<{ key: 'fulfillment_fee'|'big_item', label: string, cents: number, text: string, item?: object }>}
+ * @returns {Array<{ key: 'fulfillment_fee'|'big_item:<line id>', label: string, cents: number, text: string, item?: object }>}
  */
 function fulfillmentLines(order, items) {
   const label = WAY_WORDS[order.fulfillment_mode];
   if (!label || !order.fulfillment_terms) return [];
   const fee = order.fulfillment_fee_cents || 0;
   return [{ key: 'fulfillment_fee', label, cents: fee, text: fee > 0 ? money(fee) : 'Free' },
-    ...(items || []).filter((item) => item.fulfillment_charge_cents > 0).map((item) => ({ key: 'big_item', label: `Big item: ${item.name_snapshot}`,
+    ...(items || []).filter((item) => item.fulfillment_charge_cents > 0).map((item) => ({ key: `big_item:${item.id}`, label: `Big item: ${item.name_snapshot}`,
       cents: item.fulfillment_charge_cents, text: money(item.fulfillment_charge_cents), item }))];
 }
 
 /**
  * The `fulfillment` key of an order's view, or nothing (as fulfillmentLines). `back`: orderTender.backOf's answer, for whoever may see
- * what was refunded: how much of it was goods, and how much of it the fee and the charges.
+ * what was refunded: how much of it was goods, how much the fee and the charges, and how much tax and tip, which together are all of it.
  */
 function fulfillmentKeys(order, items, back = null) {
   const [fee, ...big] = fulfillmentLines(order, items);
   if (!fee) return {};
   const seen = (key) => (Number.isSafeInteger(order.fulfillment_terms[key]) ? order.fulfillment_terms[key] : null);
-  const sent = back ? back.fee + back.charges : 0;
+  const part = (key, cents) => ({ [`${key}_cents`]: cents, [`${key}_text`]: cents > 0 ? money(cents) : null });
   return { fulfillment: {
     mode: order.fulfillment_mode, label: fee.label,
     fee_cents: fee.cents, fee_text: fee.text, is_free: fee.cents === 0,
     free_from_cents: seen('free_from_cents'), eligible_cents: seen('eligible_cents'),
     big_items: big.map((line) => ({ catalog_item_id: line.item.catalog_item_id || null, name: line.item.name_snapshot, label: line.label, charge_cents: line.cents, charge_text: line.text })),
-    ...(back ? { goods_refunded_cents: back.sale, goods_refunded_text: back.sale > 0 ? money(back.sale) : null,
-      refunded_cents: sent, refunded_text: sent > 0 ? money(sent) : null } : {}),
+    ...(back ? { ...part('goods_refunded', back.sale), ...part('refunded', back.fee + back.charges), ...part('tax_refunded', back.tax), ...part('tip_refunded', back.tip) } : {}),
   } };
 }
 
@@ -483,8 +482,11 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
   };
   const seesRefunds = perms.finance || perms.refund;
   if (seesRefunds && payment?.returned) out.returned_note = returnedRefunds.shopNote(payment.returned, out.customer.first_name);
-  if (seesRefunds) Object.assign(out, givenBack(payment, gift), fulfillmentKeys(order, items, tender().backOf(order, payment, gift?.backCents || 0)));
-  else if (out.gift_card) {
+  if (seesRefunds) {
+    Object.assign(out, givenBack(payment, gift));
+    // Not told apart while some of it was sent back by the bank: the words beside the whole amount say how that stands.
+    if (!payment?.returned) Object.assign(out, fulfillmentKeys(order, items, tender().backOf(order, payment, gift?.backCents || 0)));
+  } else if (out.gift_card) {
     // What went back isn't for everyone who runs the queue, to a gift card as to a card.
     const { refunded_cents: _cents, refunded_text: _text, ...paid } = out.gift_card;
     out.gift_card = paid;

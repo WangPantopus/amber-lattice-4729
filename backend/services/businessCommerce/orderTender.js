@@ -150,7 +150,7 @@ const PARTS = ['sale', 'fee', 'charges', 'tax', 'tip'];
 
 /**
  * What went back of each part of an order, in cents: { sale, fee, charges, tax, tip }. The one rule for it: money back comes off the goods
- * first, then off the fee and the charges of bringing or sending it, then the tax, and the tip last. Free delivery stays free: what an
+ * the card or the gift card paid for first, then off the fee and the charges of bringing or sending it, then the tax, and the tip last. Free delivery stays free: what an
  * order was priced with is never priced again. Told apart for the card and the gift card, as each gets back only what it paid.
  */
 function backOf(order, payment, giftBack = 0) {
@@ -542,8 +542,7 @@ async function afterFullRefund(order, payment = null) {
 
 /**
  * Some of an order's money went back, to the card or the gift card. A part: on a punch card that counts dollars, the order counts
- * for what is left of its sale. As for the shop's share (businessMoney/refunds.repricedShare), a part comes off the sale alone and
- * never off the tax or the tip. All of it: what the order earned is taken back, on every card. Both totals are read here, after
+ * for what is left of its sale: a part comes off the goods first (backOf). All of it: what the order earned is taken back, on every card. Both totals are read here, after
  * the refund was saved, so of two at once the later sees both. Any number of times. Answers true when it is
  * settled, "open" when the punch card doesn't show the sale (not yet, or no more: it keeps its newest 200 entries), which nothing here
  * takes for settled, and false when it failed. Never throws.
@@ -569,7 +568,7 @@ async function afterSomeRefund(order) {
     // Not `cardVoided`, which takes a card it can't read for one that stands: here that is asked again.
     const all = cardAll && (giftBack >= giftPaid || (await giftCards.readCard(order.gift_card_id))?.status === 'voided');
     const said = await loyalty.lower({ businessUserId: order.business_user_id, userId: order.customer_user_id, sourceRef: `order:${order.id}`,
-      saleCents: all ? 0 : Math.max(0, order.subtotal_cents - (order.discount_cents || 0) - made.since) });
+      saleCents: all ? 0 : Math.max(0, order.subtotal_cents - (order.discount_cents || 0) - Math.min(made.since, backOf(order, own, giftBack).sale)) });
     // A card that counts orders keeps its stamp until all of the money is back.
     if (all && said?.reason === 'COUNTS_ORDERS') return await afterFullRefund(order);
     return said?.reason === 'NOT_CREDITED' ? 'open' : Boolean(said);
