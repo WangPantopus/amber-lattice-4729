@@ -8,7 +8,7 @@
  *  - Leaving out notes it. The clock looks some minutes later whether anything of the visit names it: its lists, a case or an extra, any
  *    record. While something does, it stays, and the clock looks again later. If nothing does, it is marked to go, and from then on no list
  *    may name it any more (`refuseGone`). Only the next time, after one more look, it is deleted. So a list that is saved about then either
- *    keeps its photo or is told that it is gone, and never holds one that isn't there.
+ *    keeps its photo or is told that it is gone. (Only when that can't be read, a stop and a finished report go through all the same.)
  *  - The answer says what the name tells, and whether this visit still uses the photo: the same whether it is there, was deleted before, or
  *    never was.
  */
@@ -34,9 +34,12 @@ const noteId = (path) => { const h = crypto.createHash('sha256').update(`${KIND}
 /** Whoever is sending: an account, or a guest by its visit's private link. */
 const senderOf = (booking, { userId = null } = {}) => (userId ? String(userId) : `guest:${booking.id}`);
 
+/** Whoever may have sent it before: an account that saved this visit sent its photos as a guest until then. */
+const sendersOf = (booking, sender) => (booking.household_user_id && String(booking.household_user_id) === sender ? [sender, senderOf(booking)] : [sender]);
+
 /** `booking`: read with this person's own right to it. Answers { deleting, in_use }: whether this photo is theirs to delete, and whether the visit still uses it. */
 async function leaveOut(day, booking, sender, path, purposes) {
-  if (!photos.sentBy(booking, purposes, path, sender)) return { deleting: false, in_use: false };
+  if (!sendersOf(booking, sender).some((one) => photos.sentBy(booking, purposes, path, one))) return { deleting: false, in_use: false };
   const id = noteId(path);
   const { data: before, error: unread } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('id', id).maybeSingle();
   if (unread) throw store.unavailable(KIND, unread);
