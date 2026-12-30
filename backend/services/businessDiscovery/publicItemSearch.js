@@ -210,6 +210,8 @@ async function searchItems({
         town: (place?.town ?? business.primary_city) || null,
         ordering_enabled: ordering.has(String(item.business_user_id)),
         ...(place ? { location: { id: place.id, name: place.name } } : {}),
+        // Where it would be picked up, also of a shop with one place, which is named nowhere.
+        place_id: place?.id ?? placeOf.toPickUp(item)[0]?.id ?? null,
       },
     };
   });
