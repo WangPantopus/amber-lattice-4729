@@ -8,6 +8,7 @@ import { toast } from '@/components/ui/toast-store';
 import { formatCents, parseDollars, requestId } from '@/components/money/money';
 import { orderProblem } from '@/components/storefront/storeWords';
 import { useSettling } from '@/components/takenCareOf/useSettling';
+import { useSheetOrder } from './useSheetOrder';
 import { forgetRefund, keepRefund, unsettledRefund, type SentRefund } from './unsettledRefunds';
 
 /** Giving money back on a paid order (finance.manage): all that is left, or a part. The money engine says what is possible. */
@@ -33,6 +34,8 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
   const [said, setSaid] = useState<string | null>(null);
   /** Nothing more is done from this sheet. */
   const [over, setOver] = useState(false);
+  // Somebody else can deliver it, or leave something out, while this is open. What is sent, lost or changed already is told apart below.
+  const { delivery, status: statusNow } = useSheetOrder(businessId, opened, busy || Boolean(unsettled || gone || changed || said) || order !== opened, onClose);
   const cents = part ? parseDollars(amount) : null;
   const ok = !part || (cents !== null && cents >= 50 && cents <= order.total_cents);
   const before = (order.refunded_cents ?? 0) > 0;
@@ -165,6 +168,9 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
         </div>
         {order.gift_card && <p className="text-sm text-app-text-secondary">A gift card paid {order.gift_card.applied_text} of this. That goes back to the gift card first{order.amount_due_cents ? ', then to their card' : ''}.</p>}
         {!part && order.refund_ask?.refund_note && <p className="text-sm font-semibold text-app-text" data-testid="refund-ends-order">{order.refund_ask.refund_note}</p>}
+        {delivery && ['accepted', 'preparing', 'ready'].includes(statusNow) && (!part || (cents !== null && (Boolean(order.gift_card) || cents >= order.total_cents - (order.refunded_cents ?? 0)))) && (
+          <p className="text-sm font-semibold text-app-text" data-testid="refund-ends-delivery">{part && order.gift_card && cents! < order.total_cents - (order.refunded_cents ?? 0) ? 'If nothing more can go back after this, it cancels the order.' : 'This cancels the order.'}{delivery.state === 'out' ? ` ${delivery.by?.first_name ?? 'Whoever has it'} is told to bring it back.` : ''}</p>
+        )}
         {part && (
           <div>
             <label htmlFor="order-refund" className="mb-1 block text-xs text-app-text-secondary">Amount. A tip stays with the business.</label>

@@ -1,10 +1,10 @@
 import { Fragment } from 'react';
-import type { BuyerOrder, OrderPreview, PreviewFulfillment } from '@pantopus/api/endpoints/storefrontOrders';
+import type { BuyerOrder, OrderFulfillment, OrderPreview, PreviewFulfillment } from '@pantopus/api/endpoints/storefrontOrders';
 
 type Priced = Pick<OrderPreview | BuyerOrder,
   'subtotal_text' | 'discount_cents' | 'discount_text' | 'tax_cents' | 'tax_text' | 'tip_cents' | 'tip_text' | 'total_text'> & {
-  /** What bringing it costs; `tax_known` false: the tax isn't in the total yet. */
-  fulfillment?: Pick<PreviewFulfillment, 'fee_text' | 'tax_known'>;
+  /** What bringing it costs, of a bag or of an order. `tax_known` false, in a bag: the tax isn't in the total yet. */
+  fulfillment?: Pick<OrderFulfillment, 'mode' | 'label' | 'fee_text'> & { big_items?: OrderFulfillment['big_items']; tax_known?: PreviewFulfillment['tax_known'] };
 };
 
 /** A gift card's part of the total, and what is left for the buyer's card. */
@@ -30,12 +30,15 @@ export default function PriceLines({ priced, couponLabel, reward = false, giftCa
       <dd className={`shrink-0 tabular-nums ${tone}`}>{text}</dd>
     </div>
   );
-  const taxOpen = priced.fulfillment?.tax_known === false;
+  // A pickup costs nothing extra, and says nothing of it.
+  const way = priced.fulfillment && priced.fulfillment.mode !== 'pickup' ? priced.fulfillment : null;
+  const taxOpen = way?.tax_known === false;
   return (
     <dl className={className} data-testid="price-lines">
       {row('Subtotal', priced.subtotal_text)}
       {priced.discount_cents > 0 && row(reward ? 'Loyalty reward' : couponLabel ? `Coupon (${couponLabel})` : 'Coupon', priced.discount_text.replace(/^-/, '−'), 'text-green-700')}
-      {priced.fulfillment && row('Delivery', priced.fulfillment.fee_text)}
+      {way && row(way.label ?? (way.mode === 'shipping' ? 'Shipping' : 'Delivery'), way.fee_text)}
+      {way?.big_items?.map((item, index) => <Fragment key={item.catalog_item_id ?? index}>{row(item.label ?? `Big item: ${item.name}`, item.charge_text)}</Fragment>)}
       {taxOpen ? row('Tax', 'Once we know the address') : priced.tax_cents !== null && priced.tax_cents > 0 && priced.tax_text !== null && row('Tax', priced.tax_text)}
       {priced.tip_cents > 0 && row('Tip', priced.tip_text)}
       {feeLine && row('Pantopus fee', '$0.00', 'text-green-700')}

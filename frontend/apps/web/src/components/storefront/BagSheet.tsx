@@ -199,7 +199,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
       : slot ? { scheduled_for_at: slot.start_at, pickup_window_end_at: slot.end_at } : {}),
   }), [bringing, delivery.time, locationId, carSide, mode, ready, tipCents, coupon, wayIn, slot, wantsReward, giftCard]);
   // A bag Pantopus suggested (contract 14, section 5): whether its price moved since. Never with only a part of it.
-  const seen = wayIn === 'assistant' && wrong.length === 0 && !bringing ? seenCents : null;
+  const seen = (wayIn === 'assistant' || wayIn === 'mcp_agent') && wrong.length === 0 && !bringing ? seenCents : null;
   // Where it goes is never in here, as this is kept with the answer: only that it is another address than before.
   const wanted = JSON.stringify([seen === null ? input : { ...input, seen_total_cents: seen }, bringing ? delivery.version : 0]);
   const whereTo = useRef(delivery.address);

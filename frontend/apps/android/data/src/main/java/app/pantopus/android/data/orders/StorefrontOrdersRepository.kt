@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
@@ -312,6 +313,9 @@ open class StorefrontOrdersRepository
         open fun queueEvents(): Flow<BusinessOrderEventDto> =
             merge(socket.eventsOf("business:order:new"), socket.eventsOf("business:order:updated"))
                 .mapNotNull { json -> runCatching { eventAdapter.fromJson(json.toString()) }.getOrNull() }
+
+        /** The businesses whose orders this person no longer handles, as the server says so to their open screens. */
+        open fun queueEnded(): Flow<String> = socket.eventsOf("business:orders:ended").map { it.optString("business_id") }
 
         private companion object {
             const val PAGE = 20

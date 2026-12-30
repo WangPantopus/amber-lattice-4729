@@ -131,7 +131,7 @@ export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrd
     // It was answered, or the money is on its way, while the sheet was open.
     if (!CHOOSING.has(help.state)) return null;
     if (step.at === 'why') return { kind: 'decision', view: {
-      look: LOOKS.money, title: thing, line: [pickedUp ? `Picked up at ${pickedUp}` : `${shop}, order ${order.order_number}`, order.total_text].join(' · '),
+      look: LOOKS.money, title: thing, line: [pickedUp ? `${(order.delivery && order.status_text) || 'Picked up'} at ${pickedUp}` : `${shop}, order ${order.order_number}`, order.total_text].join(' · '),
       steps: { title: 'Was something wrong?', list: help.reasons.map(({ key, label }) => ({ label, onPress: () => setStep({ at: 'words', reason: key }) })) },
       others: [...(letterTo ? [{ label: letterTo.label, disabled: busy !== null, onPress: () => toTeam(step) }] : []), back(null)],
     } };

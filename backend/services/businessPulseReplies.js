@@ -574,6 +574,7 @@ async function prepareBusinessCommentHydration(comments, { postId, viewerUserId 
     planPostsRes,
     eventTypesRes,
     deletableBizIds,
+    originMarks,
   ] = await Promise.all([
     supabaseAdmin
       .from('User')
@@ -598,6 +599,8 @@ async function prepareBusinessCommentHydration(comments, { postId, viewerUserId 
     viewerUserId
       ? getBusinessIdsWithPermissions(viewerUserId, ['pulse.reply']).catch(() => [])
       : Promise.resolve([]),
+    // The server's word that it showed them these businesses here; answers none when it can't be read.
+    require('./businessCommerce/saleOrigin').marksOf(businessIds, { channels: ['pulse_reply'], userId: viewerUserId }),
   ]);
 
   const userMap = new Map((bizUsersRes.data || []).map((u) => [String(u.id), u]));
@@ -617,6 +620,7 @@ async function prepareBusinessCommentHydration(comments, { postId, viewerUserId 
     planPostMap,
     eventTypeMap,
     deletableSet,
+    originMarks,
   };
 }
 
@@ -739,6 +743,7 @@ function presentBusinessComment(comment, ctx) {
       profile_picture_url: avatarUrl,
       verified,
       href,
+      ...(ctx?.originMarks?.has(businessId) ? { origin_marks: ctx.originMarks.get(businessId) } : {}),
     },
     attachment: hydrateBusinessAttachment(rawAttachment, businessInfo, ctx || {
       postId: null, catalogMap: new Map(), planMap: new Map(), planPostMap: new Map(), eventTypeMap: new Map(),
