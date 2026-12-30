@@ -47,7 +47,10 @@ internal fun OfferToCompare(
                 listOfNotNull(
                     offer.needsText?.let { CrewDayRowText("Goes ahead", it) },
                     offer.rainDate?.let { CrewDayRowText("Rain date", it.dateText) },
-                    offer.expiresText?.let { CrewDayRowText("Offer ends", it.removePrefix("Offer ends ")) },
+                    // A day that opened stays open until its booking closes.
+                    offer.expiresText
+                        ?.takeIf { offer.openDay == null }
+                        ?.let { CrewDayRowText("Offer ends", it.removePrefix("Offer ends ")) },
                 ),
             lined = true,
         )

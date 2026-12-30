@@ -98,7 +98,7 @@ internal fun EachAnswers(
         },
     )
     // A home that reserved isn't told that it confirms the day itself.
-    if (reserved != null) CrewDayQuiet("They aren't part of your reservation. A yes here books nothing.") else HowYesWorks(request, running)
+    if (reserved != null) CrewDayQuiet("They aren't part of your reservation. A yes here books nothing.") else HowYesWorks(request)
     val reservable = if (reserved == null) running.filter { it.can.reserve } else emptyList()
     if (reservable.size > 1) {
         CrewDayCard(title = "Don't want to wait for one crew?") {
@@ -160,18 +160,15 @@ private const val CLOSED_NOTES = "crew_day_notes"
 private const val LAST_CLOSED = "reservation"
 
 @Composable
-private fun HowYesWorks(
-    request: CrewDayRequestDto,
-    running: List<CrewDayCompareOfferDto>,
-) = CrewDayQuiet(
-    listOfNotNull(
-        "Say yes to as many as you like.",
-        request.pool?.text?.takeIf(String::isNotBlank),
-        "A yes books nothing, holds nothing on a card and costs nothing. When a crew opens its day, you confirm the day, the work " +
-            "and the total yourself.",
-        "Star the one you like best: it is a wish, not a promise.".takeIf { running.any { it.works != null } },
-    ).joinToString(" "),
-)
+private fun HowYesWorks(request: CrewDayRequestDto) =
+    CrewDayQuiet(
+        listOfNotNull(
+            "Say yes to as many as you like.",
+            request.pool?.text?.takeIf(String::isNotBlank),
+            "A yes books nothing, holds nothing on a card and costs nothing. When a crew opens its day, you confirm the day, the " +
+                "work and the total yourself.",
+        ).joinToString(" "),
+    )
 
 @Composable
 private fun WorksForMe(
@@ -181,7 +178,8 @@ private fun WorksForMe(
     viewModel: CrewDayRequestViewModel,
 ) {
     val mine = offer.works?.takeIf { it.yes }
-    mine?.let { ItsPrice(it) }
+    // Below the tick, which so stays under the finger.
+    if (!offer.can.works) mine?.let { ItsPrice(offer, it) }
     if (offer.bookingOpen == false) offer.bookingText?.let { CrewDayQuiet(it) }
     if (!offer.can.works) return
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -199,19 +197,27 @@ private fun WorksForMe(
                 { viewModel.sayWorks(offer.id, CrewDayWorksBody(first = !mine.first)) },
                 "My first choice",
                 Modifier.testTag("crewDays.offer.first.${offer.id}"),
+                detail = "A wish, not a promise.",
                 multiple = true,
                 enabled = busy == null,
             )
+            ItsPrice(offer, mine)
         }
         CrewDayProblem(problem)
     }
 }
 
 @Composable
-private fun ItsPrice(mine: CrewDayWorksDto) {
+private fun ItsPrice(
+    offer: CrewDayCompareOfferDto,
+    mine: CrewDayWorksDto,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-        CrewDayHeading(mine.priceCents?.let(::crewDollars) ?: "Private quote")
-        mine.optionLabel?.let { CrewDayQuiet("For a home like yours: $it") }
+        // With one price it stands above already.
+        if (offer.priceOptions.size != 1 || offer.priceOptions.first().priceCents != mine.priceCents) {
+            CrewDayHeading(mine.priceCents?.let(::crewDollars) ?: "Private quote")
+            mine.optionLabel?.let { CrewDayQuiet("For a home like yours: $it") }
+        }
         val later = "It counts for the crew once there is a price for you.".takeIf { mine.priceState == "asked" }
         val said = listOfNotNull(mine.text, later).joinToString(" ")
         if (said.isNotEmpty()) Text(said, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
