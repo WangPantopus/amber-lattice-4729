@@ -77,6 +77,12 @@ final class MailCampaignComposerViewModel {
 
     /// What the business wants from it (a goal's key): it only chooses what is offered first.
     var goal: String?
+    /// "Sell what I have left" (MailComposerRemaining.swift): asked for an item, the item, and whether one was ever chosen.
+    var isChoosingItem = false
+    var sellItemId: String?
+    var hadSellItem = false
+    var itemHeadline: String?
+    var pausesWhenSoldOut = true
     /// `coupon`, `postcard` or `customer_note`.
     var format = "coupon"
     /// `percentage`, `fixed`, `free_item` or `bogo`.
@@ -277,7 +283,7 @@ final class MailCampaignComposerViewModel {
     /// A quiet line under the button saying why it is off.
     var hint: String? {
         switch step {
-        case .format: nil
+        case .format: isChoosingItem && sellItemId == nil ? "Choose what you have left." : nil
         case .offer: offerProblem
         case .audience: isNote ? nil : zipProblem
         case .budget: !isNote && budgetCents == nil ? "A budget here is from \(budgetRangeText)." : nil
@@ -288,7 +294,7 @@ final class MailCampaignComposerViewModel {
         guard !isWorking, prefill == .ready else { return false }
         switch step {
         case .format:
-            return true
+            return !isChoosingItem || sellItemId != nil
         case .offer:
             return offerProblem == nil
         case .audience:
@@ -333,6 +339,7 @@ final class MailCampaignComposerViewModel {
         } else if audienceMode == "own_customers" {
             audienceMode = "radius"
         }
+        matchSellItemToFormat()
     }
 
     /// Keeps what was typed inside the server's limits.

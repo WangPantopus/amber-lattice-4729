@@ -124,8 +124,7 @@ final class StorefrontPresenter {
     }
 
     private func open(itemId: String, on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
-        // The link of a batch opens its sheet in every state: open, sold out, too late or stopped.
-        if let found = page.storefront?.item(itemId), found.canOrder, found.whyNot == nil || found.batch != nil {
+        if let found = page.storefront?.item(itemId), found.canOrder {
             item = found
         } else {
             booking = page.services.first { $0.id == itemId }?.booking
@@ -176,12 +175,8 @@ struct StorefrontSheets: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(item: $presenter.item, onDismiss: { presenter.itemClosed() }, content: { item in
-                if let why = item.whyNot {
-                    StorefrontItemGoneSheet(item: item, why: why, shop: page.flatMap(StorefrontShop.init))
-                } else {
-                    StorefrontItemSheet(item: item, shop: page.flatMap(StorefrontShop.init)) { line in
-                        if let page { presenter.add(line, to: page, viewModel: viewModel) }
-                    }
+                StorefrontItemSheet(item: item, shop: page.flatMap(StorefrontShop.init)) { line in
+                    if let page { presenter.add(line, to: page, viewModel: viewModel) }
                 }
             })
             .sheet(item: $presenter.checkout, onDismiss: { Task { await viewModel.refresh() } }, content: {

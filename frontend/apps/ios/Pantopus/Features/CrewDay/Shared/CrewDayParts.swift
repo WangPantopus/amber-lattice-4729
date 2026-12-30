@@ -194,24 +194,6 @@ extension CrewDayStateCard where Content == EmptyView {
     }
 }
 
-/// "3 of 5 homes committed", drawn.
-struct CrewDayProgress: View {
-    let committed: Int
-    let needed: Int
-
-    var body: some View {
-        HStack(spacing: 6) {
-            ForEach(0..<max(needed, 0), id: \.self) { index in
-                Capsule()
-                    .fill(index < committed ? Theme.Color.success : Theme.Color.appBorderStrong)
-                    .frame(height: 8)
-            }
-        }
-        .accessibilityElement()
-        .accessibilityLabel("\(min(committed, needed)) of \(needed) homes committed")
-    }
-}
-
 /// A crew as households see it: only the checks Pantopus made, and real reviews.
 struct CrewDayCrewLine: View {
     let crew: CrewDayCrewDTO

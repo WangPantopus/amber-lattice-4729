@@ -376,7 +376,7 @@ data class CrewDayWorkDto(
 data class CrewDayOfferToSettleDto(
     val id: String = "",
     val kind: String = "",
-    /** `open`, `accepted`, `declined` or `replaced`. */
+    /** `open`, `accepted`, `declined`, `replaced`; to the crew also `checking` and `no_cover`: whether Pantopus has somebody on duty then. */
     val status: String = "",
     /** What is paid in the end, for a lower price. Zero is a real answer: nothing. */
     @Json(name = "total_cents") val totalCents: Int? = null,
@@ -393,6 +393,11 @@ data class CrewDayOfferToSettleDto(
     val pay: CrewDayPayDto? = null,
 ) {
     val isOpen: Boolean get() = status == "open"
+
+    val isChecking: Boolean get() = status == "checking"
+
+    /** Somebody still has to answer it. */
+    val waits: Boolean get() = isOpen || isChecking
 }
 
 /** A sum and a card the household says yes to: [text] stands beside the tap, and only then is the yes sent. */
@@ -457,6 +462,29 @@ data class CrewDayCaseCanDto(
     val withdraw: Boolean = false,
     /** Coming back to put it right; null from an older server. */
     val finish: Boolean? = null,
+)
+
+/** The days a crew may offer for coming back, and the hours it begins with. Null hours: those of the visit. */
+@JsonClass(generateAdapter = true)
+data class CrewDayReturnDaysDto(
+    val first: String = "",
+    /** The last one, included. */
+    val until: String = "",
+    @Json(name = "window_start") val windowStart: String? = null,
+    @Json(name = "window_end") val windowEnd: String? = null,
+    val text: String? = null,
+    /** Each of them with its own hours; null for a day from before the pilot. */
+    val dates: List<CrewDayReturnDayDto>? = null,
+)
+
+/** [atOnce] false: Pantopus is asked first whether somebody is on duty then. */
+@JsonClass(generateAdapter = true)
+data class CrewDayReturnDayDto(
+    val date: String = "",
+    @Json(name = "window_start") val windowStart: String = "",
+    @Json(name = "window_end") val windowEnd: String = "",
+    @Json(name = "hours_text") val hoursText: String? = null,
+    @Json(name = "at_once") val atOnce: Boolean = true,
 )
 
 @JsonClass(generateAdapter = true)
@@ -667,6 +695,9 @@ data class CrewDayCanAskDateDto(
     @Json(name = "until_text") val untilText: String = "",
     @Json(name = "first_date") val firstDate: String = "",
     @Json(name = "last_date") val lastDate: String = "",
+    /** The days and hours visits run for now; null: any day. */
+    @Json(name = "days_text") val daysText: String? = null,
+    @Json(name = "hours_text") val hoursText: String? = null,
     @Json(name = "card_text") val cardText: String = "",
     @Json(name = "total_cents") val totalCents: Int = 0,
     @Json(name = "card_last4") val cardLast4: String? = null,
