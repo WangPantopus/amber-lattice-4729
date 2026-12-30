@@ -17,6 +17,8 @@ final class CrewDayCardFlow {
     var problem: String?
     /// The code of the last refusal, where the server gave one.
     private(set) var refusal: String?
+    /// The card was sent and no clear answer came: it may still have been charged.
+    private(set) var isUnsure = false
     /// Saved by an earlier press: another press only sends it again.
     private var saved: String?
     private let sheet = StripePaymentSheetPresenter()
@@ -45,16 +47,19 @@ final class CrewDayCardFlow {
     ) async -> CrewDayVisitDTO? {
         guard !isWorking else { return nil }
         isWorking = true
-        (problem, refusal) = (nil, nil)
+        (problem, refusal, isUnsure) = (nil, nil, false)
         defer { isWorking = false }
+        var wasSent = false
         do {
             guard let setup = try await card(for: visitId) else { return nil }
+            wasSent = true
             let answer = try await send(setup)
             saved = nil
             return try await finish(answer, visitId: visitId)
         } catch {
             problem = CrewDayErrors.message(error)
             refusal = CrewDayErrors.code(error)
+            isUnsure = wasSent && CrewDayErrors.leavesOpen(error)
             // Another card is needed: the sheet is for a new one again.
             if ["CARD_DECLINED", "PAYMENT_METHOD_INVALID", "EXTRA_CARD_FAILED"].contains(refusal ?? "") { saved = nil }
             return nil
@@ -68,7 +73,7 @@ final class CrewDayCardFlow {
     }
 
     func forget() {
-        (saved, refusal) = (nil, nil)
+        (saved, refusal, isUnsure) = (nil, nil, false)
     }
 
     private func card(for visitId: String, button: String = "Use this card") async throws -> String? {

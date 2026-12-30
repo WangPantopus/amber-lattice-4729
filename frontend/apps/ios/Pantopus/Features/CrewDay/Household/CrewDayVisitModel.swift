@@ -182,21 +182,12 @@ final class CrewDayVisitModel {
             problem = card.problem
         } catch {
             problem = CrewDayErrors.message(error)
-            if Self.leavesOpen(error) { settle() }
+            if CrewDayErrors.leavesOpen(error) { settle() }
             await readAgain()
             // It went through all the same: only its answer was lost.
             if visit?.status == "paid" { problem = nil }
             // Or the page itself says now that it is being checked.
-            if Self.leavesOpen(error), visit?.payBeside("pay") == nil { problem = nil }
-        }
-    }
-
-    /// Whether the charge may still happen: the server couldn't say, or its answer never came.
-    private static func leavesOpen(_ error: any Error) -> Bool {
-        switch error as? APIError {
-        case .server: true
-        case let .transport(underlying): ![.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost].contains(underlying.code)
-        default: false
+            if CrewDayErrors.leavesOpen(error), visit?.payBeside("pay") == nil { problem = nil }
         }
     }
 
@@ -281,6 +272,14 @@ final class CrewDayVisitModel {
         if let booking {
             took(booking, done: nil)
             problem = card.problem
+        } else if visit?.status == "payment_failed", card.isUnsure {
+            // Nobody can say whether it was paid: no second try stands beside those words.
+            settle()
+            await readAgain()
+            sheet = nil
+            // It went through all the same, or the page itself says now that it is being checked.
+            let isSaid = visit?.status == "paid" || visit?.actions.contains { $0.key == "fix_card" } == false
+            problem = isSaid ? nil : card.problem
         } else if ["QUOTE_CHANGED", "REVIEW_PAYMENT", "HOLD_CHANGING"].contains(card.refusal ?? "") {
             // Nothing was asked of the bank. The terms as they are now, for another tap.
             await readAgain()

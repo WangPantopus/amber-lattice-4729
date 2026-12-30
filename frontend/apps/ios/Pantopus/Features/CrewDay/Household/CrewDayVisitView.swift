@@ -211,7 +211,7 @@ struct CrewDayVisitView: View {
         if let another = anotherCardFirst(visit) {
             VStack(spacing: Spacing.s3) {
                 if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
-                CrewDayActionButton(action: another, busy: model.busy) { model.open(.card) }
+                CrewDayActionButton(action: another, busy: model.isPaySettling ? "settling" : model.busy) { model.open(.card) }
             }
             .crewDaySection(.leading, 0)
         }
