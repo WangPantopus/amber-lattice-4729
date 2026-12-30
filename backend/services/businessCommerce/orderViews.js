@@ -71,6 +71,18 @@ function scheduleKeys(order, timeZone) {
 const dueOf = (order) => order.total_cents - (order.gift_card_applied_cents || 0);
 
 /**
+ * Whether an order is over because the clock closed it (orders.sweepStale), with nobody's word that it was picked up: neither the
+ * customer's code nor the shop's tap. The clock never closes one within a day of when it was accepted or its pickup window ended.
+ * An order from before the tap was recorded counts by that day alone.
+ */
+function unconfirmed(order) {
+  if (order.pickup_proof === 'unconfirmed') return true;
+  if (order.status !== 'completed' || order.pickup_proof === 'code' || order.handed_over_by_user_id || !order.completed_at) return false;
+  // A minute less than the day: the clock that looks and the one that writes the time are two.
+  return !(ms(order.completed_at) < Math.max(...[order.accepted_at, order.pickup_window_end_at].filter(Boolean).map(ms)) + DAY_MS - 60 * 1000);
+}
+
+/**
  * Where the order's money stands: see the addendum's O3 for the values. `gift`: what its gift card paid and got back
  * ({ paidCents, backCents }), or null.
  */
@@ -110,7 +122,7 @@ const NO_CARD_WORDS = { authorized: 'Nothing charged yet', released: 'Not charge
 
 function buyerStatusText(order, businessName, pickupText = null) {
   const name = businessName || 'the business';
-  if (order.pickup_proof === 'unconfirmed') return 'Closed';
+  if (unconfirmed(order)) return 'Closed';
   switch (order.status) {
     case 'pending_payment': return 'Finish paying to send your order';
     case 'placed': return `Waiting for ${name} to accept`;
@@ -135,6 +147,7 @@ function clock(at, timeZone) {
 }
 
 const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 /** status → [the card's step, its title, what it adds]. A step the apps don't know is drawn as its words alone. */
 const CARD_WORDS = {
   placed: ['sent', 'Order sent', 'Waiting for them to accept'],
@@ -155,7 +168,7 @@ const CARD_WORDS = {
  * Null for an order that was never sent.
  */
 function liveCard(order, timeZone) {
-  const words = !order.placed_at ? null : order.pickup_proof === 'unconfirmed' ? ['ended', 'Order closed'] : CARD_WORDS[order.status];
+  const words = !order.placed_at ? null : unconfirmed(order) ? ['ended', 'Order closed'] : CARD_WORDS[order.status];
   if (!words) return null;
   const [step, title, said = null] = words;
   const coming = step === 'accepted' || step === 'preparing';
@@ -207,7 +220,10 @@ function itemView(item) {
  * answer for this order, or null; `giftCards`: whether the reader may see it.
  */
 function core(order, items, payment, { timeZone = null, gift = null, giftCards = false } = {}) {
-  const state = paymentState(order, payment, gift);
+  const closed = unconfirmed(order);
+  const said = paymentState(order, payment, gift);
+  // Without a code "Picked up" says that the money was taken too. The clock says neither.
+  const state = closed && said === 'collected_at_pickup' && !order.counter_paid_at ? 'not_collected' : said;
   const due = dueOf(order);
   return {
     id: order.id,
@@ -240,10 +256,10 @@ function core(order, items, payment, { timeZone = null, gift = null, giftCards =
     payment_state: state,
     // An order no card was asked for has no card hold to speak of.
     payment_state_text: (order.payment_mode === 'prepaid' && !payment && due === 0 && (order.total_cents === 0 && state === 'paid' ? 'Nothing to pay' : NO_CARD_WORDS[state]))
-      || (order.pickup_proof === 'unconfirmed' && state === 'not_collected' ? 'Payment not recorded' : PAYMENT_WORDS[state]),
+      || (closed && state === 'not_collected' ? 'Payment not recorded' : PAYMENT_WORDS[state]),
     // Handed over with the customer's four digits (pickupCode.js), and how it was in the end: code, none, unconfirmed.
     pickup_code_required: order.pickup_code_required === true,
-    pickup_proof: order.pickup_proof || null,
+    pickup_proof: closed ? 'unconfirmed' : order.pickup_proof || null,
   };
 }
 
@@ -257,7 +273,7 @@ function refundedOf(payment, gift = null) {
 function rowAmount(order, state, back) {
   if (back.refunded_cents >= order.total_cents && back.refunded_cents > 0) return `${back.refunded_text} refunded`;
   if (back.refunded_cents > 0) return `${money(order.total_cents)}, ${back.refunded_text} refunded`;
-  return ['released', 'not_collected'].includes(state) ? 'Not charged' : money(order.total_cents);
+  return ['released', 'not_collected'].includes(state) && !unconfirmed(order) ? 'Not charged' : money(order.total_cents);
 }
 
 /** The same for the business: what it gave back stays what it gave back, with words beside it that hold in every app. */
@@ -330,6 +346,8 @@ function guestOutline(order, business) {
     id: order.id,
     status: order.status,
     status_text: buyerStatusText(order, business?.name),
+    // Only what "Closed" says already, for the page not to draw it as picked up.
+    pickup_proof: unconfirmed(order) ? 'unconfirmed' : null,
     payment_mode: order.payment_mode,
     placed_at: iso(order.placed_at),
     accept_deadline_at: order.status === 'placed' ? iso(order.accept_deadline_at) : null,
@@ -401,7 +419,7 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
     // When preparing must start, and whether there is nothing to do yet (more than the reminder's 30 minutes before it).
     start_prep_at: prepStart === null ? null : new Date(prepStart).toISOString(),
     scheduled_hold: prepStart !== null && order.status === 'accepted' && nowMs < prepStart - pickupSlots().PREP_ALERT_MINUTES * 60 * 1000,
-    status_text: order.pickup_proof === 'unconfirmed' ? 'Closed' : BUSINESS_STATUS_WORDS[order.status] || order.status,
+    status_text: unconfirmed(order) ? 'Closed' : BUSINESS_STATUS_WORDS[order.status] || order.status,
     customer: {
       first_name: customer?.first_name || (order.customer_user_id ? 'Customer' : 'Guest'),
       is_guest: !order.customer_user_id,
@@ -652,6 +670,6 @@ async function businessViews(businessUserId, orders, { perms = {}, payoutReady =
 
 module.exports = {
   OPEN, CLOSED, RELEASED, NO_SHOW_GRACE_MS, iso, paymentState, buyerView, guestOutline, withoutPickup, businessView, buyerViews, businessViews, allowedActions, canRefund,
-  noShowFromMs, scheduleKeys, pickupZones, clock, liveCard,
+  noShowFromMs, scheduleKeys, pickupZones, clock, liveCard, unconfirmed,
   itemsOf, paymentsOf, customerCards, businessCards, reviewFor, guestFirstName, verifiedHomes, byIds, itemView, giftOf, dueOf,
 };

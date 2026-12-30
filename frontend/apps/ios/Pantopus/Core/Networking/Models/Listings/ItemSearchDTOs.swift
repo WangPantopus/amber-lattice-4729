@@ -43,10 +43,13 @@ public struct SavedItemSearchDTO: Decodable, Sendable, Hashable, Identifiable {
     public let longitude: Double?
     public let radiusMiles: Double?
     public let createdAt: String?
+    /// When a shop watch ends; its owner may have chosen more than 30 days.
+    public var endsAt: String?
 
     enum CodingKeys: String, CodingKey {
         case id, query, filters, latitude, longitude
         case createdAt = "created_at"
+        case endsAt = "ends_at"
         case notify = "notify_new_matches"
         case radiusMiles = "radius_miles"
     }
