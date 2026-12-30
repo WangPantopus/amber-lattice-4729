@@ -29,6 +29,8 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
   const [gone, setGone] = useState<{ title: string; line: string | null; yes: string; no: string } | null>(null);
   /** Something else was refunded meanwhile: said before anything can be sent again. */
   const [changed, setChanged] = useState<string | null>(null);
+  /** Refused, and nothing is left to refund here: what the server said of it, which may be that the money did go back. */
+  const [said, setSaid] = useState<string | null>(null);
   /** Nothing more is done from this sheet. */
   const [over, setOver] = useState(false);
   const cents = part ? parseDollars(amount) : null;
@@ -36,14 +38,14 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
   const before = (order.refunded_cents ?? 0) > 0;
   /** Asked only of a refund that brings back all there is. */
   const reward = order.reward_back && (!part || (cents !== null && cents >= order.reward_back.all_back_cents)) ? order.reward_back : null;
-  /** Refunded meanwhile by somebody else, so that nothing more can go back here. */
+  /** Refunded meanwhile, by somebody else or by this very refund, so that nothing more can go back here. */
   const nothingLeft = order !== opened && !order.can_refund;
   const allBack = (order.refunded_cents ?? 0) >= order.total_cents;
   /** A part of this refund may have reached the gift card before it was refused: the server's sentence says it. */
   const onGiftCard = (order.gift_card?.refunded_cents ?? 0) > (opened.gift_card?.refunded_cents ?? 0);
 
   // The question comes where the button was, and the sheet itself under the finger that opened it: a double click answers neither.
-  const shown = unsettled ? 'unsettled' : gone ? 'gone' : changed ? 'changed' : 'form';
+  const shown = unsettled ? 'unsettled' : gone ? 'gone' : said ? 'said' : changed ? 'changed' : 'form';
   const acted = useRef(true);
   const settling = useSettling(`${shown}:${order.refunded_cents ?? 0}`, acted);
   const question = useRef<HTMLParagraphElement>(null);
@@ -88,6 +90,13 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
         const asks = refused.code === 'ASK_GONE' && confirm ? confirm : null;
         setGone(asks);
         if (asks) setAnswers(null); else setProblem(refused.text);
+        // Any other no: once nothing is left to refund, the button goes and the server's sentence stays. Where a part still can go back, both stay.
+        if (!asks && !now && [409, 422].includes(status)) {
+          const stands = await storefrontOrders.getQueueOrder(businessId, order.id).then((answer) => answer.order, () => null);
+          // What somebody else refunded meanwhile isn't slipped in here: the next try asks about it first.
+          if (stands && (!stands.can_refund || stands.refunded_cents === order.refunded_cents)) setOrder(stands);
+          if (stands && !stands.can_refund) setSaid(refused.text);
+        }
         // The order as it stands, for the lists behind this sheet.
         if (status === 409) onStale();
       }
@@ -135,7 +144,7 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
   if (nothingLeft) {
     return (
       <BottomSheet open overTable onClose={onClose} title={`Refund ${order.order_number}`} footer={<button {...settling} type="button" onClick={onClose} className={`${plain} w-full`}>Close</button>}>
-        <p role="alert" className="text-[15px] font-semibold leading-6 text-app-text" data-testid="refund-all-back">{allBack ? 'All of it is refunded now.' : 'Nothing more can be refunded here now.'}<span className="mt-1 block font-normal">{onGiftCard && !changed ? problem : `${changed ?? 'Somebody refunded it meanwhile.'} Nothing went back this time.`}</span></p>
+        <p role="alert" className="text-[15px] font-semibold leading-6 text-app-text" data-testid="refund-all-back">{allBack ? 'All of it is refunded now.' : 'Nothing more can be refunded here now.'}<span className="mt-1 block font-normal">{said ?? (onGiftCard && !changed ? problem : `${changed ?? 'Somebody refunded it meanwhile.'} Nothing went back this time.`)}</span></p>
       </BottomSheet>
     );
   }
