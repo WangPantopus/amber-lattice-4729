@@ -379,41 +379,6 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         }
     }
 
-    /// The day's saved form, to change it or start another like it.
-    struct Form: Decodable, Hashable {
-        @KeptPart var center: CrewDayPoint?
-        @Kept var radiusM: Int
-        @Kept var windowStart: String
-        @Kept var windowEnd: String
-        @Kept var commitment: String
-        @KeptPart var decideBy: String?
-        @KeptPart var bookingClosesAt: String?
-        @Kept var showCount: Bool
-        @KeptPart var minutesPerHome: Int?
-        @KeptList var busy: [CrewDayBusy]
-        @Kept var replyHours: Int
-        @Kept var taxRateBp: Int
-        /// The crew said that this work isn't taxed; nil from a server that doesn't ask.
-        @KeptPart var notTaxed: Bool?
-        /// What stands about the tax, or that it is still to be said.
-        @KeptPart var taxText: String?
-
-        private enum CodingKeys: String, CodingKey {
-            case center, commitment, busy
-            case radiusM = "radius_m"
-            case windowStart = "window_start"
-            case windowEnd = "window_end"
-            case decideBy = "decide_by"
-            case bookingClosesAt = "booking_closes_at"
-            case showCount = "show_count"
-            case minutesPerHome = "minutes_per_home"
-            case replyHours = "reply_hours"
-            case taxRateBp = "tax_rate_bp"
-            case notTaxed = "not_taxed"
-            case taxText = "tax_text"
-        }
-    }
-
     let offer: CrewDayOfferDTO
     let card: CrewDayCardDTO
     let form: Form
@@ -431,6 +396,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     @KeptList var groups: [Group]
     @KeptList var routes: [Route]
     @KeptPart var runningLate: CrewDayRunningLateDTO?
+    @KeptPart var walkUps: CrewDayWalkUpsDTO?
     @KeptPart var rain: Rain?
     @KeptPart var rainCheck: RainCheck?
     @KeptPart var paidRoutes: CrewDayPaidRoutesDTO?
@@ -451,6 +417,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         case canEdit = "can_edit"
         case onRoute = "on_route"
         case runningLate = "running_late"
+        case walkUps = "walk_ups"
         case managerPhone = "manager_phone"
         case editableFields = "editable_fields"
         case cancelText = "cancel_text"
@@ -479,6 +446,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         _groups = try container.decode(KeptList<Group>.self, forKey: .groups)
         _routes = try container.decode(KeptList<Route>.self, forKey: .routes)
         _runningLate = try container.decode(KeptPart<CrewDayRunningLateDTO>.self, forKey: .runningLate)
+        _walkUps = try container.decode(KeptPart<CrewDayWalkUpsDTO>.self, forKey: .walkUps)
         _rain = try container.decode(KeptPart<Rain>.self, forKey: .rain)
         _rainCheck = try container.decode(KeptPart<RainCheck>.self, forKey: .rainCheck)
         _paidRoutes = try container.decode(KeptPart<CrewDayPaidRoutesDTO>.self, forKey: .paidRoutes)

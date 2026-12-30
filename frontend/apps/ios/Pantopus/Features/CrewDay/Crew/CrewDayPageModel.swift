@@ -24,6 +24,8 @@ final class CrewDayPageModel {
     private(set) var phase = CrewDayPhase<CrewDayDetailDTO>.loading
     private(set) var busy: String?
     var problem: String?
+    /// The step that was refused last.
+    private(set) var problemKey: String?
     /// The code of a refused step at the next stop, where more than its words helps.
     private(set) var problemCode: String?
     /// What the server says is left to do about it: `new_time` or `release`.
@@ -89,6 +91,7 @@ final class CrewDayPageModel {
             if let words = said?(answer.result) { toast = ToastMessage(text: words, kind: .success) }
         } catch {
             problem = CrewDayErrors.message(error)
+            problemKey = key
         }
     }
 
@@ -104,6 +107,7 @@ final class CrewDayPageModel {
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             if let tap = CrewDayTap(key) { toast = ToastMessage(text: tap.said, kind: .success) }
         } catch {
+            problemKey = key
             problemCode = CrewDayErrors.code(error)
             problemNext = CrewDayErrors.next(error)
             // Outside its hours the home was asked instead: nothing went wrong, and it answers by itself.
