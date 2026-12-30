@@ -33,6 +33,7 @@ const SOON_DAYS = 53;
 const OFFER_DAYS = { least: 3, usual: 14 };
 // A private price comes with its own step; until then such a yes is kept and not counted.
 const COUNTED = ['listed'];
+const NO_TABLE = ['42P01', 'PGRST205'];
 const nowIso = () => new Date().toISOString();
 const refuse = (code, message) => new CrewDayError(409, code, message);
 const listOf = (name) => new Set(String(process.env[name] || '').toLowerCase().split(',').map((one) => one.trim()).filter(Boolean));
@@ -141,24 +142,29 @@ async function forget(requestId, userId, homeId = null) {
   if (homeId) query = query.eq('home_id', homeId);
   const { error } = await query;
   // A database from before the table has none of them.
-  if (error && !['42P01', 'PGRST205'].includes(error.code)) throw store.unavailable('pool_forget', error);
+  if (error && !NO_TABLE.includes(error.code)) throw store.unavailable('pool_forget', error);
 }
 
-/** The clock's run: a yes that wasn't renewed goes after 60 days, and its home hears a week before, while the offer still runs. */
+/**
+ * The clock's run: a yes that wasn't renewed goes after 60 days, also while the switch is off, and its home hears a week before, while the
+ * offer still runs.
+ */
 async function run(now = Date.now()) {
-  if (!setting.on()) return { yeses_ended: 0, yeses_told: 0 };
   const at = (days) => new Date(now - days * DAY_MS).toISOString();
-  const { data: soon, error: unread } = await supabaseAdmin.from('CrewDayAcceptance').select('id, user_id, updated_at, proposal:proposal_id!inner(id, request_id, business_user_id, service_date, status, expires_at)').eq('proposal.status', 'pending').gt('proposal.expires_at', new Date(now).toISOString()).lte('updated_at', at(SOON_DAYS)).gt('updated_at', at(KEPT_DAYS)).limit(300);
+  const { count, error } = await supabaseAdmin.from('CrewDayAcceptance').delete({ count: 'exact' }).lte('updated_at', at(KEPT_DAYS));
+  // A database from before the table has none of them.
+  if (error && NO_TABLE.includes(error.code)) return { yeses_ended: 0, yeses_told: 0 };
+  if (error) throw store.unavailable('pool_ended', error);
+  const result = { yeses_ended: count || 0, yeses_told: 0 };
+  if (!setting.on()) return result;
+  const { data: soon, error: unread } = await supabaseAdmin.from('CrewDayAcceptance').select('id, user_id, updated_at, proposal:proposal_id!inner(id, request_id, business_user_id, service_date, status, expires_at)').eq('proposal.status', 'pending').gt('proposal.expires_at', new Date(now).toISOString()).lte('updated_at', at(SOON_DAYS)).limit(300);
   if (unread) throw store.unavailable('pool_soon', unread);
-  let told = 0;
   for (const row of soon || []) {
     const request = await store.getDay(row.proposal.request_id, { kind: 'request' }); // eslint-disable-line no-await-in-loop -- few
     // Once for each yes, by its key.
-    if (request && await require('./notices').yesEnding(request, row, new Date(Date.parse(row.updated_at) + KEPT_DAYS * DAY_MS)).catch((err) => { logger.warn('crewDay.yes_ending_untold', { error: err.message }); return false; })) told += 1; // eslint-disable-line no-await-in-loop
+    if (request && await require('./notices').yesEnding(request, row, new Date(Date.parse(row.updated_at) + KEPT_DAYS * DAY_MS)).catch((err) => { logger.warn('crewDay.yes_ending_untold', { error: err.message }); return false; })) result.yeses_told += 1; // eslint-disable-line no-await-in-loop
   }
-  const { count, error } = await supabaseAdmin.from('CrewDayAcceptance').delete({ count: 'exact' }).lte('updated_at', at(KEPT_DAYS));
-  if (error) throw store.unavailable('pool_ended', error);
-  return { yeses_ended: count || 0, yeses_told: told };
+  return result;
 }
 
 module.exports = { setting, isPooled, takesPart, street, homesOf, yesesTo, reaches, mine, works, countFor, neighborsSay, forget, run, OFFER_DAYS, KEPT_DAYS, EACH_TEXT, FREE_TEXT, CLOSED_TEXT, CREW_CLOSED_TEXT };
