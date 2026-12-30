@@ -154,13 +154,17 @@ async function repriceAfterPartialRefund(paymentId) {
   let { data: payment } = await supabaseAdmin.from('Payment').select('*').eq('id', paymentId).maybeSingle();
   if (!isBusinessRepriceablePayment(payment)) return payment;
   if (payment.payment_status !== 'refunded_partial' || !(payment.refunded_amount > 0)) return payment;
+  // A payment may have moved on since the refund was requested. Recovery
+  // needs the original paid share, even if only the transfer ID is known.
+  const visit = hasVisitTerms(payment.metadata);
+  if (visit && (payment.transfer_completed_at || payment.stripe_transfer_id)) return payment;
   if (String(payment.metadata?.repriced_refunded_amount ?? '') === String(payment.refunded_amount)) return payment;
   if (cardFeeOwedByBusiness(payment) && !payment.metadata?.card_fee_reported_at) {
     payment = (await stripeService().settleCardFeeShare(paymentId)) || payment;
     if (!payment.metadata?.card_fee_reported_at) throw new Error('The card fee is not reported yet');
   }
   const priced = repricedShare(payment);
-  const { data, error } = await supabaseAdmin.from('Payment').update({
+  let update = supabaseAdmin.from('Payment').update({
     amount_platform_fee: priced.platformFeeCents,
     amount_to_payee: priced.toPayeeCents,
     metadata: {
@@ -173,8 +177,20 @@ async function repriceAfterPartialRefund(paymentId) {
       original_platform_fee_cents: payment.metadata?.original_platform_fee_cents ?? payment.amount_platform_fee,
       original_to_payee_cents: payment.metadata?.original_to_payee_cents ?? payment.amount_to_payee,
     },
-  }).eq('id', paymentId).eq('refunded_amount', payment.refunded_amount).select().maybeSingle();
+  }).eq('id', paymentId).eq('refunded_amount', payment.refunded_amount);
+  if (visit) {
+    if (!payment.updated_at) throw new Error('Could not verify the current visit payment');
+    update = update.eq('updated_at', payment.updated_at).eq('payment_status', 'refunded_partial')
+      .is('transfer_completed_at', null).is('stripe_transfer_id', null);
+  }
+  const { data, error } = await update.select().maybeSingle();
   if (error) throw new Error(`Failed to re-price the payment: ${error.message}`);
+  if (visit && !data) {
+    const current = await readPayment(paymentId);
+    if (current && (current.transfer_completed_at || current.stripe_transfer_id
+      || (current.refunded_amount > 0 && current.metadata?.repriced_refunded_amount === current.refunded_amount))) return current;
+    throw new Error('The visit payment changed before it could be re-priced');
+  }
   return data || payment;
 }
 
