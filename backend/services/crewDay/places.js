@@ -121,14 +121,20 @@ async function keep(given) {
   throw store.unavailable('places', new Error('it kept changing'));
 }
 
-/** The crew sets another number on a day that is open: { capacity, pilot }, or nothing when it is the number that stands. */
-async function change(day, capacity) {
-  if (capacity === day.capacity || !day.minutes_per_home) return { capacity };
+/**
+ * The crew sets another number on a day that is open: { capacity, pilot }, or nothing when it is the number that stands. `minutes`: what the longest kind of home
+ * takes from now on, when that changes with it: then the number that stands has to fit as well.
+ */
+async function change(given, capacity, minutes = given.minutes_per_home) {
+  const longer = minutes > (given.minutes_per_home || 0);
+  if (!minutes || (capacity === given.capacity && !longer)) return { capacity };
+  const day = { ...given, minutes_per_home: minutes };
   const { later } = await worked(day);
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => rules.COMMITTED.includes(b.status));
   const fits = fitting(day, later, rows.filter((b) => b.service_date === day.service_date)) + rows.filter((b) => b.service_date !== day.service_date).length;
   // Fewer than before is always possible.
-  if (capacity > day.capacity && capacity > fits) throw new CrewDayError(422, 'VALIDATION', `${fits ? `Only ${homes(fits)} of ${day.minutes_per_home} minutes ${fits === 1 ? 'fits' : 'fit'} that day.` : `No other home of ${day.minutes_per_home} minutes fits that day.`}${because(later)}`, { field: 'capacity' });
+  if ((capacity > day.capacity || longer) && capacity > fits) throw new CrewDayError(422, 'VALIDATION', `${fits ? `Only ${homes(fits)} of ${day.minutes_per_home} minutes ${fits === 1 ? 'fits' : 'fit'} that day.` : `No other home of ${day.minutes_per_home} minutes fits that day.`}${because(later)}`, { field: 'capacity' });
+  if (capacity === day.capacity) return { capacity };
   const { wanted: _wanted, room: _room, none: _none, jobs: _jobs, ...rest } = nowOf(day);
   return { capacity, pilot: { ...(day.pilot || {}), places: rest } };
 }
