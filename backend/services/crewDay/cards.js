@@ -89,7 +89,7 @@ function payText(day, booking) {
   const total = rules.formatMoney(booking.price_cents);
   const near = rules.holdsCards(day) && rules.hoursUntil(booking.service_date, booking.window_start, day.timezone) <= rules.holdHours(day);
   if (near && !day.confirmed_at) return `We hold ${total} on your card as soon as enough homes are in, which can be now, and charge it after the work.`;
-  return near ? `We hold ${total} on your card now and charge it after the work.` : `Nothing today. We hold ${total} ${rules.holdWords(day)} before the visit and charge it after the work.`;
+  return near ? `We hold ${total} on your card now and charge it after the work.` : `Nothing right now. We hold ${total} ${rules.holdWords(day)} before the visit and charge it after the work.`;
 }
 
 module.exports = { paysAsGuest, setup, chosen, label, consentText, extraConsent, payText };

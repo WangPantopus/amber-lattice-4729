@@ -34,10 +34,13 @@ function holdTime(booking, day) {
 function card(booking, day) {
   const total = m(booking.price_cents);
   const when = holdTime(booking, day);
+  const soon = near(booking, day) && rules.byHeldCards(day) && !day.confirmed_at;
   return [
-    step('reserve', 'When you reserve', when ? 'We save your card. Nothing is held.' : `We hold ${total} right away. Nothing is charged.`, 'next'),
+    // Inside the time for holds, this home may be the one that makes it enough: then its card holds at once, as it agrees to (./cards.js, consentText).
+    step('reserve', 'When you reserve', !when ? `We hold ${total} right away. Nothing is charged.`
+      : soon ? `We save your card. As soon as enough homes are in, which can be right away, we hold ${total} on it. If your card can't, we ask you to fix it.` : 'We save your card. Nothing is held.', 'next'),
     ...(day.confirmed_at || rules.byHeldCards(day) ? [] : [step('decide', rules.formatDeadline(day.decide_by, day.timezone), `The day needs ${day.min_homes} homes by then. If it falls short, you pay nothing.`, 'next')]),
-    ...(when ? [step('hold', when, `We hold ${total}. If your card can't, we ask you to fix it.`, 'next')] : []),
+    ...(when && !soon ? [step('hold', when, `We hold ${total}. If your card can't, we ask you to fix it.`, 'next')] : []),
     ...(!day.confirmed_at && rules.byHeldCards(day) ? [step('decide', rules.formatDeadline(day.decide_by, day.timezone), `The day goes ahead if ${day.min_homes} homes' cards hold by then. If not, any hold is let go and you pay nothing.`, 'next')] : []),
     step('look', 'After the work', 'You get photos and 24 hours to look.', 'next'),
     step('charge', 'Then', `We charge ${total}, unless you report a problem.`, 'next'),
