@@ -74,6 +74,14 @@ struct CrewDayRequestView: View {
             .crewDaySection(.leading, 1)
         }
         next(request).crewDaySection(.leading, 2)
+        if !request.otherWays.isEmpty {
+            CrewDayOtherWays(request: request, model: model, open: open).crewDaySection(.leading, 2)
+        }
+        if let word = request.nextWord, !word.text.isEmpty {
+            CrewDayQuietLine(icon: .clock, text: word.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .crewDaySection(.leading, 2)
+        }
         if !request.steps.isEmpty {
             CrewDayPanel(title: "What happened", identifier: "crewDay.steps") { CrewDayStepList(steps: request.steps) }
                 .crewDaySection(.trailing, 3)
@@ -116,7 +124,7 @@ struct CrewDayRequestView: View {
                 }
                 .accessibilityIdentifier("crewDay.request.renew")
             }
-            if request.can?.askOthers == true {
+            if request.can?.askOthers == true, !request.offersWay(.askOthers) {
                 PrimaryButton(title: "Ask other local crews too", isLoading: model.busy == "ask_others") {
                     await model.change("ask_others", .init(askOthers: true))
                 }

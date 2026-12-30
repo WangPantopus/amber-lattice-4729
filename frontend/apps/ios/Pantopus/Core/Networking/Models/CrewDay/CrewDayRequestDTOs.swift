@@ -38,6 +38,21 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
         @KeptPart var note: String?
     }
 
+    /// What else a home can do while no offer fits it.
+    struct Alternative: Decodable, Hashable {
+        /// `day`, `months`, `neighbors` or `ask_others`.
+        @Kept var key: String
+        @Kept var title: String
+        @Kept var text: String
+        /// The open day's, where it is one.
+        @KeptPart var code: String?
+    }
+
+    /// By when it hears again, in the server's words. No app works out such a time.
+    struct NextWord: Decodable, Hashable {
+        @Kept var text: String
+    }
+
     @Kept var id: String
     @Kept var service: String
     @Kept var serviceLabel: String
@@ -45,6 +60,9 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
     @Kept var status: String
     @Kept var statusText: String
     @KeptPart var lastNo: LastNo?
+    /// The best first; empty when there is nothing, or an offer fits.
+    @KeptList var alternatives: [Alternative]
+    @KeptPart var nextWord: NextWord?
     @KeptPart var answerNote: String?
     @KeptPart var crew: CrewDayCrewDTO?
     /// The day that answers it, once it is open.
@@ -62,7 +80,8 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
     @KeptPart var can: Can?
 
     private enum CodingKeys: String, CodingKey {
-        case id, service, status, crew, offer, months, fit, neighbors, offers, steps, joined, can
+        case id, service, status, crew, offer, months, fit, neighbors, offers, steps, joined, can, alternatives
+        case nextWord = "next_word"
         case serviceLabel = "service_label"
         case streetLabel = "street_label"
         case statusText = "status_text"

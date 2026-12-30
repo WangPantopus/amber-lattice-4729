@@ -167,6 +167,7 @@ struct CrewDaysMineView: View {
             CrewDayWords(text: request.crew?.name ?? "Any local crew", isQuiet: true)
             CrewDayChip(text: request.statusText, tone: request.offer != nil ? "good" : request.status == "no_crew" ? "neutral" : "info")
             if let note = request.answerNote, !note.isEmpty { CrewDayWords(text: note) }
+            if let word = request.nextWord, !word.text.isEmpty { CrewDayWords(text: word.text, isQuiet: true) }
             // A server that has a page for it keeps every step there.
             if request.can != nil, request.offer == nil, request.status != "no_crew" {
                 let live = request.offers.filter { $0.status == "pending" }.count
