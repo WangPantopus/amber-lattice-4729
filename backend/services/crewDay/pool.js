@@ -52,7 +52,9 @@ const pointOf = (r) => ({ latitude: Number(r.center_latitude), longitude: Number
 /** Every request of the same pool, this one first. */
 async function street(request) {
   if (!isPooled(request)) return [request];
-  const { data, error } = await supabaseAdmin.from('CrewDay').select('*').eq('kind', 'request').eq('status', 'requested').eq('service', request.service).eq('city', request.city).is('business_user_id', null).neq('id', request.id).order('created_at').limit(200);
+  const { data, error } = await supabaseAdmin.from('CrewDay').select('*').eq('kind', 'request').eq('status', 'requested').eq('service', request.service).eq('city', request.city)
+    // The street itself, however many others ask in this city. What stands for something in a pattern is only a letter here.
+    .ilike('street_label', request.street_label.replace(/[\\%_]/g, (one) => `\\${one}`)).is('business_user_id', null).neq('id', request.id).order('created_at').limit(200);
   if (error) throw store.unavailable('pool_street', error);
   return [request, ...(data || []).filter((one) => isPooled(one) && one.street_label.toLowerCase() === request.street_label.toLowerCase() && rules.distanceMeters(pointOf(one), pointOf(request)) <= rules.RADIUS_M.max)];
 }
