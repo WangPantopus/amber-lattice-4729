@@ -646,6 +646,11 @@ async function takeAll(offer, day) {
         if (reservation.status === 'assigned') await release(reservation, { from: ['assigned'], tell: false });
         continue; // eslint-disable-line no-continue -- it waits, ends by the clock, or leaves
       }
+      // The list is some moments old by now: a block since then keeps this home out, and only a visit that is there already goes by its own rules.
+      if (!rules.COMMITTED.includes((await visitOf(reservation))?.status) && await streetBlocks.across(reservation.user_id, offer.business_user_id)) {
+        if (reservation.status === 'assigned') await release(reservation, { from: ['assigned'], tell: false, tried: [String(offer.id)], without: option.id });
+        continue; // eslint-disable-line no-continue
+      }
       if (reservation.status === 'open') theirs = await assign(reservation, option);
       if (await toVisit(theirs, option, offer, day)) taken += 1;
     } catch (err) {
