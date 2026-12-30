@@ -7,7 +7,7 @@ import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { apiError, parseDollars } from '@/components/money/money';
 import { OfferTerms } from '../Offers';
 import OfferPreview, { clock } from './OfferPreview';
-import { limitsLine, limitsOf, outside } from './pilot';
+import { limitsLine, limitsOf, outside, usePilotDate } from './pilot';
 import TaxSaid, { TAX_ASK, rateOf, taxOpen } from './TaxSaid';
 import { Busy, Card, Choice, DollarInput, Field, Problem, Rows, StateCard, TextArea, TextInput, When, aboveFoot, besidePlus, crewButton, dollars, footBar, inputClass, quietButton, secondaryButton, toFirstMissing } from '../parts';
 
@@ -77,7 +77,7 @@ type StepKey = 'work' | 'prices' | 'preview';
 const STEPS: [StepKey, string, string][] = [['work', 'Work and time', ''], ['prices', 'Prices', '#prices'], ['preview', 'Preview', '#preview']];
 
 /** The date to offer if it rains: never held, so what else is on the calendar that day is said here. */
-function RainDate({ businessId, form, onChange, pilot, wrong }: { businessId: string; form: Form; onChange: (rain: Form['rain_date']) => void; pilot: crewDays.CrewDayPilot | null; wrong: ReturnType<typeof outside> }) {
+function RainDate({ businessId, form, onChange, said, wrong }: { businessId: string; form: Form; onChange: (rain: Form['rain_date']) => void; /** What the server says of this date. */ said: crewDays.CrewDayPilotDate | null; wrong: ReturnType<typeof outside> }) {
   const rain = form.rain_date ?? null;
   const after = (iso: string, days: number) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   const [jobs, setJobs] = useState<{ date: string; what: string[] } | null>(null);
@@ -95,7 +95,7 @@ function RainDate({ businessId, form, onChange, pilot, wrong }: { businessId: st
       <Choice crew type="checkbox" checked={Boolean(rain)} disabled={!form.service_date} onChange={() => onChange(rain ? null : { date: after(form.service_date, 1), window_start: form.window_start, window_end: form.window_end })} title="Offer a rain date" detail={form.service_date ? 'Each home chooses it or cancels free.' : 'Pick the date of the day first.'} />
       {rain && (
         <>
-          <Field label="Rain date" error={wrong.rain_date} hint={pilot?.rain_text}>{(p) => <TextInput {...p} type="date" min={after(form.service_date, 1)} max={after(form.service_date, 14)} value={rain.date} onChange={(e) => onChange({ ...rain, date: e.target.value })} />}</Field>
+          <Field label="Rain date" error={wrong.rain_date} hint={said?.note ?? undefined}>{(p) => <TextInput {...p} type="date" min={after(form.service_date, 1)} max={after(form.service_date, 14)} value={rain.date} onChange={(e) => onChange({ ...rain, date: e.target.value })} />}</Field>
           <div className="grid grid-cols-2 gap-4">
             <Field label="Rain date, from" error={wrong.rain_hours}>{(p) => <TextInput {...p} type="time" step={900} value={from} onChange={(e) => onChange({ ...rain, window_start: e.target.value })} />}</Field>
             <Field label="Rain date, until" error={wrong.rain_hours}>{(p) => <TextInput {...p} type="time" step={900} value={to} onChange={(e) => onChange({ ...rain, window_end: e.target.value })} />}</Field>
@@ -150,7 +150,8 @@ export const dropKept = (key: string) => { try { window.sessionStorage.removeIte
  * may still change (null: all of them). `fill` starts from the other jobs of the date, as hours, so only the time left is
  * offered.
  */
-export default function DayForm({ businessId, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit, pantopus = false, saved = false, steps = false, keepAs = null, offering = null }: {
+export default function DayForm({ businessId, dayId = null, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit, pantopus = false, saved = false, steps = false, keepAs = null, offering = null }: {
+  /** The saved day this form is for. */ dayId?: string | null;
   businessId: string; start: Form; list: Pick<crewDays.CrewDayList, 'services' | 'usual_prices' | 'limits'> & { /** What Pantopus keeps from a customer new to the crew. Null: whoever fills this in doesn't know the crew's rate. */ fee_pct: number | null } & Partial<Pick<crewDays.CrewDayList, 'readiness' | 'paid_routes' | 'templates' | 'pilot'>>; editable?: string[] | null; fill?: boolean; submitLabel: string; draftLabel?: string;
   onSubmit: (form: Form, open: boolean, said: { note: string; hours: number }) => Promise<void>; pantopus?: boolean; /** A day that is there already: what it still needs is asked when it opens. */ saved?: boolean;
   /** The street these terms are an offer to: its place and service are its own, and sending opens nothing. */ offering?: string | null;
@@ -162,7 +163,18 @@ export default function DayForm({ businessId, start: given, list, editable = nul
   const pilot = pantopus ? null : limitsOf(list.pilot);
   // A new day begins with the hours it may have.
   const [form, setForm] = useState(() => (pilot && !kept && !saved && !given.street_label && given.window_start === '08:00' && given.window_end === '14:00' ? { ...start, window_start: pilot.from, window_end: pilot.to } : start));
-  const wrong = outside(pilot, form);
+  const pilotDay = usePilotDate(businessId, form.service_date, { on: Boolean(pilot), day: dayId });
+  const rainDay = usePilotDate(businessId, form.rain_date?.date ?? '', { on: Boolean(pilot && form.service_date), day: dayId, rainFor: form.service_date });
+  const wrong = outside(pilot, form, pilotDay, rainDay);
+  // The hours a picked date begins with, as long as nobody has put in their own.
+  const begun = useRef({ from: form.window_start, to: form.window_end });
+  const [opens, closes] = [pilotDay?.ok ? pilotDay.from : null, pilotDay?.ok ? pilotDay.to : null];
+  useEffect(() => {
+    if (!opens || !closes || saved) return;
+    const was = begun.current;
+    begun.current = { from: opens, to: closes };
+    setForm((now) => (now.window_start === was.from && now.window_end === was.to ? { ...now, window_start: opens, window_end: closes } : now));
+  }, [opens, closes, saved]);
   const [typed, setTyped] = useState(start.street_label ? `${start.street_label}, ${start.city}` : '');
   const [jobs, setJobs] = useState<{ id: string; what: string; start: string; end: string; time_text: string }[] | null>(null);
   const [useTime, setUseTime] = useState(kept?.useTime ?? (fill || start.busy.length > 0 || start.minutes_per_home !== null));
@@ -355,7 +367,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
     <Pills legend="Maximum homes" name="crew-day-capacity" values={Array.from({ length: max }, (_, i) => i + 1).filter((n) => form.commitment !== 'conditional' || !can('min_homes') || n >= (form.min_homes ?? 2))} value={form.capacity} onPick={(n) => set({ capacity: n })}
       hint={fits !== null && form.capacity > fits ? <span className="text-app-error">{fits > 0 ? `Only ${fits} ${fits === 1 ? 'fits' : 'fit'} in the time you have left that day.` : 'Your other jobs take the whole window.'}</span> : 'When the route is full, homes can join a waitlist.'} />
   );
-  const rain = can('rain_date') && <RainDate businessId={businessId} form={form} pilot={pilot} wrong={wrong} onChange={(next) => set({ rain_date: next })} />;
+  const rain = can('rain_date') && <RainDate businessId={businessId} form={form} said={rainDay} wrong={wrong} onChange={(next) => set({ rain_date: next })} />;
   const priceIntro = <p className="text-sm leading-5 text-app-text-secondary">Totals homes pay, tax included. {feePct === null ? 'The crew sees what it keeps before it says yes.' : `From a customer new to you, Pantopus keeps ${feePct}% of the price before tax and pays the card's fee. What you keep is worked out from that. One who paid you before has another rate.`} The price stays the same if someone cancels.</p>;
   const priceRows = (
     <>

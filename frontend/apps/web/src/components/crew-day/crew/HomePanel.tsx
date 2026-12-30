@@ -16,8 +16,8 @@ import Thread from '../Thread';
 import { Busy, Card, Checks, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, crewButton, dollars, quietButton, secondaryButton } from '../parts';
 import { NamedDays } from '../AnotherDay';
 import AgreeToDay, { type AgreeTyped } from './AgreeToDay';
-import { boundBy, firstReturnDay, isUsual } from './pilot';
 import DatesForm from './DatesForm';
+import { boundBy, firstReturnDay } from './pilot';
 import { DamageForm, ManagerCall, StopForm, StopReportForm, Stopped, type StopTyped } from './Stop';
 
 type Home = crewDays.CrewDayHomePage;
@@ -149,19 +149,21 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
 
   const comeBack = home.problem?.return_days;
   const usual = boundBy(pilot);
+  /** What the server says of a day to come back. */
+  const returnOn = (date: string) => comeBack?.dates?.find((one) => one.date === date);
   /** Another day or hour: what was refused about the last one isn't about this one. */
   const pick = (next: typeof when) => { setProblem(''); setWhen(next); };
   const close = () => { if (step) drafts.current.set(step, { text, cents, minutes, photos, when }); setProblem(''); setStep(null); };
   const open = (next: Step) => {
     setProblem('');
     const kept = next ? drafts.current.get(next) : undefined;
-    if (kept) { setText(kept.text); setCents(kept.cents); setMinutes(kept.minutes); setPhotos(kept.photos); setWhen(next === 'finish' && comeBack && kept.when.date < comeBack.first ? { ...kept.when, date: firstReturnDay(usual, comeBack, home.day.timezone) } : kept.when); setStep(next); return; }
+    if (kept) { setText(kept.text); setCents(kept.cents); setMinutes(kept.minutes); setPhotos(kept.photos); setWhen(next === 'finish' && comeBack && kept.when.date < comeBack.first ? { ...kept.when, date: firstReturnDay(comeBack) } : kept.when); setStep(next); return; }
     setText(next === 'quote' ? home.scope || home.included.join('. ') : next === 'cant_get_in' ? OUTSIDE : '');
     setCents(next === 'quote' ? home.price_cents : null);
     setPhotos([]);
     setMinutes(null);
     if (next === 'extra' && home.extra_note) { setText(home.extra_note.description); setMinutes(home.extra_note.minutes); setPhotos(home.extra_note.photos ?? []); }
-    if (next === 'finish') setWhen(comeBack?.window_start && comeBack.window_end ? { date: firstReturnDay(usual, comeBack, home.day.timezone), from: comeBack.window_start, to: comeBack.window_end } : { date: today(home.day.timezone), from: home.day.window_start, to: home.day.window_end });
+    if (next === 'finish') setWhen(comeBack?.window_start && comeBack.window_end ? { date: firstReturnDay(comeBack), from: returnOn(firstReturnDay(comeBack))?.window_start ?? comeBack.window_start, to: returnOn(firstReturnDay(comeBack))?.window_end ?? comeBack.window_end } : { date: today(home.day.timezone), from: home.day.window_start, to: home.day.window_end });
     setStep(next);
   };
   const doing: Record<string, () => void> = {
@@ -198,7 +200,8 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
   const replaces = home.problem?.offer?.status === 'open';
   const waiting = home.problem?.offer?.status === 'checking';
   /** Not one of the usual times: somebody at Pantopus says first that they are there. */
-  const checked = Boolean(step === 'finish' && comeBack?.window_start && usual && when.date && !isUsual(usual, when));
+  const back = returnOn(when.date);
+  const checked = Boolean(step === 'finish' && back && (!back.at_once || when.from < back.window_start || when.to > back.window_end));
   const words = (label: string, hint: string | undefined, placeholder = '') => <Field label={label} hint={hint}>{(p) => <TextArea {...p} maxLength={500} value={text} placeholder={placeholder} onChange={(e) => setText(e.target.value)} />}</Field>;
   /** `missing`: what has to be there first, said when it is pressed without it. */
   const submit = (label: string, key: string, call: () => Promise<{ home: Home }>, missing: string | false = false, done?: string) => <><Problem>{problem}</Problem><button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => { if (missing) setProblem(missing); else void run(key, call, done); }}><Busy on={busy === key}>{label}</Busy></button></>;
@@ -238,7 +241,7 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
           {waiting && <Card title="Your offer"><div className="space-y-3"><StateCard tone="info" title="Pantopus is looking for somebody on duty" body="It is outside the usual hours. The household hasn't been asked yet." /><OfferBody problem={home.problem} side="crew" /></div></Card>}
           {home.problem.offer?.status === 'no_cover' && <Card title="Your offer"><div className="space-y-3"><StateCard tone="warn" title="Nobody at Pantopus is on duty then" body={home.problem.offer.cover_note ?? 'Offer another day, and the household is asked.'} /><OfferBody problem={home.problem} side="crew" /></div></Card>}
           {home.problem.offer?.status === 'open' && home.problem.return?.status !== 'reported' && <Card title="Your offer"><OfferBody problem={home.problem} side="crew" /></Card>}
-          {home.problem.return && <Card title={home.problem.return.status === 'booked' ? 'You come back' : 'Your return visit'}><p className="text-[0.9375rem] font-semibold leading-6 text-app-text">{home.problem.return.visit_text}</p>{home.problem.return.status === 'reported' && <div className="mt-2"><OfferBody problem={home.problem} side="crew" /></div>}{can?.finish_done && <button type="button" className={`${crewButton} mt-3`} onClick={() => open('returned')}>Add photos and report it finished</button>}</Card>}
+          {home.problem.return && <Card title={home.problem.return.status === 'booked' ? 'You come back' : 'Your return visit'}><p className="text-[0.9375rem] font-semibold leading-6 text-app-text">{home.problem.return.visit_text}</p>{home.problem.return.unsure_text && <p className="mt-1 text-sm font-medium leading-5 text-app-text">{home.problem.return.unsure_text}</p>}{home.problem.return.status === 'reported' && <div className="mt-2"><OfferBody problem={home.problem} side="crew" /></div>}{can?.finish_done && <button type="button" className={`${crewButton} mt-3`} onClick={() => open('returned')}>Add photos and report it finished</button>}</Card>}
           {can?.propose && !home.stop && <Card title={home.problem.offer ? 'Another answer' : 'Your answer'}><div className="space-y-2.5">
             {mayFinish && <button type="button" className={home.problem.offer ? secondaryButton : crewButton} onClick={() => open('finish')}>Offer to finish it</button>}
             {can.lower_price && <button type="button" className={secondaryButton} onClick={() => open('lower_price')}>Offer a lower price</button>}
@@ -298,7 +301,7 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
                   {submit('Send to my manager', 'extra_note', () => crewDays.noteExtra(home.id, { description: text.trim(), ...(minutes ? { minutes } : {}), ...(photos.length ? { photo_paths: photos.map((p) => p.path) } : {}) }), !text.trim() && 'Say what you found.', 'Your manager has it.')}</>}</>}
             {(replaces || waiting) && (step === 'finish' || step === 'lower_price') && <p className="rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text">{replaces ? 'The household is still deciding on an offer from your business.' : 'Pantopus is still looking at your other time.'} Sending this one replaces it.</p>}
             {step === 'finish' && <>
-              <Field label="Day" hint={comeBack?.text ?? undefined}>{(p) => <TextInput {...p} type="date" min={comeBack?.first ?? today(home.day.timezone)} max={comeBack?.until} value={when.date} onChange={(e) => pick({ ...when, date: e.target.value })} />}</Field>
+              <Field label="Day" hint={comeBack?.text ?? undefined}>{(p) => <TextInput {...p} type="date" min={comeBack?.first ?? today(home.day.timezone)} max={comeBack?.until} value={when.date} onChange={(e) => { const [was, next] = [returnOn(when.date), returnOn(e.target.value)]; const own = was && (when.from !== was.window_start || when.to !== was.window_end); pick({ ...when, date: e.target.value, ...(next && !own ? { from: next.window_start, to: next.window_end } : {}) }); }} />}</Field>
               <div className="grid grid-cols-2 gap-4"><Field label="From">{(p) => <TextInput {...p} type="time" step={900} value={when.from} onChange={(e) => pick({ ...when, from: e.target.value })} />}</Field><Field label="Until">{(p) => <TextInput {...p} type="time" step={900} value={when.to} onChange={(e) => pick({ ...when, to: e.target.value })} />}</Field></div>
               {checked && <p role="status" className="rounded-xl bg-app-surface-sunken p-3 text-sm leading-5 text-app-text">This is outside the usual hours. Pantopus looks for somebody on duty first, and only then asks the household.</p>}
               {words('Note to the household', 'No extra pay. They say yes first, and look again after.')}

@@ -19,7 +19,7 @@ export function AskForAnotherDay({ can, crewName, typed, busy, problem, onEdit, 
   const set = (i: number, change: Partial<Wish>) => { setDates(dates.map((d, j) => (j === i ? { ...d, ...change } : d))); };
   return (
     <form noValidate className="space-y-4 pb-4" onSubmit={(e) => { e.preventDefault(); if (dates.some((d) => !d.date)) { setPressed(true); e.currentTarget.querySelector<HTMLInputElement>('input[type="date"]:not([data-set])')?.focus(); return; } onAsk(dates, note.trim()); }}>
-      <p className="text-sm leading-5 text-app-text-strong">Your visit stays as it is until {crewName} agrees to a day you name here. No answer changes nothing. You can ask until {can.until_text}.</p>
+      <p className="text-sm leading-5 text-app-text-strong">Your visit stays as it is until {crewName} agrees to a day you name here. No answer changes nothing. You can ask until {can.until_text}.{can.days_text && ` For now this crew comes ${can.days_text}${can.hours_text ? `, ${can.hours_text}` : ''}.`}</p>
       {dates.map((d, i) => (
         <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2.5">
           <Field label={dates.length > 1 ? `Day ${i + 1}` : 'Day'} error={pressed && !d.date ? 'Pick a day.' : null}>{(p) => <TextInput {...p} type="date" data-set={d.date ? true : undefined} min={can.first_date} max={can.last_date} value={d.date} onChange={(e) => set(i, { date: e.target.value })} />}</Field>
