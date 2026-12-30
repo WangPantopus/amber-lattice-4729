@@ -59,11 +59,10 @@ final class CrewDayVisitModel {
 
     func load() async {
         guard !isWorking else { return }
-        let began = Date()
         do {
             let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.read(visit: id))
             // A step taken meanwhile knows better.
-            if !isWorking { show(answer.booking, readFrom: began) }
+            if !isWorking { show(answer.booking) }
         } catch is CancellationError {
             return
         } catch {
@@ -75,10 +74,9 @@ final class CrewDayVisitModel {
         }
     }
 
-    /// `began`: when it was asked for, where it was only read.
-    func show(_ visit: CrewDayVisitDTO, readFrom began: Date? = nil) {
+    func show(_ visit: CrewDayVisitDTO) {
         phase = .loaded(visit)
-        clearUnsure(visit, readFrom: began)
+        clearUnsure(visit)
     }
 
     /// A look at the visit that the person asked for: nothing else is pressed meanwhile.
@@ -265,9 +263,8 @@ final class CrewDayVisitModel {
     /// False when nothing came: the page is as old as before.
     @discardableResult
     func readAgain() async -> Bool {
-        let began = Date()
         let answer: CrewDayVisitAnswer? = try? await APIClient.shared.request(CrewDayEndpoints.read(visit: id))
-        if let answer { show(answer.booking, readFrom: began) }
+        if let answer { show(answer.booking) }
         return answer != nil
     }
 

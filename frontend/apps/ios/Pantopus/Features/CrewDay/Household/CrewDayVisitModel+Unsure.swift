@@ -9,10 +9,10 @@
 import Foundation
 
 struct CrewDayUnsure: Codable, Equatable {
+    /// The tap's own number. It goes with the request, and only what became of this number ends "not known".
     private(set) var id = UUID()
     /// The tap: `pay`, `card`, `looks_good`, `case_accept` or `approve_extra`.
     let key: String
-    let tappedAt: Date
     /// Whose tap it was: nobody else on this device reads of it.
     let account: String
     /// The bank was asked in between, so the payment company is asked as well.
@@ -22,13 +22,7 @@ struct CrewDayUnsure: Codable, Equatable {
 
     @MainActor
     init(key: String) {
-        (self.key, tappedAt, account) = (key, Date(), Self.me)
-    }
-
-    /// That it still waits means something only in a read that began three minutes after the tap: the request may be on its
-    /// way until then, and the server knows nothing of it.
-    func isAnswered(byReadFrom began: Date?) -> Bool {
-        began.map { $0.timeIntervalSince(tappedAt) >= 180 } ?? false
+        (self.key, account) = (key, Self.me)
     }
 
     var words: String {
@@ -99,11 +93,28 @@ struct CrewDayNotStarted: Error {
     static let words = "This couldn't start, because your phone couldn't save it first. Nothing was sent."
 }
 
+/// A request with the number of its tap beside what it says.
+private struct CrewDayTry: Encodable {
+    let body: (any Encodable & Sendable)?
+    let number: UUID
+
+    private enum CodingKeys: String, CodingKey {
+        case number = "try_id"
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        try body?.encode(to: encoder)
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(number.uuidString.lowercased(), forKey: .number)
+    }
+}
+
 extension Endpoint {
     /// Leaves only while the note of this very tap is on the device, for the person who is signed in. Asked last, right before
     /// it goes: whoever signed out meanwhile took the note along.
     func leaves(with note: CrewDayUnsure, of visit: String) -> Endpoint {
-        Endpoint(method: method, path: path, query: query, body: body, headers: headers, timeout: timeout) {
+        let numbered = CrewDayTry(body: body, number: note.id)
+        return Endpoint(method: method, path: path, query: query, body: numbered, headers: headers, timeout: timeout) {
             guard CrewDayUnsure.kept(for: visit)?.id == note.id else { throw CrewDayNotStarted() }
         }
     }
@@ -143,10 +154,10 @@ extension CrewDayVisitModel {
         stepped += 1
     }
 
-    /// The visit as the server just said it: the mark goes once the tap isn't asked for any more, or still is in a read that
-    /// began late enough.
-    func clearUnsure(_ visit: CrewDayVisitDTO, readFrom began: Date?) {
-        guard let mark = unsure, !mark.isOffered(by: visit) || mark.isAnswered(byReadFrom: began) else { return }
+    /// The visit as the server just said it: paid, asked at the bank, or anything else that doesn't ask for this tap any more.
+    /// That it still asks proves nothing of the first tap, however long ago that was.
+    func clearUnsure(_ visit: CrewDayVisitDTO) {
+        guard let mark = unsure, !mark.isOffered(by: visit) else { return }
         (unsure, unsureWords) = (nil, nil)
         answered()
     }
@@ -156,10 +167,9 @@ extension CrewDayVisitModel {
         guard let mark = unsure, isFree else { return }
         await checking {
             let endpoint = mark.asksBank ? CrewDayEndpoints.cardCheck(visit: id) : CrewDayEndpoints.read(visit: id)
-            let began = Date()
             do {
                 let answer: CrewDayVisitAnswer = try await APIClient.shared.request(endpoint)
-                show(answer.booking, readFrom: began)
+                show(answer.booking)
                 if unsure == nil {
                     stepped += 1
                 } else {
