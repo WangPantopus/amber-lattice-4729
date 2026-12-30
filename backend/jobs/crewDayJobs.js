@@ -40,7 +40,10 @@ module.exports = {
   crewDaySeasons: logged('crewDaySeasons', () => season.run()),
   // With it the daily comparison of the money, which keeps one a day by itself. It never holds the deadlines up.
   crewDayDeadlines: logged('crewDayDeadlines', async () => {
-    const result = await schedule.runDeadlines();
-    return { ...result, ...await checks.daily().catch((err) => { logger.error('crewDay.money_check_not_run', { error: err.message }); return {}; }) };
+    // Whatever the deadlines do: somebody was told that a photo goes.
+    const [deadlines, photos] = await Promise.all([schedule.runDeadlines().then((done) => ({ done }), (err) => ({ err })), require('../services/crewDay/photoGone').run().catch((err) => { logger.error('crewDay.photos_not_run', { error: err.message }); return {}; })]);
+    if (deadlines.err) throw deadlines.err;
+    const result = deadlines.done;
+    return { ...result, ...photos, ...await checks.daily().catch((err) => { logger.error('crewDay.money_check_not_run', { error: err.message }); return {}; }) };
   }),
 };

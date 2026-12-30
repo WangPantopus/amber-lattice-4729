@@ -52,6 +52,21 @@ final class CrewDayCalendarCheckModel {
         }
     }
 
+    /// Before anybody chose it, or once they changed their mind.
+    func withdraw() async {
+        guard busy == nil else { return }
+        busy = "withdraw"
+        problem = nil
+        do {
+            _ = try await APIClient.shared.request(CrewDayCrewEndpoints.withdraw(offer: offerId), as: CrewDayProposalAnswer.self)
+            NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+        } catch {
+            problem = CrewDayErrors.message(error)
+        }
+        busy = nil
+        await load()
+    }
+
     func decline(note: String) async -> Bool {
         guard busy == nil else { return false }
         busy = "decline"
@@ -90,7 +105,7 @@ struct CrewDayCalendarCheckView: View {
             ContentDetailTopBar(title: "Check your calendar", onBack: onBack, action: nil, scalesType: true)
             if let check = model.phase.value {
                 CrewDayColumns(onRefresh: model.load) { sections(check) }
-                if check.offer.can?.confirm == true { dock(check) }
+                if hasSteps(check.offer) { dock(check) }
             } else {
                 CrewDayPhaseNote(phase: model.phase, gone: "This offer isn't here any more") { await model.load() }
             }
@@ -106,11 +121,16 @@ struct CrewDayCalendarCheckView: View {
         .accessibilityIdentifier("crewDay.calendarCheck")
     }
 
+    /// While it waits for Pantopus there is no yes yet, but there is a no. And once a home takes its choice back, the offer can be too.
+    private func hasSteps(_ offer: CrewDayProposalDTO) -> Bool {
+        offer.can?.confirm == true || offer.can?.decline == true || offer.can?.withdraw == true
+    }
+
     @ViewBuilder
     private func sections(_ check: CrewDayCalendarCheckDTO) -> some View {
         let offer = check.offer
         CrewDayStateCard(
-            tone: check.canConfirm ? "info" : "warn",
+            tone: check.canConfirm || offer.waitsForPantopus ? "info" : "warn",
             title: offer.title ?? "They chose you",
             words: offer.text ?? "The day isn't open and nobody is booked."
         )
@@ -127,7 +147,10 @@ struct CrewDayCalendarCheckView: View {
             } else {
                 CrewDayRows(rows: check.jobs.map { .init(label: $0.what, value: $0.timeText) })
             }
-            CrewDayQuietLine(icon: check.canConfirm ? .checkCircle : .alertCircle, text: check.text)
+            // While it waits for Pantopus the card above says the same.
+            if check.text != offer.text {
+                CrewDayQuietLine(icon: check.canConfirm ? .checkCircle : .alertCircle, text: check.text)
+            }
         }
         .crewDaySection(.leading, 1)
         CrewDayPanel(title: "What you offered") {
@@ -143,11 +166,13 @@ struct CrewDayCalendarCheckView: View {
             ) { isDiscoverable.toggle() }
                 .crewDaySection(.trailing, 3)
         }
-        CrewDayQuietLine(
-            icon: .info,
-            text: "Opening the day books nobody: each home checks its own price. It closes your other offers for these hours."
-        )
-        .crewDaySection(.trailing, 4)
+        if offer.status == "chosen" {
+            CrewDayQuietLine(
+                icon: .info,
+                text: "Opening the day books nobody: each home checks its own price. It closes your other offers for these hours."
+            )
+            .crewDaySection(.trailing, 4)
+        }
     }
 
     private func rows(of offer: CrewDayProposalDTO) -> [CrewDayRows.Row] {
@@ -162,7 +187,12 @@ struct CrewDayCalendarCheckView: View {
     private func dock(_ check: CrewDayCalendarCheckDTO) -> some View {
         CrewDayDock {
             CrewDayProblemNote(text: model.problem)
-            if check.canConfirm {
+            if check.offer.can?.withdraw == true {
+                GhostButton(title: "Take it back", isLoading: model.busy == "withdraw", isEnabled: model.busy == nil) {
+                    await model.withdraw()
+                }
+                .accessibilityIdentifier("crewDay.calendarCheck.withdraw")
+            } else if check.canConfirm {
                 PrimaryButton(
                     title: "We're free. Open the day",
                     isLoading: model.busy == "confirm",
@@ -172,6 +202,10 @@ struct CrewDayCalendarCheckView: View {
                     open(.replacing(.crewDay(businessId: businessId, dayId: dayId)))
                 }
                 .accessibilityIdentifier("crewDay.calendarCheck.confirm")
+                GhostButton(title: "We can't do it", isEnabled: model.busy == nil) { isDeclining = true }
+                    .accessibilityIdentifier("crewDay.calendarCheck.decline")
+            } else if check.offer.waitsForPantopus {
+                // Nothing is asked of the crew yet, so no is there but isn't what stands out.
                 GhostButton(title: "We can't do it", isEnabled: model.busy == nil) { isDeclining = true }
                     .accessibilityIdentifier("crewDay.calendarCheck.decline")
             } else {
