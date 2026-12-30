@@ -7,11 +7,13 @@ import { crewDays } from '@pantopus/api';
 import { apiError, formatCents, parseDollars } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { isServerBehind } from '@/lib/optionalRead';
-import { today } from './adminWords';
+import { day, today } from './adminWords';
 import { Busy, Card, DollarInput, Field, Picks, Problem, Rows, StateCard, TextInput, inputClass, primaryButton, quietButton, secondaryButton, toFirstMissing } from './parts';
 
 type Journey = crewDays.AdminCrewDayJourney;
 const said = (error: unknown) => (isServerBehind(error) ? (error as Error).message : apiError(error).message);
+/** An older server takes this address for a day it can't find. */
+const notReady = (error: unknown) => (apiError(error).status === 404 ? "The journey isn't ready yet. Try again in an hour." : said(error));
 const daysBefore = (iso: string, days: number) => { const at = new Date(`${iso}T12:00:00Z`); at.setUTCDate(at.getUTCDate() - days); return at.toISOString().slice(0, 10); };
 const n = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
 /** "2 hours", "3 days": a median that nobody needs to the minute. */
@@ -43,6 +45,8 @@ function CostForm({ onAdded, onClose }: { onAdded: (date: string) => void; onClo
   const [date, setDate] = useState(today);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ text: string; field?: string } | null>(null);
+  // No answer came: it may be kept already, so only the same cost may be sent once more.
+  const [unsure, setUnsure] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => { form.current?.querySelector('select')?.focus(); }, []);
   const send = async () => {
@@ -60,7 +64,9 @@ function CostForm({ onAdded, onClose }: { onAdded: (date: string) => void; onClo
       onAdded(date);
     } catch (error) {
       const field = (error as { data?: { field?: string } })?.data?.field;
-      setProblem({ text: said(error), field });
+      const lost = !apiError(error).status;
+      setUnsure(lost);
+      setProblem({ text: lost ? "We don't know whether it was kept. Send the same once more: it counts once." : said(error), field });
       if (field) toFirstMissing(form.current);
       setBusy(false);
     }
@@ -68,13 +74,13 @@ function CostForm({ onAdded, onClose }: { onAdded: (date: string) => void; onClo
   const of = (field: string) => (problem?.field === field ? problem.text : null);
   return (
     <form ref={form} noValidate className="mt-4 space-y-4 border-t border-app-border-subtle pt-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-      <Field label="What was it for?" error={of('kind')}>{(p) => <select {...p} className={inputClass} value={kind} disabled={busy} onChange={(e) => { setProblem(null); setKind(e.target.value); }}><option value="">Pick one</option>{COSTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>}</Field>
-      <Field label="How much?" error={of('cents')}>{(p) => <DollarInput {...p} cents={cents} parse={parseDollars} disabled={busy} onCents={(v) => { setProblem(null); setCents(v); }} />}</Field>
-      <div data-missing={of('repeats') ? 'true' : undefined}><Picks legend="Does it come back?" name="cost-repeats" options={[{ value: true, label: 'Yes, again and again' }, { value: false, label: 'No, paid once' }]} value={repeats} onPick={(v) => { setProblem(null); setRepeats(v); }} />{of('repeats') && <p className="mt-1 text-sm leading-5 text-app-error">{of('repeats')}</p>}</div>
-      <Field label="When was it paid?" error={of('date')}>{(p) => <TextInput {...p} type="date" max={today()} value={date} disabled={busy} onChange={(e) => { setProblem(null); setDate(e.target.value); }} />}</Field>
+      <Field label="What was it for?" error={of('kind')}>{(p) => <select {...p} className={inputClass} value={kind} disabled={busy || unsure} onChange={(e) => { setProblem(null); setKind(e.target.value); }}><option value="">Pick one</option>{COSTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>}</Field>
+      <Field label="How much?" error={of('cents')}>{(p) => <DollarInput {...p} cents={cents} parse={parseDollars} disabled={busy || unsure} onCents={(v) => { setProblem(null); setCents(v); }} />}</Field>
+      <fieldset disabled={busy || unsure} data-missing={of('repeats') ? 'true' : undefined} aria-describedby={of('repeats') ? 'cost-repeats-missing' : undefined}><Picks legend="Does it come back?" name="cost-repeats" options={[{ value: true, label: 'Yes, again and again' }, { value: false, label: 'No, paid once' }]} value={repeats} onPick={(v) => { setProblem(null); setRepeats(v); }} />{of('repeats') && <p id="cost-repeats-missing" className="mt-1 text-sm leading-5 text-app-error">{of('repeats')}</p>}</fieldset>
+      <Field label="When was it paid?" error={of('date')}>{(p) => <TextInput {...p} type="date" max={today()} value={date} disabled={busy || unsure} onChange={(e) => { setProblem(null); setDate(e.target.value); }} />}</Field>
       <p className="text-sm leading-5 text-app-text-secondary">It can&apos;t be changed or taken back later.</p>
       {problem && !['kind', 'cents', 'repeats', 'date'].includes(problem.field ?? '') && <Problem>{problem.text}</Problem>}
-      <button type="submit" className={primaryButton} disabled={busy}><Busy on={busy}>Write it down</Busy></button>
+      <button type="submit" className={primaryButton} disabled={busy}><Busy on={busy}>{unsure ? 'Send the same once more' : 'Write it down'}</Busy></button>
       <button type="button" className={`${quietButton} w-full`} disabled={busy} onClick={onClose}>Not now</button>
     </form>
   );
@@ -116,7 +122,7 @@ export function JourneyPage() {
   const read = useCallback(async (first: string, last: string) => {
     setBusy(true);
     setProblem(null);
-    try { setAll(await crewDays.adminJourney(first, last)); } catch (error) { setAll(null); setProblem({ text: said(error), field: (error as { data?: { field?: string } })?.data?.field }); }
+    try { setAll(await crewDays.adminJourney(first, last)); } catch (error) { setProblem({ text: notReady(error), field: (error as { data?: { field?: string } })?.data?.field }); }
     setBusy(false);
   }, []);
   // Once with the last 30 days; after that when it is asked for.
@@ -133,9 +139,9 @@ export function JourneyPage() {
       <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); if (!busy) void read(from, to); }}>
         <div className="w-40"><Field label="From" error={problem?.field === 'from' ? problem.text : null}>{(p) => <TextInput {...p} type="date" required max={to} value={from} onChange={(e) => setFrom(e.target.value)} />}</Field></div><div className="w-40"><Field label="Until" error={problem?.field === 'to' ? problem.text : null}>{(p) => <TextInput {...p} type="date" required min={from} value={to} onChange={(e) => setTo(e.target.value)} />}</Field></div>
         <button type="submit" className={`${secondaryButton} !w-auto`} disabled={busy}><Busy on={busy}>Show</Busy></button></form>
-      {problem && !['from', 'to'].includes(problem.field ?? '') && <div className="space-y-3"><Problem>{problem.text}</Problem><button type="button" className={`${secondaryButton} !w-auto`} disabled={busy} onClick={() => void read(from, to)}>Try again</button></div>}
+      {problem && !['from', 'to'].includes(problem.field ?? '') && <div className="space-y-3"><Problem>{problem.text}{all ? ' What stands below is from before.' : ''}</Problem><button type="button" className={`${secondaryButton} !w-auto`} disabled={busy} onClick={() => void read(from, to)}>Try again</button></div>}
       {busy && !all && <p role="status" className="text-sm text-app-text-secondary">Counting…</p>}
-      {all && <div aria-busy={busy} className="space-y-5"><StateCard tone={all.small ? 'neutral' : 'info'} title={all.text} body={null} /><Figures all={all} adding={adding} onAdding={setAdding} onAdded={added} /></div>}
+      {all && <div aria-busy={busy} className="space-y-5"><StateCard tone={all.small ? 'neutral' : 'info'} title={`${day(all.from)} to ${day(all.to)}, ${all.to.slice(0, 4)}`} body={all.text} /><Figures all={all} adding={adding} onAdding={setAdding} onAdded={added} /></div>}
     </div>
   );
 }
