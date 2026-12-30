@@ -60,11 +60,16 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
         @Kept var status: String
         @Kept var title: String
         @KeptPart var text: String?
+        @KeptPart var homeId: String?
         @KeptPart var bookingId: String?
+        /// The offers it stands for, but those that are over.
+        @Kept var offerIds: [String]
 
         private enum CodingKeys: String, CodingKey {
             case id, status, title, text
+            case homeId = "home_id"
             case bookingId = "booking_id"
+            case offerIds = "offer_ids"
         }
 
         /// Reserved, and no crew has said yes.
