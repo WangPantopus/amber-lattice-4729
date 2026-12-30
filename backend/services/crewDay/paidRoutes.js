@@ -93,7 +93,7 @@ async function taken() {
 async function promised() {
   const waiting = rules.COMMITTED.filter((status) => status !== 'paid');
   const homes = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id, status, price_cents, tax_cents, line_items, proposal, extra, day:crew_day_id(business_user_id)')
-    .or(`status.in.(${waiting.join(',')}),proposal->claim.not.is.null,proposal->walk_unsure.not.is.null,extra->claim.not.is.null`), 'exposure_promised');
+    .or(`status.in.(${waiting.join(',')}),proposal->claim.not.is.null,proposal->walk_unsure.not.is.null,extra->claim.not.is.null,proposal->letting_go->lost.not.is.null`), 'exposure_promised');
   return homes.flatMap((b) => {
     const of = (more) => ({ booking_id: b.id, day_id: b.crew_day_id, business_user_id: b.day?.business_user_id || null, ...more });
     const committed = waiting.includes(b.status);
@@ -101,7 +101,8 @@ async function promised() {
     const adding = b.extra?.claim;
     const open = (one, why) => ({ claim: { waits_for_bank: one.state === 'asking', since: one.since }, why: one.state === 'asking' ? 'The bank hasn\'t said yet whether it holds anything' : why });
     return [...(committed ? [of({ key: `home:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, why: 'Reserved, not paid' })]
-      : claim ? [of({ key: `home:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, ...open(claim, 'Is reserving right now') })] : []),
+      : claim ? [of({ key: `home:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, ...open(claim, 'Is reserving right now') })]
+        : b.proposal?.letting_go?.lost ? [of({ key: `home:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, why: 'Its hold was lost, and the bank hasn\'t said yet that nothing was taken' })] : []),
     ...(committed ? rules.extraHolds(b).map((hold) => of({ key: `extra:${hold.id}`, kind: 'extra', cents: hold.amount_cents, why: 'Extra work, not paid' })) : []),
     ...(adding ? [of({ key: `extra:${b.extra.id}`, kind: 'extra', cents: b.extra.amount_cents, ...open(adding, 'Extra work is being approved right now') })] : [])];
   });

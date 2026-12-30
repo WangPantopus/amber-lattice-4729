@@ -17,6 +17,12 @@ const rules = require('./rules');
 const cards = require('./cards');
 
 const { CrewDayError } = rules;
+// Before the work: the hold went and nobody can say that its bank ended it. Its home confirms its card again.
+const LOST = 'hold_lost';
+// The home gave another card, and its bank took its time to end the earlier hold: the home confirms the new card before it is asked.
+const CONFIRM = 'card_confirm';
+/** Somebody at Pantopus was told of it: its bank has taken the money, or hasn't answered for a while. */
+const lookedInto = (b) => Boolean(b?.proposal?.letting_go?.told_at);
 const WHY = { ended: 'hold_ended', lower: 'price_lowered', changed: 'total_changed' };
 const m = (cents) => rules.formatReceipt(cents);
 
@@ -50,8 +56,8 @@ function endsAt(b) {
   if (b.hold_state !== 'placed' || !b.hold_expires_at) return null;
   return [b.hold_expires_at, ...rules.extraHolds(b).filter((hold) => !hold.paid).map((hold) => hold.expires_at)].filter(Boolean).sort((x, y) => Date.parse(x) - Date.parse(y))[0];
 }
-/** Something is really held for this visit now. */
-const held = (b, now = Date.now()) => b.hold_state === 'placed' && Date.parse(b.hold_expires_at) > now;
+/** Something is really held for this visit now. Not while its bank is asked whether a hold that is lost still stands. */
+const held = (b, now = Date.now()) => b.hold_state === 'placed' && Date.parse(b.hold_expires_at) > now && !b.proposal?.letting_go?.lost;
 /** What is or was held for what is still due, in cents; null when nothing ever was. */
 const heldCents = (b) => (b.hold_state === 'placed' ? rules.dueCents(b) : payOf(b)?.held_cents ?? null);
 
@@ -147,4 +153,4 @@ function line(b, side) {
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
