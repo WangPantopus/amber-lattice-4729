@@ -576,9 +576,24 @@ function GigDetailV2Content() {
 
   // Socket
   useEffect(() => {
-    if (!gigId || !socket || !isSessionCurrent()) return;
-    socket.emit('gig:join', { gigId });
+    if (!gigId || !socket || !session.active) return;
+    // A reconnect creates a new room membership. Reread changes missed
+    // between the initial request and joining, or during a disconnect.
+    const join = () => {
+      if (!isSessionCurrent()) return;
+      socket.emit('gig:join', { gigId });
+      void loadGig();
+    };
+    socket.on('connect', join);
+    if (socket.connected) join();
+    return () => {
+      socket.off('connect', join);
+      if (socket.connected) socket.emit('gig:leave', { gigId });
+    };
+  }, [gigId, socket, session.active, isSessionCurrent, loadGig]);
 
+  useEffect(() => {
+    if (!gigId || !socket || !isSessionCurrent()) return;
     const refresh = () => { loadGig(); loadPayment(); loadOffers(); };
     const onWorkerAck = (event: { gigId?: string }) => {
       if (event?.gigId === gigId) void loadGig();
@@ -595,7 +610,6 @@ function GigDetailV2Content() {
     socket.on('gig:qa-update', qaChanged);
 
     return () => {
-      socket.emit('gig:leave', { gigId });
       socket.off('gig:worker-ack', onWorkerAck);
       socket.off('gig:status-change', refresh);
       socket.off('gig:bid-update', bidsChanged);

@@ -349,8 +349,23 @@ function GigDetails({ gigId }: { gigId: string }) {
   // Real-time updates via Socket.IO (replaces 12s polling)
   useEffect(() => {
     if (!gigId || !socket || !sessionActive) return;
+    // A reconnect creates a new room membership. Reread changes missed
+    // between the initial request and joining, or during a disconnect.
+    const join = () => {
+      if (!isCurrent()) return;
+      socket.emit('gig:join', { gigId });
+      void loadGigDetails();
+    };
+    socket.on('connect', join);
+    if (socket.connected) join();
+    return () => {
+      socket.off('connect', join);
+      if (socket.connected) socket.emit('gig:leave', { gigId });
+    };
+  }, [gigId, socket, sessionActive, isCurrent, loadGigDetails]);
 
-    socket.emit('gig:join', { gigId });
+  useEffect(() => {
+    if (!gigId || !socket || !sessionActive) return;
 
     const onStatusChange = () => { void loadGigDetails(); setOffersRefreshKey((k) => k + 1); };
     const onBidUpdate = () => { void loadGigDetails(); setOffersRefreshKey((k) => k + 1); };
@@ -371,7 +386,6 @@ function GigDetails({ gigId }: { gigId: string }) {
     socket.on('gig:qa-update', onQaUpdate);
 
     return () => {
-      socket.emit('gig:leave', { gigId });
       socket.off('gig:worker-ack', onWorkerAck);
       socket.off('gig:status-change', onStatusChange);
       socket.off('gig:bid-update', onBidUpdate);
