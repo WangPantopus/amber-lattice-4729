@@ -131,13 +131,33 @@ struct CrewDayPayWords: View {
     }
 }
 
+/// Nobody knows yet whether it went through: it is looked up before anything can be pressed again.
+struct CrewDayUnsurePanel: View {
+    let model: CrewDayVisitModel
+
+    var body: some View {
+        if let unsure = model.unsure {
+            CrewDayStateCard(
+                tone: "warn",
+                title: "Check before you \(unsure.key == "approve_extra" ? "approve it" : "pay") again",
+                words: model.unsureWords ?? unsure.words
+            ) {
+                GhostButton(title: "Check again", isLoading: model.busy == "check", isEnabled: model.isFree) { await model.checkPayment() }
+                    .accessibilityIdentifier("crewDay.unsure.check")
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("crewDay.unsure")
+        }
+    }
+}
+
 /// A payment that waits for its household: the first thing on the page to do.
 struct CrewDayPayPanel: View {
     let pay: CrewDayPayDTO
     let model: CrewDayVisitModel
 
     var body: some View {
-        let isFree = model.isFree && !model.isPaySettling
+        let isFree = model.isFree
         CrewDayPanel(identifier: "crewDay.pay") {
             CrewDayPayWords(pay: pay)
             if model.sheet == nil { CrewDayProblemNote(text: model.problem) }

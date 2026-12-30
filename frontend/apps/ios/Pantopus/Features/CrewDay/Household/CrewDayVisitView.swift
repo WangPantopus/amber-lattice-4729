@@ -112,7 +112,7 @@ struct CrewDayVisitView: View {
         CrewDayDock {
             if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
             anotherCard
-            if let pay = model.visit?.payBeside("looks_good"), actions.contains(where: { $0.key == "looks_good" }) {
+            if model.unsure == nil, let pay = model.visit?.payBeside("looks_good"), actions.contains(where: { $0.key == "looks_good" }) {
                 CrewDayPayWords(pay: pay)
             }
             // Beside each other on a big screen, which is wide and not tall: the photos keep the height.
@@ -138,7 +138,7 @@ struct CrewDayVisitView: View {
     }
 
     @ViewBuilder private var anotherCard: some View {
-        if model.extraNeedsCard, let extra = model.visit?.extra {
+        if model.extraNeedsCard, model.unsure == nil, let extra = model.visit?.extra {
             GhostButton(
                 title: "Try another card for \(CrewDayMoney.text(extra.additionalCents ?? extra.amountCents))",
                 isLoading: model.card.isWorking
@@ -162,6 +162,7 @@ struct CrewDayVisitView: View {
     private func before(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
         let day = visit.day
         header(visit).id(Self.top).crewDaySection(.leading, 0)
+        CrewDayUnsurePanel(model: model).crewDaySection(.leading, 0)
         // What waits for an answer comes first; what the household asked itself, after where the visit stands.
         asks(visit, waiting: true).crewDaySection(.leading, 0)
         // For apps that show no questions the server says the crew's as the visit's own state: once is enough.
@@ -207,11 +208,12 @@ struct CrewDayVisitView: View {
     @ViewBuilder
     private func finished(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
         state(visit).id(Self.top).crewDaySection(.leading, 0)
-        if let pay = visit.payBeside("pay") { CrewDayPayPanel(pay: pay, model: model).crewDaySection(.leading, 0) }
+        CrewDayUnsurePanel(model: model).crewDaySection(.leading, 0)
+        if model.unsure == nil, let pay = visit.payBeside("pay") { CrewDayPayPanel(pay: pay, model: model).crewDaySection(.leading, 0) }
         if let another = anotherCardFirst(visit) {
             VStack(spacing: Spacing.s3) {
                 if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
-                CrewDayActionButton(action: another, busy: model.isPaySettling ? "settling" : model.busy) { model.open(.card) }
+                CrewDayActionButton(action: another, busy: model.busy) { model.open(.card) }
             }
             .crewDaySection(.leading, 0)
         }
@@ -392,7 +394,7 @@ extension CrewDayVisitView {
 
     /// The card was refused: another one is the only thing left to do, so it stands right under those words.
     private func anotherCardFirst(_ visit: CrewDayVisitDTO) -> CrewDayActionDTO? {
-        guard visit.status == "payment_failed", visit.payBeside("pay") == nil, visit.mayChangeCard else { return nil }
+        guard visit.status == "payment_failed", model.unsure == nil, visit.payBeside("pay") == nil, visit.mayChangeCard else { return nil }
         return visit.actions.first { $0.key == "fix_card" }
     }
 

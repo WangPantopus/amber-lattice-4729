@@ -30,14 +30,12 @@ final class CrewDayVisitModel {
     var toast: ToastMessage?
     var sheet: Sheet?
     /// Counts the steps that changed where the visit stands: the page goes back to its top, which says so.
-    private(set) var stepped = 0
+    var stepped = 0
     let card = CrewDayCardFlow()
-    /// The bank gave no clear answer to a yes. The server finishes it once: nobody is asked to pay again meanwhile.
-    var isPaySettling: Bool {
-        settlesUntil != nil
-    }
-
-    private var settlesUntil: Date?
+    /// A tap that takes money without a clear answer. Nothing pays meanwhile.
+    var unsure: CrewDayUnsure?
+    /// The server's own sentence for it, or what the last look brought.
+    var unsureWords: String?
     /// What the card sheet asks for: the terms as they were when it opened, and others only after the server refused these.
     var cardTerms = CrewDayCardTerms()
     /// The reservation opens by itself once, right after a price was asked for.
@@ -46,6 +44,7 @@ final class CrewDayVisitModel {
     init(id: String, reviews: Bool) {
         self.id = id
         opensReview = reviews
+        unsure = CrewDayUnsure.kept(for: id)
     }
 
     var visit: CrewDayVisitDTO? {
@@ -74,10 +73,16 @@ final class CrewDayVisitModel {
         }
     }
 
-    private func show(_ visit: CrewDayVisitDTO) {
+    func show(_ visit: CrewDayVisitDTO) {
         phase = .loaded(visit)
-        // Time alone doesn't end it: only the server can say that the payment still waits.
-        if let end = settlesUntil, end <= .now || visit.status == "paid" { settlesUntil = nil }
+        clearUnsure(visit)
+    }
+
+    /// A look at the visit that the person asked for: nothing else is pressed meanwhile.
+    func checking(_ look: () async -> Void) async {
+        busy = "check"
+        defer { busy = nil }
+        await look()
     }
 
     /// The question whose answer was refused last: the reason stands with it.
@@ -113,21 +118,29 @@ final class CrewDayVisitModel {
 
     /// Runs one step and shows what the server answered.
     @discardableResult
-    func run(_ key: String, _ endpoint: Endpoint, done: String? = nil) async -> Bool {
-        guard busy == nil else { return false }
+    func run(_ key: String, _ endpoint: Endpoint, done: String? = nil, isFree costsNothing: Bool = false) async -> Bool {
+        let pays = !costsNothing && CrewDayUnsure.paying.contains(key)
+        guard busy == nil, !pays || unsure == nil else { return false }
         busy = key
         problem = nil
         failedAsk = nil
         askNeedsCard = false
         wantsWordsFirst = false
+        if pays { CrewDayUnsure.keep(.init(key: key), for: id) }
         defer { busy = nil }
         do {
             let answer: CrewDayVisitAnswer = try await APIClient.shared.request(endpoint)
+            if pays { CrewDayUnsure.keep(nil, for: id) }
             // A question that was just asked or answered stands at the top too.
             if answer.booking.state != visit?.state || answer.booking.asks != visit?.asks { stepped += 1 }
             took(answer.booking, done: done)
             return true
         } catch {
+            if pays, CrewDayErrors.leavesOpen(error) {
+                await lost(key, error)
+                return false
+            }
+            if pays { CrewDayUnsure.keep(nil, for: id) }
             problem = CrewDayErrors.message(error)
             if case .clientError(status: 422, _) = error as? APIError { wantsWordsFirst = true }
             let code = CrewDayErrors.code(error) ?? ""
@@ -160,7 +173,14 @@ final class CrewDayVisitModel {
     /// The household's answer to what the crew offers: `accept`, `decline` or `help`.
     /// `shown` is the sentence that stood beside a yes, where it asks the card anew.
     func answer(_ offer: CrewDayProblemDTO.Offer?, _ answer: String, shown: CrewDayPayDTO? = nil) async {
-        await run("case_\(answer)", CrewDayEndpoints.answerOffer(visit: id, offer: offer, answer: answer, shown: shown))
+        // "It's right now" after a return visit lets the charge go on, whatever stands beside it.
+        let isBack = visit?.problem?.returning?.status == "reported"
+        let costsNothing = shown == nil && !isBack && (offer?.kind != "lower_price" || offer?.totalCents == 0)
+        await run(
+            "case_\(answer)",
+            CrewDayEndpoints.answerOffer(visit: id, offer: offer, answer: answer, shown: shown),
+            isFree: costsNothing
+        )
     }
 
     func askForAnotherDay() {
@@ -185,32 +205,30 @@ final class CrewDayVisitModel {
 
     /// Approves a payment that waits: this sum, on this card, as the page said it.
     func pay(_ shown: CrewDayPayDTO) async {
-        guard busy == nil, !card.isWorking, !isPaySettling else { return }
+        guard isFree, unsure == nil else { return }
         busy = "pay"
         problem = nil
         card.problem = nil
+        CrewDayUnsure.keep(.init(key: "pay"), for: id)
+        var asksBank = false
         defer { busy = nil }
         do {
             let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.pay(visit: id, shown: shown))
+            asksBank = answer.approve != nil
             let booking = try await card.finish(answer, visitId: id)
+            if card.bankSaidYes, booking.status == "payment_failed" { return await lost("pay", nil, asksBank: true) }
+            CrewDayUnsure.keep(nil, for: id)
             stepped += 1
             took(booking, done: nil)
             // The bank's own approval may have failed: its words stand over what the visit says now.
             problem = card.problem
         } catch {
+            if CrewDayErrors.leavesOpen(error) { return await lost("pay", error, asksBank: asksBank) }
+            CrewDayUnsure.keep(nil, for: id)
             problem = CrewDayErrors.message(error)
-            if CrewDayErrors.leavesOpen(error) { settle() }
             await readAgain()
-            // It went through all the same: only its answer was lost.
             if visit?.status == "paid" { problem = nil }
-            // Or the page itself says now that it is being checked.
-            if CrewDayErrors.leavesOpen(error), visit?.payBeside("pay") == nil { problem = nil }
         }
-    }
-
-    /// "Try again in a few minutes": until then the page reads itself again, and offers no other try.
-    func settle() {
-        settlesUntil = Date(timeIntervalSinceNow: 180)
     }
 
     /// The report was a mistake: the charge goes on, with the time to look it had left.
@@ -220,14 +238,17 @@ final class CrewDayVisitModel {
 
     /// Approves the extra with another card, for the extra alone: the first hold stays as it is.
     func approveExtraWithAnotherCard() async {
-        guard let extra = visit?.extra, busy == nil else { return }
+        guard let extra = visit?.extra, isFree, unsure == nil else { return }
         let visitId = id
         problem = nil
         let booking = await card.run(visitId: visitId) { setupId in
-            try await APIClient.shared.request(
+            CrewDayUnsure.keep(.init(key: "approve_extra"), for: visitId)
+            return try await APIClient.shared.request(
                 CrewDayEndpoints.answerExtra(visit: visitId, extra: extra, approve: true, setupIntentId: setupId)
             )
         }
+        if card.isUnsure { return await lost("approve_extra", card.lastError, asksBank: card.askedBank) }
+        CrewDayUnsure.keep(nil, for: visitId)
         if let booking {
             extraNeedsCard = false
             stepped += 1
@@ -297,6 +318,7 @@ final class CrewDayVisitModel {
             "pick_date": .dates, "add_to_report": .report, "leave": .leave, "cancel_dates": .dropDates
         ]
         if key == "fix_card", visit?.mayChangeCard != true { return nil }
+        if unsure != nil, CrewDayUnsure.paying.contains(key) || (key == "fix_card" && visit?.status == "payment_failed") { return nil }
         if let sheet = sheets[key] { return { self.open(sheet) } }
         guard let visit else { return nil }
         switch key {

@@ -19,6 +19,11 @@ final class CrewDayCardFlow {
     private(set) var refusal: String?
     /// The card was sent and no clear answer came: it may still have been charged.
     private(set) var isUnsure = false
+    private(set) var lastError: (any Error)?
+    /// The last one went on to the bank's own page.
+    private(set) var askedBank = false
+    /// And it said yes there. A payment that still isn't through then is no refusal.
+    private(set) var bankSaidYes = false
     /// Saved by an earlier press: another press only sends it again.
     private var saved: String?
     private let sheet = StripePaymentSheetPresenter()
@@ -50,7 +55,7 @@ final class CrewDayCardFlow {
     ) async -> CrewDayVisitDTO? {
         guard !isWorking else { return nil }
         isWorking = true
-        (problem, refusal, isUnsure) = (nil, nil, false)
+        (problem, refusal, isUnsure, lastError, askedBank) = (nil, nil, false, nil, false)
         defer { isWorking = false }
         var wasSent = false
         do {
@@ -61,7 +66,7 @@ final class CrewDayCardFlow {
             return try await finish(answer, visitId: visitId)
         } catch {
             problem = CrewDayErrors.message(error)
-            refusal = CrewDayErrors.code(error)
+            (refusal, lastError) = (CrewDayErrors.code(error), error)
             isUnsure = wasSent && CrewDayErrors.leavesOpen(error)
             // Another card is needed: the sheet is for a new one again.
             if ["CARD_DECLINED", "PAYMENT_METHOD_INVALID", "EXTRA_CARD_FAILED"].contains(refusal ?? "") { saved = nil }
@@ -71,6 +76,7 @@ final class CrewDayCardFlow {
 
     /// The visit after a step on the card that is saved already: with the bank's own approval first, where it asks for one.
     func finish(_ answer: CrewDayVisitAnswer, visitId: String) async throws -> CrewDayVisitDTO {
+        (askedBank, bankSaidYes) = (false, false)
         guard let approve = answer.approve, !approve.clientSecret.isEmpty else { return answer.booking }
         return try await approved(approve, visitId: visitId)
     }
@@ -110,12 +116,14 @@ final class CrewDayCardFlow {
 
     /// The bank's own step, then the visit as Stripe leaves it: approved, or with a card that needs attention.
     private func approved(_ approve: CrewDayApproveDTO, visitId: String) async throws -> CrewDayVisitDTO {
+        askedBank = true
         let outcome = await sheet.approve(
             clientSecret: approve.clientSecret,
             paymentMethodId: approve.paymentMethodId,
             publishableKey: approve.publishableKey
         )
         if case let .failed(message) = outcome { problem = message }
+        if case .completed = outcome { bankSaidYes = true }
         let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.cardCheck(visit: visitId))
         return answer.booking
     }

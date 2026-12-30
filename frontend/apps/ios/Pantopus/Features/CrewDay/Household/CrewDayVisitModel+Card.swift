@@ -40,17 +40,27 @@ extension CrewDayVisitModel {
     /// Another card, with the yes to the terms that stood beside the button; none for a server that asks for none.
     func changeCard(_ yes: CrewDayYes?) async {
         guard !cardTerms.isReading, !cardTerms.isShut else { return }
-        let (visitId, wasAsking) = (id, visit?.isAskingCard == true)
+        let (visitId, wasAsking, pays) = (id, visit?.isAskingCard == true, visit?.status == "payment_failed")
+        guard !pays || unsure == nil else { return }
         let booking = await card.run(
             visitId: visitId,
             isWanted: { self.sheet == .card },
-            send: { try await APIClient.shared.request(CrewDayEndpoints.card(visit: visitId, .init(setupIntentId: $0, yes: yes))) }
+            send: { setupId in
+                if pays { CrewDayUnsure.keep(.init(key: "card"), for: visitId) }
+                return try await APIClient.shared.request(CrewDayEndpoints.card(visit: visitId, .init(setupIntentId: setupId, yes: yes)))
+            }
         )
+        if pays, card.isUnsure || (card.bankSaidYes && booking?.status == "payment_failed") {
+            // No second try stands beside those words.
+            cardTerms.isShut = true
+            await lost("card", card.lastError, asksBank: card.askedBank)
+            sheet = nil
+            return
+        }
+        if pays { CrewDayUnsure.keep(nil, for: visitId) }
         if let booking {
             took(booking, done: nil)
             problem = card.problem
-        } else if visit?.status == "payment_failed", card.isUnsure {
-            await payIsUnsure()
         } else if let refusal = card.refusal, Self.refused.contains(refusal) {
             // The card's own refusal says nothing against the terms.
             cardTerms.isOld = !["CARD_DECLINED", "PAYMENT_METHOD_INVALID"].contains(refusal)
@@ -73,16 +83,5 @@ extension CrewDayVisitModel {
             sheet = nil
             problem = card.problem
         }
-    }
-
-    /// Nobody can say whether it was paid: no second try stands beside those words.
-    private func payIsUnsure() async {
-        settle()
-        cardTerms.isShut = true
-        await readAgain()
-        sheet = nil
-        // It went through all the same, or the page itself says now that it is being checked.
-        let isSaid = visit?.status == "paid" || visit?.actions.contains { $0.key == "fix_card" } == false
-        problem = isSaid ? nil : card.problem
     }
 }
