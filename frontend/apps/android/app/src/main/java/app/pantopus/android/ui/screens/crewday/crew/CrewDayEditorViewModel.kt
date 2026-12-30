@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayBusyDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayJobDto
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
+import app.pantopus.android.data.api.models.crewday.CrewDayOfferDaysDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOptionDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPilotDto
 import app.pantopus.android.data.api.models.crewday.CrewDayTemplateDto
@@ -173,13 +174,17 @@ class CrewDayEditorViewModel
         }
 
         /** Where homes decide one by one an offer stands for days, so that each has time to look. */
-        val offerDays: StateFlow<Int> = kept.getStateFlow(OFFER_DAYS, USUAL_DAYS)
+        val offerDays: StateFlow<Int?> = kept.getStateFlow<Int?>(OFFER_DAYS, null)
 
         fun offerForDays(days: Int) {
             kept[OFFER_DAYS] = days
         }
 
-        fun pooled(ui: CrewDayEditorUi): Boolean = offering && ui.list.requests.firstOrNull { it.id == requestId }?.eachAnswers == true
+        /** For how long an offer may stand there; null where one home chooses for its street. */
+        fun offerDaysOf(ui: CrewDayEditorUi): CrewDayOfferDaysDto? =
+            ui.list.requests
+                .firstOrNull { offering && it.id == requestId && it.eachAnswers }
+                ?.let { it.pool?.days ?: CrewDayOfferDaysDto() }
 
         /** The day being changed: the one it was opened for, or the draft its first save made. */
         private var dayId: String? = arg(SAVED_KEY) ?: arg(CrewDayBoardViewModel.DAY_ID_KEY)
@@ -465,7 +470,7 @@ class CrewDayEditorViewModel
             _problem.value = missing(now, goesOut = true)
             if (_problem.value != null) return
             _busy.value = OFFER
-            val days = offerDays.value.takeIf { pooled(now) }
+            val days = offerDaysOf(now)?.let { offerDays.value ?: it.usual }
             viewModelScope.launch {
                 when (val sent = repository.makeOffer(request, businessId, now.typedForm(), offerNote.value, offerHours.value, days)) {
                     is NetworkResult.Success -> _offered.emit(Unit)
@@ -555,7 +560,6 @@ class CrewDayEditorViewModel
             const val OFFER = "offer"
             const val TEMPLATE = "template"
             const val DAY_HOURS = 24
-            private const val USUAL_DAYS = 14
             private const val OFFER_DAYS = "crewDay.offerDays"
             private const val OFFER_NOTE = "crewDay.offerNote"
             private const val OFFER_HOURS = "crewDay.offerHours"

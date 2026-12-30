@@ -785,6 +785,14 @@ data class CrewDayWorksDto(
 @JsonClass(generateAdapter = true)
 data class CrewDayPoolDto(
     val text: String = "",
+    /** To a crew: for how many days its offer may stand there. */
+    val days: CrewDayOfferDaysDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayOfferDaysDto(
+    val least: Int = 3,
+    val usual: Int = 14,
 )
 
 @JsonClass(generateAdapter = true)
