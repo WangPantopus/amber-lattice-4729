@@ -13,8 +13,6 @@ struct CrewDayPhotoCheckPage: View {
     let onUse: @MainActor () -> Void
     let onClose: @MainActor () -> Void
     @State private var shown = 0
-    /// Each one was in front once: before that none can be used.
-    @State private var seen: Set<UUID> = []
     @State private var covering: CrewDayPhotoTray.Waiting?
     @State private var asksToLeave = false
     @State private var asksToLeaveAll = false
@@ -24,12 +22,6 @@ struct CrewDayPhotoCheckPage: View {
         min(shown, max(0, tray.waiting.count - 1))
     }
 
-    /// The next one after this that nobody has looked at.
-    private var unseen: Int? {
-        let count = tray.waiting.count
-        return (1..<max(count, 1)).map { (at + $0) % count }.first { !seen.contains(tray.waiting[$0].id) }
-    }
-
     var body: some View {
         Group {
             if let covering {
@@ -37,7 +29,7 @@ struct CrewDayPhotoCheckPage: View {
                     .id(covering.id)
             } else if tray.waiting.indices.contains(at) {
                 check(tray.waiting[at])
-                    .onChange(of: tray.waiting[at].id, initial: true) { _, id in seen.insert(id) }
+                    .onChange(of: tray.waiting[at].id, initial: true) { _, id in tray.see(id) }
             } else {
                 Theme.Color.appBg
             }
@@ -67,8 +59,9 @@ struct CrewDayPhotoCheckPage: View {
                     tray.leaveAllOut()
                     onClose()
                 }
+                Button("Keep \(count == 1 ? "it" : "them")", role: .cancel) {}
             } message: {
-                Text(count == 1 ? "It hasn't been sent." : "They haven't been sent.")
+                Text((count == 1 ? "It hasn't" : "They haven't") + " been sent. A photo you just took is nowhere else.")
             }
             CrewDayColumns {
                 VStack(spacing: Spacing.s3) {
@@ -77,7 +70,6 @@ struct CrewDayPhotoCheckPage: View {
                         most: CrewDayWholePhoto<EmptyView>.most(size),
                         label: "Photo \(at + 1) of \(count), in full"
                     )
-                    .id(photo.id)
                     if count > 1 { turns(count) }
                 }
                 .crewDaySection(.leading, 0)
@@ -97,8 +89,10 @@ struct CrewDayPhotoCheckPage: View {
                 }
                 .crewDaySection(CrewDayWholePhoto<EmptyView>.beside(size), 1)
             }
+            // The next one starts at the top, however far this one was scrolled.
+            .id(photo.id)
             CrewDayDock {
-                if let unseen {
+                if let unseen = tray.unseen(after: at) {
                     PrimaryButton(title: "Next photo") { shown = unseen }
                         .accessibilityIdentifier("crewDay.photos.next")
                 } else {
@@ -129,8 +123,9 @@ struct CrewDayPhotoCheckPage: View {
                     tray.leaveOut(photo)
                     if tray.waiting.isEmpty { onClose() }
                 }
+                Button("Keep it", role: .cancel) {}
             } message: {
-                Text("It hasn't been sent.")
+                Text("It hasn't been sent. A photo you just took is nowhere else.")
             }
     }
 }

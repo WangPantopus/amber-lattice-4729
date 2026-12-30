@@ -30,6 +30,8 @@ final class CrewDayPhotoTray {
         var jpeg: Data
         var preview: UIImage
         var takenAt: Date?
+        /// It was in front once. Before that nobody can have checked it.
+        var isSeen = false
     }
 
     /// The phone couldn't write a picture down.
@@ -104,6 +106,17 @@ final class CrewDayPhotoTray {
         }
     }
 
+    /// The first one after this place that nobody has looked at.
+    func unseen(after place: Int) -> Int? {
+        let count = waiting.count
+        return (0..<count).map { (place + 1 + $0) % count }.first { !waiting[$0].isSeen }
+    }
+
+    func see(_ id: UUID) {
+        guard let at = waiting.firstIndex(where: { $0.id == id }) else { return }
+        waiting[at].isSeen = true
+    }
+
     func leaveOut(_ photo: Waiting) {
         waiting.removeAll { $0.id == photo.id }
     }
@@ -122,11 +135,11 @@ final class CrewDayPhotoTray {
         return true
     }
 
-    /// They were looked at: each one goes up, and into the tray. One that can't waits on, with those after it. Answers whether
-    /// any went up.
+    /// Each one goes up, and into the tray, only once all were looked at. One that can't waits on, with those after it.
+    /// Answers whether any went up.
     @discardableResult
     func use() async -> Bool {
-        guard !isMoving, !waiting.isEmpty else { return false }
+        guard !isMoving, !waiting.isEmpty, waiting.allSatisfy(\.isSeen) else { return false }
         isSending = true
         problem = nil
         defer { isSending = false }
