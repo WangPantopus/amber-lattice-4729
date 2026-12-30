@@ -2,8 +2,8 @@
 //  CrewDayPhotos.swift
 //  Pantopus
 //
-//  Photos sent (or, for a crew's report, written down on the phone) one at a time as they are picked or taken, and the ones
-//  already there, which open large.
+//  Photos that are looked at on the phone first, then sent (or, for a crew's report, written down here) one at a time, and
+//  the ones already there, which open large.
 //
 
 import ImageIO
@@ -24,6 +24,14 @@ final class CrewDayPhotoTray {
         var takenAt: Date?
     }
 
+    /// Picked or taken, and not looked at yet: on this phone only.
+    struct Waiting: Identifiable, Equatable {
+        let id = UUID()
+        var jpeg: Data
+        var preview: UIImage
+        var takenAt: Date?
+    }
+
     /// The phone couldn't write a picture down.
     struct NoRoom: Error {}
 
@@ -31,6 +39,8 @@ final class CrewDayPhotoTray {
     /// Puts a picture where it is kept, and answers where.
     private let store: @MainActor (Data) async throws -> String
     private(set) var photos: [Photo]
+    private(set) var waiting: [Waiting] = []
+    private(set) var isReading = false
     private(set) var isSending = false
     var isReceiving = false
     private(set) var problem: String?
@@ -53,35 +63,78 @@ final class CrewDayPhotoTray {
     }
 
     var room: Int {
-        max(0, most - photos.count)
+        max(0, most - photos.count - waiting.count)
     }
 
+    var isEmpty: Bool {
+        photos.isEmpty && waiting.isEmpty
+    }
+
+    /// Something is on its way into the tray.
+    var isMoving: Bool {
+        isReading || isSending || isReceiving
+    }
+
+    /// What is sent now would go without a picture.
     var isBusy: Bool {
-        isSending || isReceiving
+        isMoving || !waiting.isEmpty
     }
 
-    /// Each picture small enough to send, up, and in the tray. Answers whether any went up.
-    @discardableResult
-    func add(_ count: Int, isJustTaken: Bool = false, _ read: (Int) async -> Data?) async -> Bool {
-        guard !isSending, count > 0 else { return false }
-        isSending = true
+    /// Pictures made small enough to send, waiting to be looked at. Nothing goes up or into a report before that.
+    func read(_ count: Int, isJustTaken: Bool = false, _ read: (Int) async -> Data?) async {
+        guard !isMoving, count > 0 else { return }
+        isReading = true
         problem = nil
-        defer { isSending = false }
-        var added = false
+        defer { isReading = false }
         for index in 0..<min(count, room) {
             guard let data = await read(index), let jpeg = PlanPhotoPrep.jpeg(from: data), let preview = UIImage(data: jpeg) else {
                 problem = "That picture couldn't be read."
                 continue
             }
-            let photo = Photo(preview: preview, takenAt: isJustTaken ? Date() : Self.takenAt(data))
+            waiting.append(Waiting(jpeg: jpeg, preview: preview, takenAt: isJustTaken ? Date() : Self.takenAt(data)))
+        }
+    }
+
+    func leaveOut(_ photo: Waiting) {
+        waiting.removeAll { $0.id == photo.id }
+    }
+
+    func leaveAllOut() {
+        waiting = []
+    }
+
+    /// The covered picture takes the place of the first one, which is gone here and now. False: nothing changed.
+    func cover(_ photo: Waiting, with boxes: [CrewDayCover]) async -> Bool {
+        let jpeg = photo.jpeg
+        let made = await Task.detached { CrewDayCover.drawn(boxes, on: jpeg) }.value
+        guard let made, let preview = UIImage(data: made), let at = waiting.firstIndex(where: { $0.id == photo.id }) else { return false }
+        waiting[at].jpeg = made
+        waiting[at].preview = preview
+        return true
+    }
+
+    /// They were looked at: each one goes up, and into the tray. One that can't waits on, with those after it. Answers whether
+    /// any went up.
+    @discardableResult
+    func use() async -> Bool {
+        guard !isMoving, !waiting.isEmpty else { return false }
+        isSending = true
+        problem = nil
+        defer { isSending = false }
+        var added = false
+        while let next = waiting.first {
+            let photo = Photo(preview: next.preview, takenAt: next.takenAt)
+            waiting.removeFirst()
             photos.append(photo)
             do {
-                let path = try await store(jpeg)
+                let path = try await store(next.jpeg)
                 if let at = photos.firstIndex(where: { $0.id == photo.id }) { photos[at].path = path }
                 added = true
             } catch {
                 photos.removeAll { $0.id == photo.id }
+                waiting.insert(next, at: 0)
                 problem = error is NoRoom ? "This device has no room left for the photo." : CrewDayErrors.message(error)
+                break
             }
         }
         return added
@@ -117,6 +170,10 @@ struct CrewDayPhotoPicker: View {
     var onChange: (@MainActor () -> Void)?
     @State private var picked: [PhotosPickerItem] = []
     @State private var takesPhoto = false
+    /// Also while it goes away.
+    @State private var cameraIsUp = false
+    /// "Check this photo" is in front.
+    @State private var looks = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -129,46 +186,81 @@ struct CrewDayPhotoPicker: View {
                     ForEach(Array(tray.photos.enumerated()), id: \.element.id) { index, photo in tile(photo, number: index + 1) }
                 }
             }
+            if !tray.waiting.isEmpty, !tray.isMoving {
+                // The page to look at them closed, or one couldn't go up.
+                CrewDayIconButton(
+                    title: tray.waiting.count == 1 ? "Check your photo" : "Check \(tray.waiting.count) photos",
+                    icon: .image
+                ) {
+                    look()
+                }
+                .accessibilityIdentifier("crewDay.photos.check")
+            }
             if tray.room > 0 {
-                let isBusy = tray.isBusy
-                let words = isBusy ? "Sending" : label
+                let (words, isMoving) = (tray.isSending ? "Sending" : label, tray.isMoving)
                 HStack(spacing: Spacing.s2) {
                     PhotosPicker(selection: $picked, maxSelectionCount: tray.room, matching: .images) {
-                        CrewDayIconLabel(title: words, icon: .imagePlus, isBusy: isBusy)
+                        CrewDayIconLabel(title: words, icon: .imagePlus, isBusy: isMoving)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("crewDay.photos.add")
                     if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                        CrewDayIconButton(title: "Take one", icon: .camera) { takesPhoto = true }
+                        CrewDayIconButton(title: "Take one", icon: .camera) { (takesPhoto, cameraIsUp) = (true, true) }
                             .accessibilityIdentifier("crewDay.photos.camera")
                     }
                 }
-                .disabled(tray.isBusy)
+                .disabled(tray.isMoving)
             }
             CrewDayProblemNote(text: tray.problem)
         }
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
             Task {
-                let added = await tray.add(items.count) { try? await items[$0].loadTransferable(type: Data.self) }
+                await tray.read(items.count) { try? await items[$0].loadTransferable(type: Data.self) }
                 picked = []
-                if added { onChange?() }
+                // The system's own page to pick from has to be gone first.
+                try? await Task.sleep(for: .milliseconds(500))
+                look()
             }
         }
         .acceptsDroppedPhotos(
             limit: tray.room,
-            enabled: !tray.isBusy,
+            enabled: !tray.isMoving,
             isLoading: Binding(get: { tray.isReceiving }, set: { tray.isReceiving = $0 })
         ) { dropped in
-            Task { if await tray.add(dropped.count, { dropped[$0].data }) { onChange?() } }
+            Task {
+                await tray.read(dropped.count) { dropped[$0].data }
+                look()
+            }
         }
         .fullScreenCover(isPresented: $takesPhoto) {
+            cameraIsUp = false
+            look()
+        } content: {
             SystemCameraPicker(isPresented: $takesPhoto) { image in
-                Task { if await tray.add(1, isJustTaken: true, { _ in image.jpegData(compressionQuality: 0.9) }) { onChange?() } }
+                Task {
+                    await tray.read(1, isJustTaken: true) { _ in image.jpegData(compressionQuality: 0.9) }
+                    look()
+                }
             }
             .ignoresSafeArea()
             .sheetLeavesScreenColumn()
         }
+        .fullScreenCover(isPresented: $looks) {
+            CrewDayPhotoCheckPage(tray: tray) {
+                looks = false
+                Task { if await tray.use() { onChange?() } }
+            } onClose: {
+                looks = false
+            }
+            .sheetLeavesScreenColumn()
+        }
+    }
+
+    /// Once they are read, and never while the camera is still in front.
+    private func look() {
+        guard !tray.waiting.isEmpty, !tray.isMoving, !cameraIsUp else { return }
+        looks = true
     }
 
     private func tile(_ photo: CrewDayPhotoTray.Photo, number: Int) -> some View {
@@ -212,7 +304,7 @@ struct CrewDayPhotoPicker: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(tray.isBusy)
+                .disabled(tray.isMoving)
                 .accessibilityLabel("Remove photo \(number)")
             }
             .accessibilityElement(children: .contain)
