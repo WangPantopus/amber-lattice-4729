@@ -955,6 +955,7 @@ router.post('/booking/:token/unsubscribe', bookingWriteLimiter, asyncHandler(asy
 const waitlistSchema = Joi.object({
   name: Joi.string().trim().max(200).allow('', null),
   email: Joi.string().email().max(320).required(),
+  account_only: Joi.boolean().strict(),
   desired_from: Joi.string().isoDate().allow(null),
   desired_to: Joi.string().isoDate().allow(null),
 });
@@ -963,6 +964,14 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
   // an email-only entry the customer cannot manage from My bookings.
   if (req.authUnavailable) {
     return res.status(503).json({ error: 'AUTH_UNAVAILABLE', message: "We couldn't check your sign-in. Please try again in a moment." });
+  }
+  // Keep a signed-in request manageable from My bookings. An expired session
+  // or a changed account must never silently turn it into an email invitation.
+  const email = normalizeEmail(req.body.email);
+  const inviteeUserId = req.user?.id && normalizeEmail(req.user.email) === email ? req.user.id : null;
+  const staleSession = !req.user && req.cookies?.pantopus_session === '1';
+  if (req.authRejected || staleSession || (req.body.account_only && !inviteeUserId)) {
+    return res.status(409).json({ error: 'WAITLIST_ACCOUNT_CHANGED', message: 'Check your sign-in and use the email on your account.' });
   }
   const { page, eventType } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
   if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND' });
@@ -983,8 +992,6 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
   if (!shortest || (to && Date.parse(to) - earliest < shortest * 60000)) {
     return res.status(422).json({ error: 'INVALID_WAITLIST_WINDOW', message: 'Choose a future time range long enough for this service.' });
   }
-  const email = normalizeEmail(req.body.email);
-  const inviteeUserId = req.user && req.user.id && normalizeEmail(req.user.email) === email ? req.user.id : null;
   const { data, error } = await supabaseAdmin
     .from('SchedulingWaitlist')
     .insert({
