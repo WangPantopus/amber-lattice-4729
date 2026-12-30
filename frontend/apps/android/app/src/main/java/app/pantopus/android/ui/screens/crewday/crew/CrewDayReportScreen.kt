@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.crewday.CrewDayReport
 import app.pantopus.android.data.crewday.CrewDaySentReport
 import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.screens.crewday.CREW_DAY_UNREADABLE
 import app.pantopus.android.ui.screens.crewday.CrewDayBottomBar
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
@@ -42,6 +43,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayLinkRow
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
+import app.pantopus.android.ui.screens.crewday.CrewDayPhotoCheckHost
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotos
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
@@ -123,8 +125,10 @@ fun CrewDayReportScreen(
 private fun missing(
     report: CrewDayReport,
     reading: Int,
+    unchecked: Int,
 ): String? =
     when {
+        unchecked > 0 -> "Check your new photos first. They aren't in the report yet."
         reading > 0 -> "Your photos are still being added."
         report.photos.isEmpty() -> "Add one to ${CrewDayReportViewModel.MAX_PHOTOS} photos of the finished work."
         report.agreed.any { it !in report.ticked } -> NOT_ALL
@@ -144,7 +148,9 @@ private fun Writing(
     val reading by viewModel.reading.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     var pressed by rememberSaveable { mutableStateOf(false) }
-    val missing = missing(report, reading)
+    val unchecked by viewModel.check.photos.collectAsStateWithLifecycle()
+    val unread by viewModel.check.unread.collectAsStateWithLifecycle()
+    val missing = missing(report, reading, unchecked.size)
     Column(modifier = Modifier.fillMaxSize()) {
         CrewDayColumn(modifier = Modifier.weight(1f)) {
             Where(report)
@@ -159,7 +165,9 @@ private fun Writing(
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 CrewDayHeading("Photos of the finished work", style = smallBold)
                 ReportPhotoGrid(report, viewModel::photo, viewModel::removePhoto, tag = "On this phone")
-                AddPhotos(report, viewModel)
+                CrewDayProblem(CREW_DAY_UNREADABLE.takeIf { unread })
+                CrewDayPhotoCheckHost(viewModel.check, viewModel::useChecked)
+                if (report.photos.size + reading < CrewDayReportViewModel.MAX_PHOTOS) AddPhotos(viewModel)
                 CrewDayCaution("Take photos from the ground. Never climb back up for one.")
             }
             if (report.agreed.isNotEmpty()) {
@@ -202,17 +210,13 @@ private fun Where(report: CrewDayReport) =
     CrewDayQuiet(listOfNotNull(report.label, report.details).filter(String::isNotBlank).joinToString(", "))
 
 @Composable
-private fun AddPhotos(
-    report: CrewDayReport,
-    viewModel: CrewDayReportViewModel,
-) {
+private fun AddPhotos(viewModel: CrewDayReportViewModel) {
     val context = LocalContext.current
     val library =
         rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(CrewDayReportViewModel.MAX_PHOTOS)) {
             viewModel.addPhotos(context, it)
         }
     val camera = rememberCrewDayCamera { viewModel.addPhotos(context, listOf(Uri.fromFile(it)), original = it) }
-    if (report.photos.size >= CrewDayReportViewModel.MAX_PHOTOS) return
     CrewDayButton(
         "Take a photo",
         camera,
@@ -350,11 +354,14 @@ private fun Arrived(
 
 /** Reports that are only on this phone, over the crew's other pages: also while those can't be read. */
 @Composable
+@Suppress("CyclomaticComplexMethod")
 internal fun CrewDayUnsentReports(
     onOpen: (businessId: String, homeId: String) -> Unit,
     /** Only this business's, or this home's. */
     businessId: String? = null,
     homeId: String? = null,
+    /** False: only stops nobody is known to have heard of. */
+    withReports: Boolean = true,
     viewModel: CrewDayUnsentReportsViewModel = hiltViewModel(),
 ) {
     val stops by viewModel.stops.collectAsStateWithLifecycle(emptyList())
@@ -370,7 +377,7 @@ internal fun CrewDayUnsentReports(
     }
     val all by viewModel.unsent.collectAsStateWithLifecycle(emptyList())
     val shown = all.filter { (businessId == null || it.businessId == businessId) && (homeId == null || it.homeId == homeId) }
-    if (shown.isEmpty()) return
+    if (shown.isEmpty() || !withReports) return
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(top = Spacing.s3).testTag("crewDay.unsent")) {
         CrewDayCard {
             shown.forEach { report ->

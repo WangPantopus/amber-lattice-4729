@@ -65,7 +65,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import app.pantopus.android.core.routing.MapsPlace
 import app.pantopus.android.core.routing.openInMapsApp
 import app.pantopus.android.data.api.models.businesses.BusinessEndorsementsDto
@@ -111,7 +114,6 @@ import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontIte
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontMenu
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontMenuPlace
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontOpening
-import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPrefill
 import app.pantopus.android.ui.screens.business_profile.storefront.SuggestedStep
 import app.pantopus.android.ui.screens.business_profile.storefront.placeFor
 import app.pantopus.android.ui.screens.business_profile.storefront.placeOf
@@ -122,6 +124,10 @@ import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.Rep
 import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
 import app.pantopus.android.ui.screens.crewday.mine.BusinessCrewDays
 import app.pantopus.android.ui.screens.inbox.items.SendInChat
+import app.pantopus.android.ui.screens.orders.CommerceBanner
+import app.pantopus.android.ui.screens.orders.CommerceButton
+import app.pantopus.android.ui.screens.orders.CommerceButtonStyle
+import app.pantopus.android.ui.screens.orders.CommerceTone
 import app.pantopus.android.ui.screens.profile.ReportUserSheet
 import app.pantopus.android.ui.screens.reviews.BusinessReviewSheetHost
 import app.pantopus.android.ui.screens.reviews.BusinessReviewViewModel
@@ -152,6 +158,7 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -201,18 +208,29 @@ fun BusinessProfileScreen(
     bagViewModel: StorefrontBagViewModel = hiltViewModel(),
     productSaves: SavedProductsViewModel = hiltViewModel(),
 ) {
+    // "Order again" brings its order through the bag, not through the page's address.
+    @Suppress("NAME_SHADOWING")
+    val opening = remember(opening) { bagViewModel.with(opening) }
     val productSavesUi by productSaves.ui.collectAsStateWithLifecycle()
     val savedProducts = remember(productSavesUi) { SavedProducts(productSavesUi.ids, productSavesUi.notice, productSaves::toggle) }
     var marked by rememberSaveable { mutableStateOf<String?>(null) }
+    // What of an order isn't sold any more, said on the page when nothing went into the bag.
+    var goneWords by remember { mutableStateOf<String?>(null) }
     val bag by bagViewModel.bag.collectAsStateWithLifecycle()
     var choosing by rememberSaveable { mutableStateOf<String?>(null) }
     var showsBag by rememberSaveable { mutableStateOf(false) }
     var askedPickupAt by rememberSaveable { mutableStateOf<String?>(null) }
     var buysGiftCard by rememberSaveable { mutableStateOf(false) }
     var opened by rememberSaveable { mutableStateOf(false) }
+    var looksFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var couldNotFind by rememberSaveable { mutableStateOf(false) }
     // Pantopus suggested ordering here: a bag started on this visit says so.
     val orderWayIn = if (opening.suggested == null) viewModel.wayIn else StorefrontBag.SUGGESTED
     var asksToReplace by rememberSaveable { mutableStateOf(false) }
+    var linkMissing by rememberSaveable { mutableStateOf<String?>(null) }
+    var replacing by remember { mutableStateOf<Job?>(null) }
+    // Whoever opened the link: what it brings never goes into somebody else's bag.
+    var linkOwner by rememberSaveable { mutableStateOf<String?>(null) }
     // The page's own: the question's would end with it, and "Replace" with nothing done.
     val scope = rememberCoroutineScope()
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -265,16 +283,40 @@ fun BusinessProfileScreen(
     val sellsIt = (state as? BusinessProfileUiState.Loaded)?.content?.let { shown -> shown.services.any { it.id == toMark } }
     LaunchedEffect(sellsIt) {
         if (toMark == null || sellsIt == null) return@LaunchedEffect
-        if (!sellsIt) viewModel.findFurther(listOf(toMark))
-        marked = toMark
+        looksFor = toMark.takeUnless { sellsIt }
+        if (sellsIt) {
+            marked = toMark
+            couldNotFind = false
+        }
     }
+
+    suspend fun opensBag(businessId: String) = opening.bag && (opening.offerDeliveryId != null || bagViewModel.hasItems(businessId))
+
+    /** The link's bag goes in, as the shop sells it now: once, for the same person and at the same shop. False when it couldn't. */
+    suspend fun takesLink(businessId: String): Boolean {
+        val shown = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.takeIf { it.businessId == businessId }
+        val step = shown?.storefront?.suggestedStep(opening) as? SuggestedStep.Bag
+        val place = shown?.storefront?.placeOf(opening.suggested)
+        val from = if (opening.again == null) orderWayIn else StorefrontBag.REORDER
+        val took = step != null && bagViewModel.takeSuggested(businessId, step, place, from, linkOwner)
+        if (took) {
+            askedPickupAt = opening.pickupAt
+            linkMissing = step?.missing
+        } else {
+            viewModel.showToast("That didn't go in your bag. Please open it again.")
+        }
+        return took
+    }
+
     // What the link, coupon, Moment or "Order again" asked for, once the page has something to order.
-    LaunchedEffect(loadedId, storefront != null) {
+    LaunchedEffect(loadedId, storefront != null, storefront?.isUnread) {
         val loaded = (state as? BusinessProfileUiState.Loaded)?.content ?: return@LaunchedEffect
         if (opened || opening.marksItem || loaded.viewerOnTeam) return@LaunchedEffect
+        // Before anything is waited for: somebody else may sign in while the shop's stock is still unread.
+        linkOwner = linkOwner ?: bagViewModel.account
         if (loaded.storefront == null) {
             // One service found by name, at a business that takes no orders: its services, not the top of the page.
-            if (opening.suggested != null) {
+            if (opening.bringsOrder) {
                 opened = true
                 viewModel.showToast("${loaded.header.displayName} isn't taking orders on Pantopus right now.")
                 return@LaunchedEffect
@@ -285,22 +327,32 @@ fun BusinessProfileScreen(
             menu.show(menuView)
             return@LaunchedEffect
         }
+        // It waits until it is known what can be ordered: the page says that it isn't, with "Try again".
+        if (opening.bringsOrder && loaded.storefront.isUnread) return@LaunchedEffect
         // Something further down a long catalog is read first: turned meanwhile, the phone starts over.
-        if (opening.suggested != null) viewModel.findFurther(opening.wantedIds())
+        val knowsMenu = !opening.bringsOrder || viewModel.findFurther(opening.wantedIds())
         opened = true
-        if (opening.suggested != null) {
+        if (!knowsMenu) {
+            viewModel.showToast("We couldn't check the menu just now. Try again in a moment.")
+            withFrameNanos { }
+            menu.show(menuView)
+            return@LaunchedEffect
+        }
+        if (opening.bringsOrder) {
             val sold = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.storefront ?: loaded.storefront
             val step = sold.suggestedStep(opening)
-            step.missing?.let(viewModel::showToast)
+            // With a bag it is said in the bag, which covers the page.
+            if (step !is SuggestedStep.Bag) {
+                goneWords = step.missing
+                step.missing?.let(viewModel::showToast)
+            }
             when (step) {
                 is SuggestedStep.Menu -> Unit
                 is SuggestedStep.Choose -> choosing = step.item.id
                 is SuggestedStep.Bag -> {
                     val mine = bagViewModel.current(loaded.businessId)
                     if (mine.isEmpty || mine.holdsJust(step.lines)) {
-                        bagViewModel.takeSuggested(loaded.businessId, step, sold.placeOf(opening.suggested))
-                        askedPickupAt = opening.pickupAt
-                        showsBag = true
+                        showsBag = takesLink(loaded.businessId)
                     } else {
                         asksToReplace = true
                     }
@@ -311,22 +363,57 @@ fun BusinessProfileScreen(
             return@LaunchedEffect
         }
         val item = loaded.storefront.item(opening.itemId)
-        val handed = StorefrontPrefill.lines(opening.prefill, loaded.storefront.items)
-        // Filling the bag makes it anew, so a coupon that came with the same link goes on after it.
-        if (handed.isNotEmpty()) bagViewModel.fill(loaded.businessId, handed, viewModel.wayIn)
+        // A batch says in its own sheet why it can't be ordered: sold out, too late or stopped.
+        if (item?.inStock == false && !item.opensByLink) viewModel.showToast("${item.name} is sold out right now.")
         opening.offerDeliveryId?.let { bagViewModel.useCoupon(it, BusinessBeaconSource.MailCoupon.key) }
-        if (handed.isNotEmpty()) {
-            askedPickupAt = opening.pickupAt
-            showsBag = true
-        } else if (item?.canAdd == true) {
+        if (item?.opensByLink == true) {
             choosing = item.id
-        } else if (opening.bag && (opening.offerDeliveryId != null || bagViewModel.hasItems(loaded.businessId))) {
+        } else if ((opening.itemId == null || item != null) && opensBag(loaded.businessId)) {
+            // An item that isn't on the page comes before the bag, which waits until it is known.
             showsBag = true
         }
         // Behind them, or with nothing to open yet: the menu itself, not the top of the page.
         if (opening.bag || opening.itemId != null) {
             withFrameNanos { }
             menu.show(menuView)
+        }
+        looksFor = opening.itemId.takeIf { item == null }
+    }
+    // An item a link or Saved asked for that isn't on the page: from further down a long catalog, or gone. It is asked for a
+    // few times, only while the page is in front; after that a "Try again" stands over the menu. Nobody hears "not for sale"
+    // about something nobody could check.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // The page was read again (the phone was turned) without the item whose sheet is open: looked for the same way.
+    val lost = choosing.takeIf { storefront != null && !storefront.isUnread && storefront.item(it) == null }
+    LaunchedEffect(lost) { if (lost != null) looksFor = lost }
+    LaunchedEffect(looksFor, loadedId, storefront?.isUnread, couldNotFind) {
+        val wanted = looksFor
+        val canAsk = loadedId != null && storefront?.isUnread != true
+        if (wanted == null || !canAsk || couldNotFind) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (!viewModel.findsOut(wanted)) {
+                // "Try again" comes at the top of the menu, so that is what they see.
+                menu.show(menuView)
+                couldNotFind = true
+                return@repeatOnLifecycle
+            }
+            looksFor = null
+            val shown = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content ?: return@repeatOnLifecycle
+            val found = shown.storefront?.item(wanted)
+            when {
+                shown.services.none { it.id.equals(wanted, ignoreCase = true) } -> {
+                    // Said once, not each time they come back to the page.
+                    if (marked != wanted) viewModel.showToast(notForSale(shown))
+                    if (choosing == wanted) choosing = null
+                }
+                opening.marksItem -> Unit
+                found?.inStock == false && found.batch == null -> viewModel.showToast("${found.name} is sold out right now.")
+                // Never over something they opened meanwhile.
+                found?.opensByLink == true && !showsBag && choosing == null -> choosing = found.id
+            }
+            if (wanted == toMark) marked = wanted
+            val wasLinked = wanted == opening.itemId && !opening.marksItem
+            if (wasLinked && choosing == null && opensBag(shown.businessId)) showsBag = true
         }
     }
     LaunchedEffect(reviewCheck) {
@@ -340,7 +427,7 @@ fun BusinessProfileScreen(
     LaunchedEffect(Unit) { review.posted.collect { viewModel.reviewPosted() } }
     LaunchedEffect(toast) {
         if (toast != null) {
-            delay(toastDurationMillis(toast.orEmpty(), minimumMillis = 2_000))
+            delay(toastDurationMillis(toast.orEmpty(), minimumMillis = if (toast == goneWords) GONE_WORDS_MILLIS else 2_000))
             viewModel.dismissToast()
         }
     }
@@ -478,6 +565,7 @@ fun BusinessProfileScreen(
                             StorefrontActions(
                                 bag = bag,
                                 menu = menu,
+                                onReload = viewModel::load,
                                 onAdd = { item ->
                                     bagViewModel.add(item.line(emptySet()), orderWayIn, storefront?.placeFor(item, opening))
                                     viewModel.showToast("Added ${item.name}")
@@ -497,6 +585,7 @@ fun BusinessProfileScreen(
                         servicesPlace = menu,
                         savedProducts = savedProducts,
                         markedId = marked,
+                        onFindAgain = { couldNotFind = false }.takeIf { couldNotFind && looksFor != null },
                     )
                 }
         }
@@ -585,15 +674,18 @@ fun BusinessProfileScreen(
                     bag = bag,
                     businessName = loaded.header.displayName,
                     onReplace = {
-                        asksToReplace = false
-                        scope.launch {
-                            viewModel.findFurther(opening.wantedIds())
-                            val sold = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.storefront ?: storefront
-                            (sold.suggestedStep(opening) as? SuggestedStep.Bag)?.let {
-                                bagViewModel.takeSuggested(loaded.businessId, it, sold.placeOf(opening.suggested))
-                                askedPickupAt = opening.pickupAt
-                            }
-                            showsBag = true
+                        // The question goes once it is done: turned meanwhile, the phone asks again. A second tap does nothing.
+                        if (replacing?.isActive != true) {
+                            replacing =
+                                scope.launch {
+                                    val knowsMenu = viewModel.findFurther(opening.wantedIds())
+                                    if (knowsMenu) {
+                                        showsBag = takesLink(loaded.businessId)
+                                    } else {
+                                        viewModel.showToast("We couldn't check the menu just now. Try again in a moment.")
+                                    }
+                                    asksToReplace = false
+                                }
                         }
                     },
                     onKeep = {
@@ -611,8 +703,10 @@ fun BusinessProfileScreen(
                 onClose = {
                     showsBag = false
                     askedPickupAt = null
+                    linkMissing = null
                 },
                 pickupAt = askedPickupAt,
+                missing = linkMissing,
                 onPlaced = onOpenOrder,
                 onVerify = {
                     showsBag = false
@@ -794,6 +888,8 @@ internal fun BusinessProfileLoadedFrame(
     savedProducts: SavedProducts? = null,
     // The one Saved asked for.
     markedId: String? = null,
+    /** Asks again for the item they came for, where that couldn't be read. */
+    onFindAgain: (() -> Unit)? = null,
 ) {
     // The page ends clear of the dock: 132dp as designed, more once large text makes the dock taller.
     var dockHeightPx by remember { mutableIntStateOf(0) }
@@ -849,6 +945,7 @@ internal fun BusinessProfileLoadedFrame(
                         onBuyGiftCard = onBuyGiftCard,
                         servicesPlace = servicesPlace,
                         markedId = markedId,
+                        onFindAgain = onFindAgain,
                     )
                 }
             }
@@ -901,6 +998,47 @@ private const val SERVICES_SHOWN = 5
 
 /** How much of the screen the menu takes when a link opens the page at it. */
 private const val MENU_VIEW = 0.7f
+
+/** How often an item that isn't on the page is asked for before the person is, and how long between. */
+private const val FIND_TRIES = 3
+private const val FIND_AGAIN_MILLIS = 2_000L
+
+/** As long as on the iPhone: it is all the page says when nothing of an order is left. */
+private const val GONE_WORDS_MILLIS = 6_000L
+
+/** Whether it is known if they sell it: it is on the page then, or it isn't for sale now. */
+private suspend fun BusinessProfileViewModel.findsOut(itemId: String): Boolean {
+    repeat(FIND_TRIES) { tried ->
+        if (tried > 0) delay(FIND_AGAIN_MILLIS)
+        if (findFurther(listOf(itemId))) return true
+    }
+    return false
+}
+
+private fun notForSale(shown: BusinessProfileContent): String =
+    if (shown.services.isEmpty()) {
+        "That item isn't for sale right now."
+    } else {
+        "That item isn't for sale right now. Here's what ${shown.header.displayName} has."
+    }
+
+/** The item someone came for isn't on the page, and whether it is sold couldn't be read. */
+@Composable
+private fun ItemUnread(onTryAgain: () -> Unit) {
+    CommerceBanner(
+        "We couldn't check the item you came for.",
+        CommerceTone.Wait,
+        modifier = Modifier.testTag("businessProfile.itemUnread"),
+    ) {
+        CommerceButton(
+            title = "Try again",
+            onClick = onTryAgain,
+            style = CommerceButtonStyle.Outline,
+            minHeight = 44.dp,
+            modifier = Modifier.testTag("businessProfile.findAgain"),
+        )
+    }
+}
 
 /** The Services list of a business that takes no orders. */
 @Composable
@@ -957,6 +1095,8 @@ private fun Sections(
     askForTable: (@Composable () -> Unit)? = null,
     crewDays: (@Composable () -> Unit)? = null,
     markedId: String? = null,
+    /** Asks again for the item they came for, where that couldn't be read. */
+    onFindAgain: (() -> Unit)? = null,
 ) {
     if (content.isNewlyClaimed) {
         JustOpenedNote(isVerified = content.header.isVerified, modifier = Modifier.padding(bottom = Spacing.s1))
@@ -982,7 +1122,12 @@ private fun Sections(
     // Wave D: what can be ordered, near the top of the page; it lists the services too, so their own section goes.
     content.storefront?.let { storefront ->
         SectionHeader(title = "Order for pickup")
-        StorefrontMenu(storefront, storefrontActions, markedId = markedId)
+        StorefrontMenu(
+            storefront,
+            storefrontActions,
+            markedId = markedId,
+            note = onFindAgain?.let { again -> { ItemUnread(onTryAgain = again) } },
+        )
     }
 
     // Only while gift cards are on for the person, and the business takes cards.
@@ -1084,7 +1229,11 @@ private fun Sections(
 
     // Services
     if (content.storefront == null) {
-        Column(modifier = Modifier.fillMaxWidth().then(servicesPlace?.marker ?: Modifier)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().then(servicesPlace?.marker ?: Modifier),
+            verticalArrangement = Arrangement.spacedBy(if (onFindAgain == null) Spacing.s0 else Spacing.s2),
+        ) {
+            onFindAgain?.let { ItemUnread(onTryAgain = it) }
             ServicesSection(content, onAskForQuote, onBookService, markedId)
         }
     }

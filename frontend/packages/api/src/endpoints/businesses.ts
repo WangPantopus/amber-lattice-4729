@@ -469,8 +469,8 @@ export async function updateLocation(businessId: string, locationId: string, dat
   return patch(`/api/businesses/${businessId}/locations/${locationId}`, data);
 }
 
-/** `items_sold_nowhere`: how many items were sold only there. Absent from an older server. */
-export async function deleteLocation(businessId: string, locationId: string): Promise<{ message: string; items_sold_nowhere?: number }> {
+/** `items_sold_nowhere`: how many items were sold only there; `open_orders`: how many are still to be picked up there, null when that couldn't be read. Absent from an older server. */
+export async function deleteLocation(businessId: string, locationId: string): Promise<{ message: string; items_sold_nowhere?: number; open_orders?: number | null }> {
   return del(`/api/businesses/${businessId}/locations/${locationId}`);
 }
 
@@ -1329,6 +1329,8 @@ export interface ItemSearchResult {
     distance_miles: number | null;
     open_now: boolean | null;
     ordering_enabled: boolean;
+    /** The nearest of its places that sells it, which the distance and the hours are about. Only for one with several. */
+    location?: { id: string; name: string | null };
   };
 }
 
@@ -1349,6 +1351,13 @@ export interface NearbyShop {
   /** The day its listing was last renewed. */
   listed_on: string | null;
 }
+
+/** One other shop's thing, as the item search answers it: `distance_miles` is from the first shop. */
+export type ElsewhereItem = ItemSearchResult & { low_stock?: boolean; ready_text?: string; order_by?: string; order_by_text?: string; business: { town?: string | null } };
+
+/** Something like a thing that can't be ordered at its shop now, at one other shop near it; null for none. Signed in or out. */
+export const itemElsewhere = (businessId: string, itemId: string, locationId: string | null, options?: { signal?: AbortSignal }) =>
+  get<{ item: ElsewhereItem | null }>(`/api/businesses/${businessId}/items/${itemId}/elsewhere`, locationId ? { location_id: locationId } : undefined, options);
 
 export async function searchItemsNearby(params: {
   /** 2 to 80 characters. */

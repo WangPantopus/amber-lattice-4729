@@ -17,7 +17,7 @@ extension Storefront.Place {
         } else {
             city.isEmpty || label.localizedCaseInsensitiveContains(city) ? label : "\(label), \(city)"
         }
-        self.init(id: location.id, name: name, address: location.streetLine)
+        self.init(id: location.id, name: name, address: location.streetLine, timezone: location.timezone)
     }
 }
 

@@ -56,6 +56,7 @@ class CrewDayReports
         @ApplicationContext private val context: Context,
         private val store: CrewDayReportStore,
         private val halts: CrewDayStops,
+        private val ahead: CrewDayMornings,
         private val repository: CrewDayCrewRepository,
         private val auth: AuthRepository,
         network: NetworkMonitor,
@@ -94,6 +95,40 @@ class CrewDayReports
 
         fun readStop(homeId: String) = halts.forget(homeId)
 
+        /** Homes of coming days where the signed-in person is on the route, for when they can't be read. */
+        val mornings: Flow<List<CrewDayMorningHome>> =
+            combine(ahead.kept, auth.state) { homes, _ -> homes.takeIf { account() != null }.orEmpty() }
+
+        /** A day was just read: its homes as they are now take the place of what was kept for it. */
+        suspend fun keepDay(
+            dayId: String,
+            homes: List<CrewDayMorningHome>,
+        ) = keepMornings(homes) { it.dayId == dayId }
+
+        /** A home was just read. One whose work stopped, or that isn't on this person's route any more, goes. */
+        suspend fun keepHome(
+            homeId: String,
+            home: CrewDayMorningHome?,
+        ) {
+            keepMornings(listOfNotNull(home)) { it.homeId == homeId }
+        }
+
+        /** The server has a stop or a report from here: without signal nothing more is offered there until it is read again. */
+        private suspend fun forgetMorning(homeId: String) {
+            val me = account() ?: return
+            ahead.keep(me, emptyList(), { account() == me }) { it.homeId == homeId }
+        }
+
+        private suspend fun keepMornings(
+            homes: List<CrewDayMorningHome>,
+            replaced: (CrewDayMorningHome) -> Boolean,
+        ) {
+            load()
+            val me = account() ?: return
+            ahead.keep(me, homes, { account() == me }, replaced)
+            if (homes.isNotEmpty()) CrewDayReportWorker.lookAfter(context)
+        }
+
         private val _sending = MutableStateFlow<Set<String>>(emptySet())
         val sending: StateFlow<Set<String>> = _sending.asStateFlow()
 
@@ -130,6 +165,7 @@ class CrewDayReports
                 _sent.value = emptyMap()
                 all.value = kept
                 halts.load(me)
+                ahead.load(me)
                 loadedFor = me
             }
         }
@@ -157,7 +193,19 @@ class CrewDayReports
         ) {
             load()
             val me = account() ?: return
-            hold(CrewDayKeptStop(me, home.id, businessId, home.label, reason, title, note.trim(), System.currentTimeMillis()))
+            hold(
+                CrewDayKeptStop(
+                    me,
+                    home.id,
+                    businessId,
+                    home.label,
+                    reason,
+                    title,
+                    note.trim(),
+                    System.currentTimeMillis(),
+                    manager = home.managerPhone,
+                ),
+            )
             CrewDayReportWorker.lookAfter(context)
             sendStop(home.id)
         }
@@ -325,6 +373,8 @@ class CrewDayReports
                 loadedFor = null
                 if (files) withContext(Dispatchers.IO) { store.clear() }
                 halts.leave(files)
+                // Read again after the next sign-in: it is no work of anybody's.
+                ahead.leave()
             }
         }
 
@@ -336,7 +386,8 @@ class CrewDayReports
             withContext(Dispatchers.IO) { store.sweep() }
             val stops = withContext(Dispatchers.IO) { halts.sweep() }
             resume()
-            return stops || withContext(Dispatchers.IO) { store.hasAny() }
+            val homes = ahead.sweep(account())
+            return stops || homes || withContext(Dispatchers.IO) { store.hasAny() }
         }
 
         enum class Delivery { DONE, LATER }
@@ -378,7 +429,7 @@ class CrewDayReports
             if (stop.problem != null) return false
             _sending.update { it + stop.homeId }
             return try {
-                halts.send(stop)
+                halts.send(stop).also { if (it) forgetMorning(stop.homeId) }
             } finally {
                 _sending.update { it - stop.homeId }
             }
@@ -411,6 +462,7 @@ class CrewDayReports
                     val earlier = mine && stored.isNotEmpty() && !same
                     _sent.update { it + (now.homeId to CrewDaySentReport(done.data, another = !mine, earlier = earlier)) }
                     drop(now.homeId)
+                    forgetMorning(now.homeId)
                     Delivery.DONE
                 }
                 is NetworkResult.Failure -> {

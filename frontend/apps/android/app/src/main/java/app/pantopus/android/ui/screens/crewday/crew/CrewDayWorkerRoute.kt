@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPhoneDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRouteDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
@@ -32,7 +33,7 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 
-private val OVER = setOf("cancelled", "done")
+private val CrewDayDetailDto.over: Boolean get() = status == "done" || calledOff
 
 /** The day for someone who works its route and nothing more: the stop to do now, what to do there, and what comes after. */
 @Composable
@@ -56,10 +57,12 @@ internal fun CrewDayWorkerRoute(
             CrewDayQuiet(
                 listOfNotNull(day.title, route?.total?.takeIf { it > 0 }?.let(::stops), day.windowText).joinToString(", "),
             )
+            AddressNote(day)
         }
         CrewDayProblem(problem)
+        OutOfReach(day, viewModel, actions)
         when {
-            day.status in OVER -> CrewDayStateCard(day.state.tone, day.state.title, null)
+            day.over -> CrewDayStateCard(day.state.tone, day.state.title, null)
             !day.onRoute -> {
                 CrewDayStateCard(
                     "neutral",
@@ -71,7 +74,7 @@ internal fun CrewDayWorkerRoute(
         }
         Dates(day, route, onDate)
         if (route == null) return@CrewDayColumn
-        route.stops.filter { it.stop != null }.forEach { StoppedStop(it, busy, actions, viewModel) }
+        route.stops.filter { it.stop != null }.forEach { StoppedStop(it, day.managerPhone, busy, actions, viewModel) }
         if (next != null) {
             val home = next.first.withoutMoney()
             val steps = stopSteps(home, day, actions, viewModel)
@@ -80,7 +83,7 @@ internal fun CrewDayWorkerRoute(
             NotNow(home, next.second.key, busy, actions) { steps(it, USUAL_ARRIVAL) }
         } else if (finished) {
             CrewDayStateCard("good", "Every stop is reported", "The reports arrived. Thanks.")
-        } else if (day.status !in OVER && held.isEmpty() && route.stops.none { it.stop != null }) {
+        } else if (!day.over && held.isEmpty() && route.stops.none { it.stop != null }) {
             Ahead(day, route)
         }
         Others(route, next?.first, busy, actions, viewModel)
@@ -141,13 +144,14 @@ private val STOPPED_STEPS = setOf(STOP_REPORT, "resume")
 @Composable
 private fun StoppedStop(
     home: CrewDayHomeDto,
+    manager: CrewDayPhoneDto?,
     busy: String?,
     actions: CrewDayBoardActions,
     viewModel: CrewDayBoardViewModel,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         CrewDayHeading(home.address?.line ?: home.label)
-        StoppedWork(home)
+        StoppedWork(home, manager)
         home.actions.filter { it.key in STOPPED_STEPS }.forEach { step ->
             CrewDayButton(
                 step.label,

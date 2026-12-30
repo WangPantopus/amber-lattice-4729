@@ -56,9 +56,13 @@ struct StorefrontSection: View {
     }
 
     var body: some View {
+        if storefront.isUnread { StorefrontUnread(storefront: storefront, actions: actions) } else { menu }
+    }
+
+    private var menu: some View {
         let found = found
         let hidesSome = !isNarrowed && found.count > shownFirst
-        VStack(alignment: .leading, spacing: Spacing.s0) {
+        return VStack(alignment: .leading, spacing: Spacing.s0) {
             BizSectionHeader(
                 title: "Order for pickup",
                 seeAll: hidesSome ? (showsAll ? "Show fewer" : "See all \(found.count)") : nil
@@ -305,6 +309,9 @@ struct StorefrontItemWords: View {
                         .foregroundStyle(Theme.Color.warningStrong)
                 }
             }
+            if let batch = item.batch, item.whyNot == nil {
+                StorefrontBatchWords(batch: batch)
+            }
         }
         .multilineTextAlignment(.leading)
     }
@@ -319,14 +326,16 @@ struct StorefrontItemControl: View {
     var fillsWidth = false
 
     var body: some View {
-        if !item.inStock {
-            Text("Sold out")
+        if let why = item.whyNot {
+            Text(why.words)
                 .scaledFont(12, weight: .semibold)
                 .foregroundStyle(Theme.Color.appTextSecondary)
+                .multilineTextAlignment(.center)
                 .padding(.horizontal, Spacing.s3)
                 .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: fillsWidth ? 34 : 30)
                 .background(Theme.Color.appSurfaceSunken, in: Capsule())
-                .fixedSize(horizontal: !fillsWidth, vertical: true)
+                // "Not offered right now" takes two lines before it takes the name's room.
+                .fixedSize(horizontal: !fillsWidth && why == .soldOut, vertical: true)
                 .accessibilityIdentifier("storefront.item.soldOut")
         } else if !actions.canBuy {
             EmptyView()
@@ -403,61 +412,6 @@ struct StorefrontItemPicture: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .accessibilityHidden(true)
-    }
-}
-
-/// A line that needs reading, in a tinted box.
-@MainActor
-struct StorefrontNotice: View {
-    enum Tone {
-        case info, warning, error, success
-    }
-
-    let icon: PantopusIcon
-    /// What happened, in bold over the text.
-    var title: String?
-    let text: String
-    var tone: Tone = .info
-
-    private var ink: Color {
-        switch tone {
-        case .info: Theme.Color.business
-        case .warning: Theme.Color.warningStrong
-        case .error: Theme.Color.error
-        case .success: Theme.Color.success
-        }
-    }
-
-    private var fill: Color {
-        switch tone {
-        case .info: Theme.Color.businessBg
-        case .warning: Theme.Color.warningBg
-        case .error: Theme.Color.errorBg
-        case .success: Theme.Color.successBg
-        }
-    }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: Spacing.s2) {
-            Icon(icon, size: 16, color: ink)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                if let title {
-                    Text(title)
-                        .scaledFont(14, weight: .bold)
-                        .foregroundStyle(Theme.Color.appText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Text(text)
-                    .scaledFont(13)
-                    .foregroundStyle(Theme.Color.appText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: Spacing.s0)
-        }
-        .padding(Spacing.s3)
-        .background(fill, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .accessibilityElement(children: .combine)
     }
 }
 

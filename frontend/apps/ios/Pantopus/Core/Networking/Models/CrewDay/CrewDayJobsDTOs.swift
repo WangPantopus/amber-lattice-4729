@@ -1,0 +1,60 @@
+//
+//  CrewDayJobsDTOs.swift
+//  Pantopus
+//
+//  A crew's other work, as hours: never whose job it was to a household.
+//
+
+import Foundation
+
+/// Hours a crew is busy on its day, "09:00" to "11:30".
+struct CrewDayBusy: Codable, Hashable {
+    var start: String
+    var end: String
+}
+
+/// `GET /business/:id/jobs`: the crew's other jobs on a date.
+struct CrewDayJobsDTO: Decodable, Hashable {
+    struct Job: Decodable, Hashable, Identifiable {
+        @Kept var id: String
+        @Kept var what: String
+        @Kept var start: String
+        @Kept var end: String
+        @Kept var timeText: String
+
+        private enum CodingKeys: String, CodingKey {
+            case id, what, start, end
+            case timeText = "time_text"
+        }
+    }
+
+    /// What the first paid days take on this date; nil for a crew outside them, and from an older server.
+    struct Rule: Decodable, Hashable {
+        /// Whether a day may be on it.
+        @Kept var ok: Bool
+        /// "10:00".
+        @Kept var from: String
+        @Kept var to: String
+        @Kept var hoursText: String
+        /// Why this date can't be taken, whatever the reason.
+        @KeptPart var why: String?
+        /// What has to happen for a date that can be taken: a Saturday needs somebody on duty.
+        @KeptPart var note: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case ok, from, to, why, note
+            case hoursText = "hours_text"
+        }
+    }
+
+    @KeptList var jobs: [Job]
+    @KeptPart var rule: Rule?
+
+    /// A date that couldn't be read: nothing is known of it.
+    static let none = CrewDayJobsDTO(jobs: [], rule: nil)
+
+    private enum CodingKeys: String, CodingKey {
+        case jobs
+        case rule = "pilot_day"
+    }
+}

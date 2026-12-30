@@ -9,6 +9,7 @@ import type { BusinessPageSource } from '@pantopus/api';
 import { businessPagePath } from '@/components/business/public/publicEvents';
 import { searchFailedText } from '@/lib/searchText';
 import FewFound, { useNearbyShops, type SearchedArea } from './FewFound';
+import { keepOrigin } from './originMark';
 
 // Finding the thing, not only the shop (Wave D): what a search matched on a business, and a list of things to buy or book
 // nearby. Every order of results is the server's (the words, what can be ordered, how near); nothing in it is paid for.
@@ -25,6 +26,9 @@ export function offerWord(item: Offered): string | null {
 /** The business's page at this item; where it can be ordered, with the item open to put in the bag. */
 export const itemHref = (username: string, item: Offered, source: BusinessPageSource) =>
   businessPagePath(username, source, { item: item.id, ...(item.is_orderable && item.in_stock ? { order: '1' } : {}) });
+
+/** The same for a shop named beside something sold out elsewhere: the link is worth nothing by itself (backend saleOrigin.js, shownElsewhere). */
+export const elsewhereHref = (username: string, itemId: string) => `/b/${encodeURIComponent(username)}?${new URLSearchParams({ item: itemId, order: '1', source: 'elsewhere' }).toString()}`;
 
 /** "Country Sourdough Loaf · $9.00 · Order" under a business the search found by what it sells. */
 export function MatchedItems({ username, items, className = '' }: { username: string; items: MatchedItem[] | undefined; className?: string }) {
@@ -47,8 +51,8 @@ export function MatchedItems({ username, items, className = '' }: { username: st
 }
 
 /** One thing to buy or book: its picture, price, whose it is, how near, and what can be done with it. */
-export function ItemResult({ item, source = 'search' }: { item: ItemSearchResult; source?: BusinessPageSource }) {
-  const shop = item.business;
+export function ItemResult({ item, source = 'search' }: { item: ItemSearchResult & { stock_unsure?: boolean; low_stock?: boolean; ready_text?: string; order_by_text?: string; says_so_text?: string }; source?: BusinessPageSource }) {
+  const shop: ItemSearchResult['business'] & { origin_mark?: string | null } = item.business;
   const word = offerWord(item);
   const facts = [
     shop.review_count > 0 && shop.average_rating != null ? `${shop.average_rating.toFixed(1)}★` : null,
@@ -57,7 +61,7 @@ export function ItemResult({ item, source = 'search' }: { item: ItemSearchResult
   ].filter(Boolean).join(' · ');
   return (
     <li>
-      <Link href={itemHref(shop.username, item, source)} className="flex items-center gap-3 border-b border-app-border-subtle p-3 hover:bg-app-hover" data-testid={`item-result-${item.id}`}>
+      <Link href={itemHref(shop.username, item, source)} onClick={() => keepOrigin(shop.id, shop.origin_mark)} className="flex items-center gap-3 border-b border-app-border-subtle p-3 hover:bg-app-hover" data-testid={`item-result-${item.id}`}>
         <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-app-business-bg text-app-business" aria-hidden>
           {item.image_url || shop.logo_url
             // eslint-disable-next-line @next/next/no-img-element
@@ -67,8 +71,16 @@ export function ItemResult({ item, source = 'search' }: { item: ItemSearchResult
         <span className="min-w-0 flex-1">
           {/* A long name gives way; the price never does. */}
           <span className="flex items-baseline gap-1.5 text-sm font-semibold text-app-text"><span className="min-w-0 truncate">{item.name}</span>{item.price_text && <span className="shrink-0 text-app-business">{item.price_text}</span>}</span>
-          <span className="flex items-center gap-1 text-xs text-app-text-secondary"><span className="truncate">{shop.name}</span>{shop.verified && <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-violet-600" aria-label="Verified business" />}</span>
+          <span className="flex items-center gap-1 text-xs text-app-text-secondary"><span className="truncate">{[shop.name, shop.location?.name].filter(Boolean).join(' · ')}</span>{shop.verified && <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-violet-600" aria-label="Verified business" />}</span>
           {facts && <span className="block truncate text-xs text-app-text-secondary">{facts}</span>}
+          {/* Searched with a time or a day ("quiche by 5 pm", "bread on Saturday"): when it can be picked up, and until when it can be ordered. */}
+          {item.ready_text && <span className="block text-xs font-medium text-app-text" data-testid="item-result-ready">{item.ready_text}</span>}
+          {item.order_by_text && <span className="block text-xs text-app-text-secondary" data-testid="item-result-order-by">{item.order_by_text}</span>}
+          {item.low_stock && <span className="block text-xs font-medium text-app-text" data-testid="item-result-few">Few left</span>}
+          {/* Asked for "gluten free" or "vegan": it is the shop that says so. */}
+          {item.says_so_text && <span className="block text-xs text-app-text-secondary" data-testid="item-result-says-so">{item.says_so_text}</span>}
+          {/* The shop counted it a while ago; its page says so too. */}
+          {item.stock_unsure && <span className="block text-xs text-app-text-secondary" data-testid="item-result-unsure">May have run out</span>}
         </span>
         {word && <span className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold ${word === 'Sold out' ? 'bg-app-surface-sunken text-app-text-secondary' : item.is_orderable ? 'bg-violet-600 text-white' : 'border border-violet-200 text-violet-700'}`}>{word}</span>}
       </Link>
@@ -110,7 +122,7 @@ const SLOW_MS = 2000;
  * [waiting] holds the businesses back a moment; things that take longer stay in their own tab, never pushing down what
  * is already being read.
  */
-export function useFirstItems(ask: ItemsAsk, on: boolean): { items: ItemSearchResult[]; total: number; few: boolean; namesBusiness: boolean; waiting: boolean } {
+export function useFirstItems(ask: ItemsAsk, on: boolean): { items: ItemSearchResult[]; total: number; few: boolean; namesBusiness: boolean; waiting: boolean; unread: boolean; retry: () => void } {
   const list = useItemsNearby(ask, false, on);
   const key = JSON.stringify(ask);
   const [tooSlow, setTooSlow] = useState('');
@@ -122,7 +134,18 @@ export function useFirstItems(ask: ItemsAsk, on: boolean): { items: ItemSearchRe
   }, [waiting, key]);
   // Not asked for: none, also of the ones an earlier look has kept.
   const first = on && tooSlow !== key ? list.data?.pages[0] : undefined;
-  return { items: first?.items ?? [], total: first?.total ?? 0, few: first?.few === true && !list.isPlaceholderData, namesBusiness: first?.names_business === true, waiting };
+  return { items: first?.items ?? [], total: first?.total ?? 0, few: first?.few === true && !list.isPlaceholderData, namesBusiness: first?.names_business === true, waiting,
+    unread: on && list.isError && !list.isFetching, retry: () => { void list.refetch(); } };
+}
+
+/** What businesses sell couldn't be read: said over the businesses, so that nobody takes it for none. */
+export function ItemsUnread({ retry }: { retry: () => void }) {
+  return (
+    <p className="mb-4 rounded-xl border border-app-border bg-app-surface px-4 py-3 text-sm text-app-text-secondary" role="status" data-testid="items-unread">
+      We couldn’t look for items just now.{' '}
+      <button type="button" onClick={retry} className="font-semibold text-primary-600 hover:underline">Try again</button>
+    </p>
+  );
 }
 
 /** "Items nearby": things to buy or book, the nearest good match first. */

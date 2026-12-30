@@ -5,6 +5,9 @@
 // noindex — a transient step; the canonical surface is the event page.
 
 import type { Metadata } from "next";
+import { fitsFinishBy, readFinishBy, writeFinishBy, type FinishParams } from "@/components/quotes/zonedTime";
+import { redirect } from "next/navigation";
+import { buildBookingEventPath } from "@pantopus/utils";
 import type { PublicBookingPage, PublicBookingHost } from "@pantopus/types";
 import { fetchPublicBooking, fetchPublicEventType, readFailed } from "@/lib/publicShare";
 import {
@@ -18,7 +21,7 @@ import { bookableHere } from "@/components/scheduling/public/confirm/confirmUtil
 import type { PublicEventTypeWithQuestions } from "@/components/scheduling/public/confirm";
 
 type RouteParams = { slug: string; eventType: string };
-type Search = { start?: string; end?: string; tz?: string; duration?: string; coupon?: string; offer?: string; host?: string; source?: string };
+type Search = FinishParams & { start?: string; end?: string; tz?: string; duration?: string; coupon?: string; offer?: string; host?: string; source?: string };
 
 function hostName(
   title: string | null | undefined,
@@ -60,10 +63,10 @@ export default async function ConfirmPage({
   const data = result.data as PublicBookingPage | null;
 
   // The host's questions couldn't be read: a form without them would book without the answers the host asked for.
-  if (data && !asked.data && readFailed(asked.status)) return <PublicErrorState />;
+  if (data && !asked.data && readFailed(asked.status)) return <PublicErrorState status={asked.status} />;
 
   if (!data) {
-    if (readFailed(result.status)) return <PublicErrorState />;
+    if (readFailed(result.status)) return <PublicErrorState status={result.status} />;
     return (
       <UnavailableView
         title="This link isn't available"
@@ -120,7 +123,30 @@ export default async function ConfirmPage({
     );
   }
 
+  // A saved link can outlast a provider assignment. Do not start intake
+  // or reserve a coupon without knowing who the guest chose. The picker
+  // checks the current roster and lets the guest explicitly change people.
+  const hostId = typeof sp.host === "string" ? sp.host : null;
+  const selected = hostId
+    ? (asked.data as { hosts?: PublicBookingHost[] } | null)?.hosts?.find((h) => h.id === hostId)
+    : null;
   const duration = Number(sp.duration);
+  const finish = readFinishBy(sp);
+  const start = Date.parse(sp.start ?? "");
+  const end = Date.parse(sp.end ?? "");
+  const outsideLimit = finish && (end - start !== duration * 60_000 || !fitsFinishBy(start, end, finish));
+  if (outsideLimit || (sp.host !== undefined && !selected?.name?.trim())) {
+    const params = new URLSearchParams();
+    writeFinishBy(params, finish);
+    if (hostId) params.set("host", hostId);
+    if (sp.coupon && sp.offer) {
+      params.set("coupon", sp.coupon);
+      params.set("offer", sp.offer);
+    }
+    if (sp.source === "mcp_agent") params.set("source", sp.source);
+    const path = buildBookingEventPath(slug, eventType);
+    redirect(params.size ? path + "?" + params.toString() : path);
+  }
 
   return (
     <ConfirmFlow
@@ -132,8 +158,9 @@ export default async function ConfirmPage({
       startAt={sp.start ?? null}
       endAt={sp.end ?? null}
       initialTz={sp.tz ?? page.timezone ?? ""}
+      finish={finish}
       durationMin={Number.isFinite(duration) && duration > 0 ? duration : null}
-      host={sp.host ? { id: sp.host, name: (asked.data as { hosts?: PublicBookingHost[] } | null)?.hosts?.find((h) => h.id === sp.host)?.name ?? null } : null}
+      host={selected ? { id: selected.id, name: selected.name } : null}
       coupon={sp.coupon && sp.offer ? { redemptionId: sp.coupon, deliveryId: sp.offer } : null}
       source={sp.source === "mcp_agent" ? "mcp_agent" : null}
     />

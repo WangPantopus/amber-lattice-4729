@@ -2,7 +2,10 @@ package app.pantopus.android.ui.screens.crewday.crew
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.crewday.CrewDayAskDto
+import app.pantopus.android.data.api.models.crewday.CrewDayAskedDateAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDamageBody
+import app.pantopus.android.data.api.models.crewday.CrewDayDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
@@ -13,6 +16,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayReports
+import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoTray
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
@@ -58,7 +62,13 @@ class CrewDayHomeViewModel
             }
         }
 
-        override suspend fun read(): NetworkResult<CrewDayHomeDto> = repository.home(id)
+        override suspend fun read(): NetworkResult<CrewDayHomeDto> =
+            repository.home(id).also {
+                if (it is NetworkResult.Success) {
+                    val home = it.data
+                    reports.keepHome(id, home.morning(businessId, home.day?.id.orEmpty(), home.agreedWork(home.included)))
+                }
+            }
 
         fun send(text: String) {
             if (_writing.value.sending || text.isBlank()) return
@@ -127,7 +137,10 @@ class CrewDayHomeViewModel
         fun answerProblem(
             key: String,
             body: CrewDayProblemAnswerBody,
-        ) = step(key, "Sent. The household and Pantopus support have it.") {
+        ) = stepSaying(key, {
+            val checking = it.problem?.offer?.isChecking == true
+            if (checking) "Sent. Pantopus checks that somebody is on duty then." else "Sent. The household and Pantopus support have it."
+        }) {
             repository.answerProblem(id, body.copy(photoPaths = answerPhotos.paths)).also(::answered)
         }
 
@@ -152,7 +165,52 @@ class CrewDayHomeViewModel
 
         fun offerTime(dates: CrewDayDatesBody) = step("new_time", "Sent. They pick one or cancel free.") { repository.offerTime(id, dates) }
 
-        fun onTheWay(minutes: Int) = step("on_the_way", TOLD) { repository.arriving(id, minutes) }
+        /** One more photo, with what it should show, or the address: the home decides, and a price can go out without it. */
+        fun askHome(
+            step: String,
+            note: String = "",
+        ) = step(step, "Asked. You can still quote without it.") {
+            repository.askHome(id, step.removePrefix("ask_"), note.trim().ifEmpty { null })
+        }
+
+        fun endAsk(ask: CrewDayAskDto) = step("ask_end") { repository.endAsk(id, ask.id) }
+
+        /** At a time the home named its visit moves at once; at another one the home says yes first. The page says which it was. */
+        fun agreeDate(
+            ask: CrewDayAskDto,
+            day: CrewDayDateBody,
+            note: String,
+        ) = step(AGREE_DATE) {
+            val words = note.trim().ifEmpty { null }
+            repository.answerAskedDate(id, CrewDayAskedDateAnswerBody(ask.id, day.date, day.windowStart, day.windowEnd, note = words))
+        }
+
+        fun refuseDate(
+            ask: CrewDayAskDto,
+            note: String,
+        ) = step(REFUSE_DATE, "The visit stays as it is.") {
+            repository.answerAskedDate(id, CrewDayAskedDateAnswerBody(ask.id, no = true, note = note.trim().ifEmpty { null }))
+        }
+
+        private val _outOfReach = MutableStateFlow(false)
+
+        /** The last "On our way" was refused, and the server leaves offering another day open. */
+        val outOfReach: StateFlow<Boolean> = _outOfReach.asStateFlow()
+
+        fun onTheWay(minutes: Int) {
+            var said = TOLD
+            stepSaying("on_the_way", { said }) {
+                val sent = repository.arriving(id, minutes)
+                val refused = (sent as? NetworkResult.Failure)?.error
+                _outOfReach.value = refused?.offersAnotherDay == true
+                if (refused?.crewDayCode == HOME_ASKED) {
+                    said = refused.crewDayMessage
+                    repository.home(id)
+                } else {
+                    sent
+                }
+            }
+        }
 
         fun startWork() = step("start") { repository.startWork(id) }
 

@@ -5,6 +5,7 @@ package app.pantopus.android.core.routing
 import android.net.Uri
 import app.pantopus.android.core.LaunchFeature
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.api.models.crewday.CrewDayVia
 import app.pantopus.android.data.auth.OAuthSessionStore
 import app.pantopus.android.data.pulse.ReinventedPoint
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -342,6 +343,9 @@ object DeepLinkRouter {
         /** Offers for discussion between two people about an item. */
         data class ListingTalk(val id: String, val talkId: String) : Destination
 
+        /** An item whose buyer's card is held, for its two people alone: they can still cancel it while the Marketplace is hidden. */
+        data class ListingHandover(val id: String, val offerId: String) : Destination
+
         /** "Find it for me". */
         data object FindItem : Destination
 
@@ -534,8 +538,11 @@ object DeepLinkRouter {
          */
         data class Dispatch(val dispatchId: String, val businessId: String? = null) : Destination
 
-        /** `/crew-day/:code`: one street invitation. `/crew-day/visit/:token` is a guest's private link, and stays the web's. */
-        data class CrewDayInvitation(val code: String) : Destination
+        /**
+         * `/crew-day/:code[?via=]`: one street invitation, and who passed the link on, when it is a way the server knows.
+         * `/crew-day/visit/:token` is a guest's private link, and stays the web's.
+         */
+        data class CrewDayInvitation(val code: String, val via: String? = null) : Destination
 
         /** `/app/crew-days/bookings/:id`: one of the person's own Crew Day visits. */
         data class CrewDayVisit(val bookingId: String) : Destination
@@ -548,6 +555,9 @@ object DeepLinkRouter {
 
         /** `/app/businesses/:id/crew-days/d/:dayId?home=:bookingId`: a day for its crew, and one of its homes over it. */
         data class CrewDayBoard(val businessId: String, val dayId: String, val homeId: String? = null) : Destination
+
+        /** `/app/businesses/:id/crew-days/:groupId`: an old group day from Dispatch, for its crew. */
+        data class DispatchCrewDay(val businessId: String, val groupId: String) : Destination
 
         /**
          * `pantopus://pos-connected?business_id=&provider=&result=&ticket=&code=` — Square's or Shopify's page came back
@@ -910,6 +920,21 @@ object DeepLinkRouter {
         }
     }
 
+    /**
+     * While the server has the Marketplace closed, a notice about a card that is held for an item goes out as a payment's,
+     * to the wallet. It opens what it is about, in the notifications list as from its push.
+     */
+    fun heldItemPath(
+        type: String?,
+        link: String?,
+        metadata: Any?,
+    ): String? {
+        if (type != "payment" || link != "/app/wallet") return null
+        val fields = metadata as? Map<*, *>
+        val (listing, offer) = listOf("listingId", "offerId").map { (fields?.get(it) as? String)?.takeIf(MAIL_UUID::matches) }
+        return if (listing != null && offer != null) "/listings/$listing/handover/$offer" else null
+    }
+
     /** True when [destination] is a Plans page. Those open only while the `plans` flag is on. */
     fun isPlansDestination(destination: Destination): Boolean =
         destination is Destination.Plan || destination is Destination.PlanRequests || destination is Destination.PlanGuests ||
@@ -1041,13 +1066,14 @@ object DeepLinkRouter {
     /** The task or the listing a sheet is for, by its id alone. */
     private fun about(queryPart: String): String? = Paths.queryParam(queryPart, "about")?.takeIf { MAIL_UUID.matches(it) }
 
-    /** A listing, or what stands under it: `/offers`, `/offers/:offer`, `/ask`, `/ask/:key`, `/talks/:talk`. */
+    /** A listing, or what stands under it: `/offers`, `/offers/:offer`, `/ask`, `/ask/:key`, `/talks/:talk`, `/handover/:offer`. */
     private fun aboutListing(
         id: String,
         segments: List<String>,
     ): Destination {
         val rest = segments.drop(2).filter { it.isNotBlank() }
         val which = rest.getOrNull(1)
+        if (rest.size == 2 && rest.first() == "handover" && which != null) return Destination.ListingHandover(id, which)
         if (!LaunchFeatures.marketplace || rest.size > 2) return Destination.Listing(id)
         return when (rest.firstOrNull()) {
             "offers" -> Destination.ListingOffers(id, which)
@@ -1409,6 +1435,7 @@ object DeepLinkRouter {
         query: String,
     ): Destination? =
         businessOrder(segments, query) ?: businessTables(segments) ?: businessDispatch(segments) ?: businessCrewDay(segments, query)
+            ?: businessOldCrewDay(segments)
 
     /** `business(es)/:id/crew-days/d/:dayId[?home=:bookingId]`; null for any other page of a business. */
     private fun businessCrewDay(
@@ -1421,6 +1448,14 @@ object DeepLinkRouter {
         if (!isDay || businessId == null || dayId == null) return null
         val homeId = Paths.queryParam(query, "home")?.takeIf(MAIL_UUID::matches)?.lowercase()
         return Destination.CrewDayBoard(businessId.lowercase(), dayId.lowercase(), homeId)
+    }
+
+    /** `business(es)/:id/crew-days/:groupId`; null for any other page of a business. */
+    private fun businessOldCrewDay(segments: List<String>): Destination? {
+        if (segments.size != CREW_DAY_ID_AT || segments[2] != "crew-days") return null
+        val businessId = segments[1].takeIf(MAIL_UUID::matches) ?: return null
+        val groupId = segments[CREW_DAY_ID_AT - 1].takeIf(MAIL_UUID::matches) ?: return null
+        return Destination.DispatchCrewDay(businessId.lowercase(), groupId.lowercase())
     }
 
     /** `/crew-days`, `/crew-days/bookings/:id` and `/crew-days/ask[?crew=:id]`; null for any other. */
@@ -1690,7 +1725,9 @@ object DeepLinkRouter {
                         Destination.Dispatch(id.lowercase(), business?.lowercase())
                     } ?: Destination.Unknown(raw)
             "crew-day" ->
-                segments.getOrNull(1)?.takeIf { segments.size == 2 && CREW_DAY_CODE.matches(it) }?.let(Destination::CrewDayInvitation)
+                segments.getOrNull(1)
+                    ?.takeIf { segments.size == 2 && CREW_DAY_CODE.matches(it) }
+                    ?.let { Destination.CrewDayInvitation(it, CrewDayVia.inLink(queryPart)) }
                     ?: Destination.Unknown(raw)
             "crew-days" -> crewDays(segments, queryPart) ?: Destination.Unknown(raw)
             "pos-connected" -> posConnected(queryPart) ?: Destination.Unknown(raw)

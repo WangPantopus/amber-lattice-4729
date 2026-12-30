@@ -18,14 +18,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.pantopus.android.data.api.models.crewday.CrewDayInterestBody
 import app.pantopus.android.data.api.models.crewday.CrewDayNearbyRequestDto
-import app.pantopus.android.data.api.models.crewday.CrewDayRequestChangeBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.crewday.CrewDayInterestBody
+import app.pantopus.android.data.crewday.CrewDayRequestChangeBody
 import app.pantopus.android.data.crewday.CrewDaysRepository
 import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.screens.crewday.AskPantopus
+import app.pantopus.android.ui.screens.crewday.CrewDayAskLine
+import app.pantopus.android.ui.screens.crewday.CrewDayAskSurface
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
@@ -127,6 +130,7 @@ class CrewDayRequestViewModel
 fun CrewDayRequestScreen(
     onBack: () -> Unit,
     onOpenInvitation: (code: String) -> Unit,
+    onAskPantopus: AskPantopus? = null,
     viewModel: CrewDayRequestViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -181,7 +185,8 @@ fun CrewDayRequestScreen(
                     CrewDayButton("Change my answers", { answering = true }, style = CrewDayButtonStyle.Secondary)
                 }
             }
-            if (can?.askOthers == true) {
+            val otherWays = page.otherWays()
+            if (can?.askOthers == true && otherWays.none { it.key == "ask_others" }) {
                 CrewDayButton(
                     "Ask other local crews too",
                     { viewModel.change("ask_others", "We're asking them.", CrewDayRequestChangeBody(askOthers = true)) },
@@ -203,9 +208,15 @@ fun CrewDayRequestScreen(
                 if (live > 0) CrewDayQuiet("Choosing a crew doesn't book your visit or anyone else's.")
                 val taking = page.paidRoutes?.open != false
                 request.offers.forEach { offer -> OfferToCompare(offer, taking, busy, viewModel) { choosing = offer.id } }
+                val running = request.offers.count { it.status in RUNNING }
+                if (running > 0) AskAboutOffers(request.id, running, onAskPantopus)
+            }
+            OtherWays(otherWays, request.offers.isNotEmpty(), busy, viewModel, onOpenInvitation)
+            request.nextWord?.text?.takeIf(String::isNotBlank)?.let {
+                CrewDayIconLine(PantopusIcon.Clock, it, style = PantopusTextStyle.small)
             }
             CrewDayTimeline("What happened", request.steps)
-            if (page.role == "nearby") Join(request.id, busy, viewModel)
+            if (page.role == "nearby") Join(request, busy, viewModel)
             if (page.role == "starter") Yours(request, busy, viewModel) { answering = true }
             Promises()
             if (can?.withdraw == true || can?.leave == true) {
@@ -267,6 +278,23 @@ private fun RequestHead(request: CrewDayRequestDto) {
     }
 }
 
+/** Offers a home can still answer; not one that ran out, was taken back or has its day by now. */
+private val RUNNING = setOf("pending", "chosen")
+
+@Composable
+private fun AskAboutOffers(
+    requestId: String,
+    /** How many still run. */
+    live: Int,
+    onAsk: AskPantopus?,
+) = CrewDayAskLine(
+    CrewDayAskSurface.Offers,
+    requestId,
+    if (live > 1) "Ask about these offers" else "Ask about this offer",
+    if (live > 1) "How do these offers differ?" else "What does this offer include?",
+    onAsk,
+)
+
 /** What stays true whatever happens here. */
 @Composable
 private fun Promises() {
@@ -323,24 +351,30 @@ private fun Yours(
 /** "Count me in": for one of their homes, or another one near it later. */
 @Composable
 private fun Join(
-    requestId: String,
+    request: CrewDayRequestDto,
     busy: String?,
     viewModel: CrewDayRequestViewModel,
     lists: MyCrewDaysViewModel = hiltViewModel(),
 ) {
     val mine by lists.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { lists.arrive() }
-    val near: CrewDayNearbyRequestDto? = mine.loaded?.nearbyRequests?.firstOrNull { it.id == requestId }
+    val near: CrewDayNearbyRequestDto? = mine.loaded?.nearbyRequests?.firstOrNull { it.id == request.id }
     val homes = near?.myHomes.orEmpty().filterNot { it.joined }
     var homeId by rememberSaveable { mutableStateOf<String?>(null) }
     var answers by rememberSaveable(stateSaver = CrewDayAnswers.SAVER) { mutableStateOf(CrewDayAnswers()) }
     if (homes.size > 1) {
         Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             CrewDayHeading("Which home?", style = smallBold)
-            homes.forEach { home -> CrewDayChoice(homeId == home.id, { homeId = home.id }, home.line, enabled = busy == null) }
+            homes.forEach { home ->
+                val pick = {
+                    if (homeId != null && home.id != homeId) answers = answers.askedAnew()
+                    homeId = home.id
+                }
+                CrewDayChoice(homeId == home.id, pick, home.line, enabled = busy == null)
+            }
         }
     }
-    CrewDayFitQuestions(answers, { answers = it }, enabled = busy == null, gutters = near?.serviceLabel?.contains("utter") == true)
+    CrewDayFitQuestions(request.service, answers, { answers = it }, enabled = busy == null)
     val home = homeId ?: homes.singleOrNull()?.id
     if (homes.size > 1 && home == null) CrewDayQuiet("Pick the home first.")
     CrewDayButton(
@@ -371,7 +405,7 @@ private fun AnswersSheet(
             CrewDayButton("Save", { onSave(answers) }, Modifier.testTag("crewDays.request.answers.save"), busy = working)
         },
     ) {
-        CrewDayFitQuestions(answers, { answers = it }, enabled = !working, gutters = request.service == "gutter_cleaning")
+        CrewDayFitQuestions(request.service, answers, { answers = it }, enabled = !working)
         Text("Crews see these, never which home gave them.", style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary)
     }
 }

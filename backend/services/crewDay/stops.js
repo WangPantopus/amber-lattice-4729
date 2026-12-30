@@ -60,6 +60,19 @@ const uncleared = (booking) => stopped(booking) && REASONS[stopOf(booking).reaso
 const NOT_CLEARED = 'Pantopus support has to answer first. They were told when you stopped.';
 const withStop = (booking, fields) => ({ ...(booking.proposal || {}), stop: { ...stopOf(booking), ...fields } });
 
+/**
+ * What a phone may offer at this home on its day, said ahead to whoever is on the route, so that it works without signal in the
+ * morning: from midnight where the visit is, each reason that can stop it and that a report can be sent. It says nothing of
+ * where the home is or how to get in, and allows nothing: every press is checked when it arrives.
+ */
+function onDay(booking, day) {
+  if (!ON_ROUTE.includes(booking.status) || !day.confirmed_at || booking.missed_at || booking.hold_state === 'failed' || stopped(booking)) return null;
+  const from = DateTime.fromISO(booking.service_date, { zone: day.timezone }).startOf('day');
+  if (booking.service_date < rules.todayIn(day.timezone)) return null;
+  return { from: from.toUTC().toISO(), until: from.plus({ days: 1 }).toUTC().toISO(), report: true,
+    stop: Object.entries(REASONS).map(([key, reason]) => ({ key, text: reason.crew, urgent: reason.urgent, before_start: reason.early })) };
+}
+
 function pictures(booking, paths) {
   const valid = photos.validPaths(booking, 'answer', paths ?? [], { min: 0, max: 8 });
   if (!valid) throw invalid('Add up to eight photos.', 'photo_paths');
@@ -142,6 +155,7 @@ async function tooLate(booking, day, userId, { reason, note, paths, pressed }, w
   await store.addEvent({ day, booking, actorUserId: userId, actorRole: 'crew', kind: 'late_stop_sent', data: { reason, why, ...(note && !secret ? { note } : {}), ...(pressed ? { captured_at: pressed } : {}) }, visibleTo: 'crew' });
   const waits = why === 'reported' && await holdTheCharge(booking.id, reason).catch((err) => { logger.error('crewDay.late_stop_charge_not_held', { bookingId: booking.id, error: err.message }); return false; });
   const after = await bookings.loadBooking(booking.id);
+  require('./alarms').soon();
   await notices.stoppedLate(day, after, { reason: REASONS[reason], secret: reason === 'hurt', why: LATE[why], byUserId: userId, waits, times: timesText({ captured_at: pressed, at: nowIso() }, day) }).catch((err) => logger.error('crewDay.late_stop_not_told', { bookingId: booking.id, error: err.message }));
   return { taken: 'support', text: `${LATE[why]} Pantopus support was told at once.${waits ? ' Nothing is charged until they answer.' : ''}` };
 }
@@ -192,7 +206,7 @@ async function stop(bookingId, userId, body = {}) {
       proposal: { ...withStop(booking, { id: crypto.randomUUID(), reason: body.reason, note, photo_paths: paths, at: nowIso(), by: userId, captured_at: pressed, report: was?.report || null, cleared_at: null }),
         case: { ...(reported || worse ? booking.proposal?.case : {}), stopped: true, original_total_cents: booking.price_cents } },
       ...(reported ? {} : { problem_status: 'open', problem_kind: reason.kind, problem_note: null, problem_photo_paths: [], problem_opened_at: booking.problem_opened_at && worse ? booking.problem_opened_at : nowIso(), problem_resolved_at: null, problem_resolution: null,
-        problem_due_at: reason.urgent ? urgentDue() : require('./problems').nextBusinessDayFivePm(theirDay.timezone) }),
+        problem_due_at: reason.urgent ? urgentDue() : require('./problems').dueAt(booking, theirDay) }),
     }, asRead(booking));
     first = true;
     return { booking: now, day: theirDay };
@@ -218,6 +232,7 @@ async function stop(bookingId, userId, body = {}) {
   if (secret) await store.addEvent({ day, booking: after, actorUserId: userId, actorRole: 'crew', kind: 'stop_note', data: { note }, visibleTo: 'operator' });
   // A question about more work makes no sense any more.
   if (rules.extraOpen(after)) await require('./extras').withdraw(after.id, userId).catch((err) => logger.warn('crewDay.extra_left_open', { bookingId: after.id, error: err.message }));
+  if (reason.urgent) require('./alarms').soon();
   await notices.workStopped(day, after, { reason, quiet: quiet(after), byUserId: userId, times: timesText(stopOf(after), day) }).catch(() => {});
   return { booking: after, sent };
 }
@@ -321,7 +336,7 @@ async function clear(booking, day, operatorId, note) {
   if (answered && !uncleared(booking)) return booking;
   if (!stopped(booking) || !REASONS[reason].urgent) throw refuse('NOT_STOPPED', 'This visit doesn\'t wait for a clearance.');
   if (already) return booking;
-  const cleared = await bookings.transition(booking, ON_ROUTE, { proposal: withStop(booking, { cleared_at: nowIso(), cleared_by: operatorId, cleared_note: note }), problem_due_at: require('./problems').nextBusinessDayFivePm(day.timezone) }, asRead(booking));
+  const cleared = await bookings.transition(booking, ON_ROUTE, { proposal: withStop(booking, { cleared_at: nowIso(), cleared_by: operatorId, cleared_note: note }), problem_due_at: require('./problems').dueAt(booking, day) }, asRead(booking));
   await store.addEvent({ day, booking: cleared, actorUserId: operatorId, actorRole: 'operator', kind: 'stop_cleared', data: { note }, visibleTo: 'crew' });
   await notices.stopCleared(day, cleared, note).catch(() => {});
   return cleared;
@@ -374,4 +389,4 @@ async function damageView(booking) {
   return damage ? { note: damage.note, photos: await photos.signedUrls(damage.photo_paths || []) } : null;
 }
 
-module.exports = { REASONS, NOT_CLEARED, urgent, uncleared, quiet, stop, report, resume, existingDamage, asReported, clear, lateOpen, lateViews, answerLate, crewView, householdView, damageView };
+module.exports = { REASONS, onDay, NOT_CLEARED, urgent, uncleared, quiet, stop, report, resume, existingDamage, asReported, clear, lateOpen, lateViews, answerLate, crewView, householdView, damageView };

@@ -58,7 +58,7 @@ fun CrewDayEditorScreen(
     val title =
         when (viewModel.purpose) {
             CrewDayEditorViewModel.Purpose.Edit -> "Edit this Crew Day"
-            CrewDayEditorViewModel.Purpose.Fill -> "Fill my remaining schedule"
+            CrewDayEditorViewModel.Purpose.Fill -> "Fill a gap"
             CrewDayEditorViewModel.Purpose.Repeat -> "Repeat this route"
             CrewDayEditorViewModel.Purpose.Offer -> "Make an offer"
             CrewDayEditorViewModel.Purpose.New -> "Create a Crew Day"
@@ -83,7 +83,8 @@ fun CrewDayEditorScreen(
                                     "The homes compare it with other crews' offers. It opens nothing and doesn't block your " +
                                         "calendar: if they choose you, you check your calendar first."
                                 viewModel.fill ->
-                                    "Offer nearby homes the time you have left that day. Your existing customer stays private."
+                                    "Offer homes nearby the time you have left that day. You come whoever books, and your other " +
+                                        "customers stay private."
                                 else -> "One street, one date, one invitation. Homes see the offer; each one books privately."
                             },
                         )
@@ -102,7 +103,9 @@ fun CrewDayEditorScreen(
                 }
             }
             CrewDayBottomBar {
-                CrewDayProblem(problem)
+                val refused by viewModel.refusedAt.collectAsStateWithLifecycle()
+                // Said at its field, it isn't said here once more.
+                if (refused?.text != problem) CrewDayProblem(problem)
                 Next(ui, at.takeIf { steps }, busy, viewModel)
                 // An offer isn't a day: there is no draft of it to keep.
                 if (!viewModel.offering) {
