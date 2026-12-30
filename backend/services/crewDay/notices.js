@@ -166,6 +166,12 @@ async function linkAgain(day, booking) {
     lead: inAccount ? 'You asked for a new link. This visit moved into a Pantopus account, so sign in to open it.' : `${lasts || 'You asked for your link again. This is a new one.'} Once you open it, the link in your earlier emails no longer works.`, button: inAccount ? 'Sign in to open it' : 'Open your visit',
     footer: inAccount ? 'You got this because somebody asked for a link with this email address. If that wasn\'t you, you can ignore it.' : `${GUEST_FOOTER} If you didn't ask for it, you can ignore this email, and nothing changes.` }));
 }
+/** Pantopus support turned a guest's links off: the new one, to the address on the visit. Nobody asked for it. Answers whether it went out. */
+async function linkRenewed(day, booking) {
+  await linkEnd.noteSent(booking, booking.link_version).catch((err) => logger.warn('crewDay.link_sent_unsaved', { error: err.message }));
+  return await queueEmail(() => email(booking.contact_email, { subject: 'Your new private link', facts: [day.title, words.visitText(booking)], link: guests.pagePath(booking), button: 'Open your visit',
+    lead: 'Pantopus support turned off the earlier links to your visit to keep it safe. The link in your earlier emails doesn\'t work any more. Use this one from now on. Your visit itself stays as it is.', footer: GUEST_FOOTER })) === true;
+}
 /** A code to an address that isn't used yet. Answers whether it went out. */
 async function emailCode(day, to, code, minutes) {
   const sent = await emailService.sendEmail({ to, subject: `${code} is your Pantopus code`, ...codeLetter(day, code, minutes) });
@@ -689,5 +695,5 @@ async function problemOpened(day, booking) {
   await team('Crew Day problem to answer', day, { type: visit('problem_opened'), body: `${require('./problems').KINDS[booking.problem_kind]} on ${day.title}. Payment is paused for that home. Answer by ${by(booking.problem_due_at, day)}.` });
 }
 
-module.exports = { settled, addressNote, linkForGuest, linkAgain, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
+module.exports = { settled, addressNote, linkForGuest, linkAgain, linkRenewed, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
   homeJoined, walkUpJoined, walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };

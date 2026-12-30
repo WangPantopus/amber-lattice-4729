@@ -114,11 +114,14 @@ async function linksOff(bookingId, userId, body = {}) {
   if (!booking) throw new CrewDayError(404, 'NOT_FOUND', 'We couldn\'t find that visit.');
   if (booking.household_user_id || !booking.contact_verified_at) throw new CrewDayError(409, 'NOT_A_GUEST', 'This visit is in an account and has no private link.');
   const day = await store.getDay(booking.crew_day_id);
-  const off = await money.patch(booking.id, { link_version: require('./guests').pastEveryLink(booking) }, (q) => q.eq('link_version', booking.link_version).is('household_user_id', null));
-  if (!off) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
-  await write([{ id: crypto.randomUUID(), crew_day_id: day.id, booking_id: booking.id, actor_user_id: userId, actor_role: 'operator', kind: KINDS.off, visible_to: 'operator', data: { why } }]);
-  await require('./notices').linkAgain(day, off);
-  return { text: 'The old links are off. A new one is on its way to the address on the visit.' };
+  // On record before it counts, and taken back when nothing was turned off.
+  const id = crypto.randomUUID();
+  await write([{ id, crew_day_id: day.id, booking_id: booking.id, actor_user_id: userId, actor_role: 'operator', kind: KINDS.off, visible_to: 'operator', data: { why } }]);
+  const undo = async () => { await supabaseAdmin.from('CrewDayEvent').delete().eq('id', id); };
+  const off = await money.patch(booking.id, { link_version: require('./guests').pastEveryLink(booking) }, (q) => q.eq('link_version', booking.link_version).is('household_user_id', null)).catch(async (err) => { await undo(); throw err; });
+  if (!off) { await undo(); throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.'); }
+  const sent = await require('./notices').linkRenewed(day, off).catch((err) => { logger.warn('crewDay.new_link_unsent', { bookingId, error: err.message }); return false; });
+  return { sent, text: sent ? 'The old links are off. A new one is on its way to the address on the visit.' : 'The old links are off, but the new one couldn\'t be sent, so the guest has none that works. Do this once more to send another.' };
 }
 
 const investigators = () => new Set(String(process.env.CREW_DAY_INVESTIGATORS || '').toLowerCase().split(',').map((id) => id.trim()).filter(Boolean));
@@ -193,16 +196,21 @@ async function page(bookingId, userId) {
   const of = (...kinds) => mine.data.filter((e) => kinds.includes(e.kind));
   const reads = of(KINDS.read);
   const lastBy = (id) => reads.find((e) => String(e.actor_user_id) === id) || null;
-  const said = { [KINDS.off]: (e) => `Turned off by ${nameOf(e.actor_user_id)}: ${e.data.why}`, link_again: () => 'The guest asked for the link again', link_sent: () => 'A private link was sent', email_changed: () => 'The guest changed the email' };
+  const { masked } = require('./links');
+  const said = { [KINDS.off]: (e) => `Turned off by ${nameOf(e.actor_user_id)}: ${e.data.why}`, link_again: () => 'Somebody asked for the link again with this email', link_sent: () => 'A private link was sent', email_changed: (e) => `Somebody with the link changed the email to ${masked(e.data.to)}` };
+  const moved = of('email_changed')[0];
+  const { data: owner, error: unnamed } = booking.household_user_id ? await supabaseAdmin.from('User').select('name, email').eq('id', booking.household_user_id).maybeSingle() : { data: { name: booking.contact_name, email: booking.contact_email } };
+  if (unnamed) throw store.unavailable('people_owner', unnamed);
   const now = (day.assigned_user_ids || []).map(String);
   const gone = new Map();
   for (const e of [...team.data].reverse()) for (const id of e.data.off) gone.set(String(id), e);
-  const last = (id) => (lastBy(id) ? ` Last given something ${rules.formatDeadline(lastBy(id).created_at, day.timezone)}.` : ' Was given nothing.');
+  const last = (id) => (lastBy(id) ? ` Last given something ${rules.formatDeadline(lastBy(id).created_at, day.timezone)}.` : ' Nothing is on record.');
   return {
-    booking_id: booking.id, case_no: require('./caseFile').numberOf(booking), note: 'What the server gave. A phone without signal may show it longer.',
+    booking_id: booking.id, case_no: require('./caseFile').numberOf(booking), who_text: owner?.name || null, day_text: `${day.title}, ${rules.formatDay(booking.service_date)}`, email_masked: masked(owner?.email) || null, note: 'What the server gave. A phone without signal may show it longer.',
     reads: reads.map((e) => ({ ...at(e), who: `${nameOf(e.actor_user_id)}, ${ROLES[e.data.role] || 'crew'}`, what: PARTS[e.data.part], why: REASONS[e.data.reason] || null, business_id: e.data.business_id || null })),
-    tries: of(KINDS.second).map((e) => ({ id: e.id, ...at(e), can_reveal: Boolean(e.data.who) && Boolean(booking.household_user_id || booking.contact_verified_at), text: `Somebody else ${e.data.signed_in ? 'with an account' : 'without an account'} wanted this home. They read only that it couldn't be finished online.` })),
-    links: { guest: !booking.household_user_id, can_turn_off: !booking.household_user_id && Boolean(booking.contact_verified_at), events: of(KINDS.off, 'link_again', 'link_sent', 'email_changed').map((e) => ({ ...at(e), text: said[e.kind](e) })) },
+    tries: of(KINDS.second).map((e) => ({ id: e.id, ...at(e), can_reveal: Boolean(e.data.who) && Boolean(booking.household_user_id || booking.contact_verified_at), text: `Another person, or the same household with another email, wanted this home ${e.data.signed_in ? 'with an account' : 'without an account'}. They read only that it couldn't be finished online.` })),
+    links: { guest: !booking.household_user_id, can_turn_off: !booking.household_user_id && Boolean(booking.contact_verified_at),
+      email_changed_text: moved && !booking.household_user_id ? `Somebody with the link changed the email to ${masked(moved.data.to)}, ${rules.formatDeadline(moved.created_at, day.timezone)}. A new link goes there.` : null, events: of(KINDS.off, 'link_again', 'link_sent', 'email_changed').map((e) => ({ ...at(e), text: said[e.kind](e) })) },
     staff: of(KINDS.viewed, KINDS.revealed).map((e) => ({ ...at(e), text: e.kind === KINDS.viewed ? `${nameOf(e.actor_user_id)} opened this page` : `${nameOf(e.actor_user_id)} was told who the second person was: ${e.data.why}` })),
     kept_text: `Kept ${KEPT_DAYS[KINDS.read]} days, a second person's contact ${KEPT_DAYS.identity}.`,
     team: [...now.map((id) => ({ who: nameOf(id), on: true, text: `On the route.${last(id)}` })),
