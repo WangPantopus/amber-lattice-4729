@@ -233,4 +233,4 @@ async function review(userId, body = {}) {
   return exposure();
 }
 
-module.exports = { take, mustBeOpen, olderWay, mustNotBeStopped, mayMove, view, exposure, review };
+module.exports = { standing, take, mustBeOpen, olderWay, mustNotBeStopped, mayMove, view, exposure, review };
