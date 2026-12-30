@@ -98,7 +98,7 @@ async function doneBefore(booking, way, shown, card) {
 }
 
 /** A refusal before anything was asked. It takes the visit along as it is now (../../routes/crewDays.js). */
-const refused = (now, message, code = 'QUOTE_CHANGED') => Object.assign(new CrewDayError(409, code, message), { now });
+const refused = (now, message, extra = {}) => Object.assign(new CrewDayError(409, 'QUOTE_CHANGED', message, extra), { now });
 const TURNS = 4;
 
 /**
@@ -120,12 +120,12 @@ async function take(way, { booking, day, who, card, body }) {
     const offered = offer(way, now, day, others.length);
     const same = offered?.shown === said.shown && offered.total_cents === said.total_cents;
     // A card is being asked or charged this moment: nothing is written in between.
-    const busy = require('./money').claimLive(now.hold_claimed_at) || require('./money').claimLive(now.charge_claimed_at);
+    const busy = require('./money').claimLive(now.hold_claimed_at) || require('./money').claimLive(now.charge_claimed_at) || (own && again.checking(now));
     if (busy || !same) {
       if (!same && await doneBefore(now, way, said.shown, card)) return { repeated: true, booking: now };
       // Another card was given from the very page this tap was made on, or after this one had its turn.
       const late = others.some((one) => one.shown === said.shown || (own && Date.parse(one.created_at) > Date.parse(own.created_at)));
-      if (!same && late) throw refused(now, 'Your card for this visit has changed since. Look at it and choose again if you want another one.');
+      if (!same && late) throw refused(now, 'Your card for this visit has changed since. Look at it and choose again if you want another one.', { card_changed: true });
       if (busy) throw Object.assign(require('./money').busyNow(), { now });
       if (asksBank(now)) throw Object.assign(require('./money').asksBank(now), { now });
       throw refused(now, 'The amount or this visit changed. Check both and try again.');
