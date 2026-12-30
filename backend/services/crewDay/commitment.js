@@ -85,8 +85,12 @@ const atRisk = (charge, { extra_cents: extra }) => charge.cents + extra;
  * it, less the card's fee, less the bank's fees. `charge`: { cents, back_cents, crew_cents, card_fee_cents, dispute, contested, more_cents }.
  */
 function lossOf(charge) {
+  return Math.max(0, -(charge.cents - charge.back_cents - charge.crew_cents - charge.card_fee_cents - feesOf(charge)));
+}
+/** What a bank took for a dispute, and whatever it took beyond the charge. */
+function feesOf(charge) {
   const fees = charge.dispute ? RULES.dispute_fee_cents + (charge.contested && charge.dispute !== 'won' ? RULES.contest_fee_cents : 0) : 0;
-  return Math.max(0, -(charge.cents - charge.back_cents - charge.crew_cents - charge.card_fee_cents - fees - (charge.more_cents || 0)));
+  return fees + (charge.more_cents || 0);
 }
 
 /** What a review has to say before it counts. The rest, what is at risk and the money set aside, is written down with it by the server. */
@@ -108,4 +112,4 @@ function stops({ disputes, loss_cents: loss, reviews }, config, now = Date.now()
   return out;
 }
 
-module.exports = { RULES, REVIEW, configured, ceiling, counts, atRisk, lossOf, missingIn, stops };
+module.exports = { RULES, REVIEW, configured, ceiling, counts, atRisk, lossOf, feesOf, missingIn, stops };

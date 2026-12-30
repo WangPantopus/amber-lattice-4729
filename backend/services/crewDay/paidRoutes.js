@@ -51,7 +51,7 @@ function openCase(booking) {
 
 /** Every charge that was taken, of visits and of links, as the rules want it. */
 async function taken() {
-  const payments = await clock.everyRow(() => supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, amount_to_payee, amount_platform_fee, amount_processing_fee, payment_status, captured_at, transfer_completed_at, dispute_id, dispute_status, dispute_evidence_submitted_at, metadata')
+  const payments = await clock.everyRow(() => supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, amount_to_payee, amount_platform_fee, amount_processing_fee, payment_status, captured_at, transfer_completed_at, dispute_id, dispute_status, dispute_evidence_submitted_at, fee_basis, metadata')
     .not('captured_at', 'is', null).or('metadata->>crew_day_booking_id.not.is.null,metadata->>crew_day_link_id.not.is.null'), 'exposure_payments');
   const [homes, recoveries] = await Promise.all([
     store.inParts([...new Set(payments.map((p) => p.metadata.crew_day_booking_id).filter(Boolean))], 100, (some) => supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id, status, service_date, window_end, problem_status, problem_resolved_at, proposal, day:crew_day_id(timezone)').in('id', some)),
@@ -70,7 +70,8 @@ async function taken() {
     const crew = sent ? Math.max(0, p.amount_to_payee - (recovery?.recovered_amount || 0)) : p.payment_status === 'refunded_full' ? 0 : money().keptOf(p, recovery).net;
     return { key: `payment:${p.id}`, kind: home ? 'visit' : 'link', payment_id: p.id, booking_id: home?.id || null, day_id: home?.crew_day_id || null, cents: p.amount_total, back_cents: back, captured_at: p.captured_at,
       service_ends_at: home ? rules.windowEndsAt(home.service_date, home.window_end, home.day?.timezone) : null, open_case: Boolean(home) && openCase(home), disputed,
-      dispute: p.dispute_id || null, dispute_state: p.dispute_status, contested: Boolean(p.dispute_evidence_submitted_at), sent, crew_cents: crew, card_fee_cents: p.amount_processing_fee ?? Math.round(p.amount_total * 0.029 + 30), more_cents: Number(p.metadata.dispute_excess_cents) || 0 };
+      dispute: p.dispute_id || null, dispute_state: p.dispute_status, contested: Boolean(p.dispute_evidence_submitted_at), sent, crew_cents: crew, card_fee_cents: p.amount_processing_fee ?? Math.round(p.amount_total * 0.029 + 30), more_cents: Number(p.metadata.dispute_excess_cents) || 0,
+      basis: p.fee_basis || 'pantopus', card_by_crew: p.metadata.card_fee_by === 'business' };
   });
 }
 
@@ -121,7 +122,7 @@ async function standing(now = Date.now()) {
   const stopped = commitment.stops(found, config, now);
   const outstanding = counted.reduce((sum, one) => sum + one.risk_cents, 0);
   const closed = !config.on || config.missing.length > 0;
-  return { config, counted, losses, found, stopped, reviews: seen, outstanding_cents: outstanding, loss_cents: lossCents, ceiling_cents: commitment.ceiling(config),
+  return { config, counted, charges, losses, found, stopped, reviews: seen, outstanding_cents: outstanding, loss_cents: lossCents, ceiling_cents: commitment.ceiling(config),
     state: closed ? 'closed' : stopped.length || outstanding >= commitment.ceiling(config) ? 'paused' : 'open',
     reasons: [...(config.on ? [] : ['The founder hasn\'t opened paid routes.']), ...config.missing.map((what) => `Missing: ${what}.`), ...stopped.map((one) => one.text),
       ...(!closed && outstanding >= commitment.ceiling(config) ? [`${outstanding > commitment.ceiling(config) ? 'More is at risk than there is room for' : 'At risk is all there is room for'}, ${rules.formatReceipt(commitment.ceiling(config))}.`] : [])] };
@@ -233,4 +234,4 @@ async function review(userId, body = {}) {
   return exposure();
 }
 
-module.exports = { take, mustBeOpen, olderWay, mustNotBeStopped, mayMove, view, exposure, review };
+module.exports = { standing, take, mustBeOpen, olderWay, mustNotBeStopped, mayMove, view, exposure, review };
