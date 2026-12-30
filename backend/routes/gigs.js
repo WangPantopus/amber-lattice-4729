@@ -2075,28 +2075,17 @@ router.get('/received-offers', verifyToken, async (req, res) => {
  *   q     (required, min 1 char) — search prefix
  *   limit (default 5, max 10)
  */
-const autocompleteCache = new Map();
-const AUTOCOMPLETE_TTL = 30000; // 30 seconds
-
 router.get('/autocomplete', async (req, res) => {
+  // A withdrawn title must disappear on the next search, even for the same words.
+  res.set('Cache-Control', 'private, no-store');
   try {
     const q = (req.query.q || '').trim().toLowerCase();
     if (!q) return res.json({ titles: [], categories: [] });
 
     const limit = Math.min(Math.max(parseInt(req.query.limit) || 5, 1), 10);
 
-    // Check cache
-    const cacheKey = `${q}:${limit}`;
-    const cached = autocompleteCache.get(cacheKey);
-    if (cached && Date.now() - cached.ts < AUTOCOMPLETE_TTL) {
-      return res.json(cached.data);
-    }
-
-    // Query distinct titles (open gigs only; titles only, like the public list)
-    const { data: titleRows, error: titleError } = await holdingWords(supabaseAdmin
-      .from('Gig')
-      .select('title')
-      .eq('status', 'open'), typedWords(q), ['title'])
+    const { data: titleRows, error: titleError } = await holdingWords(
+      releasedGigs('title').eq('status', 'open'), typedWords(q), ['title'])
       .order('created_at', { ascending: false })
       .limit(limit * 4);
     if (titleError) throw new Error(titleError.message);
@@ -2131,20 +2120,7 @@ router.get('/autocomplete', async (req, res) => {
     ];
     const categories = allCategories.filter((c) => c.toLowerCase().includes(q));
 
-    const result = { titles, categories };
-
-    // Cache result
-    autocompleteCache.set(cacheKey, { data: result, ts: Date.now() });
-
-    // Evict old cache entries periodically
-    if (autocompleteCache.size > 500) {
-      const now = Date.now();
-      for (const [key, val] of autocompleteCache) {
-        if (now - val.ts > AUTOCOMPLETE_TTL) autocompleteCache.delete(key);
-      }
-    }
-
-    return res.json(result);
+    return res.json({ titles, categories });
   } catch (err) {
     logger.error('Autocomplete error', { error: err?.message });
     return res.status(500).json({ error: 'Autocomplete failed' });
@@ -3296,11 +3272,8 @@ router.post('/:gigId/report', verifyToken, validate(reportGigSchema), async (req
     const { reason, details } = req.body;
     const userId = req.user.id;
 
-    const { data: gig, error: gigErr } = await supabaseAdmin
-      .from('Gig')
-      .select('id')
-      .eq('id', gigId)
-      .maybeSingle();
+    // Posters, their authorized team and the assigned worker can still report a private task.
+    const { data: gig, error: gigErr } = await gigForViewer(gigId, 'id, user_id, accepted_by', userId);
 
     if (gigErr) {
       logger.error('Gig report lookup error', { gigId, userId, error: gigErr.message });
@@ -8316,12 +8289,7 @@ router.post('/:gigId/dismiss', verifyToken, async (req, res) => {
     const userId = req.user.id;
     const { reason } = req.body;
 
-    // Look up gig category
-    const { data: gig, error: gigErr } = await supabaseAdmin
-      .from('Gig')
-      .select('id, category')
-      .eq('id', gigId)
-      .single();
+    const { data: gig, error: gigErr } = await releasedGig(gigId, 'id, category');
 
     if (gigErr || !gig) {
       return res.status(404).json({ error: 'Gig not found' });
