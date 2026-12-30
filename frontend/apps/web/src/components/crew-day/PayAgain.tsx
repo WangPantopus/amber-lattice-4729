@@ -18,6 +18,8 @@ const NO_ANSWER: Record<SentTap['about'], string> = {
   hold: "We didn't hear back, so we can't say yet whether this card was taken. Please don't try another one yet.",
   extra: "We didn't hear back, so we can't say yet whether the extra work was added. Please don't answer again yet.",
 };
+/** The request of a tap is still open, here or in another tab. */
+export const ON_ITS_WAY = "This is still on its way to us. You don't have to do anything: this page shows what comes of it.";
 const UNREADABLE = "This browser kept something about an earlier payment, and it can't be read any more. Please check how your visit stands first.";
 const AGAIN: Record<SentTap['about'], string> = { pay: 'you pay again', hold: 'you try another card', extra: 'you answer again' };
 

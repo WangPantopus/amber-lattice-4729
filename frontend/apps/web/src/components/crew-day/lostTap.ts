@@ -98,6 +98,36 @@ export function endedTap(visitId: string, who: crewDays.CrewDayHousehold, tap: S
 /** What the server says of a tap's number, also in a refusal. */
 export const tryOf = (answer: unknown) => (answer as { try?: crewDays.CrewDayTry; data?: { try?: crewDays.CrewDayTry } } | null)?.try ?? (answer as { data?: { try?: crewDays.CrewDayTry } } | null)?.data?.try ?? null;
 
+// Taps whose request is open now. A copied tab has a copy of the note, and a page that was left and opened again finds its own: neither may ask what became of a tap that is still travelling,
+// because asking closes a number that hasn't arrived. The browser's lock is seen by every tab, and it goes by itself with a tab that is closed or loaded anew.
+const underWay = new Map<string, Promise<unknown>>();
+const lockOf = (tap: SentTap) => `${KEY}${tap.id}`;
+const locks = () => (typeof navigator !== 'undefined' && 'locks' in navigator ? navigator.locks : null);
+/** Sends a tap that was written down, and marks it as under way until its answer is there or its line broke. */
+export async function sending<T>(tap: SentTap, send: () => Promise<T>): Promise<T> {
+  let work: Promise<T> | null = null;
+  const start = () => (work ??= send());
+  const all = (async () => {
+    const shared = locks();
+    // Where the browser gives no lock the tap goes out all the same: this tab still knows of it.
+    if (shared) try { return await shared.request(lockOf(tap), async () => start()); } catch (error) { if (work) throw error; }
+    return start();
+  })();
+  underWay.set(tap.id, all.catch(() => {}));
+  try { return await all; } finally { underWay.delete(tap.id); }
+}
+/** Whether this browser has the tap under way at this moment, in whatever tab. */
+export async function travelling(tap: SentTap): Promise<boolean> {
+  if (!tap.id) return false;
+  if (underWay.has(tap.id)) return true;
+  try { const now = await locks()?.query(); return [...now?.held ?? [], ...now?.pending ?? []].some((lock) => lock.name === lockOf(tap) && lock.mode === 'exclusive'); } catch { return false; }
+}
+/** Once it isn't any more. */
+export async function arrived(tap: SentTap): Promise<void> {
+  await underWay.get(tap.id);
+  try { await locks()?.request(lockOf(tap), { mode: 'shared' }, () => undefined); } catch { /* The next reading finds out. */ }
+}
+
 // Signing out, or somebody else signing in, takes the notes along, in this tab and in every other one.
 if (typeof window !== 'undefined') {
   const forgetAll = () => { try { for (const key of Object.keys(window.sessionStorage)) if (key.startsWith(`${KEY}account.`)) window.sessionStorage.removeItem(key); } catch { /* Nothing was kept. */ } };
