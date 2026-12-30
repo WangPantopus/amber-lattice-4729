@@ -111,6 +111,9 @@ function owedBack(terms, credited, back, before) {
   return Math.floor(((back - before) * credited) / (terms.total - before));
 }
 
+/** No money may have been taken for it yet. */
+const beforeWork = (booking) => !['done', 'payment_failed', 'paid', 'refunded'].includes(booking.status);
+
 /** Collects what doesn't agree. `ids` stand on every one of them. */
 function finder(ids, now) {
   const found = [];
@@ -262,7 +265,8 @@ function transaction(one) {
   if (String(payment.currency || 'usd').toLowerCase() !== 'usd') find.uncompared('currency', whole, payment.captured_at, 'The payment isn\'t in US dollars.');
   if (!invoice) find.uncompared('no_invoice', whole, payment.captured_at, 'What was agreed for this payment isn\'t on record.');
   const stray = invoice && (invoice.payment_id !== payment.id || (onIt && !onIt.includes(invoice.id)) || (Boolean(meta.crew_day_booking_id) && !booking));
-  if (stray && !full) find.missing('no_visit', payment.amount_total - back, payment.captured_at, 'Money was taken that no visit stands for.');
+  // Before the work is done it is worse than that, and named at once (./holdCheck.js).
+  if (stray && !full && !(booking && beforeWork(booking))) find.missing('no_visit', payment.amount_total - back, payment.captured_at, 'Money was taken that no visit stands for.');
   if (invoice && terms.total !== payment.amount_total) find.unexplained('total', payment.amount_total - terms.total, payment.captured_at, `${m(terms.total)} was agreed, and ${m(payment.amount_total)} was taken.`);
   if (invoice && terms.tax !== (Number(meta.tax_cents) || 0) && !meta.repriced_refunded_amount) find.unexplained('tax', terms.tax - (Number(meta.tax_cents) || 0), payment.captured_at, `${m(terms.tax)} of tax was agreed, and the payment has ${m(Number(meta.tax_cents) || 0)}.`);
   // Whoever said yes before that day keeps its terms, and there saying nothing means the crew. Without a yes on record the day of the payment decides.
@@ -356,7 +360,7 @@ function visit({ booking, payments, requests = [], receipts = [], now }) {
 function unmarked({ booking, payments, now }) {
   const find = finder({ payment_id: null, booking_id: booking.id, day_id: booking.crew_day_id, business_user_id: booking.business_user_id || null }, now);
   const own = payments.find((p) => p.metadata?.invoice_id === booking.invoice_id);
-  if (own && !['paid', 'refunded'].includes(booking.status)) find.waits('visit_mark', own.amount_total, own.captured_at, USUAL.job, 'The card was charged, and the visit doesn\'t say so yet.');
+  if (own && !['paid', 'refunded'].includes(booking.status) && !beforeWork(booking)) find.waits('visit_mark', own.amount_total, own.captured_at, USUAL.job, 'The card was charged, and the visit doesn\'t say so yet.');
   return find.found;
 }
 
@@ -422,53 +426,11 @@ function crew(one) {
   return { business_user_id: one.business_user_id, balance: one.balance, sent, paid_out: paidOut, found: find.found };
 }
 
-// ── A hold ─────────────────────────────────────────────────────
-
-const HELD = ['authorized', 'capture_pending'];
-// We never ask a card again by ourselves (the owner of payments, December 30).
-const YES_AGAIN = 'The home has to confirm its card again before the crew comes.';
-/** Money that was taken in the meantime isn't missing: the charge itself is compared above. */
-const TOOK = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refund_pending', 'refunded_partial', 'refunded_full', 'disputed'];
-/**
- * One hold that a visit says is placed, long before its day: whether a payment stands behind it. `one`: { booking, date_text, hold: { ref, invoice_id, cents, expires_at, closed (its invoice is void) },
- * payments (each of ours for that invoice), claimed (its card is being asked or charged this moment), bank ({ status, amount } of that payment there, or null), now }. Nobody has to wait for anything here, so what isn't
- * there is a difference at once. Only a hold that is being let go, or that ran out, has the usual time to be written down. One that was lost, whatever became of its
- * visit, is a difference until its bank has said that nothing stands or was taken (`letting_go.lost`, ./money.js).
- */
-function hold({ booking, date_text: date, hold: h, payments, claimed = false, bank = null, now }) {
-  if (claimed) return [];
-  const find = finder({ payment_id: null, booking_id: booking.id, day_id: booking.crew_day_id || null, business_user_id: booking.business_user_id }, now);
-  const more = { ref: h.ref, date: booking.service_date };
-  const says = `The visit on ${date} says that ${m(h.cents)} ${h.ref ? 'for extra work ' : ''}is held`;
-  const letting = h.ref ? null : booking.letting_go;
-  if (payments.some((p) => p.captured_at || TOOK.includes(p.payment_status))) return [];
-  const standing = payments.find((p) => HELD.includes(p.payment_status));
-  // Work that began goes on without it, and its card is asked again after it (./again.js).
-  const over = at(h.expires_at) !== null && at(h.expires_at) <= now;
-  if (letting?.lost) {
-    find.unexplained('hold_lost', h.cents, letting.since, `The visit on ${date} lost its hold of ${m(h.cents)}. The bank is asked, and hasn't said yet that nothing stands or was taken. No card is asked again before that.`, { ...more, late: find.old(letting.since, DAY) });
-  } else if (over) {
-    if (!booking.started_at && booking.status !== 'done') find.missing('hold_ended', h.cents, h.expires_at, `${says}, and that hold ran out.`, more);
-  } else if (letting) find.missing('hold_letting_go', h.cents, letting.since, `${says}. It is being let go, and the bank hasn't said that it is gone.`, more);
-  else if (!standing || h.closed) {
-    const last = [...payments].sort((a, b) => (at(b.created_at) || 0) - (at(a.created_at) || 0))[0];
-    const why = standing ? 'its invoice was closed, so nothing can be charged by it' : !last ? 'no payment for it was ever written down' : last.payment_status === 'canceled' ? 'its payment was canceled' : 'its payment holds nothing';
-    find.unexplained('hold_missing', h.cents, last ? newest(last.updated_at, last.created_at) : null, `${says}, and ${standing ? '' : 'nothing is: '}${why}. ${YES_AGAIN}`, more);
-  } else if (standing.amount_total !== h.cents) {
-    find.unexplained('hold_amount', standing.amount_total - h.cents, newest(standing.updated_at, standing.created_at), `${says}, and its payment holds ${m(standing.amount_total)}. ${YES_AGAIN}`, more);
-  } else if (bank?.status && !['requires_capture', 'succeeded', 'processing'].includes(bank.status)) {
-    find.unexplained('bank_hold_missing', h.cents, null, `${says}, and the bank holds nothing for it. ${YES_AGAIN}`, more);
-  } else if (bank?.status && Number.isFinite(bank.amount) && bank.amount !== h.cents) {
-    find.unexplained('bank_hold_amount', bank.amount - h.cents, null, `${says}, and the bank holds ${m(bank.amount)}. ${YES_AGAIN}`, more);
-  }
-  return find.found;
-}
-
 // ── All of it ──────────────────────────────────────────────────
 
 const byState = (found, state) => found.filter((one) => one.state === state).sort((a, b) => b.cents - a.cents || (a.key < b.key ? -1 : 1));
 /**
- * Everything together. `charges` from `transaction`, `visits` from `visit`, `unmarked` and `hold`, `crews` from `crew`, `unknown`: charges the bank has and we don't.
+ * Everything together. `charges` from `transaction`, `visits` from `visit`, `unmarked` and ./holdCheck.js, `crews` from `crew`, `unknown`: charges the bank has and we don't.
  * `unpaid`: invoices that say they were paid and name no payment. Answers { sums, waits, known, unexplained, uncompared }.
  */
 function together({ charges, visits = [], crews = [], unknown = [], unpaid = [], now }) {
@@ -489,4 +451,4 @@ function together({ charges, visits = [], crews = [], unknown = [], unpaid = [],
   return { sums, waits: byState(found, 'waits'), known: byState(found, 'known'), unexplained: byState(found, 'unexplained'), uncompared: byState(found, 'uncompared') };
 }
 
-module.exports = { GRACE, USUAL, termsOf, share, owedBack, transaction, charge, visit, unmarked, hold, crew, together };
+module.exports = { GRACE, USUAL, finder, at, m, sum, newest, termsOf, share, owedBack, transaction, charge, visit, unmarked, crew, together };
