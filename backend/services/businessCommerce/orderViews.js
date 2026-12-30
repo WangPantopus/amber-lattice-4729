@@ -174,7 +174,7 @@ const CARD_WORDS = {
 function deliveryCard(order) {
   if (!delivery().isBrought(order)) return null;
   if (order.status === 'completed') return ['picked_up', delivery().statusText(order)];
-  if (delivery().isCalledOff(order) && OPEN.includes(order.status)) return ['preparing', 'Being called off'];
+  if (delivery().isCalledOff(order) && OPEN.includes(order.status)) return ['preparing', 'Being cancelled'];
   if (order.status !== 'ready') return null;
   return { out: ['on_its_way', 'On its way'], back: ['preparing', 'Not delivered yet'] }[delivery().stateOf(order)] || ['preparing', 'Packed'];
 }
@@ -412,6 +412,8 @@ function guestOutline(order, business) {
     placed_at: iso(order.placed_at),
     accept_deadline_at: order.status === 'placed' ? iso(order.accept_deadline_at) : null,
     business: { id: order.business_user_id, name: business?.name || 'A business', username: business?.username || null, logo_url: business?.logo_url || null },
+    // One the shop brings goes another way than one that is picked up: only how far it is, never where to.
+    ...(delivery().isBrought(order) ? { delivery: { state: delivery().stateOf(order), is_called_off: OPEN.includes(order.status) && delivery().isCalledOff(order), collected: order.delivery?.how === 'collected' } } : {}),
     is_guest: !order.customer_user_id,
   };
 }
@@ -424,7 +426,7 @@ function allowedActions(order, payment, perms, nowMs = Date.now(), gift = null) 
   const out = [];
   if (!perms.manage) return out;
   // One the shop brings has its own steps (deliverySteps.js); before it is accepted it is answered like any other.
-  if (delivery().isBrought(order) && order.status !== 'placed') return [...delivery().actions(order, perms), ...(canRefund(order, payment, perms, gift) ? ['refund'] : [])];
+  if (delivery().isBrought(order) && order.status !== 'placed') return [...delivery().actions(order, perms), ...(canRefund(order, payment, perms, gift) && !delivery().isCalledOff(order) ? ['refund'] : [])];
   const prepaid = order.payment_mode === 'prepaid';
   const coded = order.pickup_code_required === true;
   if (order.status === 'placed') out.push('accept', 'decline');

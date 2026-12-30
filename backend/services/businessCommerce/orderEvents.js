@@ -402,8 +402,8 @@ async function deliveryStep(order) {
   }
   if (step === 'call_off') {
     if (state !== 'out') return;
-    await toCarrier(order, by, on ? { type: 'business_delivery_yours', key: 'delivery-called-off', title: `Don't deliver order ${order.order_number}`, body: 'It was called off. Please bring it back to the shop.' }
-      : { type: 'business_delivery_yours', key: 'delivery-after-all', title: `Order ${order.order_number} is to be delivered after all`, body: "Its money couldn't go back, so it wasn't called off." });
+    await toCarrier(order, by, on ? { type: 'business_delivery_yours', key: 'delivery-called-off', title: `Don't deliver order ${order.order_number}`, body: 'It was cancelled. Please bring it back to the shop.' }
+      : { type: 'business_delivery_yours', key: 'delivery-after-all', title: `Order ${order.order_number} is to be delivered after all`, body: "Its money couldn't go back, so it wasn't cancelled." });
     return;
   }
   if (['leave', 'hand_on'].includes(step) && String(by) !== String(actor)) {
@@ -446,20 +446,20 @@ async function toCarrier(order, userId, { type, key, title, body }) {
 /** It was called off while somebody has it with them: they bring it back. Never throws. */
 async function calledOffOnTheWay(order) {
   if (order?.delivery?.state !== 'out') return;
-  await toCarrier(order, order.delivery.by, { type: 'business_delivery_yours', key: 'delivery-called-off', title: `Don't deliver order ${order.order_number}`, body: 'It was called off. Please bring it back to the shop.' })
+  await toCarrier(order, order.delivery.by, { type: 'business_delivery_yours', key: 'delivery-called-off', title: `Don't deliver order ${order.order_number}`, body: 'It was cancelled. Please bring it back to the shop.' })
     .catch((err) => logger.warn('businessCommerce.carrier_not_told', { orderId: order.id, error: err.message }));
 }
 
 /** It was to be called off, and its money isn't on its way after all: the team decides again. */
 async function notCalledOff(order) {
-  await toTeam(order, { type: 'business_delivery_late', key: `delivery-not-called-off:${order.delivery.rev}`, title: `Order ${order.order_number} wasn't called off`, body: "Its money couldn't go back. Call it off again, or deliver it." });
+  await toTeam(order, { type: 'business_delivery_late', key: `delivery-not-called-off:${order.delivery.rev}`, title: `Order ${order.order_number} wasn't cancelled`, body: "Its money couldn't go back. Cancel it again, or deliver it." });
 }
 
 /** It should be there by now. `day`: which day of being late. */
 async function deliveryLate(order, day) {
   const out = order.delivery?.state === 'out';
   await toTeam(order, { type: 'business_delivery_late', key: `delivery-late:${day}`, title: `Order ${order.order_number} should be delivered by now`,
-    body: out ? 'It is on its way. Say how it went, or tell your customer.' : 'It hasn’t been delivered. Bring it, tell your customer, or call it off.' });
+    body: out ? 'It is on its way. Say how it went, or tell your customer.' : 'It hasn’t been delivered. Bring it, tell your customer, or cancel it.' });
 }
 
 /** A refund was asked for on it, or that changed (orderHelp.js): both sides' open screens read the order again. Nobody is notified from here. */
