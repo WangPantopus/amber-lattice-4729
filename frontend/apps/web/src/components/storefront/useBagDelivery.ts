@@ -36,6 +36,7 @@ export function useBagDelivery(businessId: string) {
   const [address, keepAddress] = useState<DeliveryAddress | null>(null);
   const [version, setVersion] = useState(0);
   const [typed, setTyped] = useState<Typed>({});
+  const [typing, setTyping] = useState(false);
   const [addressProblem, setAddressProblem] = useState<{ field: string; text: string } | null>(null);
   // `own`: they picked it. One that was only the soonest is replaced without a word.
   const [time, setTime] = useState<(DeliverySlot & { own: boolean }) | null>(null);
@@ -49,7 +50,7 @@ export function useBagDelivery(businessId: string) {
     setAddressProblem(null);
   }, []);
   /** The server didn't take something of it: it is put right where it was typed. */
-  const refuseAddress = useCallback((field: string, text: string) => setAddressProblem({ field, text }), []);
+  const refuseAddress = useCallback((field: string, text: string) => { setAddressProblem({ field, text }); setTyping(true); }, []);
   const pickTime = useCallback((next: DeliverySlot, own = true) => { setTime({ ...next, own }); setTimeProblem(null); }, []);
   /** That time can't be had any more. `text` null: nobody had chosen it, so there is nothing to say. */
   const loseTime = useCallback((text: string | null, start?: string) => {
@@ -68,7 +69,7 @@ export function useBagDelivery(businessId: string) {
   }, [businessId, setAddress]);
   const forgetNot = useCallback(() => { setNot(null); keepWay(businessId, 'pickup'); }, [businessId]);
 
-  return { way, choose, address, setAddress, version, typed, setTyped, addressProblem, refuseAddress, clearProblem: useCallback(() => setAddressProblem(null), []),
+  return { way, choose, address, setAddress, version, typed, setTyped, typing, setTyping, addressProblem, refuseAddress, clearProblem: useCallback(() => setAddressProblem(null), []),
     time, pickTime, loseTime, timeProblem, full, not, cannot, forgetNot };
 }
 export type BagDelivery = ReturnType<typeof useBagDelivery>;

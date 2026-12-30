@@ -714,7 +714,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
               onTakeOut={() => { for (const line of blocked) setQuantity(businessId, line.key, 0); choose('local_delivery'); }} />
           )}
           {bringing && priced?.fulfillment && <FreeDeliveryLine fulfillment={priced.fulfillment} />}
-          {bringing && ready.length > 0 && (homes?.length && (priced?.fulfillment ? !priced.fulfillment.reason : delivery.addressProblem || previewFailed)
+          {bringing && ready.length > 0 && (homes?.length && !priced?.fulfillment?.reason && (priced?.fulfillment || delivery.address || previewFailed)
             ? <DeliverTo delivery={delivery} times={priced?.fulfillment?.times ?? []} homes={homes} waitingHome={waitingHome} name={String(me.data?.name ?? '').trim()} disabled={busy} />
             : homesRead.isError ? <p role="alert" className="rounded-xl border border-app-border p-3 text-sm text-app-text">We couldn’t load your homes. <button type="button" onClick={() => void homesRead.refetch()} className="font-semibold underline">Try again</button></p>
               : <div className="h-40 animate-pulse rounded-2xl bg-app-surface-sunken" aria-label="Looking whether it can be delivered" />)}
@@ -863,6 +863,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
                 </>
               ) : signedIn && me.isError ? (
                 <button type="button" onClick={() => void me.refetch()} className="min-h-[44px] text-sm font-semibold text-violet-700 hover:underline dark:text-violet-300" data-testid="bag-account-retry">We couldn’t check your account. Try again</button>
+              ) : previewFailed && bringing && addressFieldOf(preview.error) !== null ? (
+                <p className="text-sm text-app-text-secondary">Put right what’s marked above to see your total.</p>
               ) : previewFailed ? (
                 <div role="alert" className="rounded-xl border border-app-border p-3 text-sm text-app-text">
                   <p>{orderProblem(preview.error).text}</p>

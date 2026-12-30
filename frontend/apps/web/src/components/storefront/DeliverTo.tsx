@@ -102,9 +102,8 @@ export default function DeliverTo({ delivery, times, homes, waitingHome, name, d
   name: string;
   disabled: boolean;
 }) {
-  const { address, setAddress, typed, setTyped, addressProblem } = delivery;
-  const [typing, setTyping] = useState(false);
-  const details = Boolean(address) && (typing || Boolean(addressProblem));
+  const { address, setAddress, typed, setTyped, typing, setTyping } = delivery;
+  const details = Boolean(address) && typing;
   const box = useKeptFocus<HTMLElement>(`${address ? 'there' : 'homes'}|${details}`);
   const to = (home: OwnHome, also: Typed): DeliveryAddress => {
     const words = Object.fromEntries(Object.entries({ ...also, recipient: also.recipient?.trim() || name }).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value));
