@@ -62,6 +62,8 @@ class OrderAddressViewModel
         private var readJob: Job? = null
 
         fun read() {
+            // "Change the address" reads it already.
+            if (_ui.value.opening) return
             readJob?.cancel()
             readJob = viewModelScope.launch { readNow() }
         }

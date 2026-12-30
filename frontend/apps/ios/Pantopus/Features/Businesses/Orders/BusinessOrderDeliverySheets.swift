@@ -291,9 +291,10 @@ extension View {
         _ opened: BusinessOrderDTO,
         in viewModel: BusinessOrdersViewModel,
         isSending: Bool,
-        byStep: Bool = false
+        byStep: Bool = false,
+        byMoney: Bool = true
     ) -> some View {
-        modifier(ClosesOnceMoved(opened: opened, viewModel: viewModel, isSending: isSending, byStep: byStep))
+        modifier(ClosesOnceMoved(opened: opened, viewModel: viewModel, isSending: isSending, byStep: byStep, byMoney: byMoney))
     }
 }
 
@@ -302,19 +303,21 @@ private struct ClosesOnceMoved: ViewModifier {
     let viewModel: BusinessOrdersViewModel
     let isSending: Bool
     let byStep: Bool
+    /// What was left out or refunded changes what the sheet says.
+    let byMoney: Bool
     @Environment(\.dismiss) private var dismiss
 
     private func footing(_ order: BusinessOrderDTO) -> [Int] {
         let stage = order.status == .placed ? 0 : order.status.isOpen ? 1 : 2
         // A live message's copy may not say what was refunded: then only what it says counts.
-        return [stage, order.delivery?.leftOut.count ?? 0, byStep ? order.delivery?.rev ?? 0 : 0]
+        return [stage, byMoney ? order.delivery?.leftOut.count ?? 0 : 0, byStep ? order.delivery?.rev ?? 0 : 0]
     }
 
     private var hasMoved: Bool {
         guard opened.delivery != nil, !isSending else { return false }
         if viewModel.hasGone(opened) { return true }
         let now = viewModel.shown(opened)
-        if let before = opened.refundedCentsSaid, let after = now.refundedCentsSaid, before != after { return true }
+        if byMoney, let before = opened.refundedCentsSaid, let after = now.refundedCentsSaid, before != after { return true }
         return footing(now) != footing(opened)
     }
 

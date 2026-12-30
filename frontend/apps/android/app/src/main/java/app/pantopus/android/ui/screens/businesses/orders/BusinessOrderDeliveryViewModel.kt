@@ -18,6 +18,7 @@ import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.homes.HomeLocationProof
+import app.pantopus.android.data.orders.AtDoor
 import app.pantopus.android.data.orders.DeliveryPhotos
 import app.pantopus.android.data.orders.OrderDeliveryRepository
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
@@ -125,9 +126,8 @@ data class TicketDeliveryActions(
 
 /** A photo of an order at the door, in memory until it is marked as delivered. */
 class DoorPhoto(
-    val order: BusinessOrderDto,
-    /** The order's step when the camera was opened. */
-    val rev: Int,
+    val of: AtDoor,
+    val customer: String,
     val jpeg: ByteArray,
     val takenAt: Long,
     val spot: DoorSpot = DoorSpot.NotAsked,
@@ -138,7 +138,7 @@ class DoorPhoto(
         spot: DoorSpot = this.spot,
         saving: Boolean = this.saving,
         problem: String? = this.problem,
-    ) = DoorPhoto(order, rev, jpeg, takenAt, spot, saving, problem)
+    ) = DoorPhoto(of, customer, jpeg, takenAt, spot, saving, problem)
 
     override fun toString(): String = "DoorPhoto(hidden)"
 }
@@ -218,10 +218,10 @@ class BusinessOrderDeliveryViewModel
             val byId = open.associateBy { it.id }
             queue = byId
             val before = _ui.value.asked
-            val photoOf = _ui.value.door?.order
+            val photoOf = _ui.value.door?.of
             _ui.update { ui ->
                 val kept = ui.addresses.filter { (id, shown) -> id in ui.working || byId[id]?.delivery?.rev == shown.rev }
-                val door = ui.door?.takeIf { it.saving || byId[it.order.id]?.delivery?.rev == it.rev }
+                val door = ui.door?.takeIf { it.saving || byId[it.of.orderId]?.delivery?.rev == it.of.rev }
                 ui.copy(addresses = kept, asked = ui.asked.takeUnless { hasMoved(it, byId, ui) }, door = door)
             }
             if (photoOf != null && _ui.value.door == null) say(movedWords(photoOf.orderNumber))
@@ -383,38 +383,48 @@ class BusinessOrderDeliveryViewModel
 
         /** The camera opens; the phone may close the app behind it, so which order it is for is kept. */
         fun atDoor(asked: AskedDelivery) {
-            savedStateHandle[DOOR] = "${asked.orderId} ${asked.rev}"
+            val order = queue[asked.orderId] ?: return
+            opened(AtDoor(order.id, order.orderNumber, asked.rev, order.delivery?.trips ?: 0, order.delivery?.by?.id), nameOf(order))
             _ui.update { it.copy(asked = null) }
         }
 
         /** Another photo of the same door. */
         fun again() {
-            _ui.value.door?.let { savedStateHandle[DOOR] = "${it.order.id} ${it.rev}" }
+            _ui.value.door?.let { opened(it.of, it.customer) }
+        }
+
+        private fun opened(
+            door: AtDoor,
+            customer: String,
+        ) {
+            savedStateHandle[DOOR] = arrayListOf(door.orderId, door.orderNumber, "${door.rev}", "${door.trip}", door.by.orEmpty(), customer)
         }
 
         /** Made small enough to send, without anything the camera wrote into it; the camera's own file goes. */
         fun taken(file: File) {
-            val opened = savedStateHandle.get<String>(DOOR)?.split(' ')?.takeIf { it.size == 2 }
-            if (opened == null) {
+            val kept = savedStateHandle.get<ArrayList<String>>(DOOR)?.takeIf { it.size == DOOR_PARTS }
+            if (kept == null) {
                 file.delete()
                 return
             }
-            val (orderId, rev) = opened
+            // A doorstep often has no signal: nothing is asked for here. The queue, once it is there, says whether the order moved.
+            val (orderId, orderNumber) = kept
+            val (rev, trip, by) = kept.drop(2)
+            val door = AtDoor(orderId, orderNumber, rev.toInt(), trip.toInt(), by.ifEmpty { null })
             viewModelScope.launch {
                 val jpeg =
                     withContext(Dispatchers.IO) {
                         runCatching { ListingPhotoProcessor.uploadData(file.readBytes()) }.getOrNull().also { file.delete() }
                     }
-                if (jpeg == null) return@launch say("That photo couldn't be read. Take it again.", bad = true)
-                // A doorstep often has no signal: the queue's own copy will do. Closed behind the camera, this screen has none yet.
-                val order = queue[orderId] ?: readAgain(orderId)
-                if (order == null) return@launch say("Couldn't find this order. Try again.", bad = true)
-                if (order.delivery?.rev != rev.toIntOrNull()) {
-                    _ui.update { it.copy(door = null) }
-                    _changed.emit(order)
-                    return@launch say(movedWords(order.orderNumber))
+                val now = queue[door.orderId]
+                when {
+                    jpeg == null -> say("That photo couldn't be read. Take it again.", bad = true)
+                    now != null && now.delivery?.rev != door.rev -> {
+                        _ui.update { it.copy(door = null) }
+                        say(movedWords(door.orderNumber))
+                    }
+                    else -> _ui.update { it.copy(door = DoorPhoto(door, kept.last(), jpeg, System.currentTimeMillis())) }
                 }
-                _ui.update { it.copy(door = DoorPhoto(order, rev.toInt(), jpeg, System.currentTimeMillis())) }
             }
         }
 
@@ -429,8 +439,14 @@ class BusinessOrderDeliveryViewModel
             spot(door, DoorSpot.Reading)
             viewModelScope.launch {
                 val here = location.read(SPOT_TIMEOUT_MS)
-                val shared = here?.let { DoorSpot.Shared(it.latitudeSent, it.longitudeSent, ceil(it.accuracyM).toInt()) }
-                spot(door, shared ?: DoorSpot.Failed(NOT_FOUND))
+                val shared =
+                    when {
+                        here == null -> DoorSpot.Failed(NOT_FOUND)
+                        // A rough one would say "2 miles away" of somebody at the door.
+                        here.accuracyM > EXACT_ENOUGH_M -> DoorSpot.Failed(TOO_ROUGH)
+                        else -> DoorSpot.Shared(here.latitudeSent, here.longitudeSent, ceil(here.accuracyM).toInt())
+                    }
+                spot(door, shared)
             }
         }
 
@@ -451,7 +467,7 @@ class BusinessOrderDeliveryViewModel
             _ui.update { it.copy(door = door.with(saving = true, problem = null)) }
             viewModelScope.launch {
                 val place = (door.spot as? DoorSpot.Shared)?.let { Triple(it.latitude, it.longitude, it.accuracyM) }
-                val kept = photos.keep(businessId, door.order, door.rev, door.jpeg, door.takenAt, place)
+                val kept = photos.keep(businessId, door.of, door.jpeg, door.takenAt, place)
                 _ui.update { it.copy(door = if (kept) null else door.with(problem = NO_ROOM)) }
             }
         }
@@ -561,6 +577,9 @@ class BusinessOrderDeliveryViewModel
 
             /** Which order the camera was opened for, and at which step. */
             const val DOOR = "door"
+            const val DOOR_PARTS = 6
+            const val EXACT_ENOUGH_M = 100.0
+            const val TOO_ROUGH = "Place not shared: your phone knows only roughly where it is. The photo counts without it."
             const val STILL_THERE_MS = 3 * 60_000L
             const val SPOT_TIMEOUT_MS = 10_000L
             const val TAKEN_AGO = "Place not shared: this photo was taken a while ago. Take it again at the door to share it."

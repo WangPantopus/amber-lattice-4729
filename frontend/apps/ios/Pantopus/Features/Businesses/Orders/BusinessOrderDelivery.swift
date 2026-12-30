@@ -137,7 +137,7 @@ struct BusinessOrderDeliverySteps: View {
                 onShow: actions.onShowAddress,
                 onHide: actions.onHideAddress
             ) }
-            if let photo = DeliveryPhotos.shared.waiting(for: order.id) { BusinessDoorPhotoWaiting(photo: photo) }
+            if let photo = DeliveryPhotos.shared.waiting(for: order) { BusinessDoorPhotoWaiting(photo: photo) }
             // Its photo is on the way, and says that it is delivered: nothing else is, until the server answered.
             if !isAtDoor { steps }
         }
@@ -149,7 +149,7 @@ struct BusinessOrderDeliverySteps: View {
     }
 
     private var isAtDoor: Bool {
-        DeliveryPhotos.shared.waiting(for: order.id).map { $0.said == nil } ?? false
+        DeliveryPhotos.shared.waiting(for: order).map { $0.said == nil } ?? false
     }
 
     @ViewBuilder private var steps: some View {

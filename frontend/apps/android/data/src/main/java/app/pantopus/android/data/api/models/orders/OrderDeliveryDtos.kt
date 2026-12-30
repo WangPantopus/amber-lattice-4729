@@ -85,6 +85,8 @@ data class OrderDeliveryDto(
     @Json(name = "can_change_address") val canChangeAddress: Boolean = false,
     /** For the shop: how many steps it has taken. Goes back with the next one, so that an old screen changes nothing. */
     val rev: Int = 0,
+    /** How often it left: a photo at the door is of one trip. */
+    val trips: Int = 0,
     /** Who has it, or had it last. */
     val by: DeliveryPersonDto? = null,
     @Json(name = "has_address") val hasAddress: Boolean = false,

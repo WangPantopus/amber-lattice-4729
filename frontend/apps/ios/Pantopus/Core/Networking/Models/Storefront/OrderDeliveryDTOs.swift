@@ -43,6 +43,8 @@ public struct OrderDeliveryDTO: Decodable, Sendable, Hashable {
 
     /// How many steps it has taken: goes back with the next one, so that an old screen changes nothing.
     public let rev: Int
+    /// How often it left: a photo at the door is of one trip.
+    public let trips: Int
     /// Who has it, or had it last.
     public let by: Person?
     public let hasAddress: Bool
@@ -84,7 +86,7 @@ public struct OrderDeliveryDTO: Decodable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case state, how, line, rev, by, proof
+        case state, how, line, rev, by, proof, trips
         case leftAt = "left_at"
         case backAt = "back_at"
         case whyText = "why_text"
@@ -115,6 +117,7 @@ public struct OrderDeliveryDTO: Decodable, Sendable, Hashable {
         line = c.lenient(String.self, forKey: .line)
         canChangeAddress = c.lenient(Bool.self, forKey: .canChangeAddress) ?? false
         rev = c.lenient(Int.self, forKey: .rev) ?? 0
+        trips = c.lenient(Int.self, forKey: .trips) ?? 0
         by = c.lenient(Person.self, forKey: .by)
         hasAddress = c.lenient(Bool.self, forKey: .hasAddress) ?? false
         isAddressChanged = c.lenient(Bool.self, forKey: .isAddressChanged) ?? false

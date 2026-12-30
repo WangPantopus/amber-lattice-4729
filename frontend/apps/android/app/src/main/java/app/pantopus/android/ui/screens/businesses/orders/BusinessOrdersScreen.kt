@@ -97,7 +97,7 @@ fun BusinessOrdersScreen(
     // Put away, or another page over it: a tap shows an address again, and is written down again.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { deliveries.leaveAddresses() }
     // Not before the first read: nothing has moved, it isn't there yet.
-    LaunchedEffect(ui.active, ui.loading) { if (!ui.loading) deliveries.follow(ui.active) }
+    LaunchedEffect(ui.active, ui.loading, ui.failed) { if (!ui.loading && ui.failed == null) deliveries.follow(ui.active) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {

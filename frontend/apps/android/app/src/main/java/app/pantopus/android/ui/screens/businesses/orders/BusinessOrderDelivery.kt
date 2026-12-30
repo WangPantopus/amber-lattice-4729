@@ -61,7 +61,8 @@ internal fun BusinessOrderDeliveryViewModel.ticketActions(
         ask = { ask(order, it) },
         leave = { step(order, DeliveryStepRequest.LEAVE, rev) },
         broughtBack = { step(order, DeliveryStepRequest.BACK, rev, why = "other") },
-        photo = ui.photos[order.id],
+        // Why one wasn't taken is said while the order is where it was then.
+        photo = ui.photos[order.id]?.takeIf { it.waits || it.seen == rev },
         sendingPhoto = ui.sendingPhoto == order.id,
         sendPhoto = ::sendPhoto,
         dropPhoto = { dropPhoto(order.id) },

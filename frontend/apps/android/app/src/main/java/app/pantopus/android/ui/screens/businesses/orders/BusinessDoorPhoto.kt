@@ -127,7 +127,7 @@ internal fun DoorPhotoSheet(
 ) {
     // Neither a screenshot nor the list of recent apps keeps a picture of a customer's door.
     SecureScreenEffect()
-    val customer = nameOf(door.order)
+    val customer = door.customer
     val picture = remember(door.takenAt) { BitmapFactory.decodeByteArray(door.jpeg, 0, door.jpeg.size)?.asImageBitmap() }
     val reading = door.spot == DoorSpot.Reading
     OrdersSheetFrame(

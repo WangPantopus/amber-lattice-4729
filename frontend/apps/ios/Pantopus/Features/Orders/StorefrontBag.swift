@@ -206,6 +206,8 @@ final class StorefrontBags {
         // Somebody else, without a sign-out in between: what was shown to the last one goes too.
         if account != nil { ShownMarks.forget() }
         account = new
+        // The app opened, or somebody signed in: a photo of a delivery that waited on this phone goes now.
+        if new != nil { DeliveryPhotos.shared.sendWaiting() }
         bags = [:]
         guard let key, let data = defaults.data(forKey: key),
               let kept = try? JSONDecoder().decode([String: StorefrontBag].self, from: data) else { return }
