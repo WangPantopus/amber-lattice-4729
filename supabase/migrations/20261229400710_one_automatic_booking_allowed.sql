@@ -39,7 +39,9 @@ END $$;
 
 -- Whether this task still is what they allowed it for: theirs, open, nobody chosen or being paid for, and every word as it was.
 CREATE FUNCTION public.task_permission_fits(p jsonb, p_user_id uuid, g public."Gig") RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
- SELECT coalesce(g.id = (p->>'gig_id')::uuid AND g.user_id = p_user_id AND g.status = 'open' AND public.gig_read_key(g) = p->>'read_key', false)
+ SELECT coalesce(g.id = (p->>'gig_id')::uuid AND g.user_id = p_user_id AND g.status = 'open'
+   AND (g.undo_expires_at IS NULL OR g.undo_expires_at <= statement_timestamp())
+   AND public.gig_read_key(g) = p->>'read_key', false)
 $$;
 
 /*
