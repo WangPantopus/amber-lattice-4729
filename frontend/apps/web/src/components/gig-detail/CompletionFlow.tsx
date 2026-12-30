@@ -19,15 +19,15 @@ import FileUpload, { CompletionProofImage } from '@/components/FileUpload';
 import TipModal, { tipId, tipRecoverySlot, verifyTipPreview } from '@/components/payments/TipModal';
 import { toast } from '@/components/ui/toast-store';
 import GigBusinessPrompts from './GigBusinessPrompts';
+import { WorkerAckBanner, type WorkerAcknowledgement } from './CompletionActionCards';
 import GigStopDialog from './GigStopDialog';
 import NoShowModal from './NoShowModal';
 import type { GigStopAction } from '@pantopus/api';
 import { launchFeatures } from '@/lib/featureFlags';
 
 /** Shape of gig data used by CompletionFlow */
-interface CompletionGigData {
+interface CompletionGigData extends WorkerAcknowledgement {
   price?: number | string;
-  accepted_by?: string | null;
   /** The worker as the task names them (their Local Profile), sent to the poster and the worker. */
   acceptedBy?: { type?: string | null; displayName?: string | null } | null;
   payment_status?: string;
@@ -415,6 +415,11 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
           )}
         </section>
       )}
+
+      {isOwner && !asBusiness && !isWorker && isAssigned && !gig.blocked &&
+        currentUserId && gig.user_id === currentUserId && gig.id === gigId && (
+          <WorkerAckBanner gig={gig} />
+        )}
 
       {/* Owner panel */}
       {isOwner && (
