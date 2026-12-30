@@ -209,12 +209,14 @@ private fun cancelWords(shop: StorefrontShop): String =
         "Cancel free until ${shop.name} accepts."
     }
 
-/** "1 hour", "90 min", "24 hours". */
+/** "1 hour", "90 min", "24 hours", "2 days". */
 private fun noticeWords(minutes: Int): String =
     when {
         minutes % MINUTES_AN_HOUR != 0 -> "$minutes min"
         minutes == MINUTES_AN_HOUR -> "1 hour"
+        minutes > MINUTES_A_DAY && minutes % MINUTES_A_DAY == 0 -> "${minutes / MINUTES_A_DAY} days"
         else -> "${minutes / MINUTES_AN_HOUR} hours"
     }
 
 private const val MINUTES_AN_HOUR = 60
+private const val MINUTES_A_DAY = 1_440

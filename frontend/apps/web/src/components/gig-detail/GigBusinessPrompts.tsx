@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { Share2, Store, X } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { shareBusinessInvite } from '@/lib/businessInvite';
+import { launchFeatures } from '@/lib/featureFlags';
+import RepeatVisitPreview, { type VisitReceipt } from './RepeatVisitPreview';
 
 /**
  * After a finished task (docs/product/business-catalog-v2, Step 6b): the helper is offered a business page of their
@@ -13,17 +15,20 @@ import { shareBusinessInvite } from '@/lib/businessInvite';
  */
 const DISMISS_KEY = 'pantopus.wave4.gigPromptDismissed';
 
-interface FinishedGig {
+interface FinishedGig extends VisitReceipt {
   category?: unknown;
   exact_city?: unknown;
   exact_state?: unknown;
-  /** The helper as the task names them. */
-  acceptedBy?: { type?: string | null; displayName?: string | null } | null;
 }
 
 export default function GigBusinessPrompts({ gig, isOwner, isWorker }: { gig: FinishedGig; isOwner: boolean; isWorker: boolean }) {
   if (isWorker) return <HelperPageCard gig={gig} />;
-  if (isOwner && gig.acceptedBy && gig.acceptedBy.type !== 'business') return <InviteHelperCard name={gig.acceptedBy.displayName || ''} />;
+  if (isOwner && gig.acceptedBy && gig.acceptedBy.type !== 'business') return (
+    <>
+      <InviteHelperCard name={gig.acceptedBy.displayName || ''} />
+      {launchFeatures.openGigs && <RepeatVisitPreview receipt={gig} />}
+    </>
+  );
   return null;
 }
 
