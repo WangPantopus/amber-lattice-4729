@@ -6,6 +6,7 @@
  *
  *  - Only days whose crew chose to be found, that take new homes and aren't full, of a crew whose page is on. Any other isn't in the
  *    answer, and nobody is told why.
+ *  - A place that became free is in nobody's list before the homes in line are through.
  *  - A saving is in it only where the crew's own hour isn't worse for it (./worthIt.js).
  *  - Never the street, the place on the map, the reach, a home, how many joined, or anything of the crew's route. A day's own title
  *    names its street, so it isn't in here either.
@@ -67,7 +68,7 @@ async function read({ businessId = null, codes = null, near = null, service = nu
   }
   const { data, error } = await query;
   if (error) throw store.unavailable('facts', error);
-  const { isTaking } = require('./bookings');
+  const { isTaking, offeredFromLine } = require('./bookings');
   const reaches = (day, point) => (near.meters ? rules.distanceMeters({ latitude: day.center_latitude, longitude: day.center_longitude }, point) <= near.meters : rules.inArea(day, point));
   const days = (data || []).filter((day) => isTaking(day) && (!near || near.points.some((point) => reaches(day, point))));
   if (!days.length) return [];
@@ -80,7 +81,9 @@ async function read({ businessId = null, codes = null, near = null, service = nu
     const [rowsOf, crews] = await Promise.all([store.bookingsByDay(some.map((day) => day.id)), store.crewFacts(some.map((day) => day.business_user_id))]); // eslint-disable-line no-await-in-loop
     for (const day of some) {
       const [rows, crew] = [rowsOf.get(String(day.id)) || [], crews.get(String(day.business_user_id))];
-      if (crew?.published && !publicly.isFull(day, rows, now) && publicly.forNew(day, rows, now).key !== 'closed') said.push({ day, rows, crew });
+      // A place that became free belongs to the homes in line first. Nothing says that there is one, or why.
+      const inLine = rows.some((b) => b.status === 'waitlisted') || await offeredFromLine(rows.filter((b) => b.status === 'price_offered' && Date.parse(b.quote_expires_at) > now).map((b) => b.id)) > 0; // eslint-disable-line no-await-in-loop -- days that somebody was offered a price on
+      if (!inLine && crew?.published && !publicly.isFull(day, rows, now) && publicly.forNew(day, rows, now).key !== 'closed') said.push({ day, rows, crew });
     }
   }
   const shown = said.slice(0, most);
