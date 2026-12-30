@@ -135,7 +135,8 @@ class CrewDayReserveViewModel
             val had = now.days.any { it.offerId == offer.offerId }
             val most = state.value.loaded?.most ?: 1
             when {
-                now.mode == THIS_CREW -> put(now.copy(days = listOf(offer.pick())))
+                // The one that is picked already keeps its price and extras.
+                now.mode == THIS_CREW -> if (!had) put(now.copy(days = listOf(offer.pick())))
                 had -> {
                     val left = now.days.filter { it.offerId != offer.offerId }
                     put(now.copy(days = left, first = now.first.takeIf { it != offer.offerId }))
