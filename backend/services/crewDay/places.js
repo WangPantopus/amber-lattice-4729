@@ -20,8 +20,10 @@ const rules = require('./rules');
 const store = require('./store');
 
 const { CrewDayError } = rules;
+// `minutes`: a pilot crew has to say them. `calendar`: its other jobs take places away.
+const RULES = { minutes: true, calendar: true };
 /** While the pilot runs, a crew that takes part in it: one team, and its minutes are asked. */
-const inPilot = (businessUserId) => require('./switches').RULES.in_pilot && pilot.takesPart(businessUserId);
+const inPilot = (businessUserId) => RULES.minutes && require('./switches').RULES.in_pilot && pilot.takesPart(businessUserId);
 const keyOf = (job) => `${job.id}:${job.start}-${job.end}`;
 const nowOf = (day) => day?.pilot?.places || {};
 /** Places for somebody new, given how many homes have one. */
@@ -29,6 +31,7 @@ const leftOf = (day, committed) => (nowOf(day).none ? 0 : Math.max(0, day.capaci
 
 /** What takes the team's time that date, but this day itself. Another day of the crew counts unless both have a team and nobody is in both. */
 async function jobsOf(day) {
+  if (!RULES.calendar) return [];
   const { jobs } = await days().jobsFor(day.business_user_id, day.service_date);
   const team = new Set((day.assigned_user_ids || []).map(String));
   const apart = (job) => job.team?.length && team.size && !job.team.some((id) => team.has(String(id)));
@@ -135,4 +138,4 @@ function view(day) {
     text: `You set ${homes(wanted)}. ${room ? `${room} ${room === 1 ? 'fits' : 'fit'} now` : 'None fits now'}.${because(jobs)} Every home that reserved keeps its visit. Nobody new gets a place that doesn't fit.` };
 }
 
-module.exports = { inPilot, leftOf, jobsOf, fitting, atOpening, mustSayMinutes, keep, change, view };
+module.exports = { RULES, inPilot, leftOf, jobsOf, fitting, atOpening, mustSayMinutes, keep, change, view };

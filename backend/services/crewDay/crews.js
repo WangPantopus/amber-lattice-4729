@@ -5,7 +5,7 @@
  * categories, name, description or catalog say they do this work, or work that goes with it. Read both ways with the same
  * words, so a business that hears about a request also finds it in its Crew Days, and one that joins later finds it too.
  *
- * Between crews that are equal in work, distance and rating, whoever was asked longest ago comes first, so they take turns.
+ * Between crews that are equal in work, distance and rating, whoever was asked longest ago comes first, then whoever was asked less often: they take turns.
  * Nobody can pay to be told first. A business the asker blocked (or that blocked them), and their own, never sees it.
  */
 
@@ -65,13 +65,13 @@ const saysOf = (profile, services = []) => [...(profile.categories || []), profi
 
 // How far back a turn is remembered. Whoever wasn't asked since is as one never asked.
 const TURNS_DAYS = 90;
-/** When each business was last asked about any other street: business id → ISO time. */
+/** When each business was last asked about any other street, and how often: business id → { at, times }. */
 async function lastAsked(request) {
   const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data, created_at').eq('kind', 'request_sent').neq('crew_day_id', request.id)
     .gte('created_at', new Date(Date.now() - TURNS_DAYS * 86400000).toISOString()).order('created_at', { ascending: false }).limit(1000);
   if (error) throw store.unavailable('crew_turns', error);
   const at = new Map();
-  for (const row of data || []) for (const id of row.data?.business_user_ids || []) if (!at.has(String(id))) at.set(String(id), new Date(row.created_at).toISOString());
+  for (const row of data || []) for (const id of row.data?.business_user_ids || []) at.set(String(id), { at: at.get(String(id))?.at || new Date(row.created_at).toISOString(), times: (at.get(String(id))?.times || 0) + 1 });
   return at;
 }
 
@@ -80,7 +80,7 @@ async function inTurn(list, equal, request) {
   if (!list.some((crew, i) => i > 0 && equal(list[i - 1], crew) === 0)) return list;
   const at = await lastAsked(request);
   const draw = (crew) => createHash('sha256').update(`${request.id}:${crew.id}`).digest('hex');
-  return [...list].sort((a, b) => equal(a, b) || (at.get(a.id) || '').localeCompare(at.get(b.id) || '') || draw(a).localeCompare(draw(b)));
+  return [...list].sort((a, b) => equal(a, b) || (at.get(a.id)?.at || '').localeCompare(at.get(b.id)?.at || '') || (at.get(a.id)?.times || 0) - (at.get(b.id)?.times || 0) || draw(a).localeCompare(draw(b)));
 }
 
 /** The businesses to tell about a request that names none, best first: [{ id, meters }]. */
