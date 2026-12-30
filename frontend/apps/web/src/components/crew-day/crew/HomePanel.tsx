@@ -8,7 +8,7 @@ import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError, parseDollars } from '@/components/money/money';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
-import { AskEnded } from '../Asks';
+import { AskEnded, openDateAsk } from '../Asks';
 import { CaseHistory, CaseReport, OfferBody } from '../Case';
 import { ExtraEnded, TimeLeft } from '../Extra';
 import PhotoPicker, { type PickedPhoto } from '../PhotoPicker';
@@ -191,7 +191,7 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
   const button = (a: crewDays.CrewDayAction) => <button key={a.key} type="button" disabled={Boolean(busy) || (a.key === 'done' && Boolean(home.extra || home.extra_waiting))} onClick={doing[a.key]} className={a.style === 'primary' ? crewButton : a.style === 'secondary' ? secondaryButton : `${quietButton} w-full`}><Busy on={busy === a.key}>{a.label}</Busy></button>;
   const can = home.problem?.can;
   // A home that has reserved asks for another day; its visit stays until both said yes.
-  const dateAsk = home.asks?.find((ask) => ask.kind === 'date' && ['open', 'offered'].includes(ask.state)) ?? null;
+  const dateAsk = openDateAsk(home.asks);
   // What a lower price starts from: what they pay after anything that already went back, where the server says it.
   const paysNow = typeof home.pays_now_cents === 'number';
   const most = home.pays_now_cents ?? home.price_cents ?? 0;
