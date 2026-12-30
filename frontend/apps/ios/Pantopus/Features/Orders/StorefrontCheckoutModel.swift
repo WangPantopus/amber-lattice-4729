@@ -269,6 +269,7 @@ final class StorefrontCheckoutModel {
         body.toCar = goesToCar
         body.delivers = isBringing
         body.address = isBringing ? delivery.address : nil
+        body.originMarks = bag.originMarks
         return body
     }
 
