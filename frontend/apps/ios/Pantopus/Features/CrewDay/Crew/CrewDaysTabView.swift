@@ -262,7 +262,8 @@ struct CrewDaysTabView: View {
     /// This crew's offer to the street, and what it can still do about it.
     private func mine(_ offer: CrewDayProposalDTO, askedAgain: Bool) -> some View {
         CrewDayStateCard(
-            tone: offer.status == "chosen" ? "warn" : offer.status == "pending" ? "info" : "neutral",
+            tone: offer.status == "chosen" && !offer.waitsForPantopus ? "warn" : ["pending", "chosen"]
+                .contains(offer.status) ? "info" : "neutral",
             title: askedAgain ? "They ask if you're still free" : offer.title ?? "Your offer",
             words: askedAgain ? "Your offer ended. A new one says yes." : offer.text ?? ""
         ) {
@@ -270,6 +271,12 @@ struct CrewDaysTabView: View {
             if let fits = offer.fitsText, !fits.isEmpty { CrewDayQuietLine(icon: .users, text: fits) }
             if offer.can?.confirm == true {
                 PrimaryButton(title: "Check your calendar") {
+                    open(.crewDay(.calendarCheck(businessId: model.businessId, offerId: offer.id)))
+                }
+                .accessibilityIdentifier("crewDay.street.check")
+            } else if offer.waitsForPantopus, offer.can?.decline == true {
+                // Its yes comes later, but its calendar and a no are there already.
+                GhostButton(title: "Check your calendar") {
                     open(.crewDay(.calendarCheck(businessId: model.businessId, offerId: offer.id)))
                 }
                 .accessibilityIdentifier("crewDay.street.check")

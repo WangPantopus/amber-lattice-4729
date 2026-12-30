@@ -11,6 +11,7 @@ import HowWasIt from '@/components/reviews/HowWasIt';
 import { saveBlob } from '@/lib/saveBlob';
 import { authPageHref } from '@/lib/auth-utils';
 import { AnotherDayAsked, AskForAnotherDay, type AskTyped } from './AnotherDay';
+import AskLine from './AskLine';
 import { AskEnded, AskedOfHome, openAsk, openDateAsk } from './Asks';
 import { VisitByItself } from './ByItself';
 import CardForm, { approveWithBank } from './CardForm';
@@ -122,8 +123,9 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   useEffect(() => { if (refusedIsOver) { setDateRefused(null); setProblem(''); } }, [refusedIsOver]);
 
   /** Runs one step, shows what the server answered, and says what went wrong where the person is looking. */
-  const run = async (key: string, step: () => Promise<{ booking: Visit }>, done?: string | ((now: Visit) => string | null), pays = false) => {
-    if (busy) return;
+  /** Whether it worked. */
+  const run = async (key: string, step: () => Promise<{ booking: Visit }>, done?: string | ((now: Visit) => string | null), pays = false): Promise<boolean> => {
+    if (busy) return false;
     setBusy(key);
     setProblem('');
     if (!/^(ask|date)_/.test(key) && key !== 'photos') setAnsweredAsk(null);
@@ -133,12 +135,14 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       setSheet(null);
       const said = typeof done === 'function' ? done(booking) : done;
       if (said) toast.success(said);
+      return true;
     } catch (error) {
       const gone = who ? goneLink(error) : null;
-      if (gone && gone.why !== 'unknown') { onGone?.(gone); return; }
-      if (pays) { await notPaid(error); return; }
+      if (gone && gone.why !== 'unknown') { onGone?.(gone); return false; }
+      if (pays) { await notPaid(error); return false; }
       setProblem(key === 'report' ? notPaused(error) : apiError(error).message);
       if (['CHANGED', 'HOLD_UNSURE', 'QUOTE_CHANGED', 'DEADLINE_PASSED', 'QUOTE_EXPIRED', 'EXTRA_EXPIRED', 'EXTRA_NO_TIME', 'EXTRA_CLOSED', 'OFFER_CLOSED', 'NO_OPEN_PROBLEM', 'REPORT_IN_USE', 'ASK_CLOSED', 'ALREADY_ASKED', 'NOT_ASKABLE', 'TIME_TAKEN', 'EXTRA_OPEN'].includes(String(apiError(error).code))) crewDays.readVisit(id, who).then((r) => setVisit(r.booking)).catch(() => {});
+      return false;
     } finally { setBusy(''); }
   };
   // Said beside the box itself: whoever unticks it has to see that it wasn't kept.
@@ -421,7 +425,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
               <p className="text-[0.8125rem] leading-5 text-app-text-secondary">Saying nothing never counts as a yes.</p></>}
             </div></Card>}
             {dateAsk && <AnotherDayAsked ask={dateAsk} busy={busy} problem={!sheet && answeredAsk === dateAsk.id ? problem : ''} onPress={pressDate} onCard={() => open('card')} />}
-            {asked.map((ask) => <AskedOfHome key={ask.id} ask={ask} had={visit.request?.photos ?? []} busy={busy} problem={!sheet && answeredAsk === ask.id ? problem : ''} onTakeOut={(paths) => { setAnsweredAsk(ask.id); void run('photos', () => crewDays.setPhotos(id, paths, who), 'Removed, for the crew too.'); }} upload={(file) => crewDays.uploadVisitPhoto(id, file, 'request', who)} onAnswer={(key, paths) => answerAsk(ask, key, paths)} />)}
+            {asked.map((ask) => <AskedOfHome key={ask.id} ask={ask} had={visit.request?.photos ?? []} busy={busy} problem={!sheet && answeredAsk === ask.id ? problem : ''} onTakeOut={(paths, covered) => { setAnsweredAsk(ask.id); return run('photos', () => crewDays.setPhotos(id, paths, who, covered), covered ? 'Covered, for the crew too.' : 'Removed, for the crew too.'); }} upload={(file) => crewDays.uploadVisitPhoto(id, file, 'request', who)} forget={(path) => crewDays.leaveOutVisitPhoto(id, path, who)} onAnswer={(key, paths) => answerAsk(ask, key, paths)} />)}
             {!answering && main.length > 0 && <div className="space-y-2.5">{buttons(main)}</div>}
             <VisitByItself visit={visit} />
             {!answering && !quietLast && quiet.length > 0 && <div className="space-y-1">{buttons(quiet)}</div>}
@@ -452,7 +456,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
           {visit.request && ['price_pending', 'waitlisted'].includes(visit.status) && !asked.some((ask) => ask.kind === 'photo') && (
             <Card title="Photos for your price" className="order-2">
               <p className="mb-3 text-sm leading-5 text-app-text-secondary">Optional. They help the crew price your home. Only the crew and Pantopus see them.</p>
-              <PhotoPicker label="Add photos" max={3} photos={visit.request.photos} send={(file) => crewDays.uploadVisitPhoto(id, file, 'request', who)} onPhotos={(next) => void run('photos', () => crewDays.setPhotos(id, next.map((p) => p.path), who))} />
+              <PhotoPicker label="Add photos" max={3} photos={visit.request.photos} send={(file) => crewDays.uploadVisitPhoto(id, file, 'request', who)} forget={(path) => crewDays.leaveOutVisitPhoto(id, path, who)} onPhotos={(next, covered) => run('photos', () => crewDays.setPhotos(id, next.map((p) => p.path), who, Boolean(covered)))} />
             </Card>
           )}
         </div>
@@ -495,6 +499,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
                 : <div className="flex gap-2"><Link className={secondaryButton} href={authPageHref('/register', '/app/crew-days')} onClick={() => keepClaim(who)}>Create an account</Link><Link className={secondaryButton} href={authPageHref('/login', '/app/crew-days')} onClick={() => keepClaim(who)}>Sign in</Link></div>}
             </Card>
           )}
+          {!who && <div className="order-11"><AskLine surface="crew_day" id={day.id} label="Ask about this Crew Day" question="What happens next with my visit?" page={`/app/crew-days/bookings/${id}`} className="-ml-3" /></div>}
           {agreement && !settled && <div className="order-11 flex flex-wrap justify-between gap-x-4"><Link href="/help" className={quietButton}>Get help</Link>{visit.can_ask_date && !cardAsked && <button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => open('another_day')}>Ask for another day</button>}{quietLast && quiet.map((action) => <button key={action.key} type="button" disabled={Boolean(busy)} onClick={doing[action.key]} className={quietButton}><Busy on={busy === action.key}>{action.label}</Busy></button>)}</div>}
           {answering && <div className={`order-12 ${footBar} ${who ? '' : besidePlus} space-y-2 lg:order-5`}>{!sheet && !(dateAsk && dateAsk.id === answeredAsk) && <Problem>{problem}</Problem>}{besideGood && !held && <p className="text-sm font-medium leading-5 text-app-text">{besideGood.text}</p>}{buttons(held ? main.filter((action) => action.key !== 'looks_good') : main)}</div>}
         </div>
@@ -548,7 +553,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
         <form className="space-y-4 pb-4" noValidate onSubmit={(e) => { e.preventDefault(); if (!choice || !note.trim()) { setPressed(true); toFirstMissing(e.currentTarget); return; } void run('report', () => crewDays.reportProblem(id, { kind: choice, note: note.trim(), photo_paths: photos.map((p) => p.path) }, who)); }}>
           {!(visit.problem?.status === 'open' && visit.problem.note) && <div className="space-y-2" role="radiogroup" aria-label="What went wrong" data-missing={pressed && !choice ? 'true' : undefined}>{pressed && !choice && <p className="text-[0.8125rem] leading-5 text-app-error">Pick what went wrong.</p>}{visit.problem_kinds.map((kind) => <Choice key={kind.key} name="crew-day-problem" checked={choice === kind.key} onChange={() => setChoice(kind.key)} title={kind.label} />)}</div>}
           <Field label="What happened?" error={pressed && !note.trim() ? 'Say what happened, so it can be put right.' : null} hint={`${crewName} sees this too, so they can put it right.`}>{(p) => <TextArea {...p} rows={4} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
-          <PhotoPicker label="Add photos" max={4} photos={photos} onPhotos={setPhotos} send={(file) => crewDays.uploadVisitPhoto(id, file, 'problem', who)} />
+          <PhotoPicker label="Add photos" max={4} photos={photos} onPhotos={setPhotos} send={(file) => crewDays.uploadVisitPhoto(id, file, 'problem', who)} forget={(path) => crewDays.leaveOutVisitPhoto(id, path, who)} />
           <Problem>{problem}</Problem>
           <button type="submit" className={primaryButton} disabled={Boolean(busy)}><Busy on={busy === 'report'}>{visit.problem?.status === 'open' ? visit.problem.note ? 'Add to my report' : 'Send my report' : visit.status === 'paid' ? 'Send my report' : 'Report and pause the charge'}</Busy></button>
           {can?.withdraw && <button type="button" className={`${quietButton} w-full`} disabled={Boolean(busy)} onClick={unpause}><Busy on={busy === 'unpause'}>It was a mistake. Unpause.</Busy></button>}

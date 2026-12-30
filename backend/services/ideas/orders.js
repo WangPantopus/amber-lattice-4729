@@ -161,17 +161,19 @@ async function matching(shops, words) {
     return (found.length ? await readByIds(found, (some) => sellable(ITEM_COLUMNS, { soldOut }).in('id', some)) : []).filter(priceIsOne);
   };
   const called = (item) => storefrontItems.textRank(item, words) === 3;
-  const items = await read(words, false);
+  // "32 oz jam" where just that size is sold out: it's gone, for them.
+  const has = (item) => inStock(item) && ![...choicesSaid(item, words).values()].some((option) => option.sold_out === true);
+  const items = (await read(words, false)).filter((item) => has(item) || batches.isOver(item));
   if (items.some(called)) return { items, gone: [], words };
   // Of a batch that is over, that is said (whyNothing), not that it ran out.
-  const gone = (await read(words, true)).filter((item) => !inStock(item) && !batches.isOver(item));
+  const gone = (await read(words, true)).filter((item) => !has(item) && !batches.isOver(item));
   if (gone.some(called)) return { items: [], gone: gone.filter(called), words };
   const asked = askedWords(words);
   if (items.length || gone.length || asked.length < 2) return { items, gone, words };
   // A size or another choice isn't in the catalog's index: with any of the words, those that have all of them somewhere.
   const { mostCents } = storefrontItems.priceLimit(words);
   const all = (await read(asked.join(' or '), true)).filter((item) => (mostCents === null || item.price_cents <= mostCents) && mentionsAll([item.name, ...textsOf(item)], words));
-  return { items: all.filter((item) => inStock(item) || batches.isOver(item)), gone: all.filter((item) => !inStock(item) && !batches.isOver(item)), words };
+  return { items: all.filter((item) => has(item) || batches.isOver(item)), gone: all.filter((item) => !has(item) && !batches.isOver(item)), words };
 }
 
 /**
@@ -240,14 +242,15 @@ async function offersOf(shops, said, now, until, { anything = false } = {}) {
  */
 function choiceFor(item, words) {
   const said = words ? choicesSaid(item, words) : new Map();
-  const groups = (Array.isArray(item.modifiers) ? item.modifiers : []).filter((group) => group.options?.length && (group.required || said.has(group.id)));
+  const groups = (Array.isArray(item.modifiers) ? item.modifiers : []).map((group) => ({ ...group, was: group.options?.length, options: (group.options || []).filter((option) => option.sold_out !== true) }))
+    .filter((group) => group.options.length && (group.required || said.has(group.id)));
   const delta = (option) => (Number.isSafeInteger(option.price_delta_cents) ? option.price_delta_cents : 0);
   const taken = groups.map((group) => ({ group, option: said.get(group.id) || [...group.options].sort((a, b) => delta(a) - delta(b))[0] }));
   const asks = groups.some((group) => group.options.length > 1 && !said.has(group.id));
   return {
     ids: taken.map(({ group, option }) => `${group.id}:${option.id}`), cents: taken.reduce((sum, { option }) => sum + delta(option), 0), asks,
-    // The link that opens a thing for its choices carries none of them.
-    called: asks ? item.name : [item.name, ...groups.filter((group) => said.has(group.id)).map((group) => said.get(group.id).name)].join(', '),
+    // The link that opens a thing for its choices carries none of them. The only size left is named too.
+    called: asks ? item.name : [item.name, ...taken.filter(({ group }) => said.has(group.id) || group.was > group.options.length).map(({ option }) => option.name)].join(', '),
   };
 }
 
@@ -442,7 +445,8 @@ function whyNothing(found, { gone, at, words }, { by, now, most, avoided }) {
   if (closing) return { title: `${closing.shop.name} closes too soon for that`, line: `${closing.choice.called} wouldn't be ready before it closes.` };
   if (gone.length) {
     const shops = [...new Set(gone.map(({ shop }) => shop.name))];
-    const what = gone[0].item.name;
+    // "Raspberry jam, 32 oz": the size that is gone, where they said one.
+    const what = [gone[0].item.name, ...[...choicesSaid(gone[0].item, words).values()].filter((option) => option.sold_out === true).map((option) => option.name)].join(', ');
     if (at) return { title: `Sold out at ${shops[0]}: ${what}`, line: "To look at other shops nearby, ask without this one's name." };
     return { title: `Sold out: ${what}`, line: shops.length > 1 ? 'At every shop near you that sells it on Pantopus.' : `At ${shops[0]}. No other shop near you has it on Pantopus right now.` };
   }

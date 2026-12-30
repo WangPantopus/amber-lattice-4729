@@ -25,8 +25,8 @@ const KINDS = [...THERE, RETURNED];
 
 const worked = (rows) => rows.filter((b) => b.done_at);
 /**
- * Whether the time between start and report can be the work. Without a tap the start is the report's own time, and who taps both one
- * after the other says nothing either: less than five minutes, or than a third of what the crew set for a home, isn't a time.
+ * Whether the time between start and report can be the work. Without a tap on Start it isn't known (before December 30, 2026 the report's own time was
+ * written for it, which reads the same here), and who taps both one after the other says nothing either: less than five minutes, or than a third of what the crew set for a home, isn't a time.
  */
 const LEAST_MINUTES = 5;
 const timed = (b, day) => Boolean(b.started_at) && span(b.started_at, b.done_at) >= Math.max(LEAST_MINUTES, (day.minutes_per_home || 0) / 3);

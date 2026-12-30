@@ -12,9 +12,10 @@
 import { del, apiRequest, get, patch, post } from '../client';
 import type { CatalogItem, PublicCatalogItem } from './businesses';
 import type { LoyaltyProgress, LoyaltySummary } from './loyalty';
+import type { ResultsRow } from './mailCampaignMoney';
 
 /** What the stock switch answers (team only, so a count is in it). */
-export type StockItem = Pick<CatalogItem, 'id' | 'name' | 'is_orderable' | 'in_stock' | 'track_inventory' | 'stock_quantity'> & { low_stock?: boolean; updated_at?: string };
+export type StockItem = Pick<CatalogItem, 'id' | 'name' | 'is_orderable' | 'in_stock' | 'track_inventory' | 'stock_quantity' | 'modifiers'> & { low_stock?: boolean; updated_at?: string };
 
 // ---- An item's options ----
 
@@ -23,6 +24,8 @@ export interface ModifierOption {
   name: string;
   price_delta_cents: number;
   external_id?: string | null;
+  /** This one is sold out, the rest of the item isn't. Absent when it can be had. */
+  sold_out?: boolean;
 }
 
 export interface ModifierGroup {
@@ -66,7 +69,7 @@ export interface StorefrontCommerce {
 }
 
 /** An item on a shop's page. `stock_unsure`: the shop counted it by hand a while ago, and it may have run out since. */
-export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean };
+export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean; batch?: ItemBatch };
 
 // ---- The business's settings ----
 
@@ -221,6 +224,8 @@ export interface PickupSlots {
   max_schedule_days: number;
   slot_interval_minutes: number;
   days: PickupDay[];
+  /** Only for things of which one is a batch: when all of them can be picked up. `no_shared_time`: never together. */
+  pickup_window?: { no_shared_time?: boolean } | null;
 }
 
 /** Why the order can't be placed as it is: a registry code (STORE_PAUSED, OUT_OF_STOCK, PAY_AT_PICKUP_…) and its sentence. */
@@ -545,6 +550,10 @@ export interface OrderErrorDetails {
   /** The same, to the guest who made it: opens it. */
   guest_receipt_token?: string;
   reason?: string;
+  /** The line of the bag whose options have to be chosen again, and which of them is sold out, if that is why. */
+  choose_again?: { catalog_item_id: string; modifier_option_ids: string[] };
+  option_sold_out?: string;
+  sold_out_option_id?: string;
 }
 
 const PUBLIC_PAGE = { stayOnUnauthorized: true };
@@ -578,8 +587,9 @@ export const previewOrder = (businessId: string, data: OrderInput, options?: { s
  * The times a pickup can be booked for, day by day. Anyone may read them; `days` is empty while it can't be booked.
  * `prep_minutes`: what the bag takes to prepare (a preview's `estimated_prep_minutes`), so no time is listed that the
  * order would be refused as too soon; without it, the times an order of the business's usual preparing can have.
+ * `items`: what is in the bag, by comma, where one of them is a batch: only the times all of it can have.
  */
-export const getPickupSlots = (businessId: string, params: { location_id?: string; days?: number; prep_minutes?: number } = {}, options?: { signal?: AbortSignal }) =>
+export const getPickupSlots = (businessId: string, params: { location_id?: string; days?: number; prep_minutes?: number; items?: string } = {}, options?: { signal?: AbortSignal }) =>
   // Asked afresh: a list half a minute old would offer again the time that just filled up.
   get<PickupSlots>(`/api/businesses/${encodeURIComponent(businessId)}/pickup-slots`, params, { ...PUBLIC_PAGE, ...options, headers: { 'Cache-Control': 'no-cache' } });
 
@@ -738,9 +748,9 @@ export const refundOrder = (businessId: string, orderId: string, data: {
 
 /**
  * "Sold out" and back (orders.manage or catalog.edit). A count starts keeping track of it, null stops; an item whose
- * count ran out stops being counted when it is simply put back in stock.
+ * count ran out stops being counted when it is simply put back in stock. With `option`, only that size or extra.
  */
-export const setItemStock = (businessId: string, itemId: string, data: { in_stock: boolean; stock_quantity?: number | null }) =>
+export const setItemStock = (businessId: string, itemId: string, data: { in_stock: boolean; stock_quantity?: number | null; option?: { group_id: string; option_id: string } }) =>
   patch<{ item: StockItem }>(`/api/businesses/${encodeURIComponent(businessId)}/catalog/items/${encodeURIComponent(itemId)}/stock`, data);
 
 // ---- One batch: so many of one thing, for one pickup window, until a last moment to order ----
@@ -809,6 +819,10 @@ export const getItemBatch = (businessId: string, itemId: string) => get<BatchAns
 export const offerItemBatch = (businessId: string, itemId: string, data: BatchInput) => post<BatchAnswer>(batchPath(businessId, itemId), data);
 /** Takes it back; with `ordinary` the item is sold every day again. Orders that are placed stay. */
 export const takeBackItemBatch = (businessId: string, itemId: string, ordinary = false) => del<BatchAnswer>(`${batchPath(businessId, itemId)}${ordinary ? '?ordinary=1' : ''}`);
+
+/** What became of a batch, in finished words: drawn as the rows of a mail campaign's results. Money only for whoever may see it. */
+export interface BatchResults { version: number; sections: { key: string; title: string; rows: ResultsRow[] }[]; note: string | null }
+export const getBatchResults = (businessId: string, itemId: string) => get<BatchResults>(`${batchPath(businessId, itemId)}/results`);
 
 /** Lets people order these items (catalog.edit; up to 500). One that can't be ordered as it stands by now stays as it is. */
 export const makeItemsOrderable = (businessId: string, itemIds: string[]) =>
