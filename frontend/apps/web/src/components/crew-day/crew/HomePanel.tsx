@@ -130,8 +130,10 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
       onChanged();
       then?.();
     } catch (error) {
+      // Nothing went wrong: the new time is outside the hours this home agreed to, so it was asked first.
+      if (apiError(error).code === 'HOME_ASKED') { toast.info(apiError(error).message, 8000); setStep(null); load(); onChanged(); setBusy(''); return; }
       setProblem(key === 'stop' && !apiError(error).status ? "We couldn't confirm the stop. Stay stopped and try again." : apiError(error).message);
-      if (['CHANGED', 'ASK_CLOSED', 'ALREADY_ASKED', 'NOT_ASKABLE', 'TIME_TAKEN', 'EXTRA_OPEN'].includes(String(apiError(error).code))) load();
+      if (['CHANGED', 'ASK_CLOSED', 'ALREADY_ASKED', 'NOT_ASKABLE', 'TIME_TAKEN', 'EXTRA_OPEN', 'OUTSIDE_WINDOW'].includes(String(apiError(error).code))) load();
     }
     setBusy('');
   };
@@ -296,7 +298,7 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
                   {submit('Send to my manager', 'extra_note', () => crewDays.noteExtra(home.id, { description: text.trim(), ...(minutes ? { minutes } : {}), ...(photos.length ? { photo_paths: photos.map((p) => p.path) } : {}) }), !text.trim() && 'Say what you found.', 'Your manager has it.')}</>}</>}
             {(replaces || waiting) && (step === 'finish' || step === 'lower_price') && <p className="rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text">{replaces ? 'The household is still deciding on an offer from your business.' : 'Pantopus is still looking at your other time.'} Sending this one replaces it.</p>}
             {step === 'finish' && <>
-              <Field label="Day" hint={comeBack?.text ?? undefined}>{(p) => <TextInput {...p} type="date" min={comeBack?.first ?? today(home.day.timezone)} max={comeBack?.last} value={when.date} onChange={(e) => pick({ ...when, date: e.target.value })} />}</Field>
+              <Field label="Day" hint={comeBack?.text ?? undefined}>{(p) => <TextInput {...p} type="date" min={comeBack?.first ?? today(home.day.timezone)} max={comeBack?.until} value={when.date} onChange={(e) => pick({ ...when, date: e.target.value })} />}</Field>
               <div className="grid grid-cols-2 gap-4"><Field label="From">{(p) => <TextInput {...p} type="time" step={900} value={when.from} onChange={(e) => pick({ ...when, from: e.target.value })} />}</Field><Field label="Until">{(p) => <TextInput {...p} type="time" step={900} value={when.to} onChange={(e) => pick({ ...when, to: e.target.value })} />}</Field></div>
               {checked && <p role="status" className="rounded-xl bg-app-surface-sunken p-3 text-sm leading-5 text-app-text">This is outside the usual hours. Pantopus looks for somebody on duty first, and only then asks the household.</p>}
               {words('Note to the household', 'No extra pay. They say yes first, and look again after.')}

@@ -30,9 +30,9 @@ export function outside(pilot: Pilot | null, form: { service: string; service_da
 /** Whether a time to come back is one of the pilot's own: then the household is asked at once, else Pantopus first looks for somebody on duty. */
 export const isUsual = (pilot: Pilot, { date, from, to }: { date: string; from: string; to: string }) => dayFits(pilot.days, date) && hoursFit(pilot, { window_start: from, window_end: to });
 /** The first usual day to come back, as the clock on that street says it: today only while its hours last. */
-export function firstReturnDay(pilot: Pilot | null, { first, last }: { first: string; last: string }, timezone: string, now = new Date()): string {
+export function firstReturnDay(pilot: Pilot | null, { first, until }: { first: string; until: string }, timezone: string, now = new Date()): string {
   const time = now.toLocaleTimeString('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit' });
-  for (let at = new Date(`${first}T12:00:00Z`); pilot && at.toISOString().slice(0, 10) <= last; at = new Date(at.getTime() + 86400000)) {
+  for (let at = new Date(`${first}T12:00:00Z`); pilot && at.toISOString().slice(0, 10) <= until; at = new Date(at.getTime() + 86400000)) {
     const date = at.toISOString().slice(0, 10);
     if (dayFits(pilot.days, date) && (date !== first || time < pilot.to)) return date;
   }
