@@ -13,7 +13,8 @@ import MapsButton from '@/components/map/MapsMenu';
 import { groupOf } from '@/components/businessMap/groups';
 import { metresBetween, monthYear, phoneDisplay, websiteHref } from '@/components/businessMap/format';
 import { sameText } from '@/components/saved/SaveSearchDialog';
-import { savedChanged, savedHref } from '@/components/saved/saved';
+import { savedChanged } from '@/components/saved/saved';
+import { AllWatches, FULL, WATCH_DAYS, WATCHES_KEY } from './ShopWatches';
 import { listingMapHref } from '@/lib/doorway';
 
 export interface FewFoundAsk {
@@ -23,10 +24,8 @@ export interface FewFoundAsk {
 }
 
 const DEFAULT_MILES = 10;
-const WATCH_DAYS = 30;
 const DAY = 24 * 60 * 60 * 1000;
 const METRES_A_MILE = 1609.344;
-const WATCHES_KEY = ['shop-watches'] as const;
 const milesOf = (radius?: number) => (radius ? Math.min(30, Math.max(1, Math.round(radius))) : DEFAULT_MILES);
 const mi = (n: number) => `${n} ${n === 1 ? 'mile' : 'miles'}`;
 
@@ -97,7 +96,7 @@ function ShopRow({ shop, words }: { shop: NearbyShop; words: string }) {
 
 /** A phone types ’ where a computer types ': one watch, as it is to the server (watchPlaces.js). */
 const plain = (words?: string | null) => sameText(words).replace(/[’‘ʼ`´]/g, "'");
-const endsOn = (watch: SavedSearch) => Date.parse(watch.created_at) + WATCH_DAYS * DAY;
+const endsOn = (watch: SavedSearch) => (watch.ends_at ? Date.parse(watch.ends_at) : Date.parse(watch.created_at) + WATCH_DAYS * DAY);
 const shortDay = (at: number) => new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
 /** "Watch for this": one tap, for 30 days, and only the person who asked ever sees it. */
@@ -112,6 +111,7 @@ export function WatchForThis({ words, point, radiusMiles }: FewFoundAsk) {
   const watch = watches.data?.find((one) => plain(one.query) === plain(q) && endsOn(one) > Date.now()) ?? null;
   // One around another area looks there, not here; watching here moves it.
   const elsewhere = watch?.latitude != null && watch.longitude != null && metresBetween(watch.latitude, watch.longitude, point.lat, point.lng) > METRES_A_MILE;
+  const paused = watch !== null && !elsewhere && !watch.notify_new_matches;
   const change = async (run: () => Promise<unknown>) => {
     setBusy(true);
     setProblem(null);
@@ -121,7 +121,7 @@ export function WatchForThis({ words, point, radiusMiles }: FewFoundAsk) {
       savedChanged(client);
     } catch (err) {
       const { statusCode, code } = err as { statusCode?: number; code?: string };
-      setProblem({ full: code === 'WATCH_LIMIT', text: statusCode === 400 && err instanceof Error ? err.message : watch ? 'That didn’t stop. Try again.' : 'That didn’t start. Try again.' });
+      setProblem({ full: code === 'WATCH_LIMIT', text: code === 'WATCH_LIMIT' ? FULL : statusCode === 400 && err instanceof Error ? err.message : paused ? 'That didn’t go on. Try again.' : watch ? 'That didn’t stop. Try again.' : 'That didn’t start. Try again.' });
     } finally {
       setBusy(false);
     }
@@ -142,18 +142,21 @@ export function WatchForThis({ words, point, radiusMiles }: FewFoundAsk) {
           <Icon className="mt-0.5 h-4 w-4 shrink-0 text-primary-600" aria-hidden="true" />
           <span>
             {watch && elsewhere
-              ? <><strong className="font-semibold text-app-text">You’re watching for “{q}” around another area.</strong> Watch here to move it, for {WATCH_DAYS} more days.</>
+              ? <><strong className="font-semibold text-app-text">Your watch for “{q}” is around another area{watch.notify_new_matches ? '' : ', and paused'}.</strong> Watch here to move it, for {WATCH_DAYS} days.</>
+              : paused
+              ? <><strong className="font-semibold text-app-text">Your watch for “{q}” is paused.</strong> It ends {shortDay(endsOn(watch))} either way.</>
               : watch
               ? <><strong className="font-semibold text-app-text">Watching for “{q}” until {shortDay(endsOn(watch))}.</strong> We’ll tell you when a shop or a person within {mi(Number(watch.radius_miles) || DEFAULT_MILES)} adds it.</>
               : <>We can tell you when a shop or a person within {mi(milesOf(radiusMiles))} adds “{q}”. It lasts {WATCH_DAYS} days, and only you see it.</>}
           </span>
         </p>
-        <button type="button" disabled={busy || watches.isPending} onClick={() => void (watch && !elsewhere ? change(() => listings.deleteSavedSearch(watch.id)) : start())}
+        <button type="button" disabled={busy || watches.isPending} onClick={() => void (paused ? change(() => listings.pauseShopWatch(watch.id, false)) : watch && !elsewhere ? change(() => listings.deleteSavedSearch(watch.id)) : start())}
           className={`min-h-[40px] shrink-0 rounded-xl px-4 text-sm font-semibold disabled:opacity-60 ${watch && !elsewhere ? 'border border-app-border text-app-text hover:bg-app-hover' : 'bg-primary-600 text-white hover:bg-primary-700'}`}>
-          {elsewhere ? 'Watch here' : watch ? 'Stop watching' : 'Watch for this'}
+          {elsewhere ? 'Watch here' : paused ? 'Go on' : watch ? 'Stop watching' : 'Watch for this'}
         </button>
+        <AllWatches shown={Boolean(watch || problem?.full)} />
       </div>
-      {problem && <p role="alert" className="mt-2 text-xs font-medium text-red-600">{problem.text}{problem.full && <> <Link href={savedHref('searches')} className="underline">Open Saved</Link></>}</p>}
+      {problem && <p role="alert" className="mt-2 text-xs font-medium text-red-600">{problem.text}</p>}
     </div>
   );
 }
