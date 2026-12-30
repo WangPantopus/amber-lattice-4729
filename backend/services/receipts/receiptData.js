@@ -201,11 +201,13 @@ async function forPlan(id) {
 /**
  * A shop order paid in the app, by card or gift card, as it was charged and with what has gone back since. One to be paid at
  * the counter has none: it closes by itself a day later, so nothing here says that the money was taken. A guest's order has
- * none either: its own page is their receipt.
+ * none either: its own page is their receipt. Saved to an account later, it has one once the email it was ordered with was
+ * proven (guestProof); one saved with its link alone, as before that check, has none.
  */
 async function forOrder(id) {
   const order = await one(supabaseAdmin.from('BusinessOrder').select('*').eq('id', id));
   if (!order?.customer_user_id || order.payment_mode !== 'prepaid' || !(order.total_cents > 0)) return null;
+  if (order.guest_token_hash && !require('../guestProof').emailProven(order)) return null;
   const views = require('../businessCommerce/orderViews');
   const [payment, seller, items, gifts] = await Promise.all([readPayment(order.payment_id), sellerOf(order.business_user_id),
     views.itemsOf([order.id]).catch(() => { throw unavailable(); }), views.giftOf([order])]);

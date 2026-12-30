@@ -77,7 +77,9 @@ const newestFirst = (a, b) => {
 /** The person's shop orders whose card was charged, or gift card used, when the shop accepted: one more than `size`, as rows of the page. */
 async function orderRows(userId, { after, size }) {
   let query = supabaseAdmin.from('BusinessOrder').select('id, accepted_at').eq('customer_user_id', userId).eq('payment_mode', 'prepaid')
-    .gt('total_cents', 0).not('accepted_at', 'is', null);
+    .gt('total_cents', 0).not('accepted_at', 'is', null)
+    // One ordered without an account: only when its email was proven before it was saved to this one, as for its receipt (receiptData.forOrder).
+    .or('guest_token_hash.is.null,guest_proof->>proven_at.not.is.null');
   if (after) {
     if (!timeKey(after.key)) throw fail(400, 'INVALID_CURSOR', 'Start this list again.');
     const same = after.kind === 'order' ? `,and(accepted_at.eq."${after.key}",id.lt.${after.id})` : after.kind > 'order' ? `,accepted_at.eq."${after.key}"` : '';
