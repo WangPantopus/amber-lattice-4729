@@ -12,6 +12,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -55,6 +56,24 @@ class CrewDayPayNotes
          * another. A note under way is on the disk, or refused, before a sign-out clears it.
          */
         private val disk = Any()
+
+        /** What this very app has out at this moment, by [CrewDayPayNote.id]; nothing after a relaunch. */
+        private val out = ConcurrentHashMap.newKeySet<String>()
+
+        /**
+         * From the note to the answer, also while the bank's page is open: asking what became of it now would close its number, and with it a
+         * payment that was just sent.
+         */
+        fun isUnderWay(note: CrewDayPayNote): Boolean = note.id in out
+
+        fun leaves(note: CrewDayPayNote) {
+            out += note.id
+        }
+
+        /** Its answer is there, or nobody waits for one any more. */
+        fun landed(note: CrewDayPayNote) {
+            out -= note.id
+        }
 
         init {
             // Signed out, or another person on this phone: what the last one's taps were is nobody's business.
@@ -124,7 +143,7 @@ class CrewDayPayNotes
         /**
          * The note of a new tap, on the disk before this returns, and so before the request goes out; known to the server by its number where
          * that takes one ([numbered]). Null: it isn't there, the person is signing out, or something is noted already, by another page of the
-         * same visit or in a form that can't be read. Then nothing may be sent.
+         * same visit or in a form that can't be read. Then nothing may be sent. It counts as under way until [landed].
          */
         suspend fun keep(
             visitId: String,
@@ -136,8 +155,11 @@ class CrewDayPayNotes
                     val me = account()
                     if (me == null || of(visitId) != null) return@synchronized null
                     val note = CrewDayPayNote(me, kind, UUID.randomUUID().toString(), numbered)
+                    // Before any page can read it.
+                    leaves(note)
                     val written = write(visitId, note)
                     if (written && account() == me) return@synchronized note
+                    landed(note)
                     if (written) fileOf(visitId).delete()
                     null
                 }
