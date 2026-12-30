@@ -202,6 +202,8 @@ data class CrewDayExternalRoutes(
     val openPayouts: (businessId: String) -> Unit,
     /** The crew's chat with words in the message box, not sent. */
     val askCrew: AskCrew? = null,
+    /** The person's own profile, to change it. */
+    val openEditProfile: (() -> Unit)? = null,
 )
 
 /**
@@ -312,7 +314,13 @@ private fun NavGraphBuilder.householdPages(
         CrewDayRoutes.words(CrewDayVisitViewModel.BOOKING_ID_KEY) + CrewDayRoutes.flag(CrewDayVisitViewModel.REVIEW_KEY),
     ) { entry ->
         CrewDayVisitScreen(
-            CrewDayVisitActions(back, external.openInvoice, external.openBusiness, external.askCrew),
+            CrewDayVisitActions(
+                onBack = back,
+                onOpenInvoice = external.openInvoice,
+                onOpenBusiness = external.openBusiness,
+                onEditProfile = external.openEditProfile,
+                onAskCrew = external.askCrew,
+            ),
             review = entry.arguments?.getBoolean(CrewDayVisitViewModel.REVIEW_KEY) == true,
         )
     }

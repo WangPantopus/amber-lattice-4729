@@ -79,6 +79,7 @@ data class CrewDayVisitActions(
     val onOpenBusiness: (businessId: String) -> Unit,
     /** Null: no way to the crew's chat from here. */
     val onAskCrew: AskCrew? = null,
+    val onEditProfile: (() -> Unit)? = null,
 )
 
 /** The steps that open a sheet; the others are done with the tap. */
@@ -202,7 +203,7 @@ fun CrewDayVisitScreen(
                     }
                     CrewDayVisitStage.Receipt -> {
                         Receipt(page, said, busy, onStep, actions.onOpenInvoice, { Later(page, busy, viewModel) }, report)
-                        HomeSaveRow(viewModel) { open(CrewDayVisitSheet.HomeSave) }
+                        HomeSaveRow(viewModel, actions.onEditProfile) { open(CrewDayVisitSheet.HomeSave) }
                         Conversation(page, viewModel, thread)
                         crew()
                     }
