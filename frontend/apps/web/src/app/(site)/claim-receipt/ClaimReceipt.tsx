@@ -17,7 +17,7 @@ import { Notice, PayShell } from '../pay/PayShell';
 const PRIMARY = 'flex h-12 w-full items-center justify-center rounded-xl bg-emerald-600 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50';
 const SECONDARY = 'flex h-12 w-full items-center justify-center rounded-xl border border-app-border font-semibold text-app-text hover:bg-app-hover';
 // The token can't save anything any more: it isn't kept for another try.
-const OVER = new Set(['CLAIM_INVALID', 'CLAIM_EXPIRED', 'ALREADY_CLAIMED', 'OWN_BUSINESS', 'ALREADY_IN_PLAN']);
+const OVER = new Set(['CLAIM_INVALID', 'CLAIM_EXPIRED', 'ALREADY_CLAIMED', 'OWN_BUSINESS', 'ALREADY_IN_PLAN', 'PROVE_EMAIL']);
 
 /**
  * Saves a guest's purchase to an account: what it was and from whom, then "Save to Pantopus". Signed out, it goes to
