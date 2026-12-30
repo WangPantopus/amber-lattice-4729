@@ -205,7 +205,8 @@ fun CrewDayRequestScreen(
             request.lastNo?.takeIf { it.text.isNotBlank() }?.let { no ->
                 CrewDayStateCard("neutral", no.text, no.note?.takeIf(String::isNotBlank)?.let { "\u201C$it\u201D" })
             }
-            if ((choosing == null || lost) && !answering && viewModel.said == null) {
+            val inSheet = answering || (choosing != null && !lost)
+            if (!inSheet && viewModel.said == null) {
                 CrewDayProblem(problem ?: "This offer isn't open any more.".takeIf { lost })
             }
             request.offer?.let { opened ->
