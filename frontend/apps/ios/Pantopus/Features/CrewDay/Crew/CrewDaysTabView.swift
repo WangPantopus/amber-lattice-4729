@@ -146,23 +146,30 @@ struct CrewDaysTabView: View {
         }
         if !list.needsYou.isEmpty { days("Needs you", list.needsYou).crewDaySection(.leading, 3) }
         if !list.active.isEmpty {
-            days("Open", list.active).crewDaySection(.leading, 4)
+            // Above the days: a long list would hide it.
             if model.canGrow {
                 CrewDayIconButton(title: "Grow my Crew Day", icon: .trendingUp) { open(.crewDay(.grow(businessId: model.businessId))) }
                     .accessibilityIdentifier("crewDay.grow.enter")
                     .crewDaySection(.leading, 4)
             }
+            days("Open", list.active).crewDaySection(.leading, 4)
         }
         if !list.drafts.isEmpty { days("Drafts", list.drafts).crewDaySection(.leading, 4) }
         // A first day has its own two cards instead of the buttons.
         if list.canEdit { making(list, canMake: canMake && !isEmpty).crewDaySection(.trailing, 6) }
-        if !list.past.isEmpty {
-            days("Past", list.past).crewDaySection(.trailing, 7)
+        over(list)
+        if isEmpty, canMake { firstTime }
+    }
+
+    @ViewBuilder
+    private func over(_ list: CrewDayListDTO) -> some View {
+        if !list.past.isEmpty { days("Past", list.past).crewDaySection(.trailing, 7) }
+        // A finished day stands among the open ones until its money is settled.
+        if !list.past.isEmpty || (list.needsYou + list.active).contains(where: { $0.state.key == "wrapping_up" }) {
             CrewDayIconButton(title: "Results", icon: .barChart3) { open(.crewDay(.results(businessId: model.businessId))) }
                 .accessibilityIdentifier("crewDay.results.open")
                 .crewDaySection(.trailing, 7)
         }
-        if isEmpty, canMake { firstTime }
     }
 
     private func making(_ list: CrewDayListDTO, canMake: Bool) -> some View {

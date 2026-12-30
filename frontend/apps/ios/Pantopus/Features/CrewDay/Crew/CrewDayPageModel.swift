@@ -98,6 +98,8 @@ final class CrewDayPageModel {
             phase = .loaded(answer.crewDay)
             sheet = nil
             if let words = said?(answer.result) { toast = ToastMessage(text: words, kind: .success) }
+            // A home open beside the day reads again too.
+            NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
         } catch {
             problem = CrewDayErrors.message(error)
             problemKey = key

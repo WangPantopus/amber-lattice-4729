@@ -114,7 +114,7 @@ struct CrewDayResultsView: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             CrewDayHeading(text: "Your days")
             ForEach(model.days) { day in
-                CrewDayRowButton(identifier: "crewDay.results.day") {
+                CrewDayRowButton(isChosen: day.id == model.shown?.id, identifier: "crewDay.results.day") {
                     model.shownId = day.id
                 } content: {
                     CrewDayBeside {

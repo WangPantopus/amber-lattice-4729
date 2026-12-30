@@ -180,7 +180,7 @@ struct CrewDayPageView: View {
             CrewDayGroupSection(group: group, chosen: opened?.homeId) { openHome($0, beside: beside) }
                 .crewDaySection(.leading, 4 + index)
         }
-        if isWaitingForHomes(day) { noHomes(day).crewDaySection(.leading, 20) }
+        if isWaitingForHomes(day), day.paidRoutes?.closedText == nil { noHomes(day).crewDaySection(.leading, 20) }
         if let money = day.money { CrewDayMoneyCard(money: money, isOn: day.offer.confirmed) {
             open(.crewDay(.statement(businessId: model.businessId, dayId: day.id)))
         }
@@ -234,7 +234,8 @@ struct CrewDayPageView: View {
                 PrimaryButton(title: "Confirm with \(CrewDayCount.homes(day.card.committed))") { model.open(.confirm) }
                     .accessibilityIdentifier("crewDay.day.confirm")
             }
-            if let rain = day.rain {
+            // Homes that moved again by themselves count for none of the three.
+            if let rain = day.rain, rain.accepted + rain.waiting + rain.declined > 0 {
                 CrewDayPanel(title: "Answers to the new dates", identifier: "crewDay.day.rain") {
                     FittingColumns(minimum: 90, most: 3, spacing: Spacing.s2) {
                         CrewDayChip(text: "\(rain.accepted) accepted", tone: "good")

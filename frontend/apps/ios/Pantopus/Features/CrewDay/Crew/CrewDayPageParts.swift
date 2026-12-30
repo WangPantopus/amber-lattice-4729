@@ -368,6 +368,13 @@ private enum CrewDayFees {
     }
 }
 
+extension CrewDayDetailDTO {
+    /// Homes that asked to hear again can be invited, while the day takes new ones and a spot is free.
+    var takesPastCustomers: Bool {
+        pastCustomers > 0 && status == "open" && card.committed < capacity && paidRoutes?.closedText == nil
+    }
+}
+
 /// What the crew can do about the whole day.
 struct CrewDayDaySteps: View {
     let day: CrewDayDetailDTO
@@ -386,7 +393,7 @@ struct CrewDayDaySteps: View {
                     Task { await model.readTeam() }
                 }
             }
-            if day.canEdit, day.pastCustomers > 0, day.status == "open", day.card.committed < day.capacity {
+            if day.canEdit, day.takesPastCustomers {
                 button("Invite past customers nearby", .userPlus, "past") { model.open(.past) }
             }
             if day.can.repeat {
