@@ -926,11 +926,29 @@ export function getEventTypeWaitlist(
   );
 }
 
-export function promoteWaitlist(id: string, owner?: SchedulingOwnerRef) {
+export interface WaitlistOpening {
+  event_type_id: string;
+  start_at: string;
+  end_at: string;
+  price_cents: number;
+  currency: string;
+  timezone: string;
+  service_name: string;
+}
+
+export function getWaitlistOpening(id: string, owner?: SchedulingOwnerRef) {
+  return get<{ opening: WaitlistOpening }>(
+    `${ownerBase(owner)}/waitlist/${encodeURIComponent(id)}/opening`,
+    ownerParams(owner),
+  );
+}
+
+export function promoteWaitlist(id: string, owner?: SchedulingOwnerRef, opening?: WaitlistOpening) {
   return post<{ ok: true }>(
     `${ownerBase(owner)}/waitlist/${encodeURIComponent(id)}/promote`,
     {
       ...ownerParams(owner),
+      ...(opening ? { opening } : {}),
     },
   );
 }
