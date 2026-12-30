@@ -90,7 +90,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
 
   /** What the server says of a tap. True once a new one may be offered. */
   const endTap = useCallback((tap: SentTap, heard: Heard) => {
-    const end = endOf(tap, heard.booking, tryOf(heard), Boolean(heard.byPage));
+    // While its own answer is on its way its note stays, also when another tap paid the visit.
+    const end = heard.onItsWay ? 'open' : endOf(tap, heard.booking, tryOf(heard), Boolean(heard.byPage));
     if (end === 'over') {
       dropTap(id, tap);
       if (doubt.current?.tap.id === tap.id) setDoubt(null);
