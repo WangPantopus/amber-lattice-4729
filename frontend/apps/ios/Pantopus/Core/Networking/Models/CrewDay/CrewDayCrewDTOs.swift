@@ -133,10 +133,11 @@ struct CrewDayListDTO: Decodable, Hashable {
     @KeptList var services: [Service]
     /// The crew's usual terms by kind of work; nil from a server that keeps none.
     @KeptPart var templates: [CrewDayTemplateDTO]?
+    @KeptPart var pilot: CrewDayPilotDTO?
     let limits: Limits
 
     private enum CodingKeys: String, CodingKey {
-        case readiness, active, drafts, past, requests, services, limits, templates
+        case readiness, active, drafts, past, requests, services, limits, templates, pilot
         case canEdit = "can_edit"
         case feePct = "fee_pct"
         case needsYou = "needs_you"
