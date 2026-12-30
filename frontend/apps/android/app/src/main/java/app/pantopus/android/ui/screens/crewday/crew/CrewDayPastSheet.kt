@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,6 +34,8 @@ internal fun PastCustomersSheet(
     onClose: () -> Unit,
 ) {
     val past by viewModel.past.collectAsStateWithLifecycle()
+    // Each time it comes up, also after the app was closed behind it.
+    LaunchedEffect(Unit) { viewModel.loadPast() }
     var picked by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val homes = past?.homes.orEmpty()
     // Somebody else may have invited one meanwhile.
