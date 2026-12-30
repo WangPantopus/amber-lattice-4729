@@ -91,10 +91,10 @@ async function taken() {
 /** Homes that reserved and haven't paid, claims that nobody has settled, and extra work, each charge for itself. */
 async function promised() {
   const waiting = rules.COMMITTED.filter((status) => status !== 'paid');
-  const homes = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id, status, price_cents, tax_cents, line_items, proposal, extra')
+  const homes = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id, status, price_cents, tax_cents, line_items, proposal, extra, day:crew_day_id(business_user_id)')
     .or(`status.in.(${waiting.join(',')}),proposal->claim.not.is.null,proposal->walk_unsure.not.is.null,extra->claim.not.is.null`), 'exposure_promised');
   return homes.flatMap((b) => {
-    const of = (more) => ({ booking_id: b.id, day_id: b.crew_day_id, ...more });
+    const of = (more) => ({ booking_id: b.id, day_id: b.crew_day_id, business_user_id: b.day?.business_user_id || null, ...more });
     const committed = waiting.includes(b.status);
     const claim = b.proposal?.claim || (b.proposal?.walk_unsure && { state: 'asking', since: b.proposal.walk_unsure.since });
     const adding = b.extra?.claim;
@@ -109,9 +109,9 @@ async function promised() {
 /** Days asked for through a request, by their dispatch: booked, or settled within the same time. */
 async function asked(config, now) {
   const since = new Date(now - config.count_days * 24 * 60 * 60 * 1000).toISOString();
-  const rows = await clock.everyRow(() => supabaseAdmin.from('Dispatch').select('id, price_cents, status').eq('route_mode', 'crew_day').gt('price_cents', 0)
+  const rows = await clock.everyRow(() => supabaseAdmin.from('Dispatch').select('id, price_cents, status, accepted_fulfiller_id').eq('route_mode', 'crew_day').gt('price_cents', 0)
     .or(`status.in.(${ASKED_OPEN.join(',')}),and(status.in.(${ASKED_SETTLED.join(',')}),updated_at.gte.${since})`), 'exposure_dispatch');
-  return rows.map((d) => ({ key: `dispatch:${d.id}`, kind: 'dispatch', cents: d.price_cents, why: ASKED_OPEN.includes(d.status) ? 'Asked for through a request' : 'Asked for through a request, settled' }));
+  return rows.map((d) => ({ key: `dispatch:${d.id}`, kind: 'dispatch', business_user_id: d.accepted_fulfiller_id || null, cents: d.price_cents, why: ASKED_OPEN.includes(d.status) ? 'Asked for through a request' : 'Asked for through a request, settled' }));
 }
 
 async function reviews() {
@@ -129,7 +129,7 @@ async function standing(now = Date.now()) {
   // A request's day counts once, by its charge where that counts.
   const counting = new Set(charges.filter((charge) => commitment.counts(charge, config, now)).map((charge) => charge.key));
   const counted = [...waiting, ...others.filter((one) => !counting.has(one.key)), ...charges.map((charge) => ({ charge, found: commitment.counts(charge, config, now) })).filter(({ found }) => found)
-    .map(({ charge, found }) => ({ key: charge.key, kind: charge.kind, booking_id: charge.booking_id, day_id: charge.day_id, cents: charge.cents, why: found.why, until: found.until, disputed: charge.disputed }))]
+    .map(({ charge, found }) => ({ key: charge.key, kind: charge.kind, booking_id: charge.booking_id, day_id: charge.day_id, business_user_id: charge.business_user_id, cents: charge.cents, why: found.why, until: found.until, disputed: charge.disputed }))]
     .map((one) => ({ ...one, risk_cents: commitment.atRisk(one, config) }));
   const known = charges.map((charge) => ({ payment_id: charge.payment_id, kind: charge.kind, booking_id: charge.booking_id, day_id: charge.day_id, business_user_id: charge.business_user_id, dispute: charge.dispute,
     ...commitment.lossesOf({ ...charge, dispute: charge.dispute && (charge.dispute_state === 'won' ? 'won' : 'lost') }) }));
@@ -169,21 +169,36 @@ const gateOf = (now, room = true) => {
 async function gatesFor(day) {
   const pilot = require('./pilot');
   const covered = pilot.dutyStands(day, day.service_date);
-  return (await standing()).gates.map((gate) => (gate.key !== 'people' || covered ? gate : { ...gate, open: false, reasons: [...gate.reasons, `Not both people have accepted for ${rules.formatDay(day.service_date)}.`] }));
+  const now = await standing();
+  const limit = commitment.businessCeiling(now.config, day.business_user_id);
+  const own = limit.own && riskOf(ofBusiness(now, day.business_user_id)) >= limit.cents ? `At risk with this crew is all it may have, ${rules.formatReceipt(limit.cents)}.` : null;
+  const more = { money: own, people: covered ? null : `Not both people have accepted for ${rules.formatDay(day.service_date)}.` };
+  return now.gates.map((gate) => (more[gate.key] ? { ...gate, open: false, reasons: [...gate.reasons, more[gate.key]] } : gate));
 }
 
 // ── Letting one more in ────────────────────────────────────────
 
 const refusal = (state, reader) => new CrewDayError(409, 'PAID_ROUTES_PAUSED', TEXT[reader][state === 'closed' ? 'closed' : 'paused']);
-const roomFor = (now, key, cents, charges) => now.counted.filter((one) => one.key !== key).reduce((sum, one) => sum + one.risk_cents, 0) + cents + charges * now.config.extra_cents <= now.ceiling_cents;
+const riskOf = (list) => list.reduce((sum, one) => sum + one.risk_cents, 0);
+const ofBusiness = (now, id) => now.counted.filter((one) => id && String(one.business_user_id) === String(id));
+/** Whether there is room for one more, over all businesses and with this one. Without an amount: whether there is any left. */
+function roomFor(now, key, cents, charges, business = null) {
+  const more = cents + charges * now.config.extra_cents;
+  const others = (list) => riskOf(list.filter((one) => one.key !== key));
+  if (others(now.counted) + more > now.ceiling_cents) return false;
+  if (!business) return true;
+  const limit = commitment.businessCeiling(now.config, business);
+  const there = others(ofBusiness(now, business));
+  return !limit.own || (more ? there + more <= limit.cents : there < limit.cents);
+}
 
 /**
  * Refuses while nothing new is taken, or when `cents` would find no room. For a step that commits nothing yet: it claims nothing.
- * `about`: { day, booking } of whoever is turned away, for the record.
+ * `about`: { day, booking } of whoever is turned away, for the record. `business`: whose own limit counts, the day's unless it is said.
  */
-async function mustBeOpen(reader, { cents = 0, charges = cents ? 1 : 0, about = {} } = {}) {
+async function mustBeOpen(reader, { cents = 0, charges = cents ? 1 : 0, about = {}, business = about.day?.business_user_id } = {}) {
   const now = await standing();
-  const room = roomFor(now, null, cents, charges);
+  const room = roomFor(now, null, cents, charges, business);
   if (now.state === 'open' && room) return;
   checks.refused({ ...about, gate: gateOf(now, room) });
   throw refusal(now.state, reader);
@@ -206,7 +221,7 @@ async function take({ key, cents, charges = 1, reader = 'household', about = {},
     }
     // Its own claim may be what fills the room, so what is left is counted without it, and only the rest of the gates as they are.
     const shut = now.state === 'closed' || moneyShut(now) || now.gates.some((gate) => gate.key !== 'money' && !gate.open);
-    const room = roomFor(now, key, cents, charges);
+    const room = roomFor(now, key, cents, charges, about.day?.business_user_id);
     if (!shut && room) return mark;
     await letGo(mark);
     // Somebody else is being asked this very moment: one of the two may go, or give its room back.
@@ -257,6 +272,17 @@ const mayMove = async () => !(await lately()).stopped;
 
 // ── Staff ──────────────────────────────────────────────────────
 
+/** What is at risk with each business, the most first: [{ business_user_id, name, outstanding_cents, share_pct, limit_cents, own_limit, room_cents, charges }]. */
+async function byBusiness(now) {
+  const ids = [...new Set([...now.counted.map((one) => one.business_user_id).filter(Boolean).map(String), ...now.config.business.own.keys()])];
+  const facts = await store.crewFacts(ids);
+  return ids.map((id) => {
+    const mine = ofBusiness(now, id);
+    const [at, limit] = [riskOf(mine), commitment.businessCeiling(now.config, id)];
+    return { business_user_id: id, name: facts.get(id)?.name || null, outstanding_cents: at, share_pct: now.outstanding_cents ? Math.round((at / now.outstanding_cents) * 100) : 0, limit_cents: limit.cents, own_limit: limit.own, room_cents: Math.max(0, limit.cents - at), charges: mine.length };
+  }).sort((a, b) => b.outstanding_cents - a.outstanding_cents);
+}
+
 /** GET /api/admin/street-days/exposure */
 async function exposure() {
   const now = await standing();
@@ -267,14 +293,14 @@ async function exposure() {
   // What somebody has to see comes first, however small it is: a bank that hasn't answered, then disputes, then other claims.
   const first = (one) => (one.claim?.waits_for_bank ? 3 : one.disputed ? 2 : one.claim ? 1 : 0);
   const shown = now.counted.sort((a, b) => first(b) - first(a) || b.risk_cents - a.risk_cents).slice(0, SHOWN)
-    .map(({ claim, ...one }) => ({ ...one, disputed: one.disputed === true, waits_for_bank: claim?.waits_for_bank === true, claimed_at: claim?.since || null }));
+    .map(({ claim, business_user_id: _crew, ...one }) => ({ ...one, disputed: one.disputed === true, waits_for_bank: claim?.waits_for_bank === true, claimed_at: claim?.since || null }));
   return { state: now.state, reasons: now.reasons, gates: now.gates, opened_by_founder: config.on, product_shown: now.product.shown, set: config.set, named_set: config.named, funding: config.funding, room_cents: now.state === 'open' ? now.ceiling_cents - now.outstanding_cents : 0,
     outstanding_cents: now.outstanding_cents, loss_cents: now.loss_cents, extra_cents: config.extra_cents, counted: shown, counted_total: now.counted.length,
     losses: now.losses.filter((one) => one.loss_cents > 0).map(({ business_user_id: _crew, ...one }) => ({ ...one, cents: one.loss_cents })),
     // Six things that are never one: what was lost, what came back, what is left of the limit, what is at risk, what can be used, and each stop.
     loss: { lost_cents: now.lost_cents, recovered_cents: now.recovered_cents, loss_cents: now.loss_cents, limit_cents: config.max_loss_cents, left_cents: Math.max(0, config.max_loss_cents - now.loss_cents),
       history: now.history.map(({ id: _id, ...one }) => one) },
-    usable_cents: now.ceiling_cents,
+    usable_cents: now.ceiling_cents, businesses: await byBusiness(now),
     stops: now.stopped, review: newest, review_covers_stops: covers, review_waits_for_founder: covers, review_fields: commitment.REVIEW, next_review: newest?.next_review || null,
     limits: config.limits && { reserve_cents: config.limits.funded_cents, max_outstanding_cents: now.ceiling_cents, contingency_cents: config.limits.protected_cents, max_loss_cents: config.max_loss_cents } };
 }
