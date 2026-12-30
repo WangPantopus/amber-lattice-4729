@@ -4,8 +4,8 @@
  * How many homes a day can really take (docs/product/crew-day/README.md, D03). A day never sells more visits than fit.
  *
  *  - The minutes the crew set for one home, its way there included, go into each free stretch of the window. What is left of two stretches is
- *    never added up. A day whose crew said no minutes goes by its places alone. A pilot day is meant to
- *    open only with them (RULES.asked).
+ *    never added up. A day whose crew said no minutes goes by its places alone. A pilot day opens
+ *    only with them (RULES.asked).
  *  - `capacity` on the day is always the number that holds now. The database counts the last place against it under a lock, on however many
  *    servers. When another job takes time away later it goes down, never below the homes that reserved; when the job goes, it comes back.
  *  - Beside it, in `pilot.places`: { known, wanted?, room?, none?, jobs? }. `known`: the jobs that stood on the calendar when the day opened, which
@@ -22,9 +22,8 @@ const store = require('./store');
 
 const { CrewDayError } = rules;
 // `minutes`: on a pilot day they count from the start, beside its other jobs. `calendar`: other jobs take places away.
-// `asked`: a pilot crew has to say them. Off until the forms of all three apps show the field, for days and for offers: until then most would send none, and
-// no pilot crew could open a day or offer one. It has to be on before any paid day.
-const RULES = { minutes: true, calendar: true, asked: false };
+// `asked`: a pilot crew has to say them, for a day and for an offer. An app from before the field sends none, and its crew reads the sentence below. What is open already stays as it is.
+const RULES = { minutes: true, calendar: true, asked: true };
 /** While the pilot runs, a crew that takes part in it: one team. */
 const inPilot = (businessUserId) => RULES.minutes && require('./switches').RULES.in_pilot && pilot.takesPart(businessUserId);
 // Homes that moved to the same hours are one job, known as long as one of those that were there stands.
