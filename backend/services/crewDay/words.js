@@ -335,12 +335,21 @@ function crewDay(day, rows) {
   if (day.status === 'awaiting_crew') return state('awaiting_crew', 'Needs your OK', 'warn', 'Pantopus set this up for you', 'Check the date, homes, scope, price and fee. Nobody can open the link until you approve it.');
   if (day.status === 'pending_review') return state('pending_review', 'With Pantopus', 'info', 'Waiting for Pantopus', 'We check a crew\'s first days until its documents are verified. We\'ll tell you within a business day.');
   if (day.status === 'declined') return state('declined', 'Needs changes', 'warn', 'Pantopus asked for changes', day.review_note || 'Edit the day and open it again.');
+  // Pantopus had nobody: never the crew's doing, and it reads so at once.
+  const off = pilot.calledOff(day);
+  const another = 'You can open another day, also in the same week if it\'s free.';
+  if (day.status === 'cancelled' && off && !worked(rows)) return state('cancelled', 'Cancelled', 'neutral', 'Pantopus had nobody for this day', `It couldn't take place. Nobody was charged. ${another}`);
   if (day.status === 'cancelled') return day.cancel_reason === 'minimum_not_met'
     ? state('fell_through', 'Closed', 'neutral', 'Minimum not reached', 'We told every home, and nobody was charged.')
     : state('cancelled', 'Cancelled', 'neutral', 'This day was called off', `${day.cancelled_by === 'operator' && day.cancel_reason ? `${day.cancel_reason} ` : ''}${worked(rows) ? 'Homes you had started or finished stay as they were. Nobody else was charged.' : 'Nobody was charged.'}`);
   if (day.status === 'done') return state('done', 'Done', 'good', 'This day is finished', `${count(rows.filter((b) => ['paid', 'refunded'].includes(b.status) || rules.doneFree(b)).length, 'home')} served.`);
   const without = rows.filter((b) => b.status === 'new_dates' && !b.proposal?.dates?.length).length;
-  if (without) return state('moving', 'Needs another day', 'warn', `${count(without, 'home')} without a day`, `Offer ${without === 1 ? 'it' : 'each of them'} another day. Nobody pays for the one that can\'t take place.`);
+  if (without) return state('moving', 'Needs another day', 'warn', `${count(without, 'home')} without a day`, `${off ? `Pantopus had nobody for ${rules.formatDay(day.service_date)}. ` : ''}Offer ${without === 1 ? 'it' : 'each of them'} another day. Nobody pays for the one that can\'t take place.`);
+  if (off) {
+    const waiting = rows.filter((b) => b.status === 'new_dates').length;
+    return waiting ? state('moving', 'Moving', 'warn', `Waiting on ${count(waiting, 'home')}`, `Pantopus had nobody for ${rules.formatDay(day.service_date)}. That visit is off for them until they pick a date.`)
+      : state('called_off', 'Called off', 'neutral', 'Pantopus had nobody for this day', `${committed ? `${count(committed, 'home')} moved to another day.` : 'Nobody was charged.'} ${another}`);
+  }
   if (['open', 'in_progress'].includes(day.status) && pilot.unsure(day, day.service_date) && rows.some((b) => b.service_date === day.service_date && rules.ON_ROUTE.includes(b.status) && !b.started_at)) return state('unsure', 'Not sure yet', 'warn', pilot.unsureTitle(day.service_date), `You hear by ${pilot.noonBefore(day.service_date)}. Until then it takes no new homes.`);
   if (rows.some((b) => b.status === 'new_dates')) {
     const waiting = rows.filter((b) => b.status === 'new_dates').length;

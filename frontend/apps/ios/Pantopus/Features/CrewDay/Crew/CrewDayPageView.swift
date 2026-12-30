@@ -17,8 +17,12 @@ struct CrewDayPageView: View {
         var turn = 0
     }
 
+    static let top = "crewDay.day.top"
+
     @State private var model: CrewDayPageModel
     @State private var opened: Opened?
+    /// Stop, where the route can't be read.
+    @State private var isStopping = false
     private let onBack: @MainActor () -> Void
     private let open: CrewDayOpen
 
@@ -45,7 +49,13 @@ struct CrewDayPageView: View {
                     isNew: !day.groups.contains { !$0.homes.isEmpty },
                     onItemChanged: reload,
                     list: { beside in
-                        CrewDayColumns(onRefresh: model.load) { sections(day, beside: beside) }
+                        ScrollViewReader { proxy in
+                            CrewDayColumns(onRefresh: model.load) { sections(day, beside: beside) }
+                                // What a stop became stands at the top, wherever the page was.
+                                .onChange(of: unsent) { was, now in
+                                    if now > was { withAnimation { proxy.scrollTo(Self.top, anchor: UnitPoint(x: 0.5, y: 0.05)) } }
+                                }
+                        }
                     },
                     detail: { home in
                         CrewDayHomeView(homeId: home.homeId, opens: home.opens, hidesMoney: works) { opened = nil }
@@ -60,6 +70,8 @@ struct CrewDayPageView: View {
             } else {
                 CrewDayUnreadPage(dayId: model.dayId, phase: model.phase, gone: "This Crew Day isn't available") {
                     model.writing = CrewDayWriting(work: $0)
+                } onStop: {
+                    isStopping = true
                 } retry: { await model.load() }
             }
         }
@@ -73,7 +85,7 @@ struct CrewDayPageView: View {
             }
         }
         .sheet(item: $model.problemHome) { home in
-            CrewDayProblemSheet(home: home, onClose: { model.problemHome = nil }, onPick: { picked in
+            CrewDayProblemSheet(home: home, dayId: model.dayId, onClose: { model.problemHome = nil }, onPick: { picked in
                 model.problemHome = nil
                 openHome(home, beside: opened != nil || WideLayout.isBigScreen, opens: picked)
             })
@@ -82,6 +94,7 @@ struct CrewDayPageView: View {
         .sheet(item: $model.writing) { writing in
             CrewDayFinishSheet(work: writing.work, onUnfinished: unfinished(writing.home)) { model.writing = nil }
         }
+        .crewDayStopping($isStopping, dayId: model.dayId)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.day")
     }
@@ -105,6 +118,11 @@ struct CrewDayPageView: View {
             model.writing = nil
             openHome(home, beside: opened != nil || WideLayout.isBigScreen, opens: .messages)
         }
+    }
+
+    /// Stops of this day that the server doesn't have yet.
+    private var unsent: Int {
+        CrewDayReports.shared.stops.mine.filter { $0.dayId == model.dayId && $0.isWaiting }.count
     }
 
     private func reload() {
@@ -139,8 +157,14 @@ struct CrewDayPageView: View {
     /// The day for those who run it.
     @ViewBuilder
     private func runs(_ day: CrewDayDetailDTO, beside: Bool) -> some View {
-        header(day).crewDaySection(.leading, 0)
-        if CrewDayKeptReports.any(dayId: day.id) { CrewDayKeptReports(dayId: day.id).crewDaySection(.leading, 0) }
+        header(day).id(Self.top).crewDaySection(.leading, 0)
+        let homes = day.routes.flatMap(\.stops)
+        if CrewDayKeptReports.any(dayId: day.id, homes: homes) {
+            CrewDayKeptReports(dayId: day.id, homes: homes).crewDaySection(.leading, 0)
+        }
+        ForEach(model.stopped) { home in
+            CrewDayStoppedStop(home: home, model: model) { openHome(home, beside: beside, opens: $0) }.crewDaySection(.leading, 0)
+        }
         if let next = model.nextStop {
             CrewDayNextStop(home: next, model: model) { openHome(next, beside: beside, opens: $0) }
                 .id("\(next.id) \(next.state.label)")
