@@ -484,7 +484,7 @@ async function protect(reservation, until) {
 }
 /** Takes a home that waits into one trip. The database decides who was first. */
 async function assign(reservation, option, until = null) {
-  const { data, error } = await supabaseAdmin.from('CrewDayReservation').update({ status: 'assigned', assigned_option_id: option.id, assigned_at: nowIso(), protected_until: until, updated_at: nowIso() }).eq('id', reservation.id).eq('status', 'open').select('*').maybeSingle();
+  const { data, error } = await supabaseAdmin.from('CrewDayReservation').update({ status: 'assigned', assigned_option_id: option.id, assigned_at: nowIso(), protected_until: until, updated_at: nowIso() }).eq('id', reservation.id).eq('status', 'open').eq('consent_at', reservation.consent_at).select('*').maybeSingle();
   if (error) throw failed(error, 'reservation_assign');
   if (!data) throw refuse('CHANGED', 'This reservation just changed.');
   return data;
