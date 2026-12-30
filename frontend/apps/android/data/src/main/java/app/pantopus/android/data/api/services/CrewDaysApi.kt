@@ -2,6 +2,11 @@
 
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.crewday.CrewDayAskAnswerBody
+import app.pantopus.android.data.api.models.crewday.CrewDayAskDateBody
+import app.pantopus.android.data.api.models.crewday.CrewDayAskHomeBody
+import app.pantopus.android.data.api.models.crewday.CrewDayAskIdBody
+import app.pantopus.android.data.api.models.crewday.CrewDayAskedDateAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
@@ -29,6 +34,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
+import app.pantopus.android.data.api.models.crewday.CrewDayPayBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotosBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
@@ -212,6 +218,27 @@ interface CrewDaysApi {
         @Body body: CrewDaySettleBody,
     ): CrewDayVisitResponse
 
+    /** Answers what the crew asked, or a day it agreed to. Route backend/routes/crewDays.js, `ask-answer` */
+    @POST("api/crew-days/visits/{id}/ask-answer")
+    suspend fun answerAsk(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayAskAnswerBody,
+    ): CrewDayVisitResponse
+
+    /** Asks for another day; the visit stays until both said yes. Route backend/routes/crewDays.js, `ask-date` */
+    @POST("api/crew-days/visits/{id}/ask-date")
+    suspend fun askDate(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayAskDateBody,
+    ): CrewDayVisitResponse
+
+    /** Takes that back. Route backend/routes/crewDays.js, `ask-end` */
+    @POST("api/crew-days/visits/{id}/ask-end")
+    suspend fun endAsk(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayAskIdBody,
+    ): CrewDayVisitResponse
+
     /** What saving this visit to the home would keep, and who reads it. Route backend/routes/crewDays.js, `home-save` */
     @GET("api/crew-days/visits/{id}/home-save")
     suspend fun homeSave(
@@ -241,6 +268,14 @@ interface CrewDaysApi {
     @POST("api/crew-days/visits/{id}/looks-good")
     suspend fun looksGood(
         @Path("id") bookingId: String,
+        @Body body: CrewDayPayBody,
+    ): CrewDayVisitResponse
+
+    /** Pays what waits, on the card that is saved. Route backend/routes/crewDays.js, `/visits/:id/pay` */
+    @POST("api/crew-days/visits/{id}/pay")
+    suspend fun pay(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayPayBody,
     ): CrewDayVisitResponse
 
     /** Route backend/routes/crewDays.js:105 */
@@ -552,6 +587,27 @@ interface CrewDayCrewApi {
     @DELETE("api/crew-days/homes/{id}/extra")
     suspend fun withdrawExtra(
         @Path("id") homeId: String,
+    ): CrewDayHomeResponse
+
+    /** Asks a home for a photo or its address while its price is worked out. Route backend/routes/crewDays.js, `ask` */
+    @POST("api/crew-days/homes/{id}/ask")
+    suspend fun askHome(
+        @Path("id") homeId: String,
+        @Body body: CrewDayAskHomeBody,
+    ): CrewDayHomeResponse
+
+    /** Route backend/routes/crewDays.js, `ask-end` */
+    @POST("api/crew-days/homes/{id}/ask-end")
+    suspend fun endAsk(
+        @Path("id") homeId: String,
+        @Body body: CrewDayAskIdBody,
+    ): CrewDayHomeResponse
+
+    /** Another day a home asked for: a day and a time, or no. Route backend/routes/crewDays.js, `ask-date-answer` */
+    @POST("api/crew-days/homes/{id}/ask-date-answer")
+    suspend fun answerAskedDate(
+        @Path("id") homeId: String,
+        @Body body: CrewDayAskedDateAnswerBody,
     ): CrewDayHomeResponse
 
     /** Another time for one home. Route backend/routes/crewDays.js:166 */

@@ -22,7 +22,7 @@ const PURPOSE = 'pantopus:sale-origin:v1:';
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const MARK = /^[A-Za-z0-9_-]{20,500}\.[A-Za-z0-9_-]{43}$/;
 /** The channels a mark is handed out for; more follow with their pages. */
-const CHANNELS = new Set(['search']);
+const CHANNELS = new Set(['search', 'global_search']);
 
 const same = (one, other) => String(one || '').toLowerCase() === String(other || '').toLowerCase();
 const mac = (key, text) => crypto.createHmac('sha256', key).update(`${PURPOSE}${text}`).digest('base64url');
@@ -42,6 +42,12 @@ function markFor({ businessId, channel, userId, locationId = null, now = Date.no
   const body = Buffer.from(JSON.stringify({ b: String(businessId).toLowerCase(), c: channel, u: personIn(key, userId), t: now,
     ...(locationId ? { l: String(locationId).toLowerCase() } : {}) })).toString('base64url');
   return `${body}.${mac(key, body)}`;
+}
+
+/** Items as a search answers them, each shop with its mark for this person. The answer is then theirs alone: never in a shared cache. */
+function marked(items, { channel, userId }) {
+  return items.map((item) => ({ ...item, business: { ...item.business,
+    origin_mark: markFor({ businessId: item.business.id, channel, userId, locationId: item.business.location?.id }) } }));
 }
 
 /** What a mark is worth for this sale: { outcome, channel }. `shown` is the only one that is evidence. */
@@ -101,4 +107,4 @@ async function observe({ kind, saleId, at = null, ...sale }) {
   }
 }
 
-module.exports = { EVENT, WEEK_MS, markFor, readMark, evidenceFor, eventId, observe };
+module.exports = { EVENT, WEEK_MS, markFor, marked, readMark, evidenceFor, eventId, observe };

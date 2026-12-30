@@ -5,7 +5,7 @@
  * (reserve_task_hold); here it is worked out for what is said beforehand. Pure.
  */
 
-const words = require('../words');
+const { DateTime } = require('luxon');
 const { HOUR, lengthOf } = require('./cards');
 
 // Never less than two hours before the work begins, as for a helper's automatic yes.
@@ -32,18 +32,39 @@ const cardFrom = (brand, end) => end + AFTER_WORK_MS - lengthOf(brand);
 
 // ─── Their hours, for what is said and planned. The database decides (item_hold_window). ─────
 const DAY = 24 * 60;
-const minutesOf = (text) => { const [hour, minute] = text.split(':').map(Number); return hour * 60 + minute; };
-/** Whether a booking at this moment lies in their hours with its whole first half hour. A range past midnight belongs to the day on which it begins. */
+const MINUTE = 60 * 1000;
+const minutesOf = (text) => {
+  if (!/^([01]\d|2[0-3]):(00|15|30|45)$/.test(text)) return NaN;
+  return Number(text.slice(0, 2)) * 60 + Number(text.slice(3));
+};
+/** A window can span two adjacent ranges or a clock change. Walk real minutes and read each by the person's clock, as hold_hours_fit does. */
 function fits(hours, zone, ms) {
-  const at = words.at(ms, zone);
-  return [at, at.minus({ days: 1 })].some((day) => {
-    const range = hours[day.weekday >= 6 ? 'weekend' : 'week'];
-    if (range.any) return day.hasSame(at, 'day');
-    const [from, to] = [minutesOf(range.from), minutesOf(range.to)];
-    const begin = day.startOf('day').set({ hour: Math.floor(from / 60), minute: from % 60 });
-    const last = day.startOf('day').plus({ days: to <= from ? 1 : 0 }).set({ hour: Math.floor(to / 60), minute: to % 60 });
-    return at >= begin && at.plus({ milliseconds: FREE_MS }) <= last;
-  });
+  if (!zone || !Number.isFinite(ms)) return false;
+  const ranges = {};
+  for (const key of ['week', 'weekend']) {
+    const range = hours?.[key];
+    if (!range || typeof range !== 'object') return false;
+    if ('any' in range) {
+      if (range.any !== true || Object.keys(range).length !== 1) return false;
+      ranges[key] = { any: true };
+    } else {
+      const from = minutesOf(range.from);
+      const to = minutesOf(range.to);
+      if (!Number.isFinite(from + to) || from === to) return false;
+      ranges[key] = { from, to };
+    }
+  }
+  const on = (weekday) => ranges[weekday >= 6 ? 'weekend' : 'week'];
+  for (let cursor = ms; cursor < ms + FREE_MS; cursor = (Math.floor(cursor / MINUTE) + 1) * MINUTE) {
+    const at = DateTime.fromMillis(cursor, { zone });
+    if (!at.isValid) return false;
+    const minute = at.hour * 60 + at.minute;
+    const today = on(at.weekday);
+    if (today.any || (minute >= today.from && (today.to < today.from || minute < today.to))) continue;
+    const yesterday = on(at.weekday === 1 ? 7 : at.weekday - 1);
+    if (yesterday.any || yesterday.to >= yesterday.from || minute >= yesterday.to) return false;
+  }
+  return true;
 }
 const STEP = 15 * 60 * 1000;
 const WEEK_STEPS = (8 * DAY) / 15;

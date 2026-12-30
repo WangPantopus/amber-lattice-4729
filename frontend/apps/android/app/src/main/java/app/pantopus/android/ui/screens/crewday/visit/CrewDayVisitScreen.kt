@@ -79,7 +79,7 @@ data class CrewDayVisitActions(
 /** The steps that open a sheet; the others are done with the tap. */
 
 /** [NoDate]: none of the offered dates work, which cancels the visit. */
-enum class CrewDayVisitSheet { Reserve, Card, Details, Access, Dates, NoDate, Report, Appeal, HomeSave, Leave }
+enum class CrewDayVisitSheet { Reserve, Card, Details, Access, Dates, NoDate, Report, Appeal, HomeSave, Leave, AskPhoto, AskDate }
 
 /** Whether the visit still has what this sheet is about. */
 private fun CrewDayVisitSheet.fits(visit: CrewDayVisitDto): Boolean =
@@ -87,6 +87,8 @@ private fun CrewDayVisitSheet.fits(visit: CrewDayVisitDto): Boolean =
         CrewDayVisitSheet.Reserve -> visit.quote != null
         CrewDayVisitSheet.Card -> visit.actions.any { it.key == "fix_card" }
         CrewDayVisitSheet.Dates, CrewDayVisitSheet.NoDate -> visit.proposal != null
+        CrewDayVisitSheet.AskPhoto -> visit.photoAsk() != null
+        CrewDayVisitSheet.AskDate -> visit.canAskDate != null
         else -> true
     }
 
@@ -165,7 +167,7 @@ fun CrewDayVisitScreen(
                 "leave" -> open(CrewDayVisitSheet.Leave)
                 "cancel_dates" -> open(CrewDayVisitSheet.NoDate)
                 "gate_ready" -> viewModel.gateReady()
-                "looks_good" -> viewModel.looksGood()
+                "looks_good" -> viewModel.looksGood(page.payBeside("looks_good"))
                 "approve_extra" -> viewModel.answerExtra(approve = true)
                 "decline_extra" -> viewModel.answerExtra(approve = false)
                 "receipt" -> page.receipt?.let { actions.onOpenInvoice(it.invoiceId) }
@@ -185,7 +187,7 @@ fun CrewDayVisitScreen(
                 val said = problem.takeIf { showing == null && foot.isEmpty() }
                 when (stage) {
                     CrewDayVisitStage.Finished -> {
-                        FinishedWork(page, said, busy, onStep, report)
+                        FinishedWork(page, said, busy, onStep, viewModel::pay, report)
                         Conversation(page, viewModel, thread)
                         crew()
                     }
@@ -200,6 +202,7 @@ fun CrewDayVisitScreen(
                         page.stop?.holdText?.let { CrewDayQuiet(it) }
                         CrewDayDamageNoted(page.existingDamage)
                         Share(page)
+                        Asks(page, busy, viewModel) { open(CrewDayVisitSheet.AskPhoto) }
                         report()
                         if (page.quote != null) CrewDayPaused(page.paidRoutes)
                         ExtraWork(page, onOver = { scope.launch { viewModel.refresh() } })
@@ -237,6 +240,15 @@ fun CrewDayVisitScreen(
                         crew()
                         if (!talksFirst) Conversation(page, viewModel, thread)
                         Extras(page, toast)
+                        if (page.canAskDate != null) {
+                            CrewDayButton(
+                                "Ask for another day",
+                                { open(CrewDayVisitSheet.AskDate) },
+                                Modifier.testTag("crewDay.askDate"),
+                                CrewDayButtonStyle.Quiet,
+                                enabled = busy == null,
+                            )
+                        }
                         Steps(page, page.stepsLast(), busy, onStep)
                     }
                 }
@@ -244,6 +256,7 @@ fun CrewDayVisitScreen(
             if (foot.isNotEmpty()) {
                 CrewDayBottomBar {
                     CrewDayProblem(problem.takeIf { showing == null })
+                    if (foot.any { it.key == "looks_good" }) PayWords(page.payBeside("looks_good"))
                     foot.forEach { StepButton(it, busy, demoted = false, onStep) }
                     if (page.status == "done" && foot.any { it.key == "report" }) {
                         CrewDayQuiet("Reporting a problem pauses the charge.", Modifier.fillMaxWidth(), TextAlign.Center)
@@ -331,12 +344,20 @@ private fun CrewDayVisitDto.stepsFirst(): List<CrewDayActionDto> = known() - ste
 
 /** Paying for finished work and saying something is wrong stay at the page's foot, together. */
 private fun CrewDayVisitDto.footSteps(): List<CrewDayActionDto> =
-    if (stage() != CrewDayVisitStage.Finished) emptyList() else known().filter { it.key in FOOT }
+    if (stage() != CrewDayVisitStage.Finished) emptyList() else known().filter { it.key in FOOT }.map(::besidePay)
+
+/** Where the page itself has the button to pay, the server's "Review and pay" is only the way to another card. */
+private fun CrewDayVisitDto.besidePay(step: CrewDayActionDto): CrewDayActionDto =
+    if (step.key == "fix_card" && payBeside(CrewDayVisitViewModel.PAY) != null) {
+        step.copy(label = "Use another card", style = "secondary")
+    } else {
+        step
+    }
 
 private val FOOT = setOf("looks_good", "fix_card", "report")
 
 /** The steps a finished visit keeps on its page rather than at its foot. */
-internal fun CrewDayVisitDto.pageSteps(): List<CrewDayActionDto> = known() - footSteps().toSet()
+internal fun CrewDayVisitDto.pageSteps(): List<CrewDayActionDto> = known().filterNot { step -> footSteps().any { it.key == step.key } }
 
 @Composable
 internal fun Steps(
