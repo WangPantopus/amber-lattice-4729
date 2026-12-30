@@ -245,6 +245,30 @@ private fun StorefrontCheckoutUi.pricedBy(
         giftCards = if (lostCard == null) giftCards else giftCards?.filterNot { it.id == lostCard },
     )
 
+/** What stands in the way: what is wrong with the bag itself before the store's being closed, which a later time gets around. */
+private fun PickupTimeUi.inTheWay(
+    preview: OrderPreviewDto,
+    mode: String,
+): OrderWarningDto? {
+    val all = preview.warnings.orEmpty().filter { it.code != null && blocks(it, mode) }
+    return all.firstOrNull { it.code == CommerceCode.NO_SHARED_TIME || it.code == CommerceCode.OUT_OF_STOCK } ?: all.firstOrNull()
+}
+
+/** Pay at pickup's own refusals are drawn beside that choice, and don't stop a card. */
+private fun PickupTimeUi.blocks(
+    warning: OrderWarningDto,
+    mode: String,
+): Boolean =
+    when (warning.code) {
+        in CommerceCode.PICKUP_ONLY -> false
+        CommerceCode.CANNOT_RECEIVE -> mode == OrderPaymentMode.PREPAID
+        // Closed now is no matter to an order for later; its window is still to be chosen.
+        CommerceCode.STORE_CLOSED -> !owesTime && !apart
+        // A time in a batch's window is still to be chosen: the button says so.
+        CommerceCode.PICKUP_TIME_NEEDED -> !owesTime
+        else -> true
+    }
+
 private const val CANT_ORDER = "This can't be ordered right now."
 
 /** The ways of verifying, as the server names them. */
@@ -704,7 +728,7 @@ class StorefrontCheckoutViewModel
                 return windowGone(gone.message ?: WINDOW_GONE, full = gone.code == CommerceCode.SLOT_FULL)
             }
             val other = preview.paymentModesAvailable?.let { otherWay(current.isPrepaid, it) }
-            val warning = inTheWay(preview, other ?: current.payMode)
+            val warning = current.pickup.inTheWay(preview, other ?: current.payMode)
             val cardGone = preview.giftCard?.applied == false && preview.giftCard.reason in GONE_GIFT_CARD_REASONS
             val rejectedCardId = current.bag.giftCardId?.takeIf { cardGone }
             val refreshCards = rejectedCardId != null && current.giftCards?.any { it.id == rejectedCardId } == true
@@ -737,30 +761,6 @@ class StorefrontCheckoutViewModel
             }
             price()
         }
-
-        /** What stands in the way: what is wrong with the bag itself before the store's being closed, which a later time gets around. */
-        private fun inTheWay(
-            preview: OrderPreviewDto,
-            mode: String,
-        ): OrderWarningDto? {
-            val all = preview.warnings.orEmpty().filter { it.code != null && blocks(it, mode) }
-            return all.firstOrNull { it.code == CommerceCode.NO_SHARED_TIME || it.code == CommerceCode.OUT_OF_STOCK } ?: all.firstOrNull()
-        }
-
-        /** Pay at pickup's own refusals are drawn beside that choice, and don't stop a card. */
-        private fun blocks(
-            warning: OrderWarningDto,
-            mode: String,
-        ): Boolean =
-            when (warning.code) {
-                in CommerceCode.PICKUP_ONLY -> false
-                CommerceCode.CANNOT_RECEIVE -> mode == OrderPaymentMode.PREPAID
-                // Closed now is no matter to an order for later; its window is still to be chosen.
-                CommerceCode.STORE_CLOSED -> !_ui.value.pickup.owesTime && !_ui.value.pickup.apart
-                // A time in a batch's window is still to be chosen: the button says so.
-                CommerceCode.PICKUP_TIME_NEEDED -> !_ui.value.pickup.owesTime
-                else -> true
-            }
 
         private fun priceFailed(error: NetworkError) {
             val problem = error.commerceProblem("Couldn't price your bag. Check your connection and try again.")
