@@ -296,6 +296,7 @@ struct CrewDayPageView: View {
         CrewDayPanel(title: "This day") {
             CrewDayRows(rows: factRows(day))
             if day.canEdit, !day.can.open, let tax = day.form.taxText { CrewDayWords(text: tax, isQuiet: true) }
+            if let note = day.addressNoteText { CrewDayQuietLine(icon: .info, text: note) }
         }
     }
 

@@ -57,6 +57,7 @@ struct CrewDayRouteSections: View {
             CrewDayStateCard(tone: day.card.state.tone, title: day.card.state.title, words: day.card.state.body).crewDaySection(.leading, 2)
         }
         if model.isOnDay, day.onRoute != false { others }
+        if let note = day.addressNoteText { CrewDayQuietLine(icon: .info, text: note).crewDaySection(.trailing, 10) }
     }
 
     // MARK: Its parts

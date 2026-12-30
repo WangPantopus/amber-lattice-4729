@@ -428,6 +428,8 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     @KeptPart var cancelText: String?
     @Kept var pastCustomers: Int
     @Kept var invitationsOpened: Int
+    /// That Pantopus keeps a note of who opened a home's address; nil from a server that keeps none.
+    @KeptPart var addressNoteText: String?
 
     var id: String {
         offer.id
@@ -449,6 +451,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         case rainCheck = "rain_check"
         case paidRoutes = "paid_routes"
         case invitationsOpened = "invitations_opened"
+        case addressNoteText = "address_note_text"
     }
 
     init(from decoder: any Decoder) throws {
@@ -479,5 +482,6 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         _cancelText = try container.decode(KeptPart<String>.self, forKey: .cancelText)
         _pastCustomers = try container.decode(Kept<Int>.self, forKey: .pastCustomers)
         _invitationsOpened = try container.decode(Kept<Int>.self, forKey: .invitationsOpened)
+        _addressNoteText = try container.decode(KeptPart<String>.self, forKey: .addressNoteText)
     }
 }
