@@ -398,15 +398,6 @@ private fun HowManyHomes(
                 hint = "At least two days before. Empty: a week before.",
             )
         }
-        if (form.conditional && ui.can("show_count")) {
-            CrewDayChoice(
-                form.showCount,
-                { viewModel.change { it.copy(showCount = !it.showCount) } },
-                "Show how many homes have joined",
-                detail = "A number on the invitation, never who or which homes.",
-                multiple = true,
-            )
-        }
     }
 }
 
