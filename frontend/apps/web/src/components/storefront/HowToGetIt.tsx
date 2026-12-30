@@ -4,6 +4,7 @@ import { Clock, Store } from 'lucide-react';
 import type { PublicCatalogItem } from '@pantopus/api';
 import { streetLine } from '@/components/business/shared/streetLine';
 import { soldAt } from './bag';
+import { batchOf } from './batch';
 import { usePickupSlots } from './PickupTime';
 import { commerceAt, noticeText, otherZone, pausedNow, pausedText } from './storeWords';
 import type { StorefrontValue } from './Storefront';
@@ -17,7 +18,9 @@ export default function HowToGetIt({ item, store }: { item: PublicCatalogItem; s
   const place = store.place && soldAt(item, store.place.id) ? store.place : store.places.find((one) => soldAt(item, one.id)) ?? null;
   const commerce = commerceAt(store.commerce, place);
   const paused = pausedNow(commerce);
-  const later = commerce.scheduled_pickup_enabled === true && !paused;
+  // A batch is picked up in its own window, which stands above this.
+  const batch = batchOf(item);
+  const later = commerce.scheduled_pickup_enabled === true && !paused && !batch;
   const prep = item.prep_minutes ?? commerce.default_prep_minutes;
   const slots = usePickupSlots(store.businessId, later, prep, place?.id ?? null);
   const day = slots.data?.days.find((one) => one.slots.some((slot) => slot.available));
@@ -25,7 +28,7 @@ export default function HowToGetIt({ item, store }: { item: PublicCatalogItem; s
   const zone = slot ? otherZone(slots.data!.timezone, slot.start_at) : null;
   const next = slot ? `${day!.label}, ${slot.label}${zone ? ` (${zone})` : ''}` : null;
 
-  const when = [
+  const when = batch ? (paused ? pausedText(commerce.paused_until) : 'You choose a time in that window when you order.') : [
     paused ? pausedText(commerce.paused_until) : commerce.open_for_orders_now ? `Ready in about ${prep} min.` : null,
     paused ? null : next ? (commerce.open_for_orders_now ? `Or choose a time, from ${next}.` : `Next time: ${next}.`)
       : later && slots.isSuccess ? 'No pickup times are open in the next few days.' : commerce.open_for_orders_now || (later && slots.isPending) ? null : 'Closed right now.',

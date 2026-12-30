@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
+import app.pantopus.android.data.api.models.crewday.CrewDayVia
 import app.pantopus.android.data.api.models.crewday.MyCrewDaysResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDaysRepository
@@ -69,7 +70,8 @@ class MyCrewDaysViewModel
 data class MyCrewDaysActions(
     val onBack: () -> Unit,
     val onOpenVisit: (bookingId: String) -> Unit,
-    val onOpenInvitation: (code: String) -> Unit,
+    /** `via`: whether it is a day nearby or the one this person asked for. */
+    val onOpenInvitation: (code: String, via: String) -> Unit,
     val onAsk: () -> Unit,
     /** A request's own page: where it stands, the crews' offers, or joining one nearby. */
     val onOpenRequest: (requestId: String) -> Unit,
@@ -146,7 +148,7 @@ fun MyCrewDaysScreen(
                     near.line?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
                 }
             }
-            Section("Coming near your home", list.nearby) { CrewDayNearbyRow(it, { actions.onOpenInvitation(it.code) }) }
+            Section("Coming near your home", list.nearby) { CrewDayNearbyRow(it, { actions.onOpenInvitation(it.code, CrewDayVia.NEARBY) }) }
             Section("Past", list.past) { CrewDayVisitRow(it, { actions.onOpenVisit(it.id) }) }
         }
         list.requests.firstOrNull { it.id == leaving }?.let { request ->
@@ -181,6 +183,7 @@ private fun RequestRow(
         CrewDayQuiet(listOfNotNull(request.monthsText, request.homesText).joinToString(", "))
         val offers = request.offers.count { it.can.choose }
         request.statusText?.let { Text(it, style = smallBold, color = PantopusColors.appTextStrong) }
+        request.nextWord?.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
         if (offers > 0) CrewDayChip(if (offers == 1) "One crew can come" else "$offers crews can come", "good")
     }
 }
@@ -212,7 +215,7 @@ private fun RequestCard(
             String::isNotBlank,
         )?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         if (offer != null) {
-            CrewDayButton("Check my price and share", { actions.onOpenInvitation(offer.code) })
+            CrewDayButton("Check my price and share", { actions.onOpenInvitation(offer.code, CrewDayVia.REQUEST) })
         } else {
             if (request.status == "no_crew") CrewDayButton("Ask again", actions.onAsk, style = CrewDayButtonStyle.Secondary)
             CrewDayButton(

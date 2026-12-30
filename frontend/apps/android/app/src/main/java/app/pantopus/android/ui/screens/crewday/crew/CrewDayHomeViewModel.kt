@@ -16,6 +16,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayReports
+import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoTray
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
@@ -136,7 +137,10 @@ class CrewDayHomeViewModel
         fun answerProblem(
             key: String,
             body: CrewDayProblemAnswerBody,
-        ) = step(key, "Sent. The household and Pantopus support have it.") {
+        ) = stepSaying(key, {
+            val checking = it.problem?.offer?.isChecking == true
+            if (checking) "Sent. Pantopus checks that somebody is on duty then." else "Sent. The household and Pantopus support have it."
+        }) {
             repository.answerProblem(id, body.copy(photoPaths = answerPhotos.paths)).also(::answered)
         }
 
@@ -188,7 +192,25 @@ class CrewDayHomeViewModel
             repository.answerAskedDate(id, CrewDayAskedDateAnswerBody(ask.id, no = true, note = note.trim().ifEmpty { null }))
         }
 
-        fun onTheWay(minutes: Int) = step("on_the_way", TOLD) { repository.arriving(id, minutes) }
+        private val _outOfReach = MutableStateFlow(false)
+
+        /** The last "On our way" was refused, and the server leaves offering another day open. */
+        val outOfReach: StateFlow<Boolean> = _outOfReach.asStateFlow()
+
+        fun onTheWay(minutes: Int) {
+            var said = TOLD
+            stepSaying("on_the_way", { said }) {
+                val sent = repository.arriving(id, minutes)
+                val refused = (sent as? NetworkResult.Failure)?.error
+                _outOfReach.value = refused?.offersAnotherDay == true
+                if (refused?.crewDayCode == HOME_ASKED) {
+                    said = refused.crewDayMessage
+                    repository.home(id)
+                } else {
+                    sent
+                }
+            }
+        }
 
         fun startWork() = step("start") { repository.startWork(id) }
 

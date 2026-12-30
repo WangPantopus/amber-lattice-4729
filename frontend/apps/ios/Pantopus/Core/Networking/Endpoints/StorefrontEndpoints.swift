@@ -23,13 +23,20 @@ public enum StorefrontEndpoints {
         Endpoint(method: .post, path: "/api/businesses/\(businessId)/orders", body: body, timeout: 40)
     }
 
-    /// `GET /api/businesses/:businessId/pickup-slots?location_id=&prep_minutes=` — the times an order for later can be
+    /// `GET /api/businesses/:businessId/pickup-slots?location_id=&prep_minutes=&items=` — the times an order for later can be
     /// picked up, as many days ahead as the business takes them; with `prepMinutes`, only those that leave so long to make it.
+    /// `items`: what is in the bag, where one of them is a batch with a pickup window of its own.
     /// Route `backend/routes/businessOrders.js` (businessRouter).
-    public static func pickupSlots(businessId: String, locationId: String?, prepMinutes: Int? = nil) -> Endpoint {
+    public static func pickupSlots(
+        businessId: String,
+        locationId: String?,
+        prepMinutes: Int? = nil,
+        items: [String] = []
+    ) -> Endpoint {
         var query: [String: String] = [:]
         if let locationId { query["location_id"] = locationId }
         if let prepMinutes { query["prep_minutes"] = String(prepMinutes) }
+        if !items.isEmpty { query["items"] = items.joined(separator: ",") }
         return Endpoint(
             method: .get,
             path: "/api/businesses/\(businessId)/pickup-slots",
@@ -61,6 +68,12 @@ public enum StorefrontEndpoints {
     /// coupon. Route `backend/routes/businessOrders.js` (buyerRouter).
     public static func cancel(orderId: String) -> Endpoint {
         Endpoint(method: .post, path: "/api/orders/\(orderId)/cancel")
+    }
+
+    /// `POST /api/orders/:orderId/pickup-code` — a new pickup code; the one before stops working. Route
+    /// `backend/routes/businessOrders.js` (buyerRouter).
+    public static func newPickupCode(orderId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/orders/\(orderId)/pickup-code")
     }
 
     /// `GET /api/me/coupons?business_id=&usable=1` — the coupons the person or their home saved from this business
@@ -114,6 +127,22 @@ public enum StorefrontEndpoints {
         Endpoint(method: .post, path: "\(queue(businessId))/\(orderId)/status", body: BusinessOrderStatusBody(status: status))
     }
 
+    /// `POST …/orders/:orderId/hand-over { code }` — the four digits the customer says. Route
+    /// `backend/routes/businessOrders.js` (businessRouter).
+    public static func handOver(businessId: String, orderId: String, code: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(queue(businessId))/\(orderId)/hand-over", body: BusinessOrderHandOverBody(code: code))
+    }
+
+    /// `POST …/orders/:orderId/counter-payment { paid }` — money taken at the counter, or taken off again; the same twice
+    /// is once. Route `backend/routes/businessOrders.js` (businessRouter).
+    public static func counterPayment(businessId: String, orderId: String, paid: Bool) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "\(queue(businessId))/\(orderId)/counter-payment",
+            body: BusinessOrderCounterPaymentBody(paid: paid)
+        )
+    }
+
     /// `POST …/orders/:orderId/decline { reason, note }` — also calls off one already accepted. Route
     /// `backend/routes/businessOrders.js` (businessRouter).
     public static func decline(businessId: String, orderId: String, body: BusinessOrderDeclineBody) -> Endpoint {
@@ -127,12 +156,40 @@ public enum StorefrontEndpoints {
     }
 
     /// `PATCH /api/businesses/:businessId/catalog/items/:itemId/stock` (`orders.manage` or `catalog.edit`) — sold out,
-    /// or back in stock. Route `backend/routes/businessOrders.js` (businessRouter).
-    public static func setInStock(businessId: String, itemId: String, inStock: Bool) -> Endpoint {
+    /// or back in stock; with `option`, only that size or extra. Route `backend/routes/businessOrders.js` (businessRouter).
+    public static func setInStock(
+        businessId: String,
+        itemId: String,
+        inStock: Bool,
+        option: CatalogItemStockBody.Option? = nil
+    ) -> Endpoint {
         Endpoint(
             method: .patch,
             path: "/api/businesses/\(businessId)/catalog/items/\(itemId)/stock",
-            body: CatalogItemStockBody(inStock: inStock)
+            body: CatalogItemStockBody(inStock: inStock, option: option)
+        )
+    }
+
+    /// `GET`, `POST` and `DELETE …/catalog/items/:itemId/batch` (`catalog.edit`): how an item's batch stands; offering, changing or
+    /// looking at one; and stopping it, or with `ordinary` selling the item without a batch again. Route
+    /// `backend/routes/businessOrders.js` (businessRouter).
+    public static func batch(businessId: String, itemId: String) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/businesses/\(businessId)/catalog/items/\(itemId)/batch",
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
+    public static func offerBatch(businessId: String, itemId: String, body: ItemBatchBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/businesses/\(businessId)/catalog/items/\(itemId)/batch", body: body)
+    }
+
+    public static func stopBatch(businessId: String, itemId: String, ordinary: Bool) -> Endpoint {
+        Endpoint(
+            method: .delete,
+            path: "/api/businesses/\(businessId)/catalog/items/\(itemId)/batch",
+            query: ordinary ? ["ordinary": "1"] : [:]
         )
     }
 

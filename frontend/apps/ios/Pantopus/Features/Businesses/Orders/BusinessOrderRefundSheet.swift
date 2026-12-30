@@ -16,6 +16,8 @@ struct BusinessOrderRefundSheet: View {
     @State private var isPart = false
     @State private var amount = ""
     @State private var note = ""
+    /// Whether the punch-card reward they used comes back too.
+    @State private var givesReward = true
     @State private var error: String?
     @State private var isSending = false
     /// A refund whose answer never came: it is finished before anything else goes back.
@@ -70,6 +72,11 @@ struct BusinessOrderRefundSheet: View {
 
     private var cents: Int? {
         BusinessMoneyFormat.cents(fromDollars: amount)
+    }
+
+    /// Asked only of a refund that brings back all there is.
+    private var reward: BusinessOrderDTO.RewardBack? {
+        order.rewardBack.flatMap { !isPart || (cents ?? 0) >= $0.allBackCents ? $0 : nil }
     }
 
     private var canSend: Bool {
@@ -140,7 +147,7 @@ struct BusinessOrderRefundSheet: View {
             // What was typed goes with the form. A tap meant for the refund button doesn't start again.
             guard let since else { return }
             openedAt = Date()
-            (amount, note, isPart, error) = ("", "", false, nil)
+            (amount, note, isPart, givesReward, error) = ("", "", false, true, nil)
             confirming = nil
             UIAccessibility.post(notification: .announcement, argument: reason ?? Self.changedWords(since))
         }
@@ -205,7 +212,8 @@ struct BusinessOrderRefundSheet: View {
             note: words.isEmpty ? nil : words,
             askId: ask?.refund?.askId,
             amount: BusinessMoneyFormat.money(isPart ? cents ?? 0 : left),
-            refundedBefore: order.refundedCentsSaid ?? newest.refundedCentsSaid
+            refundedBefore: order.refundedCentsSaid ?? newest.refundedCentsSaid,
+            givesRewardBack: reward?.canGive == true ? givesReward : nil
         )
     }
 
@@ -270,6 +278,7 @@ struct BusinessOrderRefundSheet: View {
                 leadingText: "$"
             )
         }
+        if let reward { RewardBackLine(reward: reward, givesReward: $givesReward, identifier: "businessOrders.refund.reward") }
         PantopusTextField(
             "Why? (optional)",
             text: $note,
@@ -305,5 +314,48 @@ struct BusinessOrderRefundSheet: View {
 private extension BusinessOrderDTO {
     var leftToRefund: Int {
         max(0, core.totalCents - core.refundedCents)
+    }
+}
+
+/// "Give their $5 reward back too": with a refund of all that is left of an order they used a punch-card reward on. Its words
+/// grow with the text size, which the shared checkbox's own label doesn't.
+@MainActor
+struct RewardBackLine: View {
+    let reward: BusinessOrderDTO.RewardBack
+    @Binding var givesReward: Bool
+    let identifier: String
+
+    private var isOn: Bool {
+        reward.canGive && givesReward
+    }
+
+    var body: some View {
+        Button { givesReward.toggle() } label: {
+            HStack(alignment: .top, spacing: Spacing.s3) {
+                PlanCheckbox(isOn: isOn)
+                    .opacity(reward.canGive ? 1 : 0.5)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(reward.title)
+                        .scaledFont(15, weight: .semibold)
+                        .foregroundStyle(reward.canGive ? Theme.Color.appText : Theme.Color.appTextSecondary)
+                    Text(reward.text)
+                        .scaledFont(13)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: Spacing.s0)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!reward.canGive)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(reward.title)
+        .accessibilityValue(isOn ? "Checked" : "Not checked")
+        .accessibilityHint(reward.text)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier(identifier)
     }
 }

@@ -146,11 +146,18 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     public let pickupTimezone: String?
     /// What came off is a punch card's reward, not a coupon.
     public let usedReward: Bool
+    /// It ended without a pickup: what became of the card, the gift card and the reward that paid for it, as it stands now, in the
+    /// words of its notice. Nil otherwise, and from an older server.
+    public let endedText: String?
     /// What a gift card paid of it; nil on an order without one.
     public let giftCard: OrderGiftCardDTO?
     /// What the buyer's own card pays, beside the gift card; nil from an older server, where that is the total.
     public let amountDueCents: Int?
     public let amountDueText: String?
+    /// Handed over with the customer's four digits, never with a tap. False from an older server.
+    public let needsPickupCode: Bool
+    /// Nobody typed its code or marked it for a day, so the clock closed it: no word on whether it was picked up.
+    public let isUnconfirmed: Bool
 
     /// Nothing of it is on the buyer's own card: a gift card, or a reward, covers it.
     public var needsNoCard: Bool {
@@ -167,9 +174,12 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         case scheduledPickupText = "scheduled_pickup_text"
         case pickupTimezone = "pickup_timezone"
         case usedReward = "loyalty_reward_applied"
+        case endedText = "ended_text"
         case giftCard = "gift_card"
         case amountDueCents = "amount_due_cents"
         case amountDueText = "amount_due_text"
+        case needsPickupCode = "pickup_code_required"
+        case pickupProof = "pickup_proof"
         case paymentState = "payment_state"
         case paymentStateText = "payment_state_text"
         case statusText = "status_text"
@@ -235,9 +245,12 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         scheduledPickupText = c.lenient(String.self, forKey: .scheduledPickupText)
         pickupTimezone = c.lenient(String.self, forKey: .pickupTimezone)
         usedReward = c.lenient(Bool.self, forKey: .usedReward) ?? false
+        endedText = c.lenient(String.self, forKey: .endedText)
         giftCard = c.lenient(OrderGiftCardDTO.self, forKey: .giftCard)
         amountDueCents = c.lenient(Int.self, forKey: .amountDueCents)
         amountDueText = c.lenient(String.self, forKey: .amountDueText)
+        needsPickupCode = c.lenient(Bool.self, forKey: .needsPickupCode) ?? false
+        isUnconfirmed = c.lenient(String.self, forKey: .pickupProof) == "unconfirmed"
     }
 }
 
@@ -259,6 +272,8 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let receiptLine: String?
     /// The bank sent a refund back: shown in place of the one "Refunded" line.
     public let refund: ReturnedRefundDTO?
+    /// The four digits to say at the counter, once it is ready. Only on the order's own read: never kept, logged or put in a notice.
+    public let pickupCode: String?
 
     public var id: String {
         core.id
@@ -300,6 +315,7 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case business, review, card, help, refund
+        case pickupCode = "pickup_code"
         case paidWith = "paid_with"
         case receiptLine = "receipt_line"
         case canCancel = "can_cancel"
@@ -317,6 +333,7 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         paidWith = c.lenient(String.self, forKey: .paidWith)
         receiptLine = c.lenient(String.self, forKey: .receiptLine)
         refund = c.lenient(ReturnedRefundDTO.self, forKey: .refund)
+        pickupCode = c.lenient(String.self, forKey: .pickupCode)
     }
 }
 
