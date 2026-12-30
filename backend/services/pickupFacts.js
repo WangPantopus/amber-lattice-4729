@@ -32,7 +32,12 @@ const KEPT = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending',
 const ORDER_COLUMNS = 'id, business_user_id, customer_user_id, payment_mode, status, subtotal_cents, discount_cents, tax_cents, tip_cents, total_cents, way_in, fee_basis, '
   + 'payment_id, coupon_redemption_id, loyalty_reward_applied, gift_card_id, gift_card_applied_cents, placed_at, accepted_at, completed_at, closed_at, '
   + 'pickup_code_required, pickup_proof, handed_over_by_user_id, counter_paid_at';
-const PAYMENT_COLUMNS = 'id, payer_id, amount_total, refunded_amount, amount_platform_fee, amount_processing_fee, tip_cents, payment_status, sold_type, fee_basis, dispute_id, dispute_status, metadata';
+// The bank has decided: what it took is in `refunded_amount`.
+const DECIDED = new Set(['won', 'lost', 'warning_closed', 'charge_refunded', 'prevented']);
+// Notices about a shop. One about an order of theirs (ready, refunded) isn't among them: they asked for it by ordering.
+const TOLD = ['saved_search_match', 'mail_coupon_expiring', 'mail_coupon_returned', 'review_nudge'];
+const PROMPTED = { none: 'self', pantopus: 'reminder' };
+const PAYMENT_COLUMNS = 'id, payer_id, amount_total, refunded_amount, amount_platform_fee, amount_processing_fee, tip_cents, payment_status, sold_type, fee_basis, dispute_id, dispute_status, captured_at, metadata';
 
 /** The same home, owner or order always has the same key. `kind` keeps a home's from ever being an order's. */
 function keyOf(kind, id) {
@@ -40,14 +45,25 @@ function keyOf(kind, id) {
   return crypto.createHmac('sha256', guestCheckout.keys()[0]).update(`pantopus:return-study:v1:${kind}:${String(id).toLowerCase()}`).digest('base64url').slice(0, 27);
 }
 
-/** Buyer → the one home they are proven to live at. Somebody with none, or with two, isn't in it. */
+/** Every row for these ids, however many each has: `read` answers the query for some of them, with a count and in a fixed order. */
+async function allFor(ids, read) {
+  const unique = [...new Set(ids.filter(Boolean))];
+  const out = [];
+  for (let i = 0; i < unique.length; i += 100) {
+    // eslint-disable-next-line no-await-in-loop -- one list after another, for the database's sake
+    out.push(...await readAllRows((from, to) => read(unique.slice(i, i + 100)).order('id').range(from, to)));
+  }
+  return out;
+}
+
+/** Buyer → { home, since }: the one home they are proven to live at. Somebody with none, or with two, isn't in it. */
 async function homesOf(userIds) {
   const homes = new Map();
-  for (const row of await readByIds(userIds, (some) => onlyHousehold(supabaseAdmin.from('HomeOccupancy').select('user_id, home_id').in('user_id', some))
+  for (const row of await allFor(userIds, (some) => onlyHousehold(supabaseAdmin.from('HomeOccupancy').select('id, user_id, home_id, created_at', { count: 'exact' }).in('user_id', some))
     .in('verification_source', MAIL_PROVEN_SOURCES).neq('role_base', 'guest'))) {
-    homes.set(row.user_id, new Set([...(homes.get(row.user_id) || []), row.home_id]));
+    homes.set(row.user_id, [...(homes.get(row.user_id) || []), { home: row.home_id, since: Date.parse(row.created_at) }]);
   }
-  return new Map([...homes].filter(([, ids]) => ids.size === 1).map(([user, [home]]) => [user, home]));
+  return new Map([...homes].filter(([, all]) => all.length === 1).map(([user, [one]]) => [user, one]));
 }
 
 /** Shop → its earliest active owner: two shops of one owner aren't two sellers. A shop without one stands for itself. */
@@ -61,62 +77,96 @@ async function ownersOf(shopIds) {
 
 /** When Pantopus told these people of something at a shop, or put the shop's mail before them: "person:shop" → times. */
 async function noticesOf(orders) {
-  const people = [...new Set(orders.map((order) => order.customer_user_id).filter(Boolean))];
+  const people = orders.map((order) => order.customer_user_id);
   const shops = new Set(orders.map((order) => order.business_user_id));
   const times = new Map();
+  if (!orders.length) return times;
+  const since = new Date(Date.parse(orders[0].placed_at) - NOTICE_MS).toISOString();
   const add = (person, shop, at) => { if (shops.has(shop) && at) times.set(`${person}:${shop}`, [...(times.get(`${person}:${shop}`) || []), Date.parse(at)]); };
-  const [watches, mail] = await Promise.all([
-    readByIds(people, (some) => supabaseAdmin.from('Notification').select('user_id, created_at, shop:metadata->>businessId').in('user_id', some).eq('type', 'saved_search_match')),
-    readByIds(people, (some) => supabaseAdmin.from('CampaignDelivery').select('opened_by_user_id, business_user_id, opened_at').in('opened_by_user_id', some)),
+  const [notices, mail] = await Promise.all([
+    allFor(people, (some) => supabaseAdmin.from('Notification').select('id, user_id, created_at, shop:metadata->>businessId, business:metadata->>business_user_id, delivery:metadata->>delivery_id', { count: 'exact' })
+      .in('user_id', some).in('type', TOLD).gte('created_at', since)),
+    allFor(people, (some) => supabaseAdmin.from('CampaignDelivery').select('id, opened_by_user_id, business_user_id, opened_at', { count: 'exact' })
+      .in('opened_by_user_id', some).gte('opened_at', since)),
   ]);
-  for (const row of watches) add(row.user_id, row.shop, row.created_at);
+  const letters = new Map((await readByIds(notices.map((row) => row.delivery), (some) => supabaseAdmin.from('CampaignDelivery').select('id, business_user_id').in('id', some)))
+    .map((row) => [row.id, row.business_user_id]));
+  for (const row of notices) add(row.user_id, row.shop || row.business || letters.get(row.delivery), row.created_at);
   for (const row of mail) add(row.opened_by_user_id, row.business_user_id, row.opened_at);
   return times;
+}
+
+/** Every batch these shops offered up to a moment, once each: { id, provider, kind, publishedAt, trigger }. Changing an open one is no new one. */
+async function offersOf(until, shops) {
+  const items = await readAllRows((from, to) => {
+    let query = supabaseAdmin.from('BusinessCatalogItem').select('id, business_user_id, batch:details->batch, past:details->batch_past', { count: 'exact' })
+      .or('details->batch.not.is.null,details->batch_past.not.is.null');
+    if (shops) query = query.in('business_user_id', shops);
+    return query.order('id').range(from, to);
+  });
+  const owners = await ownersOf(items.map((item) => item.business_user_id));
+  return items.flatMap((item) => [...(item.batch ? [item.batch, ...(item.batch.before || [])] : []), ...(item.past || [])]
+    .filter((batch) => batch?.opened_at && Date.parse(batch.opened_at) <= until)
+    .map((batch) => ({ id: keyOf('offer', `${item.id}:${batch.opened_at}`), provider: keyOf('owner', owners.get(item.business_user_id) || item.business_user_id), kind: 'pickup',
+      publishedAt: Date.parse(batch.opened_at), trigger: PROMPTED[batch.prompted] || 'unknown' })));
 }
 
 const OUTCOMES = { completed: 'completed', no_show: 'no_show', cancelled: 'canceled', declined: 'declined', expired: 'expired' };
 
 /**
  * How it ended: 'completed' (`confirmed` says whether anybody said so), 'open', how it was called off, or 'unsettled' while the
- * money is in dispute or on its way back, when nothing can be said of it yet.
+ * money is in dispute or on its way back, when nothing can be said of it yet. One the clock closed is 'completed' without a word
+ * from anybody, also where its status is no_show: nobody typed its code, which doesn't say that they didn't come.
  */
 function outcomeOf(order, payment) {
-  if (payment && (payment.payment_status === 'refund_pending' || payment.payment_status === 'disputed' || (payment.dispute_id && payment.dispute_status !== 'won'))) return 'unsettled';
+  if (payment && (['refund_pending', 'disputed'].includes(payment.payment_status) || (payment.dispute_id && !DECIDED.has(payment.dispute_status)))) return 'unsettled';
   if (order.status === 'completed' && payment && !KEPT.has(payment.payment_status)) return 'unsettled';
+  if (order.status === 'no_show' && order.pickup_proof === 'unconfirmed') return 'completed';
   return OUTCOMES[order.status] || 'open';
 }
 
-/** What each means paid and got back, in cents. The counter's money is known to have been taken, never whether it was given back. */
+/**
+ * What each means paid and got back, in cents, whole (`paid`, `back`) and of the goods alone (`goods`, `left`). The counter's money is
+ * known to have been taken, never whether it was given back. Who brought the buyer is one thing for the whole order (`basis`).
+ */
 function moneyOf(order, payment, giftBack, confirmed) {
   const parts = [];
-  if (payment && KEPT.has(payment.payment_status)) {
-    const line = lineOf(payment);
-    parts.push({ tender: 'card', id: payment.id, paid: payment.amount_total, back: line.full ? payment.amount_total : line.refunded, fee: line.fee, cardFee: line.card, basis: payment.fee_basis || 'own' });
+  const settled = payment && KEPT.has(payment.payment_status) ? payment : null;
+  const { card, gift } = tender.goodsOf(order, settled, giftBack);
+  if (settled) {
+    const line = lineOf(settled);
+    parts.push({ tender: 'card', id: settled.id, at: settled.captured_at || order.accepted_at, paid: settled.amount_total, back: line.full ? settled.amount_total : line.refunded, goods: card.paid, left: card.left,
+      fee: line.fee, cardFee: line.card });
   }
-  const gift = order.gift_card_id && order.accepted_at ? order.gift_card_applied_cents || 0 : 0;
+  const applied = order.gift_card_id && order.accepted_at ? order.gift_card_applied_cents || 0 : 0;
+  const stands = ['completed', 'accepted', 'preparing', 'ready', 'no_show'].includes(order.status);
   // Pantopus's fee on it was taken when the gift card was sold.
-  if (gift) parts.push({ tender: 'gift', id: `${order.id}:gift`, paid: gift, back: ['completed', 'accepted', 'preparing', 'ready'].includes(order.status) ? giftBack : gift, fee: 0, cardFee: 0, basis: 'own' });
+  if (applied) {
+    parts.push({ tender: 'gift', id: `${order.id}:gift`, at: order.accepted_at, paid: applied, back: stands ? giftBack : applied, goods: gift.paid, left: stands ? gift.left : 0, fee: 0, cardFee: 0 });
+  }
   const taken = order.payment_mode === 'pay_at_pickup' && (order.counter_paid_at || (confirmed && !order.pickup_code_required));
-  if (taken) parts.push({ tender: 'counter', id: `${order.id}:counter`, paid: order.total_cents, back: 0, fee: 0, cardFee: 0, basis: 'own' });
+  const goods = order.subtotal_cents - (order.discount_cents || 0);
+  if (taken) parts.push({ tender: 'counter', id: `${order.id}:counter`, at: order.counter_paid_at || order.completed_at, paid: order.total_cents, back: 0, goods, left: goods, fee: 0, cardFee: 0 });
   return parts;
 }
 
-/** Of an order's money, the part that was for what was bought: the tax and the tip aren't the shop's sale. */
-const goodsOf = (order, cents) => (order.total_cents > 0 ? Math.round((cents * (order.subtotal_cents - order.discount_cents)) / order.total_cents * MICRO) : 0);
-
-/** 'paid': a coupon out of paid mail was used. 'organic': the app says Pantopus showed them the shop. A link of the shop's own can't be told yet. */
+/** 'paid': out of a shop's mail, by its coupon or its button. 'organic': the app says Pantopus showed them the shop. A link of the shop's own can't be told yet. */
 function sourceOf(order, mailCoupons) {
-  if (mailCoupons.has(order.coupon_redemption_id)) return 'paid';
+  if (mailCoupons.has(order.coupon_redemption_id) || order.way_in === 'mail_coupon') return 'paid';
   return DISCOVERED.has(order.way_in) || order.way_in === 'assistant' ? 'organic' : 'unknown';
 }
 
 /**
  * Every pickup order placed with a shop up to `through` (ms), oldest first: { through, needs, charges, offers }.
  *   needs     the report's own fields, and beside them what they are made of (`tenders`, `discount`, `came_by`, `sure`, `linked`)
- *   charges   one a settled means of payment, for the month's statement; none for a reward
- *   offers    null: a shop's batches aren't recorded yet. Not known, which isn't none
- * `trigger` is 'self' only where Pantopus had told them nothing of that shop in the seven days before; otherwise 'unknown'. It can't know
- * of a reminder by somebody else, or that the founder helped.
+ *   charges   one a settled means of payment that paid for goods; none for a reward or a tip alone. `at` is when the money was taken
+ *   offers    each batch a shop offered, once
+ * All of it is every order up to that moment. A month's statement needs the charges with an `at` in that month, and a completion
+ * only in the month it happened.
+ * `household` is the buyer's one proven home, and only for orders placed since they were in it: an earlier order may have been from
+ * another one. `trigger` is 'self' only where Pantopus had told them nothing of that shop in the seven days before (a watch, a
+ * coupon, mail they opened, its own suggestion), otherwise 'unknown'. It can't know of a reminder by somebody else, or that the
+ * founder helped.
  */
 async function needsUntil(through, { shops = null } = {}) {
   if (!Number.isSafeInteger(through) || through <= 0) throw new Error('needsUntil needs a moment in milliseconds');
@@ -126,13 +176,14 @@ async function needsUntil(through, { shops = null } = {}) {
     if (shops) query = query.in('business_user_id', shops);
     return query.order('placed_at').order('id').range(from, to);
   });
-  const [payments, gifts, coupons, homes, owners, notices] = await Promise.all([
+  const [payments, gifts, coupons, homes, owners, notices, offers] = await Promise.all([
     readByIds(orders.map((order) => order.payment_id), (some) => supabaseAdmin.from('Payment').select(PAYMENT_COLUMNS).in('id', some)),
     tender.refundedOf(orders),
     readByIds(orders.map((order) => order.coupon_redemption_id), (some) => supabaseAdmin.from('OfferRedemption').select('id, campaign_id').in('id', some)),
     homesOf(orders.map((order) => order.customer_user_id)),
     ownersOf(orders.map((order) => order.business_user_id)),
     noticesOf(orders),
+    offersOf(through, shops),
   ]);
   const paymentOf = new Map(payments.map((payment) => [payment.id, payment]));
   const mailCoupons = new Set(coupons.filter((coupon) => coupon.campaign_id).map((coupon) => coupon.id));
@@ -140,23 +191,27 @@ async function needsUntil(through, { shops = null } = {}) {
   const charges = [];
   for (const order of orders) {
     const payment = paymentOf.get(order.payment_id) || null;
-    // Picked up after the moment asked for: at that moment it was still open.
-    const ended = order.completed_at && Date.parse(order.completed_at) <= through;
-    const outcome = order.status === 'completed' && !ended ? 'open' : outcomeOf(order, payment);
+    // Over after the moment asked for: at that moment it was still open.
+    const ended = Date.parse(order.completed_at || order.closed_at || '') || null;
+    const outcome = ended > through ? 'open' : outcomeOf(order, payment);
     const confirmed = outcome === 'completed' && tender.wasPickedUp(order);
     const parts = moneyOf(order, payment, gifts.get(order.id) || 0, confirmed);
     const sum = (of) => parts.reduce((total, part) => total + of(part), 0);
     const id = keyOf('need', order.id);
-    const told = (notices.get(`${order.customer_user_id}:${order.business_user_id}`) || []).some((at) => at < Date.parse(order.placed_at) && at >= Date.parse(order.placed_at) - NOTICE_MS);
+    const placed = Date.parse(order.placed_at);
+    const home = homes.get(order.customer_user_id);
+    const linked = home && home.since <= placed ? home.home : null;
+    const source = sourceOf(order, mailCoupons);
+    const told = source === 'paid' || order.way_in === 'assistant' || (notices.get(`${order.customer_user_id}:${order.business_user_id}`) || []).some((at) => at < placed && at >= placed - NOTICE_MS);
     needs.push({
       id, kind: 'pickup', channel: 'platform', outcome, confirmed,
-      household: keyOf('home', homes.get(order.customer_user_id)),
+      household: keyOf('home', linked),
       provider: keyOf('owner', owners.get(order.business_user_id) || order.business_user_id),
       completedAt: confirmed ? Date.parse(order.completed_at) : null,
-      netPaid: goodsOf(order, sum((part) => part.paid - part.back)), refunded: goodsOf(order, sum((part) => part.back)),
+      netPaid: sum((part) => part.left) * MICRO, refunded: sum((part) => part.goods - part.left) * MICRO,
       tender: parts.length === 0 ? 'unknown' : parts.length === 1 ? parts[0].tender : 'mixed',
-      source: sourceOf(order, mailCoupons), trigger: order.customer_user_id && !told ? 'self' : 'unknown', eventWeek: null,
-      linked: order.customer_user_id ? (homes.has(order.customer_user_id) ? 'home' : 'account') : 'none',
+      source, trigger: order.customer_user_id && !told ? 'self' : 'unknown', eventWeek: null,
+      linked: order.customer_user_id ? (linked ? 'home' : 'account') : 'none',
       sure: confirmed ? (order.pickup_proof === 'code' ? 'code' : 'shop') : null,
       came_by: order.way_in || null,
       discount: { coupon: order.coupon_redemption_id ? order.discount_cents * MICRO : 0, reward: order.loyalty_reward_applied ? order.discount_cents * MICRO : 0 },
@@ -165,11 +220,12 @@ async function needsUntil(through, { shops = null } = {}) {
     });
     // While it is unsettled nothing is a receipt.
     if (outcome === 'unsettled') continue;
-    for (const part of parts) {
-      charges.push({ id: keyOf('charge', part.id), need: id, basis: part.basis, netPaid: goodsOf(order, part.paid - part.back), earnedFee: part.fee * MICRO, settled: true });
+    const basis = payment?.fee_basis || order.fee_basis || 'own';
+    for (const part of parts.filter((one) => one.goods > 0)) {
+      charges.push({ id: keyOf('charge', part.id), need: id, basis, at: Date.parse(part.at), netPaid: part.left * MICRO, earnedFee: part.fee * MICRO, settled: true });
     }
   }
-  return { through, needs, charges, offers: null };
+  return { through, needs, charges, offers };
 }
 
 /**
