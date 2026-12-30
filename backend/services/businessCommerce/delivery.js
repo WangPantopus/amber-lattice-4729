@@ -3,7 +3,8 @@
 /**
  * A shop's own delivery, as the shop sets it (docs/product/buying-journey): `delivery` in commerce_settings.
  *
- *   { enabled, fee_cents, free_from_cents, min_order_cents, max_miles, times: [{ day: 0 (Sunday) to 6, from: '11:00', to: '13:00' }] }
+ *   { enabled, fee_cents, free_from_cents, min_order_cents, max_miles,
+ *     times: [{ day: 0 (Sunday) to 6, from: '11:00', to: '13:00' }], notice_minutes }
  *
  *  - What it costs is worked out in fulfillmentPrice.js alone, for an order and for the example on the settings screen.
  *  - A stored value that isn't right is never guessed at: the shop then doesn't deliver, and is asked to look at it.
@@ -18,16 +19,18 @@ const shared = require('../businessMoney/shared');
 const fulfillmentPrice = require('./fulfillmentPrice');
 
 /** What the screen starts with for a shop that never set it. Nothing is stored until the shop saves. */
-const START = Object.freeze({ enabled: false, fee_cents: 500, free_from_cents: 5000, min_order_cents: 1500, max_miles: 10, times: Object.freeze([]) });
+const START = Object.freeze({ enabled: false, fee_cents: 500, free_from_cents: 5000, min_order_cents: 1500, max_miles: 10, times: Object.freeze([]), notice_minutes: 1440 });
 const FEE_MAX = 10000;
 const LINE_MAX = 1000000;
 const MILES_MAX = 50;
+// A shop needs an hour at least, and a week at most.
+const NOTICE = [60, 7 * 24 * 60];
 /** What decides what somebody is charged (finance.manage), as tax and card payments do. */
 const MONEY_KEYS = ['enabled', 'fee_cents', 'free_from_cents', 'min_order_cents'];
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 const wholeIn = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
-const isTimes = (value) => Array.isArray(value) && value.length <= 7 && new Set(value.map((one) => one?.day)).size === value.length
+const isTimes = (value) => Array.isArray(value) && new Set(value.map((one) => one?.day)).size === value.length
   && value.every((one) => wholeIn(one?.day, 0, 6) && CLOCK.test(one.from) && CLOCK.test(one.to) && one.from < one.to);
 
 const CHECKS = {
@@ -37,8 +40,11 @@ const CHECKS = {
   min_order_cents: (v) => v === null || wholeIn(v, 1, LINE_MAX) || `The smallest order can be ${shared.money(1)} to ${shared.money(LINE_MAX)}, or none.`,
   max_miles: (v) => wholeIn(v, 1, MILES_MAX) || `You can deliver 1 to ${MILES_MAX} miles away.`,
   times: (v) => isTimes(v) || 'Choose each day once, and let it end later than it starts.',
+  notice_minutes: (v) => wholeIn(v, ...NOTICE) || 'The notice you need can be 1 hour to 7 days.',
 };
 const KEYS = Object.keys(CHECKS);
+/** What a shop has to have chosen itself before it can deliver. The notice is a day unless it says otherwise. */
+const missing = ({ unset }) => unset.filter((key) => key !== 'notice_minutes');
 
 const invalid = (key, error) => Object.assign(new Error(error), { statusCode: 400, code: 'VALIDATION', field: key ? `delivery.${key}` : 'delivery' });
 
@@ -94,7 +100,7 @@ async function cannotTurnOn(businessUserId) {
 /** Whether what the shop saved stands: it is on, and every part of it is there and right. */
 function stands(stored) {
   const now = resolve(stored);
-  return now.enabled === true && !now.wrong.length && !now.unset.length && now.times.length > 0 && fulfillmentPrice.waysOf(stored).local_delivery !== null;
+  return now.enabled === true && !now.wrong.length && !missing(now).length && now.times.length > 0 && fulfillmentPrice.waysOf(stored).local_delivery !== null;
 }
 
 /** Whether customers can have something delivered by this shop: what it saved stands, Pantopus can do its part, the shop is on the map and takes orders. */
@@ -102,8 +108,9 @@ async function delivers(businessUserId, stored) {
   return stands(stored) && stored.ordering_enabled === true && await cannotTurnOn(businessUserId) === null;
 }
 
-/** What the shop's team sees and can change. */
-async function teamView(businessUserId, stored) {
+/** What the shop's team sees and can change. `items`: how many of those people can order it brings
+ * (orderableItems.brought); `mayChoose`: whether this person may choose them. */
+async function teamView(businessUserId, stored, { items = null, mayChoose = false } = {}) {
   const { unset, wrong, ...now } = resolve(stored);
   const cannot = await cannotTurnOn(businessUserId);
   const on = now.enabled === true;
@@ -113,10 +120,11 @@ async function teamView(businessUserId, stored) {
     : cannot ? 'Delivery is on, but customers can’t get it right now. '
       + (stillMissing().length ? 'Pantopus has to set something up again; there’s nothing you need to do.' : 'Add your shop’s address in Locations & Hours: how far you deliver is counted from there.')
       : stands(stored) ? 'Delivery is on. It starts when you take orders.' : 'Delivery is on, but customers can’t get it: something below isn’t right.';
+  const nothing = works && items && !items.brought ? 'Delivery is on, but you haven’t chosen any item that you bring.' : null;
   return {
-    ...now, enabled: on,
+    ...now, enabled: on, ...(items ? { items } : {}), can_choose_items: mayChoose,
     // Never saved: numbers to start with. Not right as saved: null.
-    unset, wrong, delivers: works, can_turn_on: cannot === null, why_not: on ? waits : cannot,
+    unset, wrong, delivers: works, can_turn_on: cannot === null, why_not: on ? waits || nothing : cannot,
   };
 }
 
@@ -145,8 +153,8 @@ async function mayStand(businessUserId, stored, change) {
     const why = await cannotTurnOn(businessUserId);
     if (why) throw invalid('enabled', why);
   }
-  const names = { fee_cents: 'what you charge', free_from_cents: 'when delivery is free', min_order_cents: 'your smallest order', max_miles: 'how far you deliver', times: 'the days you deliver' };
-  const open = Object.keys(names).find((key) => next.unset.includes(key) || next.wrong.includes(key)) || (next.times.length ? null : 'times');
+  const names = { fee_cents: 'what you charge', free_from_cents: 'when delivery is free', min_order_cents: 'your smallest order', max_miles: 'how far you deliver', times: 'the days you deliver', notice_minutes: 'the notice you need' };
+  const open = Object.keys(names).find((key) => missing(next).includes(key) || next.wrong.includes(key)) || (next.times.length ? null : 'times');
   if (open) throw invalid(open, `Choose ${names[open]} first.`);
 }
 

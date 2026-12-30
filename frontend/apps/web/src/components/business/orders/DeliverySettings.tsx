@@ -8,14 +8,18 @@ import { storefrontOrders } from '@pantopus/api';
 import type { CommerceSettings, DeliverySettings as Delivery, DeliverySettingsPatch, DeliveryTime } from '@pantopus/api/endpoints/storefrontOrders';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { apiError, formatCents, parseDollars } from '@/components/money/money';
+import { noticeText } from '@/components/storefront/storeWords';
 import { toast } from '@/components/ui/toast-store';
 import { useDebouncedText } from '@/hooks/useDebouncedText';
+import BroughtItems from './BroughtItems';
 
 const CARD = 'rounded-2xl border border-app-border bg-app-surface p-4';
 const FIELD = 'h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text disabled:opacity-60';
 const LABEL = 'mb-1.5 block text-sm font-semibold text-app-text';
 /** Monday first, as the shop plans its week. 0 is Sunday. */
 const WEEK: [number, string][] = [[1, 'Monday'], [2, 'Tuesday'], [3, 'Wednesday'], [4, 'Thursday'], [5, 'Friday'], [6, 'Saturday'], [0, 'Sunday']];
+/** How long before its time an order has to be in, in minutes: an hour to a week. */
+const NOTICES = [60, 120, 240, 720, 1440, 2880, 4320, 5760, 7200, 10080];
 const LINES = [3500, 5000, 7500];
 
 /** "11", "1:30 PM". */
@@ -55,7 +59,7 @@ function Row({ label, value, tone = 'text-app-text-secondary', strong }: { label
 }
 
 /** "Try it on an order": one example order with what is typed now. The server works out every amount. */
-function Example({ businessId, fee, line, least, taxed }: { businessId: string; fee: number | null; line: number | null | undefined; least: number | null | undefined; taxed: boolean }) {
+function Example({ businessId, fee, line, least, taxed, mine }: { businessId: string; /** May change the amounts. */ mine: boolean; fee: number | null; line: number | null | undefined; least: number | null | undefined; taxed: boolean }) {
   const id = useId();
   const [withOffer, setWithOffer] = useState(true);
   const usable = fee !== null && line !== undefined && least !== undefined;
@@ -76,7 +80,7 @@ function Example({ businessId, fee, line, least, taxed }: { businessId: string; 
         <h3 id={`${id}-title`} className="text-lg font-bold text-app-text">Try it on an order</h3>
         <span className="text-sm text-app-text-secondary">Example</span>
       </div>
-      {!usable ? <p className="text-sm text-app-text-secondary">Finish the amounts to see an example order.</p>
+      {!usable ? <p className="text-sm text-app-text-secondary">{mine ? 'Finish the amounts to see an example order.' : 'There’s no example until the prices are set.'}</p>
         : example.isError ? (
           <div role="alert" className="text-sm text-app-text-secondary">{apiError(example.error).message}{' '}
             <button type="button" onClick={() => void example.refetch()} className="font-semibold text-violet-700 hover:underline dark:text-violet-300">Try again</button>
@@ -163,13 +167,15 @@ function Form({ businessId, settings, delivery }: { businessId: string; settings
   const [before, setBefore] = useState(delivery);
   const broken = (key: string) => before.wrong.includes(key);
   const draftOf = (from: Delivery) => ({
-    enabled: from.enabled, fee: dollars(from.fee_cents), miles: from.max_miles === null ? '' : String(from.max_miles), least: dollars(from.min_order_cents), times: from.times ?? [],
+    enabled: from.enabled, fee: dollars(from.fee_cents), miles: from.max_miles === null ? '' : String(from.max_miles), least: dollars(from.min_order_cents), times: from.times ?? [], notice: from.notice_minutes ?? 1440,
     // What is chosen: one of the lines, 'never', 'other', or nothing yet for a line that wasn't saved right.
     line: from.wrong.includes('free_from_cents') ? null : from.free_from_cents === null ? 'never' as const : LINES.includes(from.free_from_cents) ? from.free_from_cents : 'other' as const,
     other: from.free_from_cents !== null && !LINES.includes(from.free_from_cents) ? dollars(from.free_from_cents) : '',
   });
   const [draft, setDraft] = useState(() => draftOf(delivery));
   const [daysOpen, setDaysOpen] = useState(false);
+  const [items, setItems] = useState(delivery.items ?? null);
+  const [itemsOpen, setItemsOpen] = useState(false);
   const [problems, setProblems] = useState<Problem[]>([]);
   const [busy, setBusy] = useState(false);
   const set = (field: string, change: Partial<typeof draft>) => { setDraft((now) => ({ ...now, ...change })); setProblems((now) => now.filter((one) => one.field !== field)); };
@@ -200,8 +206,8 @@ function Form({ businessId, settings, delivery }: { businessId: string; settings
     if (money && (line === undefined || (line ?? 0) > 1000000)) found.push({ field: 'free_from_cents', text: draft.line === null ? 'Choose when delivery is free, or Never.' : 'Enter an amount up to $10,000.' });
     if (found.length) { show(found); return; }
     const byDay = (times: DeliveryTime[] | null) => JSON.stringify([...(times ?? [])].sort((a, b) => a.day - b.day).map(({ day, from, to }) => [day, from, to]));
-    const wanted: Required<DeliverySettingsPatch> = { enabled: draft.enabled, fee_cents: fee, free_from_cents: line as number | null, min_order_cents: least as number | null, max_miles: miles, times: draft.times };
-    const mine = money ? ['enabled', 'fee_cents', 'free_from_cents', 'min_order_cents', 'max_miles', 'times'] as const : ['max_miles', 'times'] as const;
+    const wanted: Required<DeliverySettingsPatch> = { enabled: draft.enabled, fee_cents: fee, free_from_cents: line as number | null, min_order_cents: least as number | null, max_miles: miles, times: draft.times, notice_minutes: draft.notice };
+    const mine = money ? ['enabled', 'fee_cents', 'free_from_cents', 'min_order_cents', 'max_miles', 'times', 'notice_minutes'] as const : ['max_miles', 'times', 'notice_minutes'] as const;
     // Only what changed: something a colleague just changed isn't put back. The first time all of it, as it stands on the screen.
     const change = Object.fromEntries(mine.filter((key) => before.unset.includes(key) || broken(key) || (key === 'times' ? byDay(wanted.times) !== byDay(before.times) : wanted[key] !== before[key]))
       .map((key) => [key, wanted[key]])) as DeliverySettingsPatch;
@@ -216,13 +222,21 @@ function Form({ businessId, settings, delivery }: { businessId: string; settings
       toast.success(now.delivery?.delivers ? 'Saved. You deliver now.' : 'Saved.');
     } catch (error) {
       const field = (error as { data?: { field?: string } } | null)?.data?.field?.replace(/^delivery\./, '');
-      show([{ field: field && ['enabled', 'fee_cents', 'free_from_cents', 'min_order_cents', 'max_miles', 'times'].includes(field) ? field : 'save', text: apiError(error).message }]);
+      show([{ field: field && ['enabled', 'fee_cents', 'free_from_cents', 'min_order_cents', 'max_miles', 'times', 'notice_minutes'].includes(field) ? field : 'save', text: apiError(error).message }]);
     } finally {
       setBusy(false);
     }
   };
 
-  const said = (field: string) => problems.find((one) => one.field === field)?.text ?? (broken(field) && (money || (edit && ['max_miles', 'times'].includes(field))) ? 'This wasn’t saved right. Choose it again.' : null);
+  // What stands in the way may be over with them; what is being typed stays as it is.
+  const itemsSaved = (now: Delivery['items'] | null) => {
+    setItems(now ?? null);
+    storefrontOrders.getCommerceSettings(businessId).then(({ commerce_settings: { delivery: own } }) => {
+      if (own) setBefore((last) => ({ ...last, why_not: own.why_not, can_turn_on: own.can_turn_on, delivers: own.delivers }));
+    }).catch(() => {});
+  };
+
+  const said = (field: string) => problems.find((one) => one.field === field)?.text ?? (broken(field) && (money || (edit && ['max_miles', 'times', 'notice_minutes'].includes(field))) ? 'This wasn’t saved right. Choose it again.' : null);
   const wrong = (field: string) => (said(field) ? <p id={`${id}-${field}`} role="alert" className="mt-1 text-sm text-red-600 dark:text-red-400">{said(field)}</p> : null);
   const about = (field: string) => ({ 'data-field': field, 'aria-invalid': Boolean(said(field)) || undefined, 'aria-describedby': said(field) ? `${id}-${field}` : undefined });
   const chip = (value: number | 'never' | 'other', label: string) => (
@@ -237,6 +251,7 @@ function Form({ businessId, settings, delivery }: { businessId: string; settings
 
   return (
     <div ref={root}>
+      {itemsOpen && <BroughtItems businessId={businessId} onClose={() => setItemsOpen(false)} onSaved={itemsSaved} />}
       <div className="grid items-start gap-4 lg:grid-cols-2 lg:gap-6">
         <section aria-labelledby={`${id}-own`} className={CARD}>
           <div className="flex items-center justify-between gap-4 border-b border-app-border pb-4">
@@ -276,8 +291,22 @@ function Form({ businessId, settings, delivery }: { businessId: string; settings
               {!daysOpen && wrong('times')}
             </div>
             {daysOpen && <div className="col-span-2"><Days times={draft.times} disabled={!edit} onChange={(times) => set('times', { times })} />{wrong('times')}</div>}
+            <div>
+              <label htmlFor={`${id}-notice`} className={LABEL}>Least notice</label>
+              <select id={`${id}-notice`} value={draft.notice} disabled={!edit} onChange={(e) => set('notice_minutes', { notice: Number(e.target.value) })} className={FIELD} {...about('notice_minutes')}>
+                {/* What is set elsewhere stays a choice here. */}
+                {[...new Set([...NOTICES, draft.notice])].sort((a, b) => a - b).map((minutes) => <option key={minutes} value={minutes}>{noticeText(minutes)}</option>)}
+              </select>
+              {wrong('notice_minutes')}
+            </div>
+            <div>
+              <span id={`${id}-items`} className={LABEL}>Items you bring</span>
+              <button type="button" aria-labelledby={`${id}-items ${id}-items-now`} disabled={!before.can_choose_items} onClick={() => setItemsOpen(true)} data-testid="brought-items-open" className={`${FIELD.replace('h-11', 'min-h-11')} py-2 text-left leading-tight`}>
+                <span id={`${id}-items-now`} className={items?.brought ? '' : 'text-app-text-secondary'}>{!items ? 'Choose items' : items.brought ? (items.brought === items.orderable ? `All ${items.orderable}` : `${items.brought} of ${items.orderable}`) : 'None yet'}</span>
+              </button>
+            </div>
           </fieldset>
-          <p className="mt-2 text-sm text-app-text-secondary">Miles are counted in a straight line from your shop.</p>
+          <p className="mt-2 text-sm text-app-text-secondary">Miles are counted in a straight line from your shop. Least notice is how long before its time an order has to be in.</p>
           <fieldset disabled={busy} className="mt-4">
             <legend className={LABEL}>Free delivery from</legend>
             <div className="flex flex-wrap gap-1.5 sm:gap-2">
@@ -294,7 +323,7 @@ function Form({ businessId, settings, delivery }: { businessId: string; settings
           </fieldset>
         </section>
         <div className="space-y-4">
-          <Example businessId={businessId} fee={fee !== null && fee <= 10000 ? fee : null} line={line} least={least} taxed={settings.tax_rate_bps > 0} />
+          <Example businessId={businessId} fee={fee !== null && fee <= 10000 ? fee : null} line={line} least={least} taxed={settings.tax_rate_bps > 0} mine={money} />
           <section aria-labelledby={`${id}-counts`} className={CARD}>
             <h3 id={`${id}-counts`} className="mb-2 text-lg font-bold text-app-text">What counts toward free</h3>
             <ul className="space-y-2.5 text-sm text-app-text">

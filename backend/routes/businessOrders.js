@@ -365,6 +365,13 @@ businessRouter.post('/:businessId/orders/:orderId/refund-ask/decline', privateAn
   }
 });
 
+/** The shop's own delivery as this member of its team sees it. */
+async function ownDelivery(req, stored) {
+  const { businessId } = req.params;
+  const [items, mayChoose] = await Promise.all([orderableItems.brought(businessId), has(req, 'catalog.edit')]);
+  return delivery.teamView(businessId, stored, { items, mayChoose });
+}
+
 businessRouter.get('/:businessId/commerce-settings', privateAnswer, verifyToken, async (req, res) => {
   try {
     if (!(await actingFor(req, res, ['orders.manage', 'catalog.edit']))) return;
@@ -372,7 +379,7 @@ businessRouter.get('/:businessId/commerce-settings', privateAnswer, verifyToken,
     const [view, own, note] = await Promise.all([
       orderableItems.withCounts(req.params.businessId, settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings })),
       // Its own delivery. The settings open without it.
-      delivery.teamView(req.params.businessId, read.profile?.commerce_settings)
+      ownDelivery(req, read.profile?.commerce_settings)
         .catch((err) => { logger.warn('Delivery settings not read', { businessId: req.params.businessId, error: err.message }); return null; }),
       // What its gift cards still hold, read before card orders are turned off. The settings open without it.
       perms.settings.manage ? giftCards.openNote(req.params.businessId, { amount: Boolean(perms.settings.money) })
@@ -397,7 +404,7 @@ businessRouter.patch('/:businessId/commerce-settings', privateAnswer, verifyToke
         targetId: req.params.businessId, metadata: { changed: saved.changed } }).catch(() => null);
     }
     const view = await orderableItems.withCounts(req.params.businessId, settingsOf.teamView(saved.settings, { payoutReady: saved.payoutReady, perms: perms.settings }));
-    res.json({ commerce_settings: req.body.delivery === undefined ? view : { ...view, delivery: await delivery.teamView(req.params.businessId, saved.stored) } });
+    res.json({ commerce_settings: req.body.delivery === undefined ? view : { ...view, delivery: await ownDelivery(req, saved.stored) } });
   } catch (err) {
     sendError(res, err, 'Commerce settings update error');
   }
@@ -436,6 +443,27 @@ businessRouter.post('/:businessId/catalog/items/orderable', privateAnswer, verif
       settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings })) });
   } catch (err) {
     sendError(res, err, 'Orderable items error');
+  }
+});
+
+// Which items the shop brings itself: `add` from now on, `remove` not any more. It says nothing of whether the shop delivers at all.
+businessRouter.post('/:businessId/catalog/items/brought', privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'catalog.edit'))) return;
+    const { businessId } = req.params;
+    const [add, remove] = ['add', 'remove'].map((key) => catalogItems.itemIds.min(0).default([]).validate(req.body?.[key]));
+    if (add.error || remove.error || !(add.value.length + remove.value.length)) {
+      return res.status(400).json({ error: 'Choose the items you bring.', code: 'VALIDATION', field: add.error ? 'add' : 'remove' });
+    }
+    if (add.value.some((id) => remove.value.includes(id))) return res.status(400).json({ error: 'Choose each item once.', code: 'VALIDATION', field: 'add' });
+    const updated = await orderableItems.setBrought(businessId, add.value, true) + await orderableItems.setBrought(businessId, remove.value, false);
+    if (updated) {
+      await audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'bulk_update_catalog', targetType: 'BusinessCatalogItem',
+        targetId: null, metadata: { count: updated, changes: { brought: true } } }).catch(() => null);
+    }
+    res.json({ updated, items: await orderableItems.brought(businessId) });
+  } catch (err) {
+    sendError(res, err, 'Brought items error');
   }
 });
 

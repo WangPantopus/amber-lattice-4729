@@ -138,6 +138,12 @@ export interface DeliverySettings {
   min_order_cents: number | null;
   max_miles: number | null;
   times: DeliveryTime[] | null;
+  /** How long before its time an order has to be in: 60 to 10080. */
+  notice_minutes: number | null;
+  /** Of the items people can order, how many the business brings. Absent when they couldn't be counted. */
+  items?: { brought: number; orderable: number };
+  /** catalog.edit: may choose them (`chooseBroughtItems`). */
+  can_choose_items: boolean;
   /** The keys that were never saved: what stands there is only something to start with. */
   unset: string[];
   wrong: string[];
@@ -148,7 +154,7 @@ export interface DeliverySettings {
   why_not: string | null;
 }
 
-export type DeliverySettingsPatch = Partial<Pick<DeliverySettings, 'enabled' | 'fee_cents' | 'free_from_cents' | 'min_order_cents' | 'max_miles' | 'times'>>;
+export type DeliverySettingsPatch = Partial<Pick<DeliverySettings, 'enabled' | 'fee_cents' | 'free_from_cents' | 'min_order_cents' | 'max_miles' | 'times' | 'notice_minutes'>>;
 
 /** One example order with delivery settings that aren't saved yet: every amount is the server's, in words. */
 export interface DeliveryExample {
@@ -877,6 +883,10 @@ export const getCommerceSettings = (businessId: string) =>
 
 export const updateCommerceSettings = (businessId: string, data: CommerceSettingsPatch) =>
   patch<{ commerce_settings: CommerceSettings }>(`/api/businesses/${encodeURIComponent(businessId)}/commerce-settings`, data);
+
+/** Which items the business brings itself: `add` from now on, `remove` not any more (up to 500 each). */
+export const chooseBroughtItems = (businessId: string, change: { add: string[]; remove: string[] }) =>
+  post<{ updated: number; items: DeliverySettings['items'] | null }>(`/api/businesses/${encodeURIComponent(businessId)}/catalog/items/brought`, change);
 
 /** Writes nothing. 400 VALIDATION with `field` ("delivery.fee_cents") for an amount that can't be. */
 export const getDeliveryExample = (businessId: string, data: Pick<DeliverySettings, 'fee_cents' | 'free_from_cents' | 'min_order_cents'> & { with_offer: boolean }) =>
