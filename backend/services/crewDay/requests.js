@@ -351,17 +351,21 @@ function byStreet(open) {
 }
 
 /**
- * The streets of a pool (./pool.js) where this crew has an offer that runs, but whose request it isn't shown any more, for example because whoever asked has a block with
- * it. The offer is the whole street's: the crew keeps reading it for the other homes, and nothing changes from which it could tell what happened.
+ * The streets of a pool (./pool.js) where this crew has an offer that runs, with every request that was there when it offered and that it isn't shown any more, for example
+ * because whoever asked has a block with it. The offer is the whole street's: the crew keeps reading the street for the other homes, and neither a number nor a missing
+ * line tells it what happened. A request made later stays hidden.
  */
 async function runningIn(businessUserId, open) {
   if (!pool().takesPart(businessUserId)) return [];
-  const { data, error } = await supabaseAdmin.from('CrewDayProposal').select('request:request_id!inner(*)').eq('business_user_id', businessUserId).eq('status', 'pending').gt('expires_at', new Date().toISOString()).limit(100);
+  const { data, error } = await supabaseAdmin.from('CrewDayProposal').select('created_at, request:request_id!inner(*)').eq('business_user_id', businessUserId).eq('status', 'pending').gt('expires_at', new Date().toISOString()).limit(100);
   if (error) throw store.unavailable('crew_pool_offers', error);
-  const known = new Set(open.map((one) => String(one.request.id)));
-  const missing = [...new Map(data.map(({ request }) => [String(request.id), request])).values()].filter((request) => pool().isPooled(request) && !known.has(String(request.id)));
-  const point = missing.length ? await crews.placeOf(businessUserId) : null;
-  return missing.map((request) => ({ request, meters: point ? rules.distanceMeters(point, pointOf(request)) : 0 }));
+  const [known, missing] = [new Set(open.map((one) => String(one.request.id))), new Map()];
+  for (const offer of data.filter(({ request }) => pool().isPooled(request))) {
+    // eslint-disable-next-line no-await-in-loop -- a few offers of one crew
+    for (const request of await pool().street(offer.request)) if (!known.has(String(request.id)) && (request.id === offer.request.id || request.created_at <= offer.created_at)) missing.set(String(request.id), request);
+  }
+  const point = missing.size ? await crews.placeOf(businessUserId) : null;
+  return [...missing.values()].map((request) => ({ request, meters: point ? rules.distanceMeters(point, pointOf(request)) : 0 }));
 }
 
 /**
@@ -376,7 +380,9 @@ async function waitingFor(businessUserId) {
     openFor(businessUserId).catch((err) => { logger.warn('crewDay.open_requests_unread', { businessUserId, error: err.message }); return []; }),
   ]);
   if (named.error) throw store.unavailable('crew_requests', named.error);
-  open.push(...await runningIn(businessUserId, open));
+  const kept = await runningIn(businessUserId, open);
+  // In the order the list has anyway: nearest first, then the newest.
+  if (kept.length) { open.push(...kept); open.sort((one, two) => one.meters - two.meters || String(two.request.created_at).localeCompare(String(one.request.created_at))); }
   const everyone = [...named.data, ...open.map((o) => o.request)];
   const offersOf = require('./offers');
   const [rows, keys, offers, again] = await Promise.all([interest.rowsOf(everyone.map((r) => r.id)), interest.keysOf(everyone), offersOf.rowsOf(everyone.map((r) => r.id)), offersOf.askedAgain(everyone.map((r) => r.id))]);
