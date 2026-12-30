@@ -16,6 +16,13 @@ struct CrewDayCardDTO: Decodable, Hashable, Identifiable {
         @Kept var tone: String
         @Kept var title: String
         @Kept var body: String
+        /// While a day isn't decided: what its title counts, homes at first and later cards that hold.
+        @KeptPart var progress: Progress?
+
+        struct Progress: Decodable, Hashable {
+            let done: Int
+            let of: Int
+        }
     }
 
     @Kept var id: String
@@ -135,12 +142,6 @@ struct CrewDayListDTO: Decodable, Hashable {
         }
     }
 
-    /// When homes' cards are held, as they read it: on a day that goes ahead in any case, and on one that needs enough homes.
-    struct HoldTexts: Decodable, Hashable {
-        @KeptPart var guaranteed: String?
-        @KeptPart var conditional: String?
-    }
-
     @Kept var canEdit: Bool
     let readiness: Readiness
     @Kept var feePct: Double
@@ -157,7 +158,7 @@ struct CrewDayListDTO: Decodable, Hashable {
     /// The crew's usual terms by kind of work; nil from a server that keeps none.
     @KeptPart var templates: [CrewDayTemplateDTO]?
     @KeptPart var pilot: CrewDayPilotDTO?
-    @KeptPart var holdTexts: HoldTexts?
+    @KeptPart var holdTexts: CrewDayHoldTexts?
     let limits: Limits
 
     private enum CodingKeys: String, CodingKey {
