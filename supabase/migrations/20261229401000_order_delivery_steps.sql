@@ -47,7 +47,8 @@ CREATE TRIGGER order_delivery_guard BEFORE UPDATE ON public."BusinessOrder"
 --   left_out { request, items: [{ line, quantity, cents }], cents, known }   what isn't in it, before its money goes back. Never more pieces
 --                      than were ordered, never all of them. `known`: how many such entries the sums were worked out with. Needs finance.manage too.
 -- Steps of the server alone, with no right asked:
---   left_out_money { request, how }   back, or none (it couldn't be given back here).
+--   left_out_money { request, how, given? }   back, none (it couldn't be given back here), or part, with how much did go back.
+--   call_off { on: false } with nobody named: the clock, for one whose money isn't on its way after all.
 --   told               the first who asks tells people about this rev; nobody after.
 CREATE OR REPLACE FUNCTION public.move_order_delivery(p_order_id uuid, p_step text, p_seen integer, p_actor uuid, p_more jsonb DEFAULT '{}'::jsonb)
  RETURNS jsonb
@@ -76,16 +77,19 @@ BEGIN
     RETURN jsonb_build_object('ok', true, 'changed', true, 'order', to_jsonb(o));
   END IF;
   IF p_step = 'left_out_money' THEN
-    IF v_how IS NULL OR v_how NOT IN ('back', 'none') THEN RAISE EXCEPTION 'move_order_delivery: left_out_money needs how'; END IF;
+    IF v_how IS NULL OR v_how NOT IN ('back', 'none', 'part') OR (v_how = 'part') <> (v_more ? 'given') THEN RAISE EXCEPTION 'move_order_delivery: left_out_money needs how'; END IF;
     IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_out) x WHERE x->>'request' = v_more->>'request' AND x->>'money' = 'due') THEN
       RETURN jsonb_build_object('ok', true, 'changed', false, 'order', to_jsonb(o)); END IF;
-    SELECT jsonb_agg(CASE WHEN x->>'request' = v_more->>'request' THEN x || jsonb_build_object('money', v_how) ELSE x END ORDER BY n) INTO v_out
+    SELECT jsonb_agg(CASE WHEN x->>'request' = v_more->>'request' THEN x || jsonb_strip_nulls(jsonb_build_object('money', v_how, 'given', (v_more->>'given')::integer)) ELSE x END ORDER BY n) INTO v_out
       FROM jsonb_array_elements(v_out) WITH ORDINALITY AS t(x, n);
     UPDATE "BusinessOrder" SET delivery = d || jsonb_build_object('left_out', v_out), updated_at = v_now WHERE id = o.id RETURNING * INTO o;
     RETURN jsonb_build_object('ok', true, 'changed', true, 'order', to_jsonb(o));
   END IF;
 
-  IF p_actor IS NULL OR NOT business_has_permission(o.business_user_id, 'orders.manage', p_actor) THEN RETURN jsonb_build_object('ok', false, 'error', 'NOT_ALLOWED'); END IF;
+  -- Whoever may refund an order may end it by that, so either right is enough to call one off.
+  IF NOT (p_step = 'call_off' AND ((p_actor IS NULL AND NOT v_on) OR (p_actor IS NOT NULL AND business_has_permission(o.business_user_id, 'finance.manage', p_actor))))
+     AND (p_actor IS NULL OR NOT business_has_permission(o.business_user_id, 'orders.manage', p_actor)) THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'NOT_ALLOWED'); END IF;
 
   IF p_step = 'left_out' THEN
     IF NOT business_has_permission(o.business_user_id, 'finance.manage', p_actor) THEN RETURN jsonb_build_object('ok', false, 'error', 'NOT_ALLOWED'); END IF;
@@ -119,15 +123,17 @@ BEGIN
   IF p_step = 'hand_on' AND v_by IS NULL THEN RAISE EXCEPTION 'move_order_delivery: hand_on needs who it goes to'; END IF;
   IF p_step = 'back' AND (v_why IS NULL OR v_why NOT IN ('nobody_there', 'wrong_address', 'not_taken', 'not_left', 'other')) THEN RAISE EXCEPTION 'move_order_delivery: back needs why'; END IF;
   IF p_step = 'done' AND (v_how IS NULL OR v_how NOT IN ('handed', 'at_door', 'collected')) THEN RAISE EXCEPTION 'move_order_delivery: done needs how'; END IF;
-  IF p_step = 'call_off' AND v_on IS NULL THEN RAISE EXCEPTION 'move_order_delivery: call_off needs on'; END IF;
 
   -- The same tap again, or its answer was lost: it is done, and nothing happens twice.
+  IF p_step = 'call_off' AND v_on IS NULL THEN RAISE EXCEPTION 'move_order_delivery: call_off needs on'; END IF;
   v_same := jsonb_strip_nulls(jsonb_build_object('step', p_step, 'actor', p_actor, 'by', v_by, 'why', v_why, 'how', v_how, 'on', v_on));
   IF p_seen = v_rev - 1 AND d->'last' = v_same THEN RETURN jsonb_build_object('ok', true, 'changed', false, 'order', to_jsonb(o)); END IF;
   IF o.status NOT IN ('accepted', 'preparing', 'ready') THEN
     RETURN jsonb_build_object('ok', false, 'error', 'ORDER_ALREADY_CLOSED', 'current_status', o.status, 'order', to_jsonb(o)); END IF;
   IF p_step = 'call_off' THEN
-    -- Whoever calls it off does so whatever their screen showed; the money is asked for right after.
+    -- Whoever calls it off does so whatever their screen showed; the money is asked for right after. Tried again: its time starts anew.
+    IF v_on AND d->>'called_off_at' IS NOT NULL THEN
+      UPDATE "BusinessOrder" SET delivery = d || jsonb_build_object('called_off_at', v_now), updated_at = v_now WHERE id = o.id RETURNING * INTO o; END IF;
     IF v_on = (d->>'called_off_at' IS NOT NULL) THEN RETURN jsonb_build_object('ok', true, 'changed', false, 'order', to_jsonb(o)); END IF;
   ELSE
     IF d->>'called_off_at' IS NOT NULL AND p_step <> 'back' THEN RETURN jsonb_build_object('ok', false, 'error', 'CALLED_OFF', 'order', to_jsonb(o)); END IF;

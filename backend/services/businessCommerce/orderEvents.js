@@ -338,6 +338,8 @@ async function deliveryStep(order) {
     await emailGuest(order, { subject: title, words: email });
   };
   if (step === 'address') {
+    // Before they accept, nobody at the shop has seen where it goes.
+    if (order.status === 'placed') return;
     await toTeam(order, { type: 'business_order_address', key: `order-address:${rev}`, title: `Order ${order.order_number}: the address changed`, body: 'Open the order before you leave.' });
     return;
   }
@@ -389,6 +391,11 @@ async function calledOffOnTheWay(order) {
   if (order?.delivery?.state !== 'out') return;
   await toCarrier(order, order.delivery.by, { type: 'business_delivery_yours', key: 'delivery-called-off', title: `Don't deliver order ${order.order_number}`, body: 'It was called off. Please bring it back to the shop.' })
     .catch((err) => logger.warn('businessCommerce.carrier_not_told', { orderId: order.id, error: err.message }));
+}
+
+/** It was to be called off, and its money isn't on its way after all: the team decides again. */
+async function notCalledOff(order) {
+  await toTeam(order, { type: 'business_delivery_late', key: `delivery-not-called-off:${order.delivery.rev}`, title: `Order ${order.order_number} wasn't called off`, body: "Its money couldn't go back. Call it off again, or deliver it." });
 }
 
 /** It should be there by now. `day`: which day of being late. */
@@ -505,4 +512,4 @@ async function addressCorrected(order) {
     words: `Pantopus support changed the email address on your order from ${business.name} to this one. Open it to confirm it's you.` });
 }
 
-module.exports = { deliveryStep, calledOffOnTheWay, deliveryLate, addressCorrected, guestOrderLink, helpChanged, refundChanged, giftRefunded, giftRefundStored, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms };
+module.exports = { deliveryStep, notCalledOff, calledOffOnTheWay, deliveryLate, addressCorrected, guestOrderLink, helpChanged, refundChanged, giftRefunded, giftRefundStored, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms };

@@ -173,6 +173,7 @@ const CARD_WORDS = {
 function deliveryCard(order) {
   if (!delivery().isBrought(order)) return null;
   if (order.status === 'completed') return ['picked_up', delivery().statusText(order)];
+  if (delivery().isCalledOff(order) && OPEN.includes(order.status)) return ['preparing', 'Being called off'];
   if (order.status !== 'ready') return null;
   return { out: ['on_its_way', 'On its way'], back: ['preparing', 'Not delivered yet'] }[delivery().stateOf(order)] || ['preparing', 'Packed'];
 }

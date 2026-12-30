@@ -142,7 +142,7 @@ async function moneyOf(orders) {
       giftPaid: gift.paidCents, giftBack: gift.backCents, giftLeft: gift.voided ? 0 : gift.paidCents - gift.backCents,
       paid: inAll, back: cardBack + gift.backCents,
       // What went back for things that weren't in a delivery is no answer about the rest of it (deliverySteps.js).
-      leftOut: (order.delivery?.left_out || []).filter((one) => one.money === 'back').reduce((sum, one) => sum + one.cents, 0),
+      leftOut: (order.delivery?.left_out || []).reduce((sum, one) => sum + ({ none: 0, part: one.given }[one.money] ?? one.cents), 0),
       // What the shop could still give back: nothing goes back onto a gift card that was voided since.
       left: cardPaid - given + (gift.voided ? 0 : gift.paidCents - gift.backCents),
       lastBackAt: returnedRefunds.lastReachedAt(mine),

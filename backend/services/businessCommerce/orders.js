@@ -1183,7 +1183,10 @@ async function cancelPaid(order, words, actorId) {
     const { count: failed, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id', { count: 'exact', head: true })
       .eq('payment_id', payment.id).in('status', ['failed', 'canceled']);
     if (error) throw unavailable();
-    await delivery.whileCalledOff(order, actorId, () => require('../businessMoney/refunds').refundBusinessPayment({
+    // A payment that can't be refunded at all calls nobody back: the refund says why.
+    const goes = require('../businessMoney/refunds').refundableOf(payment).can_refund || payment.payment_status === 'refund_pending';
+    const ended = (refund) => (goes ? delivery.whileCalledOff(order, actorId, refund) : refund());
+    await ended(() => require('../businessMoney/refunds').refundBusinessPayment({
       businessId: order.business_user_id, paymentId: payment.id, amountCents: null, reason: 'other',
       note: `Order ${order.order_number} cancelled`, clientRequestId: `order-cancel:${order.id}:${failed || 0}`, actorId,
     }));
@@ -1367,9 +1370,7 @@ function hearOfReward(given, wentBack, again) {
 
 /** One refund. All that is left of a delivery on its way to the customer ends it: then it is called off first (deliverySteps.whileCalledOff). */
 async function refundOnce(order, asked) {
-  const ends = delivery.isBrought(order) && delivery.OPEN.includes(order.status)
-    && (!Number.isSafeInteger(asked.amountCents) || asked.amountCents >= (await delivery.moneyLeft(order)).all);
-  return ends ? delivery.whileCalledOff(order, asked.actorId, () => refundIt(order, asked)) : refundIt(order, asked);
+  return await delivery.endsIt(order, asked) ? delivery.whileCalledOff(order, asked.actorId, () => refundIt(order, asked)) : refundIt(order, asked);
 }
 
 /**
@@ -1521,7 +1522,7 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
           : `${shared.money(since)} of this order went back a moment ago, by somebody else on your team. Look at the order again before you refund more.`, { partly: false });
       }
       throw fail(409, 'NOT_REFUNDABLE', credited.reason === 'card_voided' ? "The gift card this order was paid with is no longer active, so its part can't go back to it."
-        : "We couldn't put the refund back on the gift card. Please try again.");
+        : "We couldn't put the refund back on the gift card. Please try again.", { again: credited.reason !== 'card_voided' });
     }
     // The card's part has its own notice (businessMoney/refunds.tellPayer).
     if (!rewardHere) await tellGift();
@@ -2187,5 +2188,5 @@ module.exports = {
   preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, handOver, counterPayment, newPickupCode, decline, buyerCancel, expire, cancelRefunded, refund,
   quickStockToggle, listForBusiness, viewForBusiness, orderOfBusiness, listMine, orderOfBuyer, orderOfReceipt, viewForBuyer, outlineForGuest, readOrder,
   dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepCoupons, sweepScheduledPrep, sweepStale, pickupSlots, context, lowStock,
-  pickupReason, DECLINE_WORDS, refundedSince, countVisitAgain,
+  pickupReason, DECLINE_WORDS, refundedSince, countVisitAgain, refundIt,
 };

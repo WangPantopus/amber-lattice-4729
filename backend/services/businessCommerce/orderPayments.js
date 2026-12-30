@@ -226,34 +226,44 @@ function payoutTime(order, capturedAt = null) {
 }
 
 /**
- * It was delivered: its payout waits 48 hours from then, no more. Never throws; what fails here the sweeper does again (sweepDeliveredPayouts).
- * Only a payment that still waits for this very thing is touched.
+ * It was delivered: its payout waits 48 hours from then, and for a request about its money that is still open: the customer was told until when the
+ * shop can answer. Once that is over, no longer. Never throws; what fails here the sweeper does again.
  */
 async function letPayoutRun(order) {
   if (!delivery().isSent(order) || order.status !== 'completed' || !order.payment_id) return false;
-  // Asked for the money back while it was on its way: the shop was told until when it can answer, and is paid out after that.
-  let until;
   try {
-    until = await require('./orderHelp').waitingUntil(order);
+    const [payment, until] = await Promise.all([readPayment(order.payment_id), require('./orderHelp').waitingUntil(order)]);
+    if (!payment?.payout_after || payment.transfer_completed_at) return false;
+    const at = new Date(Math.max(Date.parse(payoutTime(order, payment.captured_at)), until || 0));
+    if (Date.parse(payment.payout_after) === at.getTime()) return false;
+    const { data, error } = await supabaseAdmin.from('Payment').update({ payout_after: at.toISOString() }).eq('id', payment.id).eq('payout_after', payment.payout_after)
+      .is('transfer_completed_at', null).select('id');
+    if (error) throw new Error(error.message);
+    return data.length > 0;
   } catch (err) {
     logger.warn('orderPayments.payout_not_let_run', { orderId: order.id, error: err.message });
     return false;
   }
-  const at = new Date(Math.max(Date.parse(payoutTime(order)), until || 0)).toISOString();
-  const { data, error } = await supabaseAdmin.from('Payment').update({ payout_after: at }).eq('id', order.payment_id).eq('payout_after', 'infinity')
-    .is('transfer_completed_at', null).select('id');
-  if (error) logger.warn('orderPayments.payout_not_let_run', { orderId: order.id, error: error.message });
-  return !error && data.length > 0;
 }
 
-/** Delivered orders of the last two weeks whose payment still waits for the delivery. Answers how many were put right. */
-async function sweepDeliveredPayouts({ now = Date.now() } = {}) {
-  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*, payment:payment_id!inner(payout_after)').in('fulfillment_mode', ['local_delivery', 'shipping'])
-    .not('fulfillment_terms', 'is', null).eq('status', 'completed').gte('completed_at', new Date(now - 14 * 24 * 60 * 60 * 1000).toISOString()).eq('payment.payout_after', 'infinity').limit(200);
-  if (error) throw new Error(error.message);
+/** Delivered orders of the last two weeks whose payout waits longer than 48 hours after it. Answers how many were put right. */
+async function sweepDeliveredPayouts({ now = Date.now(), size = 500 } = {}) {
   let done = 0;
-  for (const order of data || []) if (await letPayoutRun(order)) done += 1; // eslint-disable-line no-await-in-loop -- few
-  return done;
+  for (let after = null; ;) {
+    let page = supabaseAdmin.from('BusinessOrder').select('*, payment:payment_id!inner(payout_after)').in('fulfillment_mode', ['local_delivery', 'shipping'])
+      .not('fulfillment_terms', 'is', null).eq('status', 'completed').gte('completed_at', new Date(now - 14 * 24 * 60 * 60 * 1000).toISOString())
+      .gt('payment.payout_after', new Date(now).toISOString()).order('id').limit(size);
+    if (after) page = page.gt('id', after);
+    const { data, error } = await page; // eslint-disable-line no-await-in-loop -- page by page
+    if (error) throw new Error(error.message);
+    for (const order of data) {
+      const waits = Date.parse(order.payment.payout_after);
+      // eslint-disable-next-line no-await-in-loop -- few
+      if (!(waits <= Date.parse(order.completed_at) + PAYOUT_AFTER_MS + 60 * 1000) && await letPayoutRun(order)) done += 1;
+    }
+    if (data.length < size) return done;
+    after = data[data.length - 1].id;
+  }
 }
 
 /**
