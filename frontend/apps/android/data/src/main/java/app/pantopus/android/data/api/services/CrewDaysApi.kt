@@ -435,6 +435,10 @@ interface CrewDayCrewApi {
     suspend fun jobs(
         @Path("businessId") businessId: String,
         @Query("date") date: String,
+        /** The day being changed, so that it isn't in its own way. */
+        @Query("day") dayId: String? = null,
+        /** The day's own date, when [date] is to be its rain date. */
+        @Query("rain_for") rainFor: String? = null,
     ): CrewDayJobsResponse
 
     /** A new day, as a draft or opened now. Route backend/routes/crewDays.js:135 */

@@ -443,6 +443,18 @@ data class CrewDayReturnDaysDto(
     @Json(name = "window_start") val windowStart: String? = null,
     @Json(name = "window_end") val windowEnd: String? = null,
     val text: String? = null,
+    /** Each of them with its own hours; null for a day from before the pilot. */
+    val dates: List<CrewDayReturnDayDto>? = null,
+)
+
+/** [atOnce] false: Pantopus is asked first whether somebody is on duty then. */
+@JsonClass(generateAdapter = true)
+data class CrewDayReturnDayDto(
+    val date: String = "",
+    @Json(name = "window_start") val windowStart: String = "",
+    @Json(name = "window_end") val windowEnd: String = "",
+    @Json(name = "hours_text") val hoursText: String? = null,
+    @Json(name = "at_once") val atOnce: Boolean = true,
 )
 
 @JsonClass(generateAdapter = true)
@@ -610,6 +622,9 @@ data class CrewDayCanAskDateDto(
     @Json(name = "until_text") val untilText: String = "",
     @Json(name = "first_date") val firstDate: String = "",
     @Json(name = "last_date") val lastDate: String = "",
+    /** The days and hours visits run for now; null: any day. */
+    @Json(name = "days_text") val daysText: String? = null,
+    @Json(name = "hours_text") val hoursText: String? = null,
     @Json(name = "card_text") val cardText: String = "",
     @Json(name = "total_cents") val totalCents: Int = 0,
     @Json(name = "card_last4") val cardLast4: String? = null,
