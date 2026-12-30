@@ -100,6 +100,12 @@ function commitmentCard(day, rows) {
   return { tone: 'info', title: now.label, body: `The day goes ahead with ${day.min_homes} homes by ${by}. If it falls short, you pay nothing.`, progress: null };
 }
 
+/** The invitation's: whoever isn't on the day yet. */
+function cardForNew(day, rows) {
+  const now = publicly.forNew(day, rows);
+  return now.key === 'closed' ? { tone: 'neutral', title: now.label, body: now.text, progress: null } : commitmentCard(day, rows);
+}
+
 const CLOSED_WORDS = {
   full: ['This day is full', 'Join the waitlist and we\'ll email you if a spot opens. No card needed.'],
   closed: ['Booking has closed', 'Ask the crew about another day.'],
@@ -139,8 +145,8 @@ async function invitation(code, user = null) {
   const [title, body] = CLOSED_WORDS[status] || [];
   return {
     // When a minimum was reached is a sign of the last home that came: said at the fixed times too.
-    ...offer(day), confirmed: publicly.goesAhead(day, publicly.lastTime(day.timezone)), availability: status, standing: status === 'open' ? publicly.standing(day, rows) : { key: status, label: title, text: body },
-    card: status === 'open' ? commitmentCard(day, rows) : { tone: 'neutral', title, body, progress: null },
+    ...offer(day), confirmed: publicly.goesAhead(day, publicly.lastTime(day.timezone)), availability: status, standing: status === 'open' ? publicly.forNew(day, rows) : { key: status, label: title, text: body },
+    card: status === 'open' ? cardForNew(day, rows) : { tone: 'neutral', title, body, progress: null },
     spots_left: null,
     book_by_line: status === 'full' ? null : bookBy(day, publicly.goesAhead(day, publicly.lastTime(day.timezone))), today: await walkUp.invitationView(day, facts?.name || 'The crew'), crew: store.publicCrew(facts), share_url: brought.marked(shareUrl(day), 'neighbor'), viewer, paid_routes: pilot.within(await paidRoutes.view('household'), 'household', day),
   };
@@ -319,7 +325,7 @@ async function nearby(points, userId, { limit = 10, service = null } = {}) {
     // eslint-disable-next-line no-await-in-loop -- a handful
     if (userId && (await blockService.isBlocked(userId, day.business_user_id) || (await days.crewAccess(day.business_user_id, userId)).hasAccess)) continue;
     const { price_options: _o, add_ons: _a, included: _i, excluded: _e, ...card } = offer(day);
-    out.push({ ...card, confirmed: publicly.goesAhead(day, publicly.lastTime(day.timezone)), standing: publicly.standing(day, rows), crew: store.publicCrew(facts.get(String(day.business_user_id))) });
+    out.push({ ...card, confirmed: publicly.goesAhead(day, publicly.lastTime(day.timezone)), standing: publicly.forNew(day, rows), crew: store.publicCrew(facts.get(String(day.business_user_id))) });
   }
   return out;
 }
@@ -495,7 +501,7 @@ async function crewDay(dayId, userId) {
       cancel: reader.canEdit && Boolean(words.callOff(day, rows)), repeat: reader.canEdit && ['done', 'cancelled', 'open', 'in_progress'].includes(day.status), share: ['open'].includes(day.status) },
     cancel_text: words.callOff(day, rows), paid_routes: paid, pilot: pilot.view(day.business_user_id, day), address_note_text: reader.canEdit || reader.onRoute ? people.NOTE : null, running_late: reader.canEdit || reader.onRoute ? late.preview(day, rows) : null, rain_check: reader.canEdit ? await rainCheck(day) : null,
     // What a home reads of it now, for the crew's preview.
-    public_standing: day.status === 'open' ? publicly.standing(day, rows) : null,
+    public_standing: day.status === 'open' ? publicly.forNew(day, rows) : null,
     past_customers: reader.canEdit && paid.open ? await hearAgain.count(day) : 0,
     invitations_opened: count || 0,
   };
