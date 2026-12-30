@@ -256,7 +256,11 @@ private fun CardYesSheet(
         },
     ) {
         if (saved && !waits) {
-            CrewDayIconLine(PantopusIcon.CreditCard, "Your new card is ready. It's saved for this visit only.", Modifier.testTag("crewDay.card.saved"))
+            CrewDayIconLine(
+                PantopusIcon.CreditCard,
+                "Your new card is ready. It's saved for this visit only.",
+                Modifier.testTag("crewDay.card.saved"),
+            )
             CrewDayButton(
                 "Choose another card",
                 viewModel::typeAnother,
