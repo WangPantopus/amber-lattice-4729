@@ -17,6 +17,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const { money, readByIds } = require('./businessMoney/shared');
 const { inStock, oldCount } = require('./businessCommerce/storefront');
 const { askedTime } = require('./businessDiscovery/askedTime');
+const { askedOf, saysSo } = require('./businessDiscovery/saysSo');
 
 const MIN_Q = 2;
 const MAX_Q = 80;
@@ -97,13 +98,14 @@ function textRank(item, text) {
  * The active items of these businesses that match the text. `orderableOnly` and `inStockOnly` are asked of the database.
  * `literal`: the words as they were typed, a day's name included. Where a day and no thing was asked for, everything that could be picked up.
  * `itemIds`: only these items, all of them that match. A price limit in the text is kept: an item without a price can't be
- * said to fit it. Throws when the catalog can't be read.
+ * said to fit it. "Gluten free" or "vegan": only what says so itself (businessDiscovery/saysSo.js). Throws when the catalog can't be read.
  */
 async function matchItems(businessIds, text, { kinds = null, orderableOnly = false, inStockOnly = false, itemIds = null, literal = false } = {}) {
   if (!businessIds.length) return [];
   const { mostCents } = priceLimit(text);
   const { anything } = askedTime(text, { days: true });
-  return readByIds(itemIds || businessIds, (ids) => {
+  const said = askedOf(text);
+  const rows = await readByIds(itemIds || businessIds, (ids) => {
     let query = supabaseAdmin.from('BusinessCatalogItem').select(MATCH_COLUMNS)
       .in(itemIds ? 'id' : 'business_user_id', ids).eq('status', 'active');
     query = anything ? query.in('kind', PICKED_UP) : query.textSearch('search_tsv', literal ? text : lookFor(text), { type: 'websearch', config: 'english' });
@@ -116,6 +118,7 @@ async function matchItems(businessIds, text, { kinds = null, orderableOnly = fal
     if (inStockOnly) query = query.not('in_stock', 'is', false).or('track_inventory.not.is.true,stock_quantity.is.null,stock_quantity.gt.0');
     return query.order('sort_order').limit(MAX_MATCHES_A_CHUNK);
   });
+  return said.length ? rows.filter((item) => saysSo(item, said)) : rows;
 }
 
 /** Which of these businesses take orders (their own setting). Throws when it can't be read. */
