@@ -35,6 +35,12 @@ const OPTIONAL = new Set([
   'services/dispatch/payments.js ./goods',
   // The same module answers a read of an item between two people; until it is merged there are none to read.
   'services/dispatch/views.js ./goods',
+  // Crew Day: the comparison of the money, what was settled in writing, the journey and the risk preview come in pull requests of their
+  // own. Until each is there its staff page answers 404, and without the comparison no new paid day opens.
+  'services/crewDay/checks.js ./moneyCheck',
+  'services/crewDay/checks.js ./moneySettled',
+  'services/crewDay/checks.js ./journey',
+  'services/crewDay/checks.js ./riskPreview',
 ]);
 
 // A require inside a comment isn't one.
