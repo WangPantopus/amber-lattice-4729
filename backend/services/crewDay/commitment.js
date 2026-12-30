@@ -10,8 +10,12 @@
  *    bank's dispute counts from its first day until it is decided, however old the charge is and whatever went back.
  *  - The money set aside is worth nothing without a dated check of at most seven days ago. A larger set of limits counts only
  *    once the checked money covers all of it.
- *  - Anything new stops at $200 of loss, added up over the whole pilot, and at the first dispute. A complete review by staff and
- *    a later date set by the founder open it again, for what that review names and nothing after it.
+ *  - Two stops, each by itself. DISPUTES: anything new stops at the first one. A complete review by staff and a later date set by
+ *    the founder open it again, for the disputes that review names and nothing after it.
+ *  - LOSS: anything new stops at $200 that Pantopus is out of pocket on, added up over the whole pilot from its first day. No
+ *    review, date, month, top-up or restart changes that sum: only money that really came back does. Once it was reached it is
+ *    remembered (./lossStop.js), and when money that came back brings the sum below it, a review and the founder's date are
+ *    needed too, both later than that. More than $200 is a decision of its own, made here in the code and never by a setting.
  *  - Whatever is unset, unreadable, out of date or doubtful counts as closed.
  *
  * Settings, all the founder's:
@@ -88,6 +92,15 @@ function lossOf(charge) {
   const fees = charge.dispute ? RULES.dispute_fee_cents + (charge.contested && charge.dispute !== 'won' ? RULES.contest_fee_cents : 0) : 0;
   return Math.max(0, -(charge.cents - charge.back_cents - charge.crew_cents - charge.card_fee_cents - fees - (charge.more_cents || 0)));
 }
+/**
+ * The same with what came back apart: { lost_cents, recovered_cents, loss_cents }, the first less the second is the third. A dispute
+ * that is open has cost nothing yet, and hides nothing that was lost before it. `recovered_cents` of the charge: what the crew really gave back.
+ */
+function lossesOf(charge) {
+  const known = charge.disputed ? { ...charge, dispute: null, more_cents: 0 } : charge;
+  const [lost, loss] = [lossOf({ ...known, crew_cents: known.crew_cents + (known.recovered_cents || 0) }), lossOf(known)];
+  return { lost_cents: lost, recovered_cents: lost - loss, loss_cents: loss };
+}
 
 /** What a review has to say before it counts. The rest, what is at risk and the money set aside, is written down with it by the server. */
 const REVIEW = { cause: 'What happened, and why?', remedy: 'What changes, so that it doesn\'t happen again?', decision: 'What did the founder decide?', next_review: 'When is the next review?' };
@@ -95,17 +108,31 @@ const REVIEW = { cause: 'What happened, and why?', remedy: 'What changes, so tha
 const missingIn = (review) => Object.keys(REVIEW).filter((key) => (key === 'next_review' ? !/^\d{4}-\d{2}-\d{2}$/.test(String(review?.[key] || '')) : String(review?.[key] || '').trim().length < 10));
 
 /**
- * What stops everything new: [{ key, text }]. `reviews`: complete ones, the newest first, each { at, disputes, loss_cents }. A review
- * counts only once the founder's own date lies after it.
+ * What stops everything new: [{ key, needs, text }]. `needs`: what has to come next, 'recovery', 'review' or 'founder'. `reviews`: complete
+ * ones, the newest first, each { at, disputes }. A review counts only once the founder's own date lies after it. `remembered`: the last
+ * time the losses reached their limit or fell below it again, { state: 'reached'|'under', at }, or null when they never reached it.
  */
-function stops({ disputes, loss_cents: loss, reviews }, config, now = Date.now()) {
+function stops({ disputes, loss_cents: loss, reviews, remembered = null }, config, now = Date.now()) {
   const opened = config.reopened_at && config.reopened_at <= now ? config.reopened_at : null;
   const seen = opened ? reviews.find((review) => Date.parse(review.at) <= opened) : null;
+  const newest = reviews[0] || null;
   const fresh = disputes.filter((id) => !(seen?.disputes || []).includes(id));
   const out = [];
-  if (fresh.length && RULES.stops_at_first_dispute) out.push({ key: 'dispute', disputes: fresh, text: `${fresh.length === 1 ? 'A bank\'s dispute hasn\'t' : `${fresh.length} bank disputes haven't`} been reviewed.` });
-  if (loss - (seen?.loss_cents || 0) >= config.max_loss_cents) out.push({ key: 'loss', loss_cents: loss, text: 'The pilot\'s losses reached their limit.' });
+  if (fresh.length && RULES.stops_at_first_dispute) {
+    const named = fresh.every((id) => (newest?.disputes || []).includes(id));
+    out.push({ key: 'dispute', disputes: fresh, needs: named ? 'founder' : 'review', text: `${fresh.length === 1 ? 'A bank\'s dispute' : `${fresh.length} bank disputes`} ${named ? `${fresh.length === 1 ? 'was' : 'were'} reviewed and ${fresh.length === 1 ? 'waits' : 'wait'} for the founder.` : `${fresh.length === 1 ? 'hasn\'t' : 'haven\'t'} been reviewed.`}` });
+  }
+  if (loss >= config.max_loss_cents) {
+    out.push({ key: 'loss', loss_cents: loss, needs: 'recovery', text: 'The pilot\'s losses reached their limit. Nothing new is taken until money that came back brings them below it. A review alone changes nothing.' });
+  } else if (remembered) {
+    // Below the limit again, or not yet written down as such: closed until both the review and the founder's date are later.
+    const since = remembered.state === 'under' ? Date.parse(remembered.at) : Infinity;
+    if (!(seen && Date.parse(seen.at) > since)) {
+      const needs = newest && Date.parse(newest.at) > since ? 'founder' : 'review';
+      out.push({ key: 'loss', loss_cents: loss, needs, text: `The pilot's losses reached their limit and are below it again. Nothing new is taken until ${needs === 'founder' ? 'the founder opens it: the review since then is written' : 'a new review is written and the founder opens it after that'}.` });
+    }
+  }
   return out;
 }
 
-module.exports = { RULES, REVIEW, configured, ceiling, counts, atRisk, lossOf, missingIn, stops };
+module.exports = { RULES, REVIEW, configured, ceiling, counts, atRisk, lossOf, lossesOf, missingIn, stops };
