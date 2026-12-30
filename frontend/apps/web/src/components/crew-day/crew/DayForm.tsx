@@ -238,7 +238,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
     return Math.max(0, Math.floor((to - from - taken) / form.minutes_per_home));
   }, [useTime, form.minutes_per_home, form.window_start, form.window_end, form.busy]);
   // Filling a gap: as many homes as fit in the time that is left, until the crew picks a number itself.
-  const ownHomes = useRef(!fill || Boolean(kept) || saved);
+  const ownHomes = useRef(!fill || Boolean(kept) || saved || Boolean(first?.capacity));
   const usualHomes = useRef(start.capacity);
   useEffect(() => { if (!ownHomes.current && date && fits !== null) setForm((now) => ({ ...now, capacity: Math.max(1, Math.min(fits, usualHomes.current)) })); }, [fits, date]);
   const service = list.services.find((s) => s.key === form.service);
@@ -382,7 +382,8 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
     </>
   );
   // Around jobs it has anyway the crew comes whoever books, so that isn't asked.
-  const commitment = can('commitment') && !fill && (
+  // A gap is a trip the crew makes anyway. Only when the pilot asks for a minimum is it said and shown.
+  const commitment = can('commitment') && (!fill || form.commitment === 'conditional') && (
     <fieldset className="space-y-2"><legend className="mb-1.5 text-sm font-semibold text-app-text">Are you already coming here?</legend>
       <Choice crew name="crew-day-commitment" checked={form.commitment === 'guaranteed'} onChange={() => set({ commitment: 'guaranteed' })} title="Yes, I have a job nearby" detail="You come whoever books. One home is enough." />
       <Choice crew name="crew-day-commitment" checked={form.commitment === 'conditional'} onChange={() => { const homes = Math.max(2, Math.min(form.min_homes ?? 3, max)); set({ commitment: 'conditional', min_homes: homes, capacity: Math.max(homes, form.capacity) }); }} title="No, it's a separate trip" detail="It goes ahead only with enough homes. If it falls short, nobody pays." /></fieldset>
