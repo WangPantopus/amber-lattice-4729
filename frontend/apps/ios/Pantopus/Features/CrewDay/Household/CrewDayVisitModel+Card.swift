@@ -34,39 +34,40 @@ extension CrewDayVisitModel {
     /// The refusal may mean that the terms, or the visit, are others by now. None of them asked the bank for a hold that stands.
     private static let refused: Set<String> = [
         "QUOTE_CHANGED", "REVIEW_PAYMENT", "HOLD_CHANGING", "HOLD_STAYS", "NOT_EDITABLE",
-        "CARD_DECLINED", "PAYMENT_METHOD_INVALID", "TIME_TAKEN", "NO_TIME_TODAY"
+        "CARD_DECLINED", "PAYMENT_METHOD_INVALID", "TIME_TAKEN", "NO_TIME_TODAY", "TRY_CLOSED", "TRY_CHANGED"
     ]
 
     /// Another card, with the yes to the terms that stood beside the button; none for a server that asks for none.
     func changeCard(_ yes: CrewDayYes?) async {
         guard !cardTerms.isReading, !cardTerms.isShut else { return }
-        let (visitId, wasAsking, pays) = (id, visit?.isAskingCard == true, visit?.status == "payment_failed")
+        let (visitId, wasAsking, isDue) = (id, visit?.isAskingCard == true, visit?.status == "payment_failed")
+        // A hold is noted where the server takes its number. An older one takes the same tap once more.
+        let pays = isDue || visit?.tries?.contains("card") == true
         guard !pays || unsure == nil else { return }
         let booking = await card.run(
             visitId: visitId,
             isWanted: { self.sheet == .card },
             send: { setupId in
                 let tap = CrewDayEndpoints.card(visit: visitId, .init(setupIntentId: setupId, yes: yes))
-                let answer: CrewDayVisitAnswer = try await APIClient.shared.request(pays ? self.noted("card", tap) : tap)
-                self.noteBank(answer)
-                return answer
+                return try await self.told(APIClient.shared.request(pays ? self.noted(isDue ? "card" : "hold", tap) : tap))
             }
         )
-        if pays, card.isUnsure || (card.bankSaidYes && booking?.status == "payment_failed") {
+        let isOpen = card.lastError.map(leavesOpen) ?? (isDue && card.bankSaidYes && booking?.status == "payment_failed")
+        if pays, isOpen {
             // No second try stands beside those words.
             cardTerms.isShut = true
-            await lost("card", card.lastError, asksBank: card.askedBank)
+            await lost(isDue ? "card" : "hold", card.lastError, asksBank: card.askedBank)
             sheet = nil
             return
         }
-        if pays { answered() }
+        if pays, let error = card.lastError { isOver(error) } else if pays { answered() }
         if let booking {
             took(booking, done: nil)
             problem = card.problem
         } else if let refusal = card.refusal, Self.refused.contains(refusal) {
             // The card's own refusal says nothing against the terms.
             cardTerms.isOld = !["CARD_DECLINED", "PAYMENT_METHOD_INVALID"].contains(refusal)
-            cardTerms.isShut = ["HOLD_CHANGING", "HOLD_STAYS"].contains(refusal)
+            cardTerms.isShut = ["HOLD_CHANGING", "HOLD_STAYS"].contains(refusal) || pending != nil
             await readTerms(leaves: yes != nil || wasAsking)
         }
     }
@@ -86,4 +87,16 @@ extension CrewDayVisitModel {
             problem = card.problem
         }
     }
+
+    /// An answer to a noted tap: with an open end it counts as none.
+    func told(_ answer: CrewDayVisitAnswer) throws -> CrewDayVisitAnswer {
+        if leavesOpen(answer.attempt) { throw CrewDayOpenEnd(text: answer.attempt?.text) }
+        noteBank(answer)
+        return answer
+    }
+}
+
+/// The server took the tap, and nobody knows its end yet.
+struct CrewDayOpenEnd: Error {
+    let text: String?
 }

@@ -17,8 +17,7 @@ final class CrewDayCardFlow {
     var problem: String?
     /// The code of the last refusal, where the server gave one.
     private(set) var refusal: String?
-    /// The card was sent and no clear answer came: it may still have been charged.
-    private(set) var isUnsure = false
+    /// What went wrong last.
     private(set) var lastError: (any Error)?
     /// The last one went on to the bank's own page.
     private(set) var askedBank = false
@@ -55,19 +54,16 @@ final class CrewDayCardFlow {
     ) async -> CrewDayVisitDTO? {
         guard !isWorking else { return nil }
         isWorking = true
-        (problem, refusal, isUnsure, lastError, askedBank) = (nil, nil, false, nil, false)
+        (problem, refusal, lastError, askedBank) = (nil, nil, nil, false)
         defer { isWorking = false }
-        var wasSent = false
         do {
             guard let setup = try await card(for: visitId, isWanted: isWanted) else { return nil }
-            wasSent = true
             let answer = try await send(setup)
             saved = nil
             return try await finish(answer, visitId: visitId)
         } catch {
             problem = CrewDayErrors.message(error)
             (refusal, lastError) = (CrewDayErrors.code(error), error)
-            isUnsure = wasSent && CrewDayErrors.leavesOpen(error)
             // Another card is needed: the sheet is for a new one again.
             if ["CARD_DECLINED", "PAYMENT_METHOD_INVALID", "EXTRA_CARD_FAILED"].contains(refusal ?? "") { saved = nil }
             return nil
@@ -82,7 +78,7 @@ final class CrewDayCardFlow {
     }
 
     func forget() {
-        (saved, refusal, isUnsure) = (nil, nil, false)
+        (saved, refusal, lastError) = (nil, nil, nil)
     }
 
     private func card(
