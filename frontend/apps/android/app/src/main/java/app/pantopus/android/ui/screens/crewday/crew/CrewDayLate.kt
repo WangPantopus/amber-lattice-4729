@@ -1,5 +1,7 @@
 package app.pantopus.android.ui.screens.crewday.crew
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -8,24 +10,69 @@ import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayLateChoiceDto
+import app.pantopus.android.data.api.models.crewday.CrewDayLateHomeDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
+import app.pantopus.android.ui.screens.crewday.CrewDayProblem
+import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
+import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
+import app.pantopus.android.ui.theme.Spacing
 
-/** Refused: the crew would arrive after the hours this home agreed to. */
+/** "On our way" outside the hours a home agreed to: it was asked whether later is fine, or it can't be reached today. */
+internal const val HOME_ASKED = "HOME_ASKED"
 internal const val OUTSIDE_WINDOW = "OUTSIDE_WINDOW"
+internal const val NEW_TIME = "new_time"
+private const val RELEASE = "release"
+private const val CANNOT = "cannot"
 
-/** Homes a late crew can't reach in the hours they agreed to; [text] is null where the page already says why. */
+/** The group of a home that has dates to pick from. */
+private const val PICKING = "waiting"
+
+/** Homes a late crew can't reach today; [text] is null where the page already says why. */
 data class CrewDayOutOfReach(
     val text: String?,
-    val homeIds: List<String>,
+    val homes: List<CrewDayLateHomeDto>,
 )
 
-/** Each of those homes with the way to offer it another day. It stays as it is until it says yes, and goes from here once it was asked. */
+internal fun List<CrewDayLateHomeDto>.outOfReach(): List<CrewDayLateHomeDto> = filter { it.kind == CANNOT }
+
+private val USUAL = listOf(15, 30, 60, 90)
+
+/** Each delay with what it does, before it is tapped: who hears it, who is asked first, and who can't be reached today. */
+@Composable
+internal fun LateSheet(
+    choices: List<CrewDayLateChoiceDto>,
+    busy: String?,
+    problem: String?,
+    onLate: (Int) -> Unit,
+    onClose: () -> Unit,
+) {
+    CrewDaySheet("Running late", onClose, "crewDay.late", subhead = "Every home still waiting on this route hears about it.") {
+        choices.ifEmpty { USUAL.map { CrewDayLateChoiceDto(it) } }.forEach { choice ->
+            val key = "${CrewDayBoardViewModel.LATE}${choice.minutes}"
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+                CrewDayButton(
+                    "${choice.minutes} minutes",
+                    { onLate(choice.minutes) },
+                    Modifier.testTag("crewDay.late.${choice.minutes}"),
+                    CrewDayButtonStyle.Secondary,
+                    busy = busy == key,
+                    enabled = busy == null || busy == key,
+                )
+                choice.text?.let { CrewDayQuiet(it) }
+            }
+        }
+        CrewDayProblem(problem)
+    }
+}
+
+/** Each of those homes with the way to offer it another day. Its visit stays until it says yes, and it goes from here once it was asked. */
 @Composable
 internal fun OutOfReach(
     day: CrewDayDetailDto,
@@ -34,27 +81,32 @@ internal fun OutOfReach(
 ) {
     val late by viewModel.outOfReach.collectAsStateWithLifecycle()
     val now = late ?: return
-    val homes = day.everyHome().filter { it.id in now.homeIds && it.has(NEW_TIME) && it.state.group != ASKED }
+    val page = day.everyHome()
+    val homes =
+        now.homes.mapNotNull { said ->
+            page.firstOrNull { it.id == said.id && it.has(NEW_TIME) && it.state.group != PICKING }?.let { it to said.text }
+        }
     if (homes.isEmpty()) return
-    CrewDayCard(title = "Too late for the agreed hours", modifier = Modifier.testTag("crewDay.outOfReach")) {
+    CrewDayCard(title = "Out of reach today", modifier = Modifier.testTag("crewDay.outOfReach")) {
         now.text?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
-        homes.forEach { home ->
-            Text(home.address?.line ?: home.label, style = smallBold, color = PantopusColors.appText)
-            CrewDayButton(
-                "Offer another day",
-                { actions.onOpenHome(home.id, NEW_TIME) },
-                Modifier.testTag("crewDay.outOfReach.${home.id}"),
-                CrewDayButtonStyle.Secondary,
-                PantopusIcon.CalendarClock,
-            )
+        homes.forEach { (home, why) ->
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                Text(home.address?.line ?: home.label, style = smallBold, color = PantopusColors.appText)
+                why?.let { CrewDayQuiet(it) }
+                CrewDayButton(
+                    "Offer another day",
+                    { actions.onOpenHome(home.id, NEW_TIME) },
+                    Modifier.testTag("crewDay.outOfReach.${home.id}"),
+                    CrewDayButtonStyle.Secondary,
+                    PantopusIcon.CalendarClock,
+                )
+                if (home.has(RELEASE)) {
+                    CrewDayButton("Release this home", { actions.onOpenHome(home.id, RELEASE) }, style = CrewDayButtonStyle.Quiet)
+                }
+            }
         }
     }
 }
 
 private fun CrewDayDetailDto.everyHome(): List<CrewDayHomeDto> =
     (routes.flatMap { it.stops + it.offRoute } + groups.flatMap { it.homes }).distinctBy { it.id }
-
-internal const val NEW_TIME = "new_time"
-
-/** The group of a home that has dates to pick from. */
-private const val ASKED = "waiting"

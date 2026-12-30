@@ -192,7 +192,7 @@ private fun ComeBackSheet(
     onClose: () -> Unit,
 ) {
     val days = home.problem?.returnDays
-    val last = runCatching { LocalDate.parse(days?.last.orEmpty()) }.getOrNull()
+    val last = runCatching { LocalDate.parse(days?.until.orEmpty()) }.getOrNull()
     var date by rememberSaveable { mutableStateOf("") }
     var start by rememberSaveable { mutableStateOf(days?.windowStart ?: home.day?.windowStart ?: "09:00") }
     var end by rememberSaveable { mutableStateOf(days?.windowEnd ?: home.day?.windowEnd ?: "11:00") }

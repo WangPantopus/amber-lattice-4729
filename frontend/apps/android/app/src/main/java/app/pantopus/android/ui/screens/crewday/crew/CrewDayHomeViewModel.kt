@@ -197,12 +197,20 @@ class CrewDayHomeViewModel
         /** The last "On our way" was refused because the home agreed to earlier hours. */
         val outOfReach: StateFlow<Boolean> = _outOfReach.asStateFlow()
 
-        fun onTheWay(minutes: Int) =
-            step("on_the_way", TOLD) {
-                repository.arriving(id, minutes).also {
-                    _outOfReach.value = (it as? NetworkResult.Failure)?.error?.crewDayCode == OUTSIDE_WINDOW
+        fun onTheWay(minutes: Int) {
+            var said = TOLD
+            stepSaying("on_the_way", { said }) {
+                val sent = repository.arriving(id, minutes)
+                val refused = (sent as? NetworkResult.Failure)?.error
+                _outOfReach.value = refused?.crewDayCode == OUTSIDE_WINDOW
+                if (refused?.crewDayCode == HOME_ASKED) {
+                    said = refused.crewDayMessage
+                    repository.home(id)
+                } else {
+                    sent
                 }
             }
+        }
 
         fun startWork() = step("start") { repository.startWork(id) }
 

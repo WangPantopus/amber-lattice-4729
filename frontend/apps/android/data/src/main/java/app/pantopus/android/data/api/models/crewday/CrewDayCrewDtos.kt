@@ -315,6 +315,8 @@ data class CrewDayHomeDto(
     @Json(name = "has_access_note") val hasAccessNote: Boolean = false,
     /** When they open for this reader ("Opens Wed, Jan 13 at 5 PM"); null once open, or when they won't. */
     @Json(name = "address_opens_text") val addressOpensText: String? = null,
+    /** Until when this home agreed to be visited: "until 12 PM". */
+    @Json(name = "agreed_until_text") val agreedUntilText: String? = null,
     @Json(name = "access_opens_text") val accessOpensText: String? = null,
     val problem: CrewDayHomeProblemDto? = null,
     val extra: CrewDayExtraDto? = null,
@@ -485,6 +487,8 @@ data class CrewDayDetailDto(
     @Json(name = "rain_check") val rainCheck: CrewDayRainCheckDto? = null,
     /** Null from a server without the pilot's limits. */
     val pilot: CrewDayPilotDto? = null,
+    /** Null where a late crew moves every home alike: an older server, or a day from before the pilot. */
+    @Json(name = "running_late") val runningLate: CrewDayRunningLateDto? = null,
     val can: CrewDayCanDto = CrewDayCanDto(),
     /** What calling the day off does, said before it is confirmed. */
     @Json(name = "cancel_text") val cancelText: String? = null,
@@ -504,10 +508,30 @@ data class CrewDayReachDto(
     val sent: Int = 0,
     val invited: Int = 0,
     val moved: Int = 0,
-    /** Running late: the homes that can't be reached any more in the hours they agreed to, by id. */
-    val outside: List<String> = emptyList(),
-    /** What is to be done about them, in the server's words. */
+    /** Running late, in one sentence; null from an older server, which only counts [moved]. */
     val text: String? = null,
+    /** Running late: what became of each home that waited. */
+    val homes: List<CrewDayLateHomeDto> = emptyList(),
+)
+
+/** One home of a late crew. [kind]: `told` the new time, `asked` whether later is fine, or `cannot` be reached today. */
+@JsonClass(generateAdapter = true)
+data class CrewDayLateHomeDto(
+    val id: String = "",
+    val kind: String = "",
+    val text: String? = null,
+)
+
+/** What a delay of [minutes] would do, in the server's words, before anybody taps it. */
+@JsonClass(generateAdapter = true)
+data class CrewDayLateChoiceDto(
+    val minutes: Int = 0,
+    val text: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayRunningLateDto(
+    val choices: List<CrewDayLateChoiceDto> = emptyList(),
 )
 
 /** Every step on a day answers the day as it is now. */

@@ -164,10 +164,13 @@ internal const val USUAL_ARRIVAL = 20
 @Composable
 internal fun ArrivalPicker(
     minutes: Int,
+    /** "until 12 PM"; null from an older server. */
+    agreed: String?,
     onMinutes: (Int) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         CrewDayHeading("Arriving in about", style = smallBold)
+        agreed?.let { CrewDayQuiet("They agreed to a visit $it.") }
         FlowRow(
             modifier = Modifier.selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
@@ -191,7 +194,7 @@ private fun ArrivingSheet(
     val late by viewModel.outOfReach.collectAsStateWithLifecycle()
     var minutes by rememberSaveable { mutableIntStateOf(USUAL_ARRIVAL) }
     CrewDaySheet("On our way", onClose, "crewDay.arriving", subhead = home.address?.line ?: home.label) {
-        ArrivalPicker(minutes) { minutes = it }
+        ArrivalPicker(minutes, home.agreedUntilText) { minutes = it }
         CrewDayProblem(problem)
         CrewDayButton("Tell this home", { viewModel.onTheWay(minutes) }, Modifier.testTag("crewDay.arriving.send"), busy = working)
         if (late && problem != null && home.has(NEW_TIME)) {

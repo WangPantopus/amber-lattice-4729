@@ -438,7 +438,8 @@ data class CrewDayCaseCanDto(
 @JsonClass(generateAdapter = true)
 data class CrewDayReturnDaysDto(
     val first: String = "",
-    val last: String = "",
+    /** The last one, included. */
+    val until: String = "",
     @Json(name = "window_start") val windowStart: String? = null,
     @Json(name = "window_end") val windowEnd: String? = null,
     val text: String? = null,
