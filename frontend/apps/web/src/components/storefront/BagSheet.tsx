@@ -56,7 +56,7 @@ const wentThrough = (guest: boolean) => `Your last order here went through. ${gu
 const cameToNothing = (order: Known) => !['open', 'in'].includes(became(order));
 
 /** Where a card is being authorized, for an order the server holds. */
-interface Paying { orderId: string; guestToken: string | null; secret: string; publishableKey: string | null; totalText: string }
+interface Paying { orderId: string; guestToken: string | null; secret: string; publishableKey: string | null; totalText: string; items: number; pickup: string; words: string }
 
 function useSettled<T>(value: T, ms: number): T {
   const [settled, setSettled] = useState(value);
@@ -394,7 +394,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
       keepPurchase(`order:${made.order.id}`, { requestId: purchase.requestId, what: made.order.id, email, name, ...(token ? { receiptToken: token } : {}), orderId: made.order.id, contents });
       if (made.payment) {
         rememberCheckout(businessId, made.order.id);
-        setPaying({ orderId: made.order.id, guestToken: token, secret: made.payment.payment_intent_client_secret, publishableKey: made.payment.publishable_key, totalText: made.order.amount_due_text ?? made.order.total_text });
+        setPaying({ orderId: made.order.id, guestToken: token, secret: made.payment.payment_intent_client_secret, publishableKey: made.payment.publishable_key, totalText: made.order.amount_due_text ?? made.order.total_text,
+          items: made.order.items.reduce((n, item) => n + item.quantity, 0), pickup: made.order.scheduled_pickup_text ? `Pickup ${made.order.scheduled_pickup_text}` : `Pickup, ready in about ${priced.estimated_prep_minutes} min`,
+          words: priced.before_you_pay?.card ?? `Your card is held now and charged only when ${businessName} accepts.` });
       } else if (became(made.order) === 'open') {
         // Nothing to hold on a card, and not sent yet: it stays on file with its bag, and the same tap goes on with it.
         setMessage({ tone: 'error', text: MAYBE_ORDERED });
@@ -460,25 +462,26 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   };
 
   // Before the button it is about, in the bag and again beside the card.
-  const cancelLine = wayIn === 'assistant' && priced?.cancel_line
+  const cancelLine = wayIn === 'assistant' && priced?.cancel_line && !priced.before_you_pay
     ? <p className="mb-2 text-center text-sm font-semibold text-app-text" data-testid="bag-cancel-line">{priced.cancel_line}</p> : null;
 
   if (paying) {
     const dark = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
     return (
-      <Drawer title="Pay by card" onBack={() => void backToBag()} onClose={leave} locked={cardBusy}>
+      <Drawer title="Payment" onBack={() => void backToBag()} onClose={leave} locked={cardBusy}>
         <div className="space-y-4" data-testid="bag-card-step">
-          <div className="flex items-baseline justify-between">
-            <span className="text-sm text-app-text-secondary">{businessName} · Pickup</span>
-            <span className="text-lg font-bold tabular-nums text-app-text">{paying.totalText}</span>
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-app-border p-3">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-app-text">{paying.items} {paying.items === 1 ? 'item' : 'items'} from {businessName}</p>
+              <p className="text-sm text-app-text-secondary">{paying.pickup}</p>
+            </div>
+            <span className="shrink-0 text-lg font-bold tabular-nums text-app-text">{paying.totalText}</span>
           </div>
-          <p className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text">
-            Your card is authorized now and charged only when {businessName} accepts. If it can’t take the order, the hold is released.
-          </p>
+          <p className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text" data-testid="before-you-pay">{paying.words}</p>
           {cancelLine}
           <PayWithStripe
             sheet={{ client_secret: paying.secret, publishable_key: paying.publishableKey, quote: { total_text: paying.totalText } }}
-            payLabel={`Authorize ${paying.totalText} and place order`}
+            payLabel={`Place order · ${paying.totalText}`}
             afterDecline="You weren’t charged."
             appearance={dark ? NIGHT : undefined}
             returnUrl={`${window.location.origin}${orderPage(paying.orderId, guest)}`}
@@ -527,8 +530,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     : !priced ? (previewFailed ? 'We couldn’t get your total' : 'Getting your total…')
     : couponOut ? 'Review the new total to go on'
     : !guestReady && mode === 'prepaid' ? 'Add your name and email to go on'
-      : mode === 'prepaid' && priced.payment_required === false ? 'Place order · Nothing left to pay'
-      : mode === 'prepaid' ? `Continue to payment · ${priced.amount_due_text ?? priced.total_text}` : `Place pickup order · Pay ${priced.total_text} there`;
+      : mode === 'prepaid' && priced.payment_required === false ? `Place order · ${priced.amount_due_text ?? '$0.00'} due`
+      : mode === 'prepaid' ? `Continue to payment · ${priced.amount_due_text ?? priced.total_text}` : `Place order · Pay ${priced.total_text} at pickup`;
 
   // Beside the button that was tapped: at the end of a long bag it would be out of sight.
   const said = message && <p role="alert" className={`mb-3 rounded-xl border p-3 text-sm ${message.tone === 'error' ? 'border-red-200 bg-red-50 text-red-800' : 'border-violet-200 bg-violet-50 text-app-text'}`} data-testid="bag-message">{message.text}{message.orderId && <> <Link href={orderPage(message.orderId, true)} className="font-semibold underline">See that order</Link></>}</p>;
@@ -558,7 +561,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
             {busy ? 'One moment…' : button}
           </button>
           {ready.length > 0 && <p className="mt-2 text-center text-xs text-app-text-secondary">
-            {mode !== 'prepaid' ? `Nothing is charged online. ${businessName} confirms your order before making it.`
+            {priced?.before_you_pay ? priced.before_you_pay.bag
+              : mode !== 'prepaid' ? `Nothing is charged online. ${businessName} confirms your order before making it.`
               // A reward that covers the whole order leaves no card to charge.
               : priced?.payment_required === false && !priced.gift_card?.applied ? `There’s nothing to pay. ${businessName} confirms your order before making it.`
                 : `Your ${priced?.payment_required === false ? 'gift card' : 'card'} is charged only when ${businessName} accepts.`}
