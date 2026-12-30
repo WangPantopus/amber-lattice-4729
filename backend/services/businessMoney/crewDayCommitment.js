@@ -32,6 +32,27 @@ function checkLosses(state) {
     || (history.length && history[0]?.state !== 'under')) throw closed();
 }
 
+// Read the crew from the booking, never from the request. The database
+// revision covers both the booking and its day, including a change of crew.
+// Keep unassigned exposure against either limit until its owner is known.
+async function effectiveCeiling(target, state) {
+  const { config, counted, outstanding_cents: outstanding, ceiling_cents: pilot } = state;
+  if (!config.business || typeof commitment.businessCeiling !== 'function') throw closed();
+  const { data, error } = await db.from('CrewDayBooking').select('day:crew_day_id(business_user_id)')
+    .eq('id', target).maybeSingle();
+  const owner = data?.day?.business_user_id;
+  if (error || !owner) throw unsure();
+  const { cents } = commitment.businessCeiling(config, owner);
+  if (!whole(cents) || cents > pilot) throw unsure();
+  const used = counted.reduce((risk, row) => (
+    !row.business_user_id || row.business_user_id === owner ? risk + row.risk_cents : risk
+  ), 0);
+  if (used >= cents) throw closed();
+  // The lock subtracts global outstanding. Pass it only the smaller of the
+  // two remaining allowances, expressed against that same global total.
+  return outstanding + Math.min(pilot - outstanding, cents - used);
+}
+
 async function rpc(name, args) {
   const { data, error } = await db.rpc(name, args);
   if (error || data == null) throw unsure();
@@ -71,15 +92,17 @@ async function checkCommitment({ key, target, attemptId, expectedVersion, charge
     checkLosses(state);
     if (!whole(outstanding) || !whole(ceiling) || !whole(config.extra_cents)
       || ceiling !== commitment.ceiling(config) || !config.funding.good_until
-      || counted.some(row => !whole(row.cents) || row.risk_cents !== commitment.atRisk(row, config))
+      || counted.some(row => !whole(row.risk_cents) || !whole(row.cents) || row.risk_cents !== commitment.atRisk(row, config))
       || counted.reduce((sum, row) => sum + row.risk_cents, 0) !== outstanding) throw unsure();
     if (counted.some(row => row.key === key)) throw changed();
-    if (commitment.atRisk(charges[0], config) > ceiling - outstanding) throw closed();
+    const limit = await effectiveCeiling(target, state);
+    const added = commitment.atRisk(charges[0], config);
+    if (!whole(added) || added > limit - outstanding) throw closed();
 
     const result = await rpc('check_crew_day_commitment', {
       p_booking: target, p_updated_at: updatedAt, p_quote: quoteNo ?? null, p_extra: extraId ?? null,
       p_cents: charges[0].cents, p_mark: attemptId, p_inputs: inputs, p_valid_through: config.funding.good_until,
-      p_outstanding: outstanding, p_overhead: config.extra_cents, p_ceiling: ceiling,
+      p_outstanding: outstanding, p_overhead: config.extra_cents, p_ceiling: limit,
     });
     if (result === 'claimed') return attemptId;
     if (result === 'changed') throw changed();
