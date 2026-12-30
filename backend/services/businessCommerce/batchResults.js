@@ -7,8 +7,8 @@
  * Only the shop's own orders are in it, which it sees one by one in its queue. Who bought, who came back and anything about another
  * shop are not. An earlier round stands beside it and proves nothing: what else was different that day isn't known.
  *
- * Money is this item's part of each order, without tax and tip: its share of the discount, of what went back and of the fees is its
- * share of the order. For people who may see money only (`finance`).
+ * Money is this item's part of each order, without tax and tip (orderTender.goodsOf): its share of the discount, of what went back
+ * and of the fees is its share of the order. For people who may see money only (`finance`).
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -26,17 +26,17 @@ const EARLIER = 5;
 const KEPT = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full']);
 const HELD = new Set(['authorize_pending', 'authorized', 'capture_pending']);
 const OPEN = ['placed', 'accepted', 'preparing', 'ready'];
-const ORDER = 'id, business_user_id, status, payment_mode, subtotal_cents, discount_cents, total_cents, payment_id, gift_card_id, gift_card_applied_cents, placed_at, accepted_at, '
+const ORDER = 'id, business_user_id, status, payment_mode, subtotal_cents, discount_cents, tax_cents, tip_cents, total_cents, payment_id, gift_card_id, gift_card_applied_cents, placed_at, accepted_at, '
   + 'created_at, pickup_code_required, pickup_proof, handed_over_by_user_id, counter_paid_at';
 
-/** This batch and the ones before it, the newest first, each with the time its orders came in: { round, from, until, tz, count, start, end }. */
+/** This batch and the ones before it, the newest first, each with the time its orders came in and, until the next one, its mail: { round, from, until, tz, count, start, end, next }. */
 function roundsOf(batch) {
   const all = [batch, ...(batch.before || [])].filter((one) => one.opened_at).slice(0, EARLIER + 1);
   return all.map((one, i) => {
     const next = i === 0 ? Infinity : Date.parse(all[i - 1].opened_at);
     const over = one.closed_at ? Date.parse(one.closed_at) : Date.parse(one.order_until);
     return { round: one.round || 1, from: one.from, until: one.until, tz: batch.tz, count: Number.isSafeInteger(one.count) ? one.count : null,
-      start: Date.parse(one.opened_at), end: i === 0 ? Infinity : Math.min(next, over + LATE_MS) };
+      start: Date.parse(one.opened_at), end: i === 0 ? Infinity : Math.min(next, over + LATE_MS), next };
   });
 }
 
@@ -44,7 +44,9 @@ function roundsOf(batch) {
 function fateOf(order) {
   if (OPEN.includes(order.status)) return 'open';
   if (order.status === 'completed') return tender.wasPickedUp(order) ? 'picked_up' : 'nobody_said';
-  return order.status === 'no_show' ? 'no_show' : 'called_off';
+  // Closed by the clock because nobody typed its code: that is no word on whether they came.
+  if (order.status === 'no_show') return order.pickup_proof === 'unconfirmed' ? 'nobody_said' : 'no_show';
+  return 'called_off';
 }
 
 /** One round added up from its lines. */
@@ -56,26 +58,28 @@ function addUp(lines, payments, gifts) {
     sum[fate] += quantity;
     if (fate !== 'called_off') { sum.ordered += quantity; orders.add(order.id); }
     const share = order.subtotal_cents > 0 ? full / order.subtotal_cents : 0;
-    const goods = order.total_cents > 0 ? (order.subtotal_cents - (order.discount_cents || 0)) / order.total_cents : 0;
-    const mine = (cents) => Math.round(cents * share * goods);
+    const mine = (cents) => Math.round(cents * share);
     const payment = payments.get(order.payment_id);
-    if (payment && KEPT.has(payment.payment_status)) {
-      const part = lineOf(payment);
-      sum.card += mine(payment.amount_total);
-      sum.back += mine(part.full ? payment.amount_total : part.refunded);
-      sum.fees += Math.round((part.fee + part.card) * share);
-    } else if (payment && HELD.has(payment.payment_status) && fate !== 'called_off') sum.waiting += mine(payment.amount_total);
-    else if (payment && ['disputed', 'refund_pending'].includes(payment.payment_status)) sum.settling += mine(payment.amount_total);
-    if (order.gift_card_id && order.accepted_at && fate !== 'called_off') sum.gift += mine(order.gift_card_applied_cents - (gifts.get(order.id) || 0));
-    if (order.payment_mode === 'pay_at_pickup' && (order.counter_paid_at || (fate === 'picked_up' && !order.pickup_code_required))) sum.counter += mine(order.total_cents);
+    const settled = payment && KEPT.has(payment.payment_status) ? payment : null;
+    const { card, gift } = tender.goodsOf(order, settled, gifts.get(order.id) || 0);
+    if (settled) {
+      const part = lineOf(settled);
+      sum.card += mine(card.paid);
+      sum.back += mine(card.paid) - mine(card.left);
+      // The tip isn't in here, so neither is what its card fee took.
+      sum.fees += mine(part.fee + part.card - Math.min(part.card, part.tipCard));
+    } else if (payment && HELD.has(payment.payment_status) && fate !== 'called_off') sum.waiting += mine(tender.cardShare(order).saleCents);
+    else if (payment && ['disputed', 'refund_pending'].includes(payment.payment_status)) sum.settling += mine(tender.cardShare(order).saleCents);
+    if (order.gift_card_id && order.accepted_at && fate !== 'called_off') sum.gift += mine(gift.left);
+    if (order.payment_mode === 'pay_at_pickup' && (order.counter_paid_at || (fate === 'picked_up' && !order.pickup_code_required))) sum.counter += mine(order.subtotal_cents - (order.discount_cents || 0));
   }
   return { ...sum, orders: orders.size, kept: sum.card - sum.back - sum.fees + sum.counter + sum.gift };
 }
 
-/** What mail about this item cost in a round's time: paid reads, less those credited back. */
+/** What mail about this item cost: paid reads, less those credited back. A mailing belongs to the round that was on offer when it began. */
 async function mailOf(item, round) {
   const { data, error } = await supabaseAdmin.from('AdCampaign').select('id, price_per_read_cents').eq('business_user_id', item.business_user_id)
-    .eq('creative_payload->>sell_item_id', item.id).not('funded_at', 'is', null).gte('starts_at', new Date(round.start).toISOString()).lt('starts_at', round.until).limit(100);
+    .eq('creative_payload->>sell_item_id', item.id).not('funded_at', 'is', null).gte('starts_at', new Date(round.start).toISOString()).lt('starts_at', round.next < Date.parse(round.until) ? new Date(round.next).toISOString() : round.until).limit(100);
   if (error) throw new Error(error.message);
   if (!data.length) return 0;
   const reads = await supabaseAdmin.rpc('mail_campaign_billed_reads', { p_campaign_ids: data.map((campaign) => campaign.id) });
