@@ -91,7 +91,7 @@ struct CrewDayRequestView: View {
         VStack(spacing: Spacing.s3) {
             CrewDayProblemNote(text: model.problem)
             if let day = request.offer {
-                PrimaryButton(title: "Check my price") { open(.crewDay(.invitation(code: day.code))) }
+                PrimaryButton(title: "Check my price") { open(.crewDay(.invitation(code: day.code, via: .request))) }
                     .accessibilityIdentifier("crewDay.request.price")
             } else if !request.offers.isEmpty {
                 PrimaryButton(title: offersTitle(live.count)) { open(.crewDay(.offers(requestId: request.id))) }
