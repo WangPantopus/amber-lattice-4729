@@ -79,7 +79,14 @@ class CrewDayCalendarViewModel
         /** Yes to the group that was read; [fewer]: for the homes that are left. */
         fun come(fewer: Boolean) {
             val group = _readGroup.value ?: return
-            confirm(CrewDayConfirmOfferBody(stops = group.stops, totalCents = group.totalCents, guarantee = true.takeIf { fewer }))
+            confirm(
+                CrewDayConfirmOfferBody(
+                    stops = group.stops,
+                    totalCents = group.totalCents,
+                    groupVersion = group.version,
+                    guarantee = true.takeIf { fewer },
+                ),
+            )
         }
 
         fun confirm(yes: CrewDayConfirmOfferBody) =

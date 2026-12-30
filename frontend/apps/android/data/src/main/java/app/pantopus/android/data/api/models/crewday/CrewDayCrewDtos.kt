@@ -162,6 +162,7 @@ data class CrewDayConfirmOfferBody(
     /** The group that was read, so that nobody says yes to another one. */
     val stops: Int? = null,
     @Json(name = "total_cents") val totalCents: Int? = null,
+    @Json(name = "version") val groupVersion: String? = null,
     val guarantee: Boolean? = null,
 )
 
@@ -220,6 +221,8 @@ data class CrewDayJobsResponse(
  */
 @JsonClass(generateAdapter = true)
 data class CrewDayReadyGroupDto(
+    /** Goes back with the yes: the server takes none to another group. */
+    val version: String? = null,
     /** `checking`: it waits for the yes. `short`: a home left, and the crew may come for fewer. */
     val state: String = "",
     val title: String = "",
