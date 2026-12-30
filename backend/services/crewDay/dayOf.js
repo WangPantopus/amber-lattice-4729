@@ -82,6 +82,9 @@ async function onTheWay(bookingId, userId, body = {}) {
   let end = etaInstant(body.eta_end, 'eta_end');
   if (end <= start || end.diff(start, 'hours').hours > 4) throw invalid('Give a window of up to four hours.', 'eta_end');
   if (rules.skipped(booking)) throw new CrewDayError(409, 'ACCESS_NEEDED', 'You skipped this home. Say that there is a way in first.');
+  if (start.setZone(day.timezone).toISODate() !== booking.service_date) {
+    throw new CrewDayError(409, 'OUTSIDE_WINDOW', 'That is another date than the one this home agreed to. Offer it another day. It moves when it says yes.', { field: 'eta_start', kind: 'date', asked_until_text: null, next: 'new_time' });
+  }
   // On a pilot day nothing later or earlier than it agreed to is said for a home: it is asked first (./late.js).
   const bound = require('./pilot').binds(day);
   if (bound && start >= rules.localInstant(booking.service_date, booking.window_end, day.timezone)) return require('./late').outsideOnTheWay(booking, day, userId, start, end);
