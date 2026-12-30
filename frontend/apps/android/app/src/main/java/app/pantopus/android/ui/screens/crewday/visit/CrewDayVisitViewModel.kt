@@ -209,7 +209,8 @@ class CrewDayVisitViewModel
             val over = judged(note, answer)
             now?.let(::show)
             if (!over) return now != null
-            if (now == null) refresh() else if (_payNote.value == null) cardTerms.follow(now, cardTerms.reading())
+            if (now == null) refresh()
+            if (now != null && _payNote.value == null) cardTerms.follow(now, cardTerms.reading())
             clearProblem()
             note.ofMine(answer)?.let { if (it.outcome in WENT_THROUGH) finish(CHECKED, it.text) else say(it.text) }
             return true
