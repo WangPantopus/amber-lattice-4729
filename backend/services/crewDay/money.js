@@ -565,7 +565,7 @@ async function letGoForSure(booking, { card = null, lost = false } = {}) {
  * `booking` is as it was read. Whatever is written to the visit while the bank is asked wins (the ask taken back, a no, a stop):
  * then nothing moves, and the new hold is let go.
  */
-async function moveVisit(booking, day, fields) {
+async function moveVisit(booking, day, fields, { agreed = null } = {}) {
   const next = { ...booking, ...fields };
   const apart = rules.extraHolds(booking).length > 0;
   const keeps = !apart && covers(next, day);
@@ -576,7 +576,7 @@ async function moveVisit(booking, day, fields) {
     if (!moved) return { failure: 'busy' };
     if (!keeps && moved.hold_state) await letGo(moved);
     const now = keeps ? moved : await readBooking(moved.id);
-    return { booking: apart && soon ? (await placeHold(now, day, { yes: true }).catch(() => null)) || now : now };
+    return { booking: apart && soon ? (await placeHold(now, day, { yes: agreed }).catch(() => null)) || now : now };
   }
   // Never two holds: the one that stands goes first, and nothing moves before the bank has said that it is gone.
   const free = await letGoForSure(booking);
@@ -586,7 +586,7 @@ async function moveVisit(booking, day, fields) {
     const { letting_go: _gone, new_card: _card, ...kept } = fields.proposal || {};
     const moved = await patch(booking.id, { ...fields, proposal: kept }, (q) => q.eq('status', 'booked').is('started_at', null).eq('updated_at', free.booking.updated_at));
     // It has its new time from here on, whatever its card says: one that is refused is repaired as after any refused hold.
-    return moved ? { booking: await placeHold(moved, day) || moved } : { failure: 'busy' };
+    return moved ? { booking: await placeHold(moved, day, { yes: agreed }) || moved } : { failure: 'busy' };
   }
   const claimed = await patch(booking.id, { hold_claimed_at: nowIso(), hold_attempts: (booking.hold_attempts || 0) + 1 }, (q) => unclaimed('hold_claimed_at')(q.eq('status', 'booked').is('started_at', null).eq('updated_at', booking.updated_at)));
   if (!claimed) return { failure: 'busy' };

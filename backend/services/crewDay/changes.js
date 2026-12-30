@@ -156,7 +156,7 @@ async function proposeForHome(bookingId, userId, body = {}) {
   return moved;
 }
 
-/** POST /bookings/:id/new-date { proposal_id, choice: a date or "cancel" } */
+/** POST /bookings/:id/new-date { proposal_id, choice: a date or "cancel", yes } */
 async function answerDate(bookingId, who, body = {}) {
   const { booking, day } = await bookings().householdBooking(bookingId, who);
   const { proposal } = booking;
@@ -176,12 +176,14 @@ async function answerDate(bookingId, who, body = {}) {
   pilot.mustFit(day, pick, { field: 'choice' });
   if (pilot.binds(day)) await require('./duty').mayMove(day, pick.date, 'household');
   await require('./paidRoutes').mustNotBeStopped('picking');
+  // The pick is also the yes to hold the card for that date.
+  const agreed = await require('./paymentYes').take('new_date', { booking, day, who, body, to: pick });
   const updated = await bookings().transition(booking, ['new_dates'], { status: 'booked', service_date: pick.date, window_start: pick.window_start, window_end: pick.window_end,
     new_date_choice: answer, reminder_sent_at: null, route_position: null, missed_at: null, cant_get_in_at: null }, (q) => q.eq('proposal->>id', proposal.id));
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'date_picked', data: { id: proposal.id, ...pick }, visibleTo: 'both' });
   await notices.dateAnswered(day, updated).catch(() => {});
   // A date within two days is held for now, as at any reservation.
-  if (rules.hoursUntil(pick.date, pick.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS) return (await money.placeHold(updated, day).catch(() => null)) || updated;
+  if (rules.hoursUntil(pick.date, pick.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS) return (await money.placeHold(updated, day, { yes: agreed }).catch(() => null)) || updated;
   return updated;
 }
 

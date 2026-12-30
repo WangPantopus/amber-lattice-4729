@@ -27,7 +27,18 @@ const CURRENCY = 'usd';
 
 const near = (b, day) => Boolean(day.confirmed_at) && rules.hoursUntil(b.service_date, b.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS;
 
-/** What each way asks the card for, right now: { does, cents, text }, or null while it isn't offered. A way is added here with its first caller. */
+/** What a new date does to the card a visit has, with the sum and, where it is known, the date. The words of the owner of payments (./cards.js, MOVES). */
+function moves(b, day, to) {
+  const cents = b.price_cents;
+  const card = cards.label(b);
+  const on = to ? `${rules.formatDay(to.date)}, ${rules.formatWindow(to.window_start, to.window_end)}: ` : '';
+  const start = on ? 'Pantopus' : 'For the new date Pantopus';
+  if (b.hold_state !== 'placed') return { does: 'move', cents, own: true, text: `${on}${start} holds ${m(cents)} on ${card} before the visit and charges it after the work.` };
+  if (to && require('./money').covers({ ...b, service_date: to.date, window_start: to.window_start, window_end: to.window_end }, day) && !rules.extraHolds(b).length) return { does: 'move', cents, own: true, text: `${on}Your hold of ${m(cents)} on ${card} stays, and is charged after the work.` };
+  return { does: 'move', cents, own: true, text: `${on}${start} cancels the hold on ${card} before requesting ${m(cents)} on the same card${on ? ' for that date' : ''}. Your bank may still show the old hold for a while.` };
+}
+
+/** What each way asks the card for, right now: { does, cents, text }, or null while it isn't offered. `own`: it is the visit's own card, so the yes names that one. A way is added here with its first caller. */
 const WAYS = {
   /** Another card, or the same one confirmed: takes the place of a hold, holds now, pays finished work, or waits for its day. */
   card(b, day) {
@@ -44,21 +55,33 @@ const WAYS = {
     if (b.hold_state === 'failed' || (b.status === 'booked' && near(b, day))) return { does: 'hold', cents, text: `Hold ${m(cents)} on this card now, and charge it after the work.` };
     return { does: 'save', cents, text: `Save this card. We hold ${m(cents)} before the visit and charge it after the work.` };
   },
+  /** Asking for another date, and, with `to`, saying yes to the one the crew agreed to. */
+  date: (b, day, to) => (b.status !== 'booked' || b.started_at || !b.payment_method_id || b.proposal?.letting_go ? null : moves(b, day, to)),
+  /** Picking one of the crew's dates. */
+  new_date: (b, day, to) => (b.status !== 'new_dates' || !b.payment_method_id || !to ? null : moves(b, day, to)),
 };
 
 /** Everything a yes is about, as the visit stands. Whatever is different by the time of the tap makes another code. */
-const facts = (way, b, { does, cents }) => [way, does, b.id, b.household_user_id || null, cents, b.price_cents, b.tax_cents, CURRENCY,
+const facts = (way, b, { does, cents, own = false }, to) => [way, does, own ? b.payment_method_id : null, to ? [to.date, rules.hhmm(to.window_start), rules.hhmm(to.window_end)] : null, b.id, b.household_user_id || null, cents, b.price_cents, b.tax_cents, CURRENCY,
   (b.line_items || []).map((item) => [item.kind, item.id, item.label, item.price_cents]), rules.extraHolds(b).map((h) => [h.id, h.amount_cents, Boolean(h.paid)]),
   b.quote_no, TERMS, b.service_date, rules.hhmm(b.window_start), rules.hhmm(b.window_end), b.hold_state === 'placed' ? [b.invoice_id, b.hold_expires_at] : null];
 const codeOf = (list) => `y1.${crypto.createHash('sha256').update(JSON.stringify(list)).digest('base64url').slice(0, 32)}`;
 
 /** For the page: { shown, total_cents, currency, text }, or null while this way isn't offered. */
-function offer(way, booking, day) {
-  const now = WAYS[way](booking, day);
-  return now && { shown: codeOf(facts(way, booking, now)), total_cents: now.cents, currency: CURRENCY, text: now.text };
+function offer(way, booking, day, to = null) {
+  const now = WAYS[way](booking, day, to);
+  return now && { shown: codeOf(facts(way, booking, now, to)), total_cents: now.cents, currency: CURRENCY, text: now.text };
 }
-/** All of them that are offered right now, by their key. */
-const page = (booking, day) => Object.fromEntries(Object.keys(WAYS).map((way) => [way, offer(way, booking, day)]).filter(([, one]) => one));
+/** All of them that are offered right now, by their key. `new_date` has one for each of the crew's dates, by its date. */
+function page(booking, day) {
+  const askDate = require('./askDate');
+  const asked = askDate.askOf(booking);
+  const agreed = askDate.live(booking) && asked.state === 'offered';
+  const all = { card: offer('card', booking, day), date: agreed ? offer('date', booking, day, asked.offer) : askDate.canAsk(booking, day) ? offer('date', booking, day) : null };
+  const dates = booking.status === 'new_dates' ? (booking.proposal?.dates || []).map((to) => [to.date, offer('new_date', booking, day, to)]).filter(([, one]) => one) : [];
+  if (dates.length) all.new_date = Object.fromEntries(dates);
+  return Object.fromEntries(Object.entries(all).filter(([, one]) => one));
+}
 
 /** Whether this very yes, with this card, has done its work already: the tap that came twice. */
 async function doneBefore(booking, way, shown, card) {
@@ -73,23 +96,26 @@ async function doneBefore(booking, way, shown, card) {
  * At the tap: the yes that came with it, checked against the visit as it is now and put on record. Answers { total_cents, payment_method_id }, what the card may be asked
  * for and which one, or { repeated: true } where the same tap did its work already. Refuses everything else, and then nothing was asked.
  */
-async function take(way, { booking, day, who, card, body }) {
+async function take(way, { booking, day, who, card = null, body, to = null }) {
   const said = body.yes;
   if (!said || typeof said.shown !== 'string') throw new CrewDayError(409, 'REVIEW_PAYMENT', 'Review this payment on the website, or update the app. Nothing was asked of your card.');
   if (booking.proposal?.letting_go) throw require('./money').asksBank(booking);
-  const now = offer(way, booking, day);
+  const now = offer(way, booking, day, to);
+  const asked = card || { payment_method_id: booking.payment_method_id, card_brand: booking.card_brand, card_last4: booking.card_last4 };
   if (now?.shown !== said.shown || now.total_cents !== said.total_cents) {
-    if (await doneBefore(booking, way, said.shown, card)) return { repeated: true };
+    if (card && await doneBefore(booking, way, said.shown, card)) return { repeated: true };
     throw new CrewDayError(409, 'QUOTE_CHANGED', 'The amount or this visit changed. Check both and try again.');
   }
   // Not a line in a log: without this record nobody could show what the home said yes to, so the card isn't asked either.
   const { error } = await supabaseAdmin.from('CrewDayEvent').insert({ crew_day_id: day.id, booking_id: booking.id, actor_user_id: who.userId || booking.household_user_id || null, actor_role: 'household', kind: 'card_yes', visible_to: 'household',
     data: { way, shown: now.shown, text: now.text, total_cents: now.total_cents, price_cents: booking.price_cents, tax_cents: booking.tax_cents, currency: CURRENCY, terms: TERMS, quote_no: booking.quote_no,
-      date: booking.service_date, earlier_hold: booking.hold_state === 'placed' ? { invoice_id: booking.invoice_id, until: booking.hold_expires_at } : null,
-      payment_method_id: card.payment_method_id, card_brand: card.card_brand, card_last4: card.card_last4 } });
+      date: booking.service_date, ...(to ? { to } : {}), earlier_hold: booking.hold_state === 'placed' ? { invoice_id: booking.invoice_id, until: booking.hold_expires_at } : null,
+      payment_method_id: asked.payment_method_id, card_brand: asked.card_brand, card_last4: asked.card_last4 } });
   if (error) throw store.unavailable('card_yes_kept', error);
-  return { total_cents: now.total_cents, payment_method_id: card.payment_method_id };
+  return { total_cents: now.total_cents, payment_method_id: asked.payment_method_id };
 }
+/** What a yes to a date keeps on the visit, for the moment it moves (stillCovers). */
+const terms = (booking, agreed, to = null) => ({ ...agreed, items: require('./askDate').itemsOf(booking), words: TERMS, at: new Date().toISOString(), ...(to ? { to } : {}), ...(booking.hold_state === 'placed' ? { hold_until: booking.hold_expires_at } : {}) });
 
 /**
  * Whether the home's earlier yes still allows its visit to move to `to` { date, window_start, window_end } with a new hold in place of the old one: { ok, why }. For the
@@ -114,4 +140,4 @@ function stillCovers(booking, _day, to, now = Date.now()) {
   return named && same ? { ok: true, why: null } : no('changed');
 }
 
-module.exports = { TERMS, CURRENCY, offer, page, take, stillCovers };
+module.exports = { TERMS, CURRENCY, offer, page, take, terms, stillCovers };
