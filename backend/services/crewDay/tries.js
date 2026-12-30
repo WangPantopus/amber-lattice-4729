@@ -11,6 +11,8 @@
  *    ask a card above all. Settling takes the note away in one write, and never while a card is being asked. So a server that hung can't ask anything afterwards.
  *  - Before a tap counts as over without money, its bank has said that nothing of it stands (./money.js, allKnown).
  *  - A request without a number goes on as before.
+ *  - **Without a visit** (a home reserves on its street): the number belongs to the request, the home and the person (`placeOf`, `runAt`, `settleAt`). No card is asked there. One
+ *    write of the line decides between that request and whoever settles it (`keep`).
  */
 
 const crypto = require('crypto');
@@ -78,7 +80,7 @@ async function read(bookingId, id) {
 }
 /** True for the one that is first. */
 async function insert(booking, who, data) {
-  const { error } = await supabaseAdmin.from('CrewDayEvent').insert({ id: lineOf(booking.id, data.try_id), crew_day_id: booking.crew_day_id, booking_id: booking.id, actor_user_id: who.userId || null, actor_role: 'household', kind: KIND, data, visible_to: 'operator' });
+  const { error } = await supabaseAdmin.from('CrewDayEvent').insert({ id: lineOf(booking.id, data.try_id), crew_day_id: booking.crew_day_id, booking_id: booking.no_visit ? null : booking.id, actor_user_id: who.userId || null, actor_role: 'household', kind: KIND, data, visible_to: 'operator' });
   if (error && error.code !== '23505') throw store.unavailable('try_write', error);
   return !error;
 }
@@ -103,8 +105,10 @@ const pending = (b, id = null, now = Date.now()) => Boolean(money().claimLive(b.
   || (b.proposal?.try && b.proposal.try.id !== id) || (b.status === 'payment_failed' && again.approved(b))
   || (b.status === 'done' && b.problem_status !== 'open' && (b.household_confirmed_at || (b.charge_due_at && Date.parse(b.charge_due_at) <= now))));
 
-/** What the visit itself says, with money: paid, or held since this tap. Null when it says neither. */
-function seen(b, { before, extra_id: extraId, way }) {
+/** What the visit itself says: paid, held since this tap, or moved by it. Null when it says none of these. */
+function seen(b, { try_id: id, before, extra_id: extraId, way }) {
+  // It moved to another day: with its hold there, or its card comes later or stays as it was. While that card is being asked, nobody knows.
+  if (way === 'instead') return String(b.crew_day_id) === String(before.crew_day_id) ? null : b.hold_state === 'placed' ? 'held' : pending(b, id) ? null : 'done';
   if (['paid', 'refunded'].includes(b.status)) return ['paid', 'refunded'].includes(before.status) ? null : 'paid';
   const newHold = b.hold_state === 'placed' && (b.invoice_id !== before.invoice_id || before.hold_state !== 'placed');
   if (['card', 'card-check'].includes(way) && newHold && rules.ON_ROUTE.includes(b.status)) return 'held';
@@ -251,7 +255,7 @@ async function run(way, { bookingId, who, body }, act) {
   const { booking } = await require('./bookings').householdBooking(bookingId, who);
   const asked = digest(way, said);
   const line = { try_id: id, state: 'new', way, asked, at: nowIso(), price_cents: booking.price_cents, quote_no: booking.quote_no, payment_method_id: booking.payment_method_id, extra_id: way === 'extra-answer' ? booking.extra?.id || null : null,
-    before: { status: booking.status, hold_state: booking.hold_state, invoice_id: booking.invoice_id, hold_attempts: booking.hold_attempts || 0, charge_attempts: booking.charge_attempts || 0 } };
+    before: { crew_day_id: booking.crew_day_id, status: booking.status, hold_state: booking.hold_state, invoice_id: booking.invoice_id, hold_attempts: booking.hold_attempts || 0, charge_attempts: booking.charge_attempts || 0 } };
   if (!await insert(booking, who, line)) return repeated(booking, await read(booking.id, id), asked);
   const note = { id, at: line.at };
   if (!await noted(booking.id, note)) {
@@ -296,4 +300,66 @@ async function run(way, { bookingId, who, body }, act) {
   return result;
 }
 
-module.exports = { WAYS, offered, fenced, run, settle, pending };
+// ── A number without a visit ───────────────────────────────────
+
+const TEXT_AT = {
+  asked: 'We don\'t know yet how this ended. Nothing is done twice.', void: 'This never reached us, so nothing was changed.', refused: 'This didn\'t go through. This page shows how it stands.',
+};
+/** Where such a number belongs: a street's request, one home of it, and the person who tapped. */
+const placeOf = (requestId, homeId, userId) => ({ id: `${requestId}:${homeId}:${userId}`, crew_day_id: requestId, no_visit: true });
+/** Nothing is ever asked at a bank here, so whatever has ended may be tapped again. */
+function viewAt(line) {
+  const known = ENDED.includes(line.state);
+  return { id: line.try_id, outcome: known ? line.state : 'asked', known, again: known, text: TEXT_AT[known ? line.state : 'asked'] || null };
+}
+const refuseAt = (code, message, line) => Object.assign(new CrewDayError(409, code, message), { try: viewAt(line) });
+const closedAt = (line) => refuseAt('TRY_CLOSED', 'This was closed before it reached us, so nothing was changed. Look at it once more and tap again.', line);
+
+/**
+ * One tap with a number and without a visit. `act(body, keep)` does it, and calls `keep()` where it becomes final: right after its own row is in, or right before the write that changes
+ * one. `keep` throws once the number was closed meanwhile, and then `act` takes back what it wrote. Answers { result, try }; `result` is null for the same number once more, which does
+ * nothing: the caller reads its page. An error carries `try`. Without a number: { result }, as before.
+ */
+async function runAt(way, { place, who, body }, act) {
+  const { try_id: raw, ...said } = body;
+  if (raw === undefined || raw === null) return { result: await act(said, async () => {}) };
+  const id = idOf(raw);
+  const line = { try_id: id, state: 'asked', way, asked: digest(way, said), at: nowIso() };
+  if (!await insert(place, who, line)) {
+    const first = await read(place.id, id);
+    if (first.state === 'void') throw closedAt(first);
+    if (first.asked !== line.asked) throw refuseAt('TRY_CHANGED', 'This isn\'t the request it was before, so nothing was changed. Look at it once more and tap again.', first);
+    if (!ENDED.includes(first.state)) throw refuseAt('TRY_ASKED', 'This is still under way. Nothing is done twice.', first);
+    if (first.error) throw Object.assign(new CrewDayError(first.error.status, first.error.code, first.error.message), { try: viewAt(first) });
+    return { result: null, try: viewAt(first) };
+  }
+  let last = line;
+  const keep = async () => {
+    if (last.state === 'done') return;
+    last = await turn(place.id, line, 'done', { ended_at: nowIso() }) || await read(place.id, id);
+    if (last.state !== 'done') throw closedAt(last);
+  };
+  try {
+    const result = await act(said, keep);
+    await keep();
+    return { result, try: viewAt(last) };
+  } catch (err) {
+    // Refused by us: nothing of it stands. Anything else stays open until somebody asks for it.
+    if (!err.try && err instanceof CrewDayError && err.status < 500) last = await turn(place.id, last, 'refused', { ended_at: nowIso(), error: { status: err.status, code: err.code, message: err.message } }).catch(() => null) || last;
+    err.try = err.try || viewAt(last);
+    throw err;
+  }
+}
+/**
+ * What became of such a number; one that never arrived is closed by asking. `stands(line)`: whether what that tap asked for is there, for a server that stopped between its own row and
+ * `keep`. Whoever calls this has made sure that the person may ask about that home.
+ */
+async function settleAt(place, who, raw, stands = async () => false) {
+  const id = idOf(raw);
+  const never = { try_id: id, state: 'void', at: nowIso() };
+  let line = await read(place.id, id) || (await insert(place, who, never) ? never : await read(place.id, id));
+  if (!ENDED.includes(line.state) && !justBegan(line, LEFT_ALONE_MS.own)) line = await turn(place.id, line, await stands(line) ? 'done' : 'refused', { ended_at: nowIso() }) || await read(place.id, id);
+  return viewAt(line);
+}
+
+module.exports = { WAYS, offered, fenced, run, settle, pending, placeOf, runAt, settleAt };
