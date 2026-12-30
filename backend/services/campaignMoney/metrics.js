@@ -288,12 +288,15 @@ async function adviceFor(campaign) {
 async function pageOf(campaign, budget, compare) {
   try {
     const own = campaign.audience_mode === 'own_customers';
+    const margin = own ? null : await marginOf(campaign.business_user_id);
+    const stock = own ? null : await require('../mailCampaigns/remaining').resultsFor(campaign, { spent: budget?.spent_cents || 0, margin })
+      .catch((err) => { logger.warn('campaignMoney.item_results_unread', { campaignId: campaign.id, error: err.message }); return null; });
     return resultsPage.pageFor(campaign, budget, {
       compare: own || !budget ? null : await comparedWith(campaign, compare), notes: own ? await notesLeftFor(campaign) : null,
       around: budget && !campaign.dispatch_completed_at ? await aroundOf(campaign) : null,
       couponSince: campaign.format === 'postcard' && campaign.starts_at ? await couponAfter(campaign) : null,
       endFee: budget ? await feeIfEndedNow(campaign, budget) : 0,
-      margin: own ? null : await marginOf(campaign.business_user_id), advice: own ? {} : await adviceFor(campaign),
+      margin, stock, advice: own ? {} : await adviceFor(campaign),
     });
   } catch (err) {
     logger.error('campaignMoney.results_page_failed', { campaignId: campaign.id, error: err.message });

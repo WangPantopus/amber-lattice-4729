@@ -1916,6 +1916,14 @@ router.post('/my-bookings/:id/manage', requireSchedulingOn, asyncHandler(async (
   res.json({ manageToken });
 }));
 
+// Read only: the customer's own cancelled visit, never an invitation or a reservation.
+router.get('/my-bookings/:id/same-provider', requireSchedulingOn, asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  if (req.params.homeId || Joi.string().uuid().validate(req.params.id).error) return res.json({ option: null });
+  const option = await bookingService.sameProviderFor(req.user.id, req.params.id);
+  res.json({ option });
+}));
+
 // Their yes or no to the new time the business suggested (14-ordering-contract.md, section 9). Every answer carries the
 // booking as it stands, a refusal too.
 router.post('/my-bookings/:id/new-time', requireSchedulingOn, validate(Joi.object({ start_at: Joi.string().isoDate().required(), accept: Joi.boolean().required() })), asyncHandler(async (req, res) => {

@@ -368,21 +368,24 @@ function allowedActions(order, payment, perms, nowMs = Date.now(), gift = null) 
  */
 function rewardLine(reward, payment, gift) {
   const onGift = gift && !gift.voided ? gift.paidCents - gift.backCents : 0;
-  const onCard = payment ? payment.amount_total - (payment.refunded_amount || 0) : 0;
   return {
     title: `Give their ${reward.name} reward back too`,
     text: reward.ranOut ? 'They used it on this order. It has run out since, so it can’t come back.' : 'They used it on this order. They can use it again on another one.',
-    can_give: !reward.ranOut, all_back_cents: Math.max(0, onGift) + Math.max(0, onCard),
+    can_give: !reward.ranOut, all_back_cents: Math.max(0, onGift) + Math.max(0, cardLeft(payment)),
   };
 }
+
+const cardLeft = (payment) => (payment ? payment.amount_total - (payment.refunded_amount || 0) : 0);
+
+/** Whether what is left on the buyer's card can go back from here: not once it is in dispute or paid out. */
+const cardOpen = (payment) => ['captured_hold', 'refunded_partial'].includes(payment.payment_status) && !payment.transfer_completed_at && !payment.dispute_id;
 
 function canRefund(order, payment, perms, gift = null) {
   if (!perms.refund || order.payment_mode !== 'prepaid') return false;
   // What a gift card paid of an accepted order can go back onto it, whatever became of the card's part.
   if (gift && !gift.voided && order.accepted_at && !RELEASED.includes(order.status) && gift.paidCents - gift.backCents > 0) return true;
   if (!payment) return false;
-  return ['captured_hold', 'refunded_partial'].includes(payment.payment_status) && !payment.transfer_completed_at && !payment.dispute_id
-    && payment.amount_total - (payment.refunded_amount || 0) > 0;
+  return cardOpen(payment) && cardLeft(payment) > 0;
 }
 
 /**
@@ -426,7 +429,8 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
     const { refunded_cents: _cents, refunded_text: _text, ...paid } = out.gift_card;
     out.gift_card = paid;
   }
-  if (reward && out.can_refund) out.reward_back = { ...rewardLine(reward, payment, gift), picked_up: require('./orderTender').wasPickedUp(order) };
+  // It takes a refund of everything: not offered where the card's part can't go back, though the gift card's still can.
+  if (reward && out.can_refund && (cardLeft(payment) <= 0 || cardOpen(payment))) out.reward_back = { ...rewardLine(reward, payment, gift), picked_up: require('./orderTender').wasPickedUp(order) };
   return out;
 }
 
@@ -521,26 +525,22 @@ async function customerCards(businessUserId, orders) {
   const [names, homes, past] = await Promise.all([
     shared.personNames(userIds),
     verifiedHomes(userIds),
-    userIds.length ? shared.readByIds(userIds, (some) => supabaseAdmin.from('BusinessOrder').select('id, customer_user_id')
-      .eq('business_user_id', businessUserId).eq('status', 'completed').in('customer_user_id', some).limit(1000)) : [],
+    // Counted by the database, for each of them: the orders themselves, read for all of them at once, stop at 1,000 together.
+    shared.readByIds(userIds, (some) => supabaseAdmin.from('User').select('id, orders:BusinessOrder!BusinessOrder_customer_user_id_fkey(count)')
+      .in('id', some).eq('orders.business_user_id', businessUserId).eq('orders.status', 'completed')),
   ]);
-  const completed = new Map();
-  for (const row of past) {
-    if (!completed.has(row.customer_user_id)) completed.set(row.customer_user_id, new Set());
-    completed.get(row.customer_user_id).add(row.id);
-  }
+  const completed = new Map(past.map((person) => [person.id, person.orders?.[0]?.count || 0]));
   const out = new Map();
   for (const order of orders) {
     if (!order.customer_user_id) {
       out.set(order.id, { first_name: guestFirstName(order.guest_name), verified_home: false, past_orders_count: 0 });
       continue;
     }
-    const done = completed.get(order.customer_user_id) || new Set();
     out.set(order.id, {
       first_name: names.get(String(order.customer_user_id))?.first || 'Customer',
       verified_home: homes.has(order.customer_user_id),
       // Earlier ones: this order, once completed, is not its own past.
-      past_orders_count: done.size - (done.has(order.id) ? 1 : 0),
+      past_orders_count: Math.max(0, (completed.get(order.customer_user_id) || 0) - (order.status === 'completed' ? 1 : 0)),
     });
   }
   return out;
@@ -642,11 +642,11 @@ async function businessViews(businessUserId, orders, { perms = {}, payoutReady =
     customerCards(businessUserId, orders), pickupZones(orders), giftOf(orders), pickupNames(businessUserId)]);
   const asked = perms.refund ? await require('./orderHelp').forShop(orders, customers) : new Map();
   const usedOne = perms.refund ? orders.filter(require('./orderTender').rewardMayComeBack) : [];
-  const rewards = await require('./loyalty').usedRewards(businessUserId, usedOne.map((o) => o.customer_user_id));
+  const rewards = await require('./loyalty').usedRewards(businessUserId, usedOne);
   return orders.map((order) => ({ ...businessView({
     order, items: items.get(order.id) || [], payment: payments.get(order.payment_id) || null, customer: customers.get(order.id), perms, payoutReady,
     timeZone: zones.get(order.location_id) || null, pickupPlace: places.get(order.location_id) || null,
-    gift: gifts.get(order.id) || null, giftCards, reward: usedOne.includes(order) ? rewards.get(order.customer_user_id) || null : null,
+    gift: gifts.get(order.id) || null, giftCards, reward: rewards.get(order.id) || null,
   }), ...(asked.has(order.id) ? { refund_ask: asked.get(order.id) } : {}) }));
 }
 
