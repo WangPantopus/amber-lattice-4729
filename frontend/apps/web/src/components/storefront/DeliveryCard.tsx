@@ -26,9 +26,10 @@ const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 
  * Where an order goes that the shop brings, for whoever ordered it: read by itself, only here, and gone from this page's memory with it. While it
  * isn't on its way it can be put right here, in the same ZIP code. Below it, what the shop left out.
  */
-export default function DeliveryCard({ order, guest }: { order: BuyerOrder; guest: { token: string; proof?: string } | null }) {
+export default function DeliveryCard({ order, guest, onChanging }: { order: BuyerOrder; guest: { token: string; proof?: string } | null; /** While somebody types here, the page leaves this card where it is. */ onChanging: (open: boolean) => void }) {
   const queryClient = useQueryClient();
-  const [changing, setChanging] = useState(false);
+  const [changing, setOpen] = useState(false);
+  const setChanging = (open: boolean) => { setOpen(open); onChanging(open); };
   const delivery = order.delivery!;
   // Called for at the shop after all: where it was to go says nothing any more.
   const over = ['declined', 'expired', 'cancelled'].includes(order.status) || delivery.how === 'collected';
@@ -57,7 +58,7 @@ export default function DeliveryCard({ order, guest }: { order: BuyerOrder; gues
             {address?.way_in && <p className="mt-2 break-words text-sm text-app-text"><span className="font-semibold">Delivery note:</span> {address.way_in}</p>}
             <p className="mt-1 text-sm text-app-text-secondary">
               {removed ? `On ${day(removed)}, as it is for every order.` : read.isError ? orderProblem(read.error).text
-                : order.status === 'completed' ? 'The shop doesn’t see it any more. It’s erased 30 days after delivery.' : 'Only staff filling this order see it.'}
+                : order.status === 'completed' ? 'The shop doesn’t see it any more. It’s erased 30 days after delivery, or later while a refund is open.' : 'Only staff filling this order see it.'}
             </p>
             {read.isError && <button type="button" onClick={() => void read.refetch()} className="min-h-11 text-sm font-semibold text-violet-700 hover:underline">Try again</button>}
             {address && delivery.can_change_address && (

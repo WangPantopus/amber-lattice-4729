@@ -11,7 +11,7 @@ import { useSettling } from '@/components/takenCareOf/useSettling';
 import { forgetRefund, keepRefund, unsettledRefund, type SentRefund } from './unsettledRefunds';
 
 /** Giving money back on a paid order (finance.manage): all that is left, or a part. The money engine says what is possible. */
-export default function RefundSheet({ businessId, order: opened, askId, onClose, onDone, onStale }: { businessId: string; order: QueueOrder; /** The request it answers. */ askId?: string; onClose: () => void; onDone: (order: QueueOrder) => void; onStale: () => void }) {
+export default function RefundSheet({ businessId, order: opened, delivery, askId, onClose, onDone, onStale }: { businessId: string; order: QueueOrder; /** Where it is by now, for one the shop brings. */ delivery?: QueueOrder['delivery']; /** The request it answers. */ askId?: string; onClose: () => void; onDone: (order: QueueOrder) => void; onStale: () => void }) {
   /** The order as it is shown here: what somebody else refunded meanwhile comes with the refusal. */
   const [order, setOrder] = useState(opened);
   /** Sent, and its answer never came: nothing else is refunded here before it is known what became of it. */
@@ -165,8 +165,8 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
         </div>
         {order.gift_card && <p className="text-sm text-app-text-secondary">A gift card paid {order.gift_card.applied_text} of this. That goes back to the gift card first{order.amount_due_cents ? ', then to their card' : ''}.</p>}
         {!part && order.refund_ask?.refund_note && <p className="text-sm font-semibold text-app-text" data-testid="refund-ends-order">{order.refund_ask.refund_note}</p>}
-        {!part && order.delivery && ['accepted', 'preparing', 'ready'].includes(order.status) && (
-          <p className="text-sm font-semibold text-app-text" data-testid="refund-ends-delivery">This cancels the order.{order.delivery.state === 'out' ? ` ${order.delivery.by?.first_name ?? 'Whoever has it'} is told to bring it back.` : ''}</p>
+        {delivery && ['accepted', 'preparing', 'ready'].includes(order.status) && (!part || (cents !== null && cents >= order.total_cents - (order.refunded_cents ?? 0))) && (
+          <p className="text-sm font-semibold text-app-text" data-testid="refund-ends-delivery">This cancels the order.{delivery.state === 'out' ? ` ${delivery.by?.first_name ?? 'Whoever has it'} is told to bring it back.` : ''}</p>
         )}
         {part && (
           <div>

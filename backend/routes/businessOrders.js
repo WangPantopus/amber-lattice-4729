@@ -17,12 +17,13 @@
  *   POST  /:businessId/orders/:orderId/delivery       { step: leave | hand_on | back | done, seen, by?, why?, how? } (orders.manage)
  *   GET   /:businessId/delivery-people                who on the team can bring an order (orders.manage)
  *   POST  /:businessId/orders/:orderId/address        where it goes, on a tap, while it is being brought; each look is noted (orders.manage)
- *   POST  /:businessId/orders/:orderId/left-out       { items: [{ id, quantity }], client_request_id }: not in it, its money goes back (orders.manage and finance.manage)
+ *   POST  /:businessId/orders/:orderId/left-out       { items: [{ id, quantity }], client_request_id, seen_left_out?, preview? }: not in it, its money goes back (orders.manage and finance.manage)
  *   POST  /:businessId/orders/:orderId/decline        { reason, note?, sold_out_item_ids? }
  *   POST  /:businessId/orders/:orderId/refund         { amount_cents?, reason?, note?, client_request_id, ask_id? } (finance.manage)
  *   POST  /:businessId/orders/:orderId/refund-ask/decline  { note? }: "We can't refund this" (finance.manage)
  *   GET   /:businessId/commerce-settings              the ordering settings (orders.manage or catalog.edit)
  *   PATCH /:businessId/commerce-settings              change them (catalog.manage; see services/businessCommerce/settings.js)
+ *   GET   /:businessId/commerce-settings/delivery-example   one example order with delivery settings not saved yet
  *   POST  /:businessId/catalog/items/orderable        let people order these items: { item_ids } (catalog.edit)
  *   PATCH /:businessId/catalog/items/:itemId/stock    { in_stock, stock_quantity? } (orders.manage or catalog.edit)
  *   GET   /:businessId/catalog/items/:itemId/batch    its batch, what was ordered of it, and what customers see (catalog.edit)
@@ -42,6 +43,8 @@
  *   POST  /:orderId/pickup-code                       a new pickup code; the one before stops working
  *   GET   /:orderId/address                           where it goes, for its proven buyer, while it is kept
  *   PUT   /:orderId/address                           { recipient, street, unit?, city, state, zip, phone?, way_in? }: put right while it isn't on its way
+ *   POST  /:orderId/here                              { word }: at the car, for an order that is brought out
+ *   POST  /:orderId/not-here                          tapped too early
  *   POST  /:orderId/help                              { reason, words?, ask }: asks for the money back, or only tells the shop
  *   DELETE /:orderId/help                             takes that request back, until the shop has answered
  *
@@ -65,6 +68,7 @@ const guestCheckout = require('../services/guestCheckout');
 const guestProof = require('../services/guestProof');
 const orders = require('../services/businessCommerce/orders');
 const settingsOf = require('../services/businessCommerce/settings');
+const delivery = require('../services/businessCommerce/delivery');
 const orderableItems = require('../services/businessCommerce/orderableItems');
 const pickupSlots = require('../services/businessCommerce/pickupSlots');
 const giftCards = require('../services/businessCommerce/giftCards');
@@ -424,17 +428,27 @@ businessRouter.post('/:businessId/orders/:orderId/refund-ask/decline', privateAn
   }
 });
 
+/** The shop's own delivery as this member of its team sees it. */
+async function ownDelivery(req, stored) {
+  const { businessId } = req.params;
+  const [items, mayChoose] = await Promise.all([orderableItems.brought(businessId), has(req, 'catalog.edit')]);
+  return delivery.teamView(businessId, stored, { items, mayChoose });
+}
+
 businessRouter.get('/:businessId/commerce-settings', privateAnswer, verifyToken, async (req, res) => {
   try {
     if (!(await actingFor(req, res, ['orders.manage', 'catalog.edit']))) return;
     const [read, perms] = await Promise.all([settingsOf.read(req.params.businessId), permsOf(req)]);
-    const [view, note] = await Promise.all([
+    const [view, own, note] = await Promise.all([
       orderableItems.withCounts(req.params.businessId, settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings })),
+      // Its own delivery. The settings open without it.
+      ownDelivery(req, read.profile?.commerce_settings)
+        .catch((err) => { logger.warn('Delivery settings not read', { businessId: req.params.businessId, error: err.message }); return null; }),
       // What its gift cards still hold, read before card orders are turned off. The settings open without it.
       perms.settings.manage ? giftCards.openNote(req.params.businessId, { amount: Boolean(perms.settings.money) })
         .catch((err) => { logger.warn('Open gift cards not read', { businessId: req.params.businessId, error: err.message }); return null; }) : null,
     ]);
-    res.json({ commerce_settings: note ? { ...view, gift_cards_note: note } : view });
+    res.json({ commerce_settings: { ...view, ...(own ? { delivery: own } : {}), ...(note ? { gift_cards_note: note } : {}) } });
   } catch (err) {
     sendError(res, err, 'Commerce settings read error');
   }
@@ -452,10 +466,26 @@ businessRouter.patch('/:businessId/commerce-settings', privateAnswer, verifyToke
       await audit({ businessUserId: req.params.businessId, actorUserId: req.user.id, action: 'commerce.settings_update', targetType: 'BusinessProfile',
         targetId: req.params.businessId, metadata: { changed: saved.changed } }).catch(() => null);
     }
-    res.json({ commerce_settings: await orderableItems.withCounts(req.params.businessId,
-      settingsOf.teamView(saved.settings, { payoutReady: saved.payoutReady, perms: perms.settings })) });
+    const view = await orderableItems.withCounts(req.params.businessId, settingsOf.teamView(saved.settings, { payoutReady: saved.payoutReady, perms: perms.settings }));
+    res.json({ commerce_settings: req.body.delivery === undefined ? view : { ...view, delivery: await ownDelivery(req, saved.stored) } });
   } catch (err) {
     sendError(res, err, 'Commerce settings update error');
+  }
+});
+
+// "Try it on an order": what one example order would cost a customer and leave the shop, with delivery settings not saved yet. A read, asked again
+// at each pause in typing: whole cents, or "none" for no free line and no smallest order.
+businessRouter.get('/:businessId/commerce-settings/delivery-example', privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, ['orders.manage', 'catalog.edit']))) return;
+    const cents = (key) => (req.query[key] === 'none' ? null : /^\d{1,9}$/.test(req.query[key]) ? Number(req.query[key]) : undefined);
+    const [perms, { settings }] = await Promise.all([permsOf(req), settingsOf.read(req.params.businessId)]);
+    res.json({ example: await delivery.example({
+      businessUserId: req.params.businessId, settings: { fee_cents: cents('fee_cents'), free_from_cents: cents('free_from_cents'), min_order_cents: cents('min_order_cents') },
+      taxBps: settings.tax_rate_bps, withOffer: req.query.with_offer !== '0', keeps: perms.finance || perms.refund,
+    }) });
+  } catch (err) {
+    sendError(res, err, 'Delivery example error');
   }
 });
 
@@ -476,6 +506,27 @@ businessRouter.post('/:businessId/catalog/items/orderable', privateAnswer, verif
       settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings })) });
   } catch (err) {
     sendError(res, err, 'Orderable items error');
+  }
+});
+
+// Which items the shop brings itself: `add` from now on, `remove` not any more. It says nothing of whether the shop delivers at all.
+businessRouter.post('/:businessId/catalog/items/brought', privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'catalog.edit'))) return;
+    const { businessId } = req.params;
+    const [add, remove] = ['add', 'remove'].map((key) => catalogItems.itemIds.min(0).default([]).validate(req.body?.[key]));
+    if (add.error || remove.error || !(add.value.length + remove.value.length)) {
+      return res.status(400).json({ error: 'Choose the items you bring.', code: 'VALIDATION', field: add.error ? 'add' : 'remove' });
+    }
+    if (add.value.some((id) => remove.value.includes(id))) return res.status(400).json({ error: 'Choose each item once.', code: 'VALIDATION', field: 'add' });
+    const updated = await orderableItems.setBrought(businessId, add.value, true) + await orderableItems.setBrought(businessId, remove.value, false);
+    if (updated) {
+      await audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'bulk_update_catalog', targetType: 'BusinessCatalogItem',
+        targetId: null, metadata: { count: updated, changes: { brought: true } } }).catch(() => null);
+    }
+    res.json({ updated, items: await orderableItems.brought(businessId) });
+  } catch (err) {
+    sendError(res, err, 'Brought items error');
   }
 });
 
@@ -650,6 +701,20 @@ buyerRouter.put('/:orderId/address', knownViewer, tokenLimiter, ownAddress(async
   await deliverySteps.changeAddress(order, req.body || {});
   return orderAddress.forBuyer(order.id, { mine: true });
 }));
+
+// "I'm here", at the car (services/businessCommerce/carSide.js): the proven buyer's, as the pickup code is. Taken back when tapped too early.
+const hereRoute = (act) => [knownViewer, tokenLimiter, async (req, res) => {
+  try {
+    const order = await buyerOrder(req, res);
+    if (!order) return;
+    if (!req.user && !guestProof.proven(order, proofOf(req))) throw guestProof.needed();
+    res.json(await buyerAnswer(req, await act(order, req.body)));
+  } catch (err) {
+    sendError(res, err, 'At the car error');
+  }
+}];
+buyerRouter.post('/:orderId/here', ...hereRoute((order, body) => orders.sayHere(order, body?.word)));
+buyerRouter.post('/:orderId/not-here', ...hereRoute((order) => orders.takeBackHere(order)));
 
 // ── "Something was wrong" (services/businessCommerce/orderHelp.js) ──
 

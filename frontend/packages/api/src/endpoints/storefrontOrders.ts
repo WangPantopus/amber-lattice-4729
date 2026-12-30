@@ -64,6 +64,8 @@ export interface StorefrontCommerce {
   slot_interval_minutes?: number;
   /** A card order is accepted, and charged, the moment it arrives: it can't be called off after that. Absent from an older server. */
   accepts_at_once?: boolean;
+  /** The shop brings orders out to the car, and where to park. Null while it doesn't; absent from an older server. */
+  car_side_instructions?: string | null;
   /** The items, or what of them can be ordered, couldn't be read this time: not a shop with nothing to sell. */
   catalog_unread?: boolean;
 }
@@ -84,6 +86,9 @@ export interface CommerceSettings {
   /** Basis points: 850 is 8.5%. */
   tax_rate_bps: number;
   pickup_instructions: string | null;
+  /** Orders are brought out to the car, and where to park. Absent from an older server. */
+  car_side_enabled?: boolean;
+  car_side_instructions?: string | null;
   pause_orders_until: string | null;
   paused: boolean;
   auto_accept_prepaid: boolean;
@@ -117,10 +122,58 @@ export interface CommerceSettings {
   address_private?: boolean;
   /** What a customer must have confirmed to pay at pickup. Absent from an older server. */
   pay_at_pickup_needs?: 'home' | 'phone_or_home';
+  /** `getCommerceSettings`, and a change of it. Absent from an older server. */
+  delivery?: DeliverySettings;
   /** catalog.manage, finance.manage, and orders.manage or catalog.manage: what this person may change. */
   can_edit: boolean;
   can_edit_money: boolean;
   can_pause: boolean;
+}
+
+/** One day the business delivers. 0 is Sunday; times are "11:00", of the business's own place. */
+export interface DeliveryTime { day: number; from: string; to: string }
+
+/** The business's own delivery as it sets it. Null for a stored value that isn't right (then its key is in `wrong`). */
+export interface DeliverySettings {
+  enabled: boolean;
+  fee_cents: number | null;
+  /** Null: never free. */
+  free_from_cents: number | null;
+  /** Null: no smallest order. */
+  min_order_cents: number | null;
+  max_miles: number | null;
+  times: DeliveryTime[] | null;
+  /** How long before its time an order has to be in: 60 to 10080. */
+  notice_minutes: number | null;
+  /** Of the items people can order, how many the business brings. Absent when they couldn't be counted. */
+  items?: { brought: number; orderable: number };
+  /** catalog.edit: may choose them (`chooseBroughtItems`). */
+  can_choose_items: boolean;
+  /** The keys that were never saved: what stands there is only something to start with. */
+  unset: string[];
+  wrong: string[];
+  /** Whether customers can have something delivered now. */
+  delivers: boolean;
+  can_turn_on: boolean;
+  /** Why it can't be turned on; while it is on, why customers can't get it. In words. */
+  why_not: string | null;
+}
+
+export type DeliverySettingsPatch = Partial<Pick<DeliverySettings, 'enabled' | 'fee_cents' | 'free_from_cents' | 'min_order_cents' | 'max_miles' | 'times' | 'notice_minutes'>>;
+
+/** One example order with delivery settings that aren't saved yet: every amount is the server's, in words. */
+export interface DeliveryExample {
+  offer_text: string;
+  with_offer: boolean;
+  counts_text: string;
+  /** False: under the smallest order, and `rows` is null. */
+  available: boolean;
+  free: boolean;
+  verdict: string;
+  note: string | null;
+  rows: { items_text: string; offer_text: string | null; delivery_text: string; customer_pays_text: string } | null;
+  /** Only for someone who may see the business's money. */
+  keeps?: { pantopus_label: string; pantopus_text: string; card_text: string; you_keep_text: string; delivery_note: string; brought_note: string };
 }
 
 export type PauseLength = 30 | 60 | 'rest_of_day' | 0;
@@ -128,10 +181,12 @@ export type PauseLength = 30 | 60 | 'rest_of_day' | 0;
 /** 400 VALIDATION with `field` when something can't be set as it is (ordering with no way to pay, say). */
 export type CommerceSettingsPatch = Partial<Pick<CommerceSettings,
   | 'ordering_enabled' | 'prepaid_enabled' | 'pay_at_pickup_enabled' | 'pay_at_pickup_cap_cents' | 'default_prep_minutes'
-  | 'accept_timeout_minutes' | 'tax_rate_bps' | 'pickup_instructions' | 'auto_accept_prepaid' | 'sms_alert_enabled' | 'sms_alert_phone_e164'
+  | 'accept_timeout_minutes' | 'tax_rate_bps' | 'pickup_instructions' | 'car_side_enabled' | 'car_side_instructions' | 'auto_accept_prepaid' | 'sms_alert_enabled' | 'sms_alert_phone_e164'
   | 'scheduled_pickup_enabled' | 'table_requests_off' | 'max_schedule_days' | 'min_schedule_lead_minutes' | 'slot_interval_minutes' | 'max_orders_per_slot'>> & {
   /** Pauses new orders from now; 0 takes them again. Alone, it needs only orders.manage. */
   pause_minutes?: PauseLength;
+  /** Only the keys that change. What decides a charge needs finance.manage. */
+  delivery?: DeliverySettingsPatch;
 };
 
 // ---- The bag, priced by the server ----
@@ -163,7 +218,7 @@ export interface OrderInput {
   offer_delivery_id?: string | null;
   way_in?: OrderWayIn | null;
   /** What the server gave with the shop in a search: it notes that it showed it. Only an order from `elsewhere` depends on it. */
-  origin_mark?: string | null;
+  origin_mark?: string | string[] | null;
   /** Take the person's loyalty reward off (Phase C1): card orders, signed in, and never with a coupon. */
   apply_loyalty_reward?: boolean;
   /** One of the two, on a card order: a gift card this person claimed, or the code of one. */
@@ -403,6 +458,8 @@ export interface QueueDelivery extends DeliveryCore {
   has_address: boolean;
   /** The customer changed where it goes, and nobody has left with it since. */
   address_changed?: boolean;
+  /** Cancelled while somebody had it with them. */
+  to_bring_back?: boolean;
   address_removed_at: string | null;
 }
 
@@ -536,6 +593,8 @@ export interface BuyerOrder extends OrderCore {
   is_guest?: boolean;
   /** Four digits to say at the counter. Only on the order's own page, once it is ready. Never in a log or an address. */
   pickup_code?: string;
+  /** Only on the page of an open order that is brought out to the car. `here_at`: they said they are there; `word`: what to look for. */
+  car_side?: { instructions: string | null; can_say_here: boolean; here_at: string | null; word: string | null };
   refunded_cents?: number;
   refunded_text?: string | null;
 }
@@ -561,6 +620,8 @@ export interface QueueOrder extends OrderCore {
     past_orders_count: number;
   };
   can_refund: boolean;
+  /** Only on an order that is brought out to the car: who is there, and what to look for, until it is closed. */
+  car_side?: { here_at: string | null; word: string | null };
   /** "The bank sent back $3.00 of Maya's refund. Pantopus is repaying it, so don't refund it again." */
   returned_note?: string | null;
   /** Their customer asks for the money back, or left a note (`note_only`). Only for someone who may refund. */
@@ -656,7 +717,7 @@ export interface GuestOrderOutline {
   accept_deadline_at: string | null;
   business: { id: string; name: string; username: string | null; logo_url: string | null };
   /** Only for one the shop brings. */
-  delivery?: { state: DeliveryCore['state'] };
+  delivery?: { state: DeliveryCore['state']; is_called_off: boolean; collected: boolean };
   is_guest: boolean;
 }
 export type GuestOrderAnswer =
@@ -724,18 +785,26 @@ export const cancelOrder = (orderId: string, guestReceiptToken?: string | null, 
   post<{ order: BuyerOrder | GuestOrderOutline }>(`${order(orderId)}/cancel`,
     guestReceiptToken ? { guest_receipt_token: guestReceiptToken, ...(guestProof ? { guest_proof: guestProof } : {}) } : {}, PUBLIC_PAGE);
 
+const guestKeys = (token?: string | null, proof?: string | null) => (token ? { guest_receipt_token: token, ...(proof ? { guest_proof: proof } : {}) } : {});
+/** "I'm here", at the car: once it is ready, on its day. `word`: what to look for, up to 60 characters. 409 NOT_READY, NOT_TODAY or ORDER_ALREADY_CLOSED. */
+export const sayHere = (orderId: string, word: string, guestReceiptToken?: string | null, guestProof?: string | null) =>
+  post<{ order: BuyerOrder }>(`${order(orderId)}/here`, { word, ...guestKeys(guestReceiptToken, guestProof) }, PUBLIC_PAGE);
+/** Tapped too early. */
+export const takeBackHere = (orderId: string, guestReceiptToken?: string | null, guestProof?: string | null) =>
+  post<{ order: BuyerOrder }>(`${order(orderId)}/not-here`, guestKeys(guestReceiptToken, guestProof), PUBLIC_PAGE);
+
 /** A new pickup code; the one before stops working. */
 export const newPickupCode = (orderId: string, guestReceiptToken?: string | null, guestProof?: string | null) =>
   post<{ order: BuyerOrder }>(`${order(orderId)}/pickup-code`,
     guestReceiptToken ? { guest_receipt_token: guestReceiptToken, ...(guestProof ? { guest_proof: guestProof } : {}) } : {}, PUBLIC_PAGE);
 
-const guestKeys = (token?: string | null, proof?: string | null) => ({ headers: { ...(token ? { 'X-Guest-Receipt-Token': token } : {}), ...(proof ? { 'X-Guest-Proof': proof } : {}) } });
+const guestHeaders = (token?: string | null, proof?: string | null) => ({ headers: { ...(token ? { 'X-Guest-Receipt-Token': token } : {}), ...(proof ? { 'X-Guest-Proof': proof } : {}) } });
 /** Where the order goes, for its proven buyer, while it is kept. */
 export const getOrderAddress = (orderId: string, guestReceiptToken?: string | null, guestProof?: string | null) =>
-  apiRequest<OrderAddressAnswer>('GET', `${order(orderId)}/address`, undefined, { ...PUBLIC_PAGE, ...guestKeys(guestReceiptToken, guestProof) });
+  apiRequest<OrderAddressAnswer>('GET', `${order(orderId)}/address`, undefined, { ...PUBLIC_PAGE, ...guestHeaders(guestReceiptToken, guestProof) });
 /** Puts it right while it isn't on its way. 422 VALIDATION (with the `field`) or ANOTHER_PLACE (another building can be another tax), 409 ON_ITS_WAY | ORDER_MOVED_ON | CHANGED_MEANWHILE. */
 export const changeOrderAddress = (orderId: string, address: OrderAddress, guestReceiptToken?: string | null, guestProof?: string | null) =>
-  put<OrderAddressAnswer>(`${order(orderId)}/address`, address, { ...PUBLIC_PAGE, ...guestKeys(guestReceiptToken, guestProof) });
+  put<OrderAddressAnswer>(`${order(orderId)}/address`, address, { ...PUBLIC_PAGE, ...guestHeaders(guestReceiptToken, guestProof) });
 
 /** Asks the shop for the money back, or with `ask: false` only tells it. The same request twice is one. Refusals carry the order as it stands. */
 export const askOrderHelp = (orderId: string, data: { reason: string; words: string | null; ask: boolean }) =>
@@ -814,12 +883,14 @@ export const listDeliveryPeople = (businessId: string) =>
   get<{ people: { id: string; first_name: string; is_you: boolean }[] }>(`/api/businesses/${encodeURIComponent(businessId)}/delivery-people`);
 /** Where it goes, while it is being brought. Each look is written down. */
 export const showOrderAddress = (businessId: string, orderId: string) => post<OrderAddressAnswer>(act(businessId, orderId, 'address'), {});
+/** `seen_left_out`: how often something was left out by what the screen showed; refused where somebody did so meanwhile. */
+export interface LeaveOut { items: { id: string; quantity: number }[]; client_request_id: string; seen_left_out: number }
 /** What isn't in it: its money goes back, the rest is still brought (orders.manage and finance.manage). The same `client_request_id` finishes the same one. 409 NOTHING_LEFT. */
-export const leaveOutOfOrder = (businessId: string, orderId: string, data: { items: { id: string; quantity: number }[]; client_request_id: string }) =>
+export const leaveOutOfOrder = (businessId: string, orderId: string, data: LeaveOut) =>
   post<{ order: QueueOrder; refund: { status: 'succeeded' | 'pending' | 'refused'; amount_cents: number; amount_text: string; text?: string } | null }>(act(businessId, orderId, 'left-out'), data);
 
 /** What that would come to; nothing is written and nothing goes back. */
-export const previewLeftOut = (businessId: string, orderId: string, data: { items: { id: string; quantity: number }[]; client_request_id: string }) =>
+export const previewLeftOut = (businessId: string, orderId: string, data: LeaveOut) =>
   post<{ refund: { amount_cents: number; amount_text: string } }>(act(businessId, orderId, 'left-out'), { ...data, preview: true });
 
 /** Also cancels an order already accepted; a paid one is refunded in full, which needs finance.manage. */
@@ -945,6 +1016,16 @@ export const getCommerceSettings = (businessId: string) =>
 
 export const updateCommerceSettings = (businessId: string, data: CommerceSettingsPatch) =>
   patch<{ commerce_settings: CommerceSettings }>(`/api/businesses/${encodeURIComponent(businessId)}/commerce-settings`, data);
+
+/** Which items the business brings itself: `add` from now on, `remove` not any more (up to 500 each). */
+export const chooseBroughtItems = (businessId: string, change: { add: string[]; remove: string[] }) =>
+  post<{ updated: number; items: DeliverySettings['items'] | null }>(`/api/businesses/${encodeURIComponent(businessId)}/catalog/items/brought`, change);
+
+/** Writes nothing. 400 VALIDATION with `field` ("delivery.fee_cents") for an amount that can't be. */
+export const getDeliveryExample = (businessId: string, data: Pick<DeliverySettings, 'fee_cents' | 'free_from_cents' | 'min_order_cents'> & { with_offer: boolean }) =>
+  get<{ example: DeliveryExample }>(`/api/businesses/${encodeURIComponent(businessId)}/commerce-settings/delivery-example`, {
+    fee_cents: data.fee_cents, free_from_cents: data.free_from_cents ?? 'none', min_order_cents: data.min_order_cents ?? 'none', with_offer: data.with_offer ? 1 : 0,
+  });
 
 // ---- Live (Socket.IO) ----
 

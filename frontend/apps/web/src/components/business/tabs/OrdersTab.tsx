@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'next/navigation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { PackageCheck, Settings2, Store, Tags, X } from 'lucide-react';
 import { storefrontOrders } from '@pantopus/api';
 import type { CommerceSettings, QueueOrder } from '@pantopus/api/endpoints/storefrontOrders';
@@ -11,6 +12,7 @@ import Drawer from '@/components/storefront/Drawer';
 import { clockTime } from '@/components/storefront/storeWords';
 import DeclineSheet from '../orders/DeclineSheet';
 import type { OpenAddresses } from '../orders/DeliverySteps';
+import DeliverySettings from '../orders/DeliverySettings';
 import OrderingSettings from '../orders/OrderingSettings';
 import OrderTicket, { type TicketChange } from '../orders/OrderTicket';
 import PauseMenu from '../orders/PauseMenu';
@@ -18,7 +20,7 @@ import PrintOrders from '../orders/PrintOrders';
 import QuickStock from '../orders/QuickStock';
 import OrderableNotice, { OrderableDrawer } from '../orders/WhatPeopleCanOrder';
 import RefundSheet from '../orders/RefundSheet';
-import { useActiveQueue, useClosedQueue, useRefundAsksQueue, useScheduledQueue, type useBusinessOrdersLive } from '../orders/useOrderQueue';
+import { queueKey, useActiveQueue, useClosedQueue, useRefundAsksQueue, useScheduledQueue, type useBusinessOrdersLive } from '../orders/useOrderQueue';
 
 type View = 'refunds' | 'new' | 'scheduled' | 'progress' | 'ready' | 'out' | 'completed';
 const VIEWS: { key: View; label: string; empty: [string, string] }[] = [
@@ -60,6 +62,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   onOrderClosed?: () => void;
 }) {
   const queue = useActiveQueue(businessId, live.live);
+  // The shop's own delivery: a page of its own within Orders.
+  const onDelivery = useSearchParams().get('panel') === 'delivery';
   const [view, setView] = useState<View | null>(openRefunds ? 'refunds' : null);
   const closed = useClosedQueue(businessId, view === 'completed');
   // Nothing on a server that takes no orders for later, nor for a business that doesn't and has none.
@@ -82,6 +86,9 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   const [declining, setDeclining] = useState<QueueOrder | null>(null);
   const [refunding, setRefunding] = useState<{ order: QueueOrder; askId?: string } | null>(null);
   const [offerCards, setOfferCards] = useState(false);
+  const queryClient = useQueryClient();
+  // The chosen list's name is on the screen, also where they don't all fit.
+  const tabs = useRef<HTMLDivElement>(null);
   const addresses = useRef<OpenAddresses>(new Map());
   const now = useNow(10_000) + (queue.data?.clockAhead ?? 0);
 
@@ -95,6 +102,7 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
     completed: null,
     refunds: queue.data?.counts.refund_asks ?? null,
   };
+  const waiting = orders.filter((order) => viewOf(order) === 'ready' && order.car_side?.here_at).length;
   const views = VIEWS.filter((row) => (row.key === 'refunds'
     // It stays while it is looked at, also when the last one was just answered.
     ? !!counts.refunds || (view === 'refunds' && counts.refunds !== null)
@@ -107,14 +115,26 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   // A list of its own, read as it is opened; the rest come from the one read of everything still to finish.
   const refunds = useRefundAsksQueue(businessId, shownView === 'refunds');
   const list = shownView === 'refunds' ? refunds : shownView === 'completed' ? closed : shownView === 'scheduled' ? scheduled : null;
-  const shown = list ? (list.data?.pages ?? []).flatMap((page) => page.orders) : orders.filter((order) => viewOf(order) === shownView).sort(shownView === 'out' ? (a, b) => needs(b) - needs(a) : () => 0);
+  const shown = list ? (list.data?.pages ?? []).flatMap((page) => page.orders) : orders.filter((order) => viewOf(order) === shownView)
+    // Of those on their way, what waits for a decision; at the counter, whoever waits in a car, the longest waiting at the top.
+    .sort((a, b) => (shownView === 'out' ? needs(b) - needs(a) : 0) || (a.car_side?.here_at ?? '9').localeCompare(b.car_side?.here_at ?? '9'));
+
+  useEffect(() => {
+    const row = tabs.current;
+    const chosen = row?.querySelector<HTMLElement>('[aria-selected=true]');
+    if (row && chosen) row.scrollTo?.({ left: chosen.offsetLeft - row.offsetLeft - 16 });
+  }, [shownView]);
 
   const refresh = () => { void live.readAgain(); };
   const onChanged = ({ order, offerCards: offer }: TicketChange) => {
     if (offer && isOwner) setOfferCards(true);
     if (['completed', 'cancelled'].includes(order.status)) addresses.current.delete(order.id);
-    // It just left from here: its ticket is followed to where the driver needs it next.
-    if (order.delivery?.state === 'out' && order.status === 'ready' && shownView !== 'refunds') setView('out');
+    // It left from here, or never did after all: its ticket is followed to the list it is in now, and is there before that is read again.
+    if (order.delivery) {
+      queryClient.setQueryData([...queueKey(businessId), 'active'], (was: typeof queue.data) => was && { ...was, orders: was.orders.map((row) => (row.id === order.id ? order : row)) });
+      const next = viewOf(order);
+      if (shownView !== 'refunds' && (next === 'out' || (next === 'ready' && shownView === 'out'))) setView(next);
+    }
     // The count in the tab bar follows at once; the lists are read again for everyone's sake.
     if (order.status !== 'placed') live.setPending(Math.max(0, orders.filter((row) => row.status === 'placed' && row.id !== order.id).length));
     refresh();
@@ -129,6 +149,9 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
     retry: false,
   });
 
+  /** Who has a delivery now, for a sheet opened before a colleague left with it. */
+  const nowOf = (order: QueueOrder) => orders.find((row) => row.id === order.id) ?? (linked.data?.id === order.id ? linked.data : order);
+
   const ticket = (order: QueueOrder) => (
     <OrderTicket key={order.id} businessId={businessId} order={order} now={now} defaultPrep={settings?.default_prep_minutes ?? 15} addresses={addresses.current}
       onChanged={onChanged} onStale={refresh} onDecline={setDeclining} onRefund={(one, askId) => setRefunding({ order: one, askId })} />
@@ -137,6 +160,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   const empty = VIEWS.find((row) => row.key === shownView)!.empty;
   // Ordering is on and nothing on the page can be ordered: that is not taking orders.
   const nothingToOrder = settings?.ordering_enabled === true && settings.orderable_items === 0;
+
+  if (onDelivery) return <DeliverySettings businessId={businessId} />;
 
   return (
     <div className="space-y-4" data-testid="orders-tab">
@@ -189,11 +214,12 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
         </section>
       )}
 
-      <div role="tablist" aria-label="Orders by where they are" className="flex gap-2 overflow-x-auto">
+      <div ref={tabs} role="tablist" aria-label="Orders by where they are" className="flex gap-2 overflow-x-auto">
         {views.map((row) => (
           <button key={row.key} type="button" role="tab" aria-selected={shownView === row.key} onClick={() => setView(row.key)} data-testid={`orders-view-${row.key}`}
             className={`h-10 shrink-0 rounded-full border px-4 text-sm font-semibold ${shownView === row.key ? 'border-violet-600 bg-violet-600 text-white' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`}>
             {row.label}{counts[row.key] ? ` (${counts[row.key]})` : ''}
+            {row.key === 'ready' && waiting > 0 && <span className={`ml-1.5 rounded-full px-2 py-0.5 text-xs font-bold ${shownView === 'ready' ? 'bg-white text-violet-700' : 'bg-green-600 text-white'}`} data-testid="ready-in-car">{waiting} in a car</span>}
           </button>
         ))}
       </div>
@@ -239,8 +265,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
             if (!settings.ordering_enabled && next.ordering_enabled && next.orderable_items === 0 && (next.items_to_turn_on || next.items_needing_choices) && canEditItems) setPanel('items');
           }} />
       )}
-      {declining && <DeclineSheet businessId={businessId} order={declining} onClose={() => setDeclining(null)} onStale={refresh} onDone={(order) => { setDeclining(null); onChanged({ order }); }} />}
-      {refunding && <RefundSheet businessId={businessId} order={refunding.order} askId={refunding.askId} onStale={refresh} onClose={() => setRefunding(null)} onDone={(order) => { setRefunding(null); onChanged({ order }); }} />}
+      {declining && <DeclineSheet businessId={businessId} order={declining.delivery ? { ...declining, delivery: nowOf(declining).delivery } : declining} onClose={() => setDeclining(null)} onStale={refresh} onDone={(order) => { setDeclining(null); onChanged({ order }); }} />}
+      {refunding && <RefundSheet businessId={businessId} order={refunding.order} delivery={nowOf(refunding.order).delivery} askId={refunding.askId} onStale={refresh} onClose={() => setRefunding(null)} onDone={(order) => { setRefunding(null); onChanged({ order }); }} />}
     </div>
   );
 }

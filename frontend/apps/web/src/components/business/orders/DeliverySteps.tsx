@@ -19,8 +19,8 @@ const WHY: { key: DeliveryWhy; label: string }[] = [
   { key: 'other', label: 'Something else' },
 ];
 
-/** The addresses that are open on this page, by order. In memory alone. */
-export type OpenAddresses = Map<string, { address: OrderAddress; changed: number | null }>;
+/** The addresses that are open on this page, by order, each with the step of the order it was read at. In memory alone. */
+export type OpenAddresses = Map<string, { address: OrderAddress; rev: number }>;
 type Ask = 'who' | 'done' | 'back' | 'missing';
 
 const main = 'flex min-h-[48px] flex-1 basis-40 items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-center text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50';
@@ -32,19 +32,21 @@ function About({ order, now }: { order: QueueOrder; now: number }) {
   const delivery = order.delivery!;
   const at = (iso: string | null) => clockTime(iso, new Date(now), order.pickup_timezone);
   const who = delivery.by?.first_name ?? 'Somebody on your team';
-  const said = order.status === 'completed' ? [delivery.how_text ?? 'Delivered', at(delivery.delivered_at)].filter(Boolean).join(' at ')
-    : delivery.is_called_off ? (delivery.state === 'out' ? `Its money is going back. ${who} has to bring it back to the shop.` : 'Its money is going back. Don’t deliver it.')
+  const ended = ['cancelled', 'declined', 'expired'].includes(order.status);
+  const said = ended ? (delivery.to_bring_back ? `This order is cancelled. ${who} left with it and has to bring it back to the shop.` : 'This order isn’t delivered.')
+    : order.status === 'completed' ? [delivery.how_text ?? 'Delivered', at(delivery.delivered_at)].filter(Boolean).join(' at ')
+    : delivery.is_called_off ? (delivery.state === 'out' ? `This order is being cancelled. ${who} has to bring it back to the shop.` : 'This order is being cancelled. Don’t deliver it.')
       : delivery.state === 'out' ? `${who} left with it${at(delivery.left_at) ? ` at ${at(delivery.left_at)}` : ''}`
         : delivery.state === 'back' ? `${delivery.why_text ?? 'It came back'}. ${who} tried${at(delivery.back_at) ? ` at ${at(delivery.back_at)}` : ''}.`
           : 'Your shop brings this one';
-  const warns = delivery.is_called_off || delivery.address_changed || delivery.state === 'back' || (delivery.is_late && order.status !== 'completed');
+  const warns = delivery.to_bring_back || delivery.is_called_off || delivery.address_changed || delivery.state === 'back' || (delivery.is_late && order.status !== 'completed' && !ended);
   return (
     <div tabIndex={-1} className={`mt-3 flex items-start gap-2 rounded-xl border p-3 text-sm text-app-text outline-none focus-visible:ring-2 focus-visible:ring-violet-600/40 ${warns ? 'border-amber-300 bg-amber-50' : 'border-violet-200 bg-violet-50'}`} data-testid="ticket-delivery">
       <Truck className={`mt-0.5 h-4 w-4 shrink-0 ${warns ? 'text-amber-700' : 'text-violet-700'}`} aria-hidden />
       <div className="min-w-0">
         <p className="font-bold">Delivery</p>
         <p>{said}</p>
-        {delivery.is_late && !delivery.is_called_off && order.status !== 'completed' && <p className="mt-1 font-semibold">It should have been delivered by now.</p>}
+        {delivery.is_late && !delivery.is_called_off && order.status !== 'completed' && !ended && <p className="mt-1 font-semibold">It should have been delivered by now.</p>}
         {delivery.address_changed && <p className="mt-1 font-semibold" data-testid="address-changed">Your customer changed the address. Look before you leave.</p>}
         {delivery.left_out.map((entry, index) => (
           <p key={index} className="mt-1" data-testid="ticket-left-out"><span className="font-semibold">Not in it:</span> {entry.items.map((item) => `${item.quantity} × ${item.name}`).join(', ')}{entry.text && ` · ${entry.text}`}</p>
@@ -77,7 +79,8 @@ function DeliverySteps({ businessId, order, seen, onChanged, onStale, children }
   const [over, setOver] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!sheet || sheet.rev === delivery.rev || acting.current) return;
+    // "Something is missing" is as true on its way as at the shop: it looks after itself.
+    if (!sheet || sheet.ask === 'missing' || sheet.rev === delivery.rev || acting.current) return;
     setSheet(null);
     toast.info(`${order.order_number} just changed. Look at it again.`);
   }, [sheet, delivery.rev, order.order_number]);
@@ -87,13 +90,17 @@ function DeliverySteps({ businessId, order, seen, onChanged, onStale, children }
 
   const step = async (data: { step: 'leave' | 'hand_on' | 'back' | 'done'; by?: string; why?: DeliveryWhy; how?: DeliveryHow }, done: string) => {
     if (busy) return;
+    const rev = sheet?.rev ?? delivery.rev;
     setBusy(true);
     acting.current = true;
     try {
-      const answer = await storefrontOrders.moveDelivery(businessId, order.id, { ...data, seen: sheet?.rev ?? delivery.rev });
+      const answer = await storefrontOrders.moveDelivery(businessId, order.id, { ...data, seen: rev });
       setSheet(null);
-      // Delivered: where it went leaves this screen at once, not with the next reading of the queue.
-      if (data.step === 'done') { seen.delete(order.id); setOver(true); }
+      // An address that is open stays so through this person's own step, and through no other. Delivered, or with somebody else now: it goes at once.
+      const shown = seen.get(order.id);
+      if (shown?.rev === rev && answer.order.delivery && data.step !== 'done' && !data.by) seen.set(order.id, { ...shown, rev: answer.order.delivery.rev });
+      else seen.delete(order.id);
+      if (data.step === 'done') setOver(true);
       onChanged({ order: answer.order });
       toast.success(done);
       // The button that was pressed is gone: what it did stands in the box above.
@@ -159,26 +166,32 @@ function DeliverySteps({ businessId, order, seen, onChanged, onStale, children }
 export const leftOf = (order: QueueOrder, lineId: string): number => (order.items.find((line) => line.id === lineId)?.quantity ?? 0)
   - (order.delivery?.left_out ?? []).flatMap((entry) => entry.items).filter((item) => item.line_id === lineId).reduce((sum, item) => sum + item.quantity, 0);
 
-/** Where it goes: asked for on a tap, and shown on this ticket until it is hidden, the customer changes it or the order is over. */
+/** Where it goes: asked for on a tap, and shown on this ticket until it is hidden or the order moves on without this person. */
 function Address({ businessId, order, seen }: { businessId: string; order: QueueOrder; seen: OpenAddresses }) {
-  // The step at which the customer changed it, while nobody has left with it since: what was opened before that is the wrong one.
-  const changed = order.delivery?.address_changed ? order.delivery.rev : null;
-  const [opened, setOpened] = useState(seen.get(order.id) ?? null);
-  const keep = (next: { address: OrderAddress; changed: number | null } | null) => {
-    if (next) seen.set(order.id, next); else seen.delete(order.id);
-    setOpened(next);
+  const rev = order.delivery?.rev ?? 0;
+  const [, redraw] = useState(0);
+  const keep = (address: OrderAddress | null) => {
+    if (address) seen.set(order.id, { address, rev }); else seen.delete(order.id);
+    redraw((count) => count + 1);
   };
-  const address = opened && (changed === null || changed === opened.changed) ? opened.address : null;
+  // Read at another step, it may be the one from before the customer changed it.
+  const opened = seen.get(order.id);
+  const address = opened?.rev === rev ? opened.address : null;
   const [state, setState] = useState<'idle' | 'busy' | string>('idle');
   const heading = useRef<HTMLParagraphElement>(null);
   const tapped = useRef(false);
-  useEffect(() => { if (address && tapped.current) heading.current?.focus({ preventScroll: true }); }, [address]);
+  // Once, for the tap that asked for it: not when it is drawn again after a step.
+  useEffect(() => {
+    if (!address || !tapped.current) return;
+    tapped.current = false;
+    heading.current?.focus({ preventScroll: true });
+  }, [address]);
   const show = async () => {
     tapped.current = true;
     setState('busy');
     try {
       const answer = await storefrontOrders.showOrderAddress(businessId, order.id);
-      keep(answer.address ? { address: answer.address, changed } : null);
+      keep(answer.address);
       setState(answer.address ? 'idle' : 'The address isn’t shown for this order any more.');
     } catch (error) {
       setState(orderProblem(error).text);

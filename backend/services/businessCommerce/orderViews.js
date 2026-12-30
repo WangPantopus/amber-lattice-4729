@@ -23,6 +23,7 @@ const { pickupNames } = require('./soldAt');
 const returnedRefunds = require('../returnedRefunds');
 const shared = require('../businessMoney/shared');
 const { endedText } = require('./endedWords');
+const carSide = require('./carSide');
 
 const OPEN = ['placed', 'accepted', 'preparing', 'ready'];
 const CLOSED = ['completed', 'declined', 'cancelled', 'expired', 'no_show'];
@@ -173,7 +174,7 @@ const CARD_WORDS = {
 function deliveryCard(order) {
   if (!delivery().isBrought(order)) return null;
   if (order.status === 'completed') return ['picked_up', delivery().statusText(order)];
-  if (delivery().isCalledOff(order) && OPEN.includes(order.status)) return ['preparing', 'Being called off'];
+  if (delivery().isCalledOff(order) && OPEN.includes(order.status)) return ['preparing', 'Being cancelled'];
   if (order.status !== 'ready') return null;
   return { out: ['on_its_way', 'On its way'], back: ['preparing', 'Not delivered yet'] }[delivery().stateOf(order)] || ['preparing', 'Packed'];
 }
@@ -284,7 +285,8 @@ function core(order, items, payment, { timeZone = null, gift = null, giftCards =
     order_number: order.order_number,
     status: order.status,
     payment_mode: order.payment_mode,
-    fulfillment_mode: order.fulfillment_mode,
+    // An order brought out to the car is a pickup to an app that doesn't know better; `car_side` says the rest.
+    fulfillment_mode: carSide.isPickup(order) ? 'pickup' : order.fulfillment_mode,
     items: (items || []).map(itemView),
     subtotal_cents: order.subtotal_cents, subtotal_text: money(order.subtotal_cents),
     discount_cents: order.discount_cents || 0, discount_text: discountText(order.discount_cents || 0),
@@ -376,7 +378,7 @@ function buyerView({ order, items, payment: paid, business, review = null, gift 
       location_address: business?.location_address || null,
       latitude: business?.latitude ?? null,
       longitude: business?.longitude ?? null,
-      pickup_instructions: delivery().isBrought(order) ? null : business?.pickup_instructions || null,
+      pickup_instructions: delivery().isBrought(order) ? null : carSide.whereToCome(order, business),
     },
     ...delivery().buyerKeys(order, items, business?.name),
     ...back,
@@ -386,6 +388,7 @@ function buyerView({ order, items, payment: paid, business, review = null, gift 
     is_guest: !order.customer_user_id,
     // Only on the order's own page, for its proven buyer, once it is ready: never in a list, a notice or an answer about something else.
     ...(withCode && require('./pickupCode').codeFor(order) ? { pickup_code: require('./pickupCode').codeFor(order) } : {}),
+    ...(withCode ? carSide.buyerKeys(order, business) : {}),
     ...(order.customer_user_id ? { card: liveCard(order, business?.timezone) } : {}),
     can_cancel: ['pending_payment', 'placed'].includes(order.status),
     can_review: Boolean(review),
@@ -410,7 +413,7 @@ function guestOutline(order, business) {
     accept_deadline_at: order.status === 'placed' ? iso(order.accept_deadline_at) : null,
     business: { id: order.business_user_id, name: business?.name || 'A business', username: business?.username || null, logo_url: business?.logo_url || null },
     // One the shop brings goes another way than one that is picked up: only how far it is, never where to.
-    ...(delivery().isBrought(order) ? { delivery: { state: delivery().stateOf(order) } } : {}),
+    ...(delivery().isBrought(order) ? { delivery: { state: delivery().stateOf(order), is_called_off: OPEN.includes(order.status) && delivery().isCalledOff(order), collected: order.delivery?.how === 'collected' } } : {}),
     is_guest: !order.customer_user_id,
   };
 }
@@ -477,6 +480,7 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
   const out = {
     ...core(order, items, payment, { timeZone, gift, giftCards }),
     pickup_place: pickupPlace,
+    ...carSide.shopKeys(order, perms),
     // When preparing must start, and whether there is nothing to do yet (more than the reminder's 30 minutes before it).
     start_prep_at: prepStart === null ? null : new Date(prepStart).toISOString(),
     scheduled_hold: prepStart !== null && order.status === 'accepted' && nowMs < prepStart - pickupSlots().PREP_ALERT_MINUTES * 60 * 1000,
@@ -666,6 +670,8 @@ async function businessCards(orders) {
       latitude: place && !hidden ? place.location?.latitude ?? null : null,
       longitude: place && !hidden ? place.location?.longitude ?? null : null,
       pickup_instructions: settings.resolve(profile?.commerce_settings).pickup_instructions,
+      // For an order that was placed for it, also once the shop turned it off.
+      car_side_instructions: settings.resolve(profile?.commerce_settings).car_side_instructions,
     });
   }
   return out;

@@ -13,7 +13,7 @@ const REASONS: { key: DeclineReason; label: string }[] = [
   { key: 'other', label: 'Something else' },
 ];
 
-/** Turning an order down, or calling off one already accepted: why, in a word the customer reads. */
+/** Turning an order down, or cancelling one already accepted: why, in a word the customer reads. */
 export default function DeclineSheet({ businessId, order, onClose, onDone, onStale }: {
   businessId: string;
   order: QueueOrder;
@@ -43,7 +43,7 @@ export default function DeclineSheet({ businessId, order, onClose, onDone, onSta
     } catch (error) {
       const refused = orderProblem(error);
       if (refused.code === 'ORDER_ALREADY_CLOSED') { onStale(); onClose(); return; }
-      setProblem(refused.status === 403 && accepted ? 'Calling off a paid order sends a refund: ask someone who handles the business’s money.' : refused.text);
+      setProblem(refused.status === 403 && accepted ? 'Cancelling a paid order sends a refund: ask someone who handles the business’s money.' : refused.text);
       setBusy(false);
     }
   };

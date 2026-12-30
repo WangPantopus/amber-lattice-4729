@@ -10,7 +10,7 @@ import { toast } from '@/components/ui/toast-store';
 
 // Accepted and not handed over yet. A new order isn't on the paper: it may still be declined.
 const TO_HAND_OVER = new Set(['accepted', 'preparing', 'ready']);
-/** One that has left the shop, or is being called off, isn't there to pack. */
+/** One that has left the shop, or is being cancelled, isn't there to pack. */
 const isGone = (order: QueueOrder) => order.delivery?.state === 'out' || order.delivery?.is_called_off === true;
 
 interface Day { label: string; orders: { order: QueueOrder; time: string }[] }
@@ -92,6 +92,7 @@ function printDay(day: Day): boolean {
     const when = add(row, 'td', time);
     if (order.delivery) add(when, 'div', 'To deliver', 'pay');
     if (order.pickup_place) add(when, 'div', order.pickup_place, 'small');
+    if (order.car_side) add(when, 'div', 'To the car', 'small');
     add(row, 'td', moneyOf(order), 'pay');
   }
   sheet.focus();

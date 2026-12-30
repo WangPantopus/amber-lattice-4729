@@ -25,6 +25,7 @@ import { asMyself } from './asMyself';
 import FindMyOrder from './FindMyOrder';
 import GuestOrderGate from './GuestOrderGate';
 import { reorder } from './bag';
+import CarSide from './CarSide';
 import { became, finishBag, letGoOf, unfinishedCheckout } from './lastCheckout';
 import DeliveryCard from './DeliveryCard';
 import { badgeOf, closedNote, headline, holdText, paidLine, STATUS_TONE, stepsOf } from './orderWords';
@@ -53,6 +54,8 @@ export default function OrderTracker({ id }: { id: string }) {
   // The order's own id once it turned out to be saved to the account signed in here: it is read as theirs from then on.
   const [owned, setOwned] = useState<string | null>(null);
   const [looked, setLooked] = useState(false);
+  /** Where a delivery's address stands while it is being changed: up with the order, or below what can be done. */
+  const [held, setHeld] = useState<boolean | null>(null);
   useEffect(() => {
     if (isToken(id)) setGuest({ token: id, email: '' });
     else {
@@ -209,6 +212,7 @@ export default function OrderTracker({ id }: { id: string }) {
   const over = closedNote(order);
   // Something is wrong with it, or late: what they can do comes before where it goes.
   const wants = Boolean(delivery?.line) && !delivery?.is_called_off;
+  const low = held ?? wants;
   const zone = otherZone(order.pickup_timezone, order.scheduled_for_at);
   const deadline = order.status === 'placed' ? clockTime(order.accept_deadline_at) : null;
   const directions = shop.latitude != null && shop.longitude != null ? { latitude: shop.latitude, longitude: shop.longitude, name: shop.name } : null;
@@ -294,7 +298,7 @@ export default function OrderTracker({ id }: { id: string }) {
         <section className="rounded-2xl border border-violet-200 bg-app-business-bg p-5" data-testid="pickup-pass">
           <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
             <div className="min-w-0">
-              {!over && order.status !== 'completed' && !order.pickup_code_required && !delivery && <p className="text-xs font-semibold uppercase tracking-wide text-app-text-secondary">Show at the counter</p>}
+              {!over && order.status !== 'completed' && !order.pickup_code_required && !delivery && <p className="text-xs font-semibold uppercase tracking-wide text-app-text-secondary">{order.car_side ? 'They bring it to your car' : 'Show at the counter'}</p>}
               {/* Nobody asks for the number at the door: where it is comes first. */}
               {delivery ? (
                 <>
@@ -342,7 +346,12 @@ export default function OrderTracker({ id }: { id: string }) {
         </section>
       )}
 
-      {delivery && !wants && <DeliveryCard order={order} guest={guest} />}
+      {order.car_side && !pending && (
+        <CarSide key={order.id} order={order} guest={guest} onStale={() => void queryClient.invalidateQueries({ queryKey: ORDERS_KEY })}
+          onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); }} />
+      )}
+
+      {delivery && !low && <DeliveryCard order={order} guest={guest} onChanging={(open) => setHeld(open ? false : null)} />}
 
       {order.pickup_code && (
         <section className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl border border-app-border bg-app-surface p-5" data-testid="pickup-code">
@@ -380,13 +389,13 @@ export default function OrderTracker({ id }: { id: string }) {
           onAgain={async () => { const { data, isError } = await read.refetch(); return isError || !data || data.needs_proof ? undefined : data.order; }} />
       )}
 
-      {delivery && wants && <DeliveryCard order={order} guest={guest} />}
+      {delivery && low && <DeliveryCard order={order} guest={guest} onChanging={(open) => setHeld(open ? true : null)} />}
 
       <section className="rounded-2xl border border-app-border bg-app-surface p-5">
-        {shop.pickup_instructions && !CLOSED.has(order.status) && (
+        {shop.pickup_instructions && !order.car_side && !CLOSED.has(order.status) && (
           <p className="mb-4 rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text"><span className="font-semibold">Pickup:</span> {shop.pickup_instructions}</p>
         )}
-        {shop.pickup_instructions && !shop.location_address && !CLOSED.has(order.status) && !pending && (
+        {shop.pickup_instructions && !order.car_side && !shop.location_address && !CLOSED.has(order.status) && !pending && (
           <p className="-mt-2 mb-4 text-sm text-app-text-secondary">{shop.name} keeps its street private. {getAuthToken() !== null ? 'If you need it, send a message to ask.' : 'If you need it, its page says how to reach it.'}</p>
         )}
         {/* A business that works from a home keeps its address to itself. */}
