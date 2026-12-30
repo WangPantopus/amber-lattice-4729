@@ -833,6 +833,16 @@ const checkoutChanged = () => new BookingError(
   'This checkout no longer matches. Check your original booking before trying again.', 409, 'BOOKING_CHANGED',
 );
 
+// A retry can find the same service and start but a different visit length.
+// Never return that receipt as confirmation of the newly requested time.
+function assertSameInterval(booking, eventType, startMs, requested) {
+  const minutes = requested?.durationMin ?? eventType.default_duration;
+  if (!Number.isSafeInteger(minutes) || minutes <= 0 || !Number.isFinite(startMs)
+    || Date.parse(booking.start_at) !== startMs || Date.parse(booking.end_at) !== startMs + minutes * MIN_MS) {
+    throw checkoutChanged();
+  }
+}
+
 // The booking freezes the service price after a coupon. Its payment can be for just the deposit.
 // Never infer the original gross from that smaller payment or substitute a new coupon.
 function originalCharge(eventType, policy, requested) {
@@ -860,11 +870,11 @@ function originalCharge(eventType, policy, requested) {
 // takes neither tax nor tip at this step. The payment writer omits zero tax and absent coupons.
 async function assertOriginalCheckout(booking, eventType, startMs, requested) {
   const minutes = requested?.durationMin ?? eventType.default_duration;
+  assertSameInterval(booking, eventType, startMs, requested);
   const chosen = requested?.chosenHost;
   if (booking.owner_type !== 'business' || eventType.owner_type !== 'business' || booking.owner_id !== eventType.owner_id
     || booking.event_type_id !== eventType.id || booking.package_credit_id || booking.location_mode !== eventType.location_mode
-    || !Number.isFinite(startMs) || Date.parse(booking.start_at) !== startMs || Date.parse(booking.end_at) !== startMs + minutes * MIN_MS
-    || !Number.isSafeInteger(minutes) || !eventType.durations?.includes(minutes)
+    || !eventType.durations?.includes(minutes)
     || selectedHostOnly(booking) !== Boolean(chosen) || (chosen && chosen.userId !== booking.host_user_id)) throw checkoutChanged();
   const policy = booking.policy_snapshot;
   const payable = originalCharge(eventType, policy, requested);
@@ -929,6 +939,7 @@ async function guestBooked(eventType, args, receipt, usedLink = null) {
     }
   }
   if (OPEN.includes(booking?.status)) {
+    assertSameInterval(booking, eventType, Date.parse(args.startIso), args);
     assertSameChoice(booking, args.chosenHost);
     return { booking, manageToken: await guestManageToken(booking, receipt), clientSecret, again: true };
   }
@@ -1146,9 +1157,10 @@ async function alreadyBooked(eventType, startMs, user, details = null, usedLink 
   }
   if (!booking || (usedLink && !sameLinkUse(booking, usedLink))) return null;
   let clientSecret = null;
+  let requested;
   if (booking.status === 'pending' && (booking.payment_id || isUnstarted(booking))) {
     try {
-      const requested = details?.();
+      requested = details?.();
       await assertOriginalCheckout(booking, eventType, startMs, requested);
       const pay = await payingFor(booking);
       if (pay.closed) return null; // booked afresh
@@ -1173,7 +1185,9 @@ async function alreadyBooked(eventType, startMs, user, details = null, usedLink 
       throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
     }
   }
-  assertSameChoice(booking, details?.().chosenHost);
+  requested ??= details?.();
+  if (requested) assertSameInterval(booking, eventType, startMs, requested);
+  assertSameChoice(booking, requested?.chosenHost);
   return { booking, manageToken: await manageTokenFor(booking.id, user), clientSecret, again: true };
 }
 
