@@ -80,6 +80,14 @@ internal fun DeliverTo(
                     )
                 },
             )
+        // Nothing is known of this store yet, and why is said below.
+        state.homes.isNullOrEmpty() && ui.failed != null ->
+            CommerceButton(
+                "Pick it up instead",
+                { delivery.getBy(BY_PICKUP) },
+                style = CommerceButtonStyle.Outline,
+                modifier = Modifier.fillMaxWidth().testTag("checkout.delivery.pickup"),
+            )
         state.homes.isNullOrEmpty() ->
             Shimmer(width = 328.dp, height = 150.dp, cornerRadius = Radii.xl, modifier = Modifier.fillMaxWidth())
         else ->

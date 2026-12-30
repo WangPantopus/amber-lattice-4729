@@ -146,7 +146,7 @@ struct StorefrontCheckoutSheet: View {
                             WideColumns {
                                 VStack(alignment: .leading, spacing: Spacing.s4) {
                                     howYouGetIt
-                                    if model.isBringing {
+                                    if model.isBringing, !model.isNothingHere {
                                         broughtTo
                                     } else {
                                         pickup()

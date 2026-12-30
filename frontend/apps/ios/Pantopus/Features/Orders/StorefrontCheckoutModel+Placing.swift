@@ -31,7 +31,7 @@ extension StorefrontCheckoutModel {
     /// The coupon they counted on doesn't come off: the total without it needs a yes first, for just what is on screen.
     var asksForNewTotal: Bool {
         guard mode == .prepaid, !isPricing, let bag, let preview, bag.countsOnCoupon,
-              preview.coupon?.applied != true else { return false }
+              preview.coupon?.applied != true, preview.fulfillment?.taxKnown != false else { return false }
         return bag.agreedTo != asked
     }
 
@@ -209,7 +209,11 @@ extension StorefrontCheckoutModel {
     /// `wasOpen`: an order from before this try may have gone through.
     private func notPlaced(_ failure: StorefrontFailure, sentAs requestId: String, wasOpen: Bool) async {
         // Without a plain no it may have gone through, a fault at the server included: it stays on file (`unknownOrder`).
-        guard failure.isPlainNo, let refusal = failure.refusal else { return }
+        guard failure.isPlainNo, let refusal = failure.refusal else {
+            // The server says itself what it couldn't do, and what else there is.
+            if failure.refusal?.code != nil { notice = failure.refusal?.message }
+            return
+        }
         if failure.code == .requestReused { return await reused(refusal.details?.orderId, sentAs: requestId) }
         await wasRefused(requestId, firstTry: !wasOpen)
         if isRefusedDelivery(refusal) { return }

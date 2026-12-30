@@ -72,6 +72,10 @@ extension StorefrontCheckoutSheet {
             card { BagDeliverTo(model: model) { picksDelivery = true } }
                 .disabled(model.isPlacing)
                 .id(Self.deliveryId)
+        } else if model.pricingFailed != nil {
+            // Nothing is known of this shop yet, and why is said below.
+            GhostButton(title: "Pick it up instead") { model.pickItUp() }
+                .accessibilityIdentifier("checkout.delivery.pickup")
         } else {
             Shimmer(height: 150, cornerRadius: Radii.lg)
                 .accessibilityLabel("Looking whether it can be delivered")

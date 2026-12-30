@@ -391,11 +391,12 @@ final class StorefrontBags {
         edit(businessId) { $0.toCar = toCar ? true : nil }
     }
 
-    /// Brought, or picked up after all: a coupon that couldn't be kept for the other way is tried again.
-    func setDelivers(_ delivers: Bool, businessId: String) {
+    /// Brought, or picked up after all. Where that is `another` way than before, a coupon that couldn't be kept for the last one is
+    /// tried again: the bag is priced anew then.
+    func setDelivers(_ delivers: Bool, another: Bool = false, businessId: String) {
         edit(businessId) { bag in
             bag.delivers = delivers ? true : nil
-            bag.takeCouponBack()
+            if another { bag.takeCouponBack() }
         }
     }
 

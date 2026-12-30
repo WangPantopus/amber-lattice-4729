@@ -25,9 +25,11 @@ extension StorefrontCheckoutModel {
     func get(by way: FulfillmentWay) {
         guard !isPlacing else { return }
         guard way == .delivery else { return bring(false) }
-        // What stands in the way of this very bag is known already: said at once, and the bag stays as it is.
-        if let reason = delivery.way(.delivery)?.reason {
-            cannotBring(.init(reason: .init(rawValue: reason) ?? .closed))
+        // What stands in the way of this very bag is known already: said at once, and the bag stays as it is. A home that didn't do is
+        // no such thing: another one is theirs to choose.
+        let known = delivery.way(.delivery)?.reason.map { BagDelivery.Reason(rawValue: $0) ?? .closed }
+        if let known, !known.isAboutHome {
+            cannotBring(.init(reason: known))
         } else if delivery.homes?.isEmpty == true {
             cannotBring(.init(reason: .needsHome))
         } else {
@@ -39,7 +41,7 @@ extension StorefrontCheckoutModel {
         delivery.not = nil
         let isAnother = delivery.isOn != on
         delivery.isOn = on
-        bags.setDelivers(on, businessId: businessId)
+        bags.setDelivers(on, another: isAnother, businessId: businessId)
         if on { readHomes() } else { backToPickupTime() }
         if isAnother { changed(after: .zero) }
     }
@@ -50,7 +52,7 @@ extension StorefrontCheckoutModel {
         delivery.not = not
         delivery.isOn = false
         // Adding a home brings them back to a delivery.
-        bags.setDelivers(not.reason == .needsHome, businessId: businessId)
+        bags.setDelivers(not.reason == .needsHome, another: wasOn, businessId: businessId)
         if not.reason?.isAboutHome == true { delivery.go(to: nil) }
         guard wasOn else { return }
         backToPickupTime()
@@ -82,6 +84,11 @@ extension StorefrontCheckoutModel {
     var linesNotBrought: [StorefrontBagLine] {
         let ids = delivery.way(.delivery)?.blockedItemIds ?? delivery.not?.said?.blockedItemIds ?? []
         return bag?.lines.filter { ids.contains($0.itemId) } ?? []
+    }
+
+    /// None of it is sold at the location that is chosen: that comes first, and another one can be chosen.
+    var isNothingHere: Bool {
+        bag.map { !$0.lines.isEmpty && linesNotHere.count == $0.lines.count } ?? false
     }
 
     // MARK: - Where to
@@ -176,6 +183,10 @@ extension StorefrontCheckoutModel {
             return true
         }
         readHomes()
+        if delivery.homes?.isEmpty == true {
+            cannotBring(.init(reason: .needsHome))
+            return false
+        }
         guard let said = answer.fulfillment else { return true }
         if let raw = said.reason {
             let reason = BagDelivery.Reason(rawValue: raw)

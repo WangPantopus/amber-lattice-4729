@@ -83,6 +83,8 @@ final class StorefrontCheckoutModel {
     let checkout: CheckoutCoordinator?
     private var pricing: Task<Void, Never>?
     @ObservationIgnored var homesTask: Task<Void, Never>?
+    /// Only the answer to what was asked last counts.
+    @ObservationIgnored private var asks = 0
     /// The one read of what can be verified; let go when the bag changes, so an old answer is never written back.
     @ObservationIgnored private var proofTask: Task<Void, Never>?
     private var chosenMode = false
@@ -220,6 +222,7 @@ final class StorefrontCheckoutModel {
 
     /// The bag isn't what was priced: the old refusal says nothing about it any more.
     func changed(after delay: Duration = .milliseconds(300)) {
+        asks += 1
         notice = nil
         goodNews = nil
         problem = nil
@@ -237,10 +240,6 @@ final class StorefrontCheckoutModel {
             guard !Task.isCancelled else { return }
             await self?.price()
         }
-    }
-
-    func retryPricing() async {
-        await price()
     }
 
     // MARK: - Pricing
@@ -294,22 +293,24 @@ final class StorefrontCheckoutModel {
         }
         request.seenTotalCents = isBringing ? nil : seenCents
         isPricing = true
-        defer { if !Task.isCancelled { isPricing = false } }
+        asks += 1
+        let mine = asks
+        defer { if isLast(mine) { isPricing = false } }
         do {
             var answer: StorefrontPreviewDTO = try await StorefrontAPI.send(
                 StorefrontEndpoints.preview(businessId: businessId, body: request), api: api
             )
-            guard !Task.isCancelled, bag != nil else { return }
+            guard isLast(mine), bag != nil else { return }
             // A percent is of the new subtotal, which is only known now.
             let tip = tipCents(on: answer)
             if mode == .prepaid, tip != request.tipCents, var again = body(tipCents: tip) {
                 again.seenTotalCents = request.seenTotalCents
                 answer = try await StorefrontAPI.send(StorefrontEndpoints.preview(businessId: businessId, body: again), api: api)
-                guard !Task.isCancelled, bag != nil else { return }
+                guard isLast(mine), bag != nil else { return }
             }
             take(answer, saying: note)
         } catch let failure as StorefrontFailure {
-            guard !Task.isCancelled else { return }
+            guard isLast(mine) else { return }
             if failure.refusal?.field == "tip_cents", tip != .none {
                 // Only the tip was too much: the order is priced without it, and the sentence says so.
                 tip = .none
@@ -379,6 +380,16 @@ final class StorefrontCheckoutModel {
             cardTaken: false,
             pickupTaken: false
         )
+    }
+}
+
+extension StorefrontCheckoutModel {
+    func retryPricing() async {
+        await price()
+    }
+
+    private func isLast(_ ask: Int) -> Bool {
+        ask == asks && !Task.isCancelled
     }
 }
 

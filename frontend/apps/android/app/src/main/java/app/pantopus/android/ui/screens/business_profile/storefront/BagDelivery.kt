@@ -250,11 +250,12 @@ class BagDelivery internal constructor(
         if (ui.value.placing) return
         // What was said when it was refused isn't so any more.
         ui.update { it.copy(notice = null) }
-        val reason = now.way(BY_DELIVERY)?.reason
+        // A home that didn't do is no reason against the bag: another one is theirs to choose.
+        val reason = now.way(BY_DELIVERY)?.reason?.let { NotBroughtFor.of(it) ?: NotBroughtFor.Closed }?.takeUnless { it.isAboutHome }
         when {
             mode != BY_DELIVERY -> bring(false)
             // What stands in the way of this very bag is known already: said at once, and the bag stays as it is.
-            reason != null -> cannot(NotBrought(NotBroughtFor.of(reason) ?: NotBroughtFor.Closed))
+            reason != null -> cannot(NotBrought(reason))
             now.homes?.isEmpty() == true -> cannot(NotBrought(NotBroughtFor.NeedsHome))
             else -> bring(true)
         }
@@ -353,6 +354,10 @@ class BagDelivery internal constructor(
         if (!now.isOn) {
             followBag()
             return true
+        }
+        if (now.homes?.isEmpty() == true) {
+            cannot(NotBrought(NotBroughtFor.NeedsHome))
+            return false
         }
         val said = preview.fulfillment ?: return true
         val reason = NotBroughtFor.of(said.reason)

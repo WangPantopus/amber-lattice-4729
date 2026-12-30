@@ -110,7 +110,7 @@ internal fun StorefrontCheckoutSheet(
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
             Text(
-                if (ui.delivery.ways.isEmpty()) "Your bag · Pickup" else "Your bag",
+                if (ui.delivery.ways.isEmpty() && !ui.delivery.isOn) "Your bag · Pickup" else "Your bag",
                 color = palette.text,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
@@ -156,7 +156,10 @@ private fun WhenAndWhere(
     ui: StorefrontCheckoutUi,
     viewModel: StorefrontCheckoutViewModel,
 ) {
-    if (ui.delivery.isOn) return DeliverTo(ui, viewModel.delivery)
+    if (ui.delivery.isOn) {
+        if (ui.here.isNotEmpty()) DeliverTo(ui, viewModel.delivery)
+        return
+    }
     // Of a bag with nothing left to order, no time is asked for.
     if (ui.hasSomething) PickupTimeCard(ui.pickup, enabled = !ui.placing, viewModel = viewModel)
     CarSideChoice(ui, viewModel::bringToCar)
@@ -196,7 +199,8 @@ private fun PickupCard(
     ui: StorefrontCheckoutUi,
     onPlace: (StorefrontPlace) -> Unit,
 ) {
-    if (ui.delivery.isOn) return
+    // Where nothing of the bag is sold, another location can be chosen for a delivery too.
+    if (ui.delivery.isOn && (ui.here.isNotEmpty() || ui.bag.isEmpty)) return
     val palette = commercePalette
     val preview = ui.preview
     CommerceCard {
@@ -687,6 +691,7 @@ private fun PlaceButton(
         CommerceButton(
             title = placeTitle(ui, total),
             onClick = viewModel::place,
+            style = if (ui.canPlace || ui.placing) CommerceButtonStyle.Filled else CommerceButtonStyle.Waits,
             enabled = ui.canPlace || ui.placing,
             loading = ui.placing || (ui.pricing && ui.preview != null && ui.failed == null),
             minHeight = 54.dp,

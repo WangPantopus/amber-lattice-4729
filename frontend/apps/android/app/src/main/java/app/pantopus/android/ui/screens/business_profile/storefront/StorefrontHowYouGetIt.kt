@@ -64,7 +64,7 @@ internal fun HowYouGetIt(
     exits: BagExits,
 ) {
     val state = ui.delivery
-    if (ui.unheard || !ui.hasSomething) return
+    if (ui.unheard || ui.bag.isEmpty) return
     if (state.ways.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             CommerceLabel("How you get it")

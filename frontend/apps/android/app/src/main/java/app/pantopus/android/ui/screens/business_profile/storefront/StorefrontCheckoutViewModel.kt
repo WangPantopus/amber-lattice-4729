@@ -194,7 +194,9 @@ data class StorefrontCheckoutUi(
      */
     val couponOut: Boolean
         get() =
-            isPrepaid && !pricing && preview != null && bag.expectsLess && preview.coupon?.applied != true && bag.agreedTo != asked
+            isPrepaid && !pricing && preview != null && bag.expectsLess && preview.coupon?.applied != true && bag.agreedTo != asked &&
+                // A total without its tax isn't one to say yes to.
+                preview.fulfillment?.taxKnown != false
 
     /** What a yes is for: what a card and a gift card pay, and where and when it is picked up. Another coupon takes it back by itself. */
     val asked: String
@@ -244,6 +246,7 @@ private fun StorefrontCheckoutUi.orderAs(
         couponCode = bag.couponCode?.takeIf { preview.coupon?.applied == true },
         offerDeliveryId = bag.offerDeliveryId?.takeIf { preview.coupon?.applied == true },
         wayIn = bag.wayIn,
+        originMarks = bag.originMarks,
         scheduledForAt = sentFor.first,
         pickupWindowEndAt = sentFor.second,
         applyLoyaltyReward = true.takeIf { preview.loyalty?.applied == true },

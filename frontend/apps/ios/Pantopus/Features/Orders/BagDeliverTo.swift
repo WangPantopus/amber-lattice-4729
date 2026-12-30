@@ -38,6 +38,9 @@ struct BagDeliverTo: View {
             focus = refused.field
             AccessibilityNotification.Announcement(refused.text).post()
         }
+        .onChange(of: delivery.timeProblem) { _, problem in
+            if let problem { AccessibilityNotification.Announcement(problem).post() }
+        }
     }
 
     // MARK: - Where
