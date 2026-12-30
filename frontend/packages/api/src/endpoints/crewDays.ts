@@ -54,7 +54,7 @@ export interface CrewDayInvitation extends CrewDayOffer {
   availability: 'open' | 'full' | 'closed' | 'cancelled' | 'fell_through' | 'done';
   card: { tone: Tone; title: string; body: string; progress: { committed: number; needed: number } | null };
   /** Never shown: homes and the public read a status, not a number. */ spots_left: number | null; standing?: CrewDayStanding | null; crew: CrewDayCrew | null; share_url: string; book_by_line: string | null;
-  viewer: { role: 'crew' | 'household' | 'none'; booking_id: string | null; /** Every visit of this person on the day. */ booking_ids?: string[] } | null;
+  viewer: { role: 'crew' | 'household' | 'none'; booking_id: string | null; /** Every visit of this person on the day. */ booking_ids?: string[]; /** Ask may tell this person about the day: not for one only for people with the link. */ may_ask?: boolean } | null;
   paid_routes?: CrewDayPaidRoutes;
 }
 export interface CrewDayNearby extends Omit<CrewDayOffer, 'price_options' | 'add_ons' | 'included' | 'excluded'> { crew: CrewDayCrew | null; standing?: CrewDayStanding | null }
