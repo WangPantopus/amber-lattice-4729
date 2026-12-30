@@ -1,17 +1,17 @@
 'use strict';
 
 /**
- * Whether Pantopus really showed a shop to the person who then bought from it, noted down beside each sale so it can be
- * compared with what the app says (`way_in`). A note only: the fee, the price and every answer are what they are without it.
- * One exception: another shop named beside something sold out (`elsewhere`). Its link says so and is worth nothing by itself; only
- * with that shop's own mark does the sale count as found in search (shownElsewhere, asked by pricing.js).
+ * Whether Pantopus really showed a shop to the person who then bought from it. What the app says of it (`way_in`) comes from a link, and a link
+ * anybody can write or pass on: by itself it is worth nothing. The fee asks here (`proven`, from pricing.js and giftCards.js), and each sale's
+ * evidence is noted beside it.
  *
  *  - The mark: item search hands one out with each shop it lists. It is signed, names the shop, the place, the channel, the
  *    signed-in person and the moment, and is good for a week. It is kept with the bag on their device: never in an address,
  *    a payment, a log or a table.
+ *  - A mail coupon: the server itself found it, for this person and this shop, and takes it off the sale.
+ *  - Anything else, or anything unsure, is no evidence: the sale is on the business's own terms.
  *  - The note: one AnalyticsEvent for a sale, by an id made from the sale, so the same request again changes nothing. It says
  *    the channel, the kind of sale and how the evidence stood; nobody can be told from it.
- *  - Nothing here ever turns a sale into one Pantopus brought: with no mark, or one that doesn't fit, there is no evidence.
  */
 
 const crypto = require('crypto');
@@ -31,9 +31,9 @@ const mac = (key, text) => crypto.createHmac('sha256', key).update(`${PURPOSE}${
 /** The person in a mark: enough to tell them from another, and not their id. */
 const personIn = (key, userId) => mac(key, `person:${String(userId).toLowerCase()}`).slice(0, 22);
 
-/** A mark for one shop shown to one signed-in person; null where there is nobody to bind it to, or no key: a search answers all the same. */
+/** A mark for one shop at one of its places, shown to one signed-in person; null where one of them isn't known, or there is no key: a search answers all the same. */
 function markFor({ businessId, channel, userId, locationId = null, now = Date.now() }) {
-  if (!businessId || !userId || !CHANNELS.has(channel)) return null;
+  if (!businessId || !userId || !locationId || !CHANNELS.has(channel)) return null;
   let key;
   try {
     [key] = guestCheckout.keys();
@@ -42,14 +42,14 @@ function markFor({ businessId, channel, userId, locationId = null, now = Date.no
     return null;
   }
   const body = Buffer.from(JSON.stringify({ b: String(businessId).toLowerCase(), c: channel, u: personIn(key, userId), t: now,
-    ...(locationId ? { l: String(locationId).toLowerCase() } : {}) })).toString('base64url');
+    l: String(locationId).toLowerCase() })).toString('base64url');
   return `${body}.${mac(key, body)}`;
 }
 
 /** Items as a search answers them, each shop with its mark for this person. The answer is then theirs alone: never in a shared cache. */
 function marked(items, { channel, userId }) {
   return items.map((item) => ({ ...item, business: { ...item.business,
-    origin_mark: markFor({ businessId: item.business.id, channel, userId, locationId: item.business.location?.id }) } }));
+    origin_mark: markFor({ businessId: item.business.id, channel, userId, locationId: item.business.place_id }) } }));
 }
 
 /** What a mark is worth for this sale: { outcome, channel }. `shown` is the only one that is evidence. */
@@ -67,11 +67,10 @@ function readMark(mark, { businessId, userId, locationId = null, now = Date.now(
   // A guest buys with no account: whose mark it was can't be known.
   if (!userId) return { outcome: 'unbound', channel };
   if (said.u !== personIn(key, userId)) return { outcome: 'other_person', channel };
-  // The other shop beside something sold out was named for one place of it: a mark that doesn't say which is worth nothing.
-  if (channel === 'elsewhere' && !said.l) return { outcome: 'place_unknown', channel };
-  // A mark for one place says nothing about a sale at another, or about one whose place isn't known (a gift card has none).
-  if (said.l && !locationId) return { outcome: 'place_unknown', channel };
-  if (said.l && !same(said.l, locationId)) return { outcome: 'other_place', channel };
+  // A mark that names no place is worth nothing, and one for a place says nothing about a sale at another, or about one whose place isn't known (a
+  // gift card has none).
+  if (!said.l || !locationId) return { outcome: 'place_unknown', channel };
+  if (!same(said.l, locationId)) return { outcome: 'other_place', channel };
   return { outcome: 'shown', channel };
 }
 
@@ -85,9 +84,9 @@ function shownElsewhere(mark, sale) {
   }
 }
 
-/** How the evidence stands for a sale whose app says `wayIn`. A coupon counts by its delivery and its redemption together. */
-function evidenceFor({ wayIn, discovered, mark, coupon, ...sale }) {
-  if (!discovered) return { channel: wayIn, outcome: 'direct' };
+/** How the evidence stands for a sale whose app says `wayIn`; `claimed`: that way says Pantopus showed them the shop. A coupon counts by its delivery and its redemption together. */
+function evidenceFor({ wayIn, claimed, mark, coupon, ...sale }) {
+  if (!claimed) return { channel: wayIn, outcome: 'direct' };
   if (wayIn === 'mail_coupon') {
     return { channel: wayIn, outcome: coupon?.applied && coupon.redemption?.id && (coupon.deliveryId || coupon.redemption.delivery_id) ? 'mail_redeemed' : 'missing' };
   }
@@ -96,6 +95,19 @@ function evidenceFor({ wayIn, discovered, mark, coupon, ...sale }) {
   // The other shop beside something sold out is the item search's own answer.
   const fits = read.channel === wayIn || (read.channel === 'elsewhere' && wayIn === 'search');
   return { channel: wayIn, outcome: read.outcome === 'shown' && !fits ? 'other_channel' : read.outcome };
+}
+
+/**
+ * Whether the server itself knows that Pantopus brought this buyer: a mail coupon it takes off the sale, or its own mark for this shop, this place,
+ * this person and the way the app says. Never throws: what can't be read is no evidence. Whom the shop knows already, feeBasisFor decides.
+ */
+function proven({ coupon = null, ...sale }) {
+  if (coupon?.applied && coupon.redemption?.id && (coupon.deliveryId || coupon.redemption.delivery_id)) return true;
+  try {
+    return evidenceFor(sale).outcome === 'shown';
+  } catch {
+    return false;
+  }
 }
 
 /** The same sale has the same id, whoever asks again. */
@@ -123,4 +135,4 @@ async function observe({ kind, saleId, at = null, ...sale }) {
   }
 }
 
-module.exports = { EVENT, WEEK_MS, markFor, marked, readMark, shownElsewhere, evidenceFor, eventId, observe };
+module.exports = { EVENT, WEEK_MS, markFor, marked, readMark, shownElsewhere, evidenceFor, proven, eventId, observe };
