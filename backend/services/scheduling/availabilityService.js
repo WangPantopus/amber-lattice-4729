@@ -738,24 +738,24 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
   //    A business's older bookings are hosted by the business itself, not by one of its people: nobody can say whose
   //    time they take, so they take everyone's.
   const businessHostId = ownerType === 'business' ? ownerId : null;
-  let bookingsQuery = supabaseAdmin
-    .from('Booking')
-    .select('id, host_user_id, event_type_id, enforce_exclusive, start_at, end_at, buffer_before_min, buffer_after_min', { count: 'exact' })
-    .in('host_user_id', businessHostId ? [...memberIds, businessHostId] : memberIds)
-    .in('status', ['pending', 'confirmed'])
-    .lt('start_at', toIso)
-    .gt('end_at', fromIso);
-  // When rescheduling, ignore the booking being moved so it doesn't block its own new time —
-  // including its collective co-host reservation shadows, which move with it.
-  if (excludeBookingId) {
-    bookingsQuery = bookingsQuery
-      .neq('id', excludeBookingId)
-      .or(`cohost_of_booking_id.is.null,cohost_of_booking_id.neq.${excludeBookingId}`);
-  }
-  const [bookingRows, tasks] = await Promise.all([bookingsQuery, taskIntervals(memberIds, fromMs, toMs)]);
+  const bookingsQuery = () => {
+    let query = supabaseAdmin
+      .from('Booking')
+      .select('id, host_user_id, event_type_id, enforce_exclusive, start_at, end_at, buffer_before_min, buffer_after_min', { count: 'exact' })
+      .in('host_user_id', businessHostId ? [...memberIds, businessHostId] : memberIds)
+      .in('status', ['pending', 'confirmed'])
+      .lt('start_at', toIso)
+      .gt('end_at', fromIso);
+    // A move should ignore the original booking and all its co-host reservations on every page.
+    if (excludeBookingId) {
+      query = query.neq('id', excludeBookingId)
+        .or(`cohost_of_booking_id.is.null,cohost_of_booking_id.neq.${excludeBookingId}`);
+    }
+    return query;
+  };
+  const [bookings, tasks] = await Promise.all([calendarRows(bookingsQuery), taskIntervals(memberIds, fromMs, toMs)]);
   for (const { memberId, start, end } of tasks) busy[memberId].push({ start, end });
-  const bookings = checked(bookingRows);
-  for (const b of bookings || []) {
+  for (const b of bookings) {
     // Seats on the group event we are computing for: count, don't block. Without this the
     // first attendee makes the host busy and every later seat disappears from the grid, so
     // a seat_cap of 10 could only ever sell 1.
@@ -961,20 +961,20 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
   // type so the grid never offers a slot the cap guards would reject.
   let cappedDays = null;
   if ((eventType.daily_cap || 0) > 0) {
-    let dayQuery = supabaseAdmin
-      .from('Booking')
-      .select('start_at', { count: 'exact' })
-      .eq('event_type_id', eventType.id)
-      .in('status', ['pending', 'confirmed'])
-      .is('cohost_of_booking_id', null) // co-host shadows are the same meeting, not extra bookings
-      // Whole UTC days, the days the cap is counted in: a range that starts mid-day (now, or one time) must still
-      // count the bookings earlier and later that day.
-      .gte('start_at', new Date(Math.floor(fromMs / DAY_MS) * DAY_MS).toISOString())
-      .lt('start_at', new Date(Math.ceil(toMs / DAY_MS) * DAY_MS).toISOString());
-    if (excludeBookingId) dayQuery = dayQuery.neq('id', excludeBookingId);
-    const dayRows = checked(await dayQuery);
+    const dayRows = await calendarRows(() => {
+      const query = supabaseAdmin
+        .from('Booking')
+        .select('id, start_at', { count: 'exact' })
+        .eq('event_type_id', eventType.id)
+        .in('status', ['pending', 'confirmed'])
+        .is('cohost_of_booking_id', null) // Count each meeting once.
+        // Include whole UTC days even when the requested window starts or ends mid-day.
+        .gte('start_at', new Date(Math.floor(fromMs / DAY_MS) * DAY_MS).toISOString())
+        .lt('start_at', new Date(Math.ceil(toMs / DAY_MS) * DAY_MS).toISOString());
+      return excludeBookingId ? query.neq('id', excludeBookingId) : query;
+    });
     const counts = new Map();
-    for (const r of dayRows || []) {
+    for (const r of dayRows) {
       const d = Math.floor(Date.parse(r.start_at) / DAY_MS);
       counts.set(d, (counts.get(d) || 0) + 1);
     }

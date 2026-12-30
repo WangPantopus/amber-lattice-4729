@@ -15,6 +15,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { cameBy } = require('./invoicePayments');
 const shared = require('./shared');
+const orderViews = require('../businessCommerce/orderViews');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FEATURE_WORDS = { invoice: 'an invoice', plan: 'a plan', booking: 'a booking', task: 'a task', package: 'a package',
@@ -343,6 +344,28 @@ async function customerCounts(businessId, blocked) {
   return (await customerSummary(businessId, blocked)).counts;
 }
 
+async function customerOrders(businessId, userId) {
+  const fields = 'id, order_number, status, payment_mode, total_cents, payment_id, placed_at, completed_at, closed_at, accepted_at, pickup_window_end_at';
+  const read = (columns) => supabaseAdmin.from('BusinessOrder').select(columns)
+    .eq('business_user_id', businessId).eq('customer_user_id', userId).not('placed_at', 'is', null)
+    .order('placed_at', { ascending: false }).limit(100);
+  let result = await read(`${fields}, pickup_proof, pickup_code_required, handed_over_by_user_id, counter_paid_at`);
+  // Older databases have the pickup window, but no code or separate counter receipt.
+  if (['42703', 'PGRST204'].includes(result.error?.code)) result = await read(fields);
+  if (result.error) throw new Error(`Failed to read customer orders: ${result.error.message}`);
+  return result;
+}
+
+function orderStatus(order) {
+  // A clock closure proves neither handover nor payment. Keep a separate counter receipt.
+  const closed = orderViews.unconfirmed(order);
+  if (order.payment_mode === 'pay_at_pickup' && (closed || order.status === 'completed')) {
+    const collected = order.counter_paid_at || (!closed && orderViews.paymentState(order) === 'collected_at_pickup');
+    return collected ? 'paid_at_pickup' : 'payment_not_recorded';
+  }
+  return closed ? 'closed' : order.status;
+}
+
 /**
  * One customer's dealings with this business, newest first: its invoices, pay-links and counter payments (paid or
  * open), bookings, packages, plan spots and checks, refunds and quotes. Nothing when they hid themselves or a block stands
@@ -376,9 +399,7 @@ async function history(businessId, userId) {
       .eq('business_user_id', businessId).eq('customer_user_id', userId).neq('status', 'replaced')
       .order('created_at', { ascending: false }).limit(100),
     // Its storefront orders (Wave D) that reached the business, paid by card or at pickup.
-    supabaseAdmin.from('BusinessOrder').select('id, order_number, status, payment_mode, total_cents, payment_id, placed_at, completed_at, closed_at')
-      .eq('business_user_id', businessId).eq('customer_user_id', userId).not('placed_at', 'is', null)
-      .order('placed_at', { ascending: false }).limit(100),
+    customerOrders(businessId, userId),
   ]);
   const payments = new Map([...(toIt || []), ...(forIt || [])].map((p) => [p.id, p]));
   const items = [];
@@ -401,7 +422,7 @@ async function history(businessId, userId) {
     if (o.payment_id && payments.has(o.payment_id)) continue;
     items.push({ at: o.completed_at || o.closed_at || o.placed_at, kind: 'catalog_order', what: `Order ${o.order_number}`,
       amount_cents: o.total_cents, amount_text: shared.money(o.total_cents),
-      status: o.status === 'completed' ? (o.payment_mode === 'pay_at_pickup' ? 'paid_at_pickup' : 'completed') : o.status,
+      status: orderStatus(o),
       order_id: o.id, payment_id: null });
   }
   for (const inv of invoices || []) {

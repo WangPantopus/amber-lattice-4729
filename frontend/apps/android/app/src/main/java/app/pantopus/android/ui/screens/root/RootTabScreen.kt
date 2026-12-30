@@ -12493,6 +12493,7 @@ private fun crewDayExternalRoutes(navController: NavHostController) =
             val chat = ChildRoutes.chatConversationFromPicker(businessId, name, initialsFromName(name), verified = false, locality = null)
             navController.navigate(ChildRoutes.withDraft(chat, words))
         },
+        askPantopus = { navController.navigate(ChildRoutes.assistantThread(null, null, context = it, opening = "handed:words")) },
     )
 
 /** The tab args: the business, the sub-tab, and Orders' order and Orders' and Catalog's owner for the bookings screens. */

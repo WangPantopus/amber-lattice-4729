@@ -342,9 +342,11 @@ public struct CatalogItemStockResponse: Decodable, Sendable, Hashable {
         public let id: String
         public let inStock: Bool
         public let stockQuantity: Int?
+        /// Its choices, as they are marked now; nil from an older server.
+        public let modifiers: [StorefrontModifierGroupDTO]?
 
         private enum CodingKeys: String, CodingKey {
-            case id
+            case id, modifiers
             case inStock = "in_stock"
             case stockQuantity = "stock_quantity"
         }
@@ -353,8 +355,21 @@ public struct CatalogItemStockResponse: Decodable, Sendable, Hashable {
 
 public struct CatalogItemStockBody: Encodable, Sendable, Hashable {
     public let inStock: Bool
+    /// Only this size or extra; nil is the whole item.
+    public let option: Option?
+
+    public struct Option: Encodable, Sendable, Hashable {
+        public let groupId: String
+        public let optionId: String
+
+        private enum CodingKeys: String, CodingKey {
+            case groupId = "group_id"
+            case optionId = "option_id"
+        }
+    }
 
     private enum CodingKeys: String, CodingKey {
+        case option
         case inStock = "in_stock"
     }
 }
