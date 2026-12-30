@@ -20,6 +20,8 @@ const storefrontItems = require('../services/storefrontItems');
 const publicItemSearch = require('../services/businessDiscovery/publicItemSearch');
 const { businessMapOn } = require('../services/businessMap/on');
 const saleOrigin = require('../services/businessCommerce/saleOrigin');
+const { resolveArea } = require('../mcp/geocode');
+const { clientIpKey } = require('../utils/clientIpKey');
 
 const router = express.Router();
 
@@ -82,6 +84,50 @@ router.get('/items/search', verifyToken, searchLimiter, async (req, res) => {
     }
     logger.error('Item search error', { error: err.message });
     return res.status(500).json({ error: 'Search failed', code: 'INTERNAL_ERROR' });
+  }
+});
+
+// ── What can still be picked up near a place on a day, for the web's public page (/pickup). Signed in or out, the same answer. ──
+//
+//   ?near=  a town and state or a ZIP code (looked up as the outside tools do, mcp/geocode.js), or lat and lon
+//   &day=   today, tomorrow, a weekday or weekend; left out: the next seven days
+//   &q=     a thing; left out: everything that can be ordered for then, three of a shop at most
+
+const DAYS = ['today', 'tomorrow', 'weekend', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+const pickupLimiter = rateLimit({
+  windowMs: 60 * 1000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false,
+  keyGenerator: (req) => `items-to-pick-up:${clientIpKey(req)}`,
+  // The web's own server draws the page for its visitors (as routes/publicBusinesses.js).
+  skip: (req) => req.viaWebServer === true,
+  message: { error: 'Too many requests. Please try again shortly.', code: 'RATE_LIMITED' },
+});
+
+router.get('/items/to-pick-up', pickupLimiter, async (req, res) => {
+  const day = DAYS.includes(req.query.day) ? req.query.day : null;
+  const words = storefrontItems.searchText(typeof req.query.q === 'string' ? req.query.q.slice(0, 60) : null);
+  const [lat, lon] = [number(req.query.lat), number(req.query.lon)];
+  let area;
+  try {
+    area = await resolveArea(lat !== null && lon !== null && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon }
+      : { location_text: typeof req.query.near === 'string' ? req.query.near.slice(0, 120) : null });
+  } catch (err) {
+    const code = err.toolError?.code;
+    const gone = { LOCATION_REQUIRED: 400, LOCATION_NOT_FOUND: 404 }[code];
+    return res.status(gone || 503).json({ error: gone ? 'Try a town and state, like Camas, WA, or a ZIP code.' : "We couldn't look that place up right now.", code: gone ? code : 'UNAVAILABLE' });
+  }
+  try {
+    const look = (on) => publicItemSearch.searchItems({
+      lat: area.lat, lon: area.lon, orderableOnly: true, inStockOnly: true, pageSize: MAX_PAGE_SIZE, kinds: storefrontItems.PICKED_UP,
+      text: `${words || 'anything'} on ${on || 'today'}`, withinDays: on ? null : 7, exclude: null,
+    });
+    const { items, total } = await look(day);
+    // Nothing for that day: the first day there is something, so that nobody has to try them all.
+    const [next] = items.length || !day ? [] : (await look(null)).items.map((item) => item.ready_on).sort();
+    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
+    return res.json({ area: area.label, day, items, total, next_day: next || null });
+  } catch (err) {
+    logger.error('Items to pick up error', { error: err.message });
+    return res.status(503).json({ error: "We couldn't look right now. Please try again.", code: 'UNAVAILABLE' });
   }
 });
 

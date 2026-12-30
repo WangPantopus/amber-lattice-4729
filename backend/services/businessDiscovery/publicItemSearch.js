@@ -40,7 +40,7 @@ const MAX_BUSINESSES = 1000;
 const A_SHOP = 3;
 
 /** What is said of when it can be picked up (readyBy.js), and until when it can be ordered for then. */
-const whenOf = ({ text, order_by: until, order_by_text: untilText }) => ({ ready_text: text, ...(until ? { order_by: until, order_by_text: untilText } : {}) });
+const whenOf = ({ text, day, order_by: until, order_by_text: untilText }) => ({ ready_text: text, ready_on: day, ...(until ? { order_by: until, order_by_text: untilText } : {}) });
 
 /** The businesses this person is on the team of: they don't shop their own counter. */
 async function ownBusinessIds(userId) {
@@ -80,6 +80,7 @@ async function viewerExclusions(userId) {
  * @param {boolean} [args.inStockOnly=false]    leave out what is sold out
  * @param {number} [args.page=1]
  * @param {number} [args.pageSize=20]
+ * @param {number|null} [args.withinDays]  only what can be ordered and picked up from now on within so many days, whatever the words say of a time
  * @param {string[]|null} [args.itemIds]  only these items, every one of them that matches
  * @param {number} [args.most=200]  how many of the best are kept in all
  * @param {boolean} [args.withShops=false]  when the first page has little that can still be had, also name a few shops near
@@ -88,7 +89,7 @@ async function viewerExclusions(userId) {
  *   promise of them so they are read beside the businesses; null for a public read
  * @returns {Promise<{ items: object[], total: number, page: number, page_size: number, has_more: boolean, few: boolean }>} the
  *   body of GET /api/businesses/items/search. Each item: id, name, description, kind, price_cents, price_text,
- *   image_url, is_orderable, in_stock, stock_unsure and low_stock (only when it is), ready_text (only where the words name a time or a day), with it
+ *   image_url, is_orderable, in_stock, stock_unsure and low_stock (only when it is), ready_text and ready_on, its date there (only where the words name a time or a day), with it
  *   order_by and order_by_text where it is a pickup time, bookable,
  *   can_ask_quote, business { id, name, username, logo_url, verified, average_rating, review_count, distance_miles, open_now,
  *   town, ordering_enabled }, and for a shop with several places
@@ -98,7 +99,7 @@ async function viewerExclusions(userId) {
  */
 async function searchItems({
   lat, lon, text, radiusMiles = DEFAULT_RADIUS_MILES, kinds = null, orderableOnly = false, inStockOnly = false,
-  page = 1, pageSize = DEFAULT_PAGE_SIZE, withShops = false, itemIds = null, most = MAX_RESULTS, exclude = null,
+  page = 1, pageSize = DEFAULT_PAGE_SIZE, withShops = false, withinDays = null, itemIds = null, most = MAX_RESULTS, exclude = null,
 }) {
   const [{ data: nearby, error: nearbyError }, left] = await Promise.all([
     supabaseAdmin.rpc('find_businesses_nearby', {
@@ -148,9 +149,9 @@ async function searchItems({
       || String(a.id).localeCompare(String(b.id)));
   // Wanted by a time, or on a day: only what can be ordered and be ready then, and at the place that can. A service isn't picked up:
   // it is listed for a day too, and whether it is free then is seen where it is booked.
-  const clock = time && DateTime.fromJSDate(now, { zone: timezoneFromCoordinates(lat, lon, 'America/Los_Angeles') });
-  const window = time && windowOf(time, clock);
-  const ready = time && (window ? await readyBy(fitting.filter((item) => canOrder(item) && inStock(item)), {
+  const clock = (time || withinDays) && DateTime.fromJSDate(now, { zone: timezoneFromCoordinates(lat, lon, 'America/Los_Angeles') });
+  const window = withinDays ? { from: clock, by: clock.plus({ days: withinDays }) } : time && windowOf(time, clock);
+  const ready = clock && (window ? await readyBy(fitting.filter((item) => canOrder(item) && inStock(item)), {
     ...window, now: clock, placesAt: (item) => placeOf.toPickUp(item).filter((place) => (place.meters ?? 0) <= radiusMiles * MILES_TO_METERS),
   }) : new Map());
   const done = (item) => Boolean(time?.on) && !storefrontItems.PICKED_UP.includes(item.kind);

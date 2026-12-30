@@ -1,0 +1,130 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// /pickup: what can still be ordered near a place and picked up on a day ("What can I still get near Camas on Saturday?"), for anybody, without an
+// account, the app or a location. A place, a day and a thing are the page's address, so it can be shared, and it works before any script. It is the
+// item search the apps use (backend/routes/businessItemSearch.js, /items/to-pick-up). Not for search engines yet.
+// ─────────────────────────────────────────────────────────────────────────────
+
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { Search, ShoppingBag } from 'lucide-react';
+import type { ElsewhereItem } from '@pantopus/api/endpoints/businesses';
+import { PantopusMark } from '@/components/brand/PantopusMark';
+import SiteFooter from '@/components/site/SiteFooter';
+import { fetchBizJson } from '@/lib/site/business';
+
+interface Answer { area: string; day: string | null; items: ElsewhereItem[]; total: number; next_day: string | null }
+type Params = Record<string, string | string[] | undefined>;
+
+const WEEK = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const DAYS = ['today', 'tomorrow', 'weekend', ...WEEK];
+const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+const DAY_WORDS: Record<string, string> = { today: 'today', tomorrow: 'tomorrow', weekend: 'this weekend' };
+const dayWords = (day: string) => DAY_WORDS[day] ?? `on ${capital(day)}`;
+const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value || '').trim().slice(0, 100);
+
+function askedIn(params: Params) {
+  const day = one(params.day).toLowerCase();
+  return { near: one(params.near), day: DAYS.includes(day) ? day : '', q: one(params.q).slice(0, 60) };
+}
+
+function hrefOf(ask: { near: string; day: string; q: string }) {
+  const query = new URLSearchParams(Object.entries(ask).filter(([, value]) => value)).toString();
+  return query ? `/pickup?${query}` : '/pickup';
+}
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<Params> }): Promise<Metadata> {
+  const { near, day, q } = askedIn(await searchParams);
+  const what = q ? `${capital(q)} to pick up` : 'What you can pick up';
+  return {
+    title: `${what}${near ? ` near ${near}` : ' nearby'}${day ? ` ${dayWords(day)}` : ''} · Pantopus`,
+    description: 'Things shops nearby have for pickup, with the price, when you can pick it up and until when you can order. No account needed to look.',
+    robots: { index: false, follow: true },
+  };
+}
+
+const chip = (on: boolean) => `inline-flex h-11 items-center whitespace-nowrap rounded-full border px-4 text-sm font-medium transition ${
+  on ? 'border-violet-600 bg-violet-600 text-white' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`;
+const FIELD = 'h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text placeholder:text-app-text-muted focus:outline-none focus:ring-2 focus:ring-violet-500 sm:text-sm';
+
+function Thing({ item }: { item: ElsewhereItem }) {
+  const shop = item.business;
+  return (
+    <li>
+      <Link href={`/b/${encodeURIComponent(shop.username)}?item=${item.id}&order=1`} prefetch={false} data-testid="pickup-item"
+        className="flex h-full items-start gap-3 rounded-2xl border border-app-border bg-app-surface p-4 hover:bg-app-hover">
+        <span aria-hidden className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-violet-50 text-violet-700">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {item.image_url ? <img src={item.image_url} alt="" loading="lazy" className="h-full w-full object-cover" /> : <ShoppingBag className="h-6 w-6" />}
+        </span>
+        <span className="min-w-0 flex-1 space-y-0.5">
+          <span className="flex flex-wrap items-baseline gap-x-2 text-base font-semibold text-app-text"><span className="min-w-0 break-words">{item.name}</span><span>{item.price_text}</span></span>
+          <span className="block break-words text-sm text-app-text-secondary">{[shop.name, shop.town].filter(Boolean).join(' · ')}</span>
+          <span className="block text-sm font-medium text-app-text">{item.ready_text}</span>
+          {item.order_by_text && <span className="block text-sm text-app-text-secondary">{item.order_by_text}</span>}
+          {item.low_stock && <span className="block text-sm font-medium text-app-text">Few left</span>}
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+const Note = ({ children, alert = false }: { children: React.ReactNode; alert?: boolean }) => (
+  <div role={alert ? 'alert' : 'status'} className="rounded-2xl border border-app-border bg-app-surface p-8 text-center text-sm text-app-text" data-testid="pickup-note">{children}</div>
+);
+
+export default async function PickupPage({ searchParams }: { searchParams: Promise<Params> }) {
+  const ask = askedIn(await searchParams);
+  const { near, day, q } = ask;
+  const query = new URLSearchParams({ near, ...(day ? { day } : {}), ...(q ? { q } : {}) }).toString();
+  const { data, status } = near.length > 1 ? await fetchBizJson<Answer>(`/api/businesses/items/to-pick-up?${query}`) : { data: null, status: 0 };
+  // The day it was found for is a date where the shops are; its name is what the page is asked with.
+  const nextDay = data?.next_day ? WEEK[new Date(`${data.next_day}T12:00:00Z`).getUTCDay()] : null;
+  const link = 'font-semibold text-violet-700 hover:underline';
+  return (
+    <div className="min-h-screen bg-app">
+      <nav className="border-b border-app-border bg-app-surface">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
+          <Link href="/" prefetch={false} className="flex items-center gap-2 text-lg font-bold text-app-text"><PantopusMark size={28} /> Pantopus</Link>
+          <Link prefetch={false} href={`/login?redirectTo=${encodeURIComponent(hrefOf(ask))}`} className="px-3 py-2 text-sm font-medium text-app-text-strong hover:text-primary-700">Sign in</Link>
+        </div>
+      </nav>
+      <main className="mx-auto max-w-7xl px-4 pb-16 pt-6 sm:px-6">
+        <h1 className="m-0 text-3xl font-bold tracking-tight text-app-text">What can you still get nearby?</h1>
+        <p className="m-0 mt-2 max-w-2xl text-base text-app-text-secondary">Things shops have for pickup, and until when you can order them. You order from the shop itself. Nobody pays to be listed first.</p>
+        <form action="/pickup" method="get" role="search" className="mt-5 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+          <input name="near" required minLength={2} defaultValue={near} aria-label="Town or ZIP code" placeholder="Town or ZIP, like Camas, WA" maxLength={80} autoComplete="postal-code" className={FIELD} />
+          <input name="q" defaultValue={q} aria-label="A thing, if you have one in mind" placeholder="Bread, cake… or leave it empty" maxLength={60} className={FIELD} />
+          {day && <input type="hidden" name="day" value={day} />}
+          <button type="submit" className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 text-sm font-semibold text-white hover:bg-violet-700"><Search className="h-4 w-4" aria-hidden /> Search</button>
+        </form>
+        {near && (
+          <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Day">
+            {['', 'today', 'tomorrow', 'friday', 'saturday', 'sunday', ...(['', 'today', 'tomorrow', 'friday', 'saturday', 'sunday'].includes(day) ? [] : [day])].map((entry) => (
+              <Link key={entry || 'any'} href={hrefOf({ ...ask, day: entry })} prefetch={false} rel="nofollow" aria-current={entry === day ? 'true' : undefined} className={chip(entry === day)}>
+                {entry ? (entry === 'weekend' ? 'This weekend' : capital(entry)) : 'Next 7 days'}
+              </Link>
+            ))}
+          </div>
+        )}
+        <div className="mt-6">
+          {!near ? <Note>Type a town or a ZIP code. You don’t need an account, and we don’t ask where you are.</Note>
+            : status === 404 || status === 400 ? <Note>We didn’t find that place. Try a town and state, like Camas, WA, or a ZIP code.</Note>
+              : !data ? <Note alert>We couldn’t look right now. <a href={hrefOf(ask)} className={link}>Try again</a></Note>
+                : !data.items.length ? (
+                  <Note>
+                    <p className="m-0">{q ? `No shop near ${data.area} has “${q}”` : `No shop near ${data.area} takes orders`} for pickup {day ? dayWords(day) : 'in the next 7 days'}.</p>
+                    {nextDay && <p className="m-0 mt-2">The next day there is something: <Link href={hrefOf({ ...ask, day: nextDay })} prefetch={false} className={link} data-testid="pickup-next">{capital(nextDay)}</Link></p>}
+                    {!nextDay && q && <p className="m-0 mt-2"><Link href={hrefOf({ ...ask, q: '' })} prefetch={false} className={link}>See everything there is</Link></p>}
+                  </Note>
+                ) : (
+                  <>
+                    <p className="m-0 mb-3 text-sm text-app-text-secondary" role="status">{data.total === 1 ? '1 thing' : `${data.total} things`} for pickup near {data.area}{day ? ` ${dayWords(day)}` : ''}. The nearest shops first.</p>
+                    <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3" data-testid="pickup-list">{data.items.map((item) => <Thing key={item.id} item={item} />)}</ul>
+                  </>
+                )}
+        </div>
+      </main>
+      <SiteFooter />
+    </div>
+  );
+}
