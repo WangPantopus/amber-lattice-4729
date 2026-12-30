@@ -9,6 +9,9 @@
  *   end      never again: the reminder is over.
  *   unknown  it couldn't be read. Nothing is sent and nothing is claimed; it may be asked again.
  *
+ * A reminder leads to the order's own page (`/order/<id>`), where "Order again" opens the bag and asks before it replaces one. Opening it
+ * does nothing by itself.
+ *
  * `why` is a word for the code, not for the person: it says something about them or the shop, so it goes into no notice.
  */
 
@@ -36,10 +39,10 @@ const read = async (query) => {
 };
 
 /**
- * Picked up, and known to be: with the customer's code, or by the shop's own tap, which leaves who it was. One that the clock closed, or
+ * An order for pickup that was picked up, and is known to be: with the customer's code, or by the shop's own tap, which leaves who it was. One that the clock closed, or
  * from before that was kept, is not.
  */
-const pickedUp = (order) => order.status === 'completed' && order.pickup_proof !== 'unconfirmed'
+const pickedUp = (order) => order.fulfillment_mode === 'pickup' && order.status === 'completed' && order.pickup_proof !== 'unconfirmed'
   && (order.pickup_proof === 'code' || Boolean(order.handed_over_by_user_id));
 
 /** Is the place open at some time from now until its day ends? Null: it keeps no hours, or nobody knows where its clock is. */
