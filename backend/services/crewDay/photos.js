@@ -11,7 +11,7 @@ const crypto = require('crypto');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const { removePhotoMetadata, PhotoNotCleanedError } = require('../photoMetadata');
+const { removePhotoMetadata, MediaNotCleanedError } = require('../photoMetadata');
 const { CrewDayError } = require('./rules');
 
 const SIGNED_URL_SECONDS = 60 * 60;
@@ -62,7 +62,7 @@ async function store({ booking, purpose, buffer, sender = null }) {
   try {
     cleaned = await removePhotoMetadata(buffer);
   } catch (error) {
-    if (error instanceof PhotoNotCleanedError) throw new CrewDayError(error.status, error.code, error.message);
+    if (error instanceof MediaNotCleanedError) throw new CrewDayError(error.status, error.code, error.message);
     throw error;
   }
   const extension = EXTENSIONS[cleaned.mimetype];
