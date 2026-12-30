@@ -55,7 +55,7 @@ struct BusinessDoorPhotoSheet: View {
         )
         // Another photo is of another moment: its place is asked for anew.
         .onChange(of: taken) { _, _ in (spot, problem) = (.notAsked, nil) }
-        .closesOnceMoved(opened, in: viewModel, isSending: false, byStep: true, byMoney: false)
+        .closesOnceMoved(opened, in: viewModel, isSending: false, byStep: true, byContents: false, byRefund: false)
     }
 
     // MARK: - The photo
@@ -67,7 +67,7 @@ struct BusinessDoorPhotoSheet: View {
         place(taken)
         if let problem {
             StorefrontNotice(icon: .alertCircle, text: problem, tone: .error)
-                .accessibilityIdentifier("doorPhoto.problem")
+                .accessibilityIdentifier("doorPhoto.error")
         }
     }
 
@@ -195,6 +195,7 @@ struct BusinessOrderDeliveryHead: View {
                     zone: order.pickupTimezone.flatMap(TimeZone.init(identifier:)),
                     identifier: "businessOrders.delivery.seal.row",
                     load: loadSeal,
+                    isWaiting: order.refundAsk?.isOpen == true,
                     door: order.status == .completed ? delivery.proof.map { .init(proof: $0, load: loadPhoto) } : nil
                 )
             }

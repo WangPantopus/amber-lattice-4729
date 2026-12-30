@@ -130,7 +130,7 @@ private fun Items(
         if (brought == 0) return@forEach
         OrderCountRow(
             item = item,
-            detail = "$brought ordered",
+            detail = "$brought delivered",
             chosen = ui.missing[id] ?: 0,
             most = brought,
             word = "missing",

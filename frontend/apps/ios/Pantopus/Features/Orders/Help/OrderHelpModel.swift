@@ -241,10 +241,25 @@ extension OrderHelpModel {
                 }
                 go(to: .done(title: now.help?.toldLine ?? "\(order.business.name) has your note", line: "Nothing else was asked."))
             case let .refused(why):
+                if let chosen = body.items, await goesOnInWords(order, chosen, body) { return }
                 problem = why
                 movedAt = Date()
             }
         }
+    }
+
+    /// The day is over in which it could be chosen: what they chose goes on in words, for them to send.
+    private func goesOnInWords(_ order: StorefrontOrderDTO, _ chosen: [OrderHelpBody.Item], _ body: OrderHelpBody) async -> Bool {
+        guard let now = await onRead(), let help = now.help, help.isChoosing,
+              let reason = help.reasons.first(where: { $0.key == body.reason }), !reason.choosesItems else { return false }
+        let items = chosen.map { item in "\(item.quantity) \u{00D7} \(order.items.first { $0.id == item.id }?.name ?? "")" }
+        let all = [items.joined(separator: ", ") + ".", body.words].compactMap(\.self).joined(separator: " ")
+        go(to: nil)
+        try? await Task.sleep(for: .milliseconds(450))
+        guard step == nil else { return true }
+        detail = String(all.prefix(Self.mostWords))
+        go(to: .words(body.reason))
+        return true
     }
 
     /// "Take it back", on the card.
@@ -276,7 +291,8 @@ extension OrderHelpModel {
             // Waiting out a limit changes nothing about the order.
             let isLimit = failure?.refusal?.status == 429
             let now = isLimit ? nil : await onRead()
-            if let now, isThere(now) { return .went(now) }
+            // Another one is there already: this one, with other words or items, wasn't taken. The very same is answered as the first was.
+            if let now, isThere(now), failure?.refusal?.code != "ALREADY_ASKED" { return .went(now) }
             if let refusal = failure?.refusal { return .refused(refusal.message ?? OrderHelpWords.didNotSend) }
             return .refused(now == nil ? OrderHelpWords.unsure : OrderHelpWords.didNotSend)
         }

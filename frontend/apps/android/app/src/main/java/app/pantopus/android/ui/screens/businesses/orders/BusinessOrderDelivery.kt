@@ -102,7 +102,17 @@ internal fun TicketDelivery(
     )
     delivery.seal?.let { seal ->
         val door = delivery.proof?.takeIf { order.status == OrderStatus.COMPLETED }?.let { DoorBeside(it, openPhoto) }
-        OrderSealRow(seal, "businessOrders.delivery.seal.row", timezone = order.pickupTimezone, door = door, load = openSeal)
+        OrderSealRow(
+            seal,
+            "businessOrders.delivery.seal.row",
+            timezone = order.pickupTimezone,
+            door = door,
+            waits =
+                order.refundAsk?.let {
+                    it.refund ?: it.decline
+                } != null,
+            load = openSeal,
+        )
     }
     delivery.proof?.takeIf { order.status == OrderStatus.COMPLETED }?.let {
         DeliveryPhotoRow(it, "businessOrders.delivery.photo", timezone = order.pickupTimezone, load = openPhoto)

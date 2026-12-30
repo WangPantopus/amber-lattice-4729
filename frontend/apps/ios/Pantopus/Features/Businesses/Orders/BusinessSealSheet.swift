@@ -42,32 +42,36 @@ struct BusinessSealSheet: View {
             }
         )
         .onChange(of: taken) { _, _ in (request, problem) = (UUID(), nil) }
-        .closesOnceMoved(opened, in: viewModel, isSending: isSending, byStep: true)
+        .closesOnceMoved(opened, in: viewModel, isSending: isSending, byStep: true, byRefund: false)
+        // A colleague sealed it: their photo of what is in it isn't replaced by one of a closed bag. The very same number is this one.
+        .onChange(of: viewModel.shown(opened).delivery?.seal) { _, now in
+            guard !isSending, let now, now.at != opened.delivery?.seal?.at else { return }
+            if now.number != number { viewModel.sayMoved(opened) }
+            dismiss()
+        }
     }
 
     @ViewBuilder private var below: some View {
         words("Everything in it should show. Then close it, and type the number on the seal.")
         PantopusTextField(
             "Number on the seal",
-            text: Binding(
-                get: { number },
-                set: {
-                    let typed = String($0.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }.prefix(Self.most))
-                    guard typed != number else { return }
-                    (number, request, problem) = (typed, UUID(), nil)
-                }
-            ),
+            text: $number,
             placeholder: "As it is on the seal",
             keyboardType: .asciiCapable,
             identifier: "sealPhoto.number"
         )
+        .onChange(of: number) { _, typed in
+            let kept = String(typed.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }.prefix(Self.most))
+            if kept != typed { number = kept }
+            (request, problem) = (UUID(), nil)
+        }
         .textInputAutocapitalization(.characters)
         .autocorrectionDisabled()
         .disabled(isSending)
         words("\(opened.customer.firstName) sees the photo and the number once it is delivered.")
         if let problem {
             StorefrontNotice(icon: .alertCircle, text: problem, tone: .error)
-                .accessibilityIdentifier("sealPhoto.problem")
+                .accessibilityIdentifier("sealPhoto.error")
         }
     }
 

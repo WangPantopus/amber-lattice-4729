@@ -94,18 +94,20 @@ internal fun rememberDoorCamera(
 @Composable
 internal fun NoCameraSheet(
     why: NoCamera,
+    seals: Boolean,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
+    val purpose = if (seals) "take a photo of what is packed" else "say that it was left at the door"
     OrdersSheetFrame(
         title = "A photo is needed",
         text =
             when (why) {
-                NoCamera.NotAllowed -> "Pantopus can't use the camera. Allow it in Settings, then take the photo."
-                NoCamera.NoneHere -> "This device has no camera. Use a phone to take the photo."
+                NoCamera.NotAllowed -> "Pantopus can't use the camera. Allow it in Settings to $purpose."
+                NoCamera.NoneHere -> "This device has no camera. Use a phone to $purpose."
             },
         onDismiss = onClose,
-        tag = "deliveryPhoto.noCamera",
+        tag = if (seals) "sealPhoto.noCamera" else "doorPhoto.noCamera",
     ) {
         if (why == NoCamera.NotAllowed) {
             CommerceButton("Open Settings", { context.openAppSettings() }, modifier = Modifier.fillMaxWidth())

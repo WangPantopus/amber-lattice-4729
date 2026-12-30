@@ -141,6 +141,8 @@ data class CameraFor(
     val leftOut: Int,
     /** The number of the seal they have to say something of at the door. */
     val toCheck: String?,
+    /** When it was sealed last: another seal since is a colleague's. */
+    val sealedAt: String?,
 ) {
     fun kept(): ArrayList<String> =
         arrayListOf(
@@ -150,9 +152,11 @@ data class CameraFor(
             "${of.rev}",
             "${of.trip}",
             of.by.orEmpty(),
+            of.leftAt.orEmpty(),
             customer,
             "$leftOut",
             toCheck.orEmpty(),
+            sealedAt.orEmpty(),
         )
 
     companion object {
@@ -162,10 +166,19 @@ data class CameraFor(
                     val next = it.iterator()
                     CameraFor(
                         seals = next.next().toBoolean(),
-                        of = AtDoor(next.next(), next.next(), next.next().toInt(), next.next().toInt(), next.next().ifEmpty { null }),
+                        of =
+                            AtDoor(
+                                orderId = next.next(),
+                                orderNumber = next.next(),
+                                rev = next.next().toInt(),
+                                trip = next.next().toInt(),
+                                by = next.next().ifEmpty { null },
+                                leftAt = next.next().ifEmpty { null },
+                            ),
                         customer = next.next(),
                         leftOut = next.next().toInt(),
                         toCheck = next.next().ifEmpty { null },
+                        sealedAt = next.next().ifEmpty { null },
                     )
                 }.getOrNull()
             }
@@ -262,9 +275,12 @@ class BusinessOrderDeliveryViewModel
             viewModelScope.launch { photos.waiting.collect { now -> _ui.update { it.copy(photos = now) } } }
             viewModelScope.launch { photos.sending.collect { now -> _ui.update { it.copy(sendingPhoto = now) } } }
             viewModelScope.launch {
-                photos.heard.filter { it.businessId == businessId }.collect { heard ->
-                    heard.order?.let { _changed.emit(it) }
-                    say(heard.words, heard.bad)
+                photos.heard.collect { all ->
+                    all.filter { it.businessId == businessId }.forEach { heard ->
+                        photos.told(heard)
+                        heard.order?.let { _changed.emit(it) }
+                        say(heard.words, heard.bad)
+                    }
                 }
             }
             photos.sendWaiting()
@@ -286,6 +302,7 @@ class BusinessOrderDeliveryViewModel
             val byId = open.associateBy { it.id }
             queue = byId
             val before = _ui.value.asked
+            val number = _ui.value.sealing?.number?.ifEmpty { null }
             val photoOf = (_ui.value.door?.shot ?: _ui.value.sealing?.shot)?.of
             _ui.update { ui ->
                 val kept = ui.addresses.filter { (id, shown) -> id in ui.working || byId[id]?.delivery?.rev == shown.rev }
@@ -293,11 +310,16 @@ class BusinessOrderDeliveryViewModel
                 val sealing =
                     ui.sealing?.takeIf {
                         val now = byId[it.shot.of.orderId]?.delivery
-                        it.sending || now?.rev == it.shot.of.rev && now.leftOut.orEmpty().size == it.shot.leftOut
+                        // A colleague sealed it: their photo of what is in it isn't replaced by one of a closed bag.
+                        val same = now?.rev == it.shot.of.rev && now.leftOut.orEmpty().size == it.shot.leftOut
+                        it.sending || same && now?.seal?.at == it.shot.sealedAt
                     }
                 ui.copy(addresses = kept, asked = ui.asked.takeUnless { hasMoved(it, byId, ui) }, door = door, sealing = sealing)
             }
-            if (photoOf != null && _ui.value.door == null && _ui.value.sealing == null) say(movedWords(photoOf.orderNumber))
+            // The very same number is this person's own, whose answer was lost.
+            val own = number != null && byId[photoOf?.orderId]?.delivery?.seal?.number == number
+            val gone = _ui.value.door == null && _ui.value.sealing == null
+            if (photoOf != null && gone && !own) say(movedWords(photoOf.orderNumber))
             if (before != null && _ui.value.asked == null) {
                 say(
                     movedWords(byId[before.orderId]?.orderNumber ?: "This order"),
@@ -461,12 +483,16 @@ class BusinessOrderDeliveryViewModel
             seals: Boolean = false,
         ) {
             val delivery = order.delivery ?: return
-            val of = AtDoor(order.id, order.orderNumber, rev, delivery.trips, delivery.by?.id)
+            val of = AtDoor(order.id, order.orderNumber, rev, delivery.trips, delivery.by?.id, delivery.leftAt)
             val toCheck = delivery.seal?.takeIf { it.isToCheck }?.number
-            savedStateHandle[CAMERA] = CameraFor(seals, of, nameOf(order), delivery.leftOut.orEmpty().size, toCheck).kept()
+            val shot = CameraFor(seals, of, nameOf(order), delivery.leftOut.orEmpty().size, toCheck, delivery.seal?.at)
+            savedStateHandle[CAMERA] = shot.kept()
             _ui.update { it.copy(asked = null) }
             _cameras.tryEmit(Unit)
         }
+
+        /** The camera was opened for what is packed, not for a door. */
+        val isForSeal: Boolean get() = CameraFor.of(savedStateHandle.get<ArrayList<String>>(CAMERA))?.seals == true
 
         /** Another photo of the same. */
         fun again() {

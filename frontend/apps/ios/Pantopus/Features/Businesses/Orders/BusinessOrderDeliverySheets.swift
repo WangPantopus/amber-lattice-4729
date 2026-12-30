@@ -279,9 +279,17 @@ extension View {
         in viewModel: BusinessOrdersViewModel,
         isSending: Bool,
         byStep: Bool = false,
-        byMoney: Bool = true
+        byContents: Bool = true,
+        byRefund: Bool = true
     ) -> some View {
-        modifier(ClosesOnceMoved(opened: opened, viewModel: viewModel, isSending: isSending, byStep: byStep, byMoney: byMoney))
+        modifier(ClosesOnceMoved(
+            opened: opened,
+            viewModel: viewModel,
+            isSending: isSending,
+            byStep: byStep,
+            byContents: byContents,
+            byRefund: byRefund
+        ))
     }
 }
 
@@ -290,21 +298,22 @@ private struct ClosesOnceMoved: ViewModifier {
     let viewModel: BusinessOrdersViewModel
     let isSending: Bool
     let byStep: Bool
-    /// What was left out or refunded changes what the sheet says.
-    let byMoney: Bool
+    /// What was left out, or went back, changes what the sheet says.
+    let byContents: Bool
+    let byRefund: Bool
     @Environment(\.dismiss) private var dismiss
 
     private func footing(_ order: BusinessOrderDTO) -> [Int] {
         let stage = order.status == .placed ? 0 : order.status.isOpen ? 1 : 2
         // A live message's copy may not say what was refunded: then only what it says counts.
-        return [stage, byMoney ? order.delivery?.leftOut.count ?? 0 : 0, byStep ? order.delivery?.rev ?? 0 : 0]
+        return [stage, byContents ? order.delivery?.leftOut.count ?? 0 : 0, byStep ? order.delivery?.rev ?? 0 : 0]
     }
 
     private var hasMoved: Bool {
         guard opened.delivery != nil, !isSending else { return false }
         if viewModel.hasGone(opened) { return true }
         let now = viewModel.shown(opened)
-        if byMoney, let before = opened.refundedCentsSaid, let after = now.refundedCentsSaid, before != after { return true }
+        if byRefund, let before = opened.refundedCentsSaid, let after = now.refundedCentsSaid, before != after { return true }
         return footing(now) != footing(opened)
     }
 
@@ -334,7 +343,7 @@ private struct LooksAfterDeliveries: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: DeliveryPhotos.shared.heard) { _, heard in viewModel.hear(heard) }
+            .onChange(of: DeliveryPhotos.shared.heard, initial: true) { _, _ in viewModel.hearOfPhotos() }
             .onChange(of: scenePhase) { _, phase in if phase == .background { viewModel.brought.forgetAddresses() } }
             .onChange(of: isHidden) { _, hidden in if hidden { viewModel.brought.forgetAddresses() } }
     }

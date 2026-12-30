@@ -75,13 +75,16 @@ internal fun OrderSealRow(
     /** The shop's clock on the shop's ticket; null: the phone's. */
     timezone: String? = null,
     door: DoorBeside? = null,
+    /** Their request for the money back still waits, and this person may answer it. */
+    waits: Boolean = false,
     load: suspend () -> NetworkResult<SealPhotoDto>,
 ) {
     var open by remember { mutableStateOf(false) }
     val line =
         when {
+            seal.saidText != null -> seal.saidText
             !seal.stands -> "Something was left out since"
-            else -> seal.saidText ?: clockWords(seal.at, timezone)?.let { "Sealed at $it" }
+            else -> clockWords(seal.at, timezone)?.let { "Sealed at $it" }
         }
     Row(
         modifier =
@@ -104,7 +107,7 @@ internal fun OrderSealRow(
             PantopusIconImage(PantopusIcon.ChevronRight, contentDescription = null, size = 16.dp, tint = commercePalette.textSecondary)
         }
     }
-    if (open) SealSheet(timezone, door, load) { open = false }
+    if (open) SealSheet(timezone, door, waits, load) { open = false }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -112,6 +115,7 @@ internal fun OrderSealRow(
 private fun SealSheet(
     timezone: String?,
     door: DoorBeside?,
+    waits: Boolean,
     load: suspend () -> NetworkResult<SealPhotoDto>,
     onClose: () -> Unit,
 ) {
@@ -146,7 +150,7 @@ private fun SealSheet(
             )
             when (val now = answer) {
                 null -> Shimmer(width = 328.dp, height = 320.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth())
-                is NetworkResult.Success -> ShownSeal(now.data, timezone, door)
+                is NetworkResult.Success -> ShownSeal(now.data, timezone, door, waits)
                 is NetworkResult.Failure -> {
                     CommerceBanner(
                         now.error.commerceProblem("The photo couldn't be shown. Try again.").message,
@@ -170,8 +174,9 @@ private fun ShownSeal(
     photo: SealPhotoDto,
     timezone: String?,
     door: DoorBeside?,
+    waits: Boolean,
 ) {
-    photo.report?.let { Reported(it, photo.counts?.lines.orEmpty(), timezone) }
+    photo.report?.let { Reported(it, photo.counts?.lines.orEmpty(), timezone, waits) }
     photo.photoUrl?.let { DeliveryPhotoImage(it, "The photo of what was packed", "orderSeal.image") }
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Plain("Seal ${photo.number}", bold = true)
@@ -189,6 +194,7 @@ private fun Reported(
     report: MissingReportDto,
     counts: List<String>,
     timezone: String?,
+    waits: Boolean,
 ) = Column(
     modifier =
         Modifier
@@ -199,9 +205,16 @@ private fun Reported(
     verticalArrangement = Arrangement.spacedBy(3.dp),
 ) {
     Plain("Reported missing${clockWords(report.at, timezone)?.let { " at $it" }.orEmpty()}", bold = true)
-    report.items.orEmpty().forEach { Plain("${it.quantity} × ${it.name}") }
-    report.words?.takeIf { it.isNotBlank() }?.let { Quiet("\u201C$it\u201D") }
-    Quiet(if (report.asksMoney) "They ask for the money back. You answer that on the order." else "They told you, and asked for nothing.")
+    // Their words begin with the items.
+    val words = report.words?.takeIf { it.isNotBlank() }
+    if (words == null) report.items.orEmpty().forEach { Plain("${it.quantity} × ${it.name}") } else Quiet("\u201C$words\u201D")
+    Quiet(
+        when {
+            !report.asksMoney -> "They told you, and asked for nothing."
+            waits -> "They ask for the money back. You answer that on the order."
+            else -> "They asked for the money back."
+        },
+    )
     if (counts.isNotEmpty()) {
         Column(
             modifier = Modifier.padding(top = Spacing.s2).testTag("orderSeal.counts").semantics(mergeDescendants = true) {},

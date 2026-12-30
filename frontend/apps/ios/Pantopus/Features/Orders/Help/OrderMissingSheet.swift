@@ -51,7 +51,7 @@ private struct OrderMissingSheet: View {
                         ForEach(order.items.filter { brought($0) > 0 }) { line in
                             OrderCountRow(
                                 line: line,
-                                detail: "\(brought(line)) ordered",
+                                detail: "\(brought(line)) delivered",
                                 chosen: model.missing[line.id] ?? 0,
                                 most: brought(line),
                                 word: "missing",
@@ -61,10 +61,13 @@ private struct OrderMissingSheet: View {
                     }
                     PantopusTextField(
                         "Anything to add? (optional)",
-                        text: Binding(get: { model.own }, set: { model.own = String($0.prefix(OrderHelpModel.mostWords)) }),
+                        text: $model.own,
                         placeholder: "In your own words",
                         identifier: "orderHelp.missing.words"
                     )
+                    .onChange(of: model.own) { _, now in
+                        if now.count > OrderHelpModel.mostWords { model.own = String(now.prefix(OrderHelpModel.mostWords)) }
+                    }
                     .disabled(model.busy != nil)
                     VStack(alignment: .leading, spacing: 3) {
                         if let line = ask?.line { quiet(line) }

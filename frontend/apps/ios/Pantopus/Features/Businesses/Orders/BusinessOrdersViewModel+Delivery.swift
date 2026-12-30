@@ -266,14 +266,13 @@ extension BusinessOrdersViewModel {
         try await StorefrontAPI.send(StorefrontEndpoints.deliverySeal(businessId: businessId, orderId: order.id), api: api)
     }
 
-    func hear(_ heard: DeliveryPhotos.Heard?) {
-        guard let heard, heard.businessId == businessId else { return }
-        if let order = heard.order {
-            put(order)
-        } else {
-            Task { await load() }
+    /// Also what was heard before this queue opened: its own first read says how the orders stand.
+    func hearOfPhotos() {
+        for heard in DeliveryPhotos.shared.take(for: businessId) {
+            toast = heard.toast
+            guard state == .loaded else { continue }
+            if let order = heard.order { put(order) } else { Task { await load() } }
         }
-        toast = heard.toast
     }
 
     private func photo(of order: BusinessOrderDTO) async throws -> OrderDeliveryPhotoDTO {

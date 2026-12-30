@@ -17,6 +17,8 @@ struct OrderSealRow: View {
     var zone: TimeZone?
     let identifier: String
     let load: @MainActor () async throws -> OrderSealPhotoDTO
+    /// Their request for the money back still waits, and this person may answer it.
+    var isWaiting = false
     /// The photo at the door, beside it where the shop reads a report.
     var door: Door?
     @State private var isOpen = false
@@ -27,8 +29,9 @@ struct OrderSealRow: View {
     }
 
     private var line: String? {
+        if let said = seal.saidText { return said }
         if !seal.stands { return "Something was left out since" }
-        return seal.saidText ?? StorefrontTime.date(seal.at).map { "Sealed at \(StorefrontTime.moment($0, in: zone))" }
+        return StorefrontTime.date(seal.at).map { "Sealed at \(StorefrontTime.moment($0, in: zone))" }
     }
 
     var body: some View {
@@ -62,7 +65,7 @@ struct OrderSealRow: View {
         .disabled(!seal.hasPhoto)
         .accessibilityHint("Opens the photo of what was packed")
         .accessibilityIdentifier(identifier)
-        .sheet(isPresented: $isOpen) { OrderSealSheet(zone: zone, load: load, door: door) }
+        .sheet(isPresented: $isOpen) { OrderSealSheet(zone: zone, load: load, isWaiting: isWaiting, door: door) }
     }
 }
 
@@ -70,6 +73,7 @@ struct OrderSealRow: View {
 private struct OrderSealSheet: View {
     let zone: TimeZone?
     let load: @MainActor () async throws -> OrderSealPhotoDTO
+    let isWaiting: Bool
     let door: OrderSealRow.Door?
     @State private var photo: OrderSealPhotoDTO?
     @State private var problem: String?
@@ -143,11 +147,14 @@ private struct OrderSealSheet: View {
                     "Reported missing" + (StorefrontTime.date(report.at).map { " at \(StorefrontTime.moment($0, in: zone))" } ?? ""),
                     weight: .bold
                 )
-                // Without items it is only in their own words.
-                ForEach(report.items, id: \.lineId) { plain("\($0.quantity) \u{00D7} \($0.name)") }
-                if let words = report.words, !words.isEmpty { quiet("\u{201C}\(words)\u{201D}") }
-                quiet(report
-                    .asksMoney ? "They ask for the money back. You answer that on the order." : "They told you, and asked for nothing.")
+                // Their words begin with the items.
+                if let words = report.words, !words.isEmpty {
+                    quiet("\u{201C}\(words)\u{201D}")
+                } else {
+                    ForEach(report.items, id: \.lineId) { plain("\($0.quantity) \u{00D7} \($0.name)") }
+                }
+                quiet(!report.asksMoney ? "They told you, and asked for nothing."
+                    : isWaiting ? "They ask for the money back. You answer that on the order." : "They asked for the money back.")
             }
             if !counts.isEmpty {
                 VStack(alignment: .leading, spacing: 3) { ForEach(counts, id: \.self) { quiet($0) } }

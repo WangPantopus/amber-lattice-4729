@@ -51,7 +51,7 @@ internal fun BusinessOrderDeliverySheets(
     val camera = rememberDoorCamera(onTaken = viewModel::taken, onNone = { noCamera = it })
     val open by rememberUpdatedState(camera)
     LaunchedEffect(Unit) { viewModel.cameras.collect { open() } }
-    noCamera?.let { why -> NoCameraSheet(why) { noCamera = null } }
+    noCamera?.let { why -> NoCameraSheet(why, seals = viewModel.isForSeal) { noCamera = null } }
     ui.sealing?.let { sealing ->
         SealPhotoSheet(sealing, viewModel)
     }

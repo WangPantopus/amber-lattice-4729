@@ -15,6 +15,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.orders.OrderAnswer
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
+import app.pantopus.android.data.orders.commerceProblem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -183,11 +184,30 @@ class OrderHelpViewModel
                 rest()
                 // An order that couldn't be read whole comes without its help: that says nothing about what was sent.
                 val help = now?.help
-                val worked = now != null && (error == null || help != null && went(help))
+                // Another one is there already: this one, with other words or items, wasn't taken. The very same is answered as the first was.
+                val another = error?.commerceProblem("")?.code == ALREADY_ASKED
+                val worked = now != null && (error == null || !another && help != null && went(help))
                 if (now != null && (worked || help != null)) _changed.tryEmit(now)
                 val problem = if (worked) null else error?.takeIf { it.isRefusal }?.message ?: if (help != null) NOT_SENT else UNSURE
                 _ui.update { it.copy(busy = null, problem = problem) }
-                if (worked && now != null) done(now)
+                if (worked && now != null) done(now) else goOnInWords(orderId)
+            }
+        }
+
+        /** The day is over in which it could be chosen: what they chose goes on in words, for them to send. */
+        private suspend fun goOnInWords(orderId: String) {
+            val key = (_ui.value.step as? OrderHelpStep.Items)?.reason ?: return
+            val order = (orders.order(orderId) as? NetworkResult.Success)?.data ?: return
+            val reason = order.help?.takeIf { it.isChoosing }?.reasons?.firstOrNull { it.key == key } ?: return
+            if (reason.choosesItems) return
+            _changed.tryEmit(order)
+            _ui.update { ui ->
+                val chosen =
+                    order.items.orEmpty().mapNotNull { item ->
+                        ui.missing[item.id]?.takeIf { it > 0 }?.let { "$it × ${item.name}" }
+                    }
+                val words = listOf("${chosen.joinToString(", ")}.", ui.typed[key].orEmpty().trim()).filter { it.isNotEmpty() }
+                ui.copy(step = OrderHelpStep.Words(key), typed = ui.typed + (key to words.joinToString(" ").take(MOST_WORDS)))
             }
         }
 
@@ -210,6 +230,7 @@ class OrderHelpViewModel
             private const val REST_MS = 500L
             private const val CONFLICT = 409
             private const val TIMED_OUT = 408
+            private const val ALREADY_ASKED = "ALREADY_ASKED"
             private val REFUSALS = 400..499
             private const val NOT_SENT = "That didn't send. Try again."
             private const val UNSURE = "We couldn't tell if that went through. Sending it again is safe."
