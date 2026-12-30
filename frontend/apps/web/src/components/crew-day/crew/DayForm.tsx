@@ -18,7 +18,7 @@ type Form = crewDays.CrewDayForm;
 type Price = crewDays.CrewDayPriceInput;
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const MINUTES_ASK = 'Say how many minutes one home takes, from 10 to 600.';
+const MINUTES_ASK = 'Say how many minutes one home takes, your way there included. A day never takes more homes than fit.';
 /** A date some days from today, on this device's calendar. */
 export const dayFromNow = (days: number) => { const d = new Date(); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 export const REACH = [[200, 'Just this street'], [400, 'A few blocks'], [800, 'About half a mile']] as const;
@@ -277,7 +277,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const keep = (cents: number) => (feePct === null ? null : keeps(cents, rateOk ? rate : 0, feePct));
   const noStreet = !form.street_label.trim() || !form.center.latitude;
   // An open day keeps the minutes it opened with.
-  const noMinutes = asksMinutes && can('minutes_per_home') && !(form.minutes_per_home && form.minutes_per_home >= 10 && form.minutes_per_home <= 600);
+  const minutesWrong = !asksMinutes || !can('minutes_per_home') ? null : !form.minutes_per_home ? MINUTES_ASK : form.minutes_per_home < 10 || form.minutes_per_home > 600 ? 'Between 10 and 600 minutes for one home.' : null;
   const noPrice = !form.price_options.some((o) => o.label.trim() && (o.needs_look || o.price_cents));
 
   /** What a step still needs, in words; null when it is complete. */
@@ -286,7 +286,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
       if (noStreet) return 'Pick an address on the street from the list, so homes nearby can find their price.';
       if (!form.service_date) return 'Pick the date.';
       if (form.window_end <= form.window_start) return 'The day has to end after it starts.';
-      if (noMinutes) return MINUTES_ASK;
+      if (minutesWrong) return minutesWrong;
       if (form.rain_date && !form.rain_date.date) return 'Pick the rain date, or leave it out.';
       return null;
     }
@@ -401,7 +401,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const calendar = asksMinutes && !useTime && jobs?.length ? ` On your calendar: ${[...new Set(jobs.map((job) => `${job.what}, ${job.time_text}`))].join('; ')}.` : '';
   const fitsText = fits === null ? '' : fits > 0 ? `${fits} ${fits === 1 ? 'home fits' : 'homes fit'} ${inTime}.` : `No home fits ${inTime}.`;
   const minutesField = (
-    <Field label="Minutes for one home" error={refused?.field === 'minutes_per_home' ? refused.text : pressed && noMinutes ? MINUTES_ASK : null}
+    <Field label="Minutes for one home" error={refused?.field === 'minutes_per_home' ? refused.text : pressed ? minutesWrong : null}
       hint={asksMinutes ? `Your way there included, so a day never takes more homes than fit.${fitsText && ` ${fitsText}`}${calendar}` : fitsText || undefined}>
       {(p) => <TextInput {...p} type="number" inputMode="numeric" min={10} max={600} step={5} value={form.minutes_per_home ?? ''} onChange={(e) => set({ minutes_per_home: e.target.value ? Number(e.target.value) : null })} />}
     </Field>
