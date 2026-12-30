@@ -82,8 +82,18 @@ class CrewDayReserveViewModel
         private val _cardAsk = MutableStateFlow<CrewDayCardAsk?>(null)
         val cardAsk: StateFlow<CrewDayCardAsk?> = _cardAsk.asStateFlow()
 
-        override suspend fun read(): NetworkResult<CrewDayReservationDto> =
-            repository.reservation(id, kept.get<String>(HOME)).also { if (it is NetworkResult.Success) begin(it.data) }
+        override suspend fun read(): NetworkResult<CrewDayReservationDto> {
+            val home = kept.get<String>(HOME)?.takeIf(String::isNotBlank)
+            return repository.reservation(id, home).also { if (it is NetworkResult.Success) arrived(it.data) }
+        }
+
+        private fun arrived(page: CrewDayReservationDto) {
+            // A yes whose answer got lost did work: nothing waits to be sent again, now or after this home leaves.
+            val stands = page.mine?.let { it.status != RESERVATION_ENDED } == true
+            val waits = kept.get<Boolean>(CARD_SAVED) == true && !changing.value
+            if (stands && waits && busy.value == null) over()
+            begin(page)
+        }
 
         private fun begin(page: CrewDayReservationDto) {
             if (_picks.value != null) return
@@ -321,7 +331,11 @@ class CrewDayReserveViewModel
             listOf(SETUP, CARD_SAVED).forEach { kept.remove<Any>(it) }
         }
 
-        fun leave() = step(LEAVE) { repository.leaveReservation(id, state.value.loaded?.mine?.homeId) }
+        fun leave() =
+            step(LEAVE) {
+                // The same yes sent after this would be a new reservation: none may be left waiting.
+                repository.leaveReservation(id, state.value.loaded?.mine?.homeId).also { if (it is NetworkResult.Success) over() }
+            }
 
         companion object {
             const val OFFER_KEY = "reserveOffer"
@@ -329,7 +343,7 @@ class CrewDayReserveViewModel
             const val YES = "yes"
             const val LEAVE = "leave"
             private const val PICKS = "crewDay.reserve.picks"
-            private const val HOME = "crewDay.reserve.home"
+            const val HOME = "reserveHome"
             private const val CHANGING = "crewDay.reserve.changing"
             private const val SETUP = "crewDay.reserve.setup"
             private const val CARD_SAVED = "crewDay.reserve.cardSaved"

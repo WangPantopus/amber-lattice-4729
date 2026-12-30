@@ -145,6 +145,7 @@ data class CrewDayReservationLineDto(
     val title: String = "",
     val text: String? = null,
     @Json(name = "booking_id") val bookingId: String? = null,
+    @Json(name = "home_id") val homeId: String? = null,
     /** The offers it names, so that they don't stand below once more; null where the server doesn't say. */
     @Json(name = "offer_ids") val offerIds: List<String>? = null,
 )

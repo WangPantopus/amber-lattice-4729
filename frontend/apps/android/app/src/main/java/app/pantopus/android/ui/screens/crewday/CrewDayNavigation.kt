@@ -72,7 +72,8 @@ object CrewDayRoutes {
     /** One request for a day, with the crews' offers. */
     const val REQUEST_PAGE = "crew-days/requests/{${CrewDayRequestViewModel.REQUEST_ID_KEY}}"
     private const val RESERVE_OFFER = CrewDayReserveViewModel.OFFER_KEY
-    const val RESERVE = "$REQUEST_PAGE/reserve?$RESERVE_OFFER={$RESERVE_OFFER}"
+    private const val RESERVE_HOME = CrewDayReserveViewModel.HOME
+    const val RESERVE = "$REQUEST_PAGE/reserve?$RESERVE_OFFER={$RESERVE_OFFER}&$RESERVE_HOME={$RESERVE_HOME}"
 
     /** Ask one crew, or any, for a day. */
     const val ASK = "crew-days/ask?$CREW={$CREW}&$CREW_NAME={$CREW_NAME}"
@@ -122,11 +123,13 @@ object CrewDayRoutes {
 
     fun requestPage(requestId: String): String = "crew-days/requests/${Uri.encode(requestId)}"
 
-    /** Reserving there before a crew has said yes; [offerId]: the offer it was opened from. */
+    /** Reserving there before a crew has said yes; [offerId]: the offer it was opened from; [homeId]: whose reservation it is. */
     fun reserve(
         requestId: String,
         offerId: String?,
-    ): String = "${requestPage(requestId)}/reserve?$RESERVE_OFFER=${Uri.encode(offerId.orEmpty())}"
+        homeId: String?,
+    ): String =
+        "${requestPage(requestId)}/reserve?$RESERVE_OFFER=${Uri.encode(offerId.orEmpty())}&$RESERVE_HOME=${Uri.encode(homeId.orEmpty())}"
 
     fun ask(
         crewId: String? = null,
@@ -339,12 +342,12 @@ private fun NavGraphBuilder.householdPages(
             onBack = back,
             onOpenInvitation = { nav.navigate(CrewDayRoutes.invitation(it, CrewDayVia.REQUEST)) },
             onOpenVisit = { nav.navigate(CrewDayRoutes.visit(it)) },
-            onReserve = { request, offer -> nav.navigate(CrewDayRoutes.reserve(request, offer)) },
+            onReserve = { request, offer, home -> nav.navigate(CrewDayRoutes.reserve(request, offer, home)) },
         )
     }
     composable(
         CrewDayRoutes.RESERVE,
-        CrewDayRoutes.words(CrewDayRequestViewModel.REQUEST_ID_KEY, CrewDayReserveViewModel.OFFER_KEY),
+        CrewDayRoutes.words(CrewDayRequestViewModel.REQUEST_ID_KEY, CrewDayReserveViewModel.OFFER_KEY, CrewDayReserveViewModel.HOME),
     ) {
         CrewDayReserveScreen(onBack = back, onOpenVisit = { nav.navigate(CrewDayRoutes.visit(it)) })
     }
