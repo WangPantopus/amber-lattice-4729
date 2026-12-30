@@ -9,12 +9,15 @@
  *    amount, anybody's words or a photo: it is read on a lock screen, and it lies with another company.
  *  - One page for one problem. Its record has an id made from the problem itself, so two servers can't both write it, and the
  *    same key goes with every try. It is closed once the case is taken in our own queue or is settled.
- *  - Whoever presses "I have it" on the phone hasn't taken it here: after five minutes everybody on staff hears it too.
+ *  - Two services at the paging company, since each has one time after which it calls the backup: five minutes for an emergency
+ *    (`safety`), ten for urgent money (the other three). A test goes to both, and both have to be heard.
+ *  - Whoever presses "I have it" on the phone hasn't taken it here: after those minutes everybody on staff hears it too.
  *  - When it can't be sent it is tried again every minute, staff hear it at once another way, and nothing new is paid for until
  *    one goes through. Accepted means that the service took it, never that a person heard it.
  *  - Off is never silent: without a key or the founder's switch no paid day opens, and staff's page says why.
  *
- * Settings, the founder's: PAGERDUTY_ROUTING_KEY and CREW_DAY_ALARMS=on. Outside production ALERTS_ENABLED=true as well.
+ * Settings, the founder's: CREW_DAY_ALARMS=on, CREW_DAY_ALARM_KEY for emergencies and CREW_DAY_ALARM_KEY_MONEY for urgent money, two
+ * different keys. Outside production ALERTS_ENABLED=true as well.
  */
 
 const crypto = require('crypto');
@@ -33,7 +36,14 @@ const RULES = { required: true, zone: 'America/Los_Angeles' };
 const RECORD = 'alarm';
 const HOUR = 60 * 60 * 1000;
 const KINDS = { safety: 'Crew Day safety', pause_failed: 'Crew Day pause failed', wrong_charge: 'Crew Day wrong charge', money_deadline: 'Crew Day money deadline', test: 'TEST Crew Day alarm' };
-const TAKE_WITHIN_MS = 5 * 60 * 1000;
+const SERVICES = {
+  emergency: { key: 'CREW_DAY_ALARM_KEY', name: 'emergencies', minutes: 5, test: 'TEST Crew Day emergency alarm' },
+  money: { key: 'CREW_DAY_ALARM_KEY_MONEY', name: 'urgent money', minutes: 10, test: 'TEST Crew Day money alarm' },
+};
+const keyFor = (service) => String(process.env[SERVICES[service].key] || '').trim();
+/** Which service a record goes to. A test says it itself. */
+const serviceOf = (data) => data.service || (data.alarm === 'safety' ? 'emergency' : 'money');
+const titleOf = (data) => (data.alarm === 'test' && data.service ? SERVICES[data.service].test : KINDS[data.alarm]);
 const TEST_GOOD_MS = 24 * HOUR;
 const CHARGE_AHEAD_MS = 2 * HOUR;
 const HOLD_LEFT_MS = 6 * HOUR;
@@ -53,7 +63,11 @@ const linkOf = (no) => rules.webUrl(`/app/admin/crew-days?find=${no}`);
 /** Why nobody could be woken as things are set, or null. */
 function offBecause() {
   if (String(process.env.CREW_DAY_ALARMS || '').trim() !== 'on') return 'The founder hasn\'t switched the alarms on.';
-  if (!String(process.env.PAGERDUTY_ROUTING_KEY || '').trim()) return 'There is no key for the paging service.';
+  const without = Object.keys(SERVICES).filter((service) => !keyFor(service));
+  if (without.length) return `There is no key for the paging service: ${without.map((service) => SERVICES[service].name).join(' and ')}.`;
+  if (keyFor('emergency') === keyFor('money')) return 'Emergencies and urgent money need two different keys.';
+  // The sender has to take the key it is given, or both would go to one service.
+  if (alerting.takesRoutingKey !== true) return 'The alarms can\'t be sent to two services yet.';
   if (process.env.ALERTS_ENABLED === 'false' || (process.env.NODE_ENV !== 'production' && process.env.ALERTS_ENABLED !== 'true')) return 'Alerts are switched off on this server.';
   return null;
 }
@@ -71,9 +85,9 @@ async function readiness() {
   const [open, tests] = await Promise.all([rowsOf((q) => q.is('data->>closed_at', null)), rowsOf((q) => q.eq('data->>alarm', 'test'))]);
   const stuck = open.find((row) => row.data.tried_at && !row.data.accepted_at && !row.data.taken_at && !row.data.over_at);
   if (stuck) return { ok: false, tested: false, why: `An alarm couldn't be sent since ${rules.formatTime(stuck.created_at, RULES.zone)}.`, last_test: tests[0] || null };
-  const heard = tests.find((row) => row.data.taken_at && row.data.accepted_at);
-  const tested = Boolean(heard) && Date.now() - Date.parse(heard.data.taken_at) < TEST_GOOD_MS;
-  return { ok: true, tested, why: tested ? null : 'Nobody has taken a test alarm in the last 24 hours.', last_test: tests[0] || null };
+  const unheard = Object.keys(SERVICES).filter((service) => !tests.some((row) => row.data.service === service && row.data.taken_at && row.data.accepted_at && Date.now() - Date.parse(row.data.taken_at) < TEST_GOOD_MS));
+  const why = unheard.length === 1 ? `Nobody has taken a test alarm for ${SERVICES[unheard[0]].name} in the last 24 hours.` : unheard.length ? 'Nobody has taken a test alarm in the last 24 hours.' : null;
+  return { ok: true, tested: !unheard.length, why, last_test: tests[0] || null };
 }
 /** A paid day opens, or takes homes that join today, only when somebody heard a test within a day. */
 async function mustBeTested() {
@@ -176,7 +190,7 @@ async function change(row, fields) {
 }
 /** The other ways, once for each reason: an email and a notice with a push to everybody on staff. */
 async function tellStaff(row, reason) {
-  const what = `${KINDS[row.data.alarm]}, ${row.data.case_no}`;
+  const what = `${titleOf(row.data)}, ${row.data.case_no}`;
   const [title, body] = reason === 'not_sent' ? ['The alarm didn\'t go out', `${what}. Nobody was called. We try again every minute.`] : ['Nobody has taken this yet', `${what}. Take the case here, then nobody else is called.`];
   await require('./notices').alarm({ title, body, link: `/app/admin/crew-days?find=${row.data.case_no}`, id: row.id, reason });
 }
@@ -195,7 +209,7 @@ async function step(given, there, now = Date.now()) {
     if (!mine) return;
     const ended = Date.parse(row.data.taken_at || row.data.over_at);
     // Never sent: there is nothing to close.
-    const result = mine.data.tried_at ? await alerting.resolvePagerDutyAlert({ dedup_key: mine.data.key }) : 'accepted';
+    const result = mine.data.tried_at ? await alerting.resolvePagerDutyAlert({ dedup_key: mine.data.key, routing_key: keyFor(serviceOf(mine.data)) }) : 'accepted';
     await change(mine, { trying_at: null, close_result: result, ...(result === 'accepted' || now - ended > CLOSE_FOR_MS ? { closed_at: nowIso() } : {}) });
     return;
   }
@@ -203,7 +217,7 @@ async function step(given, there, now = Date.now()) {
     if (data.trying_at && now - Date.parse(data.trying_at) < TRYING_MS) return;
     const mine = await change(row, { trying_at: nowIso(), tried_at: nowIso(), tries: (data.tries || 0) + 1 });
     if (!mine) return;
-    const { pagerDuty: result } = await alerting.sendAlert({ severity: alerting.SEVERITY.CRITICAL, title: KINDS[data.alarm], message: data.case_no, metadata: { kind: data.alarm, case: data.case_no, link: linkOf(data.case_no) }, dedup_key: data.key, report: true });
+    const { pagerDuty: result } = await alerting.sendAlert({ severity: alerting.SEVERITY.CRITICAL, title: titleOf(data), message: data.case_no, metadata: { kind: data.alarm, case: data.case_no, link: linkOf(data.case_no) }, dedup_key: data.key, routing_key: keyFor(serviceOf(data)), report: true });
     const accepted = result === 'accepted';
     // Taken while it was being sent: that stands, and the next step closes it.
     const fresh = (await rowsOf((q) => q.eq('id', row.id)))[0];
@@ -212,7 +226,7 @@ async function step(given, there, now = Date.now()) {
     if (after && !accepted && !fresh.data.told_not_sent) await tellStaff(after, 'not_sent');
     return;
   }
-  if (!data.told_untaken && now - Date.parse(data.accepted_at) >= TAKE_WITHIN_MS && await change(row, { told_untaken: nowIso() })) await tellStaff(row, 'untaken');
+  if (!data.told_untaken && now - Date.parse(data.accepted_at) >= SERVICES[serviceOf(data)].minutes * 60 * 1000 && await change(row, { told_untaken: nowIso() })) await tellStaff(row, 'untaken');
 }
 
 let running = null;
@@ -247,7 +261,7 @@ function view(row, names) {
   const took = d.taken_at && d.accepted_at ? Math.max(0, Math.round((Date.parse(d.taken_at) - Date.parse(row.created_at)) / 60000)) : null;
   const text = { taken: `Taken by ${names.get(String(d.taken_by)) || 'staff'} ${time(d.taken_at)}${took === null ? '' : `, after ${took} ${took === 1 ? 'minute' : 'minutes'}`}.`, over: `Settled ${time(d.over_at)}.`,
     waits: `Sent ${time(d.accepted_at)}. The service has it. Nobody has it here yet.`, not_sent: `It didn't go out. Tried ${d.tries} ${d.tries === 1 ? 'time' : 'times'}, last ${time(d.tried_at)}.`, new: 'It goes out now.' }[status];
-  return { id: row.id, kind: d.alarm, title: KINDS[d.alarm], case_no: d.case_no, booking_id: row.booking_id, status, text, at_text: time(row.created_at), can_take: status !== 'taken' && status !== 'over', tries: d.tries || 0 };
+  return { id: row.id, kind: d.alarm, title: titleOf(d), service: serviceOf(d), backup_after_minutes: SERVICES[serviceOf(d)].minutes, case_no: d.case_no, booking_id: row.booking_id, status, text, at_text: time(row.created_at), can_take: status !== 'taken' && status !== 'over', tries: d.tries || 0 };
 }
 /** GET /api/admin/street-days/alarms */
 async function page() {
@@ -257,17 +271,19 @@ async function page() {
   return { on: !offBecause(), ready: ready.ok && ready.tested, why: ready.why, take_text: 'Take the case here, then nobody else is called.', open: shown.filter((one) => one.can_take), past: shown.filter((one) => !one.can_take),
     last_test: ready.last_test ? view(ready.last_test, names) : null };
 }
-/** POST /alarms/test: goes the whole way, marked as a test. */
+/** POST /alarms/test: one to each service, the whole way, marked as a test. */
 async function test(userId) {
   const off = offBecause();
   if (off) throw new CrewDayError(409, 'ALARMS_OFF', off);
   const { data: day, error } = await supabaseAdmin.from('CrewDay').select('id').eq('kind', 'offer').order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (error) throw store.unavailable('alarm_day', error);
   if (!day) throw new CrewDayError(409, 'NOTHING_TO_TEST', 'Save a Crew Day as a draft first. The test is kept with it.');
-  const id = crypto.randomUUID();
-  const no = `TEST-${id.slice(0, 4).toUpperCase()}`;
-  await write(id, day.id, null, { alarm: 'test', key: keyOf('test', no), case_no: no }, userId);
-  await step((await rowsOf((q) => q.eq('id', id)))[0], true);
+  await Promise.all(Object.keys(SERVICES).map(async (service) => {
+    const id = crypto.randomUUID();
+    const no = `TEST-${id.slice(0, 4).toUpperCase()}`;
+    await write(id, day.id, null, { alarm: 'test', service, key: keyOf(`test-${service}`, no), case_no: no }, userId);
+    await step((await rowsOf((q) => q.eq('id', id)))[0], true);
+  }));
   return page();
 }
 /** POST /alarms/:id/take: this person has it. An open case is taken with it. */
