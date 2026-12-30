@@ -162,6 +162,23 @@ function terms(offer, request) {
 }
 
 /**
+ * These offers in the order one home reads them: the one being checked, then the running ones before the ended. Among them what fits this home comes
+ * first: its day, its area and a listed price for a home like it, then a private price, then the rest. Then those there is still time for, then
+ * what neighbors recommend. Equal ones stay in the order they came. Nobody can pay for a place, and a price is never compared.
+ */
+function inOrder(request, offers, { home, recommended }) {
+  const fitsHome = require('./fits');
+  const rank = (o) => {
+    const status = standing(o);
+    const place = { ...placeOf(o, request), service: request.service, price_options: o.price_options };
+    const reaches = home && interest.suits(home, place);
+    const fit = !home ? 0 : fitsHome.fits(home, place) ? 0 : !reaches ? 3 : o.price_options.some((one) => one.needs_look) ? 1 : 2;
+    return [status === 'chosen' ? 0 : isLive(o) ? 1 : 2, fit, status !== 'pending' || fits(o, request.timezone, confirmBy(new Date(), request.timezone)) ? 0 : 1, recommended(o.id) ? 0 : 1];
+  };
+  return offers.map((o) => [rank(o), o]).sort(([a], [b]) => a.reduce((sum, value, i) => sum || value - b[i], 0)).map(([, o]) => o);
+}
+
+/**
  * A request's offers as a home compares them: the live ones, and the ended ones that can be asked again. `rows`: this
  * person's own interest rows (none for the home that asked). `paid`: whether paid routes are open (paidRoutes.view), since
  * nobody can choose while they aren't.
@@ -175,7 +192,8 @@ function forHomes(request, offers, facts, { starter, rows = [], everyone = [], a
   const open = request.status === 'requested';
   const crews = new Set(offers.filter(isLive).map((o) => String(o.business_user_id)));
   const latest = new Map(offers.map((o) => [String(o.business_user_id), o]));
-  return offers.filter((o) => isLive(o) || (open && latest.get(String(o.business_user_id)) === o && standing(o) === 'expired' && !crews.has(String(o.business_user_id)))).map((o) => {
+  const home = starter ? { months: request.request_months, fit: request.pilot?.fit, latitude: request.center_latitude, longitude: request.center_longitude } : rows[0] || null;
+  return inOrder(request, offers.filter((o) => isLive(o) || (open && latest.get(String(o.business_user_id)) === o && standing(o) === 'expired' && !crews.has(String(o.business_user_id)))), { home, recommended: neighborsFor }).map((o) => {
     const status = standing(o);
     const reached = starter || rows.some((row) => interest.suits(row, placeOf(o, request)));
     const mayChoose = open && status === 'pending' && reached && !checking;
