@@ -18,6 +18,7 @@ struct SchedulingHubScreen: View {
     @State private var model: SchedulingHubModel
     @State private var didLoad = false
     @State private var showCopyToast = false
+    @State private var choosingRepeatService = false
 
     init(owner: SchedulingOwner, push: @escaping @MainActor (SchedulingRoute) -> Void) {
         _model = State(wrappedValue: SchedulingHubModel(owner: owner, push: push))
@@ -49,6 +50,12 @@ struct SchedulingHubScreen: View {
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .overlay(alignment: .top) { copyToast }
+        .confirmationDialog("Choose an event type", isPresented: $choosingRepeatService, titleVisibility: .visible) {
+            ForEach(model.repeatServices) { service in
+                Button("\(service.name) · \(service.defaultDuration ?? 0) min") { model.openRepeatVisits(for: service) }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
         .onAppear {
             if didLoad {
                 Task { await model.refresh() }
@@ -266,6 +273,15 @@ struct SchedulingHubScreen: View {
         }
         items += businessItems
         if model.canEdit {
+            if !model.repeatServices.isEmpty {
+                items.append(HubManageItem(id: "recurringSetup", icon: .arrowsRepeat, label: "Plan repeat visits") {
+                    if model.repeatServices.count == 1, let service = model.repeatServices.first {
+                        model.openRepeatVisits(for: service)
+                    } else {
+                        choosingRepeatService = true
+                    }
+                })
+            }
             items.append(HubManageItem(id: "oneOffLink", icon: .link, label: "One-off link", value: "For one person") {
                 model.openOneOffLink()
             })

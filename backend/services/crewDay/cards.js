@@ -86,6 +86,10 @@ async function chosenFor(userId, about, body = {}) {
 }
 /** The form for it. */
 const openFor = async (userId, about) => setupFor(await stripeService().getOrCreateCustomer(userId), about);
+
+// What a yes to another date does to the card, in the words of the owner of payments (December 30). A visit whose own words lack it is asked anew for every date
+// (./paymentYes.js, stillCovers). Change it only together with TERMS there.
+const MOVES = 'If I agree to a new date, Pantopus will cancel this hold before requesting the same amount on this card for that date. My bank may still show the old hold for a while.';
 /**
  * When a card that isn't asked yet will be held, for the end of "Hold $217.60 ...". Of a trip that needs enough homes every moment it can come: from its hours before the visit on, but not
  * before enough homes are in, however late the last one joins.
@@ -99,8 +103,11 @@ function consentText(day, totalCents, timezone = day.timezone, visit = day) {
   const forming = rules.byHeldCards(day) && !day.confirmed_at;
   const when = near ? `${forming ? 'as soon as enough homes are in, which can be now' : 'now'},` : `${holdFrom(day)}${forming ? '' : ','}`;
   return `Save this card for this visit only. Hold ${total} ${when} and charge it `
-    + 'when I say the work looks good, or 24 hours after the crew reports it done unless I report a problem.';
+    + `when I say the work looks good, or 24 hours after the crew reports it done unless I report a problem. ${MOVES}`;
 }
+
+// When a hold is charged, in the words every yes uses.
+const WHEN = 'when you say it looks good or 24 hours after the crew reports it done unless you report a problem.';
 
 /** The same, said before there is a day: for a home that reserves before its crew has said yes (./reservations.js). By how the offer goes ahead, as the day will carry it once it opens. */
 function holdText(totalCents, commitment) {
@@ -112,8 +119,11 @@ function holdText(totalCents, commitment) {
 function heldLine(day, booking) {
   const sum = rules.formatMoney(booking.price_cents);
   if (booking.hold_state === 'failed') {
-    return booking.hold_failure === require('./again').LOST ? `Your card needs attention. We couldn't keep the hold of ${sum} on ${label(booking)}. Nothing was charged. Confirm your card to keep your spot.`
-      : `Your card needs attention. The ${sum} hold didn't go through. Update your card to keep your spot. Nothing was charged.`;
+    const { LOST, CONFIRM } = require('./again');
+    const by = booking.hold_fix_by ? ` by ${rules.formatDeadline(booking.hold_fix_by, day.timezone)}` : '';
+    if (booking.hold_failure === CONFIRM) return `Please confirm your new card${by} to keep your spot. The earlier hold is gone, and nothing was charged.`;
+    return booking.hold_failure === LOST ? `Your card needs attention. We couldn't keep the hold of ${sum} on ${label(booking)}. Nothing was charged. Confirm your card${by} to keep your spot.`
+      : `Your card needs attention. The ${sum} hold didn't go through. Update your card${by} to keep your spot. Nothing was charged.`;
   }
   if (booking.proposal?.letting_go?.lost) return `We couldn't confirm the hold of ${sum} on ${label(booking)}, so we're asking your bank. You don't have to do anything yet.`;
   if (booking.hold_state === 'placed') return `${sum} is held on ${label(booking)}. Nothing is charged before the work is done. You don't have to do anything.`;
@@ -124,7 +134,7 @@ function heldLine(day, booking) {
 function extraConsent(booking, extra, card = null) {
   const m = rules.formatMoney;
   return `We'll hold ${m(extra.amount_cents)} more on ${label(card || booking)}. Your ${m(booking.price_cents)} hold stays as it is, and the new total is ${m(extra.total_cents)}. Both are charged after the work, `
-    + 'when you say it looks good or 24 hours after the crew reports it done unless you report a problem.';
+    + WHEN;
 }
 
 /**
@@ -151,4 +161,23 @@ function payText(day, booking) {
   return near ? `We hold ${total} on your card now and charge it after the work.` : `Nothing right now. We hold ${total} ${holdFrom(day)} and charge it after the work.`;
 }
 
-module.exports = { paysAsGuest, setup, openFor, chosen, chosenFor, label, consentText, holdText, heldLine, holdFrom, extraConsent, payText, heldWhen, heldWhenTexts };
+/**
+ * Whether a card that is on file already works, asked of its bank without holding anything: before a hold that is good is given up for it. One that was
+ * just saved through the card form has been asked there. Nothing is changed by a no.
+ */
+async function check(booking, card) {
+  let intent;
+  try {
+    intent = await stripe().setupIntents.create({ customer: await customerOf(booking), payment_method: card.payment_method_id, payment_method_types: ['card'], usage: 'off_session', confirm: true,
+      metadata: { type: 'crew_day_card_check', crew_day_booking_id: booking.id } });
+  } catch (err) {
+    if (err.type === 'StripeCardError' && err.code !== 'authentication_required') throw new CrewDayError(402, 'CARD_DECLINED', `${label(card)} didn't go through, so ${label(booking)} still holds your spot. Try another card.`);
+    if (err.code !== 'authentication_required') {
+      require('../../utils/logger').warn('crewDay.card_check_failed', { bookingId: booking.id, error: err.message });
+      throw new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t check your card just now, so nothing changed. Please try again.');
+    }
+  }
+  if (intent?.status !== 'succeeded') throw new CrewDayError(409, 'CARD_NEEDS_BANK', `Your bank wants to ask you about ${label(card)} first. Add it once more as a new card. Until then ${label(booking)} still holds your spot.`);
+}
+
+module.exports = { MOVES, WHEN, check, paysAsGuest, setup, openFor, chosen, chosenFor, label, consentText, holdText, heldLine, holdFrom, extraConsent, payText, heldWhen, heldWhenTexts };

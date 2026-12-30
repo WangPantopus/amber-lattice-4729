@@ -56,6 +56,7 @@ const bookings = () => require('./bookings');
 const offers = () => require('./offers');
 const notices = () => require('./notices');
 const tripGroups = () => require('./tripGroups');
+const tries = () => require('./tries');
 const refuse = (code, message, extra) => new CrewDayError(409, code, message, extra);
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, { field });
 const notFound = () => new CrewDayError(404, 'NOT_FOUND', "We couldn't find that request.");
@@ -187,7 +188,9 @@ async function view(requestId, userId, homeId = null) {
   const may = !taken && !visit && could > 0;
   // While it changes what it has, it may still name several.
   const changes = own?.status === 'open';
-  return { can: { reserve: may, match: (may || changes) && mayMatch() && could > 1 }, why: may ? null : why, most: MOST, home_id: home.home_id, homes: homes.map((one) => ({ home_id: one.home_id, label: labels.get(String(one.home_id)) || 'Your home' })), offers: shown, mine: own ? await mineView(own, found) : null };
+  return { can: { reserve: may, match: (may || changes) && mayMatch() && could > 1 }, why: may ? null : why, most: MOST, home_id: home.home_id, homes: homes.map((one) => ({ home_id: one.home_id, label: labels.get(String(one.home_id)) || 'Your home' })), offers: shown, mine: own ? await mineView(own, found) : null,
+    // The taps that take a number here, as a visit's page lists its own.
+    tries: tries().offered() ? Object.keys(NUMBERED) : undefined };
 }
 function pickHome(homes, homeId) {
   const home = homeId ? homes.find((one) => String(one.home_id) === String(homeId)) : homes[0];
@@ -278,8 +281,16 @@ async function isSaid(found, userId, body) {
   const extras = (ids) => (Array.isArray(ids) ? [...new Set(ids.map(String))].sort().join() : '');
   return body.options.every((one) => mine.options.some((o) => String(o.proposal_id) === String(one?.offer_id) && o.option_id === one.option_id && extras(o.add_on_ids) === extras(one.add_on_ids)));
 }
-/** POST /requests/:id/reservation */
-async function make(requestId, userId, body = {}) {
+/** What was just saved goes again: it was closed meanwhile (./tries.js). A crew's group may have taken it in that moment. */
+async function takeBack(made) {
+  const { data, error } = await supabaseAdmin.from('CrewDayReservation').delete().eq('id', made.id).eq('status', 'open').select('id').maybeSingle();
+  if (error) throw failed(error, 'reservation_take_back');
+  if (data) return;
+  const now = (await ofHomes([made.address_key], made.service)).get(made.address_key);
+  if (now?.id === made.id && await finish(now, 'left', ['open', 'assigned']) && groupOf(now)) await groupWithout(groupOf(now));
+}
+/** POST /requests/:id/reservation. `keep`: from there on it stands (./tries.js). */
+async function make(requestId, userId, body = {}, keep = async () => {}) {
   const found = await about(requestId, userId);
   // The same yes once more, its first answer lost: it stays the one reservation, also when a crew has said yes meanwhile.
   if (await isSaid(found, userId, body)) return view(requestId, userId, body.home_id || null);
@@ -314,6 +325,11 @@ async function make(requestId, userId, body = {}) {
     await leftStreet(home.request_id, userId, home.home_id);
     throw notFound();
   }
+  // Before any crew hears of it.
+  try { await keep(); } catch (err) {
+    await takeBack(made);
+    throw err;
+  }
   await store.addEvent({ day: found.request, actorUserId: userId, actorRole: 'household', kind: 'reservation_made', data: { reservation_id: made.id, mode: picked.mode, offers: picked.alternatives.map((one) => one.offer_id) }, visibleTo: 'operator' });
   await lookAgain(found.request);
   return view(requestId, userId, home.home_id);
@@ -329,13 +345,14 @@ async function mustOwn(requestId, userId, homeId) {
 }
 
 /** PATCH /requests/:id/reservation: other alternatives, each with its own yes. */
-async function change(requestId, userId, body = {}) {
+async function change(requestId, userId, body = {}, keep = async () => {}) {
   const { found, mine } = await mustOwn(requestId, userId, body.home_id);
   if (mine.status !== 'open') throw refuse('BEING_CHECKED', mine.status === 'visit' ? 'Your visit is booked. Change it there.' : 'A crew is checking this day right now. You can still leave free.');
   const picked = parse(found, { ...body, home_id: mine.home_id }, await keptBy(mine, userId));
   mustAgree(picked, body);
   const card = body.setup_intent_id || body.payment_method_id ? await cards.chosenFor(userId, cardAbout(requestId, userId), body) : {};
   const at = nowIso();
+  await keep();
   // Whoever takes this home into a trip meanwhile was first: then nothing here is written.
   const { data: taken, error } = await supabaseAdmin.from('CrewDayReservation').update({ mode: picked.mode, ...card, consent_at: at, consent_text: picked.consent_text, updated_at: at }).eq('id', mine.id).eq('status', 'open').eq('updated_at', mine.updated_at).select('id').maybeSingle();
   if (error) throw failed(error, 'reservation_change');
@@ -349,6 +366,37 @@ async function change(requestId, userId, body = {}) {
   }
   await lookAgain(found.request);
   return view(requestId, userId, mine.home_id);
+}
+
+// The same with a number of the app's own (./tries.js). It belongs to this street, this home and this person.
+const NUMBERED = { make: ['reservation', make], change: ['reservation-change', change] };
+/** Its home, for this person only: { place, home }. */
+async function placeFor(requestId, userId, homeId) {
+  const { homes, request } = await about(requestId, userId);
+  if (!homeId) throw invalid('Pick one of your homes on this street.', 'home_id');
+  const home = pickHome(homes, homeId);
+  return { home, service: request.service, place: tries().placeOf(request.id, home.home_id, userId) };
+}
+/** One yes: { reservation, try }. Without a number as before, and without `try`. */
+async function numbered(way, requestId, userId, body) {
+  const [name, act] = NUMBERED[way];
+  if (body.try_id === undefined || body.try_id === null) return { reservation: await act(requestId, userId, body) };
+  const { place, home } = await placeFor(requestId, userId, body.home_id);
+  const { result, try: became } = await tries().runAt(name, { place, who: { userId }, body }, (said, keep) => act(requestId, userId, said, keep));
+  return { reservation: result || await view(requestId, userId, home.home_id), try: became };
+}
+/**
+ * POST /requests/:id/reservation/tries/:tryId/settle { home_id }: { reservation, try }. A server that stopped right after it had saved the yes left no word of it: then the
+ * reservation itself says so, one of this person's that was agreed to since that tap. A change says its word before it writes, so one without a word changed nothing.
+ */
+async function settle(requestId, userId, homeId, tryId) {
+  const { place, home, service } = await placeFor(requestId, userId, homeId);
+  const stands = async (line) => {
+    const mine = line.way === NUMBERED.make[0] ? (await ofHomes([home.address_key], service)).get(home.address_key) : null;
+    return Boolean(mine) && mine.status !== 'ended' && String(mine.user_id) === String(userId) && mine.options.length > 0 && Date.parse(mine.consent_at) >= Date.parse(line.at);
+  };
+  const became = await tries().settleAt(place, { userId }, tryId, stands);
+  return { reservation: await view(requestId, userId, home.home_id), try: became };
 }
 
 /** It ends, and its card is forgotten in the same step. `from`: what it may be now. False when it changed meanwhile. */
@@ -462,7 +510,8 @@ async function mineView(mine, { facts }) {
     return { ...whole, ...leaving, last_text: null, title: `${name(theirs)} is checking its calendar`, text: `There are enough homes for ${rules.formatDay(theirs.service_date, { long: true })}. ${waits ? 'Pantopus still looks for somebody on duty that day, then the crew answers. ' : ''}Nothing is held yet.`, answer_by: by, answer_by_text: by ? `It answers by ${rules.formatDeadline(by, zone)}.` : null };
   }
   const possible = alternatives.filter((one) => one.state === 'possible');
-  const ends = rules.formatDay(new Date(Date.parse(mine.consent_at) + KEPT_DAYS * DAY_MS).toISOString().slice(0, 10));
+  // After its last day there is nothing left to wait for.
+  const ends = rules.formatDay([new Date(Date.parse(mine.consent_at) + KEPT_DAYS * DAY_MS).toISOString().slice(0, 10), possible.map((one) => one.date).sort().pop()].filter(Boolean).sort()[0]);
   return { ...whole, ...leaving, ...(last ? { title: 'You\'re still reserved', text: `${possible.length === 1 ? `${possible[0].crew_name} on ${rules.formatDay(stand.get(String(mine.options.find((o) => String(o.proposal_id) === String(possible[0].offer_id)).id)).offer.service_date, { long: true })} is` : 'Your other days are'} still possible. Nothing is held or charged.` }
     : { title: 'You\'ve reserved. No crew has said yes yet.', text: 'Nothing is held or charged. We tell you as soon as there is a crew for you.' }), ends_text: `It ends by itself on ${ends} if no crew can come.` };
 }
@@ -826,4 +875,4 @@ async function run(now = Date.now()) {
   return result;
 }
 
-module.exports = { MOST, KEPT_DAYS, GONE_DAYS, isOn, view, preview, cardSetup, make, change, leave, forPage, mustStillFit, bandsFor, waitingFor, assign, back, protect, fill, release, takeAll, visitEnded, bookedElsewhere, theirsIs, leftStreet, forgetPerson, run };
+module.exports = { MOST, KEPT_DAYS, GONE_DAYS, isOn, view, preview, cardSetup, make, change, numbered, settle, leave, forPage, mustStillFit, bandsFor, waitingFor, assign, back, protect, fill, release, takeAll, visitEnded, bookedElsewhere, theirsIs, leftStreet, forgetPerson, run };

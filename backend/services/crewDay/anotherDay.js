@@ -116,7 +116,7 @@ function cardText(b, there, rows, hold) {
   const later = cards.holdFrom(there).replace(/,$/, '').replace('before the visit', 'before that visit');
   const [sum, card] = [m(b.price_cents), cards.label(b)];
   if (hold === 'kept') return `The hold of ${sum} on ${card} stays. Nothing is charged before the work is done.`;
-  if (hold === 'again') return `We let the hold of ${sum} go and hold it on ${card} again ${asksNow(there, rows, hold) ? 'now' : later}. Your bank may show both for a few days.`;
+  if (hold === 'again') return `We cancel the hold of ${sum} on ${card}, and only then hold the same amount on it for that date, ${asksNow(there, rows, hold) ? 'now' : later}. Your bank may still show the old hold for a while.`; // As cards.MOVES says it.
   return `We'll hold ${sum} on ${card} ${hold === 'now' ? 'now' : later}. Nothing is charged before the work is done.`;
 }
 
