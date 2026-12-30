@@ -6,10 +6,10 @@
 --    left with. `said`: what whoever brought it said of the seal at the door, unbroken or broken; broken is no failure.
 --  * With "BusinessProfile".commerce_settings.delivery.seal on, an order doesn't leave without one that stands. One that left with a seal isn't
 --    said to be handed over or left at the door before somebody said how the seal was. Collected at the shop needs neither.
---  * It goes with the address: the photo is due, and nobody is shown it from then on. An open return or dispute keeps both. The number and what
---    was said of it stay; they are about nobody.
+--  * It goes with the address, all of it: the photo is due to be deleted, and number, person, time and what was said are gone at once. An open
+--    return or dispute keeps both.
 --  * delivery_report_counts: how many deliveries somebody brought, or somebody got, at one shop in a year, and with how many something was
---    reported missing within a day. For whoever may see that shop's money at that moment, from ten deliveries on. No table keeps it.
+--    reported missing within the day after it was delivered. For whoever may see that shop's money at that moment, from ten deliveries on. No table keeps it.
 --
 -- Backwards compatible: yes. One new column, empty for every order there is, a trigger that does nothing without it or the setting, and
 -- note_delivery_photo, which answers as before for a photo at the door.
@@ -32,12 +32,12 @@ CREATE OR REPLACE FUNCTION public.order_seal_guard()
 AS $function$
 DECLARE v_stands boolean;
 BEGIN
-  -- The address is gone: the photo is due to be deleted, and nothing new is kept.
+  -- The address is gone: the photo is due to be deleted, the rest goes at once, and nothing new is kept.
   IF NEW.address_cleared_at IS NOT NULL AND NEW.delivery_seal IS NOT NULL THEN
     IF OLD.delivery_seal IS NULL THEN RAISE EXCEPTION 'order_seal: this order takes no photo any more' USING ERRCODE = 'PT409'; END IF;
     IF NEW.delivery_seal ? 'path' THEN
       NEW.delivery_photos_due := coalesce(NEW.delivery_photos_due, '{}'::jsonb) || jsonb_build_object(NEW.delivery_seal->>'path', to_jsonb('epoch'::timestamptz)); END IF;
-    NEW.delivery_seal := NEW.delivery_seal - 'path' - 'request' - 'past';
+    NEW.delivery_seal := NULL;
   END IF;
   -- It leaves: with the seal that stands, and what was said of it on an earlier trip is over.
   IF NEW.delivery->>'state' = 'out' AND OLD.delivery->>'state' IS DISTINCT FROM 'out' THEN
@@ -138,13 +138,13 @@ BEGIN
   IF p_actor IS NULL OR NOT business_has_permission(p_business_user_id, 'finance.manage', p_actor) THEN RETURN NULL; END IF;
   WITH brought AS (
     SELECT o.id, o.delivery->>'by' = p_by::text AS mine, o.customer_user_id = p_customer AS theirs, o.customer_user_id, o.completed_at FROM "BusinessOrder" o
-     WHERE o.business_user_id = p_business_user_id AND o.status = 'completed' AND o.created_at > now() - interval '1 year'
+     WHERE o.business_user_id = p_business_user_id AND o.status = 'completed' AND o.completed_at > now() - interval '1 year'
        AND o.fulfillment_mode = 'local_delivery' AND o.delivery->>'how' IN ('handed', 'at_door') AND (o.delivery->>'by' = p_by::text OR o.customer_user_id = p_customer)
   ), reported AS (
     -- Each delivery once, however often it was written about. One that was taken back isn't counted.
     SELECT DISTINCT b.id FROM brought b JOIN "AgentRequest" a ON a.kind = 'refund_ask' AND a.subject->>'id' = p_business_user_id::text AND a.outcome->>'order_id' = b.id::text AND a.user_id = b.customer_user_id
-     WHERE (a.outcome->>'reason' = 'missing' AND a.outcome->>'state' <> 'taken_back' AND (a.outcome->>'asked_at')::timestamptz <= b.completed_at + interval '24 hours')
-        OR (a.outcome->'told'->>'reason' = 'missing' AND (a.outcome->'told'->>'at')::timestamptz <= b.completed_at + interval '24 hours')
+     WHERE (a.outcome->>'reason' = 'missing' AND a.outcome->>'state' <> 'taken_back' AND (a.outcome->>'asked_at')::timestamptz BETWEEN b.completed_at AND b.completed_at + interval '24 hours')
+        OR (a.outcome->'told'->>'reason' = 'missing' AND (a.outcome->'told'->>'at')::timestamptz BETWEEN b.completed_at AND b.completed_at + interval '24 hours')
   )
   SELECT CASE WHEN count(*) FILTER (WHERE mine) >= 10 THEN jsonb_build_object('deliveries', count(*) FILTER (WHERE mine), 'reported', count(r.id) FILTER (WHERE mine)) END,
          CASE WHEN count(*) FILTER (WHERE theirs) >= 10 THEN jsonb_build_object('deliveries', count(*) FILTER (WHERE theirs), 'reported', count(r.id) FILTER (WHERE theirs)) END

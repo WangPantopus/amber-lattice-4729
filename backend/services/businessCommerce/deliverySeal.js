@@ -11,7 +11,8 @@
  *    That is the note or the request they have for every order (orderHelp.js), so it is held, answered and closed as one.
  *  - The shop reads such a report beside both photos. Whoever may manage its money also reads how many deliveries the same person brought and
  *    the same customer got there, and with how many something was reported missing: from ten on, for this shop alone, and nothing follows from it.
- *  - The photo is private, has no data of its own and goes with the address, as the one at the door (deliveryProof.js).
+ *  - The photo is private and has no data of its own, as the one at the door (deliveryProof.js). It goes with the address, and so does everything
+ *    else that is kept of the seal: from then on this order never had one.
  *
  * It doesn't prove that nothing was taken before it was sealed, or that a seal wasn't replaced. No word here says so.
  */
