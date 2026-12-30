@@ -45,6 +45,8 @@ final class CrewDayHomeModel {
     private(set) var phase = CrewDayPhase<CrewDayHomePageDTO>.loading
     private(set) var busy: String?
     var problem: String?
+    /// The code of the last refusal, where more than its words helps.
+    private(set) var problemCode: String?
     var toast: ToastMessage?
     var sheet: Sheet?
     /// What the page was opened for comes up by itself, once.
@@ -123,21 +125,36 @@ final class CrewDayHomeModel {
         sheet = nil
     }
 
-    func run(_ key: String, _ endpoint: Endpoint, done: String? = nil) async {
+    /// `said` where the words depend on what the server made of it.
+    func run(
+        _ key: String,
+        _ endpoint: Endpoint,
+        done: String? = nil,
+        said: (@MainActor (CrewDayHomePageDTO) -> String)? = nil
+    ) async {
         guard busy == nil else { return }
         busy = key
         problem = nil
+        problemCode = nil
         defer { busy = nil }
         do {
             let answer: CrewDayHomeAnswer = try await APIClient.shared.request(endpoint)
             phase = .loaded(answer.home)
             CrewDayReports.shared.follow([answer.home.home])
             sheet = nil
-            if let done { toast = ToastMessage(text: done, kind: .success) }
+            if let words = said?(answer.home) ?? done { toast = ToastMessage(text: words, kind: .success) }
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
         } catch {
-            problem = CrewDayErrors.message(error)
-            if CrewDayErrors.code(error) == "CHANGED" {
+            problemCode = CrewDayErrors.code(error)
+            // Outside its hours the home was asked instead: nothing went wrong, and it answers by itself.
+            if problemCode == "HOME_ASKED" {
+                sheet = nil
+                toast = ToastMessage(text: CrewDayErrors.message(error), kind: .neutral)
+                NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+            } else {
+                problem = CrewDayErrors.message(error)
+            }
+            if ["CHANGED", "HOME_ASKED"].contains(problemCode) {
                 let now: CrewDayHomeAnswer? = try? await APIClient.shared.request(CrewDayCrewEndpoints.read(home: homeId))
                 if let now { phase = .loaded(now.home) }
             }

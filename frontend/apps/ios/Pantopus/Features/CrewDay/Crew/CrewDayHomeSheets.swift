@@ -92,8 +92,9 @@ struct CrewDayHomeSheet: View {
                 }
             }
         case .onTheWay:
-            CrewDayArrivalPicker(minutes: $minutes)
+            CrewDayArrivalPicker(minutes: $minutes, agreed: home.agreedUntilText)
             send("Tell this home", CrewDayHomeModel.onTheWay(home: home.id, minutes: minutes), done: "They know when to expect you.")
+            if model.problem != nil { CrewDayAnotherDay(home: home, code: model.problemCode) { model.open(.newTime) } }
         case .cantGetIn:
             box("Message", hint: "Only this household gets it. You don't see their number.")
             send("Tell the home we're outside", CrewDayCrewEndpoints.cantGetIn(home: home.id, note: words), isReady: !words.isEmpty)
@@ -151,9 +152,11 @@ struct CrewDayHomeSheet: View {
 /// "Arriving in about": twenty minutes, or a quick choice.
 struct CrewDayArrivalPicker: View {
     @Binding var minutes: Int
+    /// "until 12 PM", where the server says how long the agreed hours last.
+    var agreed: String?
 
     var body: some View {
-        CrewDayField(label: "Arriving in about", isGroup: true) {
+        CrewDayField(label: "Arriving in about", hint: agreed.map { "This home agreed to a time \($0)." }, isGroup: true) {
             CrewDayPills(choices: [10, 20, 30, 45, 60].map { ($0, "\($0) min") }, isOn: { minutes == $0 }, pick: { minutes = $0 })
         }
     }

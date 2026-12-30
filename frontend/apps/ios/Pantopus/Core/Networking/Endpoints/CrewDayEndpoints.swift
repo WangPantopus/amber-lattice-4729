@@ -189,6 +189,11 @@ enum CrewDayEndpoints {
         return Endpoint(method: .post, path: "\(visit(id))/extra-answer", body: answer, timeout: 45)
     }
 
+    /// `POST /visits/:id/ask-answer`: yes or no to another time. A yes that moves the hold may take the bank a while.
+    static func answerAsk(visit id: String, _ body: CrewDayAskAnswerBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/ask-answer", body: body, timeout: 45)
+    }
+
     /// `POST /visits/:id/looks-good`. Route `backend/routes/crewDays.js:101`.
     /// `shown`: the sentence beside the button, where it asks the card anew.
     static func looksGood(visit id: String, shown: CrewDayPayDTO?) -> Endpoint {

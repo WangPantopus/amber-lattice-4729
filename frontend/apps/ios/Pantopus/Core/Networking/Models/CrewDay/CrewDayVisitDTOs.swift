@@ -162,6 +162,8 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @Kept var addressShared: Bool
     @Kept var canShareAddress: Bool
     @KeptPart var proposal: CrewDayDatesDTO?
+    /// What is asked between them now, and how the last one ended.
+    @KeptList var asks: [CrewDayAskDTO]
     @KeptPart var access: Access?
     @KeptPart var work: Work?
     @KeptPart var problem: CrewDayProblemDTO?
@@ -184,7 +186,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, status, day, state, actions, visit, address, request, quote, agreement, extra, proposal, access, work, problem, receipt
-        case thread, calendar, receipts, steps, stop, pay
+        case thread, calendar, receipts, steps, stop, pay, asks
         case existingDamage = "existing_damage"
         case whoSees = "who_sees"
         case extraLast = "extra_last"

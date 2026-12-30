@@ -69,8 +69,9 @@ struct CrewDayCaseSheet: View {
         self.step = step
         self.page = page
         self.model = model
-        _from = State(initialValue: CrewDayClock.time(page.day.windowStart))
-        _until = State(initialValue: CrewDayClock.time(page.day.windowEnd))
+        let days = page.home.problem?.returnDays
+        _from = State(initialValue: CrewDayClock.time(days?.windowStart ?? page.day.windowStart))
+        _until = State(initialValue: CrewDayClock.time(days?.windowEnd ?? page.day.windowEnd))
         _tray = State(initialValue: CrewDayPhotoTray(place: .answer(homeId: page.id), most: step == .returned ? 8 : 4))
     }
 
@@ -149,11 +150,18 @@ struct CrewDayCaseSheet: View {
         .environment(\.mainButtonKind, .business)
     }
 
+    /// The days to come back on: the server's, else three weeks from today.
+    private var range: ClosedRange<Date> {
+        guard let days = page.home.problem?.returnDays, let first = CrewDayClock.date(days.first), let last = CrewDayClock.date(days.until),
+              first <= last else { return CrewDayClock.fromToday(0)...CrewDayClock.fromToday(21) }
+        return first...last
+    }
+
     @ViewBuilder private var when: some View {
         CrewDayDateBox(
             label: "When can you come?",
             date: $date,
-            range: CrewDayClock.fromToday(0)...CrewDayClock.fromToday(21),
+            range: range,
             problem: pressed && date == nil ? "Pick when you can come." : nil,
             identifier: "crewDay.case.date"
         )
@@ -161,6 +169,7 @@ struct CrewDayCaseSheet: View {
             CrewDayTimeBox(label: "From", time: $from)
             CrewDayTimeBox(label: "Until", time: $until)
         }
+        if let text = page.home.problem?.returnDays?.text { CrewDayQuietLine(icon: .calendar, text: text) }
         CrewDayQuietLine(icon: .info, text: "No extra pay. They get new photos and time to look again.")
     }
 
@@ -205,6 +214,10 @@ struct CrewDayCaseSheet: View {
             body.windowEnd = CrewDayClock.hour(until)
         }
         if step == .lowerPrice { body.totalCents = cents }
-        await model.run(key, CrewDayCrewEndpoints.answerProblem(home: page.id, body), done: "Sent. The household decides.")
+        await model.run(key, CrewDayCrewEndpoints.answerProblem(home: page.id, body)) { answer in
+            answer.home.problem?.offer?.status == "checking"
+                ? "Sent. Pantopus makes sure somebody is on duty then, and only then the household is asked."
+                : "Sent. The household decides."
+        }
     }
 }

@@ -72,6 +72,9 @@ final class CrewDayVisitModel {
         phase = .loaded(visit)
     }
 
+    /// The last answer to another time was refused: its reason stands with the question.
+    private(set) var askFailed = false
+
     /// The last step was refused for what was left out: an older server wants a report's words with it.
     @ObservationIgnored private var wantsWordsFirst = false
 
@@ -93,6 +96,7 @@ final class CrewDayVisitModel {
         guard busy == nil else { return false }
         busy = key
         problem = nil
+        askFailed = false
         wantsWordsFirst = false
         defer { busy = nil }
         do {
@@ -115,7 +119,8 @@ final class CrewDayVisitModel {
     /// What the page showed isn't so any more: it reads again under the reason.
     private static let changed: Set<String> = [
         "CHANGED", "QUOTE_CHANGED", "DEADLINE_PASSED", "QUOTE_EXPIRED", "EXTRA_EXPIRED", "EXTRA_NO_TIME", "EXTRA_CLOSED",
-        "OFFER_CLOSED", "NO_OPEN_PROBLEM", "NOTHING_DECIDED", "ALREADY_APPEALED", "NOTHING_TO_PAY", "CARD_DECLINED"
+        "ASK_CLOSED", "TIME_TAKEN", "OFFER_CLOSED", "NO_OPEN_PROBLEM", "NOTHING_DECIDED", "ALREADY_APPEALED", "NOTHING_TO_PAY",
+        "CARD_DECLINED"
     ]
 
     /// One press pauses the charge; what is wrong is asked after. A server that wants the words first still gets them first.
@@ -130,6 +135,11 @@ final class CrewDayVisitModel {
     /// `shown` is the sentence that stood beside a yes, where it asks the card anew.
     func answer(_ offer: CrewDayProblemDTO.Offer?, _ answer: String, shown: CrewDayPayDTO? = nil) async {
         await run("case_\(answer)", CrewDayEndpoints.answerOffer(visit: id, offer: offer, answer: answer, shown: shown))
+    }
+
+    /// Yes or no to another time; a yes for the card and the sum that stood beside it.
+    func answer(_ ask: CrewDayAskDTO, _ answer: String) async {
+        askFailed = await !run(answer, CrewDayEndpoints.answerAsk(visit: id, .init(ask, answer: answer)))
     }
 
     /// Approves a payment that waits: this sum, on this card, as the page said it.

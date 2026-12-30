@@ -42,8 +42,12 @@ struct CrewDayNextStop: View {
             CrewDayDue(home: home)
             if let note = home.accessNote, !note.isEmpty { CrewDayAccessNote(text: note) }
             if let note = home.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
-            if next?.key == "on_the_way" { CrewDayArrivalPicker(minutes: $minutes) }
-            if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
+            if next?.key == "on_the_way" {
+                CrewDayArrivalPicker(minutes: $minutes, agreed: home.agreedUntilText)
+            }
+            if model.sheet == nil {
+                CrewDayStepProblem(text: model.problem, home: home, code: model.problemCode) { onOpen(.newTime) }
+            }
             if let next {
                 PrimaryButton(title: next.label, isLoading: model.busy == next.key, isEnabled: model.busy == nil) { await go(next) }
                     .controlSize(.large)

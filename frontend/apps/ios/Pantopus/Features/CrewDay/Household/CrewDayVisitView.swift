@@ -161,6 +161,8 @@ struct CrewDayVisitView: View {
     private func before(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
         let day = visit.day
         header(visit).id(Self.top).crewDaySection(.leading, 0)
+        // The crew would come at another time: that waits for an answer now.
+        if let ask = visit.asks.forHousehold { CrewDayAskCard(ask: ask, model: model).crewDaySection(.leading, 0) }
         state(visit).crewDaySection(.leading, 1)
         if let extra = visit.extra {
             CrewDayExtraPanel(visit: visit, extra: extra, onEnd: model.load).crewDaySection(.leading, 2)
@@ -370,6 +372,7 @@ extension CrewDayVisitView {
     /// What went wrong stands beside the button that was pressed: at the foot, with a waiting payment, or here.
     private func saysProblemInSteps(_ visit: CrewDayVisitDTO) -> Bool {
         docked.isEmpty && visit.payBeside("pay") == nil && anotherCardFirst(visit) == nil
+            && !(model.askFailed && visit.asks.forHousehold != nil)
     }
 
     /// The card was refused: another one is the only thing left to do, so it stands right under those words.

@@ -55,10 +55,15 @@ struct CrewDayCaseOffer: View {
         offer.status == "open"
     }
 
+    /// Another time than the usual one goes to Pantopus first: the household hears of it once somebody is on duty then.
+    private var isAsked: Bool {
+        !["checking", "no_cover"].contains(offer.status)
+    }
+
     private var title: String {
         let they = isOpen ? "They offer" : "They offered"
         return switch offer.kind {
-        case "finish": isHousehold ? "\(they) to come back" : "You offered to come back"
+        case "finish": isHousehold ? "\(they) to come back" : isAsked ? "You offered to come back" : "You want to come back"
         case "lower_price": isHousehold ? "\(they) a lower price" : "You offered a lower price"
         default: isHousehold ? "What the crew says" : "What you told them"
         }
@@ -89,6 +94,8 @@ struct CrewDayCaseOffer: View {
         case "accepted": isHousehold ? "You agreed." : "They agreed."
         case "declined": isHousehold ? "You said no." : "They said no."
         case "open": offer.answerByText
+        case "checking": "Pantopus says whether somebody is on duty that day. The household isn't asked yet."
+        case "no_cover": "Nobody at Pantopus is on duty then, so the household wasn't asked. Offer another day."
         default: nil
         }
     }

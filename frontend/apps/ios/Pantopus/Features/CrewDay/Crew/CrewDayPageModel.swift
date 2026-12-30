@@ -24,6 +24,10 @@ final class CrewDayPageModel {
     private(set) var phase = CrewDayPhase<CrewDayDetailDTO>.loading
     private(set) var busy: String?
     var problem: String?
+    /// The code of a refused step at the next stop, where more than its words helps.
+    private(set) var problemCode: String?
+    /// What came of "Running late", while a home can't be reached that day.
+    var late: CrewDayDetailAnswer.Result?
     var toast: ToastMessage?
     var sheet: Sheet?
     /// The stop whose "Problem" was pressed.
@@ -91,13 +95,21 @@ final class CrewDayPageModel {
         guard busy == nil else { return }
         busy = key
         problem = nil
+        problemCode = nil
         do {
             _ = try await APIClient.shared.request(endpoint, as: CrewDayHomeAnswer.self)
             // The same home open beside the day reads again too.
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             if let tap = CrewDayTap(key) { toast = ToastMessage(text: tap.said, kind: .success) }
         } catch {
-            problem = CrewDayErrors.message(error)
+            problemCode = CrewDayErrors.code(error)
+            // Outside its hours the home was asked instead: nothing went wrong, and it answers by itself.
+            if problemCode == "HOME_ASKED" {
+                toast = ToastMessage(text: CrewDayErrors.message(error), kind: .neutral)
+                NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+            } else {
+                problem = CrewDayErrors.message(error)
+            }
         }
         busy = nil
         await load()

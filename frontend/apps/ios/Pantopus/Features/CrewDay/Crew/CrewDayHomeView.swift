@@ -122,6 +122,7 @@ struct CrewDayHomeView: View {
             CrewDayReportCard(report: kept) { model.sheet = .finish }.crewDaySection(.leading, 1)
         }
         stopped(page)
+        if let asked = page.asks.fromCrew { CrewDayAskedPanel(ask: asked).crewDaySection(.leading, 1) }
         // Stopped on this phone and not sent yet: nothing here asks to go on.
         if !reports.stops.waits(home.id) {
             steps(home).crewDaySection(.leading, 1)
@@ -280,10 +281,12 @@ struct CrewDayHomeView: View {
         let isVisit = isVisit(home)
         let shown = known(home).filter { !isVisit || $0.style == "primary" }
         return VStack(spacing: Spacing.s3) {
-            if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
+            if model.sheet == nil {
+                CrewDayStepProblem(text: model.problem, home: home, code: model.problemCode) { model.open(.newTime) }
+            }
             ForEach(shown) { action in
                 if action.key == "on_the_way" {
-                    CrewDayArrivalPicker(minutes: $minutes)
+                    CrewDayArrivalPicker(minutes: $minutes, agreed: home.agreedUntilText)
                     CrewDayActionButton(action: action, busy: model.busy) {
                         Task {
                             await model.run(

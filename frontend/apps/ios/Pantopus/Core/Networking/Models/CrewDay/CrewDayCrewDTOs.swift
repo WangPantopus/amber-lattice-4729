@@ -201,6 +201,8 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     @KeptPart var existingDamage: CrewDayDamageDTO?
     /// "About 20 minutes short for the homes left today". It blocks nothing.
     @KeptPart var timeText: String?
+    /// "until 12 PM": how long the hours it agreed to last.
+    @KeptPart var agreedUntilText: String?
     /// What the household pays after refunds: the most a lower price can be.
     @KeptPart var paysNowCents: Int?
     @KeptList var extras: [CrewDayTakenExtraDTO]
@@ -244,6 +246,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
         case startedText = "started_text"
         case existingDamage = "existing_damage"
         case timeText = "time_text"
+        case agreedUntilText = "agreed_until_text"
         case paysNowCents = "pays_now_cents"
         case managerPhone = "manager_phone"
         case priceCents = "price_cents"
@@ -280,13 +283,14 @@ struct CrewDayHomePageDTO: Decodable, Hashable, Identifiable {
     @KeptPart var netCents: Int?
     @Kept var included: [String]
     @Kept var canMessage: Bool
+    @KeptList var asks: [CrewDayAskDTO]
 
     var id: String {
         home.id
     }
 
     private enum CodingKeys: String, CodingKey {
-        case day, thread, photos, summary, included
+        case day, thread, photos, summary, included, asks
         case requestPhotos = "request_photos"
         case problemPhotos = "problem_photos"
         case netCents = "net_cents"
@@ -305,6 +309,7 @@ struct CrewDayHomePageDTO: Decodable, Hashable, Identifiable {
         _netCents = try container.decode(KeptPart<Int>.self, forKey: .netCents)
         _included = try container.decode(Kept<[String]>.self, forKey: .included)
         _canMessage = try container.decode(Kept<Bool>.self, forKey: .canMessage)
+        _asks = try container.decode(KeptList<CrewDayAskDTO>.self, forKey: .asks)
     }
 }
 
@@ -425,6 +430,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
     @KeptPart var money: CrewDayMoneyDTO?
     @KeptList var groups: [Group]
     @KeptList var routes: [Route]
+    @KeptPart var runningLate: CrewDayRunningLateDTO?
     @KeptPart var rain: Rain?
     @KeptPart var rainCheck: RainCheck?
     @KeptPart var paidRoutes: CrewDayPaidRoutesDTO?
@@ -444,6 +450,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         case businessUserId = "business_user_id"
         case canEdit = "can_edit"
         case onRoute = "on_route"
+        case runningLate = "running_late"
         case managerPhone = "manager_phone"
         case editableFields = "editable_fields"
         case cancelText = "cancel_text"
@@ -471,6 +478,7 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         _money = try container.decode(KeptPart<CrewDayMoneyDTO>.self, forKey: .money)
         _groups = try container.decode(KeptList<Group>.self, forKey: .groups)
         _routes = try container.decode(KeptList<Route>.self, forKey: .routes)
+        _runningLate = try container.decode(KeptPart<CrewDayRunningLateDTO>.self, forKey: .runningLate)
         _rain = try container.decode(KeptPart<Rain>.self, forKey: .rain)
         _rainCheck = try container.decode(KeptPart<RainCheck>.self, forKey: .rainCheck)
         _paidRoutes = try container.decode(KeptPart<CrewDayPaidRoutesDTO>.self, forKey: .paidRoutes)
