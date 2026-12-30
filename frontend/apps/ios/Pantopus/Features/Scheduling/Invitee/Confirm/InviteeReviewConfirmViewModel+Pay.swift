@@ -56,7 +56,7 @@ extension InviteeReviewConfirmViewModel {
 
     func finish(manageToken: String) {
         unpaidToken = nil
-        InviteeBookingDraftStore.shared.clear(slug: slug, eventTypeSlug: eventTypeSlug, start: bookingStart)
+        InviteeBookingDraftStore.shared.clear(slug: slug, eventTypeSlug: eventTypeSlug, start: draftStart)
         // Ready before D3 is pushed: its Done pops back onto this screen, which would otherwise stay in its shimmer.
         state = .ready
         push(.inviteeConfirmed(manageToken: manageToken))

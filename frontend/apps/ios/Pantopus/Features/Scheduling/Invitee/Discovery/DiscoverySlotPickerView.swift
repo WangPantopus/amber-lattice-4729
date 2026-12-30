@@ -84,6 +84,13 @@ struct DiscoverySlotPickerView: View {
         switch viewModel.phase {
         case let .error(message):
             errorState(message)
+        case .expiredOpening:
+            EmptyState(
+                icon: .link,
+                headline: "Open the link again",
+                subcopy: "We couldn’t check this opening in time. Reopen the original link to check its start and length."
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .paused:
             pausedScroll
         case .loading, .ready:

@@ -3,12 +3,7 @@
 //  Pantopus
 //
 //  C6 Date + Time Slot Picker (Stream I5) — drives the Foundation `SlotPicker`.
-//  Fetches public slots for the visible month (`GET …/:eventTypeSlug/slots` or
-//  the one-off `…/book/o/:token`), always passing `tz` (IANA) and rendering the
-//  returned `startLocal`. Month paging, timezone change (re-fetch), and
-//  jump-to-next-available are all here. `status:'paused'` is a calm state.
-//  Selecting a slot hands off to C6→D1 (`.inviteeIntakeForm`); this stream
-//  stops at slot selection.
+//  Public or one-off times hand off to the intake form after selection.
 //
 
 import SwiftUI
@@ -20,6 +15,7 @@ final class DiscoverySlotPickerViewModel {
         case loading
         case ready
         case paused
+        case expiredOpening
         case error(message: String)
     }
 
@@ -130,7 +126,7 @@ final class DiscoverySlotPickerViewModel {
         switch phase {
         case .loading:
             return .loading
-        case .error, .paused:
+        case .error, .paused, .expiredOpening:
             return .noAvailability
         case .ready:
             if availableDays.isEmpty { return .noAvailability }
@@ -151,13 +147,17 @@ final class DiscoverySlotPickerViewModel {
     func load() async {
         guard !didLoad else { return }
         didLoad = true
+        // Claim the link before the host read. Even a month change during that read needs its length.
+        let asked = oneOffToken == nil ? BookingSlotAsk.take(slug: slug, eventTypeSlug: eventTypeSlug) : nil
+        if asked?.expired == true {
+            phase = .expiredOpening
+            return
+        }
+        openingMinutes = asked?.minutes
         await loadHostInfo()
-        if oneOffToken == nil, let asked = BookingSlotAsk.take(slug: slug, eventTypeSlug: eventTypeSlug),
-           await open(at: asked.time, minutes: asked.minutes) { return }
+        guard fetchGeneration == 0 else { return }
+        if let asked, await open(at: asked.time) { return }
         await fetchRange()
-        // If the current month has nothing open, advance to the first month that
-        // does — so an invitee (incl. the C8 "see open times" hand-off) lands on
-        // real availability instead of an empty current month.
         if phase == .ready, availableDays.isEmpty {
             await jumpNextAvailable()
         }
@@ -165,11 +165,10 @@ final class DiscoverySlotPickerViewModel {
 
     /// Legacy slot links open the intake form. A waitlist opening highlights the exact time for the
     /// customer to choose, including when they want to filter it to one provider first.
-    private func open(at asked: Date, minutes: Int?) async -> Bool {
+    private func open(at asked: Date) async -> Bool {
         let cal = DiscoveryCalendar.calendar(tz: timezoneId)
         guard asked > Date(), let furthest = cal.date(byAdding: .year, value: 1, to: Date()), asked < furthest else {
-            guard let minutes else { return false }
-            openingMinutes = minutes
+            guard openingMinutes != nil else { return false }
             markSlotTaken(asked.formatted(.iso8601))
             await fetchRange()
             return true
@@ -177,15 +176,14 @@ final class DiscoverySlotPickerViewModel {
         let usual = (month: monthAnchor, day: selectedDate)
         monthAnchor = cal.startOfDay(for: asked)
         selectedDate = monthAnchor
-        openingMinutes = minutes
         let generation = fetchGeneration &+ 1
         await fetchRange()
         guard generation == fetchGeneration, !Task.isCancelled else { return true }
         if phase == .ready, let slot = offeredSlots.first(where: { SchedulingTime.parseUTC($0.start) == asked }) {
-            if minutes == nil { selectSlot(slot) } else { selectedSlotStart = slot.start }
+            if openingMinutes == nil { selectSlot(slot) } else { selectedSlotStart = slot.start }
             return true
         }
-        if minutes != nil {
+        if openingMinutes != nil {
             if phase == .ready { markSlotTaken(asked.formatted(.iso8601)) }
             return true
         }
@@ -202,7 +200,7 @@ final class DiscoverySlotPickerViewModel {
         guard let view else { return }
         hostName = view.page.title
         ownerType = view.page.ownerType
-        startAtPlace(view)
+        if fetchGeneration == 0 { startAtPlace(view) }
     }
 
     /// A visit starts with the times of its place, unless another clock was chosen on the way here.
@@ -222,6 +220,7 @@ final class DiscoverySlotPickerViewModel {
     }
 
     private func fetchRange() async {
+        guard phase != .expiredOpening else { return }
         fetchGeneration &+= 1
         let generation = fetchGeneration
         phase = .loading
@@ -277,12 +276,10 @@ final class DiscoverySlotPickerViewModel {
                 }
             }
             if phase == .ready { selectFirstAvailableDayIfNeeded() }
-        } catch let error as SchedulingError {
-            guard generation == fetchGeneration else { return }
-            phase = .error(message: message(for: error))
         } catch {
             guard generation == fetchGeneration else { return }
-            phase = .error(message: "Something went wrong. Try again.")
+            let words = (error as? SchedulingError).map { message(for: $0) }
+            phase = .error(message: words ?? "Something went wrong. Try again.")
         }
     }
 }

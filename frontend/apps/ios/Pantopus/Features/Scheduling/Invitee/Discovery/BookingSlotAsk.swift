@@ -17,21 +17,29 @@ enum BookingSlotAsk {
         let at = Date()
     }
 
+    struct Selection {
+        let time: Date
+        let minutes: Int?
+        let expired: Bool
+    }
+
     private static var asked: Asked?
 
     /// A waitlist link also names the offered length. Never turn an invalid length into a default appointment.
     static func want(_ time: Date, slug: String, eventTypeSlug: String, minutes: Int? = nil) {
-        if let minutes, !(5...1440).contains(minutes) {
-            asked = nil
-            return
-        }
         asked = Asked(time: time, service: "\(slug)/\(eventTypeSlug)", minutes: minutes)
     }
 
-    static func take(slug: String, eventTypeSlug: String) -> (time: Date, minutes: Int?)? {
+    /// Only a legacy time suggestion can age out into a normal calendar.
+    static func take(slug: String, eventTypeSlug: String) -> Selection? {
         guard let asked, asked.service == "\(slug)/\(eventTypeSlug)" else { return nil }
         self.asked = nil
-        return Date().timeIntervalSince(asked.at) < 60 ? (asked.time, asked.minutes) : nil
+        let age = Date().timeIntervalSince(asked.at)
+        let fresh = age >= 0 && age < 60
+        guard let minutes = asked.minutes else {
+            return fresh ? Selection(time: asked.time, minutes: nil, expired: false) : nil
+        }
+        return Selection(time: asked.time, minutes: minutes, expired: !fresh || !(5...1440).contains(minutes))
     }
 
     /// Older servers may fall back to the default duration. Never substitute it, another

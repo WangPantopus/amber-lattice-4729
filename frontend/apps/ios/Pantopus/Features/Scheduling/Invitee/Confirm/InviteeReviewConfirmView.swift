@@ -262,7 +262,7 @@ struct InviteeReviewConfirmView: View {
             takenTimeLabel: viewModel.slotTakenLabel,
             timeZoneIdentifier: viewModel.tz,
             accent: viewModel.accent,
-            onSelect: { alternative in Task { await viewModel.selectAlternative(alternative) } },
+            onSelect: { viewModel.selectAlternative($0) },
             onPickAnotherTime: {
                 // Signal the relay, then start the D2 → D1 → C6 unwind; D1
                 // continues it and the picker consumes the taken slot.

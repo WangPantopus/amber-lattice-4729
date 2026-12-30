@@ -31,6 +31,8 @@ final class InviteeReviewConfirmViewModel {
     let eventTypeSlug: String
     let tz: String
 
+    /// The intake draft stays keyed to the original time, even after a conflict.
+    let draftStart: String
     private(set) var bookingStart: String
 
     let push: @MainActor (SchedulingRoute) -> Void
@@ -83,6 +85,7 @@ final class InviteeReviewConfirmViewModel {
     ) {
         self.slug = slug
         self.eventTypeSlug = eventTypeSlug
+        draftStart = start
         bookingStart = start
         self.tz = tz
         self.push = push
@@ -216,12 +219,12 @@ final class InviteeReviewConfirmViewModel {
     func load() async {
         guard !didLoad else { return }
         didLoad = true
-        host = InviteeBookingDraftStore.shared.pick(slug: slug, eventTypeSlug: eventTypeSlug, start: bookingStart)?.host
+        host = InviteeBookingDraftStore.shared.pick(slug: slug, eventTypeSlug: eventTypeSlug, start: draftStart)?.host
         defer {
             waitsForCredits = mayHaveCredits
             Task { await readCredits() }
         }
-        if let context = InviteeBookingDraftStore.shared.context(slug: slug, eventTypeSlug: eventTypeSlug, start: bookingStart) {
+        if let context = InviteeBookingDraftStore.shared.context(slug: slug, eventTypeSlug: eventTypeSlug, start: draftStart) {
             eventType = context.eventType
             page = context.page
             draft = context.draft
@@ -398,20 +401,26 @@ extension InviteeReviewConfirmViewModel {
         SlotTakenRelay.shared.signal(slug: slug, eventTypeSlug: eventTypeSlug, start: bookingStart)
     }
 
-    /// Books another time. Only the first one tapped: the others can still be tapped while the sheet slides away, and each
-    /// would be a booking of its own.
-    func selectAlternative(_ alternative: SchedulingSlotAlternative) async {
-        guard showSlotTakenSheet, state != .confirming else { return }
-        if let minutes = eventType?.selectedDuration {
-            guard let start = SchedulingTime.parseUTC(alternative.start), start > Date(),
-                  let end = SchedulingTime.parseUTC(alternative.end), end.timeIntervalSince(start) == TimeInterval(minutes * 60)
-            else { return pickAnotherTime() }
+    /// A time row updates the review. Only the separate confirmation button can book it.
+    func selectAlternative(_ alternative: SchedulingSlotAlternative) {
+        guard showSlotTakenSheet, slotTakenActive, state == .ready, unpaidToken == nil, !settles,
+              slotTakenAlternatives.contains(alternative), let eventType else { return }
+        guard let start = SchedulingTime.parseUTC(alternative.start), start > Date(),
+              let end = SchedulingTime.parseUTC(alternative.end),
+              end.timeIntervalSince(start) == TimeInterval(eventType.bookingDuration) * 60 else {
+            slotTakenAlternatives.removeAll { $0 == alternative }
+            return
         }
         showSlotTakenSheet = false
-        bookingStart = alternative.start
-        unpaidToken = nil
         slotTakenActive = false
-        await confirm()
+        slotTakenAlternatives = []
+        bookingStart = alternative.start
+        inlineBanner = InlineBanner(
+            tone: .info,
+            icon: .clock,
+            title: "Review your new time",
+            message: "Check the start and finish before you confirm."
+        )
     }
 
     var slotTakenLabel: String? {
