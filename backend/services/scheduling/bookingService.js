@@ -1341,11 +1341,12 @@ async function couponForBooking(eventType, invitee, offerRedemptionId) {
  * The customer calls off the checkout of a booking they made with a coupon and haven't paid for: it gives its time
  * back and the coupon is theirs again. One whose card is already held or charged is left as it is.
  */
-async function letGoCouponCheckout(bookingId) {
-  const ctx = await getBookingContext(bookingId);
-  if (!ctx || ctx.booking.status !== 'pending' || !ctx.booking.payment_id) return;
-  if (await payments.isHeldOrPaid(ctx.booking.payment_id, { ask: true })) return;
-  await cancelBooking(bookingId, null, 'Checkout cancelled.', 'system', { quiet: true });
+async function letGoCouponCheckout(bookingId, expected) {
+  const updated = await payments.cancelPendingCouponCheckout(bookingId, expected);
+  if (!updated) return;
+  wakeQuoteCard(updated);
+  await syncCohostSiblings(bookingId, { status: 'cancelled' });
+  await bookingMoney.settleBillOnCancel(updated);
 }
 
 async function approveBooking(bookingId, actorUserId) {

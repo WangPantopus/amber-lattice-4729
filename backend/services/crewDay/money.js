@@ -324,6 +324,8 @@ function covers(booking, day) {
 
 /** When a failed card has to be fixed: in good time before the visit, and never sooner than an hour from now. */
 function fixBy(booking, day, now = new Date()) {
+  // Before a day is decided there is one time for everybody: the decision.
+  if (!day.confirmed_at && rules.byHeldCards(day)) return day.decide_by;
   const start = rules.localInstant(booking.service_date, booking.window_start, day.timezone);
   const at = DateTime.min(DateTime.fromJSDate(now).plus({ hours: 12 }), start.minus({ hours: 3 }));
   return DateTime.max(at, DateTime.fromJSDate(now).plus({ hours: 1 })).toUTC().toISO();
@@ -561,7 +563,7 @@ async function moveVisit(booking, day, fields) {
   const next = { ...booking, ...fields };
   const apart = rules.extraHolds(booking).length > 0;
   const keeps = !apart && covers(next, day);
-  const soon = rules.hoursUntil(next.service_date, next.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS;
+  const soon = rules.hoursUntil(next.service_date, next.window_start, day.timezone) <= rules.holdHours(day);
   if (claimLive(booking.hold_claimed_at) || claimLive(booking.charge_claimed_at)) return { failure: 'busy' };
   if (keeps || apart || !soon) {
     const moved = await patch(booking.id, fields, (q) => unclaimed('hold_claimed_at')(q.eq('status', 'booked').is('started_at', null).eq('updated_at', booking.updated_at)));
@@ -1165,6 +1167,26 @@ const later = { holds: new Set(), strays: new Set(), unfinished: new Set(), char
 const by = (...keys) => (a, b) => keys.reduce((order, key) => order || (key(a) > key(b)) - (key(a) < key(b)), 0);
 
 /**
+ * Whether cards may be asked for this day now. A trip whose minimum is counted in cards asks none before enough homes have
+ * reserved: no money is tied up for a trip that can't go yet.
+ */
+async function enoughHomes(day) {
+  if (!rules.holdsCards(day)) return false;
+  if (day.confirmed_at) return true;
+  const { count, error } = await supabaseAdmin.from('CrewDayBooking').select('id', { count: 'exact', head: true }).eq('crew_day_id', day.id).in('status', rules.COMMITTED);
+  if (error) throw store.unavailable('homes_for_holds', error);
+  return (count || 0) >= day.min_homes;
+}
+
+/** Asks the cards of one day that weren't asked yet: when the last home it needed joins, and before it is decided. */
+async function holdDay(day, { now = new Date() } = {}) {
+  if (!['open', 'in_progress'].includes(day.status) || !await enoughHomes(day)) return;
+  const rows = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => rules.ON_ROUTE.includes(b.status) && !b.missed_at && b.hold_state === null
+    && rules.hoursUntil(b.service_date, b.window_start, day.timezone, now) <= rules.holdHours(day));
+  await Promise.all(rows.map((booking) => placeHold(booking, day).catch((err) => logger.warn('crewDay.hold_next_run', { bookingId: booking.id, error: err.message }))));
+}
+
+/**
  * Those of these visits that say their card holds while the payment behind it has ended: [booking]. One read, and no bank is asked. Only before the
  * work; a home at the truck is looked after by ./walkUp.js.
  */
@@ -1188,18 +1210,19 @@ async function correctHold(booking) {
   return endLost(booking, { all: apart.length > 0 && (await endedInvoices(apart, { paid: true })).size > 0 });
 }
 
-/** Every ten minutes: homes whose visit is within 48 hours have their card held, on days that are going ahead. The soonest first. */
+/** Every ten minutes: homes whose visit is near enough (rules.holdHours) have their card held, on days that go ahead or are decided by it. The soonest first. */
 async function runHolds({ now = new Date() } = {}) {
   const at = DateTime.fromJSDate(now);
   const rows = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('*').in('status', rules.ON_ROUTE).is('missed_at', null).or('hold_state.is.null,hold_state.eq.placed')
     .gte('service_date', at.toUTC().minus({ days: 1 }).toISODate()).lte('service_date', at.plus({ hours: rules.HOLD_WITHIN_HOURS + 24 }).toISODate()), 'holds_due');
   for (const booking of await heldByNothing(rows)) rows[rows.indexOf(booking)] = await correctHold(booking); // eslint-disable-line no-await-in-loop -- none, as a rule
   const days = await store.daysById(rows.map((b) => b.crew_day_id));
+  const asks = new Map(await Promise.all([...days].map(async ([id, day]) => [id, await enoughHomes(day).catch(() => false)])));
   // A home at the truck is asked where it stands, and looked after by ./walkUp.js: never by this run.
   const due = rows.filter((booking) => !rules.asking(booking)).filter((booking) => {
     const day = days.get(String(booking.crew_day_id));
-    return day?.confirmed_at && ['open', 'in_progress'].includes(day.status) && !covers(booking, day) && booking.service_date >= rules.todayIn(day.timezone, now)
-      && rules.hoursUntil(booking.service_date, booking.window_start, day.timezone, now) <= rules.HOLD_WITHIN_HOURS;
+    return day && asks.get(String(day.id)) && ['open', 'in_progress'].includes(day.status) && !covers(booking, day) && booking.service_date >= rules.todayIn(day.timezone, now)
+      && rules.hoursUntil(booking.service_date, booking.window_start, day.timezone, now) <= rules.holdHours(day);
   }).sort(by((b) => b.service_date, (b) => b.window_start));
   const result = { looked: 0, placed: 0, failed: 0, left: 0, strays: 0 };
   result.left = await clock.through('holds', due, async (booking) => {
@@ -1411,5 +1434,7 @@ async function runCharges({ now = new Date() } = {}) {
   return result;
 }
 
-module.exports = { own, claimToLetGo, unclaimQuietly, endLost, heldByNothing, correctHold, letGoForSure, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard, approval, checkCard, mayCapture, charge,
-  onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges };
+module.exports = {
+  own, claimToLetGo, unclaimQuietly, endLost, heldByNothing, correctHold, letGoForSure, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
+  approval, checkCard, mayCapture, charge, onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges, enoughHomes, holdDay,
+};

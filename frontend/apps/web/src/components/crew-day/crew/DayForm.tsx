@@ -7,7 +7,7 @@ import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { apiError, parseDollars } from '@/components/money/money';
 import { OfferTerms } from '../Offers';
 import OfferPreview, { clock } from './OfferPreview';
-import { limitsLine, limitsOf, outside, usePilotDate } from './pilot';
+import { limitsLine, limitsOf, onlyPayouts, outside, usePilotDate } from './pilot';
 import PriceFor from './PriceFor';
 import SameWork, { askAgain } from './SameWork';
 import WorthIt from './WorthIt';
@@ -147,7 +147,7 @@ function Folded({ title, line, open, onToggle, children }: { title: string; line
 // What a crew typed on a new day, for this tab only and a day at most: a reload in between loses nothing.
 const KEPT = 'pantopus.crew-day-form.';
 const KEPT_MS = 24 * 60 * 60 * 1000;
-interface Kept { form: Form; tax: string; useTime: boolean; note?: string; hours?: number; cost?: number | null; at: number }
+interface Kept { form: Form; tax: string; useTime: boolean; note?: string; hours?: number; days?: number; cost?: number | null; at: number }
 const readKept = (key: string): Kept | null => {
   try {
     const kept = JSON.parse(window.sessionStorage.getItem(KEPT + key) || 'null') as Kept | null;
@@ -162,11 +162,12 @@ export const dropKept = (key: string) => { try { window.sessionStorage.removeIte
  * may still change (null: all of them). `fill` starts from the other jobs of the date, as hours, so only the time left is
  * offered.
  */
-export default function DayForm({ businessId, dayId = null, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit, pantopus = false, saved = false, steps = false, keepAs = null, offering = null, nextRoute = null }: {
+export default function DayForm({ businessId, dayId = null, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit, pantopus = false, saved = false, steps = false, keepAs = null, offering = null, pool = null, nextRoute = null }: {
+  /** The street is a pool: the offer stands for days, homes say yes for themselves, and the crew opens its day when it likes. */ pool?: { least: number; usual: number } | null;
   /** For a saved draft: what the pilot's next paid day has to be. A new day finds it in `list`. */ nextRoute?: Route | null;
   /** The saved day this form is for. */ dayId?: string | null;
   businessId: string; start: Form; list: Pick<crewDays.CrewDayList, 'services' | 'usual_prices' | 'limits'> & { /** What Pantopus keeps from a customer new to the crew. Null: whoever fills this in doesn't know the crew's rate. */ fee_pct: number | null } & Partial<Pick<crewDays.CrewDayList, 'readiness' | 'paid_routes' | 'templates' | 'pilot'>>; editable?: string[] | null; fill?: boolean; submitLabel: string; draftLabel?: string;
-  onSubmit: (form: Form, open: boolean, said: { note: string; hours: number }) => Promise<void>; pantopus?: boolean; /** A day that is there already: what it still needs is asked when it opens. */ saved?: boolean;
+  onSubmit: (form: Form, open: boolean, said: { note: string; hours: number; days: number }) => Promise<void>; pantopus?: boolean; /** A day that is there already: what it still needs is asked when it opens. */ saved?: boolean;
   /** The street these terms are an offer to: its place and service are its own, and sending opens nothing. */ offering?: string | null;
   steps?: boolean; /** Keeps what is typed in this tab under this name. */ keepAs?: string | null;
 }) {
@@ -208,6 +209,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const [step, setStep] = useState<StepKey>('work');
   const [note, setNote] = useState(kept?.note ?? '');
   const [hours, setHours] = useState(kept?.hours ?? 24);
+  const [days, setDays] = useState(kept?.days ?? pool?.usual ?? 14);
   // What a stop costs this crew, for the estimate on this page alone: it is never sent.
   const [cost, setCost] = useState<number | null>(kept?.cost ?? null);
   // The first day the server would take, once it refused a nearer one.
@@ -229,8 +231,8 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   useEffect(() => {
     if (!keepAs) return;
     if (!touched.current) { touched.current = true; return; }
-    try { window.sessionStorage.setItem(KEPT + keepAs, JSON.stringify({ form, tax, useTime, note, hours, cost, at: Date.now() } satisfies Kept)); } catch { /* It still works on this page. */ }
-  }, [keepAs, form, tax, useTime, note, hours, cost]);
+    try { window.sessionStorage.setItem(KEPT + keepAs, JSON.stringify({ form, tax, useTime, note, hours, days, cost, at: Date.now() } satisfies Kept)); } catch { /* It still works on this page. */ }
+  }, [keepAs, form, tax, useTime, note, hours, days, cost]);
 
   useEffect(() => {
     if (!(useTime || asksMinutes) || !date || pantopus) { setJobs(null); return undefined; }
@@ -351,7 +353,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
     setBusy(open ? 'open' : 'draft');
     try {
       await onSubmit({ ...form, tax_rate_bp: rate, ...(pantopus ? {} : { not_taxed: said.none && rate === 0 }), busy: useTime ? form.busy : [], minutes_per_home: useTime || asksMinutes ? form.minutes_per_home : null, included: form.included.map((v) => v.trim()).filter(Boolean), excluded: form.excluded.map((v) => v.trim()).filter(Boolean),
-        ...(form.commitment === 'guaranteed' ? { show_count: false } : {}) }, open, { note: note.trim(), hours });
+        ...(form.commitment === 'guaranteed' ? { show_count: false } : {}) }, open, { note: note.trim(), hours, days });
     } catch (error) {
       setEarliest((error as { data?: { earliest_date?: string } })?.data?.earliest_date ?? null);
       setBusy(null);
@@ -532,7 +534,8 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const leaves = (total: number) => (keep(total) ?? 0) - taxIn(total) - (cost ?? 0);
   const signed = (cents: number) => (cents < 0 ? `−${dollars(-cents)}` : dollars(cents));
   const priced = form.price_options.filter((o) => o.label.trim() && !o.needs_look && o.price_cents);
-  const blocked = list.readiness && (!list.readiness.ready || (offering && !(list.readiness.can_offer ?? list.readiness.documents_verified)));
+  // In a pool a crew may offer before it can be paid: homes read that booking isn't open yet.
+  const blocked = !(pool && onlyPayouts(list.readiness)) && list.readiness && (!list.readiness.ready || (offering && !(list.readiness.can_offer ?? list.readiness.documents_verified)));
   const paused = !offering && list.paid_routes && !list.paid_routes.open ? list.paid_routes.text : null;
   const columns = 'flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start lg:gap-8';
   const side = 'contents lg:sticky lg:top-20 lg:block lg:space-y-5';
@@ -595,10 +598,10 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
             {blocked && offering && <StateCard tone="warn" title="Not ready to send offers yet" body={list.readiness?.offer_text ?? 'Publish your page, set up payouts and have Pantopus check your documents first.'} />}
             {blocked && !offering && <StateCard tone="warn" title="Not ready to open yet" body={`${list.readiness?.missing.includes('publish_page') ? 'Publish your page' : ''}${(list.readiness?.missing.length ?? 0) > 1 ? ' and set up payouts' : list.readiness?.missing.includes('set_up_payouts') ? 'Set up payouts' : ''} first. Keep this as a draft and open it then.`} />}
             {!blocked && paused && <StateCard tone="neutral" title="Paid bookings aren't open right now" body={paused} />}
-            {offering && !blocked && <StateCard tone="info" title={`An offer to ${offering}`} body="It opens nothing and doesn't block your calendar. If a home picks it, you check your calendar and say yes or no. Other crews never see it." />}
+            {offering && !blocked && <StateCard tone="info" title={`An offer to ${offering}`} body={pool ? "It opens nothing and doesn't block your calendar. Each home says for itself whether it works. You read when several do, and open your day when you like. Other crews never see it." : "It opens nothing and doesn't block your calendar. If a home picks it, you check your calendar and say yes or no. Other crews never see it."} />}
             {offering && <Card title="With your offer"><div className="space-y-4">
               <Field label="A note to the homes (optional)" hint="Phone numbers and email addresses are taken out.">{(p) => <TextArea {...p} rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="We're on the next street that morning." />}</Field>
-              <Field label="It lasts">{(p) => <select {...p} className={inputClass} value={hours} onChange={(e) => setHours(Number(e.target.value))}>{[24, 18, 12].map((n) => <option key={n} value={n}>{n} hours</option>)}</select>}</Field></div></Card>}
+              <Field label={pool ? 'How long your offer stands' : 'It lasts'}>{(p) => <select {...p} className={inputClass} value={pool ? days : hours} onChange={(e) => (pool ? setDays : setHours)(Number(e.target.value))}>{pool ? [...new Set([pool.usual, 10, 7, 5, pool.least])].filter((n) => n >= pool.least && n <= pool.usual).sort((a, b) => b - a).map((n) => <option key={n} value={n}>{n} days</option>) : [24, 18, 12].map((n) => <option key={n} value={n}>{n} hours</option>)}</select>}</Field></div></Card>}
             {!offering && !blocked && !paused && list.readiness?.documents_verified === false && <StateCard tone="info" title="Pantopus looks at it first" body="We check a crew's first days until its documents are verified. Homes can book once we've opened it." />}
             {priced.length > 0 && feePct !== null && <Card title="Only you see this"><Rows rows={[...priced.map((o) => ({ label: `You keep, ${o.label}`, value: dollars(keep(o.price_cents ?? 0) ?? 0) })), ...(rate > 0 && rateOk ? [{ label: `Sales tax to set aside, ${priced[0].label}`, value: `−${dollars(taxIn(priced[0].price_cents ?? 0))}` }] : []), ...(cost ? [{ label: 'Your cost for each stop', value: `−${dollars(cost)}` }] : []),
               ...(homesThatFit > 0 ? [{ label: <>{homesThatFit === 1 ? 'If one home books' : `If ${homesThatFit} homes book`}<span className="block text-[0.8125rem] font-normal text-app-text-secondary">{priced[0].label}{cost ? ', after your costs' : ', before your costs'}</span></>, value: signed(homesThatFit * leaves(priced[0].price_cents ?? 0)), strong: true }] : []),
