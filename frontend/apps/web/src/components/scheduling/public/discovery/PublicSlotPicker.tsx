@@ -158,6 +158,7 @@ export default function PublicSlotPicker({
     if (hostId || authSessionMarker() !== session) throw new Error("Waitlist context changed");
     const result = await publicBooking.joinWaitlistPublic(slug, eventTypeSlug, {
       client_request_id,
+      expected_event_type_id: eventType.id,
       email,
       ...(accountOnly ? { account_only: true } : {}),
       name: name || null,

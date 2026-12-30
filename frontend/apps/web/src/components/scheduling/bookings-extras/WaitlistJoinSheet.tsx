@@ -187,9 +187,13 @@ export default function WaitlistJoinSheet({
       const message = retryMessage(statusCode, data?.error);
       // Older servers ignore the request ID. Never resend after an uncertain reply.
       setUncertain(!message);
-      setError(statusCode === 409 && data?.error === "WAITLIST_REQUEST_CHANGED"
-        ? "This waitlist request has changed or ended. Please don’t send it again."
-        : message ?? "We couldn’t confirm your request. You may already be on the list. Please don’t send it again.");
+      if (statusCode === 409 && data?.error === "WAITLIST_SERVICE_CHANGED") {
+        setError("The service changed. Refresh the page and check the service before joining.");
+      } else if (statusCode === 409 && data?.error === "WAITLIST_REQUEST_CHANGED") {
+        setError("This waitlist request has changed or ended. Please don’t send it again.");
+      } else {
+        setError(message ?? "We couldn’t confirm your request. You may already be on the list. Please don’t send it again.");
+      }
     } finally {
       inFlight.current = false;
       setSubmitting(false);
@@ -314,7 +318,9 @@ export default function WaitlistJoinSheet({
           </Field>
           {accountOnly && (
             <p className="text-xs text-app-text-secondary">
-              Use your account email so you can manage this request in My bookings.
+              {pillar === "business"
+                ? "Use your account email so you can manage this request in My bookings."
+                : "Use the email on your account."}
             </p>
           )}
           <Field label="Your name">
