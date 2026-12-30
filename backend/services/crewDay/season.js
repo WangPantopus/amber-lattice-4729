@@ -44,7 +44,7 @@ const [FROM_HOUR, TO_HOUR] = [9, 18];
 const VISIT = 'id, crew_day_id, household_user_id, contact_email, home_id, address_key, latitude, longitude, service_date, status, price_cents, refunded_cents, remind_next_season, day:crew_day_id!inner(id, business_user_id, service, timezone)';
 const PAGE = 1000;
 // A delivery that says nothing for this long isn't waited for any more: the others are to hear too.
-const RULES = { no_answer_ms: 60 * 1000 };
+const RULES = { no_answer_ms: 60 * 1000, lost_after_ms: 10 * 60 * 1000 };
 const IDS_AT_ONCE = 100;
 
 const isOn = () => String(process.env.CREW_DAY_SEASON_REMINDERS || '').trim() === 'on';
@@ -284,4 +284,13 @@ async function run({ now = DateTime.now() } = {}) {
   return result;
 }
 
-module.exports = { RULES, view, set, owns, stopView, stop, run };
+/** For staff's queue: reminders of the last thirty days that may not have arrived: { count, text, visits: [{ booking_id, day_id, at }] }, the newest first. None is sent again. */
+async function notKnown(now = Date.now()) {
+  const rows = await require('./clock').everyRow(() => supabaseAdmin.from('CrewDayEvent').select('id, booking_id, crew_day_id, data, created_at').eq('kind', SENT).in('data->>state', ['sending', 'unknown'])
+    .gte('created_at', new Date(now - LATE_DAYS * 24 * 60 * 60 * 1000).toISOString()), 'season_not_known');
+  // One that is on its way at this moment isn't lost.
+  const lost = rows.filter((e) => e.data.state === 'unknown' || Date.parse(e.created_at) < now - RULES.lost_after_ms).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  return { count: lost.length, text: lost.length ? `${lost.length} season ${lost.length === 1 ? 'reminder' : 'reminders'} may not have arrived.` : null, visits: lost.map((e) => ({ booking_id: e.booking_id, day_id: e.crew_day_id, at: e.created_at })) };
+}
+
+module.exports = { RULES, view, set, owns, stopView, stop, run, notKnown };
