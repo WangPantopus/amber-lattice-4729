@@ -206,7 +206,7 @@ const isLate = ({ campaign, status, now }) => status === 'settling' && Boolean(c
 
 function statusOf(c) {
   const { campaign, status, note } = c;
-  if (takenBack(c)) return { text: 'Over · payment returned', tone: 'neutral' };
+  if (takenBack(c)) return { text: 'Over · your bank decided', tone: 'neutral' };
   if (note && !['draft', 'cancelled'].includes(status)) return c.arrived ? { text: 'Sent · free', tone: 'info' } : { text: `Goes out ${day(campaign, campaign.starts_at)}`, tone: 'info' };
   if (status === 'disputed') return { text: 'On hold · payment disputed', tone: 'error' };
   if (c.budget?.refund_note) return { text: 'Refund came back', tone: 'error' };
@@ -227,7 +227,8 @@ function stateOf(c) {
   if (takenBack(c)) return { title: 'Your bank decided in your favor.', body: 'The campaign is over, and no more reads are charged.' };
   if (status === 'disputed') return { title: 'Your bank is looking into this payment.', body: 'No new reads are charged while it does. Your results stay here.' + (c.coupon ? ' Homes can’t use its coupon in the app meanwhile.' : '') };
   if (budget?.refund_note) {
-    return { title: budget.refund_note, body: 'We still owe it to you, and someone at Pantopus is looking at it.' };
+    // The bank has the whole payment in a dispute as well: what is owed isn't known until somebody has looked.
+    return { title: budget.refund_note, body: budget.disputed_cents > 0 ? 'Your bank also has this payment in a dispute, so someone at Pantopus is checking what is still owed.' : 'We still owe it to you, and someone at Pantopus is looking at it.' };
   }
   if (status === 'paused' && c.item?.sold_out) {
     const { why, todo } = require('../mailCampaigns/remaining').gone(c.item);
@@ -258,9 +259,14 @@ function meterOf(c) {
   const { budget, status, reads } = c;
   if (!budget) return null;
   let foot = 'What isn’t spent goes back to your card 48 hours after it ends.';
-  if (takenBack(c)) foot = 'The money comes from your bank, so nothing is refunded here.';
+  if (takenBack(c)) {
+    // Over a part of it, what is left isn't sent back by itself: the alert of the lost dispute asks somebody to look.
+    const rest = budget.disputed_cents > 0 && budget.funded_cents - budget.spent_cents - budget.disputed_cents > 0;
+    foot = budget.disputed_cents > 0 ? `${cash(budget.disputed_cents)} comes back from your bank.${rest ? ' Pantopus has to look at the rest.' : ''}` : 'The money comes back from your bank.';
+  }
   else if (status === 'disputed') foot = 'Refunds wait until your bank decides.';
   else if (budget.refunded_cents > 0) foot = `${cash(budget.refunded_cents)} went back to your card.`;
+  else if (budget.refund_note && budget.disputed_cents > 0) foot = 'We are checking what is still owed to you.';
   else if (budget.refund_note) foot = budget.refund_pending_cents > 0 ? `${cash(budget.refund_pending_cents)} is still owed to you.` : 'What wasn’t spent is still owed to you.';
   else if (budget.refund_pending_cents > 0) foot = `${cash(budget.refund_pending_cents)} is on its way back to your card.`;
   else if (status === 'budget_exhausted') foot = 'All of it was read.';
