@@ -31,6 +31,7 @@ struct StorefrontItemSheet: View {
     @State private var barHeight: CGFloat = 0
     /// How tall "Watch this item" is, as it opens and closes.
     @State private var watchHeight: CGFloat = 0
+    @State private var hasPassed = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.savedProducts) private var savedProducts
@@ -50,13 +51,13 @@ struct StorefrontItemSheet: View {
         self.onBuyNow = onBuyNow
         // A needed choice starts on its first option when that costs nothing more.
         let usual = item.options.compactMap { group -> (String, [String])? in
-            guard group.required, let first = group.options.first, first.priceDeltaCents == 0 else { return nil }
+            guard group.required, let first = group.left.first, first.priceDeltaCents == 0 else { return nil }
             return (group.id, [first.id])
         }
         // What was chosen before and is still there stays; nothing else is chosen for them.
         let kept = before.map { line in
             item.options.map { group -> (String, [String]) in
-                let still = group.options.map(\.id).filter { id in line.options.contains { $0.id == id } }
+                let still = group.left.map(\.id).filter { id in line.options.contains { $0.id == id } }
                 return (group.id, Array(still.prefix(max(1, group.maxSelect))))
             }
         }
@@ -96,7 +97,8 @@ struct StorefrontItemSheet: View {
         // Over a Moment ("Order now") it opens whole: at half height assistive tools found only the Moment behind it.
         .modifier(StorefrontItemSheetSize(
             sizesItself: sizesItself,
-            detents: item.options.isEmpty && onBuyNow == nil ? [.medium, .large] : [.large],
+            // At the largest text sizes half a screen has no room for what stands at its foot.
+            detents: item.options.isEmpty && onBuyNow == nil && !typeSize.isAccessibilitySize ? [.medium, .large] : [.large],
             groups: item.options.count,
             choices: item.options.reduce(0) { $0 + $1.options.count },
             saysHow: shop != nil,
@@ -105,18 +107,16 @@ struct StorefrontItemSheet: View {
             pageHeight: fillsAPage ? height + barHeight : nil
         ))
         .dismissesKeyboardOnTapOutside()
-        .keepsTypedWords(isTyping)
+        .keepsTypedWords(note != before?.note ?? "")
         .accessibilityIdentifier("storefront.itemSheet")
-        .closesOnEscape("Cancel", enabled: !isTyping) { dismiss() }
+        .closesOnEscape("Cancel", enabled: note == before?.note ?? "") { dismiss() }
+        // Its last moment to order passes while the sheet is open.
+        .task { hasPassed = await item.batch?.closes() == true }
     }
 
     /// On a shop's own page; over the bag and over a Moment it is said there.
     private var isSoldOut: Bool {
-        shop != nil && before == nil && !item.inStock
-    }
-
-    private var isTyping: Bool {
-        note != before?.note ?? ""
+        shop != nil && before == nil && (item.whyNot != nil || hasPassed)
     }
 
     // MARK: - One column, or the photo beside the choices
@@ -240,6 +240,17 @@ struct StorefrontItemSheet: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let batch = item.batch, item.whyNot == nil {
+                    StorefrontBatchWords(batch: batch, size: 14)
+                        .accessibilityIdentifier("storefront.item.batch")
+                }
+                if let was = item.wasForWords {
+                    Text(was)
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("storefront.item.wasFor")
+                }
             }
             Spacer(minLength: Spacing.s0)
         }
@@ -280,11 +291,22 @@ struct StorefrontItemSheet: View {
             if isBeside { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
             VStack(spacing: Spacing.s2) {
                 if isSoldOut {
-                    Text("Sold out right now")
+                    Text(item.goneWords(shop: shop?.name ?? ""))
                         .scaledFont(14, weight: .semibold)
                         .foregroundStyle(Theme.Color.appText)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("storefront.item.soldOutNow")
-                    button("See what else \(shop?.name ?? "") has", enabled: true, filled: true) { dismiss() }
+                    Text(item.laterWords(shop: shop?.name ?? ""))
+                        .scaledFont(13)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    button(
+                        shop?.sellsOther(than: item.id) == true ? "See what else \(shop?.name ?? "") has" : "Close",
+                        enabled: true,
+                        filled: true
+                    ) { dismiss() }
                         .accessibilityIdentifier("storefront.item.seeRest")
                 } else {
                     intoBag

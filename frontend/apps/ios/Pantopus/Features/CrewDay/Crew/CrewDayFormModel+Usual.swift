@@ -80,7 +80,7 @@ extension CrewDayFormModel {
         kept.taxRateBp = all.taxRateBp
         kept.capacity = all.capacity
         kept.radiusM = all.radiusM
-        kept.minutesPerHome = .some(draft.minutesPerHome)
+        kept.minutesPerHome = .some(minutes)
         return kept
     }
 }

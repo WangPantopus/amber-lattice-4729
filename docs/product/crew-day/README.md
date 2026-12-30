@@ -32,6 +32,10 @@ There is no switch: once merged and released it is available, and it does nothin
 3. **The card is held 24 to 48 hours before the visit** (at once for a nearer one) and charged when the household says it
    looks good, or 24 hours after the crew reports the work done with nothing wrong reported. A saved card is never called a
    payment. A new date or total places a new hold and lets the old one go.
+   A hold that is lost before the work, because it ran out or for any other reason, is never replaced by itself. The bank first
+   says that nothing of it stands or was taken; until then that visit alone waits, no other card is asked, and it counts to what
+   is at risk. Then the household confirms its card again. If the bank has taken the money, staff hear of it at once; if it
+   stays silent, after half an hour. Nothing goes back by itself.
 4. **A card that fails takes the stop off the route** until it is fixed by a stated time; then the spot is released and both
    sides hear.
 5. **Leaving is free until the crew starts the work.** Nobody else's price moves.
@@ -74,6 +78,12 @@ There is no switch: once merged and released it is available, and it does nothin
 17. **Silence ends.** A crew asked by name is reminded after 2 days and the request ends after 10, with "ask any local crew
     instead". An open request ends when its months have passed, or after 60 days. Until then, crews that join or change what
     their page says are told once a day.
+18. **A guest's word on a paid visit is for the crew alone.** Somebody without an account rates its own paid visit by its
+    private link within 60 days: one word for each visit, that it may change or take back. It isn't on the crew's public page and doesn't
+    count in its stars. The crew must not be able to tell whose it is: new ones reach it in groups of three guests or more,
+    without a home, a day or a time, a change comes with the next group, and all of it only at 9 AM and 5 PM. Pantopus support
+    reads each with its visit
+    (`backend/services/crewDay/guestRating.js`).
 
 ## What every app must do
 
