@@ -11,6 +11,7 @@ import HowWasIt from '@/components/reviews/HowWasIt';
 import { saveBlob } from '@/lib/saveBlob';
 import { authPageHref } from '@/lib/auth-utils';
 import { AnotherDayAsked, AskForAnotherDay, type AskTyped } from './AnotherDay';
+import AskLine from './AskLine';
 import { AskEnded, AskedOfHome, openAsk, openDateAsk } from './Asks';
 import { VisitByItself } from './ByItself';
 import CardForm, { approveWithBank } from './CardForm';
@@ -495,6 +496,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
                 : <div className="flex gap-2"><Link className={secondaryButton} href={authPageHref('/register', '/app/crew-days')} onClick={() => keepClaim(who)}>Create an account</Link><Link className={secondaryButton} href={authPageHref('/login', '/app/crew-days')} onClick={() => keepClaim(who)}>Sign in</Link></div>}
             </Card>
           )}
+          {!who && <div className="order-11"><AskLine surface="crew_day" id={day.id} label="Ask about this Crew Day" question="What happens next with this Crew Day, and what do I still have to do?" page={`/app/crew-days/bookings/${id}`} className="-ml-3" /></div>}
           {agreement && !settled && <div className="order-11 flex flex-wrap justify-between gap-x-4"><Link href="/help" className={quietButton}>Get help</Link>{visit.can_ask_date && !cardAsked && <button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => open('another_day')}>Ask for another day</button>}{quietLast && quiet.map((action) => <button key={action.key} type="button" disabled={Boolean(busy)} onClick={doing[action.key]} className={quietButton}><Busy on={busy === action.key}>{action.label}</Busy></button>)}</div>}
           {answering && <div className={`order-12 ${footBar} ${who ? '' : besidePlus} space-y-2 lg:order-5`}>{!sheet && !(dateAsk && dateAsk.id === answeredAsk) && <Problem>{problem}</Problem>}{besideGood && !held && <p className="text-sm font-medium leading-5 text-app-text">{besideGood.text}</p>}{buttons(held ? main.filter((action) => action.key !== 'looks_good') : main)}</div>}
         </div>

@@ -12,10 +12,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * The screen the assistant was opened from: Place's Ask for one of their homes (`?surface=place&home_id=`) or one of
- * their saved addresses (`?surface=place&saved_place_id=`). Ids only; the server checks they are the person's own.
+ * their saved addresses (`?surface=place&saved_place_id=`), or a Crew Day or a street's request for one (`?surface=crew_day&id=`,
+ * `?surface=crew_day_request&id=`). Ids only; the server checks what this person may read.
  */
 function askedFrom(params: URLSearchParams | null): AIChatContext | null {
-  if (params?.get('surface') !== 'place') return null;
+  const surface = params?.get('surface');
+  const id = params?.get('id');
+  if ((surface === 'crew_day' || surface === 'crew_day_request') && id && UUID.test(id)) return { surface, id };
+  if (!params || surface !== 'place') return null;
   const homeId = params.get('home_id');
   const savedPlaceId = params.get('saved_place_id');
   if (homeId && UUID.test(homeId)) return { surface: 'place', home_id: homeId };

@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { crewDays, getAuthToken } from '@pantopus/api';
 import { apiError, requestId } from '@/components/money/money';
 import { myHomesQuery } from '@/lib/myHomes';
+import AskLine from './AskLine';
 import ByItself, { BothWays } from './ByItself';
 import EmailCode, { type SentCode } from './EmailCode';
 import HomeDetails, { PriceCard, detailsOf, emptyDraft, type HomeDraft } from './HomeDetails';
@@ -189,6 +190,8 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
         {canPrice && <button type="button" className={`${secondaryButton} !w-auto min-w-[min(7rem,100%)] flex-1`} onClick={() => setSharing(true)}><Share2 className="h-4 w-4" aria-hidden />Share</button>}
       </div>
       {canPrice && !crewSide && !mine && <ByItself way={day.by_itself} back={`/crew-day/${code}`} signedIn={signedIn} />}
+      {/* Its address has the invitation's code, so Ask doesn't lead back here. */}
+      {signedIn && !crewSide && <AskLine surface="crew_day" id={day.id} label="Ask about this Crew Day" question="What does this Crew Day include, and by when do I have to decide?" page={null} className="w-full" />}
       {!signedIn && !crewSide && !mine && <p className="text-center text-sm leading-5 text-app-text-secondary">Already booked? <Link href="/crew-day/visit/find" className="inline-flex min-h-11 items-center font-semibold text-app-link hover:underline">Get back to your visit</Link></p>}
     </Card>
   );

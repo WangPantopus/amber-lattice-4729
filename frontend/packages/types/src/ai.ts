@@ -522,7 +522,9 @@ export interface AIChatRequest {
 
 /** "Ask about this": the Place screen of one of their homes, or of one of their saved addresses (LOOKUPORDER SPEC 5.3). */
 export interface AIChatContext {
-  surface: 'place' | 'today';
+  /** `crew_day` and `crew_day_request` come with that day's or that request's `id`, and nothing else. */
+  surface: 'place' | 'today' | 'crew_day' | 'crew_day_request';
+  id?: string | null;
   home_id?: string | null;
   saved_place_id?: string | null;
   section?: string | null;
