@@ -220,6 +220,17 @@ async function scheduledPrep(order) {
   await toQueue(order);
 }
 
+/**
+ * The customer is at the car. The open order screens show it, with what to look for; the notice says only that somebody is there. Taken back and
+ * said again later, it is told again.
+ */
+async function atTheCar(order, { first }) {
+  await toQueue(order);
+  if (!first) return;
+  await toTeam(order, { type: 'business_order_here', key: `order-here-${String(order.car_arrival?.at || '').slice(0, 16)}`, title: `${await customerFirstName(order)} is here for ${order.order_number}`,
+    body: 'Waiting in the car. Open the order to see what to look for.' });
+}
+
 /** One text through Twilio. Answers whether it was sent. Never throws, and never logs the number. */
 async function sendSms(to, text, orderId) {
   const env = (key) => String(process.env[key] || '').trim();
@@ -417,4 +428,4 @@ async function addressCorrected(order) {
     words: `Pantopus support changed the email address on your order from ${business.name} to this one. Open it to confirm it's you.` });
 }
 
-module.exports = { addressCorrected, guestOrderLink, helpChanged, refundChanged, giftRefunded, giftRefundStored, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms };
+module.exports = { addressCorrected, guestOrderLink, helpChanged, refundChanged, giftRefunded, giftRefundStored, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, atTheCar, accepted, moved, closed, sendSms };

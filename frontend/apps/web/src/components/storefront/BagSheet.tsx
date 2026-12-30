@@ -24,7 +24,8 @@ import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase, type GuestPurchase } from '@/lib/guestPurchase';
 import { useMe } from '@/lib/me';
 import { asMyself, stillSignedIn } from './asMyself';
-import { agreeToTotal, bagOf, changeLine, contentsOf, countOnCoupon, linesFor, loseCoupon, setCoupon, setLocation, setPickup, setQuantity, type ShownLine } from './bag';
+import { agreeToTotal, bagOf, changeLine, contentsOf, countOnCoupon, linesFor, loseCoupon, setCoupon, setLocation, setPickup, setQuantity, setToCar, type ShownLine } from './bag';
+import { CarSideChoice } from './CarSide';
 import OptionsSheet from './OptionsSheet';
 import { originFor } from './originMark';
 import CouponCard, { type BagCoupon } from './CouponCard';
@@ -78,8 +79,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const businessId = store?.businessId ?? '';
   const businessName = store?.businessName ?? '';
   const lines = useMemo(() => store?.lines ?? [], [store?.lines]);
-  const { offerDeliveryId, wayIn, pickup, seenCents, expectsLess, agreedTo } = store?.bag
-    ?? { offerDeliveryId: null, wayIn: null, pickup: null, seenCents: null, expectsLess: false, agreedTo: null };
+  const { offerDeliveryId, wayIn, pickup, toCar, seenCents, expectsLess, agreedTo } = store?.bag
+    ?? { offerDeliveryId: null, wayIn: null, pickup: null, toCar: false, seenCents: null, expectsLess: false, agreedTo: null };
   const places = store?.places ?? [];
   const location = store?.place ?? null;
   // Only a business with several places to pick up at is asked for one; otherwise it is the business's own.
@@ -166,9 +167,13 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
       : `The pickup time from that link is no longer available. Choose another time${closedNow ? '' : ', or order for as soon as possible'}.`, null);
   }, [slotGone, pickup, loseSlot, closedNow]);
 
+  // Brought out to the car, where the shop does that. One that stopped it while the bag stood says so below.
+  const parkAt = commerce?.car_side_instructions ?? null;
+  const carSide = toCar && parkAt !== null;
+
   const input = useMemo<OrderInput>(() => ({
     location_id: locationId,
-    fulfillment_mode: 'pickup',
+    fulfillment_mode: carSide ? 'curbside' : 'pickup',
     payment_mode: mode,
     items: linesFor(ready),
     tip_cents: tipCents,
@@ -178,7 +183,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     ...(wantsReward && !coupon && mode === 'prepaid' ? { apply_loyalty_reward: true } : {}),
     ...(giftCard && mode === 'prepaid' ? (giftCard.id ? { gift_card_id: giftCard.id } : { gift_card_code: giftCard.code }) : {}),
     ...(slot ? { scheduled_for_at: slot.start_at, pickup_window_end_at: slot.end_at } : {}),
-  }), [locationId, mode, ready, tipCents, coupon, wayIn, slot, wantsReward, giftCard]);
+  }), [locationId, carSide, mode, ready, tipCents, coupon, wayIn, slot, wantsReward, giftCard]);
   // A bag Pantopus suggested (contract 14, section 5): whether its price moved since. Never with only a part of it.
   const seen = wayIn === 'assistant' && wrong.length === 0 ? seenCents : null;
   const wanted = JSON.stringify(seen === null ? input : { ...input, seen_total_cents: seen });
@@ -634,6 +639,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
               {warning.code === 'BUSINESS_CANNOT_RECEIVE' && pickupOk && mode === 'prepaid' && (
                 <button type="button" onClick={() => setPicked('pay_at_pickup')} className="ml-1 font-semibold underline">Pay at pickup instead</button>
               )}
+              {warning.code === 'CAR_SIDE_OFF' && <button type="button" onClick={() => setToCar(businessId, false)} className="ml-1 font-semibold underline">Pick it up inside</button>}
               {warning.code === 'STORE_CLOSED' && canSchedule && (
                 <button type="button" onClick={() => setLater(true)} className="ml-1 font-semibold underline">Schedule a pickup</button>
               )}
@@ -684,6 +690,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
                   onScheduling={(next) => { setLater(next); setSlotProblem(null); setMessage(null); if (!next) setPickup(businessId, null); }}
                   onPick={(next) => { setPickup(businessId, next && batches.length ? { ...next, batch: true } : next); setSlotProblem(null); setMessage(null); }} />
               )}
+              {parkAt ? <CarSideChoice parkAt={parkAt} chosen={toCar} disabled={busy} onChange={(next) => { setToCar(businessId, next); setMessage(null); }} />
+                : toCar && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-app-text" data-testid="car-side-off">They don’t bring orders out to the car right now. You pick this up inside.</p>}
               {prepaidOk && pickupOk && (
                 <div>
                   <p className="mb-2 text-sm font-semibold text-app-text" id="bag-pay-how">How to pay</p>
