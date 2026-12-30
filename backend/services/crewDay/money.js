@@ -1493,21 +1493,33 @@ const stands = (payment, booking) => Boolean(booking) && invoicesOf(booking).inc
 // Held, as far as our own payment knows, or open to a home's approval: its bank may have that already, and nobody told us.
 const MAY_STAND = ['authorized', 'authorize_pending'];
 /**
- * What of all visits' cards isn't settled, by visit id: [{ id, invoice_id, cents }]. Holds that our own payment calls authorized, which it does until its bank has said that they are gone,
- * approvals that are open, and card checks whose answer nobody has. It asks no mark of any visit: whatever let go of something and couldn't write it down, or whoever swallowed its bank's silence, it is here.
+ * What of all visits' cards isn't settled: { standing, captured }. Every payment is in one place, whatever its state is called (docs/product/crew-day/what-counts.md):
+ *  - its bank has said that nothing of it is left (OVER): nowhere;
+ *  - it was captured, with the time on record: `captured`, by bill, what of it wasn't given back. ./paidRoutes.js counts them as charges, each by itself;
+ *  - anything else may stand, or is being taken this moment: `standing`, by visit id: [{ id, invoice_id, cents }], also two on one bill. A bill is here itself only while no
+ *    payment of it is known: its card check has no answer yet.
+ * It asks no mark of any visit: whatever let go of something and couldn't write it down, or whoever swallowed its bank's silence, it is here.
  */
 async function unsettledHolds() {
-  const [held, open] = await Promise.all([
-    clock.everyRow(() => supabaseAdmin.from('Payment').select('id, metadata, amount_total').in('payment_status', MAY_STAND).not('metadata->>crew_day_booking_id', 'is', null), 'unsettled_held'),
-    clock.everyRow(() => supabaseAdmin.from('BusinessInvoice').select('id, total_cents, crew_day_booking_id, payment:payment_id(payment_status)').not('crew_day_booking_id', 'is', null).in('status', ['sent', 'viewed']), 'unsettled_open'),
+  const [payments, open] = await Promise.all([
+    clock.everyRow(() => supabaseAdmin.from('Payment').select('id, metadata, amount_total, refunded_amount, payment_status, captured_at').not('metadata->>crew_day_booking_id', 'is', null), 'unsettled_payments'),
+    clock.everyRow(() => supabaseAdmin.from('BusinessInvoice').select('id, total_cents, crew_day_booking_id, payment_id').not('crew_day_booking_id', 'is', null).in('status', ['sent', 'viewed']), 'unsettled_open'),
   ]);
-  const all = new Map();
-  const add = (visit, one) => all.set(String(visit), [...(all.get(String(visit)) || []), one]);
-  // Each payment by itself, also two on one bill; a bill only while no payment of it is known.
-  for (const one of held) add(one.metadata.crew_day_booking_id, { id: one.id, invoice_id: one.metadata.invoice_id, cents: one.amount_total });
-  const paying = new Set(held.map((one) => one.metadata.invoice_id));
-  for (const one of open) if (!paying.has(one.id) && (!one.payment || !OVER.includes(one.payment.payment_status))) add(one.crew_day_booking_id, { id: one.id, invoice_id: one.id, cents: one.total_cents });
-  return all;
+  // Which bill a payment is for says the payment itself; where it doesn't, the bill that names it.
+  const named = new Map(open.filter((one) => one.payment_id).map((one) => [String(one.payment_id), one.id]));
+  const billOfPayment = (one) => one.metadata.invoice_id || named.get(String(one.id)) || null;
+  const standing = new Map();
+  const add = (visit, one) => standing.set(String(visit), [...(standing.get(String(visit)) || []), one]);
+  const captured = new Map();
+  for (const one of payments) {
+    const bill = String(billOfPayment(one));
+    if (one.captured_at) captured.set(bill, (captured.get(bill) || 0) + one.amount_total - (one.refunded_amount || 0));
+    else if (!OVER.includes(one.payment_status)) add(one.metadata.crew_day_booking_id, { id: one.id, invoice_id: billOfPayment(one), cents: one.amount_total });
+  }
+  const known = new Set(payments.map((one) => String(billOfPayment(one))));
+  const ids = new Set(payments.map((one) => String(one.id)));
+  for (const one of open) if (!known.has(String(one.id)) && !ids.has(String(one.payment_id))) add(one.crew_day_booking_id, { id: one.id, invoice_id: one.id, cents: one.total_cents });
+  return { standing, captured };
 }
 
 /** Holds no home points at any more (a release that failed, a run that stopped halfway): let go, the oldest first. */

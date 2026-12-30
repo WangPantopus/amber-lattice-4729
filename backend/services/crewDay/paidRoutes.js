@@ -96,7 +96,7 @@ async function taken() {
 async function promised() {
   const waiting = rules.COMMITTED.filter((status) => status !== 'paid');
   const columns = 'id, crew_day_id, status, price_cents, tax_cents, line_items, proposal, extra, hold_state, invoice_id, quote_accepted_at, hold_attempts, charge_attempts, day:crew_day_id(business_user_id)';
-  const [homes, standing] = await Promise.all([clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(columns)
+  const [homes, { standing, captured }] = await Promise.all([clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(columns)
     .or(`status.in.(${waiting.join(',')}),proposal->claim.not.is.null,proposal->walk_unsure.not.is.null,extra->claim.not.is.null,proposal->letting_go->lost.not.is.null,proposal->late_holds.not.is.null`), 'exposure_promised'),
   require('./money').unsettledHolds()]);
   const known = new Set(homes.map((b) => String(b.id)));
@@ -110,13 +110,18 @@ async function promised() {
     const mark = b.proposal?.letting_go;
     const open = (one, why) => ({ claim: { waits_for_bank: one.state === 'asking', since: one.since }, why: one.state === 'asking' ? 'The bank hasn\'t said yet whether it holds anything' : why });
     const cents = rules.basePart(b).price_cents;
-    const home = committed ? { cents, why: 'Reserved, not paid' } : claim ? { cents, ...open(claim, 'Is reserving right now') }
-      : mark?.lost ? { cents: mark.cents ?? cents, why: 'Its hold was lost, and the bank hasn\'t said yet that nothing was taken' } : null;
-    const extras = committed ? rules.extraHolds(b) : [];
+    // The hold that is being let go was captured, on record: it stands among the charges, and the mark says nothing more.
+    const charged = captured.has(String(mark?.invoice_id));
+    // Work that is done and paid, on record, only the visit hasn't heard of it yet: its line is that charge. A visit still to come owes its price all the same.
+    const settled = ['done', 'payment_failed'].includes(b.status) && !mark && captured.get(String(b.invoice_id)) >= cents;
+    const home = settled ? null : committed ? { cents, why: 'Reserved, not paid' } : claim ? { cents, ...open(claim, 'Is reserving right now') }
+      : mark?.lost && !charged ? { cents: mark.cents ?? cents, why: 'Its hold was lost, and the bank hasn\'t said yet that nothing was taken' } : null;
+    // Extra work that was charged stands among the charges.
+    const extras = committed ? rules.extraHolds(b).filter((hold) => !(captured.get(String(hold.invoice_id)) >= hold.amount_cents)) : [];
     // What stands or may stand, each once: the bank was asked for it, its bill is there before that, and it is here until its bank has said that it is gone. Besides that only the hold
     // that is being let go: its money may have been taken, and then somebody at Pantopus decides. Others that the visit still remembers beside it are settled when they aren't here.
     const all = [...(standing.get(String(b.id)) || [])];
-    if (mark?.invoice_id && !all.some((one) => one.invoice_id === mark.invoice_id)) all.push({ id: mark.invoice_id, invoice_id: mark.invoice_id, cents: mark.cents ?? cents });
+    if (mark?.invoice_id && !charged && !all.some((one) => one.invoice_id === mark.invoice_id)) all.push({ id: mark.invoice_id, invoice_id: mark.invoice_id, cents: mark.cents ?? cents });
     // The line of something stands for one of its bill's payments, the largest. Another one on the same bill counts beside it.
     const lineFor = (invoice) => { const [first] = all.filter((one) => one.invoice_id === invoice).sort((x, y) => y.cents - x.cents); if (first) all.splice(all.indexOf(first), 1); return first; };
     for (const one of extras) lineFor(one.invoice_id);
