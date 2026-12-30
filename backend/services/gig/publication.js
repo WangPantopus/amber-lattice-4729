@@ -2,6 +2,7 @@
 
 // Read-only admission for one ordinary saved-search alert. The caller must independently
 // match a current search to the shown area and enforce consent, channels and deduplication.
+const { hasOrdinaryTiming } = require('../urgentFanoutService');
 const { isDeepStrictEqual } = require('node:util');
 const db = require('../../config/supabaseAdmin');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
@@ -65,8 +66,7 @@ function ordinary(gig) {
     || !['classic', 'magic'].includes(gig.source_flow) || gig.source_type !== null || gig.source_id !== null
     || gig.ref_listing_id !== null || gig.ref_post_id !== null
     || !ORDINARY_KINDS.has(gig.task_archetype)
-    || gig.is_urgent !== false || gig.starts_asap !== false || gig.response_window_minutes !== null
-    || gig.urgent_details !== null || ![null, 'curated_offers', 'quotes'].includes(gig.engagement_mode)
+    || !hasOrdinaryTiming(gig)
     || gig.requires_insurance !== false || typeof gig.requires_license !== 'boolean') return false;
 
   if (typeof gig.title !== 'string' || !gig.title.trim() || typeof gig.description !== 'string' || !gig.description.trim()

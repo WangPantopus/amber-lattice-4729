@@ -68,6 +68,7 @@ const homeTaskGigService = require('../services/homeTaskGigService');
 const gigPricingService = require('../services/gig/gigPricingService');
 const { canonicalGigCategory } = require('../services/magicTaskService');
 const liveCards = require('../services/liveCards');
+const { hasOrdinaryTiming } = require('../services/urgentFanoutService');
 const { alertMatchingSavedSearches } = require('../services/savedSearchAlertService');
 const { haversineMiles } = require('../utils/geo');
 const { hasUsableCoordinates } = require('../services/seederProvisioningService');
@@ -1396,9 +1397,11 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
 
     logger.info('Gig created', { gigId: gig.id, userId });
 
-    // Broadcast to all connected clients so browse pages can show "new tasks" banner
+    // The new-task banner reaches every connection, including people who
+    // have not asked for urgent requests.
+    const announce = !conversion?.replayed && hasOrdinaryTiming(gigData);
     const io = req.app.get('io');
-    if (io && !conversion?.replayed) {
+    if (io && announce) {
       io.emit('gig:new', {
         id: gig.id,
         title: gig.title,
@@ -1414,8 +1417,10 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
       browseCache.invalidateNear(location.latitude, location.longitude);
       // P6 — saved-search alerts. Fire-and-forget: a fan-out failure
       // must never fail the post.
-      const shownAs = { location_precision: gigData.location_precision, reveal_policy: gigData.reveal_policy };
-      alertMatchingSavedSearches({ ...gig, ...shownAs }, location).catch(() => {});
+      if (announce) {
+        const shownAs = { location_precision: gigData.location_precision, reveal_policy: gigData.reveal_policy };
+        alertMatchingSavedSearches({ ...gig, ...shownAs }, location).catch(() => {});
+      }
     }
 
     res.status(conversion?.replayed ? 200 : 201).json({
