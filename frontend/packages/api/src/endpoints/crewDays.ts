@@ -37,7 +37,7 @@ export interface CrewDayOffer {
   booking_closes_at: string; booking_closes_text: string;
   commitment: 'guaranteed' | 'conditional'; confirmed: boolean; min_homes: number | null; decide_by: string | null; decide_by_text: string | null;
   included: string[]; excluded: string[]; outside_only: boolean; prep_note: string | null; reply_hours: number; tax_included: boolean;
-  price_from: CrewDayOption | null; price_options: CrewDayOption[]; add_ons: CrewDayOption[];
+  price_from: CrewDayOption | null; price_options: CrewDayOption[]; add_ons: CrewDayOption[]; /** When a card is held on this day, one sentence. Left out by an older server. */ hold_text?: string;
   /** The date the crew would offer if it rains. Each home still chooses it or cancels free. */
   rain_date?: { date: string; window_start: string; window_end: string; date_text: string; window_text: string; text: string } | null;
   /** When a home's card is held on this day, as one sentence. Not sent by an older server. */
@@ -427,6 +427,7 @@ export interface CrewDayStreet {
   homes_text?: string | null; my_offer?: CrewDayMyOffer | null; /** The street is a pool: how many days an offer may stand there. */ pool?: { days: { least: number; usual: number }; text?: string | null } | null; /** A home asks whether this crew is still free. */ asked_again?: boolean; can_offer?: boolean; months_text?: string; fit_text?: string | null; detail: string; /** Read while the crew sets up a day for it. */ setup_note: string; center: { latitude: number; longitude: number };
 }
 export interface CrewDayList {
+  /** When homes' cards are held, by how a day goes ahead. Null for whoever may not set one up; left out by an older server. */ hold_texts?: { guaranteed: string; conditional: string } | null;
   /** Left out by an older server. */ pilot?: CrewDayPilot | null;
   can_edit: boolean; readiness: { ready: boolean; missing: string[]; documents_verified: boolean; /** Whether offers may be sent to streets, and in words what is still missing. */ can_offer?: boolean; offer_missing?: string[]; offer_text?: string | null }; fee_pct: number;
   needs_you: CrewDayCard[]; active: CrewDayCard[]; drafts: CrewDayCard[]; past: CrewDayCard[];
