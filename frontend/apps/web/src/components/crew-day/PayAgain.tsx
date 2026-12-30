@@ -18,6 +18,7 @@ const NO_ANSWER: Record<SentTap['about'], string> = {
   hold: "We didn't hear back, so we can't say yet whether this card was taken. Please don't try another one yet.",
   extra: "We didn't hear back, so we can't say yet whether the extra work was added. Please don't answer again yet.",
 };
+const UNREADABLE = "This browser kept something about an earlier payment, and it can't be read any more. Please check how your visit stands first.";
 const AGAIN: Record<SentTap['about'], string> = { pay: 'you pay again', hold: 'you try another card', extra: 'you answer again' };
 
 /** The bank asks the household itself: once more, or another card. */
@@ -50,7 +51,7 @@ export function PayUnsure({ tap, text, busy, onCheck }: { tap: SentTap; /** The 
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current?.scrollIntoView({ block: 'center' }); box.current?.focus({ preventScroll: true }); }, []);
   return (
-    <div ref={box} tabIndex={-1} className="outline-none"><StateCard tone="warn" title={`${tap.ended ? 'One moment' : 'Check'} before ${AGAIN[tap.about]}`} body={text ?? (tap.ended ? "Something about this visit's payment is still being checked. This page says what comes of it." : NO_ANSWER[tap.about])}>
+    <div ref={box} tabIndex={-1} className="outline-none"><StateCard tone="warn" title={`${tap.ended ? 'One moment' : 'Check'} before ${AGAIN[tap.about]}`} body={text ?? (tap.raw !== undefined ? UNREADABLE : tap.ended ? "Something about this visit's payment is still being checked. This page says what comes of it." : NO_ANSWER[tap.about])}>
       <button type="button" className={secondaryButton} disabled={busy} onClick={onCheck}><Busy on={busy}>{tap.about === 'pay' ? 'Check my payment' : 'Check again'}</Busy></button>
     </StateCard></div>
   );

@@ -291,6 +291,12 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       const { tap, heard } = await lookUp(asks, true);
       setVisit(heard.booking);
       if (doubt.current?.tap.id !== tap.id) { setBusy(''); return; }
+      // Only somebody's own press, and a visit that was really read, set aside what can't be read. An earlier tap that is still under way the server guards itself.
+      if (tap.raw !== undefined) {
+        if (asked) { dropTap(id, tap); setDoubt(null); showStanding(); }
+        setBusy('');
+        return;
+      }
       if (endTap(tap, heard)) {
         // It ended without the page itself showing how: the server's sentence for that.
         if (heard.try?.text && heard.booking.status !== 'paid') setProblem(heard.try.text);
@@ -490,8 +496,9 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   // Reported meanwhile: that nothing is charged is what the page says then, and the payment waits for the report.
   const doubtful = uncertain && !settled && visit.problem?.status !== 'open';
   // It takes the place of the server's own words, which may still ask for the payment. Once its end is known, those stand again, with a word why there is no button.
-  const held = doubtful && !unsure?.tap.ended;
-  const heldBack = doubtful && unsure?.tap.ended && (payWaits !== null || actions.some(waits)) ? unsure : null;
+  const blocked = payWaits !== null || actions.some(waits);
+  const held = doubtful && !unsure?.tap.ended && (unsure?.tap.raw === undefined || blocked);
+  const heldBack = doubtful && unsure?.tap.ended && blocked ? unsure : null;
   const bankAsks = bank !== null && !unsure && visit.problem?.status !== 'open';
   const column = 'contents lg:flex lg:min-w-0 lg:flex-col lg:gap-5';
   const rows = [...(address ? [{ label: 'Home', value: address }] : []), ...items.map((item) => ({ label: item.label, value: dollars(item.price_cents) }))];
