@@ -54,7 +54,7 @@ function openCase(booking) {
   return booking.problem_status === 'open' || require('./giveBack').pending(booking) || mayAppeal(booking, 'household') || mayAppeal(booking, 'crew');
 }
 
-const PAID = 'id, payee_id, sold_type, sold_id, fee_pct, tip_cents, amount_total, refunded_amount, amount_to_payee, amount_platform_fee, amount_processing_fee, payment_status, captured_at, transfer_completed_at, dispute_id, dispute_status, dispute_evidence_submitted_at, metadata';
+const PAID = 'id, payee_id, sold_type, sold_id, fee_pct, tip_cents, amount_total, refunded_amount, amount_to_payee, amount_platform_fee, amount_processing_fee, payment_status, captured_at, transfer_completed_at, dispute_id, dispute_status, dispute_evidence_submitted_at, fee_basis, metadata';
 /** Every charge that was taken, of visits, of links and of days asked for through a request, as the rules want it. */
 async function taken() {
   const [own, requested] = await Promise.all([
@@ -84,7 +84,8 @@ async function taken() {
     const request = byRequest.has(p.id);
     return { key: request ? `dispatch:${p.sold_id}` : `payment:${p.id}`, kind: request ? 'dispatch' : home ? 'visit' : 'link', payment_id: p.id, business_user_id: p.payee_id, booking_id: home?.id || null, day_id: home?.crew_day_id || null, cents: p.amount_total, back_cents: back, captured_at: p.captured_at,
       service_ends_at: home ? rules.windowEndsAt(home.service_date, home.window_end, home.day?.timezone) : null, open_case: Boolean(home) && openCase(home), disputed,
-      dispute: p.dispute_id || null, dispute_state: p.dispute_status, contested: Boolean(p.dispute_evidence_submitted_at), sent, crew_cents: crew, recovered_cents: gaveBack, card_fee_cents: p.amount_processing_fee ?? Math.round(p.amount_total * 0.029 + 30), more_cents: Number(p.metadata.dispute_excess_cents) || 0 };
+      dispute: p.dispute_id || null, dispute_state: p.dispute_status, contested: Boolean(p.dispute_evidence_submitted_at), sent, crew_cents: crew, recovered_cents: gaveBack, card_fee_cents: p.amount_processing_fee ?? Math.round(p.amount_total * 0.029 + 30), more_cents: Number(p.metadata.dispute_excess_cents) || 0,
+      basis: p.fee_basis || 'pantopus', card_by_crew: p.metadata.card_fee_by === 'business' };
   });
 }
 
@@ -148,7 +149,7 @@ async function standing(now = Date.now()) {
   const room = commitment.ceiling(config);
   const full = !config.on || config.missing.length || outstanding < room ? null : `${outstanding > room ? 'More is at risk than there is room for' : 'At risk is all there is room for'}, ${rules.formatReceipt(room)}.`;
   const three = config.on ? gates.all({ config, stopped, alarm, product, full }) : [];
-  return { config, counted, losses, lost_cents: total('lost_cents'), recovered_cents: total('recovered_cents'), history, found, stopped, woken: alarm.ok, product, gates: three, reviews: seen, outstanding_cents: outstanding, loss_cents: lossCents, ceiling_cents: room,
+  return { config, counted, charges, losses, lost_cents: total('lost_cents'), recovered_cents: total('recovered_cents'), history, found, stopped, woken: alarm.ok, product, gates: three, reviews: seen, outstanding_cents: outstanding, loss_cents: lossCents, ceiling_cents: room,
     state: closed ? 'closed' : three.some((gate) => !gate.open) ? 'paused' : 'open',
     reasons: config.on ? three.flatMap((gate) => gate.reasons) : ['The founder hasn\'t opened paid routes.', ...config.missing.map((what) => `Missing: ${what}.`), ...stopped.map((one) => one.text)] };
 }
@@ -301,4 +302,4 @@ async function review(userId, body = {}) {
   return exposure();
 }
 
-module.exports = { standing, gatesFor, take, mustBeOpen, olderWay, mustNotBeStopped, mayMove, view, exposure, review, run };
+module.exports = { standing, take, mustBeOpen, olderWay, mustNotBeStopped, mayMove, view, exposure, review, run, gatesFor };

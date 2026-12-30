@@ -56,7 +56,7 @@ export function commerceAt(commerce: StorefrontCommerce, place: BusinessLocation
 }
 
 /** How far ahead, in words: "1 hour", "90 min", "24 hours". */
-export const noticeText = (minutes: number) => (minutes % 60 ? `${minutes} min` : minutes === 60 ? '1 hour' : `${minutes / 60} hours`);
+export const noticeText = (minutes: number) => (minutes % 60 ? `${minutes} min` : minutes === 60 ? '1 hour' : minutes > 1440 && minutes % 1440 === 0 ? `${minutes / 1440} days` : `${minutes / 60} hours`);
 
 /** "Open for orders · Ready in about 15 min", or why not. */
 export function storeLine(commerce: StorefrontCommerce): { open: boolean; text: string } {

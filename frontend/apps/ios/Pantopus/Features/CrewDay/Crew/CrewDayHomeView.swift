@@ -314,7 +314,7 @@ struct CrewDayHomeView: View {
 
     private func price(_ home: CrewDayHomeDTO, _ cents: Int, net: Int?) -> some View {
         var rows: [CrewDayRows.Row] = [.init(label: home.scope ?? home.details ?? "Total", value: CrewDayMoney.text(cents))]
-        if let net { rows.append(.init(label: "You keep", value: CrewDayMoney.text(net), isStrong: true)) }
+        if let net { rows.append(.init(label: "You keep", value: CrewDayMoney.text(net), isStrong: true, under: home.fee?.text)) }
         return CrewDayPanel(title: "Price", identifier: "crewDay.home.price") { CrewDayRows(rows: rows) }
     }
 }

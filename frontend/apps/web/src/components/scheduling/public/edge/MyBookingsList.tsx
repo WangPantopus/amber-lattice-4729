@@ -30,6 +30,7 @@ import {
 import { confirmedPath } from "@/components/scheduling/public/confirm/bookingPayment";
 import { safeHttpUrl } from "@/lib/safeHttpUrl";
 import { useBookingNews } from "@/components/scheduling/useBookingNews";
+import { useMe } from "@/lib/me";
 import BookingAfterVisit from "@/components/scheduling/BookingAfterVisit";
 import NewTime from "@/components/scheduling/NewTime";
 import EmptyState from "@/components/ui/EmptyState";
@@ -114,9 +115,68 @@ function AttentionOverline({ children }: { children: React.ReactNode }) {
 
 // ─── Book-again footer (Past tab) ─────────────────────────────────────────────
 
-function BookAgainFooter({ slug }: { slug: string }) {
+type ProviderChoice = Awaited<ReturnType<typeof scheduling.sameProviderFor>>["option"];
+
+function SameProvider({ booking }: { booking: Booking }) {
+  const router = useRouter();
+  const pending = useRef<symbol | null>(null);
+  const [choice, setChoice] = useState<ProviderChoice>(null);
+  const [checking, setChecking] = useState(false);
+
+  useEffect(() => {
+    const read = Symbol();
+    pending.current = read;
+    scheduling.sameProviderFor(booking.id).then(({ option }) => {
+      if (read === pending.current) setChoice(option);
+    }).catch(() => {}); // Book again stays available even when the shortcut can't be checked.
+    return () => { pending.current = null; };
+  }, [booking.id]);
+
+  if (!choice?.host_id || !choice.host_name || !choice.service_slug || choice.page_slug !== booking.page_slug ||
+      choice.booking_id !== booking.id || choice.updated_at !== booking.updated_at || choice.event_type_id !== booking.event_type_id) return null;
+
+  const check = async () => {
+    if (checking) return;
+    const read = Symbol();
+    pending.current = read;
+    setChecking(true);
+    try {
+      const { option } = await scheduling.sameProviderFor(booking.id);
+      if (read !== pending.current) return;
+      if (!option || option.booking_id !== choice.booking_id || option.updated_at !== choice.updated_at ||
+          option.page_slug !== choice.page_slug || option.service_slug !== choice.service_slug || option.event_type_id !== choice.event_type_id ||
+          option.host_id !== choice.host_id || option.host_name !== choice.host_name) {
+        setChoice(null);
+        toast.error("That choice changed. Check My bookings again.");
+        return;
+      }
+      const path = `${buildBookingPagePath(option.page_slug)}/${encodeURIComponent(option.service_slug)}`;
+      router.push(`${path}?host=${encodeURIComponent(option.host_id)}`);
+    } catch {
+      if (read === pending.current) toast.error("We couldn’t check this service. Please try again.");
+    } finally {
+      if (read === pending.current) setChecking(false);
+    }
+  };
+
   return (
-    <div className="flex justify-end border-t border-app-border pt-2.5">
+    <button type="button" className="text-[11.5px] font-bold text-app-info hover:underline disabled:opacity-60"
+      disabled={checking} onClick={check}>
+      {checking ? "Checking…" : `Check times with ${choice.host_name}`}
+    </button>
+  );
+}
+
+function BookAgainFooter({ slug, booking }: { slug: string; booking: Booking }) {
+  const canCheck = booking.status === "cancelled" && booking.owner_type === "business" && booking.created_via === "public_link" &&
+    booking.policy_snapshot?.selected_host_only === true && booking.policy_snapshot?.price_cents === 0 &&
+    !booking.payment_id && !booking.package_credit_id;
+  const account = useMe({ enabled: canCheck }).data?.id;
+  return (
+    <div className="flex flex-wrap justify-end gap-4 border-t border-app-border pt-2.5">
+      {canCheck && account && account === booking.invitee_user_id && (
+        <SameProvider key={`${account}:${booking.id}:${booking.updated_at}`} booking={booking} />
+      )}
       <Link
         href={buildBookingPagePath(slug)}
         className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-app-info hover:underline"
@@ -262,7 +322,7 @@ function Row({ booking, tz }: { booking: Booking; tz: string }) {
 
       {/* Book again for past rows whose booking page is live */}
       {bookAgainSlug && (
-        <BookAgainFooter slug={bookAgainSlug} />
+        <BookAgainFooter slug={bookAgainSlug} booking={booking} />
       )}
     </div>
   );
