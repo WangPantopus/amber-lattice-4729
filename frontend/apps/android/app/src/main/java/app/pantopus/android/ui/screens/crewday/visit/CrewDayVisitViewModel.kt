@@ -138,7 +138,8 @@ class CrewDayVisitViewModel
             visit: NetworkResult<CrewDayVisitDto>,
         ): NetworkResult<CrewDayVisitDto> {
             val number = note?.takeIf { !it.known }?.tryId
-            if (number == null || visit !is NetworkResult.Success || visit.data.offersPaying || visit.data.isPaid) return visit
+            val quiet = visit is NetworkResult.Success && !visit.data.offersPaying && !visit.data.isPaid
+            if (number == null || !quiet) return visit
             val answer = repository.settleTry(id, number)
             if (mayRefresh) judged(note, answer)
             return answer.visitAlone().takeIf { it is NetworkResult.Success } ?: visit
