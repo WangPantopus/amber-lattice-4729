@@ -19,6 +19,8 @@ data class CrewDayReservationDto(
     val why: String? = null,
     /** How many days may be named at most. */
     val most: Int = 1,
+    /** The home all of this is for. */
+    @Json(name = "home_id") val homeId: String? = null,
     val homes: List<CrewDayReserveHomeDto> = emptyList(),
     val offers: List<CrewDayReserveOfferDto> = emptyList(),
     val mine: CrewDayMyReservationDto? = null,
@@ -44,6 +46,8 @@ data class CrewDayReserveOfferDto(
     @Json(name = "date_text") val dateText: String = "",
     @Json(name = "window_text") val windowText: String = "",
     @Json(name = "needs_text") val needsText: String? = null,
+    /** What a rain date means before a yes: it is only offered. */
+    @Json(name = "rain_text") val rainText: String? = null,
     val options: List<CrewDayReserveOptionDto> = emptyList(),
     @Json(name = "add_ons") val addOns: List<CrewDayReserveAddOnDto> = emptyList(),
     val works: CrewDayWorksDto? = null,
@@ -105,6 +109,7 @@ data class CrewDayAgreedDayDto(
     @Json(name = "offer_id") val offerId: String = "",
     @Json(name = "crew_name") val crewName: String = "",
     @Json(name = "when_text") val whenText: String = "",
+    @Json(name = "rain_text") val rainText: String? = null,
     @Json(name = "work_text") val workText: String? = null,
     @Json(name = "line_items") val lineItems: List<CrewDayLineDto> = emptyList(),
     /** Which of the offer's prices and extras it is, to change it later; null where the server doesn't say. */

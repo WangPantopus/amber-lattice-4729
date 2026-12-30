@@ -52,6 +52,7 @@ internal const val RESERVATION_ENDED = "ended"
 
 /** Reserving before a crew has said yes: choosing, reading the exact words, and then the reservation as it stands. */
 @Composable
+@Suppress("CyclomaticComplexMethod")
 fun CrewDayReserveScreen(
     onBack: () -> Unit,
     onOpenVisit: (bookingId: String) -> Unit,
@@ -97,7 +98,7 @@ fun CrewDayReserveScreen(
         val now = words
         val picked = picks
         when {
-            mine != null -> Mine(mine, busy, problem, viewModel, onOpenVisit) { leaving = true }
+            mine != null -> Mine(page, mine, busy, problem, viewModel, onOpenVisit) { leaving = true }
             now != null -> {
                 val home = page.homes.firstOrNull { it.homeId == picked?.homeId }?.label
                 ReadAndAgree(now, home, busy, problem, changing, viewModel)
@@ -128,14 +129,18 @@ private fun Choosing(
     problem: String?,
     viewModel: CrewDayReserveViewModel,
 ) {
+    // A home that changes its reservation may, though the page says that nothing new can be reserved.
+    val may = page.can.reserve || page.mine?.can?.change == true
     Column(modifier = Modifier.fillMaxSize()) {
         CrewDayColumn(modifier = Modifier.weight(1f)) {
             Text("Nothing is held now, and nothing is charged.", style = smallBold, color = PantopusColors.appText)
-            if (!page.can.reserve) {
+            // While a reservation is changed it stays with its home.
+            if (page.mine?.can?.change != true) WhichHome(page, viewModel)
+            if (!may) {
                 page.why?.let { CrewDayStateCard("info", it, null) }
                 return@CrewDayColumn
             }
-            if (page.can.match) {
+            if (viewModel.mayMatch(page)) {
                 Question("How do you want to reserve?") {
                     CrewDayChoice(
                         picks.mode == THIS_CREW,
@@ -153,13 +158,6 @@ private fun Choosing(
                     )
                 }
             }
-            if (page.homes.size > 1) {
-                Question("Which home?") {
-                    page.homes.forEach { home ->
-                        CrewDayChoice(home.homeId == picks.homeId, { viewModel.pickHome(home.homeId) }, home.label)
-                    }
-                }
-            }
             CrewDayHeading(if (picks.mode == MATCH_ME) "Which days are fine for you?" else "Which crew and day?")
             page.offers.forEach { offer ->
                 DayToPick(offer, picks, page.mine?.alternatives?.firstOrNull { it.offerId == offer.offerId }?.workText, viewModel)
@@ -172,8 +170,22 @@ private fun Choosing(
                 viewModel::readWords,
                 Modifier.testTag("crewDays.reserve.next"),
                 busy = busy == CrewDayReserveViewModel.WORDS,
-                enabled = page.can.reserve,
+                enabled = may,
             )
+        }
+    }
+}
+
+/** Each home of the person on that street has its own prices, and may have its own reservation. */
+@Composable
+private fun WhichHome(
+    page: CrewDayReservationDto,
+    viewModel: CrewDayReserveViewModel,
+) {
+    if (page.homes.size < 2) return
+    Question("Which home?") {
+        page.homes.forEach { home ->
+            CrewDayChoice(home.homeId == page.homeId, { viewModel.pickHome(home.homeId) }, home.label)
         }
     }
 }
@@ -207,6 +219,7 @@ private fun DayToPick(
             return@CrewDayCard
         }
         CrewDayChoice(day != null, { viewModel.pickDay(offer) }, name, detail = at, multiple = many)
+        offer.rainText?.let { CrewDayQuiet(it) }
         if (day == null) return@CrewDayCard
         if (day.optionId.isEmpty() && before != null) CrewDayQuiet("You reserved: $before. Pick it again, extras too.")
         if (offer.options.size > 1 || day.optionId.isEmpty()) {
@@ -327,6 +340,7 @@ private fun AgreedDay(
         val work = day.workText ?: day.lineItems.joinToString(", ") { it.label }
         Text("$work, ${crewDollars(day.priceCents)} including tax", style = smallBold, color = PantopusColors.appText)
         if (day.first) CrewDayQuiet("My first choice")
+        day.rainText?.let { CrewDayQuiet(it) }
         words()
     }
 }
@@ -347,6 +361,7 @@ private fun WordsAgreedTo(text: String) {
 /** The reservation as it stands, in the server's words. */
 @Composable
 private fun Mine(
+    page: CrewDayReservationDto,
     mine: CrewDayMyReservationDto,
     busy: String?,
     problem: String?,
@@ -355,6 +370,7 @@ private fun Mine(
     onLeave: () -> Unit,
 ) {
     CrewDayColumn(stands = "${mine.status}${mine.title}") {
+        WhichHome(page, viewModel)
         mine.lastText?.takeIf(String::isNotBlank)?.let { CrewDayStateCard("neutral", it, null) }
         CrewDayStateCard(
             "info",

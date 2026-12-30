@@ -134,8 +134,10 @@ open class CrewDaysRepository
 
         // ── Reserving before a crew has said yes ──
 
-        open suspend fun reservation(requestId: String): NetworkResult<CrewDayReservationDto> =
-            crewDayCall { api.reservation(requestId).reservation }
+        open suspend fun reservation(
+            requestId: String,
+            homeId: String?,
+        ): NetworkResult<CrewDayReservationDto> = crewDayCall { api.reservation(requestId, homeId).reservation }
 
         open suspend fun previewReservation(
             requestId: String,
@@ -153,8 +155,10 @@ open class CrewDaysRepository
         ): NetworkResult<CrewDayReservationDto> =
             crewDayCall { (if (change) api.changeReservation(requestId, choice) else api.reserveFirst(requestId, choice)).reservation }
 
-        open suspend fun leaveReservation(requestId: String): NetworkResult<CrewDayReservationDto> =
-            crewDayCall { api.leaveReservation(requestId).reservation }
+        open suspend fun leaveReservation(
+            requestId: String,
+            homeId: String?,
+        ): NetworkResult<CrewDayReservationDto> = crewDayCall { api.leaveReservation(requestId, homeId).reservation }
 
         // ── One visit ──
 

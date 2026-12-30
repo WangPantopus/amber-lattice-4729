@@ -40,6 +40,7 @@ internal fun WhatHomesSay(
     offer: CrewDayMyOfferDto,
     onOpen: () -> Unit,
 ) {
+    offer.reservedText?.let { Text(it, style = smallBold, color = PantopusColors.appText) }
     Text(offer.worksText ?: FEW_YET, style = smallBold, color = PantopusColors.appText)
     if (offer.bookingOpen == false) offer.openText?.let { CrewDayQuiet(it) }
     if (!offer.canOpen) return
@@ -51,6 +52,17 @@ internal fun WhatHomesSay(
         if (offer.enough) CrewDayButtonStyle.Primary else CrewDayButtonStyle.Secondary,
     )
 }
+
+/** Said before the yes. Homes that reserved are on the day at once; one that only said it works decides then. */
+internal fun CrewDayMyOfferDto.whatOpeningDoes(): String =
+    when {
+        reservedText != null ->
+            "Homes that reserved this day are on it at once. Homes that only said it works hear it now, and confirm for themselves."
+        waitsForHomes ->
+            "Check your phone jobs too. Opening it books nobody: homes that said yes hear it now, and each one confirms the work and the " +
+                "total for itself."
+        else -> "Opening it books nobody. Each home checks its own price and decides."
+    }
 
 /** The crew may open its day from its calendar now. */
 internal val CrewDayCalendarCheckDto.opens: Boolean

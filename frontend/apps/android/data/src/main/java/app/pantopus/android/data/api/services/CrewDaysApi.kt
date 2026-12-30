@@ -393,6 +393,8 @@ interface CrewDaysApi {
     @GET("api/crew-days/requests/{id}/reservation")
     suspend fun reservation(
         @Path("id") requestId: String,
+        /** One of the person's homes on that street; null: the first. */
+        @Query("home_id") homeId: String? = null,
     ): CrewDayReservationResponse
 
     /** The exact words and totals of a choice. It writes nothing. */
@@ -424,6 +426,7 @@ interface CrewDaysApi {
     @DELETE("api/crew-days/requests/{id}/reservation")
     suspend fun leaveReservation(
         @Path("id") requestId: String,
+        @Query("home_id") homeId: String?,
     ): CrewDayReservationResponse
 
     /** What a home is asked for each kind of work. An older server has no such page. */

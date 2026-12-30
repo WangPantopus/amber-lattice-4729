@@ -125,14 +125,7 @@ fun CrewDayCalendarScreen(
                         multiple = true,
                     )
                 }
-                CrewDayQuiet(
-                    if (offer.waitsForHomes) {
-                        "Check your phone jobs too. Opening it books nobody: homes that said yes hear it now, and each one confirms the " +
-                            "work and the total for itself."
-                    } else {
-                        "Opening it books nobody. Each home checks its own price and decides."
-                    },
-                )
+                CrewDayQuiet(offer.whatOpeningDoes())
             }
             CrewDayBottomBar {
                 if (!declining) CrewDayProblem(problem)

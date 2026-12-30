@@ -126,6 +126,8 @@ data class CrewDayMyOfferDto(
     val can: CrewDayMyOfferCanDto = CrewDayMyOfferCanDto(),
     /** The street decides home by home: this crew opens its day itself, and nobody has to choose it. */
     val pooled: Boolean = false,
+    /** "2+ homes have reserved"; null says nothing, also when it is one. */
+    @Json(name = "reserved_text") val reservedText: String? = null,
     /** "5+ homes say this works". */
     @Json(name = "works_text") val worksText: String? = null,
     /** Enough homes for what this offer needs. */

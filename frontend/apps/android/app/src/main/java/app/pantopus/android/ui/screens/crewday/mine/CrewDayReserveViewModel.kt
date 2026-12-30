@@ -83,7 +83,7 @@ class CrewDayReserveViewModel
         val cardAsk: StateFlow<CrewDayCardAsk?> = _cardAsk.asStateFlow()
 
         override suspend fun read(): NetworkResult<CrewDayReservationDto> =
-            repository.reservation(id).also { if (it is NetworkResult.Success) begin(it.data) }
+            repository.reservation(id, kept.get<String>(HOME)).also { if (it is NetworkResult.Success) begin(it.data) }
 
         private fun begin(page: CrewDayReservationDto) {
             if (_picks.value != null) return
@@ -93,7 +93,7 @@ class CrewDayReserveViewModel
             val liked = some.filter { it.works?.yes == true }
             val days = if (mode == MATCH_ME) liked.take(page.most) else listOfNotNull(only)
             val first = liked.firstOrNull { it.works?.first == true }?.offerId
-            put(CrewDayPicks(mode, page.homes.firstOrNull()?.homeId, days.map { it.pick() }, first))
+            put(CrewDayPicks(mode, page.homeId ?: page.homes.firstOrNull()?.homeId, days.map { it.pick() }, first))
         }
 
         private fun put(next: CrewDayPicks) {
@@ -107,9 +107,18 @@ class CrewDayReserveViewModel
             put(now.copy(mode = mode).fewer())
         }
 
+        /** Another home has its own prices, and maybe its own reservation: the page is read for it. */
         fun pickHome(homeId: String) {
-            _picks.value?.let { put(it.copy(homeId = homeId)) }
+            if (busy.value != null || _picks.value?.homeId == homeId) return
+            kept[HOME] = homeId
+            forgetPicks()
+            clearProblem()
+            viewModelScope.launch { refresh() }
         }
+
+        /** Several days can be named. While a reservation stands, the page's own word for it is no. */
+        fun mayMatch(page: CrewDayReservationDto): Boolean =
+            page.can.match || (changing.value && page.mine?.mode == MATCH_ME && page.offers.count { it.can.reserve } >= FEWEST_TO_MATCH)
 
         fun pickDay(offer: CrewDayReserveOfferDto) {
             val now = _picks.value ?: return
@@ -138,17 +147,24 @@ class CrewDayReserveViewModel
         fun readWords() {
             val now = _picks.value ?: return
             if (busy.value != null) return
-            if (now.mode == MATCH_ME && now.days.size < FEWEST_TO_MATCH) return say("Pick at least two days, or reserve one crew.")
-            if (now.days.isEmpty()) return say("Pick a crew and day first.")
-            now.days.firstOrNull { it.optionId.isEmpty() }?.let { open ->
-                val crew = state.value.loaded?.offers?.firstOrNull { it.offerId == open.offerId }?.crew?.name
-                return say("Pick what fits your home at ${crew ?: "this crew"}.")
-            }
+            missing(now)?.let { return say(it) }
             clearProblem()
             working(WORDS)
             viewModelScope.launch {
                 freshWords(null)
                 working(null)
+            }
+        }
+
+        /** What still has to be picked, or null. */
+        private fun missing(now: CrewDayPicks): String? {
+            val open = now.days.firstOrNull { it.optionId.isEmpty() }
+            val crew = state.value.loaded?.offers?.firstOrNull { it.offerId == open?.offerId }?.crew?.name ?: "this crew"
+            return when {
+                now.mode == MATCH_ME && now.days.size < FEWEST_TO_MATCH -> "Pick at least two days, or reserve one crew."
+                now.days.isEmpty() -> "Pick a crew and day first."
+                open != null -> "Pick what fits your home at $crew."
+                else -> null
             }
         }
 
@@ -269,7 +285,7 @@ class CrewDayReserveViewModel
             val now = _picks.value ?: return
             val page = state.value.loaded ?: return
             val left = now.days.filter { day -> page.offers.any { it.offerId == day.offerId && it.can.reserve } }
-            put(now.copy(mode = if (page.can.match) now.mode else THIS_CREW, days = left).fewer())
+            put(now.copy(mode = if (mayMatch(page)) now.mode else THIS_CREW, days = left).fewer())
         }
 
         /** Picks what stands in the reservation, to change it. */
@@ -284,7 +300,7 @@ class CrewDayReserveViewModel
                 }
             kept[CHANGING] = true
             val first = mine.alternatives.firstOrNull { it.first }?.offerId
-            put(CrewDayPicks(if (page.can.match) mine.mode else THIS_CREW, mine.homeId, days, first).fewer())
+            put(CrewDayPicks(if (mayMatch(page)) mine.mode else THIS_CREW, mine.homeId, days, first).fewer())
         }
 
         fun keepAsItIs() = over()
@@ -293,6 +309,10 @@ class CrewDayReserveViewModel
             backToChoosing()
             forgetCard()
             kept[CHANGING] = false
+            forgetPicks()
+        }
+
+        private fun forgetPicks() {
             _picks.value = null
             kept.remove<String>(PICKS)
         }
@@ -301,7 +321,7 @@ class CrewDayReserveViewModel
             listOf(SETUP, CARD_SAVED).forEach { kept.remove<Any>(it) }
         }
 
-        fun leave() = step(LEAVE) { repository.leaveReservation(id) }
+        fun leave() = step(LEAVE) { repository.leaveReservation(id, state.value.loaded?.mine?.homeId) }
 
         companion object {
             const val OFFER_KEY = "reserveOffer"
@@ -309,6 +329,7 @@ class CrewDayReserveViewModel
             const val YES = "yes"
             const val LEAVE = "leave"
             private const val PICKS = "crewDay.reserve.picks"
+            private const val HOME = "crewDay.reserve.home"
             private const val CHANGING = "crewDay.reserve.changing"
             private const val SETUP = "crewDay.reserve.setup"
             private const val CARD_SAVED = "crewDay.reserve.cardSaved"
