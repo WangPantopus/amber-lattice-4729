@@ -39,6 +39,9 @@ data class StorefrontItem(
     /** It can go in a bag now. */
     val canAdd: Boolean get() = orderable && inStock && priceCents != null
 
+    /** Sold here, and gone for now. */
+    val isSoldOut: Boolean get() = orderable && !inStock && priceCents != null
+
     fun line(
         optionIds: Set<String>,
         note: String = "",

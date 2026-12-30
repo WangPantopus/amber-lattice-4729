@@ -69,10 +69,11 @@ extension StorefrontPresenter {
         let gone = asked.filter { id in !lines.contains { $0.itemId == id } }
         if lines.isEmpty {
             suggestedPlace = place
-            // Something with a choice to make, or whose choices changed since: the person chooses.
-            if asked.count == 1, let item = storefront.item(asked[0]), item.canOrder, item.inStock {
+            // Something with a choice to make, or whose choices changed since: the person chooses. Sold out, its own sheet says so and
+            // what can be done, not a word that fades.
+            if asked.count == 1, let item = storefront.item(asked[0]), item.canOrder {
                 let hasChanged = link?.entries.isEmpty == false
-                suggested = Suggested(
+                suggested = !item.inStock ? nil : Suggested(
                     itemId: item.id,
                     locationId: place,
                     said: hasChanged ? "\(item.name) has other choices now, so the price may be another one." : nil
@@ -182,11 +183,15 @@ extension StorefrontPresenter {
     private static func words(gone: [String], in storefront: Storefront, names: [String: String] = [:]) -> String {
         let shown = gone.compactMap(storefront.item)
         let changed = shown.filter { $0.canOrder && $0.inStock }.map(\.name)
+        let soldOut = shown.filter { $0.canOrder && !$0.inStock }.map(\.name)
         let off = gone.compactMap { id in
-            storefront.item(id).map { $0.canOrder && $0.inStock ? nil : $0.name } ?? names[id]
+            storefront.item(id).map { $0.canOrder ? nil : $0.name } ?? names[id]
         }
-        let unnamed = gone.count - changed.count - off.count
+        let unnamed = gone.count - changed.count - soldOut.count - off.count
         var words: [String] = []
+        if !soldOut.isEmpty {
+            words.append("\(listed(soldOut)) \(soldOut.count > 1 ? "are" : "is") sold out right now.")
+        }
         if !off.isEmpty {
             let verb = off.count + unnamed > 1 ? "aren\u{2019}t" : "isn\u{2019}t"
             words.append("\(listed(off, unnamed: unnamed)) \(verb) available any more.")
