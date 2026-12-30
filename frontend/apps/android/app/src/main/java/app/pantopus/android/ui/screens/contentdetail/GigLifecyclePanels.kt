@@ -114,9 +114,6 @@ fun GigLifecycleSections(
     val confirmingCompletion by viewModel.confirmingCompletion.collectAsStateWithLifecycle()
 
     var counterTarget by remember { mutableStateOf<GigBidDto?>(null) }
-
-    /** Set while the owner is asked to check before confirming completion (and releasing a held payment). */
-    var completionPrompt by remember { mutableStateOf<CompletionConfirmation?>(null) }
     var rejectTarget by remember { mutableStateOf<GigBidDto?>(null) }
 
     /** Bid whose pending counter-offer the poster is about to withdraw. */
@@ -126,6 +123,9 @@ fun GigLifecycleSections(
 
     val read by viewModel.gig.collectAsStateWithLifecycle()
     val gig = read
+    // A room refresh can replace the work or the authorized amount while the owner is reviewing it.
+    val confirmation = viewModel.completionConfirmation()
+    var completionPrompt by remember(viewModel, confirmation) { mutableStateOf<CompletionConfirmation?>(null) }
     val arrival = viewModel.arrivalTarget()
     var runningLateSheetVisible by remember(arrival) { mutableStateOf(false) }
     val word = offerWord(gig?.priceStyle, category = gig?.category)
@@ -196,7 +196,7 @@ fun GigLifecycleSections(
                 TextButton(
                     onClick = {
                         completionPrompt = null
-                        viewModel.confirmCompletion()
+                        viewModel.confirmCompletion(prompt)
                     },
                     modifier = Modifier.testTag("gigDetail.confirmCompletionConfirm"),
                 ) {
@@ -270,7 +270,7 @@ fun GigLifecycleSections(
             onRunningLate = { runningLateSheetVisible = true },
             onStartTask = { viewModel.startTask() },
             startWaits = newPrice is GigNewPrice.Waiting,
-            onConfirmCompletion = { completionPrompt = viewModel.completionConfirmation() },
+            onConfirmCompletion = { if (confirmation == null) viewModel.load() else completionPrompt = confirmation },
             confirmingCompletion = confirmingCompletion,
             onReportNoShow = { noShowSheetVisible = true },
             onCantMakeIt = { viewModel.openTaskStop("worker_release") },

@@ -121,6 +121,9 @@ data class GigActiveTaskUi(
 data class CompletionConfirmation(
     val workerName: String,
     val amountCents: Int?,
+    val actor: String,
+    val session: String,
+    val review: String,
 )
 
 /** What the helper reads about the money for their task: what they get, and whether it is held. */
@@ -2635,22 +2638,29 @@ class GigDetailViewModel
          * authorization hold, the amount that confirming charges.
          */
         fun completionConfirmation(): CompletionConfirmation? {
-            val gig = rawGig ?: return null
-            val payment = _payment.value?.payment
-            val held = payment?.takeIf { gig.paymentId != null && it.paymentStatus == "authorized" }?.amountTotal
+            val actor = currentUserId() ?: return null
+            val gig = gigSnapshot()?.takeIf { ownerCanConfirmCompletion(it, actor) } ?: return null
+            val review = gig.completionReview
+            val payment = _payment.value?.takeIf { paymentCardMatches(it, gig, assignedPlus = true) }?.payment
+            val authorized = payment?.paymentStatus == "authorized"
+            val missingPayment = gig.paymentId != null && payment == null
+            if (review.isNullOrBlank() || missingPayment || (authorized && payment?.amountTotal == null)) return null
+            // The server's review binds the task, assignment, payment, price and submitted work.
             return CompletionConfirmation(
                 workerName = Projection.awardWinnerName(gig, _bids.value) ?: "the worker",
-                amountCents = held,
+                amountCents = payment?.amountTotal?.takeIf { authorized },
+                actor = actor,
+                session = checkoutIdentities.scopeMarker(),
+                review = review,
             )
         }
 
-        fun confirmCompletion() {
-            val gig = rawGig ?: return
-            val actor = currentUserId() ?: return
-            val review = gig.completionReview
-            if (completionInFlight || !ownerCanConfirmCompletion(gig, actor) || review.isNullOrEmpty()) return
+        fun confirmCompletion(prompt: CompletionConfirmation? = completionConfirmation()) {
+            if (prompt == null || completionInFlight || prompt != completionConfirmation()) return
+            val actor = prompt.actor
+            val review = prompt.review
             val generation = completionGeneration
-            val marker = checkoutIdentities.scopeMarker()
+            val marker = prompt.session
             completionInFlight = true
             _confirmingCompletion.value = true
             completionJob =
@@ -2659,9 +2669,9 @@ class GigDetailViewModel
                         val identity = checkoutIdentities.paymentIdentity() ?: return@launch
 
                         suspend fun current(): Boolean =
-                            completionIsCurrent(identity, actor, marker, gig.id, generation, owner = true) &&
+                            completionIsCurrent(identity, actor, marker, gigId, generation, owner = true) &&
                                 rawGig?.completionReview == review
-                        if (!current()) return@launch
+                        if (!current() || prompt != completionConfirmation()) return@launch
                         val result = repo.completeGigAsPoster(gigId, review)
                         if (!current()) return@launch
                         when (result) {
