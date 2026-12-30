@@ -6,6 +6,7 @@ import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import { apiError, formatCents } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
+import Gates from './AdminGates';
 import { day, dayOf, isKept, nextReview, today, tomorrow, useKept } from './adminWords';
 import { Busy, Card, Chip, Field, Problem, Rows, StateCard, TextArea, TextInput, primaryButton, quietButton, secondaryButton, toFirstMissing } from './parts';
 
@@ -47,8 +48,9 @@ function Standing({ now, toReview = false }: { now: Now; /** The review stands o
   const next = nextOf(now);
   const stops = now.stops ?? [];
   // Each stop stands by itself below.
-  const others = now.reasons.filter((reason) => !stops.some((stop) => stop.text === reason)).join(' ');
-  const body = [others || (stops.length ? '' : tone === 'good' ? 'Within every limit.' : 'What is left is less than a charge needs.'), now.state === 'open' ? '' : 'Homes that already reserved carry on.',
+  const gated = new Set((now.gates ?? []).flatMap((gate) => gate.reasons));
+  const others = now.reasons.filter((reason) => !stops.some((stop) => stop.text === reason) && !gated.has(reason)).join(' ');
+  const body = [others || (stops.length || gated.size ? '' : tone === 'good' ? 'Within every limit.' : 'What is left is less than a charge needs.'), now.state === 'open' ? '' : 'Homes that already reserved carry on.',
     next === 'none' ? '' : "Until this is cleared, their visits can't move to a new date."].filter(Boolean).join(' ');
   return (
     <StateCard tone={tone} title={title} body={body}>
@@ -211,7 +213,7 @@ export function ExposurePage() {
       <p className="mb-5 mt-1 text-sm leading-5 text-app-text-secondary">Every charge counts in full{more ? ` and ${formatCents(more)} more` : ''}, from the moment its card is asked, over all crews together.</p>
       {problem && <div className="mb-5"><Problem>{problem} What you see may be old.</Problem></div>}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-8">
-        <div className="lg:col-start-1 lg:row-start-1"><Standing now={now} toReview={next !== 'none'} /></div>
+        <div className="lg:col-start-1 lg:row-start-1"><Standing now={now} toReview={next !== 'none'} />{now.gates && now.gates.length > 0 && <div className="mt-5"><Gates gates={now.gates} /></div>}</div>
         {next === 'none' ? <>{list}{beside}</> : <>{beside}{list}</>}
       </div>
     </div>

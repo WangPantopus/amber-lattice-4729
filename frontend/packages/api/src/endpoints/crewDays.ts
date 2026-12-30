@@ -527,16 +527,21 @@ export interface AdminCrewDayMatch {
 }
 export type AdminCrewDayTab = 'waiting' | 'problems' | 'payments' | 'open' | 'requests' | 'done';
 export interface AdminCrewDayPerson { id: string; name: string }
-/** Who at Pantopus is on duty for a Saturday. Every sentence is the server's. */
+/** One of the two people on duty for a date. `next`: asked to take over; this one stays until they accept. */
+export interface AdminCrewDayOnDuty { state: 'asked' | 'accepted' | 'withdrawn'; user_id: string; name: string; until_text: string | null; note: string | null; next: { user_id: string; name: string; until_text: string | null } | null }
+export type AdminCrewDayDutyRole = 'primary' | 'backup';
+/** Who at Pantopus is on duty for a paid day: one person who is first, and a backup who is somebody else. Every sentence is the server's. */
 export interface AdminCrewDayDuty {
-  crew_day_id: string; title: string; date: string; date_text: string; state: 'withdrawn' | 'wanted' | 'asked' | 'accepted' | 'called_off'; user_id: string | null; name: string | null; until_text: string | null; reserved: number; note: string | null;
-  decide_by_text?: string | null; /** Asked to take over; whoever is on duty stays until they accept. */ next?: { user_id: string; name: string; until_text: string | null } | null; text: string;
+  /** A day, or with `on_request` a street's request that has an offer for this date. */ crew_day_id: string; on_request?: boolean; title: string; date: string; date_text: string; state: 'nobody' | 'one' | 'wanted' | 'asked' | 'both' | 'called_off'; stands: boolean;
+  primary: AdminCrewDayOnDuty | null; backup: AdminCrewDayOnDuty | null; reserved: number; note: string | null; decide_by_text?: string | null; least_until_text?: string | null; text: string;
 }
+/** What has to be open before anything new that is paid: money, people, product. Each by itself, with what is missing. */
+export interface AdminCrewDayGate { key: string; open: boolean; reasons: string[] }
 export interface AdminCrewDayList {
   duty?: AdminCrewDayDuty[] | null;
   tab: AdminCrewDayTab; counts: Record<Exclude<AdminCrewDayTab, 'payments'>, number> & { payments?: number }; items: (AdminCrewDayCard | AdminCrewDayVisit | AdminCrewDayRequest)[]; /** To whom a case may be handed. */ staff?: AdminCrewDayPerson[]; summary: Record<string, number>;
 }
-export interface AdminCrewDayDetail { duty?: AdminCrewDayDuty[] | null; day: Omit<CrewDayOffer, never> & AdminCrewDayCard & { review_note: string | null; pilot: Record<string, number | string> }; money: CrewDayMoney; visits: AdminCrewDayVisit[]; staff?: AdminCrewDayPerson[] }
+export interface AdminCrewDayDetail { duty?: AdminCrewDayDuty[] | null; /** For this day; null when they couldn't be read. */ gates?: AdminCrewDayGate[] | null; day: Omit<CrewDayOffer, never> & AdminCrewDayCard & { review_note: string | null; pilot: Record<string, number | string> }; money: CrewDayMoney; visits: AdminCrewDayVisit[]; staff?: AdminCrewDayPerson[] }
 /** `find`: a case by its number, closed ones too. */
 export const adminList = (tab: AdminCrewDayTab, find?: string) => get<AdminCrewDayList>(admin, { tab, ...(find ? { find } : {}) });
 /** What Pantopus has at risk on paid routes. For staff alone. */
@@ -547,6 +552,7 @@ export interface AdminCrewDayCounted {
 /** What staff wrote after a stop. It opens nothing by itself. */
 export interface AdminCrewDayReviewNote { cause: string; remedy: string; decision: string; next_review: string; at: string; by: string | null; loss_cents?: number; outstanding_cents?: number }
 export interface AdminCrewDayExposure {
+  /** Empty while the founder hasn't opened paid days at all. Left out by an older server. */ gates?: AdminCrewDayGate[]; /** What was shown for the product, by its date. */ product_shown?: Record<string, string> | null;
   // From `set` to `review_fields`: left out by an older server.
   set?: string | null; /** What the server's setting names; `set` is what the checked money covers. */ named_set?: string | null;
   /** `cents`: what counts today, 0 without a check that is young enough. */ funding?: { cents: number; said_cents: number | null; verified_on: string | null; good_until: string | null; good: boolean };
@@ -582,7 +588,7 @@ export const adminExposure = () => get<AdminCrewDayExposure>(`${admin}/exposure`
 export const adminExposureReview = (data: Record<string, string>) => post<AdminCrewDayExposure>(`${admin}/exposure/review`, data);
 export const adminDay = (dayId: string) => get<AdminCrewDayDetail>(`${admin}/${id(dayId)}`);
 /** `accept`, `decline` and `withdraw` count only from the person who was named. */
-export const adminDuty = (dayId: string, data: { action: 'name' | 'accept' | 'decline' | 'withdraw' | 'call_off'; date: string; user_id?: string; note?: string }) => post<{ duty: AdminCrewDayDuty[] }>(`${admin}/${id(dayId)}/duty`, data);
+export const adminDuty = (dayId: string, data: { action: 'name' | 'accept' | 'decline' | 'withdraw' | 'call_off'; date: string; role?: AdminCrewDayDutyRole; user_id?: string; note?: string }) => post<{ duty: AdminCrewDayDuty[] }>(`${admin}/${id(dayId)}/duty`, data);
 export const adminReview = (dayId: string, approve: boolean, note: string) => post<AdminCrewDayDetail>(`${admin}/${id(dayId)}/review`, { approve, note });
 export const adminCancel = (dayId: string, reason: string) => post<AdminCrewDayDetail>(`${admin}/${id(dayId)}/cancel`, { reason });
 export const adminPilot = (dayId: string, data: Record<string, number | string>) => patch<{ pilot: Record<string, number | string> }>(`${admin}/${id(dayId)}/pilot`, data);

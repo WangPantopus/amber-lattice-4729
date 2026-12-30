@@ -11,6 +11,7 @@ import { toast } from '@/components/ui/toast-store';
 import { Busy, Card, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, dollars, inputClass, primaryButton, quietButton, secondaryButton } from './parts';
 import { CaseFacts, CaseHistory, OfferBody } from './Case';
 import DutyList, { needsSomebody } from './AdminDuty';
+import Gates from './AdminGates';
 import Exposure from './AdminExposure';
 import PayoutsLink from './AdminPayouts';
 import { Stopped } from './crew/Stop';
@@ -298,6 +299,7 @@ export function AdminCrewDay({ dayId }: { dayId: string }) {
       <Card title="Pilot notes"><form className="space-y-3" onSubmit={(e) => { e.preventDefault(); setBusy('pilot'); crewDays.adminPilot(day.id, { travel_minutes_saved: Number(pilot.travel_minutes_saved || 0), support_minutes: Number(pilot.support_minutes || 0), outreach_minutes: Number(pilot.outreach_minutes || 0), note: pilot.note || '' }).then(() => toast.success('Saved.')).catch((error) => toast.error(apiError(error).message)).finally(() => setBusy('')); }}>
         <div className="grid gap-3 sm:grid-cols-3">{([['travel_minutes_saved', 'Crew travel saved, min'], ['support_minutes', 'Support, min'], ['outreach_minutes', 'Outreach, min']] as const).map(([key, label]) => <Field key={key} label={label}>{(p) => <TextInput {...p} type="number" min={0} value={pilot[key] ?? ''} onChange={(e) => setPilot({ ...pilot, [key]: e.target.value })} />}</Field>)}</div>
         <Field label="What the crew said">{(p) => <TextArea {...p} rows={2} maxLength={1000} value={pilot.note ?? ''} onChange={(e) => setPilot({ ...pilot, note: e.target.value })} />}</Field><button type="submit" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy)}>Save notes</button></form></Card>
+      {page.gates === null ? <p className="text-sm leading-5 text-app-text-secondary">We couldn&apos;t read whether this day may take new homes.</p> : <Gates gates={page.gates ?? []} title="Before this day takes new homes" />}
       <DutyList duty={page.duty ?? []} staff={page.staff} onDuty={load} />
       <h2 className="text-lg font-bold text-app-text">Visits {visits.length}</h2>
       {visits.map((visit) => <div key={visit.id} id={`visit-${visit.id}`} tabIndex={-1} className="scroll-mt-20 outline-none"><VisitCase visit={visit} staff={page.staff} onChange={load} /></div>)}

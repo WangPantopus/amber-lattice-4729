@@ -24,13 +24,20 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
   const [sheet, setSheet] = useState<'no' | 'back' | null>(null);
   const [found, setFound] = useState(false);
   const [note, setNote] = useState('');
+  const [heard, setHeard] = useState('');
   const load = useCallback(() => { crewDays.checkOffer(offerId).then((r) => { setNow(r); }).catch((error) => setProblem(apiError(error).message)); }, [offerId]);
   useEffect(() => { load(); const timer = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 30_000); return () => clearInterval(timer); }, [load]);
   const act = async (key: string, step: () => Promise<void>) => {
     if (busy) return;
     setBusy(key);
     setProblem('');
-    try { await step(); } catch (error) { setProblem(apiError(error).message); setSheet(null); load(); }
+    setHeard('');
+    try { await step(); } catch (error) {
+      // Not a fault: the crew's yes was heard, and Pantopus looks for somebody for that day.
+      if (apiError(error).code === 'NEEDS_DUTY') setHeard(apiError(error).message); else setProblem(apiError(error).message);
+      setSheet(null);
+      load();
+    }
     setBusy('');
   };
   const back = <Link href={businessTabHref(businessId, 'crew-days')} className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />Crew Days</Link>;
@@ -47,6 +54,7 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
           <StateCard tone={TONE[offer.status] ?? 'info'} title={offer.title} body={offer.text} />
           {(deciding || offer.status === 'pending') && <DayStrip date={offer.service_date} from={offer.window_start} to={offer.window_end} jobs={now.jobs} label="This trip" />}
           {deciding && <StateCard tone={now.clash ? 'warn' : 'info'} title={now.clash ? 'You already have work then' : now.can_confirm ? 'Is your team really free?' : 'This day can\'t open'} body={now.text} />}
+          {heard && deciding && <div role="status"><StateCard tone="info" title="Pantopus looks for somebody on duty" body={heard} /></div>}
           {!deciding && <Problem>{problem}</Problem>}
           {offer.status === 'opened' && offer.crew_day_id && <Link href={`/app/businesses/${businessId}/crew-days/d/${offer.crew_day_id}`} className={crewButton}>Open the day</Link>}
         </div>
