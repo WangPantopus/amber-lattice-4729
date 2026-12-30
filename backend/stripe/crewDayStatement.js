@@ -1,6 +1,6 @@
 'use strict';
 
-// Read side of the Crew Day money check. The caller supplies server-side list
+// Read side of the Crew Day money check. The caller supplies server-side test
 // readers for a single reconciliation run. No client construction, job, route
 // or payment action. Keep the reader disconnected until separately approved.
 // Only the three projections below may leave this module.
@@ -64,6 +64,43 @@ async function changes(source, type, charge) {
   return entries;
 }
 
+// An authorized amount is not the amount still available to capture. Read
+// each named intent once, even if the charge list has no capture for it.
+// Keep a single row per intent so a hold cannot double the recorded charge.
+const INTENT_STATES = new Set([
+  'requires_payment_method', 'requires_confirmation', 'requires_action',
+  'processing', 'requires_capture', 'canceled', 'succeeded',
+]);
+
+async function includeIntents(source, known, charges) {
+  const byIntent = new Map(charges.map(charge => [charge.intent_id, charge]));
+  for (const [intent, expectedCharge] of known) {
+    // eslint-disable-next-line no-await-in-loop -- bound the number of simultaneous processor reads
+    const row = await source.paymentIntents.retrieve(intent);
+    requireFact(row.object === 'payment_intent' && row.id === intent && row.livemode === false);
+    requireFact(row.currency === 'usd' && INTENT_STATES.has(row.status));
+    const amount = cents(row.amount);
+    const capturable = cents(row.amount_capturable);
+    const received = cents(row.amount_received);
+    const charge = byIntent.get(intent);
+    // The pages and the intent must describe the same snapshot. A capture
+    // between reads requires a fresh comparison, never a made-up zero.
+    requireFact(received === (charge?.captured ?? 0) && received + capturable <= amount);
+    requireFact(!expectedCharge || row.latest_charge === expectedCharge);
+    requireFact(!charge || row.latest_charge === charge.id);
+    requireFact(row.status !== 'succeeded' || received > 0);
+    requireFact((row.status === 'requires_capture') === (capturable > 0));
+    requireFact(row.status !== 'processing' || received === 0);
+    const state = { intent_status: row.status, capturable };
+    if (charge) Object.assign(charge, state);
+    else charges.push({
+      id: row.latest_charge === null ? null : id(row.latest_charge),
+      intent_id: intent, booking_id: null, amount, created_at: time(row.created),
+      captured: 0, fee: null, refunds: [], disputes: [], ...state,
+    });
+  }
+}
+
 // An authorization may predate both capture and the first local payment.
 // Look for marked charges independently of the provided ids, including the
 // older link flow. A failed card attempt cannot replace a successful retry.
@@ -102,6 +139,7 @@ async function readCharges(source, payments) {
     charges.push({ ...money(row), intent_id: intent, booking_id: booking ? id(booking) : null,
       captured: row.amount_captured, fee: balance === null ? null : cents(balance.fee), refunds, disputes });
   }
+  await includeIntents(source, known, charges);
   return charges;
 }
 
