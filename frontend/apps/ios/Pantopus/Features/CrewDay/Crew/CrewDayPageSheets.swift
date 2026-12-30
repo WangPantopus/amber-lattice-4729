@@ -38,6 +38,7 @@ struct CrewDayPageSheet: View {
         case .message: message
         case .late: late
         case .team: team
+        case .past: CrewDayPastSheet(day: day, model: model)
         case .cancel: cancel
         }
     }
