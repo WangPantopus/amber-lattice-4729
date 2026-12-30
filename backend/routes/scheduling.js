@@ -1914,6 +1914,65 @@ router.get('/my-packages', asyncHandler(async (req, res) => {
   res.json({ credits: await packages.describeCredits(shown.filter(Boolean)) });
 }));
 
+// A person's own business day. Even a manager cannot ask for someone else's.
+const dayQuery = Joi.object({
+  owner_type: Joi.string().valid('business').required(),
+  owner_id: Joi.string().uuid().required(),
+  visit_id: Joi.string().uuid(),
+  date: Joi.string().length(10).required(),
+  tz: Joi.string().max(128).pattern(/^[A-Za-z]/).required(),
+});
+
+// Resolve one stop on demand. A business admin looking at their own day
+// follows the same assignment and end-time checks as any other worker.
+async function dayDestination(visit, businessId, workerId, stillOnTeam) {
+  const read = () => supabaseAdmin.from('Booking')
+    .select('id, owner_type, owner_id, host_user_id, cohost_of_booking_id, event_type_id, location_mode, location_detail')
+    .eq('owner_type', 'business').eq('owner_id', businessId).eq('status', 'confirmed')
+    .eq('start_at', visit.start_at).eq('end_at', visit.end_at);
+  const { data, error } = await read().eq('id', visit.id).is('cohost_of_booking_id', null).maybeSingle();
+  if (error) throw error;
+  const places = data && await describeBookings([data], { viewer: 'business' });
+  // Resolve the primary and shadow together after the location lookup. A
+  // cancellation, changed time or lost assignment retires the old stop.
+  const [allowed, current] = await Promise.all([
+    stillOnTeam(), read().or(`id.eq.${visit.id},cohost_of_booking_id.eq.${visit.id}`),
+  ]);
+  if (!allowed) throw Object.assign(new Error('Forbidden'), { statusCode: 403, code: 'FORBIDDEN' });
+  if (current.error) throw current.error;
+  const primary = current.data.find((row) => row.id === visit.id && !row.cohost_of_booking_id);
+  if (!data || !primary || data.event_type_id !== primary.event_type_id ||
+      data.location_mode !== primary.location_mode || data.location_detail !== primary.location_detail ||
+      !current.data.some((row) => row.host_user_id === workerId && row.event_type_id === primary.event_type_id)) return null;
+  return places.get(visit.id)?.where_text || null;
+}
+
+router.get('/my-day', withOwner('view'), asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const { ownerType, ownerId } = req.scheduling;
+  if (ownerType !== 'business' || Object.keys(req.body || {}).length || dayQuery.validate(req.query).error) {
+    return res.status(400).json({ error: 'BAD_DAY' });
+  }
+  const businessId = ownerId.toLowerCase();
+  const workerId = req.user.id;
+  const stillOnTeam = async () => {
+    const seat = await getActiveMembership(businessId, workerId, { throwOnError: true });
+    return getRoleRank(seat?.role_base) >= getRoleRank('staff');
+  };
+  if (businessId === workerId || !(await stillOnTeam())) return res.status(403).json({ error: 'FORBIDDEN' });
+  const { date, tz } = req.query;
+  const day = await availabilityService.myDay({ businessId, workerId, date, tz });
+  if (!day) return res.status(400).json({ error: 'BAD_DAY' });
+  const visit = day.visits.find((v) => v.id === req.query.visit_id?.toLowerCase());
+  if (visit && Date.parse(visit.end_at) > Date.now()) {
+    const where = await dayDestination(visit, businessId, workerId, stillOnTeam);
+    if (where && Date.parse(visit.end_at) > Date.now()) visit.where_text = where;
+  } else if (!(await stillOnTeam())) {
+    return res.status(403).json({ error: 'FORBIDDEN' });
+  }
+  res.json(day);
+}));
+
 // ============================================================
 // MY BOOKINGS (invitee/customer list across owners)
 // ============================================================

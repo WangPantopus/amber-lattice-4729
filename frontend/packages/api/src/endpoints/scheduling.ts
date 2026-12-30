@@ -984,3 +984,14 @@ export function getTeamAvailability(
     ...params,
   });
 }
+
+/** Personal schedule inside one business. The server resolves the signed-in worker. */
+export function getMyDay(params: { date: string; tz: string; visit_id?: string }, businessId: string) {
+  type Interval = { start_at: string; end_at: string };
+  return get<{
+    date: string;
+    timezone: string;
+    visits: (Interval & { id: string; service_name: string; where_text?: string })[];
+    busy: Interval[];
+  }>(`${BASE}/my-day`, { ...params, owner_type: "business", owner_id: businessId });
+}

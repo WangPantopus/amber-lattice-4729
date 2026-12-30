@@ -28,6 +28,8 @@ const { DateTime, IANAZone } = require('luxon');
 const { rrulestr } = require('rrule');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { userFacing } = require('../../utils/userFacingError');
+const { readByIds } = require('../businessMoney/shared');
 const { loadBusinessHours, openWindows } = require('./businessHours');
 
 const MIN_MS = 60 * 1000;
@@ -998,7 +1000,68 @@ async function isSlotAvailable({ ownerType, ownerId, eventType, startIso, endIso
   return { available: true, eligibleHosts: match.eligibleHosts };
 }
 
+// Only confirmed visits assigned to this worker here can be named. A collective
+// reservation is evidence of busy time even if its primary has moved or closed.
+async function dayVisits(businessId, workerId, fromMs, toMs) {
+  const confirmed = () => supabaseAdmin.from('Booking')
+    .select('id, cohost_of_booking_id, event_type_id, start_at, end_at', { count: 'exact' })
+    .eq('owner_type', 'business').eq('owner_id', businessId).eq('status', 'confirmed')
+    .lt('start_at', new Date(toMs).toISOString()).gt('end_at', new Date(fromMs).toISOString());
+  const mine = await calendarRows(() => confirmed().eq('host_user_id', workerId));
+  const [primaries, services] = await Promise.all([
+    readByIds(mine.map((b) => b.cohost_of_booking_id), (ids) => confirmed().is('cohost_of_booking_id', null).in('id', ids)),
+    // Never use a quote title, private event name, intake answer or booking snapshot.
+    readByIds(mine.map((b) => b.event_type_id), (ids) => supabaseAdmin.from('EventType').select('id, name')
+      .eq('owner_type', 'business').eq('owner_id', businessId).eq('is_active', true)
+      .eq('visibility', 'public').in('id', ids)),
+  ]);
+  const primary = new Map(primaries.map((b) => [b.id, b]));
+  const labels = new Map(services.map((s) => [s.id, s.name]));
+  const visits = new Map();
+  for (const row of mine) {
+    const visit = row.cohost_of_booking_id ? primary.get(row.cohost_of_booking_id) : row;
+    if (!visit || visit.event_type_id !== row.event_type_id || visit.start_at !== row.start_at || visit.end_at !== row.end_at) continue;
+    visits.set(visit.id, {
+      id: visit.id,
+      service_name: labels.get(visit.event_type_id) || 'Visit',
+      start_at: new Date(visit.start_at).toISOString(),
+      end_at: new Date(visit.end_at).toISOString(),
+    });
+  }
+  return [...visits.values()].sort((a, b) => a.start_at.localeCompare(b.start_at) || a.id.localeCompare(b.id));
+}
+
+async function myDay({ businessId, workerId, date, tz }) {
+  if (!BARE_DATE.test(date) || !IANAZone.isValidZone(tz)) return null;
+  const day = DateTime.fromISO(date, { zone: tz }).startOf('day');
+  if (!day.isValid || day.toISODate() !== date || day.year < 1) return null;
+  const fromMs = day.toMillis();
+  const toMs = day.plus({ days: 1 }).startOf('day').toMillis();
+  try {
+    // Read the same conflicts as the booking grid, including buffers that
+    // reach into this local date from the previous or following date.
+    const [{ busy }, visits] = await Promise.all([
+      fetchBusyByMember({ memberIds: [workerId], ownerType: 'business', ownerId: businessId,
+        fromMs: fromMs - DAY_MS, toMs: toMs + DAY_MS }),
+      dayVisits(businessId, workerId, fromMs, toMs),
+    ]);
+    const occupied = busy[workerId].map(({ start, end }) => ({
+      start: Math.max(start, fromMs), end: Math.min(end, toMs),
+    }));
+    const shown = visits.map((v) => ({ start: Date.parse(v.start_at), end: Date.parse(v.end_at) }));
+    return {
+      date, timezone: tz, visits,
+      busy: subtractIntervals(occupied, shown).map(({ start, end }) => ({
+        start_at: new Date(start).toISOString(), end_at: new Date(end).toISOString(),
+      })),
+    };
+  } catch {
+    throw userFacing(scheduleUnavailable());
+  }
+}
+
 module.exports = {
+  myDay,
   validBlockRepeat,
   computeSlots,
   isSlotAvailable,
