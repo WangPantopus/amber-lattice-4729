@@ -404,7 +404,7 @@ function feeOf(booking, share) {
 
 async function crewHome(booking, index, day, reader, { withPhotos = false, alone = false, share = null } = {}) {
   const where = access.view(booking, day, reader);
-  people.handedOver(day, booking, { userId: reader.userId, role: where.address_role }, { address: Boolean(where.address), access: Boolean(where.access_note) });
+  people.handedOver(day, booking, { userId: reader.userId, role: where.address_role, reason: access.reasonOf(booking, reader) }, { address: Boolean(where.address), access: Boolean(where.access_note) });
   const { seesMoney } = reader;
   const needsReply = messages.needsReply(booking) && !rules.ENDED.includes(booking.status);
   const today = rules.todayIn(day.timezone);

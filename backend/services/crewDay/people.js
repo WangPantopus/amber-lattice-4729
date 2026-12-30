@@ -1,14 +1,19 @@
 'use strict';
 
 /**
- * Who was given a home's address or its gate note, tries by a second person, private links, and who was on the route: for staff
- * alone (docs/product/crew-day/README.md).
+ * Who was given somebody else's address or the way in, tries by a second person, private links, and who was on the route
+ * (docs/product/crew-day/README.md). For investigators at Pantopus alone.
  *
- *  - Recorded is that the server handed something over: the person, the home, the part and the time. Never the address or the note
- *    itself, and not what somebody looked at: a phone without signal shows what it had.
- *  - Once for each person, home and part in an hour, on however many servers. Nobody's page waits for it, and none fails by it.
- *  - The household's own reading isn't recorded, nor where anybody is. The crew reads that a note is kept (`NOTE`).
- *  - A second person who wants the same home is refused without learning of the first. That it happened is kept, and never who it was.
+ *  - Each time the server hands over a home's exact address or its access note to anybody but its own household: who, as what, for
+ *    which business and home, when, which part, and why it was allowed. Never the address, a code or the note itself.
+ *  - Nobody's page waits for it and none fails by it. It says what the server gave: a phone without signal may show it longer.
+ *  - The crew reads that a note is kept (`NOTE`). Where anybody is isn't recorded.
+ *  - Reading it needs a name on the founder's list (CREW_DAY_INVESTIGATORS, user ids with commas; empty means nobody) and is
+ *    recorded itself.
+ *  - A second person who wants the same home is refused without learning of the first, and nobody learns of the second. An
+ *    investigator can have the least that is needed to settle a conflict between two proven contacts, with a reason that is
+ *    written down first. No home, crew or person who types an address ever does.
+ *  - It is forgotten in time (`KEPT_DAYS`): what a dispute about a visit can still need outlives the 120 days a bank has.
  */
 
 const crypto = require('crypto');
@@ -19,9 +24,11 @@ const rules = require('./rules');
 const store = require('./store');
 
 const { CrewDayError } = rules;
-const KINDS = { read: 'address_read', second: 'second_try', team: 'route_team', off: 'links_off' };
+const KINDS = { read: 'address_read', second: 'second_try', team: 'route_team', off: 'links_off', viewed: 'people_viewed', revealed: 'identity_revealed' };
+const KEPT_DAYS = { [KINDS.read]: 180, [KINDS.team]: 180, [KINDS.viewed]: 365, [KINDS.revealed]: 365, identity: 90 };
 const NOTE = 'Pantopus keeps a note of who opened a home\'s address.';
 const PARTS = { address: 'Address', access: 'Gate note' };
+const REASONS = { price: 'the home shared it for its price', planning: 'plans the route, from 48 hours before', route: 'works the route, from the evening before', at_work: 'work had begun', return_visit: 'agreed return visit', staff: 'support' };
 const ROLES = { planner: 'planner', worker: 'on the route', staff: 'Pantopus' };
 const HOUR = 60 * 60 * 1000;
 const AT_ONCE = 200;
@@ -39,41 +46,38 @@ async function write(rows) {
 // ── What was handed over ───────────────────────────────────────
 
 let waiting = [];
-// What this server wrote in this hour already.
-let written = { hour: 0, ids: new Set() };
-/** After the answer: everything one page gave goes in one write. */
+/** After the answer: everything one page gave goes in one write, and once more when that failed. */
 function flush() {
   const rows = waiting;
   waiting = [];
   (async () => {
-    for (let i = 0; i < rows.length; i += AT_ONCE) await write(rows.slice(i, i + AT_ONCE)); // eslint-disable-line no-await-in-loop -- one write for most pages
-  })().catch((err) => {
-    // Asked again, it is written then.
-    for (const row of rows) written.ids.delete(row.id);
-    logger.error('crewDay.address_read_unsaved', { reads: rows.length, error: err.message });
-  });
+    for (let i = 0; i < rows.length; i += AT_ONCE) {
+      const some = rows.slice(i, i + AT_ONCE);
+      /* eslint-disable no-await-in-loop -- one write for most pages */
+      await write(some).catch(async () => { await new Promise((resolve) => { setTimeout(resolve, 2000); }); await write(some); });
+      /* eslint-enable no-await-in-loop */
+    }
+  })().catch((err) => logger.error('crewDay.address_read_unsaved', { reads: rows.length, error: err.message }));
 }
-/** `given`: { address, access }, true for what this reader was given of this home just now. */
-function handedOver(day, booking, { userId, role }, given) {
+/** `given`: { address, access }, true for what this reader was given of this home just now. `reason`: a key of REASONS. */
+function handedOver(day, booking, { userId, role, reason }, given) {
   if (!userId) return;
-  const hour = Math.floor(Date.now() / HOUR);
-  if (written.hour !== hour) written = { hour, ids: new Set() };
+  const at = new Date().toISOString();
   for (const part of Object.keys(PARTS).filter((one) => given[one])) {
-    const id = idOf(KINDS.read, userId, booking.id, part, hour);
-    if (written.ids.has(id)) continue; // eslint-disable-line no-continue
-    written.ids.add(id);
     if (!waiting.length) setImmediate(flush);
-    waiting.push({ id, crew_day_id: day.id, booking_id: booking.id, actor_user_id: userId, actor_role: role === 'staff' ? 'operator' : 'crew', kind: KINDS.read, visible_to: 'operator', data: { part, role } });
+    waiting.push({ id: crypto.randomUUID(), crew_day_id: day.id, booking_id: booking.id, actor_user_id: userId, actor_role: role === 'staff' ? 'operator' : 'crew', kind: KINDS.read, visible_to: 'operator', created_at: at, data: { part, role, reason, business_id: day.business_user_id } });
   }
 }
 
-/** Somebody else wanted a home that has its visit already. Kept with the first visit, once in an hour. */
+/** Somebody else, whose contact is proven, wanted a home that has its visit already. Kept with the first visit, once for each person and day. */
 async function secondTry(refused) {
   if (!refused.address_key) return;
   const { data: first, error } = await supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id').eq('crew_day_id', refused.crew_day_id).eq('address_key', refused.address_key).neq('id', refused.id)
     .not('status', 'in', '(unverified,question,cancelled,declined,refunded)').limit(1).maybeSingle();
   if (error) throw store.unavailable('second_try', error);
-  if (first) await write([{ id: idOf(KINDS.second, first.id, Math.floor(Date.now() / HOUR)), crew_day_id: first.crew_day_id, booking_id: first.id, actor_user_id: null, actor_role: 'system', kind: KINDS.second, visible_to: 'operator', data: { signed_in: Boolean(refused.household_user_id) } }]);
+  if (first) await write([{ id: idOf(KINDS.second, first.id, refused.household_user_id || refused.contact_email, Math.floor(Date.now() / (24 * HOUR))), crew_day_id: first.crew_day_id, booking_id: first.id, actor_user_id: null, actor_role: 'system', kind: KINDS.second, visible_to: 'operator', 
+    // Kept apart from everything a page reads, for `reveal` alone, and forgotten first.
+    data: { signed_in: Boolean(refused.household_user_id), who: refused.household_user_id ? { user_id: refused.household_user_id } : { name: refused.contact_name, email: refused.contact_email } } }]);
 }
 
 /** The people on a day's route changed. */
@@ -105,17 +109,71 @@ async function linksOff(bookingId, userId, body = {}) {
   if (!off) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
   await write([{ id: crypto.randomUUID(), crew_day_id: day.id, booking_id: booking.id, actor_user_id: userId, actor_role: 'operator', kind: KINDS.off, visible_to: 'operator', data: { why } }]);
   await require('./notices').linkAgain(day, off);
-  return page(booking.id);
+  return { text: 'The old links are off. A new one is on its way to the address on the visit.' };
+}
+
+const investigators = () => new Set(String(process.env.CREW_DAY_INVESTIGATORS || '').toLowerCase().split(',').map((id) => id.trim()).filter(Boolean));
+const mayInvestigate = (userId) => investigators().has(String(userId).toLowerCase());
+function mustInvestigate(userId) {
+  if (!mayInvestigate(userId)) throw new CrewDayError(403, 'NOT_INVESTIGATOR', 'Only people the founder named may open this. Ask one of them.');
+}
+
+/**
+ * POST /visits/:id/tries/:tryId/reveal { why }: the name and the contact of the second person, once, for a conflict between two
+ * proven contacts. Written down first: what can't be written isn't shown.
+ */
+async function reveal(bookingId, tryId, userId, body = {}) {
+  mustInvestigate(userId);
+  const why = String(body.why || '').trim().slice(0, 1000);
+  if (why.length < 10) throw new CrewDayError(422, 'VALIDATION', 'Write down why you need to know, in a sentence.', { field: 'why' });
+  const uuid = /^[0-9a-f-]{36}$/i;
+  const booking = uuid.test(String(bookingId)) ? await require('./money').readBooking(bookingId) : null;
+  const { data: tried, error } = booking && uuid.test(String(tryId)) ? await supabaseAdmin.from('CrewDayEvent').select('id, crew_day_id, data').eq('id', tryId).eq('booking_id', booking.id).eq('kind', KINDS.second).maybeSingle() : { data: null };
+  if (error) throw store.unavailable('reveal_read', error);
+  if (!tried) throw new CrewDayError(404, 'NOT_FOUND', 'We couldn\'t find that try.');
+  if (!booking.household_user_id && !booking.contact_verified_at) throw new CrewDayError(409, 'NOT_VERIFIED', 'The first contact isn\'t proven, so there is no conflict to settle.');
+  if (!tried.data.who) throw new CrewDayError(410, 'FORGOTTEN', 'This is no longer kept.');
+  await write([{ id: crypto.randomUUID(), crew_day_id: tried.crew_day_id, booking_id: booking.id, actor_user_id: userId, actor_role: 'operator', kind: KINDS.revealed, visible_to: 'operator', data: { try_id: tried.id, why } }]);
+  let { who } = tried.data;
+  if (who.user_id) {
+    const { data: user, error: unread } = await supabaseAdmin.from('User').select('name, email').eq('id', who.user_id).maybeSingle();
+    if (unread) throw store.unavailable('reveal_user', unread);
+    who = user;
+  }
+  return { who: who ? { name: who.name || null, email: who.email || null } : null, text: who ? 'Write to each of them alone, and never mention the other or their booking.' : 'This account doesn\'t exist any more.' };
+}
+
+/** Once a day: what has been kept long enough goes. Answers how many. */
+async function forget(now = Date.now()) {
+  let gone = 0;
+  const before = (days) => new Date(now - days * 24 * HOUR).toISOString();
+  for (const kind of [KINDS.read, KINDS.team, KINDS.viewed, KINDS.revealed]) {
+    const { count, error } = await supabaseAdmin.from('CrewDayEvent').delete({ count: 'exact' }).eq('kind', kind).lt('created_at', before(KEPT_DAYS[kind])); // eslint-disable-line no-await-in-loop -- four
+    if (error) throw store.unavailable('people_forget', error);
+    gone += count || 0;
+  }
+  const { data: tries, error } = await supabaseAdmin.from('CrewDayEvent').select('id, data').eq('kind', KINDS.second).not('data->who', 'is', null).lt('created_at', before(KEPT_DAYS.identity)).limit(500);
+  if (error) throw store.unavailable('people_forget', error);
+  for (const one of tries) {
+    const { who: _who, ...rest } = one.data;
+    const { error: kept } = await supabaseAdmin.from('CrewDayEvent').update({ data: rest }).eq('id', one.id); // eslint-disable-line no-await-in-loop -- few
+    if (kept) throw store.unavailable('people_forget', kept);
+    gone += 1;
+  }
+  return gone;
 }
 
 /** GET /api/admin/street-days/visits/:id/people */
-async function page(bookingId) {
+async function page(bookingId, userId) {
+  mustInvestigate(userId);
   if (!/^[0-9a-f-]{36}$/i.test(String(bookingId))) throw new CrewDayError(404, 'NOT_FOUND', 'We couldn\'t find that visit.');
   const booking = await require('./money').readBooking(bookingId);
   if (!booking) throw new CrewDayError(404, 'NOT_FOUND', 'We couldn\'t find that visit.');
   const day = await store.getDay(booking.crew_day_id);
+  // That somebody reads it is kept too, before anything is shown.
+  await write([{ id: crypto.randomUUID(), crew_day_id: day.id, booking_id: booking.id, actor_user_id: userId, actor_role: 'operator', kind: KINDS.viewed, visible_to: 'operator', data: {} }]);
   const events = () => supabaseAdmin.from('CrewDayEvent').select('id, kind, actor_user_id, actor_role, data, created_at').order('created_at', { ascending: false }).limit(300);
-  const [mine, team] = await Promise.all([events().eq('booking_id', booking.id).in('kind', [KINDS.read, KINDS.second, KINDS.off, 'link_again', 'link_sent', 'email_changed']), events().eq('crew_day_id', day.id).is('booking_id', null).eq('kind', KINDS.team)]);
+  const [mine, team] = await Promise.all([events().eq('booking_id', booking.id).in('kind', [KINDS.read, KINDS.second, KINDS.off, KINDS.viewed, KINDS.revealed, 'link_again', 'link_sent', 'email_changed']), events().eq('crew_day_id', day.id).is('booking_id', null).eq('kind', KINDS.team)]);
   for (const read of [mine, team]) if (read.error) throw store.unavailable('people_read', read.error);
   const ids = [...new Set([...(day.assigned_user_ids || []), ...mine.data.map((e) => e.actor_user_id), ...team.data.flatMap((e) => [e.actor_user_id, ...e.data.on, ...e.data.off])].filter(Boolean).map(String))];
   const { data: people, error } = await store.inParts(ids, 100, (some) => supabaseAdmin.from('User').select('id, name, username').in('id', some));
@@ -133,12 +191,14 @@ async function page(bookingId) {
   const last = (id) => (lastBy(id) ? ` Last given something ${rules.formatDeadline(lastBy(id).created_at, day.timezone)}.` : ' Was given nothing.');
   return {
     booking_id: booking.id, case_no: require('./caseFile').numberOf(booking), note: 'What the server gave. A phone without signal may show it longer.',
-    reads: reads.map((e) => ({ ...at(e), who: `${nameOf(e.actor_user_id)}, ${ROLES[e.data.role] || 'crew'}`, what: PARTS[e.data.part] })),
-    tries: of(KINDS.second).map((e) => ({ ...at(e), text: `Somebody else ${e.data.signed_in ? 'with an account' : 'without an account'} wanted this home. They read only that it couldn't be finished online.` })),
+    reads: reads.map((e) => ({ ...at(e), who: `${nameOf(e.actor_user_id)}, ${ROLES[e.data.role] || 'crew'}`, what: PARTS[e.data.part], why: REASONS[e.data.reason] || null, business_id: e.data.business_id || null })),
+    tries: of(KINDS.second).map((e) => ({ id: e.id, ...at(e), can_reveal: Boolean(e.data.who) && Boolean(booking.household_user_id || booking.contact_verified_at), text: `Somebody else ${e.data.signed_in ? 'with an account' : 'without an account'} wanted this home. They read only that it couldn't be finished online.` })),
     links: { guest: !booking.household_user_id, can_turn_off: !booking.household_user_id && Boolean(booking.contact_verified_at), events: of(KINDS.off, 'link_again', 'link_sent', 'email_changed').map((e) => ({ ...at(e), text: said[e.kind](e) })) },
+    staff: of(KINDS.viewed, KINDS.revealed).map((e) => ({ ...at(e), text: e.kind === KINDS.viewed ? `${nameOf(e.actor_user_id)} opened this page` : `${nameOf(e.actor_user_id)} was told who the second person was: ${e.data.why}` })),
+    kept_text: `Kept ${KEPT_DAYS[KINDS.read]} days, a second person's contact ${KEPT_DAYS.identity}.`,
     team: [...now.map((id) => ({ who: nameOf(id), on: true, text: `On the route.${last(id)}` })),
       ...[...gone].filter(([id]) => !now.includes(id)).map(([id, e]) => ({ who: nameOf(id), on: false, text: `Off the route since ${rules.formatDeadline(e.created_at, day.timezone)}.${last(id)}` }))],
   };
 }
 
-module.exports = { NOTE, handedOver, secondTry, teamChanged, linkAgain, linksOff, page };
+module.exports = { NOTE, KEPT_DAYS, mayInvestigate, reveal, forget, handedOver, secondTry, teamChanged, linkAgain, linksOff, page };

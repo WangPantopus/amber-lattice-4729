@@ -38,7 +38,8 @@ router.post('/payouts/:businessId/hold', answer('admin_payouts_hold', async (req
 router.post('/exposure/review', answer('admin_exposure_review', (req) => paidRoutes.review(req.user.id, req.body || {})));
 // Who was given an address, second tries, private links, and the route's people. Never what was given.
 router.post('/links/again', answer('admin_link_again', (req) => people.linkAgain(req.user.id, req.body || {})));
-router.get('/visits/:id/people', answer('admin_people', (req) => people.page(req.params.id)));
+router.get('/visits/:id/people', answer('admin_people', (req) => people.page(req.params.id, req.user.id)));
+router.post('/visits/:id/tries/:tryId/reveal', answer('admin_reveal', (req) => people.reveal(req.params.id, req.params.tryId, req.user.id, req.body || {})));
 router.post('/visits/:id/links/off', answer('admin_links_off', (req) => people.linksOff(req.params.id, req.user.id, req.body || {})));
 // One street's request: its homes as A, B, C and the crews that could be asked.
 router.get('/requests/:id', answer('admin_request_read', async (req) => ({ request: await matching.page(req.params.id) })));
