@@ -606,6 +606,23 @@ export const adminProof = (visitId: string) => get<{ proof: AdminCrewDayProof }>
 /** The same notice once more. The home's 24 hours begin only when it arrives. */
 export const adminTellAgain = (visitId: string) => post<{ told: boolean; text: string; proof: AdminCrewDayProof }>(`${admin}/visits/${id(visitId)}/proof/tell`, {});
 export const adminReached = (visitId: string, note: string) => post<{ proof: AdminCrewDayProof }>(`${admin}/visits/${id(visitId)}/proof/reached`, { note });
+/** One difference between two records of the money, in the server's words. `mark` names it for whoever settles it. */
+export interface AdminCrewDayDifference { key: string; state: 'waits' | 'known' | 'unexplained' | 'uncompared' | 'settled'; what: string; cents: number; since: string | null; late: boolean; text: string; payment_id: string | null; booking_id: string | null; day_id: string | null; business_user_id: string | null; mark?: string; /** The two people who settled it. */ settled?: { cents: number; lost_cents: number; cause: string; proof: string; written_by: string; written_at: string; confirmed_by: string; confirmed_at: string } }
+/** `shown` can be shorter than `total`. */
+export interface AdminCrewDayDifferences { total: number; cents: number; shown: AdminCrewDayDifference[] }
+/** Whether the money is where it was agreed to be. Read now; the run that counts for the gates is in `days`. */
+export interface AdminCrewDayMoneyCheck {
+  checked_at: string; bank: 'compared' | 'not_connected' | 'unreadable'; bank_text: string; charges_compared: number; charges_known_of: number; sums: Record<string, number>; text: string;
+  waits: AdminCrewDayDifferences; known: AdminCrewDayDifferences; unexplained: AdminCrewDayDifferences; uncompared: AdminCrewDayDifferences; settled: AdminCrewDayDifferences;
+  /** Causes that wait for the second person. */ written: { cause_id: string; mark: string; what: string; cents: number; lost_cents: number; cause: string; proof: string; booking_id: string | null; written_by: string; written_at: string }[];
+  /** What it asks of the gates. `checked_at`: the last run that was kept; `overdue`: there is no whole one to rely on. */ pause: { pause: boolean; reasons: { key: string; text: string }[]; cents: number; since: string | null; checked_at: string | null; overdue: boolean };
+  /** The kept daily runs, the newest first. */ days: { date: string; at: string; bank: AdminCrewDayMoneyCheck['bank']; charges: number; compared: number | null; unexplained: number; waits: number }[];
+}
+export const adminMoneyCheck = () => get<AdminCrewDayMoneyCheck>(`${admin}/money-check`);
+/** Finance writes why, and what proves it. It settles nothing. */
+export const adminMoneyCause = (data: { mark: string; cents: number; lost_cents: number; cause: string; proof: string }) => post<{ cause_id: string }>(`${admin}/money-check/cause`, data);
+/** The founder, somebody else, for exactly what was written. */
+export const adminMoneyConfirm = (data: { cause_id: string; cents: number; lost_cents: number }) => post<{ settled: boolean }>(`${admin}/money-check/confirm`, data);
 export const adminExposure = () => get<AdminCrewDayExposure>(`${admin}/exposure`);
 export const adminExposureReview = (data: Record<string, string>) => post<AdminCrewDayExposure>(`${admin}/exposure/review`, data);
 export const adminDay = (dayId: string) => get<AdminCrewDayDetail>(`${admin}/${id(dayId)}`);
