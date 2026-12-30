@@ -3725,6 +3725,28 @@ router.get('/:id/outreach', verifyToken, async (req, res) => {
   }
 });
 
+// A direct link follows the same publication boundary as discovery. Let
+// PostgreSQL compare the full timestamp, including the last instant of Undo.
+function releasedGig(id, columns) {
+  return supabaseAdmin.from('Gig').select(columns).eq('id', id)
+    .neq('status', 'draft')
+    .or('undo_expires_at.is.null,undo_expires_at.lte.now')
+    .maybeSingle();
+}
+
+// An unreleased task can still be read by its own participants. Check the
+// current assignment and posting rights before any look or discussion read.
+async function gigForViewer(id, columns, viewerId) {
+  const released = await releasedGig(id, columns);
+  if (released.error || !viewerId) return released;
+  const { data, error } = released.data ? released
+    : await supabaseAdmin.from('Gig').select(columns).eq('id', id).maybeSingle();
+  if (error || !data) return { data: null, error };
+  const { isPoster, isWorker } = await sideOf(data, viewerId);
+  const isParticipant = isPoster || isWorker;
+  return { data: isParticipant ? data : released.data, isParticipant };
+}
+
 /**
  * GET /api/gigs/:id
  * Get a single gig by ID. optionalAuth resolves the viewer from a Bearer token (native) or the web
@@ -3747,12 +3769,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
       return res.status(401).json({ error: 'Invalid or expired token', code: 'SESSION_REFRESH_REQUIRED' });
     }
 
-    // Public reads should not depend on RLS (server does not forward user JWT to Supabase).
-    // Use the service role client for consistent behavior.
-    const { data: gig, error } = await supabaseAdmin
-      .from('Gig')
-      .select(
-        `
+    const { data: gig, error, isParticipant: canViewPrivateWork = false } = await gigForViewer(id, `
         *,
         creator:user_id (
           id,
@@ -3770,10 +3787,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
           username,
           name
         )
-      `
-      )
-      .eq('id', id)
-      .single();
+      `, currentUserId);
 
     // No row, or an id that isn't a UUID, is "not found"; a failed read is not.
     if (error && !['PGRST116', '22P02'].includes(error.code)) {
@@ -3822,10 +3836,6 @@ router.get('/:id', optionalAuth, async (req, res) => {
     // The clock at the task, for a helper who names a time from somewhere else. Read before the exact place is taken out.
     if (taskZone) gig.time_zone = taskZone;
 
-    const canViewPrivateWork = Boolean(currentUserId) && (
-      String(gig.accepted_by) === String(currentUserId)
-      || (await getGigOwnerAccess(gig.user_id, currentUserId, 'gigs.manage')).allowed
-    );
     // The poster, and the worker for those who see them, are named by their Local Profile, as on their listings and posts.
     await Promise.all([
       hydrateListingCreatorIdentities(gig),
@@ -6732,22 +6742,16 @@ router.post('/:gigId/change-orders/:orderId/withdraw', verifyToken, answersNewTi
  * anyone but the owner, their managers and the worker gets the day of each step, not the time.
  */
 router.get('/:gigId/timeline', optionalAuth, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
   try {
     const { gigId } = req.params;
-
-    const { data: gig, error } = await supabaseAdmin
-      .from('Gig')
-      .select(
-        'id, status, created_at, accepted_at, started_at, worker_completed_at, owner_confirmed_at, cancelled_at, cancellation_reason, cancelled_by, accepted_by, user_id'
-      )
-      .eq('id', gigId)
-      .single();
+    const viewerId = req.user?.id || null;
+    const { data: gig, error, isParticipant = false } = await gigForViewer(gigId,
+      'id, status, created_at, accepted_at, started_at, worker_completed_at, owner_confirmed_at, cancelled_at, cancellation_reason, cancelled_by, accepted_by, user_id',
+      viewerId);
 
     if (error || !gig) return res.status(404).json({ error: 'Gig not found' });
 
-    const viewerId = req.user?.id || null;
-    const isParticipant = Boolean(viewerId) && (String(gig.accepted_by) === String(viewerId)
-      || (await getGigOwnerAccess(gig.user_id, viewerId, 'gigs.manage')).allowed);
     if (gig.accepted_by && !isParticipant) {
       for (const key of ['accepted_at', 'started_at', 'worker_completed_at', 'owner_confirmed_at', 'cancelled_at']) {
         if (gig[key]) gig[key] = taskDay(gig[key]);
@@ -6837,14 +6841,13 @@ router.get('/:gigId/timeline', optionalAuth, async (req, res) => {
  * Pinned first, then by upvote_count desc, then newest.
  */
 router.get('/:gigId/questions', optionalAuth, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
   try {
     const { gigId } = req.params;
-    const { data: gig } = await supabaseAdmin
-      .from('Gig')
-      .select(
-        `
+    const { data: gig, error: gigErr } = await gigForViewer(gigId, `
         id,
         user_id,
+        accepted_by,
         owner:user_id (
           id,
           username,
@@ -6853,10 +6856,9 @@ router.get('/:gigId/questions', optionalAuth, async (req, res) => {
           last_name,
           account_type
         )
-      `
-      )
-      .eq('id', gigId)
-      .maybeSingle();
+      `, req.user?.id);
+    if (gigErr && gigErr.code !== '22P02') return res.status(503).json({ error: 'Questions are temporarily unavailable. Please retry.' });
+    if (!gig) return res.status(404).json({ error: 'Gig not found' });
 
     const { data: questions, error } = await supabaseAdmin
       .from('GigQuestion')
@@ -6916,12 +6918,7 @@ router.post('/:gigId/questions', verifyToken, async (req, res) => {
     const { question } = parsed.value;
     const normalizedAttachments = parsed.value.attachments || [];
 
-    // Verify gig exists
-    const { data: gig, error: gigErr } = await supabaseAdmin
-      .from('Gig')
-      .select('id, user_id, title, status')
-      .eq('id', gigId)
-      .maybeSingle();
+    const { data: gig, error: gigErr } = await releasedGig(gigId, 'id, user_id, title, status');
 
     if (gigErr) return res.status(503).json({ error: 'Questions are temporarily unavailable. Please retry.' });
     if (!gig) return res.status(404).json({ error: 'Gig not found' });
@@ -7015,13 +7012,8 @@ router.post('/:gigId/questions/:questionId/answer', verifyToken, async (req, res
     const normalizedAttachments = parsed.value.attachments || [];
 
     // Verify poster
-    const { data: gig, error: gigFetchErr } = await supabaseAdmin
-      .from('Gig')
-      .select(
-        'id, user_id, title, owner:user_id(id, username, name, first_name, last_name, account_type)'
-      )
-      .eq('id', gigId)
-      .maybeSingle();
+    const { data: gig, error: gigFetchErr } = await releasedGig(gigId,
+      'id, user_id, title, owner:user_id(id, username, name, first_name, last_name, account_type)');
 
     if (gigFetchErr) {
       return res.status(500).json({ error: 'Failed to fetch gig' });
@@ -7116,11 +7108,7 @@ router.post('/:gigId/questions/:questionId/pin', verifyToken, async (req, res) =
     const { gigId, questionId } = req.params;
     const userId = req.user.id;
 
-    const { data: gig, error: gigFetchErr } = await supabaseAdmin
-      .from('Gig')
-      .select('id, user_id')
-      .eq('id', gigId)
-      .single();
+    const { data: gig, error: gigFetchErr } = await releasedGig(gigId, 'id, user_id');
 
     if (gigFetchErr) {
       return res.status(500).json({ error: 'Failed to fetch gig' });
@@ -7168,6 +7156,10 @@ router.post('/:gigId/questions/:questionId/upvote', verifyToken, async (req, res
   try {
     const { gigId, questionId } = req.params;
     const userId = req.user.id;
+
+    const { data: gig, error: gigErr } = await releasedGig(gigId, 'id');
+    if (gigErr) return res.status(503).json({ error: 'Questions are temporarily unavailable. Please retry.' });
+    if (!gig) return res.status(404).json({ error: 'Gig not found' });
 
     const { data: result, error } = await supabaseAdmin.rpc('toggle_gig_question_upvote', {
       p_gig_id: gigId,
