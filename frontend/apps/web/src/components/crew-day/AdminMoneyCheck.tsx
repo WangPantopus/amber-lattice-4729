@@ -26,14 +26,12 @@ export default function MoneyCheckLink() {
   return <Link href="/app/admin/crew-days/money-check" className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface p-4 hover:bg-app-hover"><span className="min-w-0 flex-1"><span className="block font-semibold leading-6 text-app-text">The money check</span><span className="block text-sm leading-5 text-app-text-secondary">Whether every charge is where it was agreed to be, to the cent</span></span><ChevronRight className="h-5 w-5 flex-none text-app-text-muted" aria-hidden /></Link>;
 }
 
-/** Nothing lost is an answer too. */
-const orNone = (typed: string) => (/^\s*\$?0+(\.0{0,2})?\s*$/.test(typed) ? 0 : parseDollars(typed));
 /** The two sums a person types. Nothing is filled in for them: typing them is what the check rests on. */
 function Sums({ cents, lost, onCents, onLost, problem, busy }: { cents: number | null; lost: number | null; onCents: (cents: number | null) => void; onLost: (cents: number | null) => void; problem: { text: string; field?: string } | null; busy: boolean }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <Field label="The difference" error={problem?.field === 'cents' ? problem.text : null}>{(p) => <DollarInput {...p} cents={cents} parse={parseDollars} disabled={busy} onCents={onCents} />}</Field>
-      <Field label="How much of it is gone for good?" hint="$0 if nothing is lost." error={problem?.field === 'lost_cents' ? problem.text : null}>{(p) => <DollarInput {...p} cents={lost} parse={orNone} disabled={busy} onCents={onLost} />}</Field>
+      <Field label="How much of it is gone for good?" hint="$0 if nothing is lost." error={problem?.field === 'lost_cents' ? problem.text : null}>{(p) => <DollarInput {...p} cents={lost} parse={parseDollars} disabled={busy} onCents={onLost} />}</Field>
     </div>
   );
 }
@@ -132,8 +130,8 @@ function Group({ list, written, onWritten }: { list: Difference[]; /** Marks tha
   const cents = list.reduce((sum, one) => sum + one.cents, 0);
   const late = list.filter((one) => one.late).length;
   return (
-    <li className="py-3 first:pt-0 last:pb-0"><details open={list.length === 1 || undefined}>
-      <summary className="flex min-h-11 cursor-pointer items-baseline justify-between gap-3 text-sm leading-5"><span className="min-w-0"><span className="font-semibold text-app-text">{list[0].text}</span><span className="ml-2 text-app-text-secondary">{list.length > 1 ? list.length : ''}</span>{late > 0 && <span className="ml-2 inline-block"><Chip tone="warn">{list.length === 1 ? 'Late' : `${late} late`}</Chip></span>}</span><span className="flex-none font-semibold tabular-nums text-app-text">{formatCents(cents)}</span></summary>
+    <li className="py-3 first:pt-0 last:pb-0"><details className="group" open={list.length === 1 || undefined}>
+      <summary className="flex min-h-11 cursor-pointer list-none items-start gap-2 text-sm leading-5 [&::-webkit-details-marker]:hidden"><ChevronRight className="h-5 w-5 flex-none text-app-text-muted transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden /><span className="min-w-0 flex-1"><span className="font-semibold text-app-text">{list[0].text}</span>{list.length > 1 && <span className="text-app-text-secondary"> {list.length} times.</span>}{late > 0 && <span className="ml-2 inline-block"><Chip tone="warn">{list.length === 1 ? 'Late' : `${late} late`}</Chip></span>}</span><span className="flex-none font-semibold tabular-nums text-app-text">{formatCents(cents)}</span></summary>
       <ul className="mt-2 divide-y divide-app-border-subtle border-t border-app-border-subtle">{list.slice(0, many).map((one) => (
         <li key={one.key} className="py-2.5"><div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm leading-5"><span className="text-app-text-strong"><span className="tabular-nums">{formatCents(one.cents)}</span>{one.since ? `, since ${dayOf(one.since)}` : ''}{one.late && list.length > 1 ? ', late' : ''}</span>
           <span className="flex flex-wrap items-center gap-1">{one.day_id && <Link href={`/app/admin/crew-days/d/${one.day_id}${one.booking_id ? `#visit-${one.booking_id}` : ''}`} className="inline-flex min-h-11 items-center px-2 font-semibold text-app-link hover:underline">Look at it</Link>}
@@ -168,7 +166,7 @@ export function MoneyCheckPage() {
   useEffect(() => { void load(); }, [load]);
   // Who wrote and who confirmed comes as a number: the names are staff's own list.
   const toName = Boolean(now && (now.written.length || now.settled.total));
-  useEffect(() => { if (toName) crewDays.adminList('waiting').then((r) => setNames(Object.fromEntries((r.staff ?? []).map((one) => [one.id, one.name])))).catch(() => {}); }, [toName]);
+  useEffect(() => { if (toName) crewDays.adminList('payments').then((r) => setNames(Object.fromEntries((r.staff ?? []).map((one) => [one.id, one.name])))).catch(() => {}); }, [toName]);
   const nameOf = (id: string) => (id === me ? 'you' : names[id] ?? 'somebody on staff');
   const head = <div><Link href="/app/admin/crew-days" className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />Street days</Link><h1 className="mt-1 text-2xl font-bold tracking-tight text-app-text">The money check</h1>
     <p className="mt-1 text-sm leading-5 text-app-text-secondary">Every charge beside what was agreed and what the bank has. It never holds up a refund, help or a visit.</p></div>;
