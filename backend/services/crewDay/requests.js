@@ -460,7 +460,10 @@ async function forCrew(requestId, businessUserId) {
   const request = await store.getDay(requestId, { kind: 'request' });
   const theirs = request?.status === 'requested' && (request.business_user_id ? request.business_user_id === businessUserId
     : (await openFor(businessUserId)).some((o) => o.request.id === request.id));
-  if (!theirs) throw invalid(request && !request.business_user_id ? 'Another crew already opened a day for this street.' : "We couldn't find that request.", 'request_id');
+  if (!theirs) {
+    throw invalid(!request || request.business_user_id ? "We couldn't find that request." : request.fulfilled_by ? 'Another crew already opened a day for this street.'
+      : request.status !== 'requested' ? 'This request is closed.' : !active(request) ? 'This street asked for a later month. You can offer a day closer to it.' : 'This request isn\'t open to you right now.', 'request_id');
+  }
   return request;
 }
 

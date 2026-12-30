@@ -29,6 +29,7 @@ const switches = require('./switches');
 const { CrewDayError } = rules;
 const bookings = () => require('./bookings');
 const paidRoutes = () => require('./paidRoutes');
+const places = () => require('./places');
 const KINDS = { agreed: 'other_day_agreed', moved: 'other_day_moved', hidden: 'other_day_hidden' };
 const MOST = { shown: 3, looked: 20 };
 // How long a hold has to last after the visit to be kept: the day the home has to look, and half a day more.
@@ -75,6 +76,9 @@ function sameWork(b, there) {
   return { option_id: found.find((one) => one.kind === 'option').id, add_on_ids: found.filter((one) => one.kind === 'add_on').map((one) => one.id) };
 }
 
+/** Places for somebody new there, as the crew's calendar leaves them (./places.js). */
+const placesLeft = (there, rows) => places().leftOf(there, rows.filter((one) => rules.COMMITTED.includes(one.status)).length);
+
 /** Why this home can't go to that day, or null. `rows`: the visits that day has. What only the database can say, the last place, it says when the visit moves. */
 function whyNot(b, here, there, rows, now = Date.now()) {
   if (there.id === here.id || there.kind !== 'offer' || String(there.business_user_id) !== String(here.business_user_id) || there.service !== here.service) return 'other';
@@ -82,7 +86,7 @@ function whyNot(b, here, there, rows, now = Date.now()) {
   if (!rules.inArea(there, b)) return 'area';
   if ((there.tax_rate_bp || 0) !== (here.tax_rate_bp || 0) || !sameWork(b, there)) return 'price';
   if (rows.some((one) => one.address_key === b.address_key && !['unverified', 'question', 'cancelled', 'declined', 'refunded'].includes(one.status))) return 'there';
-  if (rows.filter((one) => rules.COMMITTED.includes(one.status)).length >= there.capacity) return 'full';
+  if (!placesLeft(there, rows)) return 'full';
   try {
     pilot.mustTake('household', there, b);
   } catch (err) {
@@ -129,7 +133,7 @@ async function kept(dayId) {
   return Number(data) || 0;
 }
 /** Whether that day has a place that isn't kept for a group. */
-const hasRoom = async (there, rows) => rows.filter((one) => rules.COMMITTED.includes(one.status)).length + await kept(there.id) < there.capacity;
+const hasRoom = async (there, rows) => placesLeft(there, rows) > await kept(there.id);
 
 /** Whether that day goes ahead, and what it means for this home if it doesn't: it would give up a visit for it. */
 function certainText(there) {
@@ -185,7 +189,7 @@ async function couldGo({ day, rows }) {
   const found = await Promise.all(days.map(async (one) => {
     const homes = there.get(String(one.id)) || [];
     const fit = waiting.filter((b) => !hidden.has(`${b.id} ${one.id}`) && !whyNot(b, day, one, homes)).length;
-    const free = fit ? one.capacity - homes.filter((b) => rules.COMMITTED.includes(b.status)).length - await kept(one.id) : 0;
+    const free = fit ? placesLeft(one, homes) - await kept(one.id) : 0;
     return { day: one, homes: Math.max(0, Math.min(fit, free)) };
   }));
   const best = found.sort((a, b) => b.homes - a.homes || (a.day.service_date < b.day.service_date ? -1 : 1))[0];
@@ -261,11 +265,13 @@ async function afterwards(moved, there) {
  */
 async function move({ booking, day, to, consent, card_ok: cardOk = null, who }) {
   if (!isOn()) throw NOT_NOW();
-  const there = await store.getDayByCode(String(to || ''));
+  let there = await store.getDayByCode(String(to || ''));
   if (!there || String(there.business_user_id) !== String(day.business_user_id)) throw new CrewDayError(404, 'NOT_FOUND', 'We couldn\'t find that day.');
   if (String(booking.crew_day_id) === String(there.id)) return { booking, day: there, hold: booking.hold_state === 'placed' ? 'placed' : 'later', approve: null, moved: false };
   if (!mayMove(booking, day)) throw NOT_NOW();
   await paidRoutes().mustNotBeStopped('household');
+  // Another job may have come onto the crew's calendar since this day was shown.
+  there = await places().keep(there);
   const rows = (await store.bookingsByDay([there.id])).get(String(there.id)) || [];
   const why = whyNot(booking, day, there, rows);
   // The same tap a moment earlier may have moved it: then it is this very visit that has the place there.

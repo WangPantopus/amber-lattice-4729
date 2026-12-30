@@ -398,7 +398,7 @@ async function standOf(options, whose = []) {
   return new Map(options.map((o) => {
     const offer = offerOf.get(String(o.proposal_id));
     const day = days.get(String(offer?.crew_day_id)) || null;
-    const full = Boolean(day) && (rows.get(String(day.id)) || []).filter((b) => rules.COMMITTED.includes(b.status)).length >= day.capacity;
+    const full = Boolean(day) && !require('./places').leftOf(day, (rows.get(String(day.id)) || []).filter((b) => rules.COMMITTED.includes(b.status)).length);
     return [String(o.id), { offer, day, asked: asked.get(String(offer?.request_id)), ...(offer && !blocks.has(homeOf.get(String(o.reservation_id)), offer.business_user_id) ? stateOf(offer, day, full) : { state: 'over', state_text: 'Ended' }) }];
   }));
 }

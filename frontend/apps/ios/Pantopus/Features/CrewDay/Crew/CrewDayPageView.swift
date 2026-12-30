@@ -176,6 +176,7 @@ struct CrewDayPageView: View {
         ForEach(model.stopped) { home in
             CrewDayStoppedStop(home: home, model: model) { openHome(home, beside: beside, opens: $0) }.crewDaySection(.leading, 0)
         }
+        if model.sheet == nil, let words = model.problemElsewhere { CrewDayProblemNote(text: words).crewDaySection(.leading, 1) }
         if let next = model.nextStop {
             CrewDayNextStop(home: next, model: model) { openHome(next, beside: beside, opens: $0) }
                 .id("\(next.id) \(next.state.label)")
@@ -233,7 +234,8 @@ struct CrewDayPageView: View {
                     CrewDayProgress(committed: min(day.card.committed, needed), needed: needed)
                 }
             }
-            if model.sheet == nil, model.problemKey != CrewDayWalkUps.key { CrewDayProblemNote(text: model.problem) }
+            if model.sheet == nil, model.problemAt == nil,
+               model.problemKey != CrewDayWalkUps.key { CrewDayProblemNote(text: model.problem) }
             if let closed = closedLine(day) { CrewDayQuietLine(icon: .info, text: closed) }
             if day.can.open {
                 CrewDayPanel(title: "What homes will see") {
@@ -295,6 +297,7 @@ struct CrewDayPageView: View {
     private func facts(_ day: CrewDayDetailDTO) -> some View {
         CrewDayPanel(title: "This day") {
             CrewDayRows(rows: factRows(day))
+            if day.canEdit { CrewDaySavingsWaiting(prices: day.offer.priceOptions) }
             if day.canEdit, !day.can.open, let tax = day.form.taxText { CrewDayWords(text: tax, isQuiet: true) }
             if let note = day.addressNoteText { CrewDayQuietLine(icon: .info, text: note) }
         }

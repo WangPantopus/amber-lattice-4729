@@ -86,16 +86,27 @@ function etaInstant(value, field) {
   return at.toUTC();
 }
 
+/** So much too early a crew waits at the door. More of it is another time, and the home is asked. */
+const EARLY_MINUTES = 15;
 /** POST /bookings/:id/on-the-way { eta_start, eta_end }: tells the household; a later call moves the time. */
 async function onTheWay(bookingId, userId, body = {}) {
   const { booking, day } = await onItsDay(bookingId, userId);
-  const start = etaInstant(body.eta_start, 'eta_start');
-  const end = etaInstant(body.eta_end, 'eta_end');
+  let start = etaInstant(body.eta_start, 'eta_start');
+  let end = etaInstant(body.eta_end, 'eta_end');
   if (end <= start || end.diff(start, 'hours').hours > 4) throw invalid('Give a window of up to four hours.', 'eta_end');
   if (rules.skipped(booking)) throw new CrewDayError(409, 'ACCESS_NEEDED', 'You skipped this home. Say that there is a way in first.');
-  // On a pilot day nothing later than it agreed to is said for a home: it is asked first (./late.js).
+  if (start.setZone(day.timezone).toISODate() !== booking.service_date) {
+    throw new CrewDayError(409, 'OUTSIDE_WINDOW', 'That is another date than the one this home agreed to. Offer it another day. It moves when it says yes.', { field: 'eta_start', kind: 'date', asked_until_text: null, next: 'new_time' });
+  }
+  // On a pilot day nothing later or earlier than it agreed to is said for a home: it is asked first (./late.js).
   const bound = require('./pilot').binds(day);
   if (bound && start >= rules.localInstant(booking.service_date, booking.window_end, day.timezone)) return require('./late').outsideOnTheWay(booking, day, userId, start, end);
+  const agreed = rules.localInstant(booking.service_date, booking.window_start, day.timezone);
+  if (bound && start < agreed) {
+    if (agreed.diff(start, 'minutes').minutes > EARLY_MINUTES) return require('./late').earlyOnTheWay(booking, day, userId, start, end);
+    // A few minutes early it waits: the home is told the time it agreed to.
+    [start, end] = [agreed, agreed.plus(end.diff(start))];
+  }
   const moved = booking.status === 'on_the_way';
   if (!moved) mustHaveCover(booking, day);
   const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', eta_start: start.toISO(), eta_end: end.toISO(), eta_updated_at: nowIso(),
@@ -276,7 +287,8 @@ async function markDone(bookingId, userId, body = {}) {
   if (!summary) throw invalid('Write a short summary of the work.', 'summary');
   const doneAt = DateTime.now().toUTC();
   const capturedAt = photoTime(body.captured_at, booking, day);
-  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'done', done_at: doneAt.toISO(), started_at: late ? null : booking.started_at || doneAt.toISO(), done_by: userId, missed_at: null,
+  // Nobody tapped Start: when the work began stays unknown. The report's own time is never written down for it.
+  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'done', done_at: doneAt.toISO(), done_by: userId, missed_at: null,
     ...(late ? require('./cases').lateCase(booking, day) : {}),
     done_note: summary, photo_paths: paths, // The household's 24 hours start once it was told (./review.js). A late report has its own rule.
     charge_due_at: late ? doneAt.plus({ hours: rules.CHARGE_DELAY_HOURS }).toISO() : null, access_note: null, cant_get_in_at: null },
