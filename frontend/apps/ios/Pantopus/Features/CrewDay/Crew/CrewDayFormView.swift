@@ -120,13 +120,13 @@ struct CrewDayFormView: View {
         .crewDayShowsPartsAtTop(press: model.asked, missing: model.missingPart)
     }
 
-    /// What homes read about their card, for the kind of day this is. An older server leaves it to the app.
+    /// When homes' cards are held and charged, for the kind of day this is. An older server leaves it to the app.
     private func cardWords(_ list: CrewDayListDTO) -> String {
         guard let held = model.draft.isConditional ? list.holdTexts?.conditional : list.holdTexts?.guaranteed else {
             return "Homes can cancel free any time before you start the work. Their card is held 24 to 48 hours before, and charged "
                 + "after they've seen the work."
         }
-        return "Homes can cancel free any time before you start the work, and are charged after they've seen it. They read: “\(held)”"
+        return "Homes can cancel free any time before you start the work. \(held) They're charged after they've seen the work."
     }
 
     private func commit() {
