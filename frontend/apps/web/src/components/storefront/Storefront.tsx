@@ -7,7 +7,7 @@ import type { BusinessLocation, BusinessPageSource, PublicCatalogItem } from '@p
 import type { OrderWayIn, StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
-import { addToBag, bagOf, emptyBag, holdsJust, pickupPlaces, placeFor, setCoupon, setLocation, setPickup, setSeen, setWayIn, soldAt, useBag, useShownLines, type Bag, type ShownLine } from './bag';
+import { addToBag, bagOf, emptyBag, holdsJust, pickupPlaces, placeFor, priceMoves, setChanged, setCoupon, setLocation, setPickup, setSeen, setWayIn, soldAt, takeAgain, useBag, useShownLines, type AgainLine, type Bag, type ShownLine } from './bag';
 import BagBar from './BagBar';
 import OptionsSheet from './OptionsSheet';
 import ShopNotice from './ShopNotice';
@@ -196,20 +196,20 @@ export default function StorefrontProvider({ business, username, commerce: seen,
   }, [put]);
 
   /**
-   * What a link brings to order, Pantopus's own suggestion or a bag an outside assistant put together, under the person's own
-   * eyes: what they had in their bag stays unless they say so.
+   * What a link brings to order, Pantopus's own suggestion or a bag an outside assistant put together, or an earlier order
+   * again (`again`), under the person's own eyes: what they had in their bag stays unless they say so.
    */
-  const openHanded = useCallback(async function openIt(link: StorefrontLink): Promise<void> {
+  const openHanded = useCallback(async function openIt(link: StorefrontLink, again: AgainLine[] | null = null): Promise<void> {
     const { prefill, itemId, pickupAt, offer, suggested: suggestion } = link;
     const { location, seen } = suggestion ?? { location: null, seen: null };
-    const from = suggestion ? 'assistant' : wayInOf(getSource());
-    const asked = [...new Set(prefill ? idsInPrefill(prefill) : itemId ? [itemId.toLowerCase()] : [])];
+    const from = again ? 'reorder' : suggestion ? 'assistant' : wayInOf(getSource());
+    const asked = [...new Set(again ? again.map((line) => line.itemId.toLowerCase()) : prefill ? idsInPrefill(prefill) : itemId ? [itemId.toLowerCase()] : [])];
     const missing = asked.filter((id) => !catalog.some((item) => item.id.toLowerCase() === id));
     // Always asked for: the page may have been drawn a while ago, and a catalog too long for it goes on.
     const now = asked.length ? await api.businesses.getPublicCatalogItems(username, 0, asked).then(({ items }) => items, () => null) : [];
     if (!now && missing.length && catalogTotal > catalog.length) {
       onOrderLink();
-      toast.info('We couldn’t check the menu just now.', 12_000, { label: 'Try again', onClick: () => void openIt(link) });
+      toast.info('We couldn’t check the menu just now.', 12_000, { label: 'Try again', onClick: () => void openIt(link, again) });
       return;
     }
     if (now?.length) setFurther((had) => [...had, ...now]);
@@ -218,7 +218,7 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     const here = Boolean(location) && places.some((one) => one.id === location);
     // Only a suggestion makes what is chosen next a suggested order.
     const next = (id: string | null) => { if (suggestion) suggested.current = { itemId: id, at: here ? location : null }; };
-    if (!prefill) {
+    if (!prefill && !again) {
       // Something that needs a choice first: its options, then the bag. At the place it was found at, unless a bag was already begun.
       onOrderLink();
       // "Order from them": nothing is chosen yet, only the place it was suggested at.
@@ -236,7 +236,10 @@ export default function StorefrontProvider({ business, username, commerce: seen,
       setChoosing(item);
       return;
     }
-    const lines = linesFromPrefill(prefill, sold);
+    // An earlier order's thing with other choices now stays: the bag says so, with "Choose again".
+    const lines = again ? again.filter((line) => sold.some((item) => item.id === line.itemId && item.is_orderable && item.in_stock !== false)) : linesFromPrefill(prefill, sold);
+    // Off the menu it still has the name it was ordered by.
+    const known = again ? [...sold, ...again.filter((line) => !sold.some((item) => item.id === line.itemId)).map((line) => ({ id: line.itemId, name: line.name, is_orderable: false }) as PublicCatalogItem)] : sold;
     const gone = asked.filter((id) => !lines.some((line) => line.itemId.toLowerCase() === id));
     const lost = gone.length === 1 ? sold.find((item) => item.id.toLowerCase() === gone[0]) : undefined;
     // Still sold, only its choices changed: the person chooses, and what they had in the bag stays.
@@ -246,7 +249,7 @@ export default function StorefrontProvider({ business, username, commerce: seen,
       setChoosing(lost);
       return;
     }
-    if (gone.length || !lines.length) toast.info(missingWords(gone, sold), 8_000);
+    if (gone.length || !lines.length) toast.info(missingWords(gone, known), 8_000);
     if (!lines.length) {
       next(null);
       // The coupon of the link waits in the bag until something is in it.
@@ -283,6 +286,7 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     if (!same || moves || pickupAt) setPickup(businessId, pickupFromLink(pickupAt));
     // The price was for all of it.
     setSeen(businessId, gone.length ? null : seen);
+    setChanged(businessId, again ? priceMoves(again, sold) : null);
     setBagOpen(true);
   }, [business.name, businessId, catalog, catalogTotal, getSource, onOrderLink, places, username]);
 
@@ -328,13 +332,14 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     }
     const link = takeStorefrontLink();
     if (!link) return;
+    const again = link.bag && !link.prefill ? takeAgain(businessId) : null;
     if (!open) {
-      if (link.order || link.offer) setWantedToOrder(true);
+      if (link.order || link.offer || again) setWantedToOrder(true);
       return;
     }
     if (link.suggested) suggested.current = { itemId: null };
-    if (link.suggested || link.prefill) {
-      void openHanded(link);
+    if (link.suggested || link.prefill || again) {
+      void openHanded(link, again);
       return;
     }
     if (link.offer) setCoupon(businessId, link.offer);
