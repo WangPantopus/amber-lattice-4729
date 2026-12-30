@@ -60,6 +60,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayTeamBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
 import app.pantopus.android.data.api.models.crewday.CrewDayUploadResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitResponse
+import app.pantopus.android.data.api.models.crewday.CrewDayWalkUpsBody
 import app.pantopus.android.data.api.models.crewday.CrewDaysTodayResponse
 import app.pantopus.android.data.api.models.crewday.MyCrewDaysResponse
 import okhttp3.MultipartBody
@@ -487,6 +488,13 @@ interface CrewDayCrewApi {
     suspend fun messageAll(
         @Path("id") dayId: String,
         @Body body: CrewDayTextBody,
+    ): CrewDayStepResponse
+
+    /** Whether homes may join on the day itself. */
+    @PUT("api/crew-days/{id}/walk-ups")
+    suspend fun setWalkUps(
+        @Path("id") dayId: String,
+        @Body body: CrewDayWalkUpsBody,
     ): CrewDayStepResponse
 
     /** Past customers with a yes who may still hear about this day. */

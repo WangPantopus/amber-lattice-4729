@@ -37,6 +37,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStopResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayTeamBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
+import app.pantopus.android.data.api.models.crewday.CrewDayWalkUpsBody
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.services.CrewDayCrewApi
 import okhttp3.MediaType.Companion.toMediaType
@@ -168,6 +169,13 @@ open class CrewDayCrewRepository
             dayId: String,
             text: String,
         ): NetworkResult<CrewDayStep> = stepOf { api.messageAll(dayId, CrewDayTextBody(text)) }
+
+        /** Whether homes may join on the day itself, and the minutes kept free after each. */
+        open suspend fun setWalkUps(
+            dayId: String,
+            on: Boolean,
+            spareMinutes: Int,
+        ): NetworkResult<CrewDayStep> = stepOf { api.setWalkUps(dayId, CrewDayWalkUpsBody(on, spareMinutes)) }
 
         /** Past customers with a yes who may still hear about this day. */
         open suspend fun pastCustomers(dayId: String): NetworkResult<CrewDayPastCustomersDto> = crewDayCall { api.pastCustomers(dayId) }

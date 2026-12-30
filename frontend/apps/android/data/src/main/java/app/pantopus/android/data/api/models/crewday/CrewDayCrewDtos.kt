@@ -428,6 +428,23 @@ data class CrewDayCanDto(
     val share: Boolean = false,
 )
 
+/** Whether homes may join on the day itself, at the truck. [why]: what is missing before it can be turned on. */
+@JsonClass(generateAdapter = true)
+data class CrewDayWalkUpsDto(
+    val on: Boolean = false,
+    @Json(name = "spare_minutes") val spareMinutes: Int = 0,
+    @Json(name = "can_change") val canChange: Boolean = false,
+    val title: String = "",
+    val text: String = "",
+    val why: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayWalkUpsBody(
+    val on: Boolean,
+    @Json(name = "spare_minutes") val spareMinutes: Int,
+)
+
 /** The whole day for its crew (`GET /api/crew-days/:id/crew`): the offer, its homes by what they need, and the money. */
 @JsonClass(generateAdapter = true)
 data class CrewDayDetailDto(
@@ -492,6 +509,8 @@ data class CrewDayDetailDto(
     @Json(name = "rain_check") val rainCheck: CrewDayRainCheckDto? = null,
     /** Null from a server without the pilot's limits. */
     val pilot: CrewDayPilotDto? = null,
+    /** Null from a server where nobody can join at the truck. */
+    @Json(name = "walk_ups") val walkUps: CrewDayWalkUpsDto? = null,
     val can: CrewDayCanDto = CrewDayCanDto(),
     /** What calling the day off does, said before it is confirmed. */
     @Json(name = "cancel_text") val cancelText: String? = null,
