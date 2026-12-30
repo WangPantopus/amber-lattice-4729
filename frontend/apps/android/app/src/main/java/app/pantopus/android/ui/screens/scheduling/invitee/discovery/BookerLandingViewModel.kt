@@ -67,6 +67,7 @@ class BookerLandingViewModel
         private val wantedStart: String? = savedStateHandle.get<String>(SchedulingRoutes.ARG_SLOT)?.takeIf { it.isNotBlank() }
 
         private var publicPage: PublicBookingPageResponse? = null
+        private var opening: LinkedOpening? = null
         private var oneOffEventType: PublicEventTypeView? = null
 
         /** The invitee's own device zone — the default the picker renders times in. */
@@ -184,6 +185,13 @@ class BookerLandingViewModel
         private fun PublicEventTypeView.canBeBooked(): Boolean = flags.paidSchedulingEnabled || chargedNowCents == 0
 
         private fun PublicBookingPageResponse.toLanding(pageSlug: String): BookerLandingUiState {
+            val raw = savedStateHandle.get<String>(SchedulingRoutes.ARG_MINUTES)?.takeIf { service != null }
+            opening =
+                raw?.let {
+                    val event = eventTypes.singleOrNull { it.slug == service && it.canBeBooked() }
+                    LinkedOpening.from(event, wantedStart, it)
+                        ?: return BookerLandingUiState.Error("This opening changed. Go back to check the service again.")
+                }
             val page = page
             val pillar = pillarForOwnerType(page?.ownerType)
             val title = page?.title.orEmpty().ifBlank { "Book a time" }
@@ -233,7 +241,8 @@ class BookerLandingViewModel
                 eventTypeSlug = row.slug,
                 eventTypeName = row.name,
                 hostName = landing.hostName,
-                durationMin = row.durationMin,
+                durationMin = opening?.takeIf { row.slug == service }?.minutes ?: row.durationMin,
+                opening = opening?.takeIf { row.slug == service },
                 locationIcon = row.locationIcon,
                 placeTimezone = landing.pageTimezone.takeIf { row.isVisit },
                 detectedTimezone = detectedTimezone,
@@ -262,12 +271,17 @@ class BookerLandingViewModel
             val eventType =
                 publicPage?.eventTypes?.firstOrNull { it.slug == selection.eventTypeSlug } ?: oneOffEventType ?: return null
             val start = runCatching { Instant.parse(selection.startAtUtc) }.getOrNull()
+            val linked = opening?.takeIf { selection.eventTypeSlug == service }
+            if (linked != null) {
+                if (!linked.matches(eventType) || selection.durationMin != linked.minutes || selection.slug != slug) return null
+            }
             val user = (auth?.state?.value as? AuthRepository.State.SignedIn)?.user
             return InviteeConfirmArgs(
                 slug = selection.slug,
                 eventTypeSlug = selection.eventTypeSlug,
                 oneOffToken = selection.oneOffToken,
-                eventType = eventType,
+                opening = linked,
+                eventType = linked?.let { eventType.copy(defaultDuration = it.minutes) } ?: eventType,
                 page = page,
                 // A one-off link doesn't name whose it is.
                 hostName = page?.title.orEmpty().ifBlank { "your host" },
