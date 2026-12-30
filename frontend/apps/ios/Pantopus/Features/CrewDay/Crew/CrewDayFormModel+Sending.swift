@@ -28,7 +28,7 @@ extension CrewDayFormModel {
         fields.discoverable = draft.isDiscoverable
         fields.busy = draft.hasOtherWork
             ? draft.busy.map { CrewDayBusy(start: CrewDayClock.hour($0.from), end: CrewDayClock.hour($0.until)) } : []
-        fields.minutesPerHome = .some(saysMinutes ? draft.minutesPerHome : nil)
+        fields.minutesPerHome = .some(saysMinutes ? minutes : nil)
         fields.replyHours = draft.replyHours
         fields.taxRateBp = taxRateBp ?? 0
         // Left out where nothing was said and nothing is taken back.

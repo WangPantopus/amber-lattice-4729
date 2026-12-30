@@ -175,6 +175,7 @@ private struct CrewDayFormPlace: View {
                 CrewDayTimeBox(label: "Until", time: $model.draft.until)
             }
             CrewDayProblemNote(text: model.hoursOutside)
+            if model.asksMinutes { CrewDayFormMinutes(model: model) }
             if model.can("busy") { CrewDayChoice(
                 title: "I have other work that day",
                 detail: "Offer only the time that's left. Homes never see your other jobs.",
@@ -186,7 +187,7 @@ private struct CrewDayFormPlace: View {
             }
             .accessibilityIdentifier("crewDay.form.otherWork")
             }
-            if model.saysMinutes { CrewDayFormMinutes(model: model) }
+            if model.draft.hasOtherWork { CrewDayFormOtherWork(model: model) }
         }
         .task(id: "\(model.draft.hasOtherWork) \(model.draft.date?.timeIntervalSince1970 ?? 0)") { await model.readDate() }
     }

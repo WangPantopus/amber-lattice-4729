@@ -29,6 +29,25 @@ extension CrewDayFormModel {
         draft.hasOtherWork || asksMinutes
     }
 
+    /// What goes with the form. In the pilot only what the crew said itself, never a number of ours.
+    var minutes: Int? {
+        draft.minutesPerHome ?? (asksMinutes ? nil : 45)
+    }
+
+    static let minutesAsked = "Say how many minutes one home takes, your way there included. A day never takes more homes than fit."
+
+    var missingMinutes: String? {
+        guard asksMinutes else { return nil }
+        guard let minutes else { return Self.minutesAsked }
+        return (10...600).contains(minutes) ? nil : "Between 10 and 600 minutes for one home."
+    }
+
+    /// How long a home takes was said of one kind of work: another kind starts from its own usual terms, or from nothing.
+    func startMinutes(_ list: CrewDayListDTO) {
+        guard let pilot = list.pilot, pilot.isOn, pilot.takesPart else { return }
+        draft.minutesPerHome = list.templates?.first { $0.service == draft.service }?.minutesPerHome
+    }
+
     /// A blank day starts on the hours it may have.
     func startInsideHours(_ pilot: CrewDayPilotDTO?) {
         guard let pilot, pilot.isOn, pilot.takesPart else { return }
