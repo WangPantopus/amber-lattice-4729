@@ -20,9 +20,11 @@ const GONE = new Set(['OWN_BUSINESS', 'REVIEW_NOT_FOUND', 'REVIEW_NOT_ALLOWED'])
 type Posted = Awaited<ReturnType<typeof api.businessReviews.postReview>>;
 
 /** Writing a review of a business one paid: stars, and words and photos for those who want to add them. */
-export default function ReviewSheet({ businessId, opening, stars = 0, onClose, onPosted }: {
+export default function ReviewSheet({ businessId, opening, over, stars = 0, onClose, onPosted }: {
   businessId: string;
   opening: businessReviews.ReviewOpening;
+  /** Why this opening can't be reviewed any more, once that is known. The words stay, and nothing is sent. */
+  over?: string;
   /** The stars already picked where the sheet was opened from. */
   stars?: number;
   onClose: () => void;
@@ -57,7 +59,11 @@ export default function ReviewSheet({ businessId, opening, stars = 0, onClose, o
     onClose();
   };
 
+  // Once it is posted, or while it is on its way, it isn't offered any more because of this very review.
+  const stopped = !posted && !busy ? over : undefined;
+
   const post = async () => {
+    if (stopped) return;
     if (!posted && !rating) { setProblem('Pick how many stars.'); return; }
     setBusy(true);
     setProblem('');
@@ -118,8 +124,8 @@ export default function ReviewSheet({ businessId, opening, stars = 0, onClose, o
     <BottomSheet open onClose={close} title={opening.prompt} subhead={opening.detail_text || undefined}
       footer={(
         <div className="space-y-2">
-          {problem && <p role="alert" className="text-sm text-red-600">{problem}</p>}
-          <button type="button" onClick={() => void post()} disabled={busy} data-testid="review-post"
+          {(stopped || problem) && <p role="alert" className="text-sm text-red-600" data-testid={stopped ? 'review-over' : undefined}>{stopped || problem}</p>}
+          <button type="button" onClick={() => void post()} disabled={busy || Boolean(stopped)} data-testid="review-post"
             className="h-11 w-full rounded-lg bg-emerald-600 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
             {!posted ? (busy ? 'Posting…' : 'Post review') : busy ? 'Sending…' : photos.length ? 'Send the photos again' : 'Done'}
           </button>
