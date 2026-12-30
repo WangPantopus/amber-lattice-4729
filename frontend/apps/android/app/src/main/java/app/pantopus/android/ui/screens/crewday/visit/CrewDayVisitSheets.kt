@@ -48,6 +48,7 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 
 @Composable
+@Suppress("CyclomaticComplexMethod")
 internal fun CrewDayVisitSheets(
     sheet: CrewDayVisitSheet?,
     visit: CrewDayVisitDto,
@@ -71,6 +72,8 @@ internal fun CrewDayVisitSheets(
         CrewDayVisitSheet.Appeal -> CrewDayAppealSheet(busy == CrewDayVisitViewModel.APPEAL, problem, onClose, viewModel::appeal)
         CrewDayVisitSheet.HomeSave -> HomeSaveSheet(viewModel, busy == CrewDayVisitViewModel.HOME_SAVE, problem, onClose)
         CrewDayVisitSheet.Leave -> LeaveSheet(visit, viewModel, busy, problem, onClose)
+        CrewDayVisitSheet.AskPhoto -> visit.photoAsk()?.let { AskPhotoSheet(visit, it, viewModel, busy, problem, onClose) }
+        CrewDayVisitSheet.AskDate -> visit.canAskDate?.let { AskDateSheet(visit, it, viewModel, busy, problem, onClose) }
     }
 }
 
@@ -179,7 +182,7 @@ private fun CardSheet(
     problem: String?,
     onClose: () -> Unit,
 ) {
-    val total = visit.agreement?.let { crewDollars(it.totalCents) }.orEmpty()
+    val total = (visit.pay?.totalCents ?: visit.agreement?.totalCents)?.let(::crewDollars).orEmpty()
     val owed = visit.status == "payment_failed"
     val button = if (owed) "Pay $total" else "Use this card"
     CrewDaySheet(
@@ -285,6 +288,7 @@ private fun DatesSheet(
                 CrewDayChoice(picked == date.date, { picked = date.date }, date.dateText, detail = date.windowText)
             }
         }
+        proposal.cardText?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         CrewDayProblem(problem)
         CrewDayButton(
             "Book this date",

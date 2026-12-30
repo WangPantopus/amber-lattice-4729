@@ -191,6 +191,11 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     @KeptPart var reportByText: String?
     @Kept var reportLate: Bool
     @KeptPart var startedText: String?
+    /// Work that stopped before it was finished.
+    @KeptPart var stop: CrewDayStopDTO?
+    @KeptPart var existingDamage: CrewDayDamageDTO?
+    /// "About 20 minutes short for the homes left today". It blocks nothing.
+    @KeptPart var timeText: String?
 
     /// What can be done here. A late report is the one thing left to do, however quietly the server lists it.
     var steps: [CrewDayActionDTO] {
@@ -213,7 +218,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, label, status, state, actions, details, note, scope, unread, address, problem, extra
+        case id, label, status, state, actions, details, note, scope, unread, address, problem, extra, stop
         case addressShared = "address_shared"
         case seesMoney = "sees_money"
         case extraWaiting = "extra_waiting"
@@ -222,6 +227,8 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
         case reportByText = "report_by_text"
         case reportLate = "report_late"
         case startedText = "started_text"
+        case existingDamage = "existing_damage"
+        case timeText = "time_text"
         case priceCents = "price_cents"
         case visitText = "visit_text"
         case accessNote = "access_note"

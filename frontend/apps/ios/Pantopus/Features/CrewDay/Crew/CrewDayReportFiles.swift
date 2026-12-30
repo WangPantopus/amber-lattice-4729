@@ -13,6 +13,7 @@ import UserNotifications
 enum CrewDayReportFiles {
     private static let words = "report.json"
     private static let routesFile = "routes.json"
+    private static let stopsFile = "stops.json"
 
     private static var root: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -32,7 +33,7 @@ enum CrewDayReportFiles {
     /// can't be read goes by its own date: before the phone's first unlock even a new report can't be read.
     static func all(since oldest: Date) -> [CrewDayReport] {
         let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        return folders.filter { $0.lastPathComponent != routesFile }.compactMap { folder in
+        return folders.filter { ![routesFile, stopsFile].contains($0.lastPathComponent) }.compactMap { folder in
             let report = (try? Data(contentsOf: folder.appendingPathComponent(words)))
                 .flatMap { try? JSONDecoder().decode(CrewDayReport.self, from: $0) }
             let changed = report?.changedAt
@@ -48,23 +49,42 @@ enum CrewDayReportFiles {
     /// Something lies here that can't be read: the phone wasn't unlocked since it started.
     static var isLocked: Bool {
         let inside = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        return inside.map { $0.lastPathComponent == routesFile ? $0 : $0.appendingPathComponent(words) }.contains { file in
-            FileManager.default.fileExists(atPath: file.path) && (try? Data(contentsOf: file)) == nil
-        }
+        return inside.map { [routesFile, stopsFile].contains($0.lastPathComponent) ? $0 : $0.appendingPathComponent(words) }
+            .contains { file in
+                FileManager.default.fileExists(atPath: file.path) && (try? Data(contentsOf: file)) == nil
+            }
     }
 
     // MARK: Today's stops
 
     static func routes() -> [CrewDayKeptRoute] {
-        guard let data = try? Data(contentsOf: root.appendingPathComponent(routesFile)) else { return [] }
-        return (try? JSONDecoder().decode([CrewDayKeptRoute].self, from: data)) ?? []
+        list(routesFile)
     }
 
     static func write(_ routes: [CrewDayKeptRoute]) {
-        let file = root.appendingPathComponent(routesFile)
-        if routes.isEmpty {
+        write(list: routes, to: routesFile)
+    }
+
+    // MARK: Stops the server doesn't have
+
+    static func stops() -> [CrewDayKeptStop] {
+        list(stopsFile)
+    }
+
+    static func write(_ stops: [CrewDayKeptStop]) {
+        write(list: stops, to: stopsFile)
+    }
+
+    private static func list<Row: Decodable>(_ name: String) -> [Row] {
+        guard let data = try? Data(contentsOf: root.appendingPathComponent(name)) else { return [] }
+        return (try? JSONDecoder().decode([Row].self, from: data)) ?? []
+    }
+
+    private static func write(list rows: [some Encodable], to name: String) {
+        let file = root.appendingPathComponent(name)
+        if rows.isEmpty {
             try? FileManager.default.removeItem(at: file)
-        } else if let data = try? JSONEncoder().encode(routes) {
+        } else if let data = try? JSONEncoder().encode(rows) {
             _ = write(data, to: file)
         }
     }
