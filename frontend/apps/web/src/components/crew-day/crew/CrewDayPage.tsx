@@ -10,11 +10,13 @@ import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError } from '@/components/money/money';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { toast } from '@/components/ui/toast-store';
+import { useShown } from '../newest';
 import { Busy, Card, Chip, Choice, Field, Problem, Progress, Rows, StateCard, TextArea, When, besideRound, crewButton, dollars, longSheet, quietButton, secondaryButton, toFirstMissing } from '../parts';
 import DatesForm from './DatesForm';
 import HomePanel, { AccessNote, AddressOpens, DoHere, EtaPicker, ExtraPending, mapsPlaceOf, sayOnTheWay, sureToStart, type Step } from './HomePanel';
 import { boundBy } from './pilot';
 import RainMove from './RainMove';
+import { SavingsWaiting } from './SameWork';
 import RouteTime from './RouteTime';
 import OfferPreview from './OfferPreview';
 import { ManagerCall } from './Stop';
@@ -170,7 +172,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const wanted = asked.get('home');
   // From "Grow my Crew Day": its share sheet, or the past customers in it, stands open.
   const opens = asked.get('open');
-  const [day, setDay] = useState<Day | null>(null);
+  const [day, setDay, begin] = useShown<Day | null>(null);
   const [problem, setProblem] = useState('');
   const [sheet, setSheet] = useState<Sheet>(null);
   const [busy, setBusy] = useState('');
@@ -188,7 +190,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const [tax, setTax] = useState<Tax>({ rate: '', none: false });
   const [taxPressed, setTaxPressed] = useState(false);
   const taxBox = useRef<HTMLDivElement>(null);
-  const load = useCallback(() => crewDays.readDay(dayId).then((d) => { setDay(d); setProblem(''); }).catch((error) => setProblem(apiError(error).message)), [dayId]);
+  const load = useCallback(() => { const turn = begin(); return crewDays.readDay(dayId).then((d) => { if (turn.show(d)) setProblem(''); }).catch((error) => { if (turn.wanted()) setProblem(apiError(error).message); }); }, [dayId, begin]);
   useEffect(() => { void load(); const timer = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 30_000); return () => clearInterval(timer); }, [load]);
   useEffect(() => { if (wanted) setHomeId(wanted); }, [wanted]);
   const shareable = day?.can.share;
@@ -279,7 +281,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
           {day.walk_ups && (day.walk_ups.can_change || (day.can_edit && day.walk_ups.why && onDay)) && <WalkUps day={{ ...day, walk_ups: day.walk_ups }} onDay={setDay} />}
           {day.money && day.money.homes > 0 && <MoneyCard money={day.money} day={day} />}
           {day.money && <ByHome day={day} businessId={businessId} />}
-          {(day.can_edit || !onDay) && <Card title="This day"><Rows rows={[{ label: 'Spots', value: `${day.committed} of ${day.capacity} filled` }, ...(day.public_standing ? [{ label: 'Homes read', value: day.public_standing.label }] : []), ...(day.status === 'cancelled' || ['called_off', 'moving'].includes(state.key) ? [] : [{ label: 'Goes ahead', value: day.confirmed || day.commitment === 'guaranteed' ? 'Yes' : `With ${day.min_homes} homes, by ${day.decide_by_text}` }]), { label: 'Booking closes', value: day.booking_closes_text }, ...(day.rain_date ? [{ label: 'Rain date', value: `${day.rain_date.date_text}, ${day.rain_date.window_text}` }] : []), { label: 'Found by', value: day.discoverable ? 'Link and people nearby' : 'Link only' }, { label: 'Invitation opened', value: `${day.invitations_opened} ${day.invitations_opened === 1 ? 'time' : 'times'}` }]} />{day.can_edit && day.tax_text && !askTax && !(day.money && day.money.homes > 0 && day.tax_rate_bp > 0) && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">{day.tax_text}</p>}{day.rain_check && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">Rain date: {day.rain_check.text}</p>}</Card>}
+          {(day.can_edit || !onDay) && <Card title="This day"><Rows rows={[{ label: 'Spots', value: `${day.committed} of ${day.capacity} filled` }, ...(day.public_standing ? [{ label: 'Homes read', value: day.public_standing.label }] : []), ...(day.status === 'cancelled' || ['called_off', 'moving'].includes(state.key) ? [] : [{ label: 'Goes ahead', value: day.confirmed || day.commitment === 'guaranteed' ? 'Yes' : `With ${day.min_homes} homes, by ${day.decide_by_text}` }]), { label: 'Booking closes', value: day.booking_closes_text }, ...(day.rain_date ? [{ label: 'Rain date', value: `${day.rain_date.date_text}, ${day.rain_date.window_text}` }] : []), { label: 'Found by', value: day.discoverable ? 'Link and people nearby' : 'Link only' }, { label: 'Invitation opened', value: `${day.invitations_opened} ${day.invitations_opened === 1 ? 'time' : 'times'}` }]} />{day.can_edit && day.tax_text && !askTax && !(day.money && day.money.homes > 0 && day.tax_rate_bp > 0) && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">{day.tax_text}</p>}{day.rain_check && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">Rain date: {day.rain_check.text}</p>}{day.can_edit && <SavingsWaiting prices={day.price_options} />}</Card>}
           {tools.length > 0 && (
             <Card title={onDay ? 'Run the day' : 'What you can do'}><Tools tools={tools} busy={busy} /></Card>
           )}

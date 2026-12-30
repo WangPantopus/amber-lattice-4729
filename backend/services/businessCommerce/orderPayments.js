@@ -238,12 +238,12 @@ function uuidFrom(key) {
  */
 const settleClosed = async (order) => (await settleEnded(order)).card;
 
-/** The same, answering both halves: { card: as settleClosed, restBack: whether its reward and gift card money are all back }. Never throws. */
+/** The same, answering every part: { card: as settleClosed, giftBack: whether its gift card money is back, reward: orderTender.closedReward }. Never throws. */
 async function settleEnded(order) {
   // Its reward, its gift card's hold (or the tender itself, once taken) and the stamp it earned go back first,
   // whether or not a card was ever asked for anything (Phase C1; never throws, and safe to repeat).
-  const restBack = await tender().settleClosed(order);
-  return { card: await settleCard(order), restBack };
+  const { giftBack, reward } = await tender().settleClosedParts(order);
+  return { card: await settleCard(order), giftBack, reward };
 }
 
 async function settleCard(order) {

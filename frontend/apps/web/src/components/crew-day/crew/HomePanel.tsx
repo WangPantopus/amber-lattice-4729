@@ -13,6 +13,7 @@ import { CaseHistory, CaseReport, OfferBody } from '../Case';
 import { ExtraEnded, TimeLeft } from '../Extra';
 import PhotoPicker, { type PickedPhoto } from '../PhotoPicker';
 import Thread from '../Thread';
+import { useShown } from '../newest';
 import { Busy, Card, Checks, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, crewButton, dollars, quietButton, secondaryButton } from '../parts';
 import { NamedDays } from '../AnotherDay';
 import AgreeToDay, { type AgreeTyped } from './AgreeToDay';
@@ -89,7 +90,7 @@ const today = (zone: string) => new Date().toLocaleDateString('en-CA', { timeZon
 
 /** One home for its crew: what it needs, its private conversation, and every step of its visit. */
 export default function HomePanel({ homeId, first = null, known = null, pilot = null, manager, onChanged, onReported, onClose }: { homeId: string; first?: Step; /** The home as the route shows it: enough to stop work before anything else has loaded. */ known?: crewDays.CrewDayHome | null; /** What the first paid days keep to. */ pilot?: crewDays.CrewDayPilot | null; /** For somebody who only works the route: whom they call. */ manager?: crewDays.CrewDayPhone | null; onChanged: () => void; onReported: () => void; onClose: () => void }) {
-  const [home, setHome] = useState<Home | null>(null);
+  const [home, setHome, begin] = useShown<Home | null>(null);
   const [step, setStep] = useState<Step>(null);
   const [busy, setBusy] = useState('');
   const [problem, setProblem] = useState('');
@@ -105,8 +106,13 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
   const typed = useRef<StopTyped>({});
   const agreeing = useRef<AgreeTyped>({});
   const heading = useRef<HTMLHeadingElement>(null);
-  const load = useCallback(() => { crewDays.readHome(homeId).then((r) => setHome(r.home)).catch((error) => setProblem(apiError(error).message)); }, [homeId]);
-  useEffect(() => { drafts.current.clear(); setHome(null); setStep(first); setProblem(''); setPhotos([]); setText(first === 'cant_get_in' ? OUTSIDE : ''); load(); }, [load, first]);
+  // Why it couldn't be read goes with the next reading that is answered; what a step here was refused for stays.
+  const unread = useRef(false);
+  const load = useCallback(() => {
+    const turn = begin();
+    crewDays.readHome(homeId).then((r) => { if (turn.show(r.home) && unread.current) { unread.current = false; setProblem(''); } }).catch((error) => { if (turn.wanted()) { unread.current = true; setProblem(apiError(error).message); } });
+  }, [homeId, begin]);
+  useEffect(() => { drafts.current.clear(); setHome(null); setStep(first); setProblem(''); setPhotos([]); setText(first === 'cant_get_in' ? OUTSIDE : ''); load(); }, [load, first, setHome]);
   // Opened beside the list, it says which home it is; on a phone the sheet does.
   const shownId = home?.id;
   useEffect(() => { if (shownId && !first && window.matchMedia('(min-width: 1024px)').matches) heading.current?.focus({ preventScroll: true }); }, [shownId, first]);
