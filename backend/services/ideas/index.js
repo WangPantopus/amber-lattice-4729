@@ -155,8 +155,8 @@ const CHOICES = {
     const eat = within(Math.min(PLACES_MS, Math.max(0, ask.until - Date.now())), toEat({ ...ask, shown: [] })).catch(() => null);
     const { of, failed } = await readAll({ order: [PLACES_MS, () => toOrder(ask)] }, ask.until);
     if (failed.length) return { failed };
-    const { ideas, more, seen, late } = of.order;
-    const nothing = () => (late ? say('That time has passed today', 'Try a later one.')
+    const { ideas, more, seen, late, why } = of.order;
+    const nothing = () => (late ? say('That time has passed today', 'Try a later one.') : why ? say(why.title, why.line)
       : say('Nothing we can order for you nearby', `No shop near you takes orders on Pantopus for that${ask.order.most_cents ? ` at ${money(ask.order.most_cents)} or less with tax` : ''} right now.`));
     const change = [button('change', 'Change my ask')];
     if (ideas.length) {
@@ -164,7 +164,8 @@ const CHOICES = {
       const at = ideas[0].starts_at ? DateTime.fromISO(ideas[0].starts_at, { zone: ask.now.zoneName }) : ask.now;
       return { ideas, more, failed: [], nothing, actions: change, heading: ideas[0].look === 'shop' ? 'Something to pick up nearby' : mealHeading(at) };
     }
-    const place = seen ? null : await eat;
+    // Somewhere to eat is no answer to a jar of jam that is sold out.
+    const place = seen || (why && !why.dish) ? null : await eat;
     return { ideas, seen, failed: [], nearest: place?.ideas[0] || place?.nearest?.idea || null, actions: change, nothing };
   },
 
