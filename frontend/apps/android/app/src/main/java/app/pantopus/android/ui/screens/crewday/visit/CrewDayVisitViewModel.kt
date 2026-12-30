@@ -119,7 +119,7 @@ class CrewDayVisitViewModel
                 _payNote.value = note
                 if (mayRefresh) judged(note, answer)
             }
-            val result = answer?.visitAlone()?.takeIf { it is NetworkResult.Success } ?: repository.visit(id)
+            val result = answer?.visitAlone()?.takeIf { it is NetworkResult.Success } ?: quietly(note, repository.visit(id))
             if (result is NetworkResult.Success) {
                 paidMeanwhile(result.data, note)
                 // Nothing was noted any more when this read began: another page of this visit has seen the end of it.
@@ -127,6 +127,21 @@ class CrewDayVisitViewModel
                 if (_payNote.value == null && cardTerms.follow(result.data, began)) clearProblem()
             }
             return result
+        }
+
+        /**
+         * The visit offers nothing that takes money, so the page says nothing of a tap nobody knows the end of, and has no "Check again". It is
+         * asked about here, or that question would come up days later, beside the next payment.
+         */
+        private suspend fun quietly(
+            note: CrewDayPayNote?,
+            visit: NetworkResult<CrewDayVisitDto>,
+        ): NetworkResult<CrewDayVisitDto> {
+            val number = note?.takeIf { !it.known }?.tryId
+            if (number == null || visit !is NetworkResult.Success || visit.data.offersPaying || visit.data.isPaid) return visit
+            val answer = repository.settleTry(id, number)
+            if (mayRefresh) judged(note, answer)
+            return answer.visitAlone().takeIf { it is NetworkResult.Success } ?: visit
         }
 
         /** What a read asks before the visit itself, where the tap in [note] or the bank's page left something open; null for nothing. */
