@@ -42,7 +42,8 @@ struct CrewDayAskDTO: Decodable, Hashable, Identifiable {
     @Kept var kind: String
     /// Who began it: `crew` or `household`.
     @Kept var by: String
-    /// `open`, `offered` while the household decides, then `answered`, `refused`, `ended` or `taken_back`.
+    /// `open`, `offered` while the household decides, `moving` while both agreed and the bank hasn't let the first hold go, then
+    /// `answered`, `refused`, `ended` or `taken_back`.
     @Kept var state: String
     @Kept var title: String
     @KeptPart var text: String?
