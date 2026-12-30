@@ -142,13 +142,19 @@ final class CrewDayPageModel {
         guard isOnDay else { return nil }
         return route?.stops.first { home in
             // One whose finished report is still on this phone is behind the worker already.
-            CrewDayReports.shared.report(of: home.id)?.stage != .waiting
+            // One that was stopped here asks for nothing more until the server has the stop.
+            CrewDayReports.shared.report(of: home.id)?.stage != .waiting && !CrewDayReports.shared.stops.waits(home.id)
                 && home.actions.contains { CrewDayPageModel.steps.contains($0.key) }
         }
     }
 
     /// The steps of a visit, one after the other. A home that was skipped is last on the route, until there is a way in.
     static let steps: Set<String> = ["on_the_way", "start", "done", "access_restored"]
+
+    /// Homes whose work stopped stay in sight: who was told, whether to wait, and what is still missing.
+    var stopped: [CrewDayHomeDTO] {
+        isOnDay ? (route?.stops ?? []).filter(\.isStopped) : []
+    }
 
     /// The homes by what they need; on the day a stop is in the route above, listed once.
     var groups: [CrewDayDetailDTO.Group] {

@@ -77,6 +77,41 @@ async function getPageById(id) {
 }
 
 /**
+ * A cancelled appointment can lead back to the same person's public times. Only the signed-in customer
+ * who chose that person may ask, never a booking recovered by email. This reads no contact details.
+ */
+async function sameProviderFor(userId, bookingId) {
+  const { data: b, error } = await supabaseAdmin.from('Booking')
+    .select('id, owner_id, owner_type, event_type_id, page_id, host_user_id, policy_snapshot, start_at, end_at, updated_at, location_mode')
+    .eq('id', bookingId).eq('owner_type', 'business').eq('status', 'cancelled').eq('created_via', 'public_link')
+    .eq('invitee_user_id', userId).eq('created_by', userId).not('cancelled_by', 'is', null)
+    .is('payment_id', null).is('balance_invoice_id', null).is('package_credit_id', null).is('guest_checkout_token_hash', null)
+    .is('cohost_of_booking_id', null).is('recurrence_group_id', null).is('resource_id', null).maybeSingle();
+  if (error) throw error;
+  if (!b?.host_user_id || !b.event_type_id || !b.page_id || !selectedHostOnly(b) || !b.updated_at) return null;
+  const [et, page] = await Promise.all([getEventTypeById(b.event_type_id), getPageById(b.page_id)]);
+  const publicLink = (row) => row?.owner_type === 'business' && row.owner_id === b.owner_id && /^[a-z0-9][a-z0-9-]{0,63}$/i.test(row.slug || '');
+  if (!publicLink(page) || !page.is_live || page.is_paused || !publicLink(et) || et.page_id !== page.id
+    || !et.is_active || et.visibility !== 'public' || et.assignment_mode !== 'round_robin') return null;
+  // The picker uses today's default length. Never quietly shorten a visit, change terms or reuse a
+  // coupon, a quote or a one-off token. A visit paid for in advance needs its own settlement check.
+  if (Date.parse(b.end_at) - Date.parse(b.start_at) !== et.default_duration * MIN_MS || b.location_mode !== et.location_mode
+    || b.policy_snapshot.price_cents !== 0 || et.deposit_cents || et.no_show_fee_cents
+    || !isDeepStrictEqual(b.policy_snapshot, { ...buildPolicySnapshot(et), selected_host_only: true })) return null;
+  if (await require('../../utils/visibilityPolicy').isUnpublishedBusiness(b.owner_id)) return null;
+  await assertNoBlock(et, userId, "We couldn't check this service.", b.host_user_id);
+  const hosts = await require('./hostChoice').hostChoices(et);
+  const host = hosts.find((h) => h.userId === b.host_user_id)?.view;
+  if (!host) return null;
+  const active = await supabaseAdmin.from('Booking').select('id').eq('invitee_user_id', userId)
+    .eq('event_type_id', et.id).in('status', OPEN).limit(1);
+  if (active.error) throw active.error;
+  if (active.data?.length !== 0) return null;
+  return { booking_id: b.id, updated_at: b.updated_at, page_slug: page.slug, event_type_id: et.id, service_slug: et.slug,
+    host_id: host.id, host_name: host.name };
+}
+
+/**
  * A move keeps the length already booked, including a non-default choice or a quoted visit.
  * Use that length for both the slot picker and the final availability check.
  */
@@ -1996,6 +2031,7 @@ module.exports = {
   otherTimes,
   getBookingContext,
   getEventTypeById,
+  sameProviderFor,
   eventTypeFor,
   // exported for tests
   _internal: { isOverlapViolation, buildPolicySnapshot, pickRoundRobinHost },
