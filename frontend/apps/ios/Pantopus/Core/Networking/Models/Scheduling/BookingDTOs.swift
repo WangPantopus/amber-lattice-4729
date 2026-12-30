@@ -274,6 +274,8 @@ public struct CreateBookingRequest: Encodable, Sendable {
 
 /// Body for `POST /bookings/recurring`. Owner fields spliced in by the builder.
 public struct RecurringBookingRequest: Encodable, Sendable {
+    /// Retries of this request must keep the same seat reservation.
+    public let clientRequestId = UUID().uuidString
     public let eventTypeId: String
     /// 1–52 ISO session start times.
     public let sessions: [String]
@@ -282,6 +284,7 @@ public struct RecurringBookingRequest: Encodable, Sendable {
     public var inviteeTimezone: String?
 
     enum CodingKeys: String, CodingKey {
+        case clientRequestId = "client_request_id"
         case eventTypeId = "event_type_id"
         case sessions
         case inviteeName = "invitee_name"

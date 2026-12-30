@@ -286,7 +286,9 @@ final class RecurringSetupViewModel {
             )
             recordVisits(isos, response: response)
         } catch let error as SchedulingError {
-            if let conflict = SlotConflictItem(error: error) {
+            if error.code == "SERIES_ALREADY_SUBMITTED" {
+                recordVisits(isos, response: nil)
+            } else if let conflict = SlotConflictItem(error: error) {
                 slotConflict = conflict
                 conflictHint = true
                 state = .configuring
