@@ -51,7 +51,9 @@ enum CrewDayMoney {
 
 enum CrewDayErrors {
     static func message(_ error: any Error) -> String {
-        MoneyErrorBody.message(for: error, fallback: "Something went wrong. Please try again.")
+        if error is CrewDayNotStarted { return CrewDayNotStarted.words }
+        if let text = CrewDayTryDTO.from(error)?.text, !text.isEmpty { return text }
+        return MoneyErrorBody.message(for: error, fallback: "Something went wrong. Please try again.")
     }
 
     static func code(_ error: any Error) -> String? {
@@ -62,6 +64,16 @@ enum CrewDayErrors {
     static func next(_ error: any Error) -> String? {
         struct Body: Decodable { let next: String? }
         return MoneyErrorBody.rawBody(of: error).flatMap { try? JSONDecoder().decode(Body.self, from: Data($0.utf8)) }?.next
+    }
+
+    /// Whether the charge may still happen: the server couldn't say, or its answer never came.
+    static func leavesOpen(_ error: any Error) -> Bool {
+        // An answer that came and couldn't be read is none either.
+        switch error as? APIError {
+        case .server, .decoding, .invalidResponse, .retriesExhausted: true
+        case let .transport(underlying): ![.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost].contains(underlying.code)
+        default: error is CancellationError
+        }
     }
 
     static func isGone(_ error: any Error) -> Bool {

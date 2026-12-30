@@ -163,8 +163,8 @@ enum CrewDayEndpoints {
     }
 
     /// `POST /visits/:id/card`: another card, tried at once. Route `backend/routes/crewDays.js:93`.
-    static func card(visit id: String, setupIntentId: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(visit(id))/card", body: ["setup_intent_id": setupIntentId], timeout: 45)
+    static func card(visit id: String, _ body: CrewDayCardBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/card", body: body, timeout: 45)
     }
 
     /// `POST /visits/:id/card-check`: what Stripe says after the bank's approval. Route `backend/routes/crewDays.js:95`.
@@ -229,6 +229,16 @@ enum CrewDayEndpoints {
     static func looksGood(visit id: String, shown: CrewDayPayDTO?) -> Endpoint {
         let body = CrewDayChargeBody(chargeOk: CrewDayChargeOk(shown))
         return Endpoint(method: .post, path: "\(visit(id))/looks-good", body: body, timeout: 45)
+    }
+
+    /// `POST /visits/:id/tries/:number/settle`: what became of that very tap. One that never arrived is closed in the same step.
+    static func settle(visit id: String, number: UUID) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "\(visit(id))/tries/\(number.uuidString.lowercased())/settle",
+            body: [String: String](),
+            timeout: 45
+        )
     }
 
     /// `POST /visits/:id/pay`: a payment that waits, on the card that is saved. It may answer with the bank's own approval.
