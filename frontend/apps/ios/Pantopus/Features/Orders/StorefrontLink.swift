@@ -135,7 +135,7 @@ struct StorefrontLink: Equatable {
         let wanted = Set(entry.options)
         var options: [StorefrontBagOption] = []
         for group in item.options {
-            let picked = group.options.filter { wanted.contains($0.id) }
+            let picked = group.left.filter { wanted.contains($0.id) }
             guard picked.count <= group.maxSelect, !group.required || !picked.isEmpty else { return nil }
             options += picked.map { StorefrontBagOption(id: $0.id, name: $0.name, priceDeltaCents: $0.priceDeltaCents) }
         }

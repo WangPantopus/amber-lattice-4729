@@ -97,7 +97,7 @@ class SchedulingHubViewModelTest {
     private fun page(
         slug: String? = "maria-k",
         paused: Boolean = false,
-    ) = BookingPageResponse(BookingPageDto(id = "p1", slug = slug, isPaused = paused, timezone = "America/New_York"))
+    ) = BookingPageResponse(BookingPageDto(id = "p1", slug = slug, isLive = true, isPaused = paused, timezone = "America/New_York"))
 
     private fun stubFetch(eventTypes: List<EventTypeDto>) {
         coEvery { repo.getBookingPage(any()) } returns NetworkResult.Success(page())

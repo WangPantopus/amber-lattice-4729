@@ -15,6 +15,11 @@ enum CrewDayEndpoints {
         "\(base)/visits/\(id)"
     }
 
+    /// `GET /api/ai/health`: whether Ask Pantopus can read Crew Days. Route `backend/routes/ai.js`.
+    static var askReads: Endpoint {
+        Endpoint(method: .get, path: "/api/ai/health", timeout: 8, retries: false)
+    }
+
     // MARK: The invitation
 
     /// `GET /public/:code`. Route `backend/routes/crewDays.js:38`.
@@ -291,6 +296,16 @@ enum CrewDayEndpoints {
     /// `PUT /visits/:id/photos`: the photos for its price. Route `backend/routes/crewDays.js:106`.
     static func photos(visit id: String, paths: [String]) -> Endpoint {
         Endpoint(method: .put, path: "\(visit(id))/photos", body: ["photo_paths": paths])
+    }
+
+    /// `POST /visits/:id/uploads/left-out`, or a crew's `/homes/:id/…`: a photo that isn't wanted any more goes from the
+    /// storage, unless something of the visit still names it a while later.
+    static func leftOut(_ path: String, of place: CrewDayPhotoPlace) -> Endpoint {
+        let whose = switch place {
+        case let .price(id), let .report(id): visit(id)
+        case let .work(id), let .extra(id), let .answer(id): "\(base)/homes/\(id)"
+        }
+        return Endpoint(method: .post, path: "\(whose)/uploads/left-out", body: ["path": path])
     }
 
     /// `POST /visits/:id/reminder`: one reminder, in half a year or a year. Route `backend/routes/crewDays.js`.

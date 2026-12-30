@@ -86,6 +86,9 @@ async function offerHome(day, given, proposal) {
     /* eslint-disable no-await-in-loop -- the next try only after something else changed the home, a stop above all */
     if (attempt) booking = await bookings().loadBooking(given.id);
     const { kept, closed = {} } = caseMoves(booking);
+    // Its bank is still being asked about an earlier hold: that goes on, whatever date comes next. Until it has answered no card is asked for the new one.
+    const { letting_go: asked } = booking.proposal || {};
+    if (asked) kept.letting_go = { ...asked, lost: true };
     try {
       moved = await bookings().transition(booking, ['booked', 'new_dates', 'on_the_way'], { status: 'new_dates', proposal: { ...proposal, ...kept }, ...closed, new_date_choice: null, eta_start: null, eta_end: null,
         gate_ready_at: null, reminder_sent_at: null, route_position: null }, (q) => q.is('started_at', null).eq('updated_at', booking.updated_at));
@@ -181,7 +184,7 @@ async function answerDate(bookingId, who, body = {}) {
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'date_picked', data: { id: proposal.id, ...pick }, visibleTo: 'both' });
   await notices.dateAnswered(day, updated).catch(() => {});
   // A date within two days is held for now, as at any reservation.
-  if (rules.hoursUntil(pick.date, pick.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS) return (await money.placeHold(updated, day).catch(() => null)) || updated;
+  if (rules.hoursUntil(pick.date, pick.window_start, day.timezone) <= rules.holdHours(day)) return (await money.placeHold(updated, day).catch(() => null)) || updated;
   return updated;
 }
 

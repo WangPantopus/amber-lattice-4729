@@ -4,8 +4,8 @@
  * How many homes a day can really take (docs/product/crew-day/README.md, D03). A day never sells more visits than fit.
  *
  *  - The minutes the crew set for one home, its way there included, go into each free stretch of the window. What is left of two stretches is
- *    never added up. A day whose crew said no minutes goes by its places alone. A pilot day is meant to
- *    open only with them (RULES.asked).
+ *    never added up. A day whose crew said no minutes goes by its places alone. A pilot day opens
+ *    only with them (RULES.asked).
  *  - `capacity` on the day is always the number that holds now. The database counts the last place against it under a lock, on however many
  *    servers. When another job takes time away later it goes down, never below the homes that reserved; when the job goes, it comes back.
  *  - Beside it, in `pilot.places`: { known, wanted?, room?, none?, jobs? }. `known`: the jobs that stood on the calendar when the day opened, which
@@ -22,12 +22,12 @@ const store = require('./store');
 
 const { CrewDayError } = rules;
 // `minutes`: on a pilot day they count from the start, beside its other jobs. `calendar`: other jobs take places away.
-// `asked`: a pilot crew has to say them. Off until the forms of all three apps show the field, for days and for offers: until then most would send none, and
-// no pilot crew could open a day or offer one. It has to be on before any paid day.
-const RULES = { minutes: true, calendar: true, asked: false };
+// `asked`: a pilot crew has to say them, for a day and for an offer. An app from before the field sends none, and its crew reads the sentence below. What is open already stays as it is.
+const RULES = { minutes: true, calendar: true, asked: true };
 /** While the pilot runs, a crew that takes part in it: one team. */
 const inPilot = (businessUserId) => RULES.minutes && require('./switches').RULES.in_pilot && pilot.takesPart(businessUserId);
-const keyOf = (job) => `${job.id}:${job.start}-${job.end}`;
+// Homes that moved to the same hours are one job, known as long as one of those that were there stands.
+const keysOf = (job) => (job.ids || [job.id]).map((id) => `${id}:${job.start}-${job.end}`);
 const nowOf = (day) => day?.pilot?.places || {};
 /** Places for somebody new, given how many homes have one. */
 const leftOf = (day, committed) => (nowOf(day).none ? 0 : Math.max(0, day.capacity - committed));
@@ -70,7 +70,7 @@ async function atOpening(day, { asSent = false } = {}) {
     return {};
   }
   const jobs = await jobsOf(day);
-  if (!inPilot(day.business_user_id)) return { places: { known: jobs.map(keyOf) } };
+  if (!inPilot(day.business_user_id)) return { places: { known: jobs.flatMap(keysOf) } };
   const fits = fitting(day, jobs);
   // An offer that a home chose already: it opens with what it said, and the number goes down by itself.
   if (day.capacity > fits && !asSent) throw new CrewDayError(422, 'VALIDATION', `${fits ? `Only ${homes(fits)} of ${day.minutes_per_home} minutes ${fits === 1 ? 'fits' : 'fit'} that day.` : `No home of ${day.minutes_per_home} minutes fits that day.`}${because(jobs)}`, { field: 'capacity' });
@@ -85,8 +85,8 @@ async function worked(day) {
   const [jobs, rows] = await Promise.all([jobsOf(day), store.bookingsByDay([day.id]).then((all) => (all.get(String(day.id)) || []).filter((b) => rules.COMMITTED.includes(b.status)))]);
   const was = nowOf(day);
   // A day from before this was kept: what stands on the calendar now was there.
-  const known = was.known || (pilot.binds(day) ? [] : jobs.map(keyOf));
-  const later = jobs.filter((job) => !known.includes(keyOf(job)));
+  const known = was.known || (pilot.binds(day) ? [] : jobs.flatMap(keysOf));
+  const later = jobs.filter((job) => !keysOf(job).some((key) => known.includes(key)));
   const wanted = was.wanted || day.capacity;
   const [here, away] = [rows.filter((b) => b.service_date === day.service_date), rows.filter((b) => b.service_date !== day.service_date)];
   // A home that moved to another date keeps its place in the count, and takes no time here.
@@ -121,14 +121,20 @@ async function keep(given) {
   throw store.unavailable('places', new Error('it kept changing'));
 }
 
-/** The crew sets another number on a day that is open: { capacity, pilot }, or nothing when it is the number that stands. */
-async function change(day, capacity) {
-  if (capacity === day.capacity || !day.minutes_per_home) return { capacity };
+/**
+ * The crew sets another number on a day that is open: { capacity, pilot }, or nothing when it is the number that stands. `minutes`: what the longest kind of home
+ * takes from now on, when that changes with it: then the number that stands has to fit as well.
+ */
+async function change(given, capacity, minutes = given.minutes_per_home) {
+  const longer = minutes > (given.minutes_per_home || 0);
+  if (!minutes || (capacity === given.capacity && !longer)) return { capacity };
+  const day = { ...given, minutes_per_home: minutes };
   const { later } = await worked(day);
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => rules.COMMITTED.includes(b.status));
   const fits = fitting(day, later, rows.filter((b) => b.service_date === day.service_date)) + rows.filter((b) => b.service_date !== day.service_date).length;
   // Fewer than before is always possible.
-  if (capacity > day.capacity && capacity > fits) throw new CrewDayError(422, 'VALIDATION', `${fits ? `Only ${homes(fits)} of ${day.minutes_per_home} minutes ${fits === 1 ? 'fits' : 'fit'} that day.` : `No other home of ${day.minutes_per_home} minutes fits that day.`}${because(later)}`, { field: 'capacity' });
+  if ((capacity > day.capacity || longer) && capacity > fits) throw new CrewDayError(422, 'VALIDATION', `${fits ? `Only ${homes(fits)} of ${day.minutes_per_home} minutes ${fits === 1 ? 'fits' : 'fit'} that day.` : `No other home of ${day.minutes_per_home} minutes fits that day.`}${because(later)}`, { field: 'capacity' });
+  if (capacity === day.capacity) return { capacity };
   const { wanted: _wanted, room: _room, none: _none, jobs: _jobs, ...rest } = nowOf(day);
   return { capacity, pilot: { ...(day.pilot || {}), places: rest } };
 }
