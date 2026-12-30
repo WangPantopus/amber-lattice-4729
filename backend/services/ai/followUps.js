@@ -29,6 +29,10 @@ const { resolveNotificationTimezone } = require('../context/locationResolver');
 const { isUuid, clip, homesOf, zoneOr } = require('./assistantKit');
 const pauses = require('./pauses');
 
+// Older workers claim every waiting follow_up, including kinds they don't understand.
+// Use a separate origin for recurring orders, but share the buyer's limits and controls.
+const ORDER_KIND = 'order_reminder';
+const ORIGINS = ['follow_up', ORDER_KIND];
 const WAITING_LIMIT = 10;
 const MIN_AHEAD_MS = 10 * 60 * 1000;
 const MAX_AHEAD_DAYS = 30;
@@ -100,7 +104,7 @@ async function readSubject(subject, user) {
 
 async function waitingCount(userId) {
   const { count, error } = await supabaseAdmin.from('AgentRequest').select('id', { count: 'exact', head: true })
-    .eq('user_id', userId).eq('origin', 'follow_up').eq('status', 'waiting');
+    .eq('user_id', userId).in('origin', ORIGINS).eq('status', 'waiting');
   if (error) throw new Error(`Follow-ups count failed: ${error.message}`);
   return count || 0;
 }
@@ -139,7 +143,7 @@ async function draftFollowUp(args, ctx) {
 async function ownFollowUp(userId, id) {
   if (!isUuid(id)) return null;
   const { data, error } = await supabaseAdmin.from('AgentRequest').select(FIELDS)
-    .eq('id', id).eq('user_id', userId).eq('origin', 'follow_up').maybeSingle();
+    .eq('id', id).eq('user_id', userId).in('origin', ORIGINS).maybeSingle();
   if (error) throw new Error(`Follow-up read failed: ${error.message}`);
   return data;
 }
@@ -160,7 +164,7 @@ const view = (row) => ({ id: row.id, summary: row.summary, due_at: new Date(row.
 
 async function listWaiting(userId) {
   const { data, error } = await supabaseAdmin.from('AgentRequest').select(FIELDS)
-    .eq('user_id', userId).eq('origin', 'follow_up').eq('status', 'waiting')
+    .eq('user_id', userId).in('origin', ORIGINS).eq('status', 'waiting')
     .order('due_at', { ascending: true }).limit(WAITING_LIMIT + 5);
   if (error) throw new Error(`Follow-ups read failed: ${error.message}`);
   return (data || []).map(view);
@@ -247,7 +251,6 @@ function setFromCard(userId, cardId) {
   return underLimit(userId, () => saveCard(userId, cardId));
 }
 
-const ORDER_KIND = 'order_reminder';
 const PERIODS = [7, 14, 28];
 const ORDER_WINDOW = 10 * 60 * 1000;
 const orderReminder = (row) => row.kind === ORDER_KIND;
@@ -296,7 +299,7 @@ async function setForOrder(userId, orderId, { requestId, everyDays, endsOn } = {
     if (answer === 'unknown' || Date.now() - started > 90000) throw new FollowUpError(503, 'REMINDER_UNAVAILABLE', 'Please try again in a moment.');
     if (answer !== 'go') throw new FollowUpError(409, 'REMINDER_NOT_READY', 'A reminder is unavailable for this order.');
     const { data: row, error } = await supabaseAdmin.from('AgentRequest').insert({
-      id: requestId, user_id: userId, origin: 'follow_up', kind: ORDER_KIND, status: 'waiting',
+      id: requestId, user_id: userId, origin: ORDER_KIND, kind: ORDER_KIND, status: 'waiting',
       summary: 'Order again', subject, due_at: due,
     }).select(FIELDS).single();
     if (error?.code === '23505') throw conflict;
@@ -316,6 +319,7 @@ async function saveCard(userId, cardId, attempt = 0) {
   if (!step) throw unknown;
   if (isUuid(step.result?.ref)) {
     const earlier = await ownFollowUp(userId, step.result.ref);
+    if (earlier && orderReminder(earlier)) throw unknown;
     if (earlier) return { status: 200, follow_up: view(earlier) };
   }
   const stored = step.payload?.follow_up || {};
@@ -355,7 +359,7 @@ async function cancel(userId, id) {
   const at = new Date().toISOString();
   const { data, error } = await supabaseAdmin.from('AgentRequest')
     .update({ status: 'cancelled', closed_at: at, updated_at: at })
-    .eq('id', isUuid(id) ? id : '00000000-0000-0000-0000-000000000000').eq('user_id', userId).eq('origin', 'follow_up').eq('status', 'waiting')
+    .eq('id', isUuid(id) ? id : '00000000-0000-0000-0000-000000000000').eq('user_id', userId).in('origin', ORIGINS).eq('status', 'waiting')
     .select(FIELDS);
   if (error) throw new Error(`Follow-up cancel failed: ${error.message}`);
   const row = (data && data[0]) || await ownFollowUp(userId, id);
@@ -485,7 +489,7 @@ async function runFollowUps({ now = Date.now() } = {}) {
   // While the assistant is off nothing is claimed; follow-ups keep waiting.
   if (isAssistantOff()) return { claimed: 0, sent: 0 };
   const { data: due, error } = await pauses.dueRows('user_id', (select) => supabaseAdmin.from('AgentRequest').select(select(FIELDS))
-    .eq('origin', 'follow_up').eq('status', 'waiting').lte('due_at', new Date(now).toISOString())
+    .in('origin', ORIGINS).eq('status', 'waiting').lte('due_at', new Date(now).toISOString())
     .order('due_at', { ascending: true }).limit(BATCH));
   if (error) throw new Error(`Due follow-ups read failed: ${error.message}`);
   let claimed = 0;
@@ -558,7 +562,7 @@ async function runFollowUps({ now = Date.now() } = {}) {
 async function closeMissed(userId, now = new Date()) {
   const at = now.toISOString();
   const { data, error: readError } = await supabaseAdmin.from('AgentRequest').select(FIELDS)
-    .eq('user_id', userId).eq('origin', 'follow_up').eq('kind', ORDER_KIND).eq('status', 'waiting').lte('due_at', at);
+    .eq('user_id', userId).in('origin', ORIGINS).eq('kind', ORDER_KIND).eq('status', 'waiting').lte('due_at', at);
   if (readError) throw new Error('Missed reminder dates unavailable');
   for (const row of data || []) await advanceOrder(row, now.getTime(), { error: 'paused' });
   const { error } = await supabaseAdmin.from('AgentRequest').update({ status: 'couldnt', outcome: { error: 'paused' }, closed_at: at, updated_at: at })

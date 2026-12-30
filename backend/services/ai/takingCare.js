@@ -438,7 +438,7 @@ async function receipts(userId, { from = null, to = null, after = null, limit, n
   const [runs, cards] = await Promise.all([
     between(supabaseAdmin.from('AgentRequest').select('id, origin, kind, status, summary, subject, outcome, closed_at, rule_id, rule:rule_id(kind, config)')
       .eq('user_id', userId).in('status', ['done', 'couldnt'])
-      .or(`origin.eq.follow_up,and(origin.eq.rule,kind.in.(${[...DONE_RULES, ...dealRows.RUN_KINDS].join(',')})),and(origin.eq.nudge,kind.eq.${ALERT_NUDGE}),and(kind.eq.${homeAsks.KIND},status.eq.done)`), 'closed_at', 'request'),
+      .or(`origin.eq.follow_up,origin.eq.order_reminder,and(origin.eq.rule,kind.in.(${[...DONE_RULES, ...dealRows.RUN_KINDS].join(',')})),and(origin.eq.nudge,kind.eq.${ALERT_NUDGE}),and(kind.eq.${homeAsks.KIND},status.eq.done)`), 'closed_at', 'request'),
     between(supabaseAdmin.from('AgentStep').select('id, name, title:payload->>title, result, done_at')
       .eq('user_id', userId).eq('type', 'proposal').eq('status', 'done').in('name', Object.keys(CARD_WORDS)), 'done_at', 'card'),
   ]);
@@ -478,7 +478,7 @@ async function worded(page, now) {
     const opened = isUuid(run.outcome?.notification_id) ? `${linkFor('assistant')}?nudge=${run.outcome.notification_id}` : null;
     // Who ticked it off isn't known, so nobody is named.
     if (run.kind === homeAsks.KIND) return out(run.kind, 'The bins are out', time);
-    if (run.origin === 'follow_up') {
+    if (run.origin === 'follow_up' || run.origin === 'order_reminder') {
       if (run.kind === 'order_reminder' && isUuid(run.subject?.id)) {
         const sent = done && isUuid(run.outcome?.notification_id);
         return out('check_back', 'Order reminders ended', sent ? `Last reminder at ${time}` : 'No more reminders scheduled.',
