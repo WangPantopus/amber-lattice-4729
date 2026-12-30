@@ -136,7 +136,7 @@ class CrewDayVisitViewModel
 
         private val _payChecked = MutableStateFlow(false)
 
-        /** Read since, and still unknown. */
+        /** The person had it checked, and it is still unknown. */
         val payChecked: StateFlow<Boolean> = _payChecked.asStateFlow()
 
         private val _checking = MutableStateFlow(false)
@@ -159,10 +159,7 @@ class CrewDayVisitViewModel
         ) {
             if (!_payUnknown.value || note == null || note != notes.of(id)) return
             val waits = CrewDayPayTap.entries.any { it.name == note.kind && it.waits(now) }
-            if (waits && early) {
-                _payChecked.value = true
-                return
-            }
+            if (waits && early) return
             notes.forget(id)
             _payUnknown.value = false
             if (waits) say(NOT_THROUGH) else clearProblem()
@@ -173,8 +170,17 @@ class CrewDayVisitViewModel
             _checking.value = true
             viewModelScope.launch {
                 refresh()
+                _payChecked.value = _payUnknown.value
                 _checking.value = false
             }
+        }
+
+        /** The [tap] is on the disk before its request goes out. Where that can't be, nothing goes out, and the page says so. */
+        private suspend fun noted(tap: CrewDayPayTap): Boolean {
+            if (notes.keep(id, tap.name) && notes.of(id) != null) return true
+            working(null)
+            say(NOT_STARTED)
+            return false
         }
 
         /** One tap that takes money. Refused, it says why, as any step; without an answer the visit is read before anything else. */
@@ -186,8 +192,8 @@ class CrewDayVisitViewModel
             if (busy.value != null || _payUnknown.value) return
             clearProblem()
             working(key)
-            notes.keep(id, tap.name)
             viewModelScope.launch {
+                if (!noted(tap)) return@launch
                 when (val result = call()) {
                     is NetworkResult.Success -> {
                         notes.forget(id)
@@ -389,8 +395,8 @@ class CrewDayVisitViewModel
             if (_payUnknown.value) return
             clearProblem()
             working(PAY)
-            notes.keep(id, CrewDayPayTap.Pay.name)
             viewModelScope.launch {
+                if (!noted(CrewDayPayTap.Pay)) return@launch
                 when (val result = repository.pay(id, shown.yes())) {
                     is NetworkResult.Success -> {
                         notes.forget(id)
@@ -657,9 +663,10 @@ class CrewDayVisitViewModel
             val waited = visit?.waitsForCard == true
             clearProblem()
             working(CARD)
-            cardTerms.sending()
-            if (cardTerms.read.value?.pays == true) notes.keep(id, CrewDayPayTap.Card.name)
+            val pays = cardTerms.read.value?.pays == true
             viewModelScope.launch {
+                if (pays && !noted(CrewDayPayTap.Card)) return@launch
+                cardTerms.sending()
                 when (val result = repository.changeCard(id, CrewDayCardBody(card, yes = terms.yes()))) {
                     is NetworkResult.Success -> {
                         notes.forget(id)
@@ -860,6 +867,8 @@ class CrewDayVisitViewModel
             private val CARD_REFUSED = setOf(CARD_DECLINED, "PAYMENT_METHOD_INVALID")
 
             private const val NOT_THROUGH = "This hasn't gone through. You can try again."
+            private const val NOT_STARTED =
+                "This couldn't start, because your phone couldn't save it first. Nothing was sent. Free up some space, then try again."
             private const val LOOKS_GOOD = "looks_good"
             private const val EXTRA_YES = "approve_extra"
 
