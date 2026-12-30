@@ -31,11 +31,22 @@ async function getDayByCode(code) {
   return data || null;
 }
 
+// The database answers with at most so many rows and doesn't say when it left some out (max_rows in supabase/config.toml).
+const MOST_ROWS = 1000;
+/** All rows of these ids. An answer that came back full may be cut off: it is read again in halves, and for one id alone it counts as unread. */
+async function wholePart(ids, read) {
+  const answer = await read(ids);
+  if (answer.error || (answer.data || []).length < MOST_ROWS) return answer;
+  if (ids.length < 2) return { data: null, error: { message: 'More rows than one answer holds' } };
+  const half = Math.ceil(ids.length / 2);
+  const [first, second] = await Promise.all([wholePart(ids.slice(0, half), read), wholePart(ids.slice(half), read)]);
+  return { data: [...(first.data || []), ...(second.data || [])], error: first.error || second.error || null };
+}
 /** A long list of ids is asked for in parts: they travel in the address of the request, which has a limit. */
 async function inParts(ids, size, read) {
   const parts = [];
   for (let i = 0; i < ids.length; i += size) parts.push(ids.slice(i, i + size));
-  const answers = await Promise.all(parts.map(read));
+  const answers = await Promise.all(parts.map((part) => wholePart(part, read)));
   const failed = answers.find((one) => one.error);
   return { data: answers.flatMap((one) => one.data || []), error: failed ? failed.error : null };
 }

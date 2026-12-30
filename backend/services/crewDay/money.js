@@ -255,7 +255,9 @@ const busyNow = () => new CrewDayError(409, 'CHANGED', 'Your card is being check
  */
 async function releaseUnrecorded(invoice, booking) {
   const customerId = cards.paysAsGuest(booking) ? booking.card_customer_id : await stripeService().getOrCreateCustomer(booking.household_user_id);
-  if (customerId) await stripeService().cancelUnrecordedIntents({ customerId, invoiceId: invoice.id, since: invoice.created_at });
+  // Without it nobody can say what the bank has.
+  if (!customerId) throw store.unavailable('hold_customer', new Error('no customer to ask about'));
+  await stripeService().cancelUnrecordedIntents({ customerId, invoiceId: invoice.id, since: invoice.created_at });
 }
 
 function cardFailure(err) {
@@ -967,11 +969,11 @@ async function runHolds({ now = new Date() } = {}) {
  * let go on the way. False while the bank doesn't answer for one of them: until then nobody knows whether a hold exists.
  */
 async function allKnown(booking, { cents = null, since = null } = {}) {
-  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, status, payment_id, total_cents, created_at').eq('crew_day_booking_id', booking.id).neq('status', 'paid').order('created_at').limit(100);
-  if (error) throw store.unavailable('holds_known', error);
+  // All of them, page by page and by id: one that was left out would be a hold nobody asked about.
+  const invoices = await clock.everyRow(() => supabaseAdmin.from('BusinessInvoice').select('id, status, payment_id, total_cents, created_at').eq('crew_day_booking_id', booking.id).neq('status', 'paid'), 'holds_known');
   // Of extra work only its own: another card check of this home may be under way. A minute for clocks that differ.
   const about = (one) => cents === null || (one.total_cents === cents && Date.parse(one.created_at) >= Date.parse(since) - 60 * 1000);
-  for (const invoice of (data || []).filter((one) => !invoicesOf(booking).includes(one.id) && about(one))) {
+  for (const invoice of invoices.filter((one) => !invoicesOf(booking).includes(one.id) && about(one))) {
     /* eslint-disable no-await-in-loop -- a few */
     if (!invoice.payment_id && invoice.status === 'void') continue; // eslint-disable-line no-continue
     try {
