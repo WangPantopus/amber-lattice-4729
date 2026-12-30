@@ -180,16 +180,12 @@ async function crowdForMadeUpName(latitude, longitude) {
 // by comparing two reads. A home-based business is never measured around its private address: its center is the
 // middle of its geohash-5 cell (about 5 km square) and its 1-mile radius is left out.
 
-const METERS_PER_MILE = 1609.344;
 const EARTH_RADIUS_MILES = 3958.7613;
 const POTENTIAL_RADII_MILES = Object.freeze([1, 3, 5]);
 const HOME_BASED_MIN_RADIUS_MILES = 3;
 const POTENTIAL_DEFAULT_RADIUS_MILES = 3;
 // The largest radius a caller may ask for (bounds the cells read in one query).
 const POTENTIAL_MAX_RADIUS_MILES = 10;
-// Local category demand: the asks of the last 30 days within the business's service radius, at least this far.
-const DEMAND_MIN_RADIUS_MILES = 5;
-const DEMAND_MAX_RADIUS_MILES = 25;
 const DEMAND_WINDOW_DAYS = 30;
 // Below this many asks the count isn't shown, only that there are a few.
 const DEMAND_SHOWN_MIN = 5;
@@ -274,19 +270,16 @@ function cellsWithin(lat, lng, miles) {
  *   and the center is the middle of its geohash-5 cell.
  * - One indexed read of NeighborhoodPreview for every radius (the cells of the largest one), summed per radius by
  *   cell-center distance.
- * - Local category demand (open asks in its categories, last 30 days, within max(service radius, 5) mi of the same
- *   center), banded by bandCategoryDemand, when categories are given.
+ * - Category demand stays unavailable until the source counts distinct people making public requests.
  *
- * Fails closed: a read that fails answers null (no numbers at all), never a guess.
+ * Fails closed on a read error.
  *
- * @param {{ latitude: number, longitude: number, isHomeBased?: boolean, radiiMiles?: number[],
- *   categories?: string[]|null, serviceRadiusMiles?: number|null }} input
+ * @param {{ latitude: number, longitude: number, isHomeBased?: boolean, radiiMiles?: number[] }} input
  * @returns {Promise<null | { is_home_based: boolean, default_radius_miles: number,
  *   radii: Array<{ radius_miles: number, tier: string, count_floor: number|null, display: string }>,
  *   category_demand_30d: { tier: string, count: number|null, display: string } | null }>}
  */
-async function localPotentialForBusiness({ latitude, longitude, isHomeBased = false, radiiMiles = POTENTIAL_RADII_MILES,
-  categories = null, serviceRadiusMiles = null } = {}) {
+async function localPotentialForBusiness({ latitude, longitude, isHomeBased = false, radiiMiles = POTENTIAL_RADII_MILES } = {}) {
   const lat = Number(latitude);
   const lng = Number(longitude);
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
@@ -301,20 +294,8 @@ async function localPotentialForBusiness({ latitude, longitude, isHomeBased = fa
   const defaultRadius = radii.includes(POTENTIAL_DEFAULT_RADIUS_MILES) ? POTENTIAL_DEFAULT_RADIUS_MILES : radii[0];
   try {
     const cells = cellsWithin(center.latitude, center.longitude, radii[radii.length - 1]);
-    const wantDemand = Array.isArray(categories) && categories.some((c) => typeof c === 'string' && c.trim());
-    const demandMiles = Math.min(DEMAND_MAX_RADIUS_MILES, Math.max(DEMAND_MIN_RADIUS_MILES, Number(serviceRadiusMiles) || 0));
-    const [counts, demand] = await Promise.all([
-      supabaseAdmin.rpc('neighborhood_preview_cell_counts', { p_cells: cells.map((c) => c.geohash) }),
-      wantDemand ? supabaseAdmin.rpc('local_ask_demand_count', {
-        p_latitude: center.latitude,
-        p_longitude: center.longitude,
-        p_radius_m: demandMiles * METERS_PER_MILE,
-        p_categories: categories.filter((c) => typeof c === 'string' && c.trim()).slice(0, 20),
-        p_since: new Date(Date.now() - DEMAND_WINDOW_DAYS * 86400000).toISOString(),
-      }) : { data: null, error: null },
-    ]);
+    const counts = await supabaseAdmin.rpc('neighborhood_preview_cell_counts', { p_cells: cells.map((c) => c.geohash) });
     if (counts.error) throw new Error(counts.error.message);
-    if (demand.error) throw new Error(demand.error.message);
     const distance = new Map(cells.map((c) => [c.geohash, c.miles]));
     const sums = radii.map(() => 0);
     for (const row of counts.data || []) {
@@ -327,7 +308,7 @@ async function localPotentialForBusiness({ latitude, longitude, isHomeBased = fa
       is_home_based: homeBased,
       default_radius_miles: defaultRadius,
       radii: radii.map((r, i) => ({ radius_miles: r, ...bandVerifiedHomes(sums[i]) })),
-      category_demand_30d: wantDemand ? bandCategoryDemand(demand.data) : null,
+      category_demand_30d: null,
     };
   } catch (err) {
     logger.warn('placeDensityReader: localPotentialForBusiness failed', { error: err.message });
