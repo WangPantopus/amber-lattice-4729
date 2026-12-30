@@ -773,6 +773,46 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
 
 const BARE_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+// Project an already authorized worker's day. Keep only times, even when the
+// selected visit also has a destination. An incomplete day is not a free day.
+function dayBrief(day, nowMs) {
+  const { date, timezone, visits, busy } = day || {};
+  if (typeof date !== 'string' || !BARE_DATE.test(date) || typeof timezone !== 'string' || !IANAZone.isValidZone(timezone)
+    || !Array.isArray(visits) || !Array.isArray(busy) || !Number.isSafeInteger(nowMs) || !Number.isFinite(new Date(nowMs).getTime())) return null;
+  const start = DateTime.fromISO(date, { zone: timezone }).startOf('day');
+  if (!start.isValid || start.year < 1 || start.toISODate() !== date) return null;
+  const from = start.toMillis();
+  const to = start.plus({ days: 1 }).startOf('day').toMillis();
+
+  // myDay emits UTC instants with milliseconds. Reject ambiguous or normalized dates.
+  const instant = (value) => {
+    const ms = typeof value === 'string' ? Date.parse(value) : NaN;
+    return Number.isFinite(ms) && new Date(ms).toISOString() === value ? ms : NaN;
+  };
+  let next = null;
+  let nextStart = Infinity;
+  for (const visit of visits) {
+    const { start_at, end_at } = visit || {};
+    const begin = instant(start_at);
+    const end = instant(end_at);
+    // Overnight visits count on both days. A visit already underway isn't next.
+    if (!(begin < end && begin < to && end > from)) return null;
+    if (begin > nowMs && begin < nextStart) {
+      next = { start_at, end_at };
+      nextStart = begin;
+    }
+  }
+  const blocks = [];
+  for (const block of busy) {
+    const { start_at, end_at } = block || {};
+    const begin = instant(start_at);
+    const end = instant(end_at);
+    if (!(from <= begin && begin < end && end <= to)) return null;
+    blocks.push({ start_at, end_at });
+  }
+  return { date, timezone, confirmed_visits: visits.length, next, busy: blocks };
+}
+
 /**
  * When a range that was asked for begins, or ends (`end`). A date with no time ("2026-12-31") is that whole day in `zone`,
  * the time zone of whoever asked (UTC when they name none); anything else is the instant it says.
@@ -944,6 +984,7 @@ module.exports = {
   businessHosts,
   schedulesSetBy,
   isUntouchedSchedule,
+  dayBrief,
   // exported for unit tests:
   _internal: {
     mergeIntervals,
