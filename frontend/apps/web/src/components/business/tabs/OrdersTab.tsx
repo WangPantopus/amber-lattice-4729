@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { PackageCheck, Settings2, Store, Tags, X } from 'lucide-react';
 import { storefrontOrders } from '@pantopus/api';
@@ -10,6 +11,7 @@ import { apiError } from '@/components/money/money';
 import Drawer from '@/components/storefront/Drawer';
 import { clockTime } from '@/components/storefront/storeWords';
 import DeclineSheet from '../orders/DeclineSheet';
+import DeliverySettings from '../orders/DeliverySettings';
 import OrderingSettings from '../orders/OrderingSettings';
 import OrderTicket, { type TicketChange } from '../orders/OrderTicket';
 import PauseMenu from '../orders/PauseMenu';
@@ -53,6 +55,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   onOrderClosed?: () => void;
 }) {
   const queue = useActiveQueue(businessId, live.live);
+  // The shop's own delivery: a page of its own within Orders.
+  const onDelivery = useSearchParams().get('panel') === 'delivery';
   const [view, setView] = useState<View | null>(openRefunds ? 'refunds' : null);
   const closed = useClosedQueue(businessId, view === 'completed');
   // Nothing on a server that takes no orders for later, nor for a business that doesn't and has none.
@@ -133,6 +137,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   const empty = VIEWS.find((row) => row.key === shownView)!.empty;
   // Ordering is on and nothing on the page can be ordered: that is not taking orders.
   const nothingToOrder = settings?.ordering_enabled === true && settings.orderable_items === 0;
+
+  if (onDelivery) return <DeliverySettings businessId={businessId} />;
 
   return (
     <div className="space-y-4" data-testid="orders-tab">

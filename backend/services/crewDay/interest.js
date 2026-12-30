@@ -205,6 +205,7 @@ async function leave(requestId, userId, homeId = null) {
   if (homeId) query = query.eq('home_id', homeId);
   const { error } = await query;
   if (error) throw store.unavailable('interest_leave', error);
+  await require('./pool').forget(requestId, userId, homeId);
   return { left: true };
 }
 

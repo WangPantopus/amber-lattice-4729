@@ -1,7 +1,9 @@
 'use client';
 
+import { claimBag, isSignedIn, mayOpenBag, meetOwner } from './bagOwner';
 import { whyNot } from './batch';
-import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useMe } from '@/lib/me';
 import { formatCents } from '@/components/money/money';
 import type { BusinessLocation, PublicCatalogItem } from '@pantopus/api';
 import type { BuyerOrder, ModifierGroup, OrderLineInput, OrderWayIn } from '@pantopus/api/endpoints/storefrontOrders';
@@ -99,6 +101,7 @@ function parse(text: string | null, by: string): Bag {
 }
 
 function textOf(businessId: string): string | null {
+  if (!mayOpenBag(businessId)) return null;
   const kept = inMemory.get(businessId);
   if (kept !== undefined) return kept;
   try {
@@ -123,6 +126,7 @@ function save(businessId: string, bag: Bag): void {
   try {
     if (bag.lines.length === 0 && !bag.offerDeliveryId) window.localStorage.removeItem(storageKey(businessId));
     else window.localStorage.setItem(storageKey(businessId), text);
+    claimBag(businessId, bag.lines.length === 0 && !bag.offerDeliveryId);
     inMemory.delete(businessId);
   } catch {
     inMemory.set(businessId, text);
@@ -141,6 +145,16 @@ function subscribe(tell: () => void): () => void {
     listeners.delete(tell);
     window.removeEventListener('storage', onStorage);
   };
+}
+
+/** The page knows who is signed in: their bag here is shown to them, somebody else's is gone. */
+function bagIsFor(businessId: string, account: string): void {
+  if (!meetOwner(businessId, account)) {
+    inMemory.delete(businessId);
+    try { window.localStorage.removeItem(storageKey(businessId)); } catch { /* Nothing was kept. */ }
+    claimBag(businessId, true);
+  } else if (textOf(businessId)) claimBag(businessId);
+  listeners.forEach((tell) => tell());
 }
 
 export interface NewLine { itemId: string; name: string; quantity: number; optionIds?: string[]; note?: string }
@@ -290,6 +304,8 @@ export const linesFor = (lines: BagLine[]): OrderLineInput[] => lines.map((line)
 }));
 
 export function useBag(businessId: string): Bag {
+  const account = useMe({ enabled: isSignedIn() }).data?.id;
+  useEffect(() => { if (account && isSignedIn()) bagIsFor(businessId, String(account)); }, [businessId, account]);
   const get = useCallback(() => bagOf(businessId), [businessId]);
   return useSyncExternalStore(subscribe, get, () => EMPTY);
 }
