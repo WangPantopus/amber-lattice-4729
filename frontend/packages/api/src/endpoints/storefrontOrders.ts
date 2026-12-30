@@ -378,6 +378,8 @@ interface OrderCore {
   status_text?: string;
   /** Phase C1: `discount_cents` is a loyalty reward, not a coupon. */
   loyalty_reward_applied?: boolean;
+  /** Ended without a pickup: what became of the card, the gift card and the reward that paid for it, as it stands now, in the words of its notice. */
+  ended_text?: string;
   /** What the buyer's card was, or will be, charged: the total, less a gift card. */
   amount_due_cents?: number;
   amount_due_text?: string;
