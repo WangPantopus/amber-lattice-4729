@@ -172,6 +172,14 @@ class CrewDayVisitViewModel
             }
         }
 
+        /** The [tap] is on the disk before its request goes out. Where that can't be, nothing goes out, and the page says so. */
+        private suspend fun noted(tap: CrewDayPayTap): Boolean {
+            if (notes.keep(id, tap.name) && notes.of(id) != null) return true
+            working(null)
+            say(NOT_STARTED)
+            return false
+        }
+
         /** One tap that takes money. Refused, it says why, as any step; without an answer the visit is read before anything else. */
         private fun paying(
             key: String,
@@ -181,8 +189,8 @@ class CrewDayVisitViewModel
             if (busy.value != null || _payUnknown.value) return
             clearProblem()
             working(key)
-            notes.keep(id, tap.name)
             viewModelScope.launch {
+                if (!noted(tap)) return@launch
                 when (val result = call()) {
                     is NetworkResult.Success -> {
                         notes.forget(id)
@@ -384,8 +392,8 @@ class CrewDayVisitViewModel
             if (_payUnknown.value) return
             clearProblem()
             working(PAY)
-            notes.keep(id, CrewDayPayTap.Pay.name)
             viewModelScope.launch {
+                if (!noted(CrewDayPayTap.Pay)) return@launch
                 when (val result = repository.pay(id, shown.yes())) {
                     is NetworkResult.Success -> {
                         notes.forget(id)
@@ -537,9 +545,10 @@ class CrewDayVisitViewModel
             val waited = visit?.waitsForCard == true
             clearProblem()
             working(CARD)
-            cardTerms.sending()
-            if (cardTerms.read.value?.pays == true) notes.keep(id, CrewDayPayTap.Card.name)
+            val pays = cardTerms.read.value?.pays == true
             viewModelScope.launch {
+                if (pays && !noted(CrewDayPayTap.Card)) return@launch
+                cardTerms.sending()
                 when (val result = repository.changeCard(id, CrewDayCardBody(card, yes = terms.yes()))) {
                     is NetworkResult.Success -> {
                         notes.forget(id)
@@ -735,6 +744,8 @@ class CrewDayVisitViewModel
             private val CARD_REFUSED = setOf(CARD_DECLINED, "PAYMENT_METHOD_INVALID")
 
             private const val NOT_THROUGH = "This hasn't gone through. You can try again."
+            private const val NOT_STARTED =
+                "This couldn't start, because your phone couldn't save it first. Nothing was sent. Free up some space, then try again."
             private const val LOOKS_GOOD = "looks_good"
             private const val EXTRA_YES = "approve_extra"
 
