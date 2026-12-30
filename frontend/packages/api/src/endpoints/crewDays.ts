@@ -152,7 +152,7 @@ export interface CrewDayVisit {
   visit: { date: string; window_start: string; window_end: string; text: string; starts_at: string; ends_at: string; off: boolean; eta_text: string | null };
   address: CrewDayAddress | null; address_shared?: boolean; can_share_address?: boolean;
   request: { option_id: string; add_on_ids: string[]; label: string; note: string | null; photos: CrewDayPhoto[] } | null;
-  quote: { no: number; total_cents: number; tax_cents: number; items: CrewDayLine[]; scope: string | null; expires_at: string; expires_text: string; usual_price_cents?: number;
+  quote: { no: number; total_cents: number; tax_cents: number; items: CrewDayLine[]; scope: string | null; expires_at: string; expires_text: string; compare?: CrewDayCompare | null; usual_price_cents?: number;
     consent_text: string; pay_text: string; cancel_text: string; if_short_text: string | null;
     card_steps?: CrewDayStep[] | null; who_sees?: CrewDaySees[] | null; /** The words beside the tick that lets them arrange the work. */ permission_text?: string | null } | null;
   stop?: { reason_text: string; at_text: string; hold_text: string | null } | null; /** Damage the crew found before it started. */ existing_damage?: { note: string; photos: CrewDayPhoto[] } | null;
@@ -242,7 +242,7 @@ export const start = (code: string, data: CrewDayStart) => post<CrewDayStarted>(
 export const resendCode = (startId: string) => post<CrewDayStarted>(`${base}/starts/${id(startId)}/resend`, {}, PUBLIC_PAGE);
 export const verifyCode = (startId: string, code: string) => post<Page & { token: string; existing: boolean }>(`${base}/starts/${id(startId)}/verify`, { code }, PUBLIC_PAGE);
 export const forBusiness = (businessId: string) =>
-  get<{ days: { code: string; title: string; city: string; date_text: string; window_text: string; price_from: CrewDayOption | null }[] }>(`${base}/public/business/${id(businessId)}`, undefined, PUBLIC_PAGE);
+  get<{ days: { code: string; title: string; city: string; date_text: string; window_text: string; price_from: CrewDayOption | null; /** Read it anew by then. Left out by an older server. */ until?: string }[] }>(`${base}/public/business/${id(businessId)}`, undefined, PUBLIC_PAGE);
 
 // ---- A household ----
 
@@ -707,3 +707,26 @@ export const adminMatch = (requestId: string) => get<{ request: AdminCrewDayMatc
 export const adminAskCrews = (requestId: string, crewIds: string[]) => post<{ request: AdminCrewDayMatch }>(`${admin}/requests/${id(requestId)}`, { action: 'ask_crews', crew_ids: crewIds });
 export const adminTellHomes = (requestId: string, note: string) => post<{ request: AdminCrewDayMatch }>(`${admin}/requests/${id(requestId)}`, { action: 'tell_homes', ...(note ? { note } : {}) });
 export const adminAnswerRequest = (requestId: string, data: { action: 'offer_ready' | 'no_crew'; crew_day_id?: string; note?: string }) => post<{ answered: boolean }>(`${admin}/requests/${id(requestId)}`, data);
+
+// ── The same work by itself, or with the street ────────────────
+// Every field can be missing: the website is live before the server.
+/** Both totals with tax, as a home would pay them. `certain`: the day goes ahead. Null or missing: nothing is said of a saving. */
+export interface CrewDayCompare { by_itself_cents: number; together_cents: number; save_cents: number; certain: boolean; text: string }
+/** The crew's own booking page, or a message to it that nobody has sent yet. Neither books anything by a tap. */
+export interface CrewDayByItself {
+  kind: 'book' | 'ask'; label: string; text: string; total_cents: number | null; /** On this website, for `book`. */ path: string | null; /** What a message to the crew begins with. */ words: string;
+  business_user_id: string; item_id: string | null; date: string | null; date_text: string | null;
+}
+/** For whoever sees money at the crew: where the comparison of one price stands, in the server's words. */
+export interface CrewDayUsual { state: 'shown' | 'tax_added' | 'confirm' | 'changed' | 'not_lower' | 'not_fixed' | 'gone' | 'tax' | 'look'; text: string; name: string | null; price_cents: number | null; total_cents: number | null; tax: 'inside' | 'added' | 'none' | null; item_id: string }
+export interface CrewDayOption { compare?: CrewDayCompare | null; by_itself?: CrewDayByItself | null }
+export interface CrewDayInvitation { by_itself?: CrewDayByItself | null }
+export interface CrewDayVisit { by_itself?: CrewDayByItself | null }
+export interface CrewDayPriceInput { usual?: CrewDayUsual | null; /** The crew's word that its catalog service is the same work, at the price it saw. Null takes it back; left out, what was said stays. `none`: the work isn't taxed. A tax that is null isn't said yet, and the server refuses it. */ same_work?: { price_cents: number; tax: 'inside' | 'added' | 'none' | null } | null; /** What the crew says of one trip, if it likes. Nobody else ever reads it. Null takes it back. */ trip?: { drive_minutes: number | null; setup_minutes: number | null } | null }
+/** Whether a discount is worth it to the crew, in the server's sentences. Only for whoever sees money there. */
+export interface CrewDayWorth {
+  prices: { option_id: string | null; label: string; ways: { key: string; home_cents: number; minutes: number | null; hour_cents: number | null; text: string }[]; verdict: { key: 'better' | 'worse' | 'unknown'; title: string; text: string }; /** From how many homes on it pays; null when that isn't known or never. */ least_homes: number | null; /** What would turn it round. Only the crew does any of it. */ change: string[] }[];
+  homes: number; homes_text: string; counted: string[]; missing: string[]; text: string;
+}
+/** Works it out for the form as it stands, and keeps nothing. `crew_day_id`: a day that exists, for who reserved already. */
+export const worthOf = (businessId: string, form: Partial<CrewDayForm> & { crew_day_id?: string }) => post<CrewDayWorth>(`${base}/business/${id(businessId)}/worth`, form);
