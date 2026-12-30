@@ -184,7 +184,7 @@ async function nowOf(order, view, userId, until) {
         businessUserId: order.business_user_id, settings, body: { items: [lineOf(line)] }, viewer: { id: userId }, paymentMode: 'prepaid', locationId: place.id, cardOrders: false,
       }).catch((err) => {
         if (!isRefusal(err)) throw err;
-        Object.assign(line, { quantity: 0, why: err.details?.choose_again ? 'comes with other choices now' : "can't be ordered there now" });
+        Object.assign(line, { quantity: 0, why: err.details?.option_sold_out ? `${err.details.option_sold_out} is sold out` : err.details?.choose_again ? 'comes with other choices now' : "can't be ordered there now" });
       })));
     }
     answer = await bag();

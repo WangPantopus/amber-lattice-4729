@@ -11,6 +11,7 @@ import { kindLabel } from '../shared/catalogItemForm';
 import { setCatalogItemStatus } from '../shared/useBusinessCatalog';
 import { useSellingLocations } from '../shared/SoldAt';
 import { onlyAt } from '../shared/placeNames';
+import OptionStock from './OptionStock';
 import StockSwitch, { SyncedPill } from '../shared/StockSwitch';
 import BulkBar from './BulkBar';
 import ItemShare from './ItemShare';
@@ -206,6 +207,7 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
                       {nowhere && <span className="font-medium text-amber-700"> · Its location was removed. Edit it to choose where it’s sold.</span>}
                       {booking && item.booking?.on && <span className="text-emerald-700"> · Booked online{item.booking.pay_text && <span className="hidden sm:inline">, {item.booking.pay_text}</span>}</span>}
                     </div>
+                    {!picking && !archived.shown && stock && item.is_orderable && <OptionStock businessId={businessId} item={item} />}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
                     {price && <span className="text-sm font-semibold text-app-strong">{price}</span>}

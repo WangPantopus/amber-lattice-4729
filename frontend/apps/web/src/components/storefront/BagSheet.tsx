@@ -85,6 +85,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const locationId = places.length > 1 ? location?.id ?? null : null;
   const commerce = store ? commerceAt(store.commerce, location) : undefined;
   const refreshStore = store?.refresh;
+  const optionOut = store?.optionOut;
 
   // A sign-in that ran out while the page was open is renewed first, so its owner isn't taken for a guest.
   const [signedIn, setSignedIn] = useState<boolean | null>(() => (getAuthToken() === null ? false : null));
@@ -205,8 +206,10 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if ((!soldOut && !previewFailed) || readAgainFor.current === asked) return;
     readAgainFor.current = asked;
+    const { choose_again: which, sold_out_option_id: size } = (previewFailed && orderProblem(preview.error).details) || {};
+    if (which && size) optionOut?.(which.catalog_item_id, size);
     void refreshStore?.().catch(() => undefined);
-  }, [soldOut, previewFailed, asked, refreshStore]);
+  }, [soldOut, previewFailed, preview.error, asked, refreshStore, optionOut]);
 
   // The time that was chosen filled up, or passed, since: another is chosen.
   const slotRefused = settled ? (priced?.warnings ?? []).find((warning) => warning.code.startsWith('SLOT_')) : undefined;
@@ -627,7 +630,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
               const problem = line.problem === 'sold_out' || left === 0 || left === null ? 'Sold out'
                 : line.problem === 'gone' ? 'No longer on the menu'
                   : line.problem === 'not_here' ? `Not sold here. ${onlyAt(line.item?.sold_at_location_ids, places) ?? 'It’s sold at another location'}.`
-                  : line.problem === 'options_changed' ? 'Its options changed'
+                  : line.problem === 'options_changed' ? (line.optionOut ? `${line.optionOut} is sold out` : 'Its options changed')
                     : left !== undefined ? `Only ${left} left` : null;
               return (
                 <li key={line.key} className={`flex items-start justify-between gap-3 py-3 ${problem ? '-mx-2 rounded-lg bg-amber-50 px-2' : ''}`}>
