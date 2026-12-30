@@ -126,6 +126,10 @@ data class CrewDayMyOfferDto(
     val can: CrewDayMyOfferCanDto = CrewDayMyOfferCanDto(),
     /** The street decides home by home: this crew opens its day itself, and nobody has to choose it. */
     val pooled: Boolean = false,
+    /** "2+ homes have reserved"; null says nothing, also when it is one. */
+    @Json(name = "reserved_text") val reservedText: String? = null,
+    /** Homes that are ready for this very offer and wait for the crew's yes. */
+    val group: CrewDayReadyGroupDto? = null,
     /** "5+ homes say this works". */
     @Json(name = "works_text") val worksText: String? = null,
     /** Enough homes for what this offer needs. */
@@ -154,7 +158,11 @@ data class CrewDayCalendarCheckDto(
 
 @JsonClass(generateAdapter = true)
 data class CrewDayConfirmOfferBody(
-    val discoverable: Boolean,
+    val discoverable: Boolean? = null,
+    /** The group that was read, so that nobody says yes to another one. */
+    val stops: Int? = null,
+    @Json(name = "total_cents") val totalCents: Int? = null,
+    val guarantee: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -204,6 +212,48 @@ data class CrewDayJobsResponse(
     val jobs: List<CrewDayJobDto> = emptyList(),
     /** Null for a crew outside the pilot, and from an older server. */
     @Json(name = "pilot_day") val pilotDay: CrewDayPilotDayDto? = null,
+)
+
+/**
+ * Homes that reserved and go with this offer, before anybody says who they are. The sums are null for whoever doesn't see money.
+ * Two of them are the same group only when everything in them is the same.
+ */
+@JsonClass(generateAdapter = true)
+data class CrewDayReadyGroupDto(
+    /** `checking`: it waits for the yes. `short`: a home left, and the crew may come for fewer. */
+    val state: String = "",
+    val title: String = "",
+    val text: String? = null,
+    @Json(name = "changed_text") val changedText: String? = null,
+    val stops: Int = 0,
+    val minutes: Int? = null,
+    @Json(name = "minutes_text") val minutesText: String? = null,
+    val work: List<CrewDayReadyGroupWorkDto> = emptyList(),
+    @Json(name = "total_cents") val totalCents: Int? = null,
+    @Json(name = "net_cents") val netCents: Int? = null,
+    @Json(name = "net_text") val netText: String? = null,
+    @Json(name = "answer_by_text") val answerByText: String? = null,
+    val short: CrewDayReadyGroupShortDto? = null,
+    val can: CrewDayReadyGroupCanDto = CrewDayReadyGroupCanDto(),
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayReadyGroupWorkDto(
+    val label: String = "",
+    val homes: Int = 0,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayReadyGroupShortDto(
+    @Json(name = "until_text") val untilText: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayReadyGroupCanDto(
+    val accept: Boolean = false,
+    /** To come for the homes that are left. */
+    val guarantee: Boolean = false,
+    val decline: Boolean = false,
 )
 
 /** How a day is doing, for homes: a status and never a number of homes. */
