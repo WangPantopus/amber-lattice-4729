@@ -40,6 +40,8 @@ export interface CrewDayOffer {
   price_from: CrewDayOption | null; price_options: CrewDayOption[]; add_ons: CrewDayOption[];
   /** The date the crew would offer if it rains. Each home still chooses it or cancels free. */
   rain_date?: { date: string; window_start: string; window_end: string; date_text: string; window_text: string; text: string } | null;
+  /** When a home's card is held on this day, as one sentence. Not sent by an older server. */
+  hold_text?: string | null;
 }
 /** Whether a visit still fits while the crew is on the street (`open`), and for which homes. */
 export interface CrewDayToday { open: boolean; title: string; text: string; until_text: string; option_ids: string[] }
@@ -432,6 +434,8 @@ export interface CrewDayList {
   templates?: CrewDayTemplate[];
   /** With no street waiting: how one gets here. */
   requests_note: string | null;
+  /** The same for the form, by how the day goes ahead; only for who may set one up. */
+  hold_texts?: { guaranteed: string; conditional: string } | null;
   usual_prices: { id: string; name: string; price_cents: number }[]; services: { key: string; label: string; day_title: string; included: string[] }[];
   limits: { capacity: number; horizon_days: number; decide_before_hours: number };
   paid_routes?: CrewDayPaidRoutes;
