@@ -317,7 +317,8 @@ function VisitEditor({ name, zone, minutes }: { name: string; zone: string; minu
                   <p className="text-xs text-app-text-secondary">You and {name} would still need to agree on the work, dates and price.</p>
                 </div>
               )}
-              <ol aria-label="Visit dates" className="divide-y divide-app-border lg:max-h-60 lg:overflow-y-auto">
+              <ol aria-label="Visit dates" tabIndex={0}
+                className="divide-y divide-app-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-info lg:max-h-60 lg:overflow-y-auto">
                 {result.visits.map((visit, i) => (
                   <li key={visit.start} className="py-2">
                     <p className="font-semibold">Visit {i + 1} · {visit === skipped ? 'Skipped in preview' : 'Proposed'}</p>
