@@ -49,9 +49,14 @@ export default function OffersPanelV2({
     );
   }
 
-  // A recommendation compares the whole set. Keep all manual offers when
-  // any helper's history is unavailable, including on older responses.
-  const canRank = offers.every((offer) => hasPaidHistory(offer.bidder, offer.bidder_is_new));
+  // An older scorer can rank using account counters before the bid list
+  // adds paid history. Show a pick only when the scorer used the same
+  // evidence for every offer. Keep manual selection available either way.
+  const canRank = offers.every((offer) =>
+    hasPaidHistory(offer.bidder, offer.bidder_is_new)
+    && hasPaidHistory(offer.trust_capsule, offer.bidder_is_new)
+    && offer.trust_capsule.paid_task_count === offer.bidder.paid_task_count,
+  );
   const sorted = canRank
     ? [...offers].sort((a, b) => (a.match_rank ?? 999) - (b.match_rank ?? 999))
     : offers;

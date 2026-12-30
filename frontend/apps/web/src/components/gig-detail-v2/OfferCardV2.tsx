@@ -60,7 +60,7 @@ export default function OfferCardV2({ offer, onAccept, onDecline, gig, acceptLab
 
       {/* Trust capsule */}
       <TrustCapsule
-        verified={trust.verified ?? user.verified ?? false}
+        verifiedHome={offer.bidder_verified_home === true}
         bidder={offer.bidder}
         isNew={offer.bidder_is_new}
         distanceMiles={trust.distance_miles ?? offer.distance_miles}

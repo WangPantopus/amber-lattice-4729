@@ -4,7 +4,7 @@ import { gigBidCheckoutUrl } from '@/components/gig-detail/GigBidCheckout';
 
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import { offerHistory } from '@/components/gig-detail-v2/TrustCapsule';
+import { offerHistory, VerifiedHomeBadge } from '@/components/gig-detail-v2/TrustCapsule';
 import { useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
@@ -261,6 +261,7 @@ function ScopedOffersPanel({
                       <span className="text-sm text-app-text-secondary">{bidderName}</span>
                     )}
                     {o.by_pantopus ? <span className="text-sm text-app-text-secondary"><By automatic>Pantopus, for {bidderName.split(' ')[0]}</By></span> : null}
+                    <VerifiedHomeBadge verifiedHome={o.bidder_verified_home} />
                     {work && (
                       <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold bg-app-surface-raised text-app-text-secondary">
                         {work}
