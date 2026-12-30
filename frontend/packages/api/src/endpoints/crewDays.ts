@@ -374,7 +374,7 @@ export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add
   business_user_id: string; crew: CrewDayCrew | null; can_edit: boolean; on_route: boolean; editable_fields: string[]; center: { latitude: number; longitude: number }; radius_m: number;
   show_count: boolean; discoverable: boolean; minutes_per_home: number | null; busy: { start: string; end: string }[]; tax_rate_bp: number; /** The crew's own word that this work isn't taxed. */ not_taxed?: boolean; /** What was said of the tax, or that it still has to be. */ tax_text?: string; assigned_user_ids: string[];
   price_options: CrewDayPriceInput[]; add_ons: CrewDayPriceInput[]; money: CrewDayMoney | null; groups: { key: string; label: string; homes: CrewDayHome[] }[];
-  /** Left out by an older server. */ walk_ups?: CrewDayWalkUps | null; pilot?: CrewDayPilot | null;
+  /** Left out by an older server. */ walk_ups?: CrewDayWalkUps | null; pilot?: CrewDayPilot | null; /** That Pantopus keeps a note of who opened an address: said to everybody who may open one, before they do. */ address_note_text?: string | null;
   routes: { date: string; date_text: string; /** Null or left out where nobody said how long a home takes. */ time?: CrewDayRouteTime | null; stops: CrewDayHome[]; off_route: CrewDayHome[]; done: number; total: number }[];
   rain: (CrewDayDates & { accepted: number; waiting: number; declined: number }) | null;
   /** Whom a worker on the route calls. Null for anybody else, and without a number on the business's page. */ manager_phone?: CrewDayPhone | null;
