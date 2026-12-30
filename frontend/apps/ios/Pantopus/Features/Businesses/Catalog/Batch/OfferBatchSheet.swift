@@ -24,7 +24,7 @@ struct OfferBatchSheet: View {
 
     private var title: String {
         switch model.step {
-        case .look: "This is what customers see"
+        case .look: "What customers see"
         case .live: "Batch"
         case .what: "Offer a batch"
         case .when: model.goesOn ? "Change the batch" : model.batch == nil ? "Offer a batch" : "Offer it again"

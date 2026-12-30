@@ -54,6 +54,17 @@ extension StorefrontCheckoutModel {
         problem?.code == .noSharedPickupTime
     }
 
+    /// Something in the bag can't be had as it is: it is marked at its line, and has to be put right or taken out first.
+    var hasMarkedLine: Bool {
+        guard let problem else { return false }
+        return !problem.short.isEmpty || problem.chooseAgain != nil
+    }
+
+    /// Whether a time is asked for in the bag: not while a batch in it is over, nor while two things share no time.
+    var showsTime: Bool {
+        takesSchedule && !isApart && problem?.over.isEmpty != false
+    }
+
     /// The time was chosen for a batch that isn't one any more, at a shop that takes no orders for later: only a yes makes it
     /// an order for now.
     var timeGone: Bool {

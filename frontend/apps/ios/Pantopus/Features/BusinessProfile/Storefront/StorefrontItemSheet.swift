@@ -97,7 +97,8 @@ struct StorefrontItemSheet: View {
         // Over a Moment ("Order now") it opens whole: at half height assistive tools found only the Moment behind it.
         .modifier(StorefrontItemSheetSize(
             sizesItself: sizesItself,
-            detents: item.options.isEmpty && onBuyNow == nil ? [.medium, .large] : [.large],
+            // At the largest text sizes half a screen has no room for what stands at its foot.
+            detents: item.options.isEmpty && onBuyNow == nil && !typeSize.isAccessibilitySize ? [.medium, .large] : [.large],
             groups: item.options.count,
             choices: item.options.reduce(0) { $0 + $1.options.count },
             saysHow: shop != nil,
@@ -294,6 +295,7 @@ struct StorefrontItemSheet: View {
                         .scaledFont(14, weight: .semibold)
                         .foregroundStyle(Theme.Color.appText)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("storefront.item.soldOutNow")
                     Text(item.laterWords(shop: shop?.name ?? ""))
                         .scaledFont(13)

@@ -42,7 +42,7 @@ extension OfferBatchSheet {
             if model.goesOn {
                 GhostButton(title: "Change it") { model.fill() }
                     .accessibilityIdentifier("offerBatch.change")
-                PantopusButton(title: "Stop orders", kind: .destructive) { asksToStop = true }
+                GhostButton(title: "Stop orders") { asksToStop = true }
                     .accessibilityIdentifier("offerBatch.stop")
                     .confirmationDialog(
                         "Stop orders for \(model.item?.name ?? "this")?",

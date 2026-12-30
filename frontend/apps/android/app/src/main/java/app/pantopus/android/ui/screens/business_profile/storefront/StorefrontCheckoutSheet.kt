@@ -191,7 +191,7 @@ private fun PickupCard(
                 )
             }
             (place?.address ?: ui.places.address)?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp) }
-            preview?.estimatedPrepMinutes?.takeIf { preview.storeOpenNow != false && !ui.pickup.later }?.let {
+            preview?.estimatedPrepMinutes?.takeIf { preview.storeOpenNow != false && !ui.pickup.later && !ui.pickup.apart }?.let {
                 Text("Open now · ready in about $it min", color = palette.up, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
             preview?.pickupInstructions?.takeIf { it.isNotBlank() }?.let {
