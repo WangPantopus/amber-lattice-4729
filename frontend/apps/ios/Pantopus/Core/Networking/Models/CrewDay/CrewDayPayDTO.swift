@@ -37,6 +37,18 @@ struct CrewDayChargeOk: Encodable, Hashable {
         cardLast4 = shown.cardLast4
     }
 
+    init?(_ shown: CrewDayCanAskDateDTO) {
+        guard let total = shown.totalCents, let text = shown.cardText, !text.isEmpty else { return nil }
+        totalCents = total
+        cardLast4 = shown.cardLast4
+    }
+
+    init?(_ shown: CrewDayAskDTO.Card) {
+        guard !shown.text.isEmpty else { return nil }
+        totalCents = shown.totalCents
+        cardLast4 = shown.cardLast4
+    }
+
     private enum CodingKeys: String, CodingKey {
         case totalCents = "total_cents"
         case cardLast4 = "card_last4"
