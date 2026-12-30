@@ -296,15 +296,17 @@ export default function OrderTracker({ id }: { id: string }) {
               {/* Nobody asks for the number at the door: where it is comes first. */}
               {delivery ? (
                 <>
-                  <p className="text-xs font-semibold text-app-text-secondary">Order {order.order_number}</p>
+                  <p className="text-sm font-medium text-app-text-secondary">Order {order.order_number} · {paidLine(order)}{order.payment_state === 'partially_refunded' ? '' : ` · ${order.total_text}`}</p>
                   <h1 className="text-3xl font-extrabold tracking-tight text-app-business" role="status" aria-live="polite" data-testid="order-headline">{order.status === 'placed' ? headline(order) : badgeOf(order).text}</h1>
                 </>
               ) : <h1 className="text-3xl font-extrabold tracking-tight text-app-business">Order {order.order_number}</h1>}
             </div>
-            <div className="text-right">
-              <p className="text-xs font-medium text-app-text-secondary">{paidLine(order)}</p>
-              <p className="text-xl font-bold tabular-nums text-app-text">{order.total_text}</p>
-            </div>
+            {!delivery && (
+              <div className="text-right">
+                <p className="text-xs font-medium text-app-text-secondary">{paidLine(order)}</p>
+                <p className="text-xl font-bold tabular-nums text-app-text">{order.total_text}</p>
+              </div>
+            )}
           </div>
           {!delivery && <p className={`mt-3 inline-block rounded-full px-3 py-1 text-sm font-semibold ${(order.pickup_proof !== 'unconfirmed' && STATUS_TONE[order.status]) || 'bg-app-surface text-app-text'}`} role="status" aria-live="polite" data-testid="order-headline">{headline(order)}</p>}
           {delivery && !over && <DeliveryLines order={order} now={new Date()} />}
@@ -315,7 +317,7 @@ export default function OrderTracker({ id }: { id: string }) {
               <span>{delivery ? 'Planned for' : 'Pickup time:'} <span className="font-semibold">{order.scheduled_pickup_text}</span>{zone && ` (${zone}, where the business is)`}</span>
             </p>
           )}
-          {over ? <p className="mt-3 text-sm text-app-text">{over}</p> : (
+          {over ? <p className="mt-3 text-sm text-app-text">{over}</p> : delivery?.is_called_off ? null : (
             <ol className="mt-4 grid grid-cols-4 gap-1.5" aria-label="Where your order is">
               {steps.map((label, index) => {
                 const done = step > index;
@@ -323,7 +325,7 @@ export default function OrderTracker({ id }: { id: string }) {
                 return (
                   <li key={label} aria-current={now ? 'step' : undefined} className={`text-center text-xs font-semibold ${done || now ? 'text-app-text' : 'text-app-text-muted'}`}>
                     <span className={`mb-1.5 block h-1.5 rounded-full ${done ? 'bg-green-600' : now ? 'bg-violet-600' : 'bg-app-border'}`} aria-hidden />
-                    <span className="inline-flex items-center gap-1">{done && <Check className="h-3 w-3 text-green-600" strokeWidth={3} aria-hidden />}{label}</span>
+                    <span className="inline-flex items-center gap-1">{done && !delivery && <Check className="h-3 w-3 text-green-600" strokeWidth={3} aria-hidden />}{label}</span>
                   </li>
                 );
               })}
@@ -424,7 +426,7 @@ function DeliveryLines({ order, now }: { order: BuyerOrder; now: Date }) {
   if (!delivery) return null;
   const at = (iso: string | null) => clockTime(iso, now);
   const said = order.status === 'completed' ? [delivery.how_text, at(delivery.delivered_at)].filter(Boolean).join(' at ')
-    : delivery.state === 'out' ? `It left ${order.business.name}${at(delivery.left_at) ? ` at ${at(delivery.left_at)}` : ''}.`
+    : delivery.is_called_off ? null : delivery.state === 'out' ? `It left ${order.business.name}${at(delivery.left_at) ? ` at ${at(delivery.left_at)}` : ''}.`
       : delivery.state !== 'back' && !delivery.line && order.status !== 'placed' ? `${order.business.name} brings it to you. You’ll hear when it leaves.` : null;
   return (
     <>

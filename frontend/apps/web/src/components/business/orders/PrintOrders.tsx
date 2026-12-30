@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Printer } from 'lucide-react';
 import type { QueueOrder } from '@pantopus/api/endpoints/storefrontOrders';
+import { leftOf } from './DeliverySteps';
 import { plural } from '@/components/business/insights/insightsFormat';
 import { clockTime } from '@/components/storefront/storeWords';
 import { toast } from '@/components/ui/toast-store';
@@ -83,8 +84,8 @@ function printDay(day: Day): boolean {
     add(who, 'div', order.order_number, 'number');
     add(who, 'div', order.customer.first_name || 'Guest');
     const what = add(row, 'td');
-    for (const line of order.items) {
-      add(what, 'div', `${line.quantity} × ${line.name}${line.modifiers_summary ? `, ${line.modifiers_summary}` : ''}`);
+    for (const line of order.items.filter(({ id }) => leftOf(order, id) > 0)) {
+      add(what, 'div', `${leftOf(order, line.id)} × ${line.name}${line.modifiers_summary ? `, ${line.modifiers_summary}` : ''}`);
       if (line.item_note) add(what, 'div', `Note: ${line.item_note}`, 'small');
     }
     if (order.customer_note) add(what, 'div', `Note for the order: ${order.customer_note}`, 'small');

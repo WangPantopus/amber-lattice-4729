@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Copy, MapPin, Phone, Truck } from 'lucide-react';
 import { storefrontOrders } from '@pantopus/api';
@@ -31,7 +31,7 @@ function About({ order, now }: { order: QueueOrder; now: number }) {
     : delivery.is_called_off ? (delivery.state === 'out' ? `Its money is going back. ${who} has to bring it back to the shop.` : 'Its money is going back. Don’t deliver it.')
       : delivery.state === 'out' ? `${who} left with it${at(delivery.left_at) ? ` at ${at(delivery.left_at)}` : ''}`
         : delivery.state === 'back' ? `${delivery.why_text ?? 'It came back'}. ${who} brought it back${at(delivery.back_at) ? ` at ${at(delivery.back_at)}` : ''}`
-          : 'You bring this one';
+          : 'Your shop brings this one';
   const warns = delivery.is_called_off || delivery.state === 'back' || (delivery.is_late && order.status !== 'completed');
   return (
     <div className={`mt-3 flex items-start gap-2 rounded-xl border p-3 text-sm text-app-text ${warns ? 'border-amber-300 bg-amber-50' : 'border-violet-200 bg-violet-50'}`} data-testid="ticket-delivery">
@@ -52,12 +52,13 @@ function About({ order, now }: { order: QueueOrder; now: number }) {
  * What to do next with an order the shop brings: where it goes, on a tap; that it leaves, was delivered or came back; somebody else on the
  * team; something that isn't in it. The server says what this person may do, and refuses a step from a screen that is behind.
  */
-function DeliverySteps({ businessId, order, now, onChanged, onStale }: {
+function DeliverySteps({ businessId, order, onChanged, onStale, children }: {
   businessId: string;
   order: QueueOrder;
-  now: number;
   onChanged: (change: TicketChange) => void;
   onStale: () => void;
+  /** What comes before it leaves: "Packed". */
+  children?: ReactNode;
 }) {
   const delivery = order.delivery!;
   const [busy, setBusy] = useState(false);
@@ -92,12 +93,13 @@ function DeliverySteps({ businessId, order, now, onChanged, onStale }: {
     <div data-testid="delivery-steps">
       {delivery.has_address && <Address key={`${order.id}:${delivery.rev}`} businessId={businessId} order={order} />}
       <div className="mt-3 flex flex-wrap gap-2">
+        {children}
         {may('delivery_leave') && <button type="button" disabled={busy} data-testid="delivery-leave" className={main} onClick={() => void step({ step: 'leave' }, `${customer} knows ${number} is on its way.`)}>{busy ? 'One moment…' : delivery.state === 'back' ? 'I’m bringing it again' : 'I’m on my way with it'}</button>}
-        {may('delivery_leave') && <button type="button" disabled={busy} data-testid="delivery-who" className={second} onClick={() => setSheet('who')}>Somebody else brings it</button>}
         {may('delivery_done') && <button type="button" disabled={busy} data-testid="delivery-done" className={main} onClick={() => setSheet('done')}>Delivered</button>}
         {may('delivery_back') && <button type="button" disabled={busy} data-testid="delivery-back" className={second} onClick={() => (delivery.is_called_off ? void step({ step: 'back', why: 'other' }, `${number} is back at the shop.`) : setSheet('back'))}>{delivery.is_called_off ? 'It’s back at the shop' : 'Couldn’t deliver'}</button>}
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-4">
+        {may('delivery_leave') && <button type="button" disabled={busy} data-testid="delivery-who" className={quiet} onClick={() => setSheet('who')}>Somebody else brings it</button>}
         {may('delivery_hand_on') && <button type="button" disabled={busy} data-testid="delivery-hand-on" className={quiet} onClick={() => setSheet('who')}>Somebody else has it now</button>}
         {may('delivery_back') && !delivery.is_called_off && <button type="button" disabled={busy} data-testid="delivery-slip" className={quiet} onClick={() => void slip()}>It hasn’t left yet</button>}
         {may('delivery_collected') && <button type="button" disabled={busy} data-testid="delivery-collected" className={quiet} onClick={() => void step({ step: 'done', how: 'collected' }, `${number} is done.`)}>{customer} came for it</button>}
@@ -127,7 +129,7 @@ function DeliverySteps({ businessId, order, now, onChanged, onStale }: {
   );
 }
 
-/** How many of a line are still to be brought. */
+/** How many of a line are still to be brought: all of them in an order that is picked up. */
 export const leftOf = (order: QueueOrder, lineId: string): number => (order.items.find((line) => line.id === lineId)?.quantity ?? 0)
   - (order.delivery?.left_out ?? []).flatMap((entry) => entry.items).filter((item) => item.line_id === lineId).reduce((sum, item) => sum + item.quantity, 0);
 

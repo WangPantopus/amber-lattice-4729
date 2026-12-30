@@ -9,7 +9,7 @@ import { toast } from '@/components/ui/toast-store';
 import { plural } from '@/components/business/insights/insightsFormat';
 import { badgeOf } from '@/components/storefront/orderWords';
 import { clockTime, orderProblem } from '@/components/storefront/storeWords';
-import DeliverySteps from './DeliverySteps';
+import DeliverySteps, { leftOf } from './DeliverySteps';
 import HandOver from './HandOver';
 import RefundAsk from '@/components/orderHelp/RefundAsk';
 import { refundedOf } from '@/components/money/money';
@@ -129,14 +129,14 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
       <ul className="mt-3 space-y-2 rounded-xl bg-app-surface-sunken p-3 text-sm">
         {order.items.map((line) => (
           <li key={line.id} className="text-app-text">
-            <span className="font-bold">{line.quantity}× {line.name}</span>
+            <span className={`font-bold ${leftOf(order, line.id) === 0 ? 'text-app-text-secondary line-through' : ''}`}>{leftOf(order, line.id) || line.quantity}× {line.name}</span>
             {line.modifiers_summary && <span className="font-medium text-violet-700"> — {line.modifiers_summary}</span>}
             {line.item_note && <span className="block text-xs text-app-text-secondary">Note: {line.item_note}</span>}
           </li>
         ))}
       </ul>
       {order.customer_note && <p className="mt-2 text-sm text-app-text">“{order.customer_note}”</p>}
-      {dueAt && <p className="mt-2 text-sm text-app-text-secondary">Due at {dueAt}</p>}
+      {dueAt && <p className="mt-2 text-sm text-app-text-secondary">{delivery ? 'To be packed by' : 'Due at'} {dueAt}</p>}
       {order.loyalty_reward_applied && <p className="mt-2 text-sm text-app-text-secondary" data-testid="ticket-reward">Loyalty reward used: {order.discount_text.replace(/^-/, '−')}</p>}
       {order.gift_card && (
         <p className="mt-2 text-sm text-app-text-secondary" data-testid="ticket-gift-card">
@@ -174,11 +174,15 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
             </div>
           </>
         )}
-        {delivery && order.status !== 'placed' && <DeliverySteps businessId={businessId} order={order} now={now} onChanged={onChanged} onStale={onStale} />}
+        {delivery && order.status !== 'placed' && (
+          <DeliverySteps businessId={businessId} order={order} onChanged={onChanged} onStale={onStale}>
+            {may('ready') && <button type="button" disabled={busy} onClick={() => void move('ready', `${order.order_number} is packed.`)} data-testid="order-ready" className={second}>Packed</button>}
+          </DeliverySteps>
+        )}
         {coded && <HandOver businessId={businessId} order={order} now={now} onChanged={onChanged} onStale={onStale} />}
-        {(may('ready') || may('preparing') || (may('completed') && !coded) || may('no_show')) && (
-          <div className={`flex flex-wrap gap-2 ${delivery || (coded && order.status === 'ready') ? 'mt-2' : ''}`}>
-            {may('ready') && <button type="button" disabled={busy} onClick={() => void move('ready', delivery ? `${order.order_number} is packed.` : `${order.customer.first_name || 'Your customer'} knows ${order.order_number} is ready.`)} data-testid="order-ready" className={delivery ? second : `${main} bg-emerald-600 hover:bg-emerald-700`}>{delivery ? 'Packed' : 'Ready for pickup'}</button>}
+        {!delivery && (may('ready') || may('preparing') || (may('completed') && !coded) || may('no_show')) && (
+          <div className={`flex flex-wrap gap-2 ${coded && order.status === 'ready' ? 'mt-2' : ''}`}>
+            {may('ready') && <button type="button" disabled={busy} onClick={() => void move('ready', `${order.customer.first_name || 'Your customer'} knows ${order.order_number} is ready.`)} data-testid="order-ready" className={`${main} bg-emerald-600 hover:bg-emerald-700`}>Ready for pickup</button>}
             {may('preparing') && <button type="button" disabled={busy} onClick={() => void move('preparing', `${order.order_number} is being made.`)} className={second}>Start making it</button>}
             {may('completed') && !coded && (
               <button type="button" disabled={busy} onClick={() => void move('completed', `${order.order_number} is done.`)} data-testid="order-picked-up"

@@ -107,7 +107,7 @@ function buyerKeys(order, items, businessName, { now = Date.now() } = {}) {
   const { state } = out.delivery;
   const open = OPEN.includes(order.status) && !isCalledOff(order);
   const ask = order.customer_user_id ? `Message ${name} about another time, or ask for your money back.` : `Ask ${name} about another time, or for your money back.`;
-  const line = !open ? null
+  const line = OPEN.includes(order.status) && isCalledOff(order) ? `${name} is calling this order off. Your money is on its way back.` : !open ? null
     : state === 'back' ? { nobody_there: `Nobody was there. ${ask}`, wrong_address: `${name} couldn't find the address. Check it on your order.` }[order.delivery.why] || `${name} couldn't deliver it. ${ask}`
       : out.delivery.is_late ? `This is later than planned. ${ask}` : null;
   return { delivery: { ...out.delivery, line, can_change_address: (open || order.status === 'placed') && state !== 'out' && Boolean(order.address_sealed) } };

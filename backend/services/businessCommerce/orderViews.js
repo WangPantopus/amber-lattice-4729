@@ -423,7 +423,7 @@ function allowedActions(order, payment, perms, nowMs = Date.now(), gift = null) 
   const out = [];
   if (!perms.manage) return out;
   // One the shop brings has its own steps (deliverySteps.js); before it is accepted it is answered like any other.
-  if (delivery().isBrought(order) && order.status !== 'placed') return [...delivery().actions(order, perms), ...(canRefund(order, payment, perms, gift) ? ['refund'] : [])];
+  if (delivery().isBrought(order) && order.status !== 'placed') return [...delivery().actions(order, perms), ...(canRefund(order, payment, perms, gift) && !delivery().isCalledOff(order) ? ['refund'] : [])];
   const prepaid = order.payment_mode === 'prepaid';
   const coded = order.pickup_code_required === true;
   if (order.status === 'placed') out.push('accept', 'decline');
