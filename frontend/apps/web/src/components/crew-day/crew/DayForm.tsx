@@ -251,18 +251,21 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
 
   // What else takes that day's time. A pilot crew is one team, so its calendar counts also where it lists nothing here.
   const taken = useMemo(() => [...(useTime ? form.busy : []), ...(asksMinutes ? jobs ?? [] : [])], [useTime, asksMinutes, form.busy, jobs]);
+  // The server's own number for an open day can be longer than its longest kind: a home reserved one that is gone since, and counts with it until it leaves.
+  const stays = !can('minutes_per_home') && hasOwn(start.price_options) && (start.minutes_per_home ?? 0) > (longest(start.price_options) ?? 0) ? start.minutes_per_home ?? 0 : 0;
+  const counts = Math.max(form.minutes_per_home ?? 0, stays);
   // What fits, to say as they type; the server has the last word.
   const fits = useMemo(() => {
-    if (!(useTime || asksMinutes) || !form.minutes_per_home) return null;
+    if (!(useTime || asksMinutes) || !counts) return null;
     const to = minutes(form.window_end);
     let [homes, at] = [0, minutes(form.window_start)];
     // Each free stretch by itself: what is left of two is never added up.
     for (const job of [...taken].sort((a, b) => a.start.localeCompare(b.start))) {
-      homes += Math.max(0, Math.floor((Math.min(to, minutes(job.start)) - at) / form.minutes_per_home));
+      homes += Math.max(0, Math.floor((Math.min(to, minutes(job.start)) - at) / counts));
       at = Math.max(at, minutes(job.end));
     }
-    return homes + Math.max(0, Math.floor((to - at) / form.minutes_per_home));
-  }, [useTime, asksMinutes, form.minutes_per_home, form.window_start, form.window_end, taken]);
+    return homes + Math.max(0, Math.floor((to - at) / counts));
+  }, [useTime, asksMinutes, counts, form.window_start, form.window_end, taken]);
   const inTime = taken.length > 0 ? 'in the time left' : 'in these hours';
   // Filling a gap: as many homes as fit in the time that is left, until the crew picks a number itself.
   const ownHomes = useRef(!fill || Boolean(kept) || saved || Boolean(first?.capacity));
@@ -413,9 +416,6 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const calendar = asksMinutes && !useTime && jobs?.length ? ` On your calendar: ${[...new Set(jobs.map((job) => `${job.what}, ${job.time_text}`))].join('; ')}.` : '';
   const fitsText = fits === null ? '' : fits > 0 ? `${fits} ${fits === 1 ? 'home fits' : 'homes fit'} ${inTime}.` : `No home fits ${inTime}.`;
   const refusedKind = Number(/^price_options\.(\d+)\.minutes$/.exec(refused?.field ?? '')?.[1] ?? -1);
-  // The server's own number for an open day can be longer than its longest kind: a home reserved one that is gone since, and counts with it until it leaves.
-  const stays = !can('minutes_per_home') && hasOwn(start.price_options) && (start.minutes_per_home ?? 0) > (longest(start.price_options) ?? 0) ? start.minutes_per_home ?? 0 : 0;
-  const counts = Math.max(form.minutes_per_home ?? 0, stays);
   const mixed = `${fitsText || (counts ? '' : 'Fill in each kind to see how many homes fit.')}${counts ? ` Until a day can mix short and long homes, each one counts as ${counts} minutes.` : ''}${calendar}`.trim();
   const kinds = kindsAsked && <KindMinutes prices={form.price_options} day={form.minutes_per_home} wrong={refusedKind >= 0 ? { index: refusedKind, text: refused?.text ?? '' } : pressed ? kindWrong : null} note={mixed} onChange={setPrices} />;
   const minutesField = (
