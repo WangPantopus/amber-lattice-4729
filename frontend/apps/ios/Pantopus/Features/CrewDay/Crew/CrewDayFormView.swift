@@ -102,12 +102,7 @@ struct CrewDayFormView: View {
                 CrewDayFormSections(model: model, list: list)
                 if model.step == .preview { summary(list) }
                 if model.editing != nil || model.step == .prices {
-                    CrewDayWords(
-                        text: "Homes can cancel free any time before you start the work. Their card is held 24 to 48 hours before, and "
-                            + "charged after they've seen the work.",
-                        isQuiet: true
-                    )
-                    .padding(.horizontal, Spacing.s4)
+                    CrewDayWords(text: cardWords(list), isQuiet: true).padding(.horizontal, Spacing.s4)
                 }
                 if model.editing == nil, model.offered == nil {
                     CrewDayQuietButton(title: "Save as a draft", isBusy: model.busy == "draft") { Task { await send(opens: false) } }
@@ -123,6 +118,15 @@ struct CrewDayFormView: View {
                 .onDisappear { isPreviewBeside = false }
         }
         .crewDayShowsPartsAtTop(press: model.asked, missing: model.missingPart)
+    }
+
+    /// When homes' cards are held and charged, for the kind of day this is. An older server leaves it to the app.
+    private func cardWords(_ list: CrewDayListDTO) -> String {
+        guard let held = model.draft.isConditional ? list.holdTexts?.conditional : list.holdTexts?.guaranteed else {
+            return "Homes can cancel free any time before you start the work. Their card is held 24 to 48 hours before, and charged "
+                + "after they've seen the work."
+        }
+        return "Homes can cancel free any time before you start the work. \(held) Homes are charged after they've seen the work."
     }
 
     private func commit() {
