@@ -33,6 +33,8 @@ const REASONS = { price: 'the home shared it for its price', planning: 'plans th
 const ROLES = { planner: 'planner', worker: 'on the route', staff: 'Pantopus' };
 const HOUR = 60 * 60 * 1000;
 const AT_ONCE = 200;
+const GAP_MS = 10 * 60 * 1000;
+const MOST = 50000;
 
 function idOf(...parts) {
   const h = crypto.createHash('sha256').update(parts.join('|')).digest('hex');
@@ -175,6 +177,37 @@ async function forget(now = Date.now()) {
   return gone;
 }
 
+/** Every row of a kind, the newest first, however many: { rows, more }. A page that is left open reads a home again by itself, three times a minute. */
+async function everything(query) {
+  const rows = [];
+  for (let from = 0; from < MOST; from += 1000) {
+    const { data, error } = await query().order('created_at', { ascending: false }).order('id').range(from, from + 999); // eslint-disable-line no-await-in-loop -- one page after the other
+    if (error) throw store.unavailable('people_read', error);
+    rows.push(...data);
+    if (data.length < 1000) return { rows, more: false };
+  }
+  return { rows, more: true };
+}
+/** "Tue, Dec 29 at 4:51 PM to 5:22 PM" */
+function rangeText(from, to, timezone) {
+  const [start, end] = [rules.formatDeadline(from, timezone), rules.formatDeadline(to, timezone)];
+  return start === end ? start : `${start} to ${start.split(' at ')[0] === end.split(' at ')[0] ? rules.formatTime(to, timezone) : end}`;
+}
+/** The same person, part and reason without a gap of ten minutes is one stretch: [{ from, to, times, e }], the latest first. */
+function stretches(rows) {
+  const open = new Map();
+  const out = [];
+  for (const e of [...rows].reverse()) {
+    const key = [e.actor_user_id, e.data.role, e.data.part, e.data.reason, e.data.business_id].join('|');
+    const last = open.get(key);
+    if (last && Date.parse(e.created_at) - Date.parse(last.to) < GAP_MS) { last.to = e.created_at; last.times += 1; continue; } // eslint-disable-line no-continue
+    const one = { from: e.created_at, to: e.created_at, times: 1, e };
+    open.set(key, one);
+    out.push(one);
+  }
+  return out.sort((a, b) => Date.parse(b.to) - Date.parse(a.to));
+}
+
 /** GET /api/admin/street-days/visits/:id/people */
 async function page(bookingId, userId) {
   mustInvestigate(userId);
@@ -184,9 +217,11 @@ async function page(bookingId, userId) {
   const day = await store.getDay(booking.crew_day_id);
   // That somebody reads it is kept too, before anything is shown.
   await write([{ id: crypto.randomUUID(), crew_day_id: day.id, booking_id: booking.id, actor_user_id: userId, actor_role: 'operator', kind: KINDS.viewed, visible_to: 'operator', data: {} }]);
-  const events = () => supabaseAdmin.from('CrewDayEvent').select('id, kind, actor_user_id, actor_role, data, created_at').order('created_at', { ascending: false }).limit(300);
-  const [mine, team] = await Promise.all([events().eq('booking_id', booking.id).in('kind', [KINDS.read, KINDS.second, KINDS.off, KINDS.viewed, KINDS.revealed, 'link_again', 'link_sent', 'email_changed']), events().eq('crew_day_id', day.id).is('booking_id', null).eq('kind', KINDS.team)]);
-  for (const read of [mine, team]) if (read.error) throw store.unavailable('people_read', read.error);
+  const events = () => supabaseAdmin.from('CrewDayEvent').select('id, kind, actor_user_id, actor_role, data, created_at');
+  const [given, rest, changes] = await Promise.all([everything(() => events().eq('booking_id', booking.id).eq('kind', KINDS.read)),
+    everything(() => events().eq('booking_id', booking.id).in('kind', [KINDS.second, KINDS.off, KINDS.viewed, KINDS.revealed, 'link_again', 'link_sent', 'email_changed'])), everything(() => events().eq('crew_day_id', day.id).is('booking_id', null).eq('kind', KINDS.team))]);
+  const mine = { data: [...given.rows, ...rest.rows] };
+  const team = { data: changes.rows };
   const ids = [...new Set([...(day.assigned_user_ids || []), ...mine.data.map((e) => e.actor_user_id), ...team.data.flatMap((e) => [e.actor_user_id, ...e.data.on, ...e.data.off])].filter(Boolean).map(String))];
   const { data: people, error } = await store.inParts(ids, 100, (some) => supabaseAdmin.from('User').select('id, name, username').in('id', some));
   if (error) throw store.unavailable('people_names', error);
@@ -206,8 +241,8 @@ async function page(bookingId, userId) {
   for (const e of [...team.data].reverse()) for (const id of e.data.off) gone.set(String(id), e);
   const last = (id) => (lastBy(id) ? ` Last given something ${rules.formatDeadline(lastBy(id).created_at, day.timezone)}.` : ' Nothing is on record.');
   return {
-    booking_id: booking.id, case_no: require('./caseFile').numberOf(booking), who_text: owner?.name || null, day_text: `${day.title}, ${rules.formatDay(booking.service_date)}`, email_masked: masked(owner?.email) || null, note: 'What the server gave. A phone without signal may show it longer.',
-    reads: reads.map((e) => ({ ...at(e), who: `${nameOf(e.actor_user_id)}, ${ROLES[e.data.role] || 'crew'}`, what: PARTS[e.data.part], why: REASONS[e.data.reason] || null, business_id: e.data.business_id || null })),
+    booking_id: booking.id, case_no: require('./caseFile').numberOf(booking), who_text: owner?.name || null, day_text: `${day.title}, ${rules.formatDay(booking.service_date)}`, email_masked: masked(owner?.email) || null, note: `What the server gave. A phone without signal may show it longer. A page that stays open asks again by itself, so one look can count many times.${given.more || rest.more || changes.more ? ' There are older records that don\'t fit here.' : ''}`,
+    reads: stretches(reads).map(({ from, to, times, e }) => ({ at: from, until: to, times, at_text: rangeText(from, to, day.timezone), who: `${nameOf(e.actor_user_id)}, ${ROLES[e.data.role] || 'crew'}`, what: PARTS[e.data.part], why: REASONS[e.data.reason] || null, business_id: e.data.business_id || null })),
     tries: of(KINDS.second).map((e) => ({ id: e.id, ...at(e), can_reveal: Boolean(e.data.who) && Boolean(booking.household_user_id || booking.contact_verified_at), text: `Another person, or the same household with another email, wanted this home ${e.data.signed_in ? 'with an account' : 'without an account'}. They read only that it couldn't be finished online.` })),
     links: { guest: !booking.household_user_id, can_turn_off: !booking.household_user_id && Boolean(booking.contact_verified_at),
       email_changed_text: moved && !booking.household_user_id ? `Somebody with the link changed the email to ${masked(moved.data.to)}, ${rules.formatDeadline(moved.created_at, day.timezone)}. A new link goes there.` : null, events: of(KINDS.off, 'link_again', 'link_sent', 'email_changed').map((e) => ({ ...at(e), text: said[e.kind](e) })) },
