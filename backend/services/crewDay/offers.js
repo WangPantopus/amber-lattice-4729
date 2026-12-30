@@ -395,12 +395,14 @@ async function check(offer, request) {
 async function calendar(offerId, userId) {
   const { offer, request } = await forCrew(offerId, userId);
   const [{ jobs, clash, late }, view] = await Promise.all([check(offer, request), paidRoutes.view('crew')]);
-  const paid = pilot.within(view, 'crew', dayOf(offer, request));
+  // Who is on duty stands on the street's request, not on the offer: it is asked apart.
+  const paid = pilot.within(view, 'crew', dayOf(offer, request), null, { duty: false });
+  const waits = lacksDuty(offer, request);
   const left = Math.max(0, Math.floor(hoursToBook(offer, request.timezone, DateTime.now())));
   const status = standing(offer);
   const text = status !== 'chosen' ? forItsCrew(offer, request).text : clash ? `You have a job then, ${clash.time_text}. You can't open this day.`
-    : late ? `There isn't time to fill this day. Homes need ${BOOKING_HOURS} hours to book, and opening now leaves ${left}.` : !paid.open ? paid.text : 'You\'re free then. Check your phone jobs too: we can\'t see those.';
-  return { offer: forItsCrew(offer, request), jobs, clash, hours_left: left, can_confirm: status === 'chosen' && !clash && !late && paid.open, text };
+    : late ? `There isn't time to fill this day. Homes need ${BOOKING_HOURS} hours to book, and opening now leaves ${left}.` : !paid.open ? paid.text : waits ? forItsCrew(offer, request).text : 'You\'re free then. Check your phone jobs too: we can\'t see those.';
+  return { offer: forItsCrew(offer, request), jobs, clash, hours_left: left, can_confirm: status === 'chosen' && !clash && !late && !waits && paid.open, text };
 }
 
 /** POST /offers/:id/confirm { discoverable? }: the crew's yes. Only now a day opens, at the terms it offered. */
