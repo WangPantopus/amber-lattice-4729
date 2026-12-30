@@ -142,7 +142,7 @@ export function WatchForThis({ words, point, radiusMiles }: FewFoundAsk) {
           <Icon className="mt-0.5 h-4 w-4 shrink-0 text-primary-600" aria-hidden="true" />
           <span>
             {watch && elsewhere
-              ? <><strong className="font-semibold text-app-text">You’re watching for “{q}” around another area.</strong> Watch here to move it, for {WATCH_DAYS} more days.</>
+              ? <><strong className="font-semibold text-app-text">Your watch for “{q}” is around another area{watch.notify_new_matches ? '' : ', and paused'}.</strong> Watch here to move it, for {WATCH_DAYS} days.</>
               : paused
               ? <><strong className="font-semibold text-app-text">Your watch for “{q}” is paused.</strong> It ends {shortDay(endsOn(watch))} either way.</>
               : watch
