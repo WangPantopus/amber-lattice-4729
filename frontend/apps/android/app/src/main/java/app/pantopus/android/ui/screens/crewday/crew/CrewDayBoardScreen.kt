@@ -186,7 +186,8 @@ private val CrewDayDetailDto.onTheDay: Boolean
 /** Read before the first address is opened: whoever opens one leaves a note. */
 @Composable
 internal fun AddressNote(day: CrewDayDetailDto) {
-    day.addressNoteText?.let {
+    // Only for whoever can open one: its planners and the people on the route, not somebody who only sees its money.
+    day.addressNoteText?.takeIf { day.canEdit || day.onRoute }?.let {
         CrewDayIconLine(PantopusIcon.Lock, it, style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary)
     }
 }
