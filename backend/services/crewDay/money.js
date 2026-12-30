@@ -303,11 +303,11 @@ async function authorize(day, whole, { onSession = false, part = false } = {}) {
 
 // ── Holds ──────────────────────────────────────────────────────
 
-/** Whether a hold still stands through the visit and its 24 hours of review. */
+/** Whether a hold still stands through the visit, a report that comes late and the 24 hours to look at it. */
 function covers(booking, day) {
   if (booking.hold_state !== 'placed' || !booking.hold_expires_at) return false;
   const end = rules.localInstant(booking.service_date, booking.window_end, day.timezone);
-  return Date.parse(booking.hold_expires_at) >= end.plus({ hours: rules.CHARGE_DELAY_HOURS }).toMillis();
+  return Date.parse(booking.hold_expires_at) >= end.plus({ hours: rules.LATE_REPORT_HOURS + rules.CHARGE_DELAY_HOURS }).toMillis();
 }
 
 /** When a failed card has to be fixed: in good time before the visit, and never sooner than an hour from now. */
