@@ -8,8 +8,8 @@
  * count columns, so the campaign row is never locked by a read.
  *
  * `metricsFor` is what the business sees. It is aggregate only: no home, person, address or timestamp of any one
- * read ever leaves here, and what fewer than 10 homes did is withheld (`null`, `suppressed: true`), as is a count another
- * one would give away (cellsOf). Above that it moves ten homes at a time (resultsPage.heldOf), so two readings give nobody away. The bill and the coupons the business took are its own records, so they are exact.
+ * read ever leaves here, and what fewer than 10 homes did is withheld (`null`, `suppressed: true`), and more is rounded down to
+ * tens (cellsOf). The bill and the coupons the business took are its own records, so they are exact.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -28,10 +28,7 @@ const { must, money, K_ANON_MIN } = shared;
 async function rollupCampaign(campaignId) {
   // The mark comes off first: a read that lands while this is counting marks the campaign again for the next run.
   must(await supabaseAdmin.from('AdCampaign').update({ metrics_dirty: false }).eq('id', campaignId), 'rollup.unmark');
-  const [before, counted] = await Promise.all([
-    supabaseAdmin.from('AdCampaign').select('*').eq('id', campaignId).maybeSingle().then((read) => must(read, 'rollup.before')),
-    supabaseAdmin.rpc('mail_campaign_counts', { p_campaign_id: campaignId }).then((read) => must(read, 'rollup.counts')),
-  ]);
+  const counted = must(await supabaseAdmin.rpc('mail_campaign_counts', { p_campaign_id: campaignId }), 'rollup.counts');
   const n = (key) => Number(counted?.[key]) || 0;
   const fields = {
     delivered_count: n('delivered'),
@@ -49,8 +46,6 @@ async function rollupCampaign(campaignId) {
     // Everything else the results page is written from (resultsPage.js), exact and for the server alone.
     results_counts: counted || {},
   };
-  // One counted before there were steps was shown as it was then: that is what it starts from.
-  fields.results_counts = { ...fields.results_counts, held: resultsPage.heldOf(fields, before?.results_counts?.held || resultsPage.heldOf(before || {})) };
   must(await supabaseAdmin.from('AdCampaign').update(fields).eq('id', campaignId), 'rollup.write');
   return fields;
 }
@@ -94,24 +89,21 @@ const withheld = () => ({ count: null, suppressed: true });
 const small = (n) => n > 0 && n < K_ANON_MIN;
 
 /**
- * The counts as the business may see them. Its bill (paid reads) and the coupons it took are exact: they are its own
- * records. What homes did with the mail is shown from ten homes up, and only while no other number shown, the exact ones
- * included, leaves a group of one to nine when one is taken from the other: 15 opened beside 12 paid reads would say that
- * three homes opened it and didn't read it. Nobody at all (0) says nothing about anyone and is shown.
- *
- * Delivered beside the paid reads is the one pair left alone: both are what the business bought.
+ * The counts as the business may see them. Its bill (paid reads), the coupons it took and how many pieces went out are its own
+ * and exact. What homes did with the mail is shown from ten homes up, rounded down to tens (`at_least`), as on the results page
+ * (resultsPage.tens): 15 opened beside 12 paid reads would say that three homes opened it and didn't read it. Nobody at all (0)
+ * says nothing about anyone and is shown.
  */
-function cellsOf({ delivered, opened, read, clipped, redeemed }, { paid, coupon }) {
-  const show = (n, ...others) => (small(n) || others.some((other) => other !== null && small(Math.abs(n - other))) ? withheld() : shownCell(n));
-  const bill = paid ? read : null;
-  const uses = coupon ? redeemed : null;
-  const deliveredCell = show(delivered);
-  const openedCell = show(opened, deliveredCell.count, bill, uses);
+function cellsOf({ delivered, opened, read, clipped, redeemed }, { paid }) {
+  const homes = (n) => {
+    const shown = resultsPage.tens(n);
+    return shown === undefined ? withheld() : { ...shownCell(shown), at_least: shown > 0 };
+  };
   return {
-    delivered: deliveredCell,
-    opened: openedCell,
-    read: paid ? shownCell(read) : show(read, deliveredCell.count, openedCell.count),
-    clipped: show(clipped, deliveredCell.count, openedCell.count, uses),
+    delivered: small(delivered) ? withheld() : shownCell(delivered),
+    opened: homes(opened),
+    read: paid ? shownCell(read) : homes(read),
+    clipped: homes(clipped),
     redeemed: shownCell(redeemed),
   };
 }
@@ -169,8 +161,8 @@ async function budgetOf(campaign) {
   };
 }
 
-const PRIVACY = `Your bill, orders, and coupon scans are always exact. Mailbox activity, taps, and repeat rates stay private below ${K_ANON_MIN} homes. ${resultsPage.STEP_LINE}`;
-const NOTE_PRIVACY = `Totals only, never who. Counts under ${K_ANON_MIN} people stay private, and above that they move in steps of ${K_ANON_MIN} or more.`;
+const PRIVACY = `Your bill, orders, and coupon scans are always exact. Mailbox activity, taps, and repeat rates stay private below ${K_ANON_MIN} homes. ${resultsPage.TENS_LINE}`;
+const NOTE_PRIVACY = `Totals only, never who. Counts under ${K_ANON_MIN} people stay private, and others are rounded down to tens.`;
 
 function salesNote(campaign) {
   const missing = Number(campaign.missing_amount_count) || 0;
@@ -321,15 +313,14 @@ async function metricsFor(campaign, { withPage = false, compare = null } = {}) {
   const coupon = campaign.format === 'coupon' || (!campaign.format && Boolean(campaign.offer_id));
   const online = Number(campaign.redeemed_online_count) || 0;
   const inStore = Number(campaign.redeemed_instore_count) || 0;
-  const { counts: homes } = resultsPage.countsOf(campaign, { note, coupon, budget });
   const { delivered, opened, read, clipped, redeemed } = cellsOf({
     delivered: Number(note ? campaign.creative_payload?.sent_to : campaign.delivered_count) || 0,
-    opened: homes.opened,
+    opened: Number(campaign.viewed_count) || 0,
     // The bill's own count: a read credited back after review is no paid read.
     read: budget ? budget.billed_reads : Number(campaign.verified_read_count) || 0,
-    clipped: homes.clipped || 0,
+    clipped: Number(campaign.clipped_count) || 0,
     redeemed: online + inStore,
-  }, { paid: Boolean(budget), coupon });
+  }, { paid: Boolean(budget) });
   const step = (key, label, value) => ({ key, label, ...value, rate_of_delivered: key === 'delivered' ? null : rate(value, delivered) });
 
   const sales = coupon ? Number(campaign.attributed_sales_cents) || 0 : null;
