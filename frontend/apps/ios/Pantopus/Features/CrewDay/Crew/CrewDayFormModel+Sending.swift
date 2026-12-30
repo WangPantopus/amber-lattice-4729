@@ -44,7 +44,7 @@ extension CrewDayFormModel {
                 windowEnd: CrewDayClock.hour(draft.rainUntil)
             )
         } : nil)
-        fields.priceOptions = draft.prices
+        fields.priceOptions = sentPrices
         fields.addOns = draft.addOns
         return fields
     }

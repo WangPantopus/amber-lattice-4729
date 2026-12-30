@@ -50,11 +50,12 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         /// When the card is used, before anything is.
         @KeptList var cardSteps: [CrewDayStepDTO]
         @KeptList var whoSees: [CrewDayLineOfWordsDTO]
+        @KeptPart var compare: CrewDayCompareDTO?
         /// The words beside "may I arrange this work"; nil from a server that doesn't ask.
         @KeptPart var permissionText: String?
 
         private enum CodingKeys: String, CodingKey {
-            case no, items, scope
+            case no, items, scope, compare
             case totalCents = "total_cents"
             case taxCents = "tax_cents"
             case consentText = "consent_text"
@@ -184,6 +185,8 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptList var thread: [CrewDayThreadItemDTO]
     @Kept var canMessage: Bool
     @KeptPart var calendar: Calendar?
+    /// The same work without the street, while this home has no visit yet or none any more.
+    @KeptPart var byItself: CrewDayByItselfDTO?
     /// Joining on the day itself; nil anywhere else.
     @KeptPart var walkUp: CrewDayWalkUpDTO?
     @KeptPart var paidRoutes: CrewDayPaidRoutesDTO?
@@ -205,6 +208,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         case remindNextSeason = "remind_next_season"
         case hearAgain = "hear_again"
         case walkUp = "walk_up"
+        case byItself = "by_itself"
         case canMessage = "can_message"
     }
 }

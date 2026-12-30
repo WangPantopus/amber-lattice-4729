@@ -204,23 +204,6 @@ struct CrewDayVisitView: View {
         }
     }
 
-    /// While the price is worked out, or waits for a yes.
-    @ViewBuilder
-    private func asked(_ visit: CrewDayVisitDTO) -> some View {
-        if visit.quote != nil, let closed = visit.paidRoutes?.closedText {
-            CrewDayPanel(identifier: "crewDay.paidRoutes") { CrewDayQuietLine(icon: .info, text: closed) }.crewDaySection(.leading, 3)
-        }
-        if visit.canShareAddress { CrewDaySharing(visit: visit, model: model).crewDaySection(.leading, 4) }
-        // While one more is asked for, they stand with that question.
-        if let photos, Self.takesPhotos(visit),
-           !visit.asks.contains(where: { $0.offers("send_photo") }) {
-            CrewDayPricePhotos(tray: photos, model: model).crewDaySection(
-                .leading,
-                4
-            )
-        }
-    }
-
     @ViewBuilder
     private func finished(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
         state(visit).id(Self.top).crewDaySection(.leading, 0)
@@ -458,6 +441,24 @@ extension CrewDayVisitView {
 // MARK: - The parts of a visit to come
 
 private extension CrewDayVisitView {
+    /// While the price is worked out, or waits for a yes.
+    @ViewBuilder
+    func asked(_ visit: CrewDayVisitDTO) -> some View {
+        if visit.canGoByItself { CrewDayVisitByItself(visit: visit).crewDaySection(.leading, 3) }
+        if visit.quote != nil, let closed = visit.paidRoutes?.closedText {
+            CrewDayPanel(identifier: "crewDay.paidRoutes") { CrewDayQuietLine(icon: .info, text: closed) }.crewDaySection(.leading, 3)
+        }
+        if visit.canShareAddress { CrewDaySharing(visit: visit, model: model).crewDaySection(.leading, 4) }
+        // While one more is asked for, they stand with that question.
+        if let photos, Self.takesPhotos(visit),
+           !visit.asks.contains(where: { $0.offers("send_photo") }) {
+            CrewDayPricePhotos(tray: photos, model: model).crewDaySection(
+                .leading,
+                4
+            )
+        }
+    }
+
     /// Before reserving, the price; after it, the agreement and its card.
     func price(_ visit: CrewDayVisitDTO) -> some View {
         CrewDayPanel(title: visit.agreement == nil ? "Your price" : "Your agreement", identifier: "crewDay.price") {

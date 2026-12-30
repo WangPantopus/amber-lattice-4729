@@ -20,6 +20,8 @@ const { checkBusinessPermission } = require('../../utils/businessPermissions');
 const { calculateAndStoreCompleteness } = require('../../utils/businessCompleteness');
 const { payoutAccountReady, readByIds } = require('../businessMoney/shared');
 const { hidesAddress } = require('../businessLocations');
+const { keepSoldOut } = require('../businessCommerce/storefront');
+const { saveImported } = require('../businessCommerce/itemSaves');
 const serviceBooking = require('../scheduling/serviceBooking');
 const { schedulingOn } = require('../scheduling/schedulingShared');
 const { keepOwn } = require('../businessCommerce/batch');
@@ -90,7 +92,7 @@ function rowOf(line, existing, { id, businessId, categoryId, sortOrder, image, o
     price_unit: price.price_unit,
     currency: price === existing ? existing.currency : 'USD',
     duration_minutes: kept('duration_minutes', line.duration_minutes),
-    modifiers: line.modifiers.length || line.cleared.has('modifiers') ? line.modifiers : existing?.modifiers || [],
+    modifiers: line.modifiers.length || line.cleared.has('modifiers') ? keepSoldOut(line.modifiers, existing?.modifiers) : existing?.modifiers || [],
     image_url: photo.url,
     image_file_id: photo.file ?? null,
     // One its owner is hiding stays hidden.
@@ -263,9 +265,8 @@ async function publishCatalog({ job, businessId, actorUserId, categories, items,
     });
   });
   if (rows.length) {
-    // The items were read before their photos were copied: a batch offered or taken back since stays as it is.
-    const { error } = await supabaseAdmin.from('BusinessCatalogItem').upsert(await keepOwn(businessId, rows), { onConflict: 'id' });
-    if (error) throw error;
+    // The items were read before their photos were copied: a batch, or a size marked sold out, stays as it is by now.
+    await saveImported(businessId, rows);
   }
   // From here on the catalog is live: what follows is reported, never undone.
   const late = wanted.filter(({ id }) => !copied.has(id));
