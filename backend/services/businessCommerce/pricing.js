@@ -136,7 +136,7 @@ const COUPON_REASONS = {
  * Nothing is written or held. Answers null when none was sent, else
  * { applied: true, redemption, discountCents, label, campaignId, deliveryId } or { applied: false, reason, error, deliveryId }.
  */
-async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCents, lineItems, paymentIntentId = null }) {
+async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCents, lineItems, paymentIntentId = null, brought = false }) {
   const deliveryId = body.offer_delivery_id || null;
   const code = body.coupon_code || null;
   const redemptionId = body.offer_redemption_id || null;
@@ -146,6 +146,8 @@ async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCe
   if (paymentMode !== 'prepaid') return refused('prepaid_only', 'Coupons come off card orders. To use it at pickup, show it at the counter.');
   // A coupon is kept for an order for an hour at most, and an order for a later time may wait for its answer overnight. Until it
   // can be kept that long, it isn't taken: never a total that the charge could not keep to. Nothing is held or used up.
+  // An order that is brought always has such a time, so it is said at once, before one is chosen.
+  if (brought) return refused('not_for_later', "Your coupon can't be used for a delivery yet, so it isn't in this total. It stays saved.");
   if (body.scheduled_for_at) return refused('not_for_later', "Your coupon can't be used for a later pickup time yet, so it isn't in this total. It stays saved.");
   const coupons = require('../coupons/offerRedemptions');
   try {
@@ -235,7 +237,7 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
   if (subtotal <= 0) throw invalid('items', "This bag has nothing to pay for, so it can't be ordered here.");
 
   const coupon = await couponFor({
-    body, businessUserId, viewer, paymentMode, subtotalCents: subtotal, paymentIntentId,
+    body, businessUserId, viewer, paymentMode, subtotalCents: subtotal, paymentIntentId, brought: Boolean(bring),
     lineItems: lines.map((line) => ({ amount_cents: line.unit_price_cents + line.modifiers_cents, quantity: line.quantity })),
   });
   // The business's punch card, and the reward the buyer asked to use (never beside a coupon: assertOneSource).
@@ -271,4 +273,4 @@ function feeBasis({ businessUserId, viewer, priced }) {
   return shared.feeBasisFor({ businessUserId, customerUserId: viewer?.id || null, discovered });
 }
 
-module.exports = { price, feeBasis, bagFrom, chosenOptions, checkedTip, wayInOf, DISCOVERED, MIN_CARD_CENTS, MAX_LINES };
+module.exports = { price, couponFor, feeBasis, bagFrom, chosenOptions, checkedTip, wayInOf, DISCOVERED, MIN_CARD_CENTS, MAX_LINES };

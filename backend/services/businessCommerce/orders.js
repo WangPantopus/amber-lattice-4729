@@ -299,7 +299,10 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     const refusal = batches.nowRefusal(priced.window, priced.prepMinutes, { later: settingsOf.scheduleView(ctx.settings).scheduled_pickup_enabled });
     if (refusal) warnings.push(refusal);
   }
-  const ways = location ? delivery.options({ ctx, priced }) : null;
+  // Beside a delivery, what the coupon would take off a pickup of the same bag.
+  const pickupCoupon = bring && priced.coupon ? await pricing.couponFor({ body: { ...body, scheduled_for_at: null }, businessUserId, viewer, paymentMode: mode, subtotalCents: priced.subtotalCents,
+    lineItems: priced.lines.map((line) => ({ amount_cents: line.unit_price_cents + line.modifiers_cents, quantity: line.quantity })) }) : null;
+  const ways = location ? delivery.options({ ctx, priced, pickupCouponCents: pickupCoupon?.applied ? pickupCoupon.discountCents : 0 }) : null;
   const prepaidOpen = ctx.settings.prepaid_enabled && ctx.payoutReady;
   if (mode === 'prepaid' && !prepaidOpen) warnings.push(CANNOT_RECEIVE);
   if (mode === 'pay_at_pickup' && reason) warnings.push(pickupRefusal(ctx, reason));
