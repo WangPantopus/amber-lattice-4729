@@ -90,7 +90,8 @@ struct CrewDayCalendarCheckView: View {
             ContentDetailTopBar(title: "Check your calendar", onBack: onBack, action: nil, scalesType: true)
             if let check = model.phase.value {
                 CrewDayColumns(onRefresh: model.load) { sections(check) }
-                if check.offer.can?.confirm == true { dock(check) }
+                // While it waits for Pantopus there is no yes yet, but there is a no.
+                if check.offer.can?.confirm == true || check.offer.can?.decline == true { dock(check) }
             } else {
                 CrewDayPhaseNote(phase: model.phase, gone: "This offer isn't here any more") { await model.load() }
             }
