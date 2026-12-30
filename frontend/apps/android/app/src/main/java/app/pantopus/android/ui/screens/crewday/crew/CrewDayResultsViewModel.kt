@@ -1,6 +1,7 @@
 package app.pantopus.android.ui.screens.crewday.crew
 
 import androidx.lifecycle.SavedStateHandle
+import app.pantopus.android.data.api.models.crewday.CrewDayGuestRatingsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOwnCostsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayResultDto
 import app.pantopus.android.data.api.models.crewday.CrewDayResultsDto
@@ -22,6 +23,8 @@ data class CrewDayResultsUi(
     val missing: Boolean = false,
     /** Null until read, and with an older server. */
     val seasons: CrewDaySeasonsDto? = null,
+    /** What guests without an account said; null until read, and with an older server. */
+    val guests: CrewDayGuestRatingsDto? = null,
 ) {
     fun with(day: CrewDayResultDto): CrewDayResultsUi =
         copy(days = if (days.any { it.id == day.id }) days.map { if (it.id == day.id) day else it } else listOf(day) + days)
@@ -50,6 +53,7 @@ class CrewDayResultsViewModel
 
         override suspend fun read(): NetworkResult<CrewDayResultsUi> {
             readSeasons()
+            guests = (repository.guestRatings(businessId) as? NetworkResult.Success)?.data ?: guests
             val list =
                 when (val result = repository.results(businessId, null)) {
                     is NetworkResult.Success -> result.data
@@ -67,6 +71,9 @@ class CrewDayResultsViewModel
 
         private var seasons: CrewDaySeasonsDto? = null
 
+        /** As the seasons: beside the days, and never in their way. */
+        private var guests: CrewDayGuestRatingsDto? = null
+
         /** Beside the days, and never in their way: without an answer the page is the same but for them. */
         private suspend fun readSeasons() {
             seasons = (repository.seasons(businessId) as? NetworkResult.Success)?.data ?: seasons
@@ -82,7 +89,7 @@ class CrewDayResultsViewModel
             val read = listOfNotNull(one) + list.days
             val ids = read.map { it.id }.toSet()
             val days = read + before?.days.orEmpty().filter { it.id !in ids }
-            return CrewDayResultsUi(days, if (before == null) list.nextBefore else before.next, list.text, missing, seasons)
+            return CrewDayResultsUi(days, if (before == null) list.nextBefore else before.next, list.text, missing, seasons, guests)
         }
 
         fun earlier() {

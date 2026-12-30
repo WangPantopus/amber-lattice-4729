@@ -734,3 +734,15 @@ extension SchedulingTime {
         return .current
     }
 }
+
+extension SchedulingHubModel {
+    var repeatServices: [EventTypeDTO] {
+        guard owner == .personal, canEdit else { return [] }
+        return eventTypes.filter { $0.isActive == true && ($0.defaultDuration ?? 0) > 0 }
+    }
+
+    func openRepeatVisits(for service: EventTypeDTO) {
+        guard repeatServices.contains(service) else { return }
+        push(.recurringSetup(owner: owner, eventTypeId: service.id))
+    }
+}

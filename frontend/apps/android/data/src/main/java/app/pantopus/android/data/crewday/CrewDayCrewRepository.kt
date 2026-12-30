@@ -17,6 +17,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayEtaBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayGrowDto
+import app.pantopus.android.data.api.models.crewday.CrewDayGuestRatingsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayJobDto
@@ -172,6 +173,9 @@ open class CrewDayCrewRepository
         ): NetworkResult<CrewDayResultsDto> = crewDayCall { api.results(businessId, before) }
 
         open suspend fun seasons(businessId: String): NetworkResult<CrewDaySeasonsDto> = crewDayCall { api.seasons(businessId) }
+
+        open suspend fun guestRatings(businessId: String): NetworkResult<CrewDayGuestRatingsDto> =
+            crewDayCall { api.guestRatings(businessId) }
 
         open suspend fun result(dayId: String): NetworkResult<CrewDayResultDto> =
             crewDayCall { requireNotNull(api.result(dayId).result) { "no result in the answer" } }
