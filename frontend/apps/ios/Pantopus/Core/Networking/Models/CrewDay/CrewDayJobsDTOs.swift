@@ -38,9 +38,11 @@ struct CrewDayJobsDTO: Decodable, Hashable {
         @Kept var hoursText: String
         /// Why this date can't be taken, whatever the reason.
         @KeptPart var why: String?
+        /// What has to happen for a date that can be taken: a Saturday needs somebody on duty.
+        @KeptPart var note: String?
 
         private enum CodingKeys: String, CodingKey {
-            case ok, from, to, why
+            case ok, from, to, why, note
             case hoursText = "hours_text"
         }
     }

@@ -122,7 +122,8 @@ private struct CrewDayFormPlace: View {
     let list: CrewDayListDTO
 
     private var dates: ClosedRange<Date> {
-        CrewDayClock.fromToday(0)...CrewDayClock.fromToday(max(list.limits.horizonDays, 1))
+        let last = CrewDayClock.fromToday(max(list.limits.horizonDays, 1))
+        return min(model.firstOffered ?? CrewDayClock.fromToday(0), last)...last
     }
 
     var body: some View {
@@ -166,6 +167,7 @@ private struct CrewDayFormPlace: View {
             )
             .id("crewDay.form.date")
             CrewDayProblemNote(text: model.dateOutside)
+            if let note = model.onDate?.rule?.note { CrewDayQuietLine(icon: .info, text: note) }
             CrewDayBeside(spacing: Spacing.s3, alignment: .top) {
                 CrewDayTimeBox(label: "From", time: $model.draft.from)
                 CrewDayTimeBox(label: "Until", time: $model.draft.until)

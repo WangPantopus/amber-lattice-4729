@@ -47,8 +47,14 @@ struct CrewDayListDTO: Decodable, Hashable {
         /// `publish_page`, `set_up_payouts`.
         @Kept var missing: [String]
         @KeptPart var documentsVerified: Bool?
+        /// Whether this crew may send offers, and what is still missing for it.
+        @KeptPart var canOffer: Bool?
+        @KeptPart var offerText: String?
+
         private enum CodingKeys: String, CodingKey {
             case ready, missing
+            case canOffer = "can_offer"
+            case offerText = "offer_text"
             case documentsVerified = "documents_verified"
         }
     }
@@ -76,8 +82,16 @@ struct CrewDayListDTO: Decodable, Hashable {
         /// A home asks whether the crew is still free: a new offer says yes.
         @Kept var askedAgain: Bool
         @Kept var canOffer: Bool
+        /// The first dates an offer sent now can name.
+        @KeptPart var offerFrom: OfferFrom?
+
+        struct OfferFrom: Decodable, Hashable {
+            @Kept var conditional: String
+            @Kept var guaranteed: String
+        }
 
         private enum CodingKeys: String, CodingKey {
+            case offerFrom = "offer_from"
             case id, service, city, state, months, note, center, detail
             case anyCrew = "any_crew"
             case fitText = "fit_text"
