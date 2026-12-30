@@ -535,7 +535,7 @@ export interface AdminCrewDayVisit {
   /** Both sides of a report: what was offered, agreed and said, oldest first. */
   case?: CrewDayCase | null;
 }
-export type AdminCrewDayCard = CrewDayCard & { crew: (CrewDayCrew & { published: boolean; payouts_enabled: boolean }) | null };
+export type AdminCrewDayCard = CrewDayCard & { crew: (CrewDayCrew & { published: boolean; payouts_enabled: boolean }) | null; /** Homes to go after the pilot's hours: somebody stays on duty until the last one is done. */ still_working?: { homes: number; text: string } | null };
 export interface AdminCrewDayRequest { id: string; title: string; city: string; state: string; months: string[]; note: string | null; status: string; created_at: string; crews_told: number; crews_passed: number; crews_started: number; /** By when its homes should hear from us; null while nothing is ours to do (for later, or offers are with the homes). */ next_update?: { due_at: string; text: string; late: boolean } | null }
 /** One street that wants a crew, for Pantopus alone. Its homes are letters: never a name, an address or an id. */
 export interface AdminCrewDayMatch {
@@ -595,6 +595,19 @@ export const adminPayouts = () => get<{ crews: AdminCrewDayPayouts[] }>(`${admin
 export const adminCrewPayouts = (businessId: string) => get<{ crew: AdminCrewDayPayouts }>(payoutsOf(businessId));
 export const adminPayoutReview = (businessId: string, data: { decision: string; why: string; next_review: string }) => post<{ crew: AdminCrewDayPayouts }>(`${payoutsOf(businessId)}/review`, data);
 export const adminPayoutHold = (businessId: string, data: { on: boolean; why: string; next_review?: string }) => post<{ crew: AdminCrewDayPayouts }>(`${payoutsOf(businessId)}/hold`, data);
+/** Who was given a home's address or gate note and why, tries by a second person, private links, and the route's people. Never what was given. Only for people the founder named; every reading is written down. */
+export interface AdminCrewDayPeople {
+  booking_id: string; case_no: string; note: string; /** How long this is kept. */ kept_text?: string | null; /** Whose visit it is. */ who_text?: string | null; day_text?: string | null; email_masked?: string | null;
+  reads: { at: string; at_text: string; who: string; what: string; why?: string | null }[]; tries: { id?: string; at: string; at_text: string; text: string; /** Whether the name can be read, with a reason. */ can_reveal?: boolean }[];
+  links: { guest: boolean; can_turn_off: boolean; events: { at: string; at_text: string; text: string }[]; /** Said before a new link goes out: the email isn't the one it was booked with. */ email_changed_text?: string | null };
+  team: { who: string; on: boolean; text: string }[]; /** Who opened this page, or was told a name. */ staff?: { at: string; at_text: string; text: string }[];
+}
+export const adminPeople = (visitId: string) => get<AdminCrewDayPeople>(`${admin}/visits/${id(visitId)}/people`);
+export const adminLinksOff = (visitId: string, why: string) => post<{ /** False: the old link is off and no new one went out. The same step sends another. */ sent?: boolean; text?: string }>(`${admin}/visits/${id(visitId)}/links/off`, { why });
+/** Written down with its reason before it is shown. `who` is null where the account is gone. */
+export const adminReveal = (visitId: string, tryId: string, why: string) => post<{ who: { name: string | null; email: string | null } | null; text: string }>(`${admin}/visits/${id(visitId)}/tries/${id(tryId)}/reveal`, { why });
+/** The same answer whether a visit uses this email or not. */
+export const adminLinkAgain = (email: string) => post<{ title: string; text: string }>(`${admin}/links/again`, { email });
 /** One line of what days leave Pantopus. `cents` can have parts of a cent: show `amount_text`. `allowance`: planned, not measured. */
 export interface AdminCrewDayLeft { key: string; cents: number; amount_text: string; source: 'real' | 'allowance'; text: string }
 /** For staff alone. No crew and no home ever reads any of it. */
