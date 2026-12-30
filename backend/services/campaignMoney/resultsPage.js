@@ -88,8 +88,10 @@ function sift(counts, own = []) {
     const n = counts[key] === undefined || counts[key] === null ? undefined : tens(counts[key]);
     if (n !== undefined && !pointsAt({ ...ranges, [key]: [n, most(n)] })) add(key, n, most(n));
   }
+  // When they opened it. The three add up to Opened and so narrow it, to seven of its ten homes at the most: they are shown where
+  // even that points at nobody. Not by what the three say, or that they are missing would say it.
   const days = [counts.first_day, counts.days_2_3, counts.day_4_on];
-  if (out.opened && days.every((n) => n !== undefined)) out.days = days.map(tens);
+  if (out.opened && days.every((n) => n !== undefined) && !pointsAt({ ...ranges, opened: [out.opened + 2, out.opened + 7] })) out.days = days.map(tens);
   return out;
 }
 
@@ -409,8 +411,7 @@ function nextOf(c, { notesLeft = null, notesAgainOn = null, couponSince = null, 
   // The strongest signal.
   if (!c.coupon) {
     if (shown.either && reads && shown.either / reads >= 0.25) {
-      const inN = Math.max(1, Math.ceil(reads / shown.either));
-      return { title: inN === 1 ? 'Most readers tapped, which is a strong start.' : `At least 1 in ${inN} readers tapped, which is a strong start.`, body: couponSince ? `You’ve sent a coupon since, on ${longDay(campaign, couponSince)}. Give people a few weeks before the next piece.`
+      return { title: `At least ${num(shown.either)} homes tapped Directions or your page, which is a strong start.`, body: couponSince ? `You’ve sent a coupon since, on ${longDay(campaign, couponSince)}. Give people a few weeks before the next piece.`
         : 'In a few weeks, a coupon gives the same homes a reason to come in.', action: null };
     }
   } else {
@@ -555,7 +556,8 @@ function paidSection(c) {
   // In the first two days most homes haven't had their mail out: nothing is said yet about what they cost.
   const free = shown.delivered !== undefined && !c.early ? Math.max(0, counts.delivered - reads) : null;
   const rows = [line('Paid reads', num(reads), { strong: true, sub: `8 seconds or longer, ${cash(budget.price_per_read_cents)} each` })];
-  if (reads >= K && c.readingSeconds > 0) rows.push(line('Average time reading', `About ${plural(Math.max(5, Math.round(c.readingSeconds / 5) * 5), 'second')}`));
+  // Once it is over only: beside an exact number of reads, an average that moves tells how long the last home read.
+  if (['completed', 'cancelled'].includes(c.status) && reads >= K && c.readingSeconds > 0) rows.push(line('Average time reading', plural(c.readingSeconds, 'second')));
   if (budget.released_reads > 0) rows.push(line('Reads credited back', num(budget.released_reads), { sub: 'They looked suspicious, so you weren’t charged' }));
   let callout = null;
   if (free) {
@@ -638,7 +640,9 @@ function apart(x1, n1, x2, n2) {
 function compareSection(c, others, choices) {
   if (!c.coupon || !choices.length) return null;
   const all = [c, ...others];
-  const per100 = (n, x) => (n === undefined || !x.counts.delivered ? PRIVATE : n ? `${Math.round((n / x.counts.delivered) * 100)}+` : '0');
+  // From the least to the most it can be: "10 to 19" of a small mailing isn't less than "19 to 20" of a large one.
+  const share = (n, x) => (n / x.counts.delivered) * 100;
+  const per100 = (n, x) => (n === undefined || !x.counts.delivered ? PRIVATE : n ? `${Math.floor(share(n, x))}–${Math.min(100, Math.ceil(share(most(n), x)))}` : '0');
   const costOf = (x) => (x.uses && x.spent ? x.spent / x.uses : null);
   const row = (label, of) => ({ label, values: all.map((x) => { const value = of(x); return { value, private: value === PRIVATE }; }) });
   const nameOf = (x) => (x === c ? 'This one' : x.campaign.name);
@@ -722,4 +726,4 @@ function pageFor(campaign, budget, { compare = null, notes = null, around = null
   };
 }
 
-module.exports = { smallerDiscount, pageFor, sift, tens, TENS_LINE, PRIVATE, K, words: { num, cash, short, plural, perDollar, plus }, safe, apart, read, line, RULE, statusOf };
+module.exports = { smallerDiscount, pageFor, sift, countsOf, TENS_LINE, PRIVATE, K, words: { num, cash, short, plural, perDollar, plus }, safe, apart, read, line, RULE, statusOf };

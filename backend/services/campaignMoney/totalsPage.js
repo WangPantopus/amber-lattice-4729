@@ -196,12 +196,13 @@ function pattern(coupons) {
 
 function whenOpened(all) {
   const counted = all.filter((c) => c.shown.days);
-  const early = sum(counted, (c) => c.counts.first_day);
-  const total = sum(counted, (c) => c.counts.opened);
-  // From fifty homes up, and in tens: one home more or less can't be told from it.
-  if (total < 50 || early < 10 || total - early < 10) return null;
-  const first = Math.min(90, Math.max(10, Math.round((early / total) * 10) * 10));
-  return card('when', 'When people open', { rows: [row('First day', `About ${first}%`), row('Later', `About ${100 - first}%`)] });
+  // From the rounded numbers of each page, so it moves only when one of those does; and in tens, as it is no closer than that.
+  const early = sum(counted, (c) => c.shown.days[0] || 0);
+  const later = sum(counted, (c) => (c.shown.days[1] || 0) + (c.shown.days[2] || 0));
+  if (early + later < 50) return null;
+  const first = Math.round((early / (early + later)) * 10) * 10;
+  const about = (share) => (share >= 100 ? 'Over 90%' : share <= 0 ? 'Under 10%' : `About ${share}%`);
+  return card('when', 'When people open', { rows: [row('First day', about(first)), row('Later', about(100 - first))] });
 }
 
 /**
