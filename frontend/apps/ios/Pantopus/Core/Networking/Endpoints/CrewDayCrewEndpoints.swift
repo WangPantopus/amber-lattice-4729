@@ -217,6 +217,20 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .post, path: "\(home(id))/propose-dates", body: body, timeout: 45)
     }
 
+    /// `POST /homes/:id/ask`: one more `photo`, or to see the `address`, while a price is worked out.
+    static func ask(home id: String, kind: String, note: String = "") -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/ask", body: note.isEmpty ? ["kind": kind] : ["kind": kind, "note": note])
+    }
+
+    static func endAsk(home id: String, ask: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/ask-end", body: ["id": ask])
+    }
+
+    /// `POST /homes/:id/ask-date-answer`. A yes may place the hold for the new date first.
+    static func answerDate(home id: String, _ body: CrewDayDateAnswerBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(home(id))/ask-date-answer", body: body, timeout: 45)
+    }
+
     /// `POST /homes/:id/on-the-way`. Route `backend/routes/crewDays.js:167`.
     static func onTheWay(home id: String, from: Date, to: Date) -> Endpoint {
         Endpoint(method: .post, path: "\(home(id))/on-the-way", body: [
