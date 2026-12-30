@@ -292,7 +292,7 @@ extension StorefrontCheckoutSheet {
                             .scaledFont(13, weight: .semibold)
                             .foregroundStyle(Theme.Color.success)
                     }
-                    if let words = model.preview?.pickupInstructions, !words.isEmpty, !model.goesToCar {
+                    if let words = model.comeTo, !model.goesToCar {
                         Text(words)
                             .scaledFont(13)
                             .foregroundStyle(Theme.Color.appTextSecondary)

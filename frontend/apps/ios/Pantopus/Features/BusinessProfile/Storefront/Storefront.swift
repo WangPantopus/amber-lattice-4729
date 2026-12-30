@@ -122,6 +122,8 @@ struct Storefront: Hashable {
         let address: String?
         /// Where its clock is, when it says so.
         var timezone: String?
+        /// Where to come and to park there, where one of the shop's locations has words of its own.
+        var words: LocationWordsDTO?
     }
 
     let commerce: StorefrontCommerceDTO
@@ -199,6 +201,10 @@ struct Storefront: Hashable {
         categories = items.compactMap(\.category).filter { seen.insert($0).inserted }
         let visited = page.locations.filter { !$0.isApproximateHome && $0.streetLine != nil }
         // The main one first: an order goes there unless another is chosen.
-        places = (visited.filter { $0.isPrimary == true } + visited.filter { $0.isPrimary != true }).map(Place.init)
+        places = (visited.filter { $0.isPrimary == true } + visited.filter { $0.isPrimary != true }).map { location in
+            var place = Place(location)
+            place.words = commerce.locationWords.first { $0.locationId == place.id }
+            return place
+        }
     }
 }

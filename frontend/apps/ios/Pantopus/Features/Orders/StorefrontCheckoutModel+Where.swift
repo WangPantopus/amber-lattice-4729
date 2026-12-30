@@ -16,6 +16,12 @@ extension StorefrontCheckoutModel {
             ?? places.first
     }
 
+    /// Where to come there, as the server just said it. Until it has answered for a location that was just chosen, the page's words for it.
+    var comeTo: String? {
+        let words = isPricing ? pickupPlace?.words.map(\.pickup) ?? preview?.pickupInstructions : preview?.pickupInstructions
+        return words?.isEmpty == false ? words : nil
+    }
+
     /// Who is closed: the location, where the business has others that may be open.
     var pickupPlaceName: String {
         places.count > 1 ? pickupPlace?.name ?? businessName : businessName

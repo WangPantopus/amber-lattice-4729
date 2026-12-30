@@ -19,6 +19,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
+import app.pantopus.android.data.api.models.orders.LocationWordsDto
 import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.screens.businesses.money.MoneySwitchRow
@@ -57,6 +58,8 @@ internal data class OrderSettingsForm(
     /** Orders are brought out to the car, and where to park; drawn only where the server has it. */
     val car: Boolean = false,
     val parkAt: String = "",
+    /** What each location says for itself; empty for a shop with one. */
+    val places: List<LocationWordsDto> = emptyList(),
 ) {
     constructor(saved: CommerceSettingsDto) : this(
         ordering = saved.orderingEnabled,
@@ -78,6 +81,7 @@ internal data class OrderSettingsForm(
         tables = saved.tableRequestsOff != true,
         car = saved.carSideEnabled == true,
         parkAt = saved.carSideInstructions.orEmpty(),
+        places = saved.locationWords.orEmpty(),
     )
 
     val capCents: Int? get() = MoneyText.centsFromDollars(capText)?.takeIf { it in MIN_CAP..MAX_CAP }
@@ -133,6 +137,8 @@ internal data class OrderSettingsForm(
                 if (car != before.car) put("car_side_enabled", car)
                 if (parkAt.trim() != before.parkAt.trim()) put("car_side_instructions", parkAt.trim().ifEmpty { null })
             }
+            val texts = if (saved.carSideEnabled != null && car) LocationText.entries else listOf(LocationText.Come)
+            wordsChanges(before.places, places, texts).takeIf { it.isNotEmpty() }?.let { put("location_words", it) }
             if (saved.smsAlertAvailable == true) {
                 if (phoneDigits != before.phoneDigits) put("sms_alert_phone_e164", phoneDigits)
                 if (sms != before.sms) put("sms_alert_enabled", sms)
@@ -303,6 +309,7 @@ internal fun OrderSettingsSheet(
                     modifier = Modifier.testTag("businessOrders.settings.addressPrivate"),
                 )
             }
+            LocationWords(LocationText.Come, form.instructions, form.places, canEdit) { form = form.copy(places = it) }
             PantopusTextField(
                 label = "Sales tax (%)",
                 value = form.taxText,
