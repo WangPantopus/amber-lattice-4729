@@ -136,7 +136,7 @@ enum GigDetailSampleData {
                 title: "Dog walk · 45 min",
                 categoryChip: nil,
                 meta: "0.4 mi · Thu Nov 14 · 5:30pm",
-                priceLine: "$22",
+                priceLine: v1AwardedBids.first(where: \.won)?.amount,
                 priceCaption: "winning bid"
             ),
             statStrip: [],
