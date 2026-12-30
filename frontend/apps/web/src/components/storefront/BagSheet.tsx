@@ -180,7 +180,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     ...(slot ? { scheduled_for_at: slot.start_at, pickup_window_end_at: slot.end_at } : {}),
   }), [locationId, mode, ready, tipCents, coupon, wayIn, slot, wantsReward, giftCard]);
   // A bag Pantopus suggested (contract 14, section 5): whether its price moved since. Never with only a part of it.
-  const seen = wayIn === 'assistant' && wrong.length === 0 ? seenCents : null;
+  const seen = (wayIn === 'assistant' || wayIn === 'mcp_agent') && wrong.length === 0 ? seenCents : null;
   const wanted = JSON.stringify(seen === null ? input : { ...input, seen_total_cents: seen });
   const asked = useSettled(wanted, 250);
   const preview = useQuery({
@@ -369,7 +369,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
         ...((order.gift_card_id || order.gift_card_code) && priced.amount_due_cents !== undefined ? { expected_amount_due_cents: priced.amount_due_cents } : {}),
         customer_note: note.trim() || null,
         // Not part of what makes it this order (`what`): a repeat may come without it.
-        ...(order.way_in === 'search' || order.way_in === 'global_search' || order.way_in === 'elsewhere' ? { origin_mark: originFor(businessId) } : {}),
+        ...(originFor(businessId, order.way_in) ? { origin_mark: originFor(businessId, order.way_in) } : {}),
         ...(guest ? { guest_email: email, guest_name: name } : {}),
       }));
       purchase = { ...purchase, contents, orderId: answer.order.id, ...(answer.guest_receipt_token ? { receiptToken: answer.guest_receipt_token } : {}) };
