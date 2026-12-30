@@ -729,7 +729,7 @@ async function dropLost(booking, free, { also = [], without = null } = {}) {
     const before = now.proposal?.letting_go;
     const extras = new Map(rules.extraHolds(booking).map((hold) => [hold.invoice_id, hold.amount_cents]));
     const more = [...(before?.invoice_id && before.invoice_id !== booking.invoice_id ? [{ invoice_id: before.invoice_id, since: before.since, cents: before.cents ?? rules.basePart(now).price_cents }] : []),
-      ...[...(before?.also || []), ...also].map((id) => ({ invoice_id: id, since: nowIso(), cents: extras.get(id) ?? 0 }))];
+      ...[...(before?.also || []), ...also].map((id) => ({ invoice_id: id, since: nowIso(), cents: extras.get(id) ?? rules.basePart(now).price_cents }))];
     const list = [...(now.proposal?.late_holds || []), ...more].filter((one, at, those) => one.invoice_id !== booking.invoice_id && those.findIndex((other) => other.invoice_id === one.invoice_id) === at);
     const own = booking.invoice_id ? { invoice_id: booking.invoice_id } : list.shift() || { invoice_id: null };
     const { late_holds: _late, ...rest } = now.proposal || {};
