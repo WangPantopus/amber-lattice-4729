@@ -7,6 +7,7 @@
 
 const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const { releasedGig } = require('../gigSides');
 const { setListingSaved } = require('./listingSaves');
 const { directoryOnlyTaskSearch } = require('../../utils/clinicalDirectory');
 
@@ -67,6 +68,12 @@ async function putBack(rows, userId) {
     if (table === 'SavedSearch' && row.filters?.shops === true) {
       if (await require('../marketplace/watchPlaces').putBack(row)) back += 1;
       continue;
+    }
+    // A removed save can outlive a Task's release. Recheck before restoring it.
+    if (table === 'GigSave') {
+      const { data, error } = await releasedGig(row.gig_id, 'id');
+      if (error) throw new Error('Could not check the saved task.');
+      if (!data) continue;
     }
     let error;
     if (table === 'ListingSave') {
