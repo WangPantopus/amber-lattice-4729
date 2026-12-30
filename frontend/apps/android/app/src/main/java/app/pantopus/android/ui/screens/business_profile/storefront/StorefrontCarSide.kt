@@ -58,14 +58,14 @@ data class CarSideUi(
 private val StorefrontCheckoutUi.wordsHere: LocationWordsDto? get() = car.places.firstOrNull { it.locationId == place?.id }
 
 /** Where to park at the location it is picked up at. */
-internal val StorefrontCheckoutUi.parkAt: String? get() = wordsHere?.carSideInstructions ?: car.parkAt
+internal val StorefrontCheckoutUi.parkAt: String? get() = if (car.off) null else wordsHere?.carSideInstructions ?: car.parkAt
 
-/** Where to come there, as the server just said it. Until it has answered for a location that was just chosen, the page's words for it. */
+/** Where to come there, as the server just said it. While it hasn't answered for a location that was just chosen, the page's words for it. */
 internal val StorefrontCheckoutUi.comeTo: String?
-    get() =
-        (if (pricing) wordsHere?.pickupInstructions ?: preview?.pickupInstructions else preview?.pickupInstructions)?.takeIf {
-            it.isNotBlank()
-        }
+    get() {
+        val here = wordsHere?.takeIf { pricing || failed != null }
+        return (if (here != null) here.pickupInstructions else preview?.pickupInstructions)?.takeIf { it.isNotBlank() }
+    }
 
 internal val StorefrontCheckoutUi.goesToCar: Boolean get() = bag.toCar && !car.off
 

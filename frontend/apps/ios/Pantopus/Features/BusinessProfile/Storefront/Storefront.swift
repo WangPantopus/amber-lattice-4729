@@ -122,6 +122,8 @@ struct Storefront: Hashable {
         let address: String?
         /// Where its clock is, when it says so.
         var timezone: String?
+        /// Where an order goes that names no location.
+        var isMain = true
         /// Where to come and to park there, where one of the shop's locations has words of its own.
         var words: LocationWordsDTO?
     }

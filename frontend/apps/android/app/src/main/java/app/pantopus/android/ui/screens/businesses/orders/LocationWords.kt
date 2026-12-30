@@ -88,4 +88,5 @@ internal fun LocationWords(
             fieldTestTag = "$tag.${place.locationId}",
         )
     }
+    Text("Anybody filling a bag can read these.", color = commercePalette.textSecondary, fontSize = 13.sp, lineHeight = 18.sp)
 }

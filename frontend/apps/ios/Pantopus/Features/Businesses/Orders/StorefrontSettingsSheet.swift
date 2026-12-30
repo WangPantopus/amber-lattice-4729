@@ -32,6 +32,8 @@ struct StorefrontSettingsSheet: View {
     @State private var carSide: CarSideSettings?
     /// What each location says for itself; empty for a shop with one.
     @State private var locationWords: [LocationWordsDTO]
+    /// As they were when the sheet opened: the settings under it are read again, and what a colleague saved meanwhile isn't changed here.
+    @State private var wordsBefore: [LocationWordsDTO]
     @State private var takesTableRequests: Bool
     @State private var error: String?
     /// Counted, so that the same refusal twice is shown twice.
@@ -65,6 +67,7 @@ struct StorefrontSettingsSheet: View {
         _schedule = State(initialValue: settings.scheduledPickup)
         _carSide = State(initialValue: settings.carSide)
         _locationWords = State(initialValue: settings.locationWords)
+        _wordsBefore = State(initialValue: settings.locationWords)
         _takesTableRequests = State(initialValue: settings.tableRequestsOff != true)
     }
 
@@ -317,7 +320,7 @@ struct StorefrontSettingsSheet: View {
             patch.carSideOn = changed(carSide.isOn, from: old.isOn)
             patch.carParkAt = changed(parkAt, from: old.parkAt)
         }
-        patch.locationWords = LocationWordsChange(from: settings.locationWords, to: locationWords, cars: carSide?.isOn == true)
+        patch.locationWords = LocationWordsChange(from: wordsBefore, to: locationWords, cars: carSide?.isOn == true)
         if let wasOff = settings.tableRequestsOff { patch.tableRequestsOff = changed(!takesTableRequests, from: wasOff) }
         return addTexts(to: patch)
     }
@@ -459,7 +462,7 @@ private extension StorefrontSettingsSheet {
         let switches = takesOrders == settings.orderingEnabled && takesCards == settings.prepaidEnabled
             && takesPickupPay == settings.payAtPickupEnabled && acceptsByItself == settings.autoAcceptPrepaid
             && texts == settings.smsAlertEnabled
-        let places = LocationWordsChange(from: settings.locationWords, to: locationWords, cars: true) == nil
+        let places = LocationWordsChange(from: wordsBefore, to: locationWords, cars: true) == nil
         return words && switches && places && prep == settings.defaultPrepMinutes && wait == settings.acceptTimeoutMinutes
             && schedule == settings.scheduledPickup && carSide == settings
             .carSide && takesTableRequests == (settings.tableRequestsOff != true)

@@ -35,16 +35,22 @@ struct BusinessLocationWords: View {
                         .accessibilityHidden(true)
                     TextField(
                         shop.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Nothing yet" : "Same as above",
-                        text: Binding(get: { place[keyPath: field] ?? "" }, set: { place[keyPath: field] = String($0.prefix(300)) }),
+                        text: Binding(get: { place[keyPath: field] ?? "" }, set: { place[keyPath: field] = $0 }),
                         axis: .vertical
                     )
                     .lineLimit(1...4)
+                    .onChange(of: place[keyPath: field]) { _, new in
+                        if let new, new.count > 300 { place[keyPath: field] = String(new.prefix(300)) }
+                    }
                     .accessibilityLabel("\(about) at \(place.name ?? "a location")")
                     .accessibilityIdentifier("storefrontSettings.words.\(tag).\(place.id)")
                 }
             }
-            // Emptied, they stay until the sheet closes.
-            .onAppear { isOpen = true }
+            Text("Anybody filling a bag can read these.")
+                .pantopusTextStyle(.caption)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                // Emptied, they stay until the sheet closes.
+                .onAppear { isOpen = true }
         } else if !places.isEmpty, canEdit {
             Button("Say something else at one location") { isOpen = true }
                 .accessibilityHint(about)
