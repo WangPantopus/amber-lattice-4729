@@ -147,6 +147,8 @@ final class CrewDayVisitModel {
             // A question that was just asked or answered stands at the top too.
             if answer.booking.state != visit?.state || answer.booking.asks != visit?.asks { stepped += 1 }
             took(answer.booking, done: done)
+            // It was heard, and the card or the bank said no all the same.
+            if pays { problem = words(of: answer.attempt) }
             return true
         } catch {
             if pays, leavesOpen(error) {
@@ -231,8 +233,8 @@ final class CrewDayVisitModel {
             ended(came)
             stepped += 1
             took(booking, done: nil)
-            // The bank's own approval may have failed: its words stand over what the visit says now.
-            problem = card.problem
+            // The bank's own approval may have failed: its words stand over what the visit says now, else the server's.
+            problem = card.problem ?? words(of: came)
         } catch {
             if leavesOpen(error) { return await lost("pay", error) }
             refused(error)
@@ -262,10 +264,11 @@ final class CrewDayVisitModel {
             extraNeedsCard = false
             stepped += 1
             took(booking, done: nil)
+            problem = card.problem ?? words(of: came)
         } else if card.problem != nil {
             await readAgain()
+            problem = card.problem
         }
-        problem = card.problem
     }
 
     /// False when nothing came: the page is as old as before.

@@ -61,7 +61,7 @@ extension CrewDayVisitModel {
         if pays { if let error = card.lastError { refused(error) } else { ended(came) } }
         if let booking {
             took(booking, done: nil)
-            problem = card.problem
+            problem = card.problem ?? (pays ? words(of: came) : nil)
         } else if card.lastError != nil, pending != nil || Self.refused.contains(card.refusal ?? "") {
             let refusal = card.refusal ?? ""
             // The card's own refusal says nothing against the terms. After a noted tap they count only once they are read anew.

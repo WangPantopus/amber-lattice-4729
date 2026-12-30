@@ -208,6 +208,11 @@ extension CrewDayVisitModel {
         isOver(noted, attempt)
     }
 
+    /// What the server says of a tap that was answered. Where its note still stands, the panel says it.
+    func words(of attempt: CrewDayTryDTO?) -> String? {
+        unsure == nil ? attempt?.text : nil
+    }
+
     /// A clear no to it. No visit comes with one, so the note stays even where another tap is allowed: until the page is read.
     func refused(_ error: any Error) {
         guard let noted else { return }
