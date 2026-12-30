@@ -416,5 +416,5 @@ async function keepOwn(businessUserId, rows) {
 }
 
 module.exports = {
-  batchOf, stateOf, isOver, isUncounted, publicView, teamView, overWords, windowText, sharedWindow, clashRefusal, onlyNowRefusal, timeRefusal, nowRefusal, offer, takeBack, read, readItem, keepOwn,
+  batchOf, stateOf, isOver, isUncounted, publicView, teamView, overWords, windowText, sharedWindow, clashRefusal, onlyNowRefusal, timeRefusal, nowRefusal, offer, takeBack, read, readItem, ordersOf, keepOwn,
 };
