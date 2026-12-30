@@ -9,7 +9,7 @@ function Row({ row, offers }: { row: Beside['differs'][number]; offers: Beside['
   return (
     <tr className="block border-t border-app-border py-3 md:table-row md:py-0">
       <th scope="row" className="block pb-1 text-left text-[0.8125rem] font-semibold leading-5 text-app-text-secondary md:table-cell md:py-3 md:pr-4 md:align-top">{row.label}</th>
-      {offers.map((offer) => <td key={offer.id} className="flex gap-3 py-0.5 text-[0.9375rem] leading-6 text-app-text md:table-cell md:py-3 md:pr-4 md:align-top"><span className="w-28 flex-none break-words text-sm leading-6 text-app-text-secondary md:sr-only">{offer.name}<span className="sr-only">: </span></span><span className="min-w-0 break-words tabular-nums">{said(offer.id)}</span></td>)}
+      {offers.map((offer) => <td key={offer.id} className="flex flex-wrap gap-x-3 py-0.5 text-[0.9375rem] leading-6 text-app-text md:table-cell md:py-3 md:pr-4 md:align-top"><span className="w-28 flex-none break-words text-sm leading-6 text-app-text-secondary md:sr-only">{offer.name}<span className="sr-only">: </span></span><span className="min-w-[min(100%,9rem)] flex-1 break-words tabular-nums">{said(offer.id)}</span></td>)}
     </tr>
   );
 }
@@ -30,7 +30,7 @@ export default function OffersBeside({ beside }: { beside: Beside | null | undef
         </table>
       )}
       {beside.same.length > 0 && <div className="mt-3 border-t border-app-border pt-3"><h3 className="text-sm font-semibold leading-5 text-app-text">The same in {beside.offers.length === 2 ? 'both' : 'all'}</h3>
-        <dl className="mt-1.5 space-y-1 text-sm leading-5">{beside.same.map((row) => <div key={row.key} className="flex gap-3"><dt className="w-28 flex-none text-app-text-secondary">{row.label}</dt><dd className="min-w-0 break-words text-app-text">{row.text}</dd></div>)}</dl></div>}
+        <dl className="mt-1.5 space-y-1 text-sm leading-5">{beside.same.map((row) => <div key={row.key} className="flex flex-wrap gap-x-3"><dt className="w-28 flex-none text-app-text-secondary">{row.label}</dt><dd className="min-w-[min(100%,9rem)] flex-1 break-words text-app-text">{row.text}</dd></div>)}</dl></div>}
       {beside.words_text && <p className="mt-3 text-[0.8125rem] leading-5 text-app-text-secondary">{beside.words_text}</p>}
     </Card>
   );
