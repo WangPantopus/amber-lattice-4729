@@ -140,9 +140,10 @@ async function forDate(date, { day = null, rainFor = null } = {}) {
   const first = pilot.isDay(date) && !rainFor ? await whyNotFirst(date, day?.id) : null;
   const why = !pilot.isDay(date) ? pilot.whenText(date)
     : first || (!(rainFor && weekOf(rainFor) === week) && !await isFree(week, day?.id) ? whyFull(week, Boolean(rainFor))
-      : pilot.needsDuty(date) && !rainFor && !(day && pilot.dutyStands(day, date)) ? pilot.DUTY_TEXT.day : null);
-  // A rain date may be a Saturday nobody is on duty for yet: said beside the field, and asked for when it rains.
-  return { ok: !why, ...hours, why, note: !why && rainFor && pilot.needsDuty(date) ? pilot.DUTY_TEXT.rain : null };
+      : null);
+  // That somebody has to be on duty stands beside the field and keeps nobody from picking the date: it is asked for when the day is
+  // opened, or when it rains.
+  return { ok: !why, ...hours, why, note: !why && pilot.needsDuty(date) && !(rainFor ? pilot.mayMoveTo(day, date) : pilot.dutyStands(day, date)) ? pilot.dutyText(rainFor ? 'rain' : 'day', date) : null };
 }
 
 module.exports = { weekOf, isFree, takenWeeks, take, whyNotFirst, forDate };

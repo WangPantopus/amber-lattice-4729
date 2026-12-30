@@ -169,7 +169,7 @@ function forHomes(request, offers, facts, { starter, rows = [], everyone = [], a
     const mayChoose = open && status === 'pending' && reached && !checking;
     const from = neighborsFrom(o);
     const turn = mayChoose && (starter || !request.created_by || Date.now() >= from.getTime());
-    const taken = pilot.within(paid, 'household', dayOf(o, request));
+    const taken = pilot.within(paid, 'household', dayOf(o, request), null, { duty: false });
     const late = turn && !fits(o, request.timezone, confirmBy(new Date(), request.timezone));
     const why = !mayChoose ? null : !turn ? `The home that asked chooses first. From ${rules.formatDeadline(from.toISOString(), request.timezone)} any interested home can.`
       : !taken.open ? taken.text : late ? 'It is too late to open this day: homes need time to book.' : null;
@@ -231,6 +231,8 @@ async function send(requestId, userId, body = {}) {
     price_options: await days.withUsualPrices(businessUserId, form.price_options), rain_date: form.pilot.rain_date, note, expires_at: expires.toUTC().toISO() }).select('*').single();
   if (error) throw refusalOf(error) || store.unavailable('offer_send', error);
   await store.addEvent({ day: request, actorUserId: userId, actorRole: 'crew', kind: 'offer_sent', data: { offer_id: offer.id, business_user_id: businessUserId, follows_id: offer.follows_id, ...(offer.tax_rate_bp > 0 ? {} : { not_taxed: true }) }, visibleTo: 'operator' });
+  // So that Pantopus has as long as the offer runs to find somebody.
+  if (pilot.takesPart(businessUserId)) await require('./duty').want(request, offer.service_date).catch((err) => logger.warn('crewDay.duty_unasked', { offerId: offer.id, error: err.message }));
   await tellHomes(request, offer, 'sent').catch((err) => logger.warn('crewDay.offer_not_told', { offerId: offer.id, error: err.message }));
   return forItsCrew(offer, request);
 }
@@ -299,8 +301,9 @@ async function choose(offerId, userId) {
   if (!starter && request.created_by && Date.now() < neighborsFrom(offer).getTime()) {
     throw refuse('STARTER_FIRST', `The home that asked chooses first. From ${rules.formatDeadline(neighborsFrom(offer).toISOString(), request.timezone)} any interested home can.`);
   }
-  await paidRoutes.mustBeOpen('household');
-  pilot.mustTake('household', dayOf(offer, request));
+  await paidRoutes.mustBeOpen('household', { about: { day: request } });
+  // Whoever is on duty is asked of Pantopus, not of the home: the crew's yes waits for it.
+  pilot.mustTake('household', dayOf(offer, request), null, { duty: false });
   const by = confirmBy(new Date(), request.timezone);
   if (!fits(offer, request.timezone, by)) throw tooLittle(offer, request.timezone, by);
   await end({ request: request.id });
@@ -384,8 +387,9 @@ async function confirm(offerId, userId, body = {}) {
   const { clash, late } = await check(offer, request);
   if (clash) throw refuse('CALENDAR_CLASH', `You have a job then, ${clash.time_text}. Offer another day, or say that you can't come.`);
   if (late) throw tooLittle(offer, request.timezone, DateTime.now());
-  await paidRoutes.mustBeOpen('crew');
-  pilot.mustTake('crew', dayOf(offer, request));
+  await paidRoutes.mustBeOpen('crew', { about: { day: request } });
+  pilot.mustTake('crew', dayOf(offer, request), null, { duty: false });
+  if (pilot.takesPart(offer.business_user_id)) await require('./duty').must(request, offer.service_date, 'crew', 'offer');
   const taken = await move(offer, ['chosen'], { status: 'opened' }, (q) => q.gt('confirm_by', nowIso()));
   if (!taken) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');
   let day;
@@ -428,6 +432,7 @@ async function openFrom(offer, request, userId, { discoverable = false } = {}) {
     throw error ? store.unavailable('offer_tie', error) : refuse('REQUEST_CLOSED', 'This street already has its day, or took its request back.');
   }
   try {
+    await require('./duty').handOver(request, draft, offer.service_date);
     return await days.openDay(draft.id, userId, {}, { asSent: true });
   } catch (err) {
     await supabaseAdmin.from('CrewDay').update({ fulfilled_by: null, updated_at: nowIso() }).eq('id', request.id).eq('fulfilled_by', draft.id);

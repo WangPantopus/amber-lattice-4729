@@ -70,7 +70,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       if (paid && !paid.open) return state('price_ready', 'good', `Your price is ${m(b.price_cents)}. Not reserved yet.`, paid.text, null, b.quote_expires_at, 'Price good until');
       return state('price_ready', 'good', `Your price is ${m(b.price_cents)}. Not reserved yet.`, `${b.tax_cents ? 'Including tax. ' : ''}${waiting ? `The day goes ahead with ${minimum}. If it falls short, you pay nothing.` : 'Reserve to take your spot. No payment today.'}`, 'you', b.quote_expires_at, 'Reserve by');
     case 'new_dates': {
-      const why = { rain: 'Rain moved your visit', missed: 'A new time for your missed visit', blocked: 'Let\'s find another time', crew: 'The crew needs another time', unsure: 'Your Saturday visit can\'t take place' }[b.proposal?.reason] || 'New dates for your visit';
+      const why = { rain: 'Rain moved your visit', missed: 'A new time for your missed visit', blocked: 'Let\'s find another time', crew: 'The crew needs another time', unsure: `Your ${pilot.weekday(b.service_date)} visit can't take place` }[b.proposal?.reason] || 'New dates for your visit';
       if (!b.proposal?.dates?.length) return state('new_dates', 'warn', why, `Nothing is held or charged. ${crewName} can offer you another day at the same ${m(b.price_cents)}, or you can end it free. Without a new day your spot is released, and you pay nothing.`, 'crew', b.proposal?.deadline_at, 'Another day by');
       return state('new_dates', 'warn', why, `${b.proposal?.note ? `${b.proposal.note} ` : ''}Pick a date at the same ${m(b.price_cents)}, or cancel free. Without an answer your spot is released and you pay nothing.`, 'you', b.proposal?.deadline_at, 'Pick a date by');
     }
@@ -84,7 +84,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       if (rules.extraOpen(b)) return extraState(b, state);
       if (b.cant_get_in_at) return state('blocked', 'warn', `${crewName} can't get in`, 'Open the gate or tell them how to get in. If they can\'t, they\'ll offer you another time.', 'you');
       if (lateState(b, day, crewName, state)) return lateState(b, day, crewName, state);
-      if (pilot.unsure(day, b.service_date)) return state('unsure', 'warn', 'This Saturday isn\'t sure yet', `You hear by Friday noon. Your visit stays yours until then, and nothing is charged.`, null);
+      if (pilot.unsure(day, b.service_date)) return state('unsure', 'warn', pilot.unsureTitle(b.service_date), `You hear by ${pilot.noonBefore(b.service_date)}. Your visit stays yours until then, and nothing is charged.`, null);
       if (waiting) return state('reserved', 'info', 'Your spot is reserved', `The day goes ahead with ${minimum}. We'll tell you either way. No charge or hold today.`, null);
       if (b.hold_state === 'placed') return state('ready', 'good', 'Ready for your visit', `${cards.label(b)} is holding ${m(b.price_cents)}. Nothing has been charged.`, null);
       return state('confirmed', 'good', 'Your visit is confirmed', `${crewName} is coming. We'll hold ${m(b.price_cents)} on ${cards.label(b)} 24 to 48 hours before, and charge it after the work.`, null);
@@ -153,7 +153,7 @@ function problemWords(b, day, state, paused) {
   const at = (v) => `${rules.formatDay(v.date)}, ${rules.formatWindow(v.window_start, v.window_end)}`;
   const theirs = (title, body) => state('problem', 'warn', title, `${body} ${paused}`, 'you', b.problem_due_at, 'Pantopus support steps in by');
   if (visit?.status === 'reported') return theirs('The crew came back and finished', 'Take a look, and say if it\'s right now.');
-  if (visit?.status === 'booked') return state('problem', 'info', `The crew comes back ${at(visit)}`, `${pilot.unsure(day, visit.date) ? 'This Saturday isn\'t sure yet. You hear by Friday noon. ' : ''}${paused}`, 'crew');
+  if (visit?.status === 'booked') return state('problem', 'info', `The crew comes back ${at(visit)}`, `${pilot.unsure(day, visit.date) ? `${pilot.unsureText(visit.date)} ` : ''}${paused}`, 'crew');
   if (offer?.status === 'open') return offer.kind === 'finish' ? theirs('The crew offers to come back', `${at(offer)}.`) : theirs(offer.total_cents ? `The crew offers ${rules.formatReceipt(offer.total_cents)}` : 'The crew offers to take the whole price off', 'Accept it, decline it, or ask us for help.');
   if (b.proposal?.case?.stopped && !visit && offer?.status !== 'open') return state('problem', 'warn', 'The crew stopped before finishing', 'You agree with them on a price for what was done. Until then nothing is charged. You can ask us for help at any time.', 'crew', b.problem_due_at, 'Pantopus support steps in by');
   if (late) return state('problem', 'warn', 'The crew sent its report late', 'It came after midnight, with no start time, so Pantopus is checking it. Nothing is charged unless you say it looks good.', 'you', b.problem_due_at, 'We\'ll answer by');
@@ -167,7 +167,7 @@ function problemWords(b, day, state, paused) {
 function crewProblem(b, day, state, line, canEdit) {
   if (require('./giveBack').pending(b)) return state('reported', 'Refund on its way', 'info', 'You agreed on this. The report closes once the household has its money.');
   const { offer, return: visit } = b.proposal?.case || {};
-  if (visit?.status === 'booked') return state('ready', 'Come back', 'warn', `${rules.formatDay(visit.date)}, ${rules.formatWindow(visit.window_start, visit.window_end)}. ${pilot.unsure(day, visit.date) ? 'This Saturday isn\'t sure yet. You hear by Friday noon. ' : ''}${line}`);
+  if (visit?.status === 'booked') return state('ready', 'Come back', 'warn', `${rules.formatDay(visit.date)}, ${rules.formatWindow(visit.window_start, visit.window_end)}. ${pilot.unsure(day, visit.date) ? `${pilot.unsureText(visit.date)} ` : ''}${line}`);
   if (offer?.status === 'checking') return state('reported', 'Pantopus checks the day', 'info', line);
   if (visit?.status === 'reported' || offer?.status === 'open') return state('reported', 'Waiting for their answer', 'info', line);
   if (b.proposal?.case?.stopped) return state('needs_reply', 'Stopped', 'warn', `${canEdit ? 'Offer a price for what was done.' : 'Your manager offers a price for what was done.'} ${line}`);
@@ -238,7 +238,7 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true } =
       if (!b.started_at && b.proposal?.cant_reach) return state('needs_reply', 'Can\'t be reached today', 'warn', 'Offer another time. It stays as it is until it says yes.');
       if (b.cant_get_in_at) return state('ready', 'Can\'t get in', 'warn', 'We asked the household.');
       if (needsReply) return state('needs_reply', 'Question', 'warn', asked);
-      if (pilot.unsure(day, b.service_date)) return state('reserved', 'Not sure yet', 'warn', 'This Saturday isn\'t sure yet. You hear by Friday noon.');
+      if (pilot.unsure(day, b.service_date)) return state('reserved', 'Not sure yet', 'warn', pilot.unsureText(b.service_date));
       if (!day.confirmed_at) return state('reserved', 'Reserved', 'info');
       return b.hold_state === 'placed' ? state('ready', b.gate_ready_at ? 'Gate is ready' : 'Ready', 'good', 'Card hold placed.') : state('reserved', 'Reserved', 'good', 'Card hold is placed 24 to 48 hours before.');
     case 'on_the_way':
@@ -341,7 +341,7 @@ function crewDay(day, rows) {
   if (day.status === 'done') return state('done', 'Done', 'good', 'This day is finished', `${count(rows.filter((b) => ['paid', 'refunded'].includes(b.status) || rules.doneFree(b)).length, 'home')} served.`);
   const without = rows.filter((b) => b.status === 'new_dates' && !b.proposal?.dates?.length).length;
   if (without) return state('moving', 'Needs another day', 'warn', `${count(without, 'home')} without a day`, `Offer ${without === 1 ? 'it' : 'each of them'} another day. Nobody pays for the one that can\'t take place.`);
-  if (['open', 'in_progress'].includes(day.status) && pilot.unsure(day, day.service_date) && rows.some((b) => b.service_date === day.service_date && rules.ON_ROUTE.includes(b.status) && !b.started_at)) return state('unsure', 'Not sure yet', 'warn', 'This Saturday isn\'t sure yet', 'You hear by Friday noon. Until then it takes no new homes.');
+  if (['open', 'in_progress'].includes(day.status) && pilot.unsure(day, day.service_date) && rows.some((b) => b.service_date === day.service_date && rules.ON_ROUTE.includes(b.status) && !b.started_at)) return state('unsure', 'Not sure yet', 'warn', pilot.unsureTitle(day.service_date), `You hear by ${pilot.noonBefore(day.service_date)}. Until then it takes no new homes.`);
   if (rows.some((b) => b.status === 'new_dates')) {
     const waiting = rows.filter((b) => b.status === 'new_dates').length;
     return state('moving', 'Moving', 'warn', `Waiting on ${count(waiting, 'home')}`, 'The original visit is off for them until they pick a date.');

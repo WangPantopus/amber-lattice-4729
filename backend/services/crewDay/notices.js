@@ -710,28 +710,30 @@ async function team(subject, day, { type, body }) {
     for (const address of to) await email(address, { subject: `[Pantopus] ${subject}${where ? `, ${where}` : ''}`, lead: body, facts: [day.title, `Crew Day ${day.id}`], button: 'Open it', link: links.admin(day), footer: 'You got this because you run Crew Days at Pantopus.' }); // eslint-disable-line no-await-in-loop
   });
 }
-/** Saturdays of the pilot (./duty.js). */
-const saturday = (date) => rules.formatDay(date, { long: true });
-async function dutyWanted(day, date) {
-  await team('A crew wants a Saturday', day, { type: visit('duty'), body: `${day.title}, ${saturday(date)}. It needs somebody on duty until Monday noon. Name who.` });
+/** Who is on duty on the pilot's days (./duty.js). */
+const onDate = (date) => rules.formatDay(date, { long: true });
+async function dutyWanted(day, date, until) {
+  await team('A crew wants a day', day, { type: visit('duty'), body: `${day.title}, ${onDate(date)}. It needs somebody on duty until ${by(until, day)}, and a backup. Name both.` });
 }
 /** To the person who was named, alone. */
 async function dutyAsked(day, date, duty) {
-  await notify([String(duty.user_id)], { type: visit('duty'), title: `Can you be on duty on ${saturday(date)}?`, body: `${day.title}. From that day until ${by(duty.until, day)}. It counts only once you accept it.`, link: links.admin(day), metadata: { crew_day_id: day.id } });
+  await notify([String(duty.user_id)], { type: visit('duty'), title: `Can you be ${duty.role === 'backup' ? 'the backup' : 'on duty'} on ${onDate(date)}?`, body: `${day.title}. From that day until ${by(duty.until, day)}. It counts only once you accept it.`, link: links.admin(day), metadata: { crew_day_id: day.id } });
 }
 async function dutyStands(day, date) {
-  await crew(day, { type: visit('duty_ready'), title: `${saturday(date)} works now`, body: `${day.title}: somebody at Pantopus is on duty. ${['open', 'in_progress'].includes(day.status) ? 'You can offer that day.' : 'You can open the day.'}` });
+  await crew(day, { type: visit('duty_ready'), title: `${onDate(date)} works now`, body: `${day.title}: somebody at Pantopus is on duty. ${['open', 'in_progress'].includes(day.status) ? 'You can offer that day.' : 'You can open the day.'}` });
 }
 /** What can't take place, to the crew, once. Why is for staff alone. */
 async function dutyOff(day, date, { homes, returns, offered }) {
   const them = homes === 1 ? '1 home' : `${homes} homes`;
-  await crew(day, { type: visit('day_off'), title: `${saturday(date)} can't take place`, mail: true, body: [`${day.title}. Nobody pays.`, homes ? (offered ? `We offered ${them} your rain date.` : `Offer ${them} another day.`) : null, returns ? `${returns === 1 ? 'A return visit' : `${returns} return visits`} can't be made that day either: offer another one.` : null].filter(Boolean).join(' ') });
+  await crew(day, { type: visit('day_off'), title: `${onDate(date)} can't take place`, mail: true, body: [`${day.title}. Nobody pays.`, homes ? (offered ? `We offered ${them} your rain date.` : `Offer ${them} another day.`) : null, returns ? `${returns === 1 ? 'A return visit' : `${returns} return visits`} can't be made that day either: offer another one.` : null].filter(Boolean).join(' ') });
 }
 async function dutyCalledOff(day, date, { homes, returns, note }) {
-  await team('A Saturday was called off', day, { type: visit('duty'), body: `${day.title}, ${saturday(date)}. ${note ? `Decided by hand: ${note}` : 'Nobody had accepted by Friday noon.'} ${homes} ${homes === 1 ? 'home' : 'homes'} and ${returns} ${returns === 1 ? 'return visit' : 'return visits'} were told.` });
+  await team('A day was called off', day, { type: visit('duty'), body: `${day.title}, ${onDate(date)}. ${note ? `Decided by hand: ${note}` : `Nobody had accepted by ${require('./pilot').noonBefore(date)}.`} ${homes} ${homes === 1 ? 'home' : 'homes'} and ${returns} ${returns === 1 ? 'return visit' : 'return visits'} were told.` });
 }
-async function dutyGone(day, date, reserved) {
-  await team('Nobody is on duty on a Saturday', day, { type: visit('duty'), body: `${day.title}, ${saturday(date)}. Nothing new is taken. ${reserved ? `${reserved} ${reserved === 1 ? 'home is' : 'homes are'} reserved. Name somebody who accepts by Friday noon, or the day doesn't take place.` : 'Name somebody else.'}` });
+/** `left`: who still stands, when only one of the two is gone. */
+async function dutyGone(day, date, reserved, left = null) {
+  if (left) { await team('A day has only one person on duty', day, { type: visit('duty'), body: `${day.title}, ${onDate(date)}. ${left} is still there. Nothing new is taken until somebody else accepts. ${reserved ? `${reserved} ${reserved === 1 ? 'home is' : 'homes are'} reserved and carry on.` : ''}`.trim() }); return; }
+  await team('Nobody is on duty on a day', day, { type: visit('duty'), body: `${day.title}, ${onDate(date)}. Nothing new is taken. ${reserved ? `${reserved} ${reserved === 1 ? 'home is' : 'homes are'} reserved. Name somebody who accepts by ${require('./pilot').noonBefore(date)}, or the day doesn't take place.` : 'Name somebody else.'}` });
 }
 async function reviewNeeded(day, { businessName }) {
   await team('Crew Day to approve', day, { type: visit('review_needed'), body: `${businessName || 'A crew'} sent ${day.title}. Its documents aren't verified yet, so the link works once you approve it.` });

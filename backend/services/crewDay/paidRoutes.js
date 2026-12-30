@@ -16,6 +16,7 @@
  *  - The two older ways, a day asked for through a request (dispatch/crewDays.js) and a street's payment link
  *    (businessMoney/crewDayLinks.js), take nothing new at all. What is on them counts.
  *  - Losses are added up over everything the pilot ever charged: visits, extra work, links and days asked for through a request.
+ *  - Three gates have to be open: money, people and product (./gates.js).
  *  - A record that can't be read counts as closed.
  */
 
@@ -25,6 +26,8 @@ const clock = require('./clock');
 const rules = require('./rules');
 const store = require('./store');
 const commitment = require('./commitment');
+const checks = require('./checks');
+const gates = require('./gates');
 const lossStop = require('./lossStop');
 
 const { CrewDayError } = rules;
@@ -122,14 +125,21 @@ async function standing(now = Date.now()) {
   const config = commitment.configured(process.env, now);
   // In this order: a home paid between the two reads is then in both, and never in neither.
   const [waiting, past] = await Promise.all([promised(), lossStop.history()]);
-  const [charges, others, seen] = await Promise.all([taken(), asked(config, now), reviews()]);
+  const [charges, others, seen, settled] = await Promise.all([taken(), asked(config, now), reviews(), checks.settledLosses()]);
   // A request's day counts once, by its charge where that counts.
   const counting = new Set(charges.filter((charge) => commitment.counts(charge, config, now)).map((charge) => charge.key));
   const counted = [...waiting, ...others.filter((one) => !counting.has(one.key)), ...charges.map((charge) => ({ charge, found: commitment.counts(charge, config, now) })).filter(({ found }) => found)
     .map(({ charge, found }) => ({ key: charge.key, kind: charge.kind, booking_id: charge.booking_id, day_id: charge.day_id, cents: charge.cents, why: found.why, until: found.until, disputed: charge.disputed }))]
     .map((one) => ({ ...one, risk_cents: commitment.atRisk(one, config) }));
-  const losses = charges.map((charge) => ({ payment_id: charge.payment_id, kind: charge.kind, booking_id: charge.booking_id, day_id: charge.day_id, business_user_id: charge.business_user_id, dispute: charge.dispute,
-    ...commitment.lossesOf({ ...charge, dispute: charge.dispute && (charge.dispute_state === 'won' ? 'won' : 'lost') }) })).filter((one) => one.lost_cents > 0);
+  const known = charges.map((charge) => ({ payment_id: charge.payment_id, kind: charge.kind, booking_id: charge.booking_id, day_id: charge.day_id, business_user_id: charge.business_user_id, dispute: charge.dispute,
+    ...commitment.lossesOf({ ...charge, dispute: charge.dispute && (charge.dispute_state === 'won' ? 'won' : 'lost') }) }));
+  // What was settled in writing counts too. Where a payment shows a loss itself, the larger of the two, never both.
+  for (const { key, payment_id: paymentId, booking_id: bookingId, day_id: dayId, cents } of settled) {
+    const own = paymentId && known.find((one) => one.payment_id === paymentId);
+    if (!own) known.push({ payment_id: paymentId || null, kind: 'settled', key, booking_id: bookingId || null, day_id: dayId || null, business_user_id: null, dispute: null, lost_cents: cents, recovered_cents: 0, loss_cents: cents });
+    else if (cents > own.loss_cents) Object.assign(own, { lost_cents: cents + own.recovered_cents, loss_cents: cents });
+  }
+  const losses = known.filter((one) => one.lost_cents > 0);
   const total = (key) => losses.reduce((sum, one) => sum + one[key], 0);
   const lossCents = total('loss_cents');
   // Remembered at once, by whoever sees it first: a step that takes money, the clock or staff's page.
@@ -137,13 +147,29 @@ async function standing(now = Date.now()) {
   const found = { disputes: charges.filter((charge) => charge.dispute).map((charge) => charge.dispute), loss_cents: lossCents, reviews: seen, remembered: history[0] || null };
   const stopped = commitment.stops(found, config, now);
   const outstanding = counted.reduce((sum, one) => sum + one.risk_cents, 0);
-  // Nobody can be woken: nothing new, whatever else is open (./alarms.js).
+  // The other two gates (./gates.js). While the founder hasn't opened anything nobody has to be woken, and nothing is asked.
   const alarm = config.on ? await require('./alarms').readiness() : { ok: false, why: null };
-  const closed = !config.on || config.missing.length > 0;
-  return { config, counted, losses, lost_cents: total('lost_cents'), recovered_cents: total('recovered_cents'), history, found, stopped, woken: alarm.ok, reviews: seen, outstanding_cents: outstanding, loss_cents: lossCents, ceiling_cents: commitment.ceiling(config),
-    state: closed ? 'closed' : !alarm.ok || stopped.length || outstanding >= commitment.ceiling(config) ? 'paused' : 'open',
-    reasons: [...(config.on ? [] : ['The founder hasn\'t opened paid routes.']), ...config.missing.map((what) => `Missing: ${what}.`), ...(alarm.ok || !config.on ? [] : [`Nobody can be woken. ${alarm.why}`]), ...stopped.map((one) => one.text),
-      ...(!closed && outstanding >= commitment.ceiling(config) ? [`${outstanding > commitment.ceiling(config) ? 'More is at risk than there is room for' : 'At risk is all there is room for'}, ${rules.formatReceipt(commitment.ceiling(config))}.`] : [])] };
+  const product = config.on ? await gates.product(now) : { missing: [], reasons: [], shown: {}, differences: [] };
+  const closed = !config.on || config.missing.length > 0 || product.missing.length > 0;
+  const room = commitment.ceiling(config);
+  const full = !config.on || config.missing.length || outstanding < room ? null : `${outstanding > room ? 'More is at risk than there is room for' : 'At risk is all there is room for'}, ${rules.formatReceipt(room)}.`;
+  const three = config.on ? gates.all({ config, stopped, alarm, product, full }) : [];
+  return { config, counted, losses, lost_cents: total('lost_cents'), recovered_cents: total('recovered_cents'), history, found, stopped, woken: alarm.ok, product, gates: three, reviews: seen, outstanding_cents: outstanding, loss_cents: lossCents, ceiling_cents: room,
+    state: closed ? 'closed' : three.some((gate) => !gate.open) ? 'paused' : 'open',
+    reasons: config.on ? three.flatMap((gate) => gate.reasons) : ['The founder hasn\'t opened paid routes.', ...config.missing.map((what) => `Missing: ${what}.`), ...stopped.map((one) => one.text)] };
+}
+/** Whether the money gate is closed for more than want of room. */
+const moneyShut = (now) => now.config.missing.length > 0 || now.stopped.length > 0 || now.product.differences.length > 0;
+/** The gate that turns somebody away now, the first of the three; `room`: there is none for this one. Null while the founder's switch is off. */
+const gateOf = (now, room = true) => {
+  if (!now.config.on) return null;
+  return !room || moneyShut(now) ? 'money' : now.gates.find((gate) => gate.key !== 'money' && !gate.open)?.key || 'money';
+};
+/** The three gates for one day, for staff: who is on duty then belongs to the people's. Empty while the founder's switch is off. */
+async function gatesFor(day) {
+  const pilot = require('./pilot');
+  const covered = pilot.dutyStands(day, day.service_date);
+  return (await standing()).gates.map((gate) => (gate.key !== 'people' || covered ? gate : { ...gate, open: false, reasons: [...gate.reasons, `Not both people have accepted for ${rules.formatDay(day.service_date)}.`] }));
 }
 
 // ── Letting one more in ────────────────────────────────────────
@@ -151,17 +177,23 @@ async function standing(now = Date.now()) {
 const refusal = (state, reader) => new CrewDayError(409, 'PAID_ROUTES_PAUSED', TEXT[reader][state === 'closed' ? 'closed' : 'paused']);
 const roomFor = (now, key, cents, charges) => now.counted.filter((one) => one.key !== key).reduce((sum, one) => sum + one.risk_cents, 0) + cents + charges * now.config.extra_cents <= now.ceiling_cents;
 
-/** Refuses while nothing new is taken, or when `cents` would find no room. For a step that commits nothing yet: it claims nothing. */
-async function mustBeOpen(reader, { cents = 0, charges = cents ? 1 : 0 } = {}) {
+/**
+ * Refuses while nothing new is taken, or when `cents` would find no room. For a step that commits nothing yet: it claims nothing.
+ * `about`: { day, booking } of whoever is turned away, for the record.
+ */
+async function mustBeOpen(reader, { cents = 0, charges = cents ? 1 : 0, about = {} } = {}) {
   const now = await standing();
-  if (now.state !== 'open' || !roomFor(now, null, cents, charges)) throw refusal(now.state, reader);
+  const room = roomFor(now, null, cents, charges);
+  if (now.state === 'open' && room) return;
+  checks.refused({ ...about, gate: gateOf(now, room) });
+  throw refusal(now.state, reader);
 }
 
 /**
  * Room for one commitment of `cents`, or a refusal. `key` names it as `promised` does. `claim()` writes the claim on its own row and
  * answers its mark, `letGo(mark)` takes that one back. Answers the mark: what commits writes only where it still stands (./claims.js).
  */
-async function take({ key, cents, charges = 1, reader = 'household', claim, letGo }) {
+async function take({ key, cents, charges = 1, reader = 'household', about = {}, claim, letGo }) {
   for (let left = TRIES; ; left -= 1) {
     /* eslint-disable no-await-in-loop -- one try after the other */
     const mark = await claim();
@@ -172,11 +204,17 @@ async function take({ key, cents, charges = 1, reader = 'household', claim, letG
       await letGo(mark);
       throw err;
     }
-    if (now.state !== 'closed' && now.woken && !now.stopped.length && roomFor(now, key, cents, charges)) return mark;
+    // Its own claim may be what fills the room, so what is left is counted without it, and only the rest of the gates as they are.
+    const shut = now.state === 'closed' || moneyShut(now) || now.gates.some((gate) => gate.key !== 'money' && !gate.open);
+    const room = roomFor(now, key, cents, charges);
+    if (!shut && room) return mark;
     await letGo(mark);
     // Somebody else is being asked this very moment: one of the two may go, or give its room back.
     const rival = now.counted.some((one) => one.claim && one.key !== key);
-    if (now.state === 'closed' || !now.woken || now.stopped.length || !rival || left <= 1) throw refusal(now.state, reader);
+    if (shut || !rival || left <= 1) {
+      checks.refused({ ...about, gate: gateOf(now, room) });
+      throw refusal(now.state, reader);
+    }
     await new Promise((resolve) => { setTimeout(resolve, 100 + Math.floor(Math.random() * 500)); });
     /* eslint-enable no-await-in-loop */
   }
@@ -230,7 +268,7 @@ async function exposure() {
   const first = (one) => (one.claim?.waits_for_bank ? 3 : one.disputed ? 2 : one.claim ? 1 : 0);
   const shown = now.counted.sort((a, b) => first(b) - first(a) || b.risk_cents - a.risk_cents).slice(0, SHOWN)
     .map(({ claim, ...one }) => ({ ...one, disputed: one.disputed === true, waits_for_bank: claim?.waits_for_bank === true, claimed_at: claim?.since || null }));
-  return { state: now.state, reasons: now.reasons, set: config.set, named_set: config.named, funding: config.funding, room_cents: now.state === 'open' ? now.ceiling_cents - now.outstanding_cents : 0,
+  return { state: now.state, reasons: now.reasons, gates: now.gates, opened_by_founder: config.on, product_shown: now.product.shown, set: config.set, named_set: config.named, funding: config.funding, room_cents: now.state === 'open' ? now.ceiling_cents - now.outstanding_cents : 0,
     outstanding_cents: now.outstanding_cents, loss_cents: now.loss_cents, extra_cents: config.extra_cents, counted: shown, counted_total: now.counted.length,
     losses: now.losses.filter((one) => one.loss_cents > 0).map(({ business_user_id: _crew, ...one }) => ({ ...one, cents: one.loss_cents })),
     // Six things that are never one: what was lost, what came back, what is left of the limit, what is at risk, what can be used, and each stop.
@@ -264,4 +302,4 @@ async function review(userId, body = {}) {
   return exposure();
 }
 
-module.exports = { standing, take, mustBeOpen, olderWay, mustNotBeStopped, mayMove, view, exposure, review, run };
+module.exports = { standing, gatesFor, take, mustBeOpen, olderWay, mustNotBeStopped, mayMove, view, exposure, review, run };

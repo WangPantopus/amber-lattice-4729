@@ -12,6 +12,7 @@ const walkUp = require('../services/crewDay/walkUp');
 const payouts = require('../services/crewDay/payouts');
 const claims = require('../services/crewDay/claims');
 const alarms = require('../services/crewDay/alarms');
+const checks = require('../services/crewDay/checks');
 const paidRoutes = require('../services/crewDay/paidRoutes');
 
 const logged = (name, run) => async () => {
@@ -33,5 +34,9 @@ module.exports = {
   crewDayReminders: logged('crewDayReminders', () => schedule.runReminders()),
   // Once an hour. Does nothing until CREW_DAY_SEASON_REMINDERS is on.
   crewDaySeasons: logged('crewDaySeasons', () => season.run()),
-  crewDayDeadlines: logged('crewDayDeadlines', () => schedule.runDeadlines()),
+  // With it the daily comparison of the money, which keeps one a day by itself. It never holds the deadlines up.
+  crewDayDeadlines: logged('crewDayDeadlines', async () => {
+    const result = await schedule.runDeadlines();
+    return { ...result, ...await checks.daily().catch((err) => { logger.error('crewDay.money_check_not_run', { error: err.message }); return {}; }) };
+  }),
 };

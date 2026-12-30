@@ -125,7 +125,7 @@ async function proposeDates(dayId, userId, body = {}) {
   const dates = parseDates(day, asked, 1);
   if (alone) {
     pilot.mustFit(day, dates[0], { field: 'dates.0.date' });
-    if (bound) await require('./duty').must(day, dates[0].date, 'crew', 'rain');
+    if (bound) await require('./duty').mayMove(day, dates[0].date, 'crew', 'rain');
     const [clash] = await days().rainClashes(day, dates[0]);
     if (clash) throw new CrewDayError(409, 'RAIN_DATE_TAKEN', `You're busy ${rules.formatDay(rain.date)}, ${clash.time_text}. ${bound ? 'Free that time first, or offer each home another day.' : 'Pick another time.'}`);
   }
@@ -149,7 +149,7 @@ async function proposeForHome(bookingId, userId, body = {}) {
   const reason = booking.missed_at ? 'missed' : booking.cant_get_in_at ? 'blocked' : 'crew';
   const dates = parseDates(day, body, 1);
   dates.forEach((to, i) => pilot.mustFit(day, to, { field: `dates.${i}.date` }));
-  if (pilot.binds(day)) for (const to of dates) await require('./duty').must(day, to.date); // eslint-disable-line no-await-in-loop -- three at most
+  if (pilot.binds(day)) for (const to of dates) await require('./duty').mayMove(day, to.date); // eslint-disable-line no-await-in-loop -- three at most
   const moved = await offerHome(day, booking, proposalOf(day, dates, body, reason));
   if (!moved) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
   return moved;
@@ -173,7 +173,7 @@ async function answerDate(bookingId, who, body = {}) {
   const pick = proposal.dates.find((d) => d.date === body.choice);
   if (!pick) throw invalid('Pick one of the dates, or cancel free.', 'choice');
   pilot.mustFit(day, pick, { field: 'choice' });
-  if (pilot.binds(day)) await require('./duty').must(day, pick.date, 'household');
+  if (pilot.binds(day)) await require('./duty').mayMove(day, pick.date, 'household');
   await require('./paidRoutes').mustNotBeStopped('picking');
   const updated = await bookings().transition(booking, ['new_dates'], { status: 'booked', service_date: pick.date, window_start: pick.window_start, window_end: pick.window_end,
     new_date_choice: answer, reminder_sent_at: null, route_position: null, missed_at: null, cant_get_in_at: null }, (q) => q.eq('proposal->>id', proposal.id));

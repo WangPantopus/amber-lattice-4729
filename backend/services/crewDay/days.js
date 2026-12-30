@@ -21,6 +21,7 @@ const rules = require('./rules');
 const store = require('./store');
 const notices = require('./notices');
 const paidRoutes = require('./paidRoutes');
+const checks = require('./checks');
 const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
@@ -393,10 +394,10 @@ const week = () => require('./pilotWeek');
 async function open(day, userId, { reviewed = false, asSent = false } = {}) {
   const ready = await store.readiness(day.business_user_id);
   if (!ready.ready) throw notReady(ready);
-  await paidRoutes.mustBeOpen('crew');
+  await paidRoutes.mustBeOpen('crew', { about: { day } });
   if (pilot.takesPart(day.business_user_id)) await require('./duty').must(day, day.service_date, 'crew', 'open');
   pilot.mustTake('crew', day);
-  await require('./alarms').mustBeTested();
+  await require('./alarms').mustBeTested().catch((err) => { checks.refused({ day, gate: 'people' }); throw err; });
   parseForm({}, day); // still ahead, with booking open long enough
   if (!reviewed && !asSent) mustSayTax(day, 'draft');
   const now = new Date().toISOString();
@@ -410,9 +411,9 @@ async function open(day, userId, { reviewed = false, asSent = false } = {}) {
   if (first) throw new CrewDayError(409, 'PILOT_FIRST', first, { field: 'service_date' });
   const guaranteed = day.commitment === 'guaranteed';
   const giveBack = await week().take(day);
-  // Read again: somebody may have accepted a Saturday, or given it up, since.
+  // Read again: somebody may have accepted this date, or given it up, since.
   const newest = await store.getDay(day.id);
-  if (!pilot.dutyStands(newest, day.service_date)) { await giveBack(); throw new CrewDayError(409, 'NEEDS_DUTY', pilot.DUTY_TEXT.open); }
+  if (!pilot.dutyStands(newest, day.service_date)) { await giveBack(); throw new CrewDayError(409, 'NEEDS_DUTY', pilot.dutyText('open', day.service_date)); }
   const opened = await update(day, { status: 'open', pilot: require('./payouts').opened(newest), submitted_at: day.submitted_at || now, ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}),
     price_options: await withUsualPrices(day.business_user_id, day.price_options) }).catch(async (err) => { await giveBack(); throw err; });
   await store.addEvent({ day: opened, actorUserId: userId, actorRole: reviewed ? 'operator' : 'crew', kind: 'day_opened', data: day.tax_rate_bp > 0 ? {} : { not_taxed: day.pilot?.not_taxed === true }, visibleTo: 'both' });
@@ -446,7 +447,10 @@ async function create(userId, body = {}, { operatorId = null } = {}) {
     if (previous.pilot?.not_taxed && previous.service === form.service && !form.tax_rate_bp && body.not_taxed === undefined) form.pilot.not_taxed = true;
   }
   // While paid routes are closed, or closed for this crew, the day stays the draft it is.
-  const opens = Boolean(body.open) && !operatorId && pilot.takesPart(businessUserId) && (await paidRoutes.view('crew')).open;
+  const wants = Boolean(body.open) && !operatorId && pilot.takesPart(businessUserId) && (await paidRoutes.view('crew')).open;
+  // Nobody can be on duty yet for a day that isn't there: it is saved as a draft, and Pantopus hears that somebody is wanted.
+  const waits = wants && pilot.onlyDuty({ ...form, business_user_id: businessUserId });
+  const opens = wants && !waits;
   if (opens) {
     await require('./alarms').mustBeTested();
     pilot.mustTake('crew', { ...form, business_user_id: businessUserId });
@@ -458,7 +462,8 @@ async function create(userId, body = {}, { operatorId = null } = {}) {
   await store.addEvent({ day, actorUserId: userId, actorRole: operatorId ? 'operator' : 'crew', kind: 'day_created', data: repeatOf ? { repeat_of: repeatOf } : {}, visibleTo: 'crew' });
   if (request) await require('./requests').link(request, day, { byUserId: operatorId });
   if (operatorId) await notices.dayPrepared(day).catch(() => {});
-  return opens ? open(day, userId) : day;
+  if (waits) await require('./duty').want(day, day.service_date).catch((err) => logger.warn('crewDay.duty_unasked', { crewDayId: day.id, error: err.message }));
+  return opens ? open(day, userId) : waits ? store.getDay(day.id) : day;
 }
 
 /** Only people on the business's team can be put on a route. */
