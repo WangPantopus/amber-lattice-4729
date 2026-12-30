@@ -7,7 +7,7 @@
  * Only the shop's own orders are in it, which it sees one by one in its queue. Who bought, who came back and anything about another
  * shop are not. An earlier round stands beside it and proves nothing: what else was different that day isn't known.
  *
- * Money is this item's part of each order, without tax and tip (orderTender.goodsOf). The discount, what went back and the fees are shared
+ * Money is this item's part of each order, without tax, tip and what bringing or sending it cost (orderTender.goodsOf). The discount, what went back and the fees are shared
  * out once over all lines of an order (orderTender.shareOut), so that its lines together are the order to the cent. While its payment is
  * in dispute, or a refund is on its way, none of it is kept. For people who may see money only (`finance`).
  */
@@ -28,7 +28,7 @@ const EARLIER = 5;
 const KEPT = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full']);
 const HELD = new Set(['authorize_pending', 'authorized', 'capture_pending']);
 const OPEN = ['placed', 'accepted', 'preparing', 'ready'];
-const ORDER = 'id, business_user_id, status, payment_mode, subtotal_cents, discount_cents, tax_cents, tip_cents, total_cents, payment_id, gift_card_id, gift_card_applied_cents, placed_at, accepted_at, '
+const ORDER = 'id, business_user_id, status, payment_mode, subtotal_cents, discount_cents, tax_cents, tip_cents, fulfillment_fee_cents, item_charges_cents, total_cents, payment_id, gift_card_id, gift_card_applied_cents, placed_at, accepted_at, '
   + 'completed_at, pickup_window_end_at, created_at, pickup_code_required, pickup_proof, handed_over_by_user_id, counter_paid_at';
 
 /** This batch and the ones before it, the newest first, each with the time its orders came in and, until the next one, its mail: { round, from, until, tz, count, start, end, next }. */
@@ -67,8 +67,13 @@ function moneyByLine(order, payment, giftBack) {
   const [onCard, onGift] = [settled ? sale : none, goods.map((cents, i) => cents - sale[i])];
   const back = tender.shareOut(card.paid - card.left, onCard);
   const part = settled ? lineOf(settled) : null;
-  // The tip isn't in here, so neither is what its card fee took.
-  const fees = part ? tender.shareOut(part.fee + part.card - Math.min(part.card, part.tipCard), onCard.map((cents, i) => cents - back[i])) : none;
+  // The tip isn't in here, nor what was paid to bring or send it, so neither is what the card fee took of those.
+  const cardFee = part ? part.card - Math.min(part.card, part.tipCard) : 0;
+  const { feeCents, chargesCents } = tender.cardShare(order);
+  const gone = tender.backOf(order, settled);
+  const [sent, stayed] = [feeCents + chargesCents - gone.fee - gone.charges, settled ? settled.amount_total - (settled.refunded_amount || 0) : 0];
+  const onWay = sent > 0 && stayed > 0 ? Math.min(cardFee, Math.round((part.card * sent) / stayed)) : 0;
+  const fees = part ? tender.shareOut(part.fee + cardFee - onWay, onCard.map((cents, i) => cents - back[i])) : none;
   const giftLeft = order.gift_card_id && order.accepted_at && fate !== 'called_off' ? tender.shareOut(gift.left, onGift) : none;
   const atPickup = order.payment_mode === 'pay_at_pickup';
   const taken = atPickup && (order.counter_paid_at || (fate === 'picked_up' && !order.pickup_code_required));
@@ -80,12 +85,13 @@ function moneyByLine(order, payment, giftBack) {
 
 /** One round added up from its lines. */
 function addUp(lines, payments, gifts) {
-  const sum = { ordered: 0, open: 0, picked_up: 0, nobody_said: 0, no_show: 0, called_off: 0, card: 0, back: 0, fees: 0, counter: 0, due: 0, gift: 0, waiting: 0, settling: 0 };
+  const sum = { sent: false, ordered: 0, open: 0, picked_up: 0, nobody_said: 0, no_show: 0, called_off: 0, card: 0, back: 0, fees: 0, counter: 0, due: 0, gift: 0, waiting: 0, settling: 0 };
   const orders = new Set();
   const moneyOf = new Map();
   for (const { id, quantity, order } of lines) {
     const fate = fateOf(order);
     sum[fate] += quantity;
+    if (order.fulfillment_fee_cents || order.item_charges_cents) sum.sent = true;
     if (fate !== 'called_off') { sum.ordered += quantity; orders.add(order.id); }
     if (!moneyOf.has(order.id)) moneyOf.set(order.id, moneyByLine(order, payments.get(order.payment_id) || null, gifts.get(order.id) || 0));
     const mine = moneyOf.get(order.id).get(id);
@@ -115,7 +121,7 @@ function moneyRows(sum, mail) {
     ...plus('Paid to you at pickup', sum.counter, 'Money given back at the counter isn’t known here'),
     ...plus('Paid with gift cards', sum.gift, 'That money came in when the gift card was sold'),
     ...minus('Mail about it', mail),
-    RULE, line(sum.open > 0 ? 'What you kept so far' : 'What you kept', signed(kept), { strong: true, sub: 'Without tax and tips, and before what it cost you to make' }),
+    RULE, line(sum.open > 0 ? 'What you kept so far' : 'What you kept', signed(kept), { strong: true, sub: `Without tax and tips${sum.sent ? ', without what customers paid for delivery or shipping' : ''}, and before what it cost you to make` }),
     ...plus('Still to be paid at pickup', sum.due, 'Not in what you kept'),
     ...plus('Not charged yet', sum.waiting, 'Cards are charged when you accept'),
     ...plus('Not settled', sum.settling, 'In dispute, or a refund on its way. In none of the numbers above'),
