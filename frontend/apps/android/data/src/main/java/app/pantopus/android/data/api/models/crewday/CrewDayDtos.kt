@@ -897,9 +897,12 @@ object CrewDayVia {
     const val NEARBY = "nearby"
     const val REQUEST = "request"
     const val INVITE = "invite"
+
+    /** A home that shared the day with another. */
+    const val NEIGHBOR = "neighbor"
     const val SEARCH = "search"
 
-    private val ALL = setOf(CREW, NEARBY, REQUEST, INVITE, SEARCH)
+    private val ALL = setOf(CREW, NEIGHBOR, NEARBY, REQUEST, INVITE, SEARCH)
 
     /** [said], as it stood in a link, when it is one of them. */
     fun known(said: String?): String? = said?.takeIf { it in ALL }
