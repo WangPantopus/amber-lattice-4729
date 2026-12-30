@@ -102,7 +102,8 @@ data class DeliveryForm(
 
     val milesCount: Int? get() = miles.trim().toIntOrNull()?.takeIf { it in 1..MOST_MILES }
 
-    val byDay: List<DeliveryHoursDto> get() = times.sortedBy { it.day }
+    /** The same days, in whatever order they were chosen, are the same answer. */
+    val sorted: DeliveryForm get() = copy(times = times.sortedBy { it.day })
 
     companion object {
         val LINES = listOf(3_500, 5_000, 7_500)
@@ -191,7 +192,7 @@ data class DeliverySettingsUi(
 
     fun mayChange(field: DeliveryField): Boolean = if (field.money) canEditMoney else canEdit
 
-    val changed: Boolean get() = ready && saved?.let { DeliveryForm(it) } != form
+    val changed: Boolean get() = ready && saved?.let { DeliveryForm(it).sorted } != form.sorted
 
     /** The way in stands in the ordering settings once a shop can have delivery, as on the web. */
     val wayIn: String? get() =
@@ -270,7 +271,7 @@ data class DeliverySettingsUi(
             send(DeliveryField.Line, (form.lineLimit as? TypedLimit.Is)?.cents, form.lineLimit == before.lineLimit)
             send(DeliveryField.Least, (leastLimit as? TypedLimit.Is)?.cents, leastLimit == before.leastLimit)
             send(DeliveryField.Miles, form.milesCount, form.milesCount == saved.maxMiles)
-            send(DeliveryField.Times, form.byDay, form.byDay == before.byDay)
+            send(DeliveryField.Times, form.sorted.times, form.sorted.times == before.sorted.times)
             send(DeliveryField.Notice, form.notice, form.notice == saved.noticeMinutes)
             if (knowsSeal) send(DeliveryField.Seal, form.seals, form.seals == saved.seal)
         }

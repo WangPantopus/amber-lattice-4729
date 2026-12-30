@@ -90,6 +90,13 @@ struct DeliverySettingsDraft: Equatable {
         }
     }
 
+    /// The same days, in whatever order they were chosen, are the same answer.
+    var byDay: DeliverySettingsDraft {
+        var sorted = self
+        sorted.times.sort { $0.day < $1.day }
+        return sorted
+    }
+
     var milesCount: Int? {
         Int(miles.trimmingCharacters(in: .whitespaces)).flatMap { (1...50).contains($0) ? $0 : nil }
     }
@@ -220,7 +227,7 @@ final class DeliverySettingsModel {
 
     var hasChanges: Bool {
         guard state == .loaded, let saved else { return false }
-        return draft != DeliverySettingsDraft(saved)
+        return draft.byDay != DeliverySettingsDraft(saved).byDay
     }
 
     /// The way in stands in the ordering settings once a shop can have delivery, as on the web.
@@ -371,8 +378,7 @@ final class DeliverySettingsModel {
         patch.freeFrom = sent(.line, lineLimit, isSame: lineLimit == before.lineLimit)
         patch.minOrder = sent(.least, leastLimit, isSame: leastLimit == before.leastLimit)
         patch.maxMiles = sent(.miles, draft.milesCount, isSame: draft.milesCount == saved.maxMiles)
-        let byDay = { (times: [DeliveryHoursDTO]) in times.sorted { $0.day < $1.day } }
-        patch.times = sent(.times, byDay(draft.times), isSame: byDay(draft.times) == byDay(saved.times))
+        patch.times = sent(.times, draft.byDay.times, isSame: draft.byDay.times == before.byDay.times)
         patch.noticeMinutes = sent(.notice, draft.notice, isSame: draft.notice == saved.noticeMinutes)
         if saved.knowsSeal { patch.seal = sent(.seal, draft.seals, isSame: draft.seals == saved.seal) }
         return patch
