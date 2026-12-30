@@ -25,7 +25,7 @@ export function Includes({ scope }: { scope: Scope | undefined }) {
       {scope.included.length > 0 && <Checks items={scope.included} />}
       {scope.excluded.length > 0 && <Term name="Not included">{scope.excluded.join('. ')}.</Term>}
       {scope.prep_note && <Term name="Before the visit">{scope.prep_note}</Term>}
-      {scope.rain_date && <Term name="Rain date">{scope.rain_date.date_text}, {scope.rain_date.window_text}. If it rains the crew can offer you this day, and you say yes to it yourself.</Term>}
+      {scope.rain_date && <Term name="Rain date">{scope.rain_date.date_text}, {scope.rain_date.window_text}. If it rains the crew can offer you this day, and you choose it then, or cancel free.</Term>}
     </div>
   );
 }
@@ -155,7 +155,7 @@ export default function Reserve({ requestId, scopes, start, onBack, onDone }: { 
       <div className={`mx-auto max-w-5xl px-4 pt-4 lg:pb-8 ${aboveFoot}`}>
         {back}{heading(mine ? 'Read this before you change it' : 'Read this before you reserve')}
         <p className="mt-1 text-sm font-medium leading-5 text-app-text">Nothing is held now, and nothing is charged.</p>
-        <p className="mb-5 mt-1 text-sm leading-5 text-app-text-strong">{preview.alternatives.length > 1 ? 'When one of these crews says yes' : 'When the crew says yes'}, the visit is yours. We don&apos;t ask you again.{homeLabel ? <> It is for <span className="font-semibold text-app-text">{homeLabel}</span>.</> : ''}</p>
+        <p className="mb-5 mt-1 text-sm leading-5 text-app-text-strong">{preview.alternatives.length > 1 ? 'As soon as one of these days has a place for you' : 'When the crew says yes'}, the visit is yours. We don&apos;t ask you again.{homeLabel ? <> It is for <span className="font-semibold text-app-text">{homeLabel}</span>.</> : ''}</p>
         <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start lg:gap-10">
           <div className="space-y-4">
             <ul className="space-y-4">{preview.alternatives.map((one) => (
