@@ -300,8 +300,9 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
       setBusy(null);
       setRoute(now);
       if (now && (!now.open || !hasShape(form, now))) {
-        if (now.open && step !== 'work' && steps) goTo('work');
-        if (now.open) setFolds((was) => ({ ...was, trip: true }));
+        // To the step where it is set: the number of homes stands with the prices.
+        const at: StepKey = (now.commitment && form.commitment !== now.commitment) || (now.min_homes && form.min_homes !== now.min_homes) ? 'work' : 'prices';
+        if (now.open && steps && step !== at) goTo(at);
         stop(`${now.text ?? 'The next paid day has to look different.'}${now.open ? ' Change the day, or keep it as a draft.' : ''}`);
         return;
       }
