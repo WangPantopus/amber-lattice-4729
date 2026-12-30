@@ -20,7 +20,7 @@ import { ExtraAsked, ExtraEnded, TimeLeft } from './Extra';
 import HomeDetails, { detailsOf, emptyDraft, type HomeDraft } from './HomeDetails';
 import GuestRating from './GuestRating';
 import HomeSave from './HomeSave';
-import { BankAsks, BankRefused, PayAgain, PayUnsure, chargeOk, nobodyKnows } from './PayAgain';
+import { BankAsks, BankRefused, ON_ITS_WAY, PayAgain, PayUnsure, chargeOk, nobodyKnows } from './PayAgain';
 import PhotoPicker, { type PickedPhoto } from './PhotoPicker';
 import Review from './Review';
 import ShareSheet from './ShareSheet';
@@ -31,14 +31,14 @@ import SeasonReminder from './SeasonReminder';
 import Thread from './Thread';
 import { calendarFile, keepClaim } from './visitExtras';
 import { useShown } from './newest';
-import { NotKnown, NotStarted, dropTap, endOf, endedTap, lostTap, noteTap, tryOf, type SentTap } from './lostTap';
+import { NotKnown, NotStarted, arrived, dropTap, endOf, endedTap, lostTap, noteTap, sending, travelling, tryOf, type SentTap } from './lostTap';
 import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, whenIn } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
 /** A tap that takes money or holds it, and isn't over. `text`: the server's sentence about it. */
 type Doubt = { tap: SentTap; text: string | null };
-/** An answer with the visit, and with what became of a tap that has a number. `byPage`: only the visit itself can tell. */
-type Heard = { booking: Visit; try?: crewDays.CrewDayTry; byPage?: boolean };
+/** An answer with the visit, and with what became of a tap that has a number. `byPage`: only the visit itself can tell. `onItsWay`: nobody asked, its request is still open. */
+type Heard = { booking: Visit; try?: crewDays.CrewDayTry; byPage?: boolean; onItsWay?: boolean };
 type Sheet = 'reserve' | 'card' | 'details' | 'access' | 'dates' | 'report' | 'leave' | 'drop' | 'share' | 'extra_card' | 'appeal' | 'updates' | 'another_day' | null;
 
 /** How often an open page looks again: sooner while something is about to happen. */
@@ -98,14 +98,21 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       if (heard.booking.status === 'paid') setProblem('');
       return true;
     }
-    setDoubt({ tap: end === 'ended' ? endedTap(id, who, tap) : tap, text: tryOf(heard)?.text ?? null });
+    setDoubt({ tap: end === 'ended' ? endedTap(id, who, tap) : tap, text: tryOf(heard)?.text ?? (heard.onItsWay ? ON_ITS_WAY : null) });
     return false;
   }, [id, who, setDoubt]);
+  const awaited = useRef(new Set<string>());
+  const readAgain = useRef(() => {});
   /**
    * The visit, and what became of the tap in doubt: its number is settled at the server, and one that never arrived is closed there in the same step. Without a number, or at a server
    * that knows none, the visit itself has to tell. Answers with the tap it speaks of. `pressed`: somebody asks, so the payment company may be asked too.
    */
   const lookUp = useCallback(async (tap: SentTap, pressed: boolean): Promise<{ tap: SentTap; heard: Heard }> => {
+    // Under way in this very moment, here or in another tab: asking would close it. Once its line is over the visit is read again.
+    if (await travelling(tap)) {
+      if (!awaited.current.has(tap.id)) { awaited.current.add(tap.id); void arrived(tap).then(() => readAgain.current()); }
+      return { tap, heard: { ...await crewDays.readVisit(id, who), onItsWay: true } };
+    }
     let heard: Heard | null = null;
     if (tap.numbered) try { heard = await crewDays.settleTap(id, tap.id, who); } catch (error) { if (apiError(error).status !== 404) throw error; }
     if (!heard) return { tap, heard: { ...await (tap.way === 'card-check' && pressed ? crewDays.checkCard(id, who) : crewDays.readVisit(id, who)), byPage: true } };
@@ -115,7 +122,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     const next = doubt.current?.tap.id === tap.id && lostTap(id, who)?.id === tap.id ? noteTap(booking, who, 'card-check', tap.about) : null;
     if (!next) return { tap, heard };
     setDoubt({ tap: next, text: null });
-    try { return { tap: next, heard: await crewDays.checkCard(id, who, next.id) }; } catch (error) {
+    try { return { tap: next, heard: await sending(next, () => crewDays.checkCard(id, who, next.id)) }; } catch (error) {
       const became = tryOf(error);
       return { tap: next, heard: became ? { ...await crewDays.readVisit(id, who), try: became } : { booking } };
     }
@@ -137,6 +144,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       if (gone && key.current === who && !working.current) onGone?.(gone);
     }
   }, [id, who, onGone, begin, endTap, lookUp]);
+  useEffect(() => { readAgain.current = () => void read(); return () => { readAgain.current = () => {}; }; }, [read]);
   // From the email "Your crew may not make it today": the step where a visit ends free stands open. Opening ends nothing.
   const asksToLeave = visit.actions.some((action) => action.key === 'leave');
   useEffect(() => {
@@ -251,7 +259,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     if (!tap) throw new NotStarted();
     const open = async (text: string | null = null) => { setBank(null); setSheet(null); setDoubt({ tap, text }); await look(tap); return new NotKnown(); };
     let answer: T;
-    try { answer = await send(tap.numbered ? tap.id : undefined); } catch (error) {
+    try { answer = await sending(tap, () => send(tap.numbered ? tap.id : undefined)); } catch (error) {
       if (who && ['off', 'ended', 'account'].includes(String(goneLink(error)?.why))) throw error;
       // The bank's own page ended without a yes, and no word of it went to us: its number is closed before anything else is offered.
       if (tap.numbered && error instanceof BankRefused) {
@@ -307,7 +315,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
         // It ended without the page itself showing how: the server's sentence for that.
         if (heard.try?.text && heard.booking.status !== 'paid') setProblem(heard.try.text);
         showStanding();
-      } else if (asked && !heard.try?.text && !doubt.current.tap.ended) setDoubt({ tap: doubt.current.tap, text: `We still don't know. Please don't ${tap.about === 'extra' ? 'answer' : tap.about === 'hold' ? 'try another card' : 'pay'} again yet. Check again in a few minutes.` });
+      } else if (asked && !heard.try?.text && !heard.onItsWay && !doubt.current.tap.ended) setDoubt({ tap: doubt.current.tap, text: `We still don't know. Please don't ${tap.about === 'extra' ? 'answer' : tap.about === 'hold' ? 'try another card' : 'pay'} again yet. Check again in a few minutes.` });
     } catch (error) {
       const gone = who ? goneLink(error) : null;
       if (gone && gone.why !== 'unknown') onGone?.(gone); else if (asked) toast.error(apiError(error).message);
