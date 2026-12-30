@@ -129,10 +129,10 @@ open class CrewDayCrewRepository
         /** Answers the day that opened. */
         open suspend fun confirmOffer(
             offerId: String,
-            yes: CrewDayConfirmOfferBody,
+            discoverable: Boolean,
         ): NetworkResult<String> =
             crewDayCall {
-                requireNotNull(api.confirmOffer(offerId, yes).crewDay) { "no day in the answer" }.id
+                requireNotNull(api.confirmOffer(offerId, CrewDayConfirmOfferBody(discoverable)).crewDay) { "no day in the answer" }.id
             }
 
         open suspend fun declineOffer(

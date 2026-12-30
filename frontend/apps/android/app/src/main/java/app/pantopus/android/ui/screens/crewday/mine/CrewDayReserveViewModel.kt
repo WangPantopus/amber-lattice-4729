@@ -138,24 +138,17 @@ class CrewDayReserveViewModel
         fun readWords() {
             val now = _picks.value ?: return
             if (busy.value != null) return
-            missing(now)?.let { return say(it) }
+            if (now.mode == MATCH_ME && now.days.size < FEWEST_TO_MATCH) return say("Pick at least two days, or reserve one crew.")
+            if (now.days.isEmpty()) return say("Pick a crew and day first.")
+            now.days.firstOrNull { it.optionId.isEmpty() }?.let { open ->
+                val crew = state.value.loaded?.offers?.firstOrNull { it.offerId == open.offerId }?.crew?.name
+                return say("Pick what fits your home at ${crew ?: "this crew"}.")
+            }
             clearProblem()
             working(WORDS)
             viewModelScope.launch {
                 freshWords(null)
                 working(null)
-            }
-        }
-
-        /** What still has to be picked, or null. */
-        private fun missing(now: CrewDayPicks): String? {
-            val open = now.days.firstOrNull { it.optionId.isEmpty() }
-            val crew = state.value.loaded?.offers?.firstOrNull { it.offerId == open?.offerId }?.crew?.name ?: "this crew"
-            return when {
-                now.mode == MATCH_ME && now.days.size < FEWEST_TO_MATCH -> "Pick at least two days, or reserve one crew."
-                now.days.isEmpty() -> "Pick a crew and day first."
-                open != null -> "Pick what fits your home at $crew."
-                else -> null
             }
         }
 

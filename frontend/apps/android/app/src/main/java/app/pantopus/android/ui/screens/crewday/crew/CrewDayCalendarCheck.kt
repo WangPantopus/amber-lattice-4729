@@ -17,8 +17,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
-import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferBody
-import app.pantopus.android.data.api.models.crewday.CrewDayReadyGroupDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.ui.components.ToastController
@@ -39,9 +37,6 @@ import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 
 /** The homes chose this crew: it looks at its calendar, then opens the day or says no. Nothing is open before that. */
@@ -58,33 +53,11 @@ class CrewDayCalendarViewModel
         var opened: String? = null
             private set
 
-        override suspend fun read(): NetworkResult<CrewDayCalendarCheckDto> =
-            repository.checkCalendar(id).also { if (it is NetworkResult.Success) it.data.noted() }
+        override suspend fun read(): NetworkResult<CrewDayCalendarCheckDto> = repository.checkCalendar(id)
 
-        private val _readGroup = MutableStateFlow<CrewDayReadyGroupDto?>(null)
-
-        /** The group that was read: the yes and the no are for it, and for no other. */
-        val readGroup: StateFlow<CrewDayReadyGroupDto?> = _readGroup.asStateFlow()
-
-        private fun CrewDayCalendarCheckDto.noted() {
-            if (_readGroup.value == null) _readGroup.value = offer.group
-        }
-
-        /** The one that stands there now was read too. */
-        fun readAgain() {
-            _readGroup.value = state.value.loaded?.offer?.group
-            clearProblem()
-        }
-
-        /** Yes to the group that was read; [fewer]: for the homes that are left. */
-        fun come(fewer: Boolean) {
-            val group = _readGroup.value ?: return
-            confirm(CrewDayConfirmOfferBody(stops = group.stops, totalCents = group.totalCents, guarantee = true.takeIf { fewer }))
-        }
-
-        fun confirm(yes: CrewDayConfirmOfferBody) =
+        fun confirm(discoverable: Boolean) =
             step(OPENED) {
-                when (val day = repository.confirmOffer(id, yes)) {
+                when (val day = repository.confirmOffer(id, discoverable)) {
                     is NetworkResult.Success -> {
                         opened = day.data
                         asShown()
@@ -132,14 +105,6 @@ fun CrewDayCalendarScreen(
     }
     CrewDayPage("Check your calendar", onBack, state, viewModel::load, "crewDay.calendarCheck", toast, crew = true) { check ->
         val offer = check.offer
-        val group = offer.group
-        if (group != null) {
-            GroupToAnswer(check, group, busy, problem.takeUnless { declining }, viewModel) {
-                viewModel.clearProblem()
-                declining = true
-            }
-            return@CrewDayPage
-        }
         Column(modifier = Modifier.fillMaxSize()) {
             CrewDayColumn(modifier = Modifier.weight(1f)) {
                 OfferState(check)
@@ -174,7 +139,7 @@ fun CrewDayCalendarScreen(
                 if (check.opens) {
                     CrewDayButton(
                         if (offer.waitsForHomes) "Open this day" else "We're free. Open the day",
-                        { viewModel.confirm(CrewDayConfirmOfferBody(discoverable)) },
+                        { viewModel.confirm(discoverable) },
                         Modifier.testTag("crewDay.calendarCheck.open"),
                         busy = busy == CrewDayCalendarViewModel.OPENED,
                         enabled = busy == null || busy == CrewDayCalendarViewModel.OPENED,

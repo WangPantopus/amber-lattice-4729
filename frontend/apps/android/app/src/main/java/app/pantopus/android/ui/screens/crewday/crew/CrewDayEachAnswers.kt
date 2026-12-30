@@ -7,7 +7,6 @@ import androidx.compose.ui.platform.testTag
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
 import app.pantopus.android.data.api.models.crewday.CrewDayMyOfferDto
-import app.pantopus.android.data.api.models.crewday.CrewDayReadyGroupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
@@ -28,7 +27,7 @@ internal val CrewDayRequestDto.eachAnswers: Boolean get() = pool != null || pool
 internal val CrewDayMyOfferDto.waitsForHomes: Boolean get() = pooled && status == "pending"
 
 /** Enough homes said yes for what it needs. */
-internal val CrewDayMyOfferDto.ready: Boolean get() = group != null || (waitsForHomes && enough && canOpen)
+internal val CrewDayMyOfferDto.ready: Boolean get() = waitsForHomes && enough && canOpen
 
 /** Where homes answer one by one an offer needs no payouts yet: they read that this crew can't be booked so far. */
 internal fun CrewDayListDto.mayOffer(request: CrewDayRequestDto): Boolean {
@@ -42,7 +41,6 @@ internal fun WhatHomesSay(
     onOpen: () -> Unit,
 ) {
     Text(offer.worksText ?: FEW_YET, style = smallBold, color = PantopusColors.appText)
-    offer.reservedText?.let { Text(it, style = smallBold, color = PantopusColors.appText) }
     if (offer.bookingOpen == false) offer.openText?.let { CrewDayQuiet(it) }
     if (!offer.canOpen) return
     // By way of its calendar, which looks once more at that day's other jobs.
@@ -52,18 +50,6 @@ internal fun WhatHomesSay(
         Modifier.testTag("crewDays.offer.open.${offer.id}"),
         if (offer.enough) CrewDayButtonStyle.Primary else CrewDayButtonStyle.Secondary,
     )
-}
-
-/** Homes that reserved are ready for this offer: answered on its calendar's page, where all of the group stands. */
-@Composable
-internal fun GroupWaits(
-    offer: CrewDayMyOfferDto,
-    group: CrewDayReadyGroupDto,
-    onOpen: () -> Unit,
-) {
-    Text(group.title, style = smallBold, color = PantopusColors.appText)
-    (group.short?.untilText ?: group.answerByText)?.let { CrewDayQuiet(it) }
-    CrewDayButton("Check your calendar", onOpen, Modifier.testTag("crewDays.offer.group.${offer.id}"))
 }
 
 /** The crew may open its day from its calendar now. */

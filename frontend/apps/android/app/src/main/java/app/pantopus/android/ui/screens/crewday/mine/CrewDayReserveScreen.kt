@@ -52,7 +52,6 @@ internal const val RESERVATION_ENDED = "ended"
 
 /** Reserving before a crew has said yes: choosing, reading the exact words, and then the reservation as it stands. */
 @Composable
-@Suppress("CyclomaticComplexMethod")
 fun CrewDayReserveScreen(
     onBack: () -> Unit,
     onOpenVisit: (bookingId: String) -> Unit,
