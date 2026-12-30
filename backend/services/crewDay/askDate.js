@@ -153,7 +153,8 @@ async function move(booking, day, to, side, note = askOf(booking).crew_note || n
 
 /** The crew's yes needs one more from the home. The visit stays where it is until then. */
 async function offer(booking, day, to, { why, note = null }) {
-  const offered = await write(booking, { state: 'offered', offer: to, why, crew_note: note, due_at: dueIn(booking, day, YES_HOURS) });
+  // Which card was refused: another one since then is no longer that one.
+  const offered = await write(booking, { state: 'offered', offer: to, why, refused_card: why === 'card' ? booking.payment_method_id : null, crew_note: note, due_at: dueIn(booking, day, YES_HOURS) });
   await event(day, offered, { actorRole: 'crew' }, 'date_agreed', { to });
   await notices().dateOffered(day, offered, timeText(to)).catch(() => {});
   return offered;
@@ -249,7 +250,7 @@ async function endUnanswered(booking, day) {
 const act = (key, label, style = 'secondary') => ({ key, label, style });
 const WHY = {
   other_time: 'It isn\'t a time you named, so you decide.', changed: 'Something changed since you asked, so please check it once more.', card_changed: 'Your card changed since you asked, so please check it once more.',
-  too_old: 'You asked more than a day ago, so please check it once more.', not_shown: 'Please check it once more.', card: 'Your card couldn\'t be held for the new day. Try again, or use another card.',
+  too_old: 'You asked more than a day ago, so please check it once more.', not_shown: 'Please check it once more.', card: 'Your card couldn\'t be held for the new day. Try again, or use another card.', card_saved: 'Your new card is saved. It\'s held for the new day once you say yes.',
 };
 
 /** The ask as one side reads it, in the shape of every ask (./asks.js), or null. */
@@ -268,9 +269,10 @@ function view(b, day, side, { crewName = 'The crew', works = true } = {}) {
       : { ...base, title: 'This home asks for another day', text: stays, ends_text: `Answer by ${due}. Without an answer the visit stays.`, actions: works ? [act('agree_date', 'Agree to a day', 'primary'), act('no', 'I can\'t, keep the visit')] : [] };
   }
   if (state === 'offered') {
-    return home ? { ...base, title: `${crewName} can come ${timeText(asked.offer)}`, text: `${WHY[asked.why] || WHY.changed} Until you say yes, your ${DateTime.fromISO(b.service_date).toFormat('cccc')} visit stays as it is.`, ends_text: `Answer by ${due}.`,
+    const why = asked.why === 'card' && asked.refused_card && asked.refused_card !== b.payment_method_id ? 'card_saved' : asked.why;
+    return home ? { ...base, title: `${crewName} can come ${timeText(asked.offer)}`, text: `${WHY[why] || WHY.changed} Until you say yes, your ${DateTime.fromISO(b.service_date).toFormat('cccc')} visit stays as it is.`, ends_text: `Answer by ${due}.`,
       // The card on file couldn't be held for that day: the page offers another one at once.
-      needs_card: asked.why === 'card', card: { total_cents: b.price_cents, card_last4: b.card_last4, text: cardText(b) }, actions: [act('yes', `Move my visit to ${dayText(asked.offer.date)}`, 'primary'), act('no', `Keep ${dayText(b.service_date)}`)] }
+      needs_card: why === 'card', card: { total_cents: b.price_cents, card_last4: b.card_last4, text: cardText(b) }, actions: [act('yes', `Move my visit to ${dayText(asked.offer.date)}`, 'primary'), act('no', `Keep ${dayText(b.service_date)}`)] }
       : { ...base, title: `You agreed to ${timeText(asked.offer)}`, text: `The home has to say yes. Until then its visit stays on ${dayText(b.service_date)}.`, ends_text: `It answers by ${due}.` };
   }
   const answers = { answered: `The visit moved to ${dayText(asked.offer?.date || b.service_date)}.`, taken_back: home ? 'You took it back. Your visit stays as it is.' : 'It took this back. The visit stays as it is.', ended: 'Nobody answered in time. The visit stays as it is.',

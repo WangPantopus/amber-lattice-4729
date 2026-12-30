@@ -175,7 +175,11 @@ fun CrewDaysTab(
             Readiness(list, businessId, actions)
             if (list.canEdit) CrewDayPaused(list.paidRoutes)
             val canCreate = list.canEdit && list.readiness.ready
-            if (canCreate && !empty) CreateButton(businessId, actions)
+            if (canCreate && !empty) {
+                FillButton(businessId, actions)
+                CrewDayQuiet(GAP)
+                CreateButton(businessId, actions)
+            }
             val mayOffer = list.mayOffer()
             Section("Streets that want a crew", list.requests) { request ->
                 AskingStreet(
@@ -205,7 +209,6 @@ fun CrewDaysTab(
             Section("Drafts", list.drafts) { DayRow(it, open) }
             Section("Past", list.past) { DayRow(it, open) }
             Templates(list, busy, viewModel::deleteTemplate)
-            if (canCreate && !empty) FillButton("Fill my remaining schedule", businessId, actions)
             if (empty && !list.canEdit) CrewDayQuiet("No Crew Days yet.")
         }
     }
@@ -371,35 +374,37 @@ private fun CreateButton(
     "Create a Crew Day",
     { actions.onCreate(businessId, null, false) },
     Modifier.testTag("crewDays.create"),
-    icon = PantopusIcon.Plus,
+    CrewDayButtonStyle.Secondary,
+    PantopusIcon.Plus,
 )
+
+/** What the first action is for, the same in every app. */
+private const val GAP = "Offer guaranteed visits around the jobs you have. One home is enough."
 
 @Composable
 private fun FillButton(
-    label: String,
     businessId: String,
     actions: CrewDaysTabActions,
 ) = CrewDayButton(
-    label,
+    "Fill a gap",
     { actions.onCreate(businessId, null, true) },
     Modifier.testTag("crewDays.fill"),
-    CrewDayButtonStyle.Secondary,
-    PantopusIcon.Clock,
+    icon = PantopusIcon.Clock,
 )
 
-/** While there is nothing yet: what a day is, and offering only what is left of one. */
+/** While there is nothing yet: offering what is left of a day, and what a whole day is. */
 @Composable
 private fun FirstDay(
     businessId: String,
     actions: CrewDaysTabActions,
 ) {
+    CrewDayCard(title = "Fill a gap") {
+        CrewDayQuiet("$GAP Your other customers stay private.")
+        FillButton(businessId, actions)
+    }
     CrewDayCard(title = "Create a Crew Day") {
         CrewDayQuiet("Pick a street and a date, set your prices, then share one link or a card with a QR code.")
         CreateButton(businessId, actions)
-    }
-    CrewDayCard(title = "Fill my remaining schedule") {
-        CrewDayQuiet("Already have a job nearby? Offer only the time that's left. Your customer stays private.")
-        FillButton("Fill a day", businessId, actions)
     }
 }
 

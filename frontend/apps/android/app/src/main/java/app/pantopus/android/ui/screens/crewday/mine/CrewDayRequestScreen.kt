@@ -181,7 +181,8 @@ fun CrewDayRequestScreen(
                     CrewDayButton("Change my answers", { answering = true }, style = CrewDayButtonStyle.Secondary)
                 }
             }
-            if (can?.askOthers == true) {
+            val otherWays = page.otherWays()
+            if (can?.askOthers == true && otherWays.none { it.key == "ask_others" }) {
                 CrewDayButton(
                     "Ask other local crews too",
                     { viewModel.change("ask_others", "We're asking them.", CrewDayRequestChangeBody(askOthers = true)) },
@@ -203,6 +204,10 @@ fun CrewDayRequestScreen(
                 if (live > 0) CrewDayQuiet("Choosing a crew doesn't book your visit or anyone else's.")
                 val taking = page.paidRoutes?.open != false
                 request.offers.forEach { offer -> OfferToCompare(offer, taking, busy, viewModel) { choosing = offer.id } }
+            }
+            OtherWays(otherWays, request.offers.isNotEmpty(), busy, viewModel, onOpenInvitation)
+            request.nextWord?.text?.takeIf(String::isNotBlank)?.let {
+                CrewDayIconLine(PantopusIcon.Clock, it, style = PantopusTextStyle.small)
             }
             CrewDayTimeline("What happened", request.steps)
             if (page.role == "nearby") Join(request, busy, viewModel)
