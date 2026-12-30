@@ -132,7 +132,7 @@ final class StorefrontCheckoutModel {
     var canPlace: Bool {
         guard let preview, bag != nil, !needsTime, !timeGone, !asksForNewTotal, !carGone, linesNotHere.isEmpty,
               isReadyToBring(preview) else { return false }
-        return preview.valid && problem == nil && !isPricing && !isPlacing
+        return preview.valid && problem == nil && pricingFailed == nil && !isPricing && !isPlacing
     }
 
     /// The coupons that could go on: not the one already there, nor one for the counter only.
