@@ -59,6 +59,7 @@ function StreetCard({ businessId, request, ready, checked, noPayouts, why, onPas
       )}
       <div className="mt-3 flex flex-wrap gap-2">
         {pooled?.can_open && <Link href={`/app/businesses/${businessId}/crew-days/offers/${pooled.id}`} className={`${pooled.enough ? crewButton : secondaryButton} !w-auto`}>Open this day</Link>}
+        {mine?.reserved_text && !mine.group && <span className="self-center text-sm font-semibold leading-5 text-app-text">{mine.reserved_text}</span>}
         {mine?.status === 'chosen' && <Link href={`/app/businesses/${businessId}/crew-days/offers/${mine.id}`} className={`${crewButton} !w-auto`}>Check your calendar</Link>}
         {((ready && offers) || early) && <Link href={`/app/businesses/${businessId}/crew-days/new?offer=${request.id}`} className={`${crewButton} !w-auto`}>{mine ? 'Make another offer' : 'Make an offer'}</Link>}
         {ready && !live && <Link href={setUp} className={`${offers ? secondaryButton : crewButton} !w-auto`}>Set up a day</Link>}
@@ -90,7 +91,7 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
   const filling = [...list.active, ...list.needs_you].some((day) => day.service_date > now && day.status === 'open');
   const group = (title: string, days: crewDays.CrewDayCard[]) => days.length > 0 && <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">{title}</h3>{rows(days)}</section>;
   // Homes that chose this crew wait for its answer, so they come before everything else.
-  const needsAnswer = ({ my_offer: mine }: crewDays.CrewDayStreet) => mine?.status === 'chosen' || Boolean(mine?.status === 'pending' && mine.pooled && mine.enough && mine.can_open);
+  const needsAnswer = ({ my_offer: mine }: crewDays.CrewDayStreet) => Boolean(mine?.group) || mine?.status === 'chosen' || Boolean(mine?.status === 'pending' && mine.pooled && mine.enough && mine.can_open);
   const chosen = list.requests.filter(needsAnswer);
   const looking = list.requests.filter((request) => !needsAnswer(request));
   const street = (request: crewDays.CrewDayStreet) => <StreetCard key={request.id} businessId={businessId} request={request} ready={list.readiness.ready} noPayouts={onlyPayouts(list.readiness)} checked={list.readiness.can_offer ?? list.readiness.documents_verified !== false} why={list.readiness.offer_text ?? null} onPass={() => { setNote(''); setDeclining(request); }} />;

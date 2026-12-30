@@ -10,6 +10,8 @@ import { toast } from '@/components/ui/toast-store';
 import HomeFit, { Answers, fitText } from './HomeFit';
 import Months from './Months';
 import PoolOffers from './PoolOffers';
+import Reserve from './Reserve';
+import ReservedCard from './ReservedCard';
 import Offers, { OfferTerms } from './Offers';
 import { Busy, Card, Choice, CrewLine, Fact, Problem, StateCard, Steps, When, besideRound, primaryButton, quietButton, secondaryButton } from './parts';
 
@@ -69,8 +71,21 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   const [opened, setOpened] = useState<crewDays.CrewDayInvitation | null>(null);
   const code = page && !isNearby(page.request) ? page.request.offer?.code ?? null : null;
   useEffect(() => { setOpened(null); if (code) crewDays.invitation(code).then(setOpened).catch(() => {}); }, [code]);
+  // Reserving before a crew's yes: a page of its own, which the browser's Back leaves again.
+  const [reserving, setReserving] = useState<{ offer: string | null } | null>(null);
+  const [mine, setMine] = useState<crewDays.CrewDayReserved | null>(null);
+  const reservation = page && !isNearby(page.request) ? page.request.reservation ?? null : null;
+  const stand = reservation ? `${reservation.id}${reservation.status}${reservation.title}` : '';
+  useEffect(() => { if (!stand) { setMine(null); return; } crewDays.readReservation(id).then((r) => setMine(r.reservation.mine)).catch(() => {}); }, [id, stand]);
+  useEffect(() => {
+    if (!reserving) return undefined;
+    const close = () => setReserving(null);
+    window.addEventListener('popstate', close);
+    return () => window.removeEventListener('popstate', close);
+  }, [reserving]);
+  const openReserve = (offer: string | null) => { window.history.pushState(window.history.state, '', `${window.location.pathname}${window.location.search}#reserve`); setReserving({ offer }); };
   const working = useRef(false);
-  working.current = Boolean(busy) || sheet !== null;
+  working.current = Boolean(busy) || sheet !== null || reserving !== null;
   const read = useCallback(() => {
     if (working.current) return;
     crewDays.readRequest(id).then((now) => { if (!working.current) setPage(now); }).catch((error) => { if (apiError(error).status === 404) { setPage(null); setGone("This request isn't open to you any more. It may have ended, or been taken back."); } else setGone((was) => was || apiError(error).message); });
@@ -153,6 +168,19 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   const checking = offers.find((offer) => offer.status === 'chosen');
   const paused = page.paid_routes && !page.paid_routes.open ? page.paid_routes.text : null;
   const asking = request.status === 'requested';
+  if (reserving) {
+    return <Reserve requestId={id} scopes={request.offers ?? []} start={reserving.offer} onBack={() => { window.history.back(); setTimeout(read, 300); }}
+      onDone={(next) => { setMine(next.mine); window.history.back(); toast.success('Reserved. Nothing is held or charged.'); setTimeout(() => { crewDays.readRequest(id).then(setPage).catch(() => {}); window.scrollTo({ top: 0 }); standing.current?.focus(); }, 300); }} />;
+  }
+  const mayReserve = !reservation || reservation.status === 'ended' ? (request.offers ?? []).filter((offer) => offer.can.reserve) : [];
+  const leaveReserved = async () => {
+    setBusy('unreserve');
+    setProblem('');
+    let left = false;
+    try { setMine((await crewDays.leaveReservation(id)).reservation.mine); left = true; toast.success('You left. Nothing was held or charged.'); setPage(await crewDays.readRequest(id)); } catch (error) { if (left) read(); else setProblem(apiError(error).message); }
+    setBusy('');
+    return left;
+  };
   // In a pool a day that opened comes first: there is something to do there, and only there.
   const openDays = request.pool ? offers.filter((offer) => offer.open_day) : [];
   const running = request.pool ? offers.filter((offer) => !offer.open_day) : [];
@@ -163,10 +191,10 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
     <div className={`mx-auto max-w-5xl px-4 py-4 ${besideRound}`}>
       {back}
       <h1 className="mt-1 text-2xl font-bold leading-tight tracking-tight text-app-text">{request.service_label} on {request.street_label}</h1>
-      <p className="mb-5 mt-1 text-sm leading-5 text-app-text-secondary">{facts}{facts ? '. ' : ''}{request.offer || openDays.length ? '' : 'Interested, not booked.'}</p>
+      <p className="mb-5 mt-1 text-sm leading-5 text-app-text-secondary">{facts}{facts ? '. ' : ''}{request.offer || openDays.length || (reservation && reservation.status !== 'ended') ? '' : 'Interested, not booked.'}</p>
       <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start lg:gap-10">
         <div className="space-y-5">
-          <div ref={standing} tabIndex={-1} className="outline-none"><StateCard tone={request.offer ? 'good' : checking ? 'info' : live.length ? 'good' : request.status === 'no_crew' ? 'neutral' : can.ask_others || can.renew || can.still_right ? 'warn' : 'info'} title={reserved ? "You've reserved" : openDays.length ? (openDays.length === 1 ? `${openDays[0].crew?.name ?? 'A crew'} opened ${openDays[0].date_text}` : `${openDays.length} days are open`) : request.status_text} body={reserved ? 'Your visit has its own page.' : openDays.length ? 'Check the work and the total, and reserve if you like.' : running.some((offer) => offer.can.works) ? 'Say which days work for you, as many as you like.' : request.answer_note} deadline={can.renew ? request.ends_text : null} /></div>
+          <div ref={standing} tabIndex={-1} className="outline-none">{mine ? <ReservedCard mine={mine} busy={busy === 'unreserve'} problem={problem} onChange={() => openReserve(null)} onLeave={leaveReserved} /> : reservation ? <StateCard tone="info" title={reservation.title} body={reservation.text} /> : <StateCard tone={request.offer ? 'good' : checking ? 'info' : live.length ? 'good' : request.status === 'no_crew' ? 'neutral' : can.ask_others || can.renew || can.still_right ? 'warn' : 'info'} title={reserved ? "You've reserved" : openDays.length ? (openDays.length === 1 ? `${openDays[0].crew?.name ?? 'A crew'} opened ${openDays[0].date_text}` : `${openDays.length} days are open`) : request.status_text} body={reserved ? 'Your visit has its own page.' : openDays.length ? 'Check the work and the total, and reserve if you like.' : running.some((offer) => offer.can.works) ? 'Say which days work for you, as many as you like.' : request.answer_note} deadline={can.renew ? request.ends_text : null} />}</div>
           <Problem>{problem}</Problem>
           {opened && <Card>{opened.crew && <CrewLine crew={opened.crew} href={opened.crew.username ? `/b/${opened.crew.username}` : null} />}<div className={opened.crew ? 'mt-3' : ''}><When>{opened.date_text}, {opened.window_text}</When></div></Card>}
           {request.offer && <Link href={`/crew-day/${request.offer.code}?via=request`} className={primaryButton}>Check my price</Link>}
@@ -189,7 +217,8 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
             <section className="space-y-3" aria-labelledby="crew-day-pool">
               <h2 id="crew-day-pool" className="text-lg font-bold text-app-text">{openDays.length ? 'Other days on your street' : 'Which days work for you?'}</h2>
               <p className="text-sm leading-5 text-app-text-secondary">Say yes to as many as you like. {request.pool?.text} A yes books nothing, holds nothing on a card and costs nothing. When a crew opens its day, you confirm the day, the work and the total yourself.{saidYes ? ' Star the one you like best: it is a wish, not a promise.' : ''}</p>
-              <PoolOffers offers={running} busy={busy} onWorks={works} onFirst={first} />
+              {mayReserve.length > 1 && <Card title="Don't want to wait for one crew?"><p className="text-sm leading-5 text-app-text-strong">Say which of these days are fine, and Pantopus puts you with one of them.</p><button type="button" className={`${secondaryButton} mt-3`} onClick={() => openReserve(null)}>Let Pantopus match me</button></Card>}
+              <PoolOffers offers={running} busy={busy} onWorks={works} onFirst={first} onReserve={mayReserve.length ? (offer) => openReserve(offer.id) : undefined} />
             </section>
           )}
           {offers.length > 0 && !request.pool && (

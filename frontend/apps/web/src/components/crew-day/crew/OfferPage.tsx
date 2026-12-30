@@ -10,11 +10,24 @@ import { businessTabHref } from '@/components/business/workspaceTabs';
 import { apiError } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { OfferTerms } from '../Offers';
-import { Busy, Card, Choice, Field, Problem, StateCard, TextArea, When, aboveFoot, besidePlus, besideRound, crewButton, footBar, quietButton, secondaryButton } from '../parts';
+import { Busy, Card, Choice, Field, Problem, Rows, StateCard, TextArea, When, aboveFoot, besidePlus, besideRound, crewButton, dollars, footBar, quietButton, secondaryButton } from '../parts';
 import { FEW_YET } from './CrewDaysTab';
 import DayStrip from './DayStrip';
 
 const TONE: Record<crewDays.CrewDayMyOffer['status'], crewDays.Tone> = { pending: 'info', chosen: 'good', opened: 'good', expired: 'neutral', declined: 'neutral', withdrawn: 'neutral', closed: 'neutral' };
+
+/** The homes that are ready, as the crew may know them: work and money, never whose. */
+function Group({ group, clash }: { group: crewDays.CrewDayGroup; clash: boolean }) {
+  return (
+    <>
+      <StateCard tone={group.state === 'short' || clash ? 'warn' : 'good'} title={group.title} body={group.text} deadline={group.short?.until_text ?? group.answer_by_text ?? null} />
+      {group.changed_text && <p className="rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text">{group.changed_text}</p>}
+      {clash && <StateCard tone="warn" title="You already have work then" body="You can't say yes to these homes over it. Free that time, or let them know." />}
+      {group.work && group.work.length > 0 && <Card title="The work"><Rows rows={group.work.map((one) => ({ label: one.label, value: `${one.homes} ${one.homes === 1 ? 'home' : 'homes'}` }))} />{group.minutes_text && <p className="mt-3 text-sm leading-5 text-app-text-secondary">{group.minutes_text}</p>}</Card>}
+      {group.total_cents !== undefined && <Card title="About the money"><Rows rows={[{ label: 'Homes pay', value: dollars(group.total_cents) }, ...(group.net_cents === undefined ? [] : [{ label: 'Left for you', value: dollars(group.net_cents), strong: true }])]} />{group.net_text && <p className="mt-3 text-sm leading-5 text-app-text-secondary">{group.net_text}. Nothing is paid before the work.</p>}</Card>}
+    </>
+  );
+}
 
 /** One offer for its crew: where it stands, and, once a home picked it, the calendar to check before a yes opens the day. */
 export default function OfferPage({ businessId, offerId }: { businessId: string; offerId: string }) {
@@ -39,27 +52,39 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
   const { offer } = now;
   // In a pool nobody chooses: homes say yes for themselves, and the crew opens its day when it likes.
   const pool = offer.status === 'pending' && offer.pooled ? offer : null;
-  const deciding = offer.can.confirm;
+  // Homes reserved before this yes, and enough of them are ready: the crew says yes to exactly this group.
+  const group = offer.group ?? null;
+  const deciding = offer.can.confirm && !group;
   const opens = Boolean(pool?.can_open) && !now.clash;
   return (
-    <div className={`mx-auto max-w-5xl px-4 pt-4 ${deciding || opens ? `lg:pb-8 ${aboveFoot}` : 'pb-4'} ${besideRound}`}>
+    <div className={`mx-auto max-w-5xl px-4 pt-4 ${deciding || opens || group ? `lg:pb-8 ${aboveFoot}` : 'pb-4'} ${besideRound}`}>
       {back}
       <h1 className="mb-1 mt-1 text-2xl font-bold tracking-tight text-app-text">{deciding ? 'Check your calendar' : 'Your offer'}</h1>
       <div className="mb-5"><When>{offer.date_text}, {offer.window_text}</When></div>
       <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start lg:gap-10">
         <div className="space-y-5">
-          <StateCard tone={pool?.enough && !now.clash ? 'good' : TONE[offer.status] ?? 'info'} title={pool ? pool.works_text ?? 'Your offer is out' : offer.title} body={pool ? [pool.works_text ? null : FEW_YET, now.clash ? null : pool.open_text].filter(Boolean).join(' ') : offer.text} deadline={pool ? offer.expires_text : null} />
+          {group && <Group group={group} clash={now.clash} />}
+          {!group && <StateCard tone={pool?.enough && !now.clash ? 'good' : TONE[offer.status] ?? 'info'} title={pool ? pool.works_text ?? 'Your offer is out' : offer.title} body={pool ? [pool.works_text ? null : FEW_YET, now.clash ? null : pool.open_text].filter(Boolean).join(' ') : offer.text} deadline={pool ? offer.expires_text : null} />}
+          {!group && offer.reserved_text && <p className="px-1 text-sm font-semibold leading-5 text-app-text">{offer.reserved_text}</p>}
           {pool && now.clash && <StateCard tone="warn" title="You already have work then" body="You can't open this day over it. Offer another day, or take this one back." />}
           {(deciding || offer.status === 'pending') && <DayStrip date={offer.service_date} from={offer.window_start} to={offer.window_end} jobs={now.jobs} label="This trip" />}
           {deciding && <StateCard tone={now.clash ? 'warn' : 'info'} title={now.clash ? 'You already have work then' : now.can_confirm ? 'Is your team really free?' : 'This day can\'t open'} body={now.text} />}
-          {!deciding && !opens && <Problem>{problem}</Problem>}
+          {!deciding && !opens && !group && <Problem>{problem}</Problem>}
           {offer.status === 'opened' && offer.crew_day_id && <Link href={`/app/businesses/${businessId}/crew-days/d/${offer.crew_day_id}`} className={crewButton}>Open the day</Link>}
         </div>
         <div className="contents lg:sticky lg:top-20 lg:block lg:space-y-5">
           <Card title="What you offered"><OfferTerms offer={offer} />{offer.note && <p className="mt-3 text-sm leading-5 text-app-text-strong">“{offer.note}”</p>}</Card>
           {offer.can.withdraw && <button type="button" className={`${quietButton} w-full`} disabled={Boolean(busy)} onClick={() => { setProblem(''); setSheet('back'); }}>Take this offer back</button>}
-          {(opens || (deciding && now.can_confirm)) && <Choice crew type="checkbox" checked={found} onChange={() => setFound(!found)} title="Let people nearby on Pantopus find it too" detail="Without this, only the homes that asked and people with the link see the day." />}
-          {opens && (
+          {(opens || (group && !now.clash) || (deciding && now.can_confirm)) && <Choice crew type="checkbox" checked={found} onChange={() => setFound(!found)} title="Let people nearby on Pantopus find it too" detail="Without this, only the homes that asked and people with the link see the day." />}
+          {group && (
+            <div className={`${footBar} ${besidePlus} space-y-2.5`}>
+              <p className="text-sm leading-5 text-app-text-strong">Saying yes opens the day with these homes on it. Their cards are held 24 to 48 hours before.</p>
+              <Problem>{problem}</Problem>
+              {(group.can.accept || group.can.guarantee) && !now.clash && <button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => void act('yes', async () => { const { crew_day: day } = await crewDays.confirmOffer(offerId, found, { stops: group.stops, ...(group.total_cents === undefined ? {} : { total_cents: group.total_cents }), ...(group.can.accept ? {} : { guarantee: true as const }) }); toast.success('The day is open.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>{group.can.accept ? 'Yes, I come' : `Come for ${group.stops} all the same`}</Busy></button>}
+              {group.can.decline && <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => { setProblem(''); setSheet('no'); }}>{group.state === 'short' ? 'Let it go' : "I can't come"}</button>}
+            </div>
+          )}
+          {opens && !group && (
             <div className={`${footBar} ${besidePlus} space-y-2.5`}>
               <p className="text-sm leading-5 text-app-text-strong">Check your phone jobs too. Opening it books nobody: homes that said yes hear it now, and each one confirms the work and the total for itself.</p>
               <Problem>{problem}</Problem>

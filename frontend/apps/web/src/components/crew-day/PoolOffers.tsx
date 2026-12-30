@@ -15,7 +15,7 @@ type Offered = crewDays.CrewDayOffered;
  * The offers to a street that is one pool. Each home says for itself which ones work, as many as suit, and may star one.
  * A yes books nothing: when a crew opens its day, the home confirms the day, the work and the total there itself.
  */
-export default function PoolOffers({ offers, busy, onWorks, onFirst }: { offers: Offered[]; busy: string; onWorks: (offer: Offered) => void; onFirst: (offer: Offered) => void }) {
+export default function PoolOffers({ offers, busy, onWorks, onFirst, onReserve }: { /** Where this home may reserve before the crew's yes. */ onReserve?: (offer: Offered) => void; offers: Offered[]; busy: string; onWorks: (offer: Offered) => void; onFirst: (offer: Offered) => void }) {
   return (
     <ul className="grid gap-4 md:grid-cols-2">
       {offers.map((offer) => {
@@ -43,7 +43,8 @@ export default function PoolOffers({ offers, busy, onWorks, onFirst }: { offers:
                   {offer.booking_open === false && offer.booking_text && <p className="text-sm leading-5 text-app-text-secondary">{offer.booking_text}</p>}
                   {works && <p className="text-sm leading-5 text-app-text-strong">{works.text}{works.price_state === 'asked' ? ' It counts for the crew once there is a price for you.' : ''}</p>}
                   {offer.can.works && <button type="button" aria-pressed={Boolean(works)} aria-label={`Works for me: ${which}`} className={works ? saidButton : secondaryButton} disabled={Boolean(busy)} onClick={() => onWorks(offer)}><Busy on={busy === `works${offer.id}`}>{works && <Check className="h-4 w-4 flex-none text-primary-600" aria-hidden />}Works for me</Busy></button>}
-                  {offer.can.works && works && <button type="button" aria-pressed={works.first} aria-label={`My first choice: ${which}`} className={`${quietButton} w-full`} disabled={Boolean(busy)} onClick={() => onFirst(offer)}><Busy on={busy === `first${offer.id}`}><Star className={`h-4 w-4 flex-none ${works.first ? 'fill-current text-app-link' : ''}`} aria-hidden />My first choice</Busy></button>}</>)}
+                  {offer.can.works && works && <button type="button" aria-pressed={works.first} aria-label={`My first choice: ${which}`} className={`${quietButton} w-full`} disabled={Boolean(busy)} onClick={() => onFirst(offer)}><Busy on={busy === `first${offer.id}`}><Star className={`h-4 w-4 flex-none ${works.first ? 'fill-current text-app-link' : ''}`} aria-hidden />My first choice</Busy></button>}
+                  {onReserve && offer.can.reserve && <button type="button" aria-label={`Reserve: ${which}`} className={primaryButton} disabled={Boolean(busy)} onClick={() => onReserve(offer)}>Reserve</button>}</>)}
             </div>
           </Card></li>
         );
