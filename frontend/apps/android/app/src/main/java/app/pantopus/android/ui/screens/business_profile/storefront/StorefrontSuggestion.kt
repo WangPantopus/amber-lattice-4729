@@ -60,23 +60,50 @@ private fun StorefrontContent.stepForOne(opening: StorefrontOpening): SuggestedS
 }
 
 private fun StorefrontContent.stepForBag(opening: StorefrontOpening): SuggestedStep {
-    val wanted = opening.wantedIds()
+    // A list that can't be read asks for nothing, and the page opens as it would without.
+    val wanted = opening.wantedIds().distinct().ifEmpty { return SuggestedStep.Menu(null) }
     val lines = StorefrontPrefill.lines(opening.prefill, items)
     val gone = wanted.filter { id -> lines.none { it.itemId.equals(id, ignoreCase = true) } }
     val lost = gone.singleOrNull()?.let(::named)
     // Still sold, only its choices changed: the person chooses, and what they had in the bag stays.
-    val otherChoices = lost?.canAdd == true
     if (lines.isEmpty() && lost?.canAdd == true && lost.choices.isNotEmpty()) return SuggestedStep.Choose(lost)
-    val missing =
-        when {
-            gone.isEmpty() && lines.isNotEmpty() -> null
-            gone.size > 1 -> "Some of that isn't available any more."
-            otherChoices -> "${lost?.name} has other choices now. Add it from the menu."
-            else -> notAvailable(lost)
-        }
+    val missing = if (gone.isEmpty()) null else missingWords(gone)
     if (lines.isEmpty()) return SuggestedStep.Menu(missing)
     return SuggestedStep.Bag(lines, opening.suggested?.seenCents.takeIf { gone.isEmpty() }, missing)
 }
+
+/** What can't go in the bag as the link asks, by name where the shop still shows it. */
+private fun StorefrontContent.missingWords(gone: List<String>): String {
+    val (changed, off) = gone.mapNotNull(::named).partition { it.canAdd }
+    val unnamed = gone.size - changed.size - off.size
+    val lost =
+        when {
+            off.isNotEmpty() -> "${listed(off, unnamed)} ${if (off.size + unnamed > 1) "aren't" else "isn't"} available any more."
+            unnamed > 1 -> "$unnamed of those things aren't available any more."
+            unnamed == 1 && gone.size > 1 -> "One of those things isn't available any more."
+            unnamed == 1 -> notAvailable(null)
+            else -> null
+        }
+    val other =
+        when (changed.size) {
+            0 -> null
+            1 -> "${changed.single().name} has other choices now. Add it from the menu."
+            else -> "${listed(changed)} have other choices now. Add them from the menu."
+        }
+    return listOfNotNull(lost, other).joinToString(" ")
+}
+
+/** "Jam", "Jam and eggs", "Jam, eggs and 2 more": the first three by name, the rest counted. */
+private fun listed(
+    things: List<StorefrontItem>,
+    unnamed: Int = 0,
+): String {
+    val rest = (things.size - NAMED).coerceAtLeast(0) + unnamed
+    val shown = things.take(NAMED).map { it.name } + listOfNotNull("$rest more".takeIf { rest > 0 })
+    return if (shown.size > 1) "${shown.dropLast(1).joinToString(", ")} and ${shown.last()}" else shown.single()
+}
+
+private const val NAMED = 3
 
 /** Sold out it still has its name; off the menu it can't be read any more. */
 private fun notAvailable(item: StorefrontItem?): String = "${item?.name ?: "That"} isn't available any more."

@@ -72,6 +72,7 @@ export default function StatementPage({ businessId, dayId }: { businessId: strin
               <h2 className="text-sm font-semibold text-white/85">{state.title}</h2>
               <p className="mt-0.5 text-[2.25rem] font-bold leading-none tabular-nums tracking-tight">{dollars(state.amount_cents)}</p>
               <p className="mt-2 text-sm leading-5 text-white/85">{state.text}</p>
+              {now.payout_note && <p className="mt-2 text-sm font-medium leading-5 text-white">{now.payout_note}</p>}
             </section>
             {delayed && <StateCard tone="warn" title={delayed.text}><div className="flex flex-wrap gap-2">{delayed.homes.map((id) => <Link key={id} href={`${dayHref}?home=${id}`} className={`${secondaryButton} !w-auto`}>Open {homes.find((home) => home.id === id)?.label ?? 'the home'}</Link>)}</div></StateCard>}
             <Card title="Every dollar">
