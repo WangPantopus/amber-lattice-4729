@@ -109,8 +109,8 @@ BEGIN
       WHERE ho.user_id = p_user_id AND ho.home_id = p_home_id AND ho.is_active
         AND ho.membership_version = p_membership_version
         AND ho.verification_status = 'verified'
-        AND coalesce(ho.verification_source, '') NOT IN ('household','claim')
-        AND coalesce(ho.age_band::text, 'adult') = 'adult'
+        AND ho.verification_source IN ('address','legacy')
+        AND ho.age_band = 'adult'
         AND coalesce(ho.role_base::text, ho.role::text) IN
           ('owner','admin','property_manager','manager','tenant','renter','lease_resident','roommate','family','member')
         AND (ho.start_at IS NULL OR ho.start_at <= v_now)
