@@ -28,6 +28,7 @@ import { goneLink, type GoneLink } from './LinkAgain';
 import SeasonReminder from './SeasonReminder';
 import Thread from './Thread';
 import { calendarFile, keepClaim } from './visitExtras';
+import { useShown } from './newest';
 import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, whenIn } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
@@ -45,7 +46,7 @@ const BEFORE_HOLD = ['fix_card', 'leave'];
  * and offers is the server's.
  */
 export default function VisitPage({ first, who, onGone, onToken }: { first: Visit; who: crewDays.CrewDayHousehold; onGone?: (why: GoneLink) => void; /** The visit has another private link from now on. */ onToken?: (token: string) => void }) {
-  const [visit, setVisit] = useState(first);
+  const [visit, setVisit, begin] = useShown(first);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [busy, setBusy] = useState('');
   const [problem, setProblem] = useState('');
@@ -76,24 +77,21 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const reservable = useRef(false);
   reservable.current = canReserve(visit);
   asking.current = bank !== null;
-  // Counts what the guest saved in its rating: a reading that began before says nothing about it.
-  const saved = useRef(0);
 
   const read = useCallback(async () => {
     if (working.current || document.visibilityState !== 'visible') return;
-    const before = saved.current;
+    const turn = begin();
     try {
       const { booking } = await crewDays.readVisit(id, who);
-      if (key.current !== who || saved.current !== before) return;
+      if (key.current !== who) return;
       // While the bank is asked, "refused" is only that nobody approved yet: the page stays, unless it was paid or reported.
       if (working.current || (asking.current && booking.status === 'payment_failed' && booking.problem?.status !== 'open')) return;
-      setBank(null);
-      setVisit(booking);
+      if (turn.show(booking)) setBank(null);
     } catch (error) {
       const gone = goneLink(error);
       if (gone && key.current === who && !working.current) onGone?.(gone);
     }
-  }, [id, who, onGone]);
+  }, [id, who, onGone, begin]);
   // From the email "Your crew may not make it today": the step where a visit ends free stands open. Opening ends nothing.
   const asksToLeave = visit.actions.some((action) => action.key === 'leave');
   useEffect(() => {
@@ -402,7 +400,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
                 <p className="mt-3 flex items-start gap-2 text-[0.8125rem] leading-5 text-app-text-secondary"><Lock className="mt-0.5 h-4 w-4 flex-none" aria-hidden />Private to you. Other people in your home can&apos;t see it.</p>
                 {/* The same stars and form as on the receipt. Whether this visit can be reviewed, and by whom, is the server's to say; a private link can't. Below the line about privacy: a review is public. */}
                 {!who && !visit.rating && visit.status === 'paid' && visit.receipt && day.crew && <HowWasIt businessId={day.crew.business_user_id} invoiceId={visit.receipt.invoice_id} className="mt-4 border-t border-app-border pt-4" />}
-                <GuestRating visit={visit} crewName={crewName} who={who} onVisit={(now) => { saved.current += 1; setVisit(now); }} onGone={onGone} onReport={() => open('report')} className="mt-4 border-t border-app-border pt-4" />
+                <GuestRating visit={visit} crewName={crewName} who={who} onVisit={setVisit} onGone={onGone} onReport={() => open('report')} className="mt-4 border-t border-app-border pt-4" />
               </Card>
             ) : held && unsure ? <PayUnsure text={unsure.text} busy={busy === 'check'} onCheck={() => void checkPayment()} /> : walk ? <WalkUpState walk={walk} visit={visit} crewName={crewName} /> : over && state.deadline_at ? <NothingToReserve /> : <StateCard tone={state.tone} title={state.title} body={state.body} deadline={state.deadline_line}>{day.card?.progress && <><p className="mb-1.5 text-sm font-semibold text-app-text">{day.card.title}</p><Progress {...day.card.progress} /></>}</StateCard>}</div>
             {!held && (bankAsks ? <BankAsks pay={visit.pay ? { sum: dollars(visit.pay.total_cents), card: visit.pay.card_text } : null} busy={busy === 'pay'} problem={sheet ? '' : problem} onAsk={() => void payNow()} onOther={() => { setBank(null); open('card'); }} />

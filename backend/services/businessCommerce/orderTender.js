@@ -383,13 +383,30 @@ async function creditBack(order, amountCents, key, { actorId = null } = {}) {
  * hold, or, when the tender was already taken (accepted, then cancelled), the tender itself; and a stamp it earned.
  * Any number of times, each thing once. Answers true when nothing is left to give back. Never throws.
  */
-async function settleClosed(order) {
-  if (!order || !RELEASED.includes(order.status) || order.payment_mode !== 'prepaid') return true;
+const settleClosed = async (order) => (await settleClosedParts(order)).done;
+
+/** The same, telling them apart: { done, giftBack: whether its gift card money is back, reward: see closedReward }. Never throws. */
+async function settleClosedParts(order) {
+  if (!order || !RELEASED.includes(order.status) || order.payment_mode !== 'prepaid') return { done: true, giftBack: true, reward: null };
+  const giftBack = await closedGift(order);
+  const reward = await closedReward(order);
+  return { done: giftBack && [null, 'back', 'ran_out'].includes(reward), giftBack, reward };
+}
+
+/** Of these ended orders that were never accepted, those whose gift card still holds its part. Throws when it can't be read. */
+async function stillHeld(orders) {
+  const mine = orders.filter((order) => !order.accepted_at && order.gift_card_id && order.gift_card_applied_cents > 0);
+  if (!mine.length) return new Set();
+  const rows = await shared.readByIds(mine.map((order) => order.id), (some) => supabaseAdmin.from('BusinessGiftCardLedger').select('order_id, entry_kind')
+    .in('order_id', some).in('entry_kind', ['hold', 'release']));
+  const has = (order, kind) => rows.some((row) => row.order_id === order.id && row.entry_kind === kind);
+  return new Set(mine.filter((order) => has(order, 'hold') && !has(order, 'release')).map((order) => order.id));
+}
+
+/** Its gift card's part. Answers whether nothing of it is left to give back. Never throws. */
+async function closedGift(order) {
   let done = true;
   try {
-    if (order.loyalty_reward_applied && order.customer_user_id) {
-      done = (await loyalty.restore({ businessUserId: order.business_user_id, userId: order.customer_user_id, orderId: order.id })) && done;
-    }
     if (order.accepted_at) {
       // Accepted, so its gift card's part was spent (or is about to be: creditBack takes it first): it is refunded.
       // A voided card's own purchase went back to its buyer: there is nothing left to give back to it.
@@ -403,15 +420,48 @@ async function settleClosed(order) {
       }
       await giftCards.voidIfRefunded(order.gift_card_id);
     }
-    // Accepted, then called off: all of its money went back, so the stamp it earned does too.
-    if (order.accepted_at && order.customer_user_id) {
-      done = (await loyalty.reverse({ businessUserId: order.business_user_id, userId: order.customer_user_id, sourceRef: `order:${order.id}` })) && done;
-    }
   } catch (err) {
     logger.warn('orderTender.closed_order_unsettled', { orderId: order.id, error: err.message });
     return false;
   }
   return done;
+}
+
+/**
+ * The punch card's part of an order that ended: the stamp it earned goes (accepted, then called off: all of its money went back), then its
+ * reward comes back. In that order: a stamp taken afterwards could turn the reward that just came back into progress. Answers what is known of
+ * the reward: null (it used none, or was never sent, which nobody is told), "back", "ran_out" (back, and too old to be used), "unknown" (the
+ * punch card doesn't show it any more, so nothing was given back) or "later" (it has to be asked again; without a reward: the stamp has).
+ * Never throws.
+ */
+async function closedReward(order) {
+  if (!order.customer_user_id) return null;
+  const card = { businessUserId: order.business_user_id, userId: order.customer_user_id, orderId: order.id };
+  // The card remembers it, so that the order's page can say it too.
+  const lost = async () => (await loyalty.note({ businessUserId: card.businessUserId, userId: card.userId, ref: loyalty.lostRef(order.id) }) ? 'unknown' : 'later');
+  const takeStamp = async () => !order.accepted_at || loyalty.reverse({ businessUserId: card.businessUserId, userId: card.userId, sourceRef: `order:${order.id}` });
+  if (!order.loyalty_reward_applied) return await takeStamp() ? null : 'later';
+  // Never sent: its reward may not even have been taken. This also sees to it that none is taken for it from now on.
+  if (!order.placed_at) return await loyalty.restore(card) ? null : 'later';
+  for (let tries = 0; tries < 3; tries += 1) {
+    try {
+      const reward = await loyalty.rewardOfOrder(card);
+      if (!reward) return await takeStamp() ? await lost() : 'later';
+      if (reward.open && !await takeStamp()) continue;
+      if (reward.state !== 'back') {
+        const done = await loyalty.giveBack(card);
+        if (done === 'none') return await lost();
+        // Asked again, or given back by somebody else just now: the card is read once more.
+        if (done !== 'restored') continue;
+      }
+      // A stamp that could still come is kept off, unless that entry would push out the reward's own.
+      if (!reward.stamped && !(reward.first && reward.full) && !await takeStamp()) return 'later';
+      return reward.over ? 'ran_out' : 'back';
+    } catch (err) {
+      logger.warn('orderTender.closed_reward_later', { orderId: order.id, error: err.message });
+    }
+  }
+  return 'later';
 }
 
 /**
@@ -895,5 +945,5 @@ async function statementPart(businessUserId, { from, to }) {
 
 module.exports = {
   MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, goodsOf, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardEnded, cardVoided, creditBack,
-  settleClosed, afterAccepted, afterFullRefund, afterSomeRefund, sweepRefundedSales, wasPickedUp, rewardMayComeBack, WITH_REWARD, tellGiftRefund, giveRewardBack, afterRefundWithReward, takeKnownStamp, rewardBackWords, sweepClosed, sweepAccepted, sweepStamps, sweepRewardsBack, balanceChanged, partsOf, statementPart,
+  settleClosed, settleClosedParts, stillHeld, afterAccepted, afterFullRefund, afterSomeRefund, sweepRefundedSales, wasPickedUp, rewardMayComeBack, WITH_REWARD, tellGiftRefund, giveRewardBack, afterRefundWithReward, takeKnownStamp, rewardBackWords, sweepClosed, sweepAccepted, sweepStamps, sweepRewardsBack, balanceChanged, partsOf, statementPart,
 };

@@ -10,6 +10,7 @@ import { apiError, parseDollars } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { isServerBehind } from '@/lib/optionalRead';
 import GuestRatings from './GuestRatings';
+import { useTurns } from '../newest';
 import { Busy, Card, Field, Problem, Rows, StateCard, TextArea, TextInput, besideRound, crewButton, quietButton, secondaryButton, toFirstMissing } from '../parts';
 
 type Result = crewDays.CrewDayResult;
@@ -132,10 +133,13 @@ export default function ResultsPage({ businessId, wanted }: { businessId: string
     if (status === 403) { setDays(null); setOne(null); setSheet(null); }
     setProblem({ text: isServerBehind(error) ? (error as Error).message : message, status });
   }, []);
+  const turns = useTurns();
   const load = useCallback(async () => {
+    const newer = turns.begin();
     try {
       const [list, day] = await Promise.all([crewDays.readResults(businessId),
         wanted ? crewDays.readResult(wanted).then((r) => (r.result.business_user_id && r.result.business_user_id !== businessId ? null : r.result), (error) => { if (apiError(error).status === 404 && !isServerBehind(error)) return null; throw error; }) : undefined]);
+      if (!newer()) return;
       setProblem(null);
       setWords(list.text);
       setOne(day ?? null);
@@ -143,12 +147,16 @@ export default function ResultsPage({ businessId, wanted }: { businessId: string
       // Earlier days that were opened stay; what is read again takes the place of what stood there.
       setDays((before) => { const read = new Set(list.days.map((each) => each.id)); return [...list.days, ...(before ?? []).filter((each) => !read.has(each.id))]; });
       setNext((before) => (allRead.current ? null : before ?? list.next_before));
-    } catch (error) { failed(error); }
-  }, [businessId, wanted, failed]);
+    } catch (error) { if (newer()) failed(error); }
+  }, [businessId, wanted, failed, turns]);
   useEffect(() => { void load(); }, [load]);
   // Costs that were added count into a season too.
   const costed = days?.map((each) => each.result_cents).join();
-  useEffect(() => { if (costed !== undefined) crewDays.readSeasons(businessId).then(setSeasons).catch(() => setSeasons(null)); }, [businessId, costed]);
+  useEffect(() => {
+    let live = true;
+    if (costed !== undefined) crewDays.readSeasons(businessId).then((r) => { if (live) setSeasons(r); }).catch(() => { if (live) setSeasons(null); });
+    return () => { live = false; };
+  }, [businessId, costed]);
   // Back on the page: payments settle meanwhile. Not under a form that is being filled in.
   useEffect(() => {
     const back = () => { if (document.visibilityState === 'visible' && !sheet) void load(); };
@@ -170,6 +178,7 @@ export default function ResultsPage({ businessId, wanted }: { businessId: string
   const picked = useRef(false);
   useEffect(() => { if (!picked.current) return; picked.current = false; const head = document.getElementById('crew-day-result'); head?.scrollIntoView({ block: 'center' }); head?.focus({ preventScroll: true }); }, [shown]);
   const put = (result: Result) => {
+    turns.settle();
     setDays((before) => before?.map((day) => (day.id === result.id ? result : day)) ?? null);
     setOne((before) => (before?.id === result.id ? result : before));
   };

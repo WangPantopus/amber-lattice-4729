@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
@@ -10,6 +10,7 @@ import { businessTabHref } from '@/components/business/workspaceTabs';
 import { apiError } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { OfferTerms } from '../Offers';
+import { useShown } from '../newest';
 import { Busy, Card, Choice, Field, Problem, StateCard, TextArea, When, aboveFoot, besidePlus, besideRound, crewButton, footBar, quietButton, secondaryButton } from '../parts';
 import DayStrip from './DayStrip';
 
@@ -18,14 +19,19 @@ const TONE: Record<crewDays.CrewDayMyOffer['status'], crewDays.Tone> = { pending
 /** One offer for its crew: where it stands, and, once a home picked it, the calendar to check before a yes opens the day. */
 export default function OfferPage({ businessId, offerId }: { businessId: string; offerId: string }) {
   const router = useRouter();
-  const [now, setNow] = useState<crewDays.CrewDayOfferCheck | null>(null);
+  const [now, , begin] = useShown<crewDays.CrewDayOfferCheck | null>(null);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState('');
   const [sheet, setSheet] = useState<'no' | 'back' | null>(null);
   const [found, setFound] = useState(false);
   const [note, setNote] = useState('');
   const [heard, setHeard] = useState('');
-  const load = useCallback(() => { crewDays.checkOffer(offerId).then((r) => { setNow(r); }).catch((error) => setProblem(apiError(error).message)); }, [offerId]);
+  // Why it couldn't be read goes with the next reading that is answered; what a step here was refused for stays.
+  const unread = useRef(false);
+  const load = useCallback(() => {
+    const turn = begin();
+    crewDays.checkOffer(offerId).then((r) => { if (turn.show(r) && unread.current) { unread.current = false; setProblem(''); } }).catch((error) => { if (turn.wanted()) { unread.current = true; setProblem(apiError(error).message); } });
+  }, [offerId, begin]);
   useEffect(() => { load(); const timer = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 30_000); return () => clearInterval(timer); }, [load]);
   const act = async (key: string, step: () => Promise<void>) => {
     if (busy) return;
