@@ -723,25 +723,22 @@ router.delete('/:id', verifyToken, async (req, res) => {
     const { id } = req.params;
     const userId = req.user.id;
 
-    const mine = (query) => query.eq('id', id).eq('user_id', userId);
-    const endTypes = Object.values(endNotice.TYPES);
-    let { data, error } = await mine(supabaseAdmin.from('Notification').delete()).not('type', 'in', `(${endTypes})`).select('id');
-    if (!error && !data?.length) {
-      // How an order ended: missing, it would be sent again within the hour. So it leaves a trace before it goes (businessCommerce/endNotice.js).
-      const { data: ended, error: unread } = await mine(supabaseAdmin.from('Notification').select('idempotency_key, created_at')).in('type', endTypes).maybeSingle();
-      if (unread) throw new Error(unread.message);
-      if (ended) {
-        await endNotice.beforeDeleting(ended);
-        ({ data, error } = await mine(supabaseAdmin.from('Notification').delete()).select('id'));
-      }
-    }
+    const { data: deleted, error } = await supabaseAdmin
+      .from('Notification')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', userId)
+      .not('type', 'in', `(${Object.values(endNotice.TYPES)})`)
+      .select('id');
+    // How an order ended is told again while it is missing, so its key stays for that hour (businessCommerce/endNotice.js).
+    const gone = !error && (deleted?.length > 0 || await endNotice.remove(id, userId));
 
     if (error) {
       logger.error('Error deleting notification', { error: error.message, id });
       return res.status(500).json({ error: 'Failed to delete notification' });
     }
     // Not this person's, or already deleted elsewhere: nothing was deleted, as mark-read answers.
-    if (!data || data.length === 0) return res.status(404).json({ error: 'Notification not found' });
+    if (!gone) return res.status(404).json({ error: 'Notification not found' });
 
     badgeService.emitBadgeUpdate(userId);
     res.json({ message: 'Notification deleted' });

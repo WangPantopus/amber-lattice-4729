@@ -1203,7 +1203,7 @@ const TO_HEAR = 'status.in.(declined,expired),and(status.eq.cancelled,accepted_a
  */
 async function sweepUntoldEnds({ now = Date.now(), size = 200 } = {}) {
   const [from, until] = [60, 2].map((minutes) => new Date(now - minutes * 60 * 1000).toISOString());
-  await endNotice.forgetOld(now).catch((err) => logger.warn('businessOrders.old_traces_kept', { error: err.message }));
+  await endNotice.forgetOld(now).catch((err) => logger.warn('businessOrders.deleted_notices_kept', { error: err.message }));
   let told = 0;
   for (let last = null; ;) {
     let asked = supabaseAdmin.from('BusinessOrder').select('id, status, closed_at').not('placed_at', 'is', null).not('customer_user_id', 'is', null).or(TO_HEAR)
@@ -1216,28 +1216,21 @@ async function sweepUntoldEnds({ now = Date.now(), size = 200 } = {}) {
     const ended = data || [];
     // eslint-disable-next-line no-await-in-loop
     const heard = new Set((await shared.readByIds(ended.map(endNotice.keyOf), (some) => supabaseAdmin.from('Notification').select('idempotency_key').in('idempotency_key', some))).map((row) => row.idempotency_key));
-    const missing = ended.filter((order) => !heard.has(endNotice.keyOf(order)));
-    // eslint-disable-next-line no-await-in-loop -- after the notices: the trace comes before the deletion
-    const deleted = missing.length ? await endNotice.deletedOf(missing) : new Set();
-    for (const { id } of missing.filter((order) => !deleted.has(order.id))) {
+    for (const { id } of ended.filter((order) => !heard.has(endNotice.keyOf(order)))) {
       // One that can't be told now doesn't keep the others from it.
       // eslint-disable-next-line no-await-in-loop -- few, and each settles its money first
       told += await tellEnd(id).catch((err) => { logger.warn('businessOrders.close_events_skipped', { orderId: id, error: err.message }); return 0; });
     }
-    if (ended.length < size) break;
+    if (ended.length < size) return told;
     last = ended[ended.length - 1];
   }
-  return told;
 }
 
 /** Read again: a refund can have ended it, or the account be gone, since the page was read. 1 when this call stored the notice. */
 async function tellEnd(id) {
   const order = await readOrder(id);
   if (!order || !isToHear(order)) return 0;
-  const settled = await payments.settleEnded(order);
-  // Asked last: another server can have told them since the page was read, and they deleted it.
-  if ((await endNotice.deletedOf([order])).size) return 0;
-  return await events.closed(order, { by: order.status === 'expired' ? 'timeout' : 'business', settled }) ? 1 : 0;
+  return await events.closed(order, { by: order.status === 'expired' ? 'timeout' : 'business', settled: await payments.settleEnded(order) }) ? 1 : 0;
 }
 
 /** The buyer calls off their own order, only before the business accepts it. */
