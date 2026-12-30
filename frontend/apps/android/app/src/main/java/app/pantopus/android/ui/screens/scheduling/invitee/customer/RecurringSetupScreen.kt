@@ -253,32 +253,34 @@ fun RecurringBody(
                 Text(text = it.message, style = PantopusTextStyle.small, color = PantopusColors.error)
             }
         }
-        Column(
-            modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface).padding(Spacing.s4),
-            verticalArrangement = Arrangement.spacedBy(Spacing.s2),
-        ) {
-            when {
-                submit is RecurringSubmitState.Error -> {
-                    PrimaryButton(title = "Try again", onClick = onRetry)
-                }
-                isPartial -> {
-                    // Frame 3 CTAs: "Book the N that work" (primary) + "Adjust the series" (ghost).
-                    PrimaryButton(
-                        title = "Book the $openCount that work",
-                        onClick = onReview,
-                        isEnabled = openCount > 0,
-                    )
-                    GhostButton(title = "Adjust the series", onClick = { /* navigates back to configure — already on configure */ })
-                }
-                else -> {
-                    PrimaryButton(
-                        title = if (occurrences.isEmpty()) "Review dates" else "Review ${occurrences.size} bookings",
-                        onClick = onReview,
-                        isLoading = submit is RecurringSubmitState.Saving,
-                        isEnabled = occurrences.isNotEmpty() && services?.selected != null && submit == RecurringSubmitState.Idle,
-                    )
-                }
-            }
+        ReviewAction(
+            submit = submit,
+            count = if (isPartial) openCount else occurrences.size,
+            hasService = services?.selected != null,
+            onReview = onReview,
+            onRetry = onRetry,
+        )
+    }
+}
+
+@Composable
+private fun ReviewAction(
+    submit: RecurringSubmitState,
+    count: Int,
+    hasService: Boolean,
+    onReview: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface).padding(Spacing.s4)) {
+        if (submit is RecurringSubmitState.Error) {
+            PrimaryButton(title = "Edit dates", onClick = onRetry)
+        } else {
+            PrimaryButton(
+                title = if (count == 0) "Review dates" else "Review $count bookings",
+                onClick = onReview,
+                isLoading = submit is RecurringSubmitState.Saving,
+                isEnabled = count > 0 && hasService && submit == RecurringSubmitState.Idle,
+            )
         }
     }
 }
