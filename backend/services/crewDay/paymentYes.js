@@ -33,8 +33,11 @@ function moves(b, day, to) {
   const card = cards.label(b);
   const on = to ? `${rules.formatDay(to.date)}, ${rules.formatWindow(to.window_start, to.window_end)}: ` : '';
   const start = on ? 'Pantopus' : 'For the new date Pantopus';
-  if (b.hold_state !== 'placed') return { does: 'move', cents, own: true, text: `${on}${start} holds ${m(cents)} on ${card} before the visit and charges it after the work.` };
-  if (to && require('./money').covers({ ...b, service_date: to.date, window_start: to.window_start, window_end: to.window_end }, day) && !rules.extraHolds(b).length) return { does: 'move', cents, own: true, text: `${on}Your hold of ${m(cents)} on ${card} stays, and is charged after the work.` };
+  const charged = `It's charged after the work, ${cards.WHEN}`;
+  // Its bank is still being asked about an earlier hold: a date can be picked all the same, and nothing is held for it before that is settled.
+  if (b.proposal?.letting_go) return { does: 'move', cents, own: true, text: `${on}Your bank is still being asked about the earlier hold. Once nothing of it is left, ${start} holds ${m(cents)} on ${card} for that date. ${charged}` };
+  if (b.hold_state !== 'placed') return { does: 'move', cents, own: true, text: `${on}${start} holds ${m(cents)} on ${card} before the visit. ${charged}` };
+  if (to && require('./money').covers({ ...b, service_date: to.date, window_start: to.window_start, window_end: to.window_end }, day) && !rules.extraHolds(b).length) return { does: 'move', cents, own: true, text: `${on}Your hold of ${m(cents)} on ${card} stays in place. ${charged}` };
   return { does: 'move', cents, own: true, text: `${on}${start} cancels the hold on ${card} before requesting ${m(cents)} on the same card${on ? ' for that date' : ''}. Your bank may still show the old hold for a while.` };
 }
 
@@ -99,7 +102,8 @@ async function doneBefore(booking, way, shown, card) {
 async function take(way, { booking, day, who, card = null, body, to = null }) {
   const said = body.yes;
   if (!said || typeof said.shown !== 'string') throw new CrewDayError(409, 'REVIEW_PAYMENT', 'Review this payment on the website, or update the app. Nothing was asked of your card.');
-  if (booking.proposal?.letting_go) throw require('./money').asksBank(booking);
+  // While its bank is asked about an earlier hold no card is. Picking one of the crew's dates asks none by itself: it goes through, and the clock holds the card later (./money.js).
+  if (booking.proposal?.letting_go && way !== 'new_date') throw require('./money').asksBank(booking);
   const now = offer(way, booking, day, to);
   const asked = card || { payment_method_id: booking.payment_method_id, card_brand: booking.card_brand, card_last4: booking.card_last4 };
   if (now?.shown !== said.shown || now.total_cents !== said.total_cents) {

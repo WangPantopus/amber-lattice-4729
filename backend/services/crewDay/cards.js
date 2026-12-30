@@ -79,11 +79,13 @@ function consentText(day, totalCents, timezone = day.timezone, visit = day) {
     + `when I say the work looks good, or 24 hours after the crew reports it done unless I report a problem. ${MOVES}`;
 }
 
+// When a hold is charged, in the words every yes uses.
+const WHEN = 'when you say it looks good or 24 hours after the crew reports it done unless you report a problem.';
 /** What approving extra work does to the card: shown beside the button, and kept as the new consent. */
 function extraConsent(booking, extra, card = null) {
   const m = rules.formatMoney;
   return `We'll hold ${m(extra.amount_cents)} more on ${label(card || booking)}. Your ${m(booking.price_cents)} hold stays as it is, and the new total is ${m(extra.total_cents)}. Both are charged after the work, `
-    + 'when you say it looks good or 24 hours after the crew reports it done unless you report a problem.';
+    + WHEN;
 }
 
 /** How paying works, said beside the total before a household reserves. */
@@ -112,4 +114,4 @@ async function check(booking, card) {
   if (intent?.status !== 'succeeded') throw new CrewDayError(409, 'CARD_NEEDS_BANK', `Your bank wants to ask you about ${label(card)} first. Add it once more as a new card. Until then ${label(booking)} still holds your spot.`);
 }
 
-module.exports = { MOVES, check, paysAsGuest, setup, chosen, label, consentText, extraConsent, payText };
+module.exports = { MOVES, WHEN, check, paysAsGuest, setup, chosen, label, consentText, extraConsent, payText };
