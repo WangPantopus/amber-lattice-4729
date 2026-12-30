@@ -163,6 +163,8 @@ function read(campaign, budget, now = new Date()) {
     campaign, budget, now, note, coupon, counts, counted, status, running, age, arrived,
     shown: sift(counts, own),
     uses: counts.uses || 0,
+    // Used, and the whole sale went back: in no count of uses.
+    back: coupon ? Number(extra.sales_back) || 0 : 0,
     reads: budget ? budget.billed_reads : 0,
     spent: budget ? budget.spent_cents : 0,
     paper: counts.delivered >= K ? counts.delivered * shared.PAPER_COST_PER_HOME_CENTS : null,
@@ -314,6 +316,9 @@ function happenedOf(c) {
   const spent = c.spent ? `, for ${short(c.spent)} spent` : '';
   const missing = sales.missing
     ? `${plural(sales.missing, 'in-store use')} had no amount typed in, so real sales are higher.` : null;
+  if (!uses && c.back) {
+    return { text: `${plural(reads, 'home')} read it. ${plural(c.back, 'coupon was', 'coupons were')} used, and ${c.back === 1 ? 'that sale' : 'those sales'} went back in full.`, note: null, tiles: [] };
+  }
   if (!uses) {
     if (!reads) return { text: c.ended ? 'No home read it.' : 'No home has read it yet.', note: null, tiles: [] };
     return { text: `${plural(reads, 'home')} read it, and no coupons were used${c.ended ? '' : ' yet'}.`, note: null, tiles: [] };
@@ -390,9 +395,9 @@ function nextOf(c, { notesLeft = null, notesAgainOn = null, couponSince = null, 
   if (c.coupon && uses >= 3 && sales.missing >= 3 && sales.missing * 2 >= uses) {
     return { title: `${plural(sales.missing, 'use')} had no amount.`, body: 'Tap an amount when you scan a coupon, and this page can say what your mail brings in.', action: { kind: 'scan_coupon', label: 'Open Scan coupon' } };
   }
-  if (c.coupon && shown.order >= K && c.counts.uses_online * 2 < shown.order) {
+  if (c.coupon && shown.order >= K && (c.counts.uses_online + c.back) * 2 < shown.order) {
     return {
-      title: `At least ${num(shown.order)} homes started an order, and ${num(c.counts.uses_online)} finished.`,
+      title: `At least ${num(shown.order)} homes started an order, and ${num(c.counts.uses_online + c.back)} finished.`,
       body: 'The minimum, the pickup times or the total may be stopping them. Place an order yourself, as a customer would, and see where it gets hard.',
       action: { kind: 'ordering_settings', label: 'Review ordering settings' },
     };
@@ -544,7 +549,7 @@ function salesSection(c) {
       used,
       line('Recorded sales', withAmount > 0 ? least(cash(sales.net)) : 'No amount yet', { strong: true, sub: sales.missing ? `After the discount, from ${num(withAmount)} of ${plural(uses, 'use')}` : 'After the discount' }),
       ...(sales.missing ? [line('Uses with no amount', num(sales.missing))] : []),
-      line('Discounts you gave', gave), line('Refunds', cash(sales.refunded)), ...cost,
+      line('Discounts you gave', gave, { sub: c.back ? 'Also on the sales that went back' : null }), line('Refunds', cash(sales.refunded), { sub: c.back ? `${plural(c.back, 'sale')} went back in full, so ${c.back === 1 ? 'its coupon isn’t' : 'their coupons aren’t'} counted as used` : null }), ...cost,
     ],
     note: null,
   };
