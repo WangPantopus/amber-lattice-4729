@@ -697,6 +697,13 @@ async function useCard(bookingId, who, body = {}) {
   const { booking, day } = await householdBooking(bookingId, who);
   if (![...rules.ON_ROUTE, 'new_dates', 'payment_failed'].includes(booking.status)) throw new CrewDayError(409, 'NOT_EDITABLE', "This visit doesn't need a card now.");
   const card = await cards.chosen(booking, body);
+  // What this card is to hold or pay, and which card it is: each as the app showed it, where it says so, or nothing is asked.
+  const [total, said] = [rules.dueCents(booking), body.charge_ok || {}];
+  if ((said.total_cents !== undefined && said.total_cents !== total) || (said.card_last4 !== undefined && String(said.card_last4 ?? '') !== String(card.card_last4 ?? ''))) {
+    throw new CrewDayError(409, 'QUOTE_CHANGED', 'The amount or the card changed. Check both and try again.');
+  }
+  // The home's yes, on record at the tap. For the home and staff alone: the crew never reads a card.
+  await store.addEvent({ day, booking, actorUserId: who.userId, actorRole: 'household', kind: 'card_yes', data: { total_cents: total, card_brand: card.card_brand, card_last4: card.card_last4, said: said.total_cents !== undefined && said.card_last4 !== undefined }, visibleTo: 'household' });
   if (rules.asking(booking)) return walkUp().anotherCard(booking, day, card, who);
   const result = await money.useCard(booking, day, card, { checked: Boolean(body.setup_intent_id) });
   await store.addEvent({ day, booking: result.booking, actorUserId: who.userId, actorRole: 'household', kind: 'card_changed', visibleTo: 'both' });
