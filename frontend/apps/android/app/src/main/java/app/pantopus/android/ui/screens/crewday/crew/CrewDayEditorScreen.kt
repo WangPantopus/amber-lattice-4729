@@ -96,8 +96,7 @@ fun CrewDayEditorScreen(
                     CrewDayFormFields(ui, viewModel, at.takeIf { steps })
                     if (!steps || at == CrewDayEditorViewModel.PRICES) {
                         CrewDayQuiet(
-                            "Homes can cancel free any time before you start the work. Their card is held 24 to 48 hours before, and " +
-                                "charged after they've seen the work.",
+                            "Homes can cancel free any time before you start the work. " + ui.whenHeld(),
                         )
                     }
                 }
@@ -187,4 +186,11 @@ internal fun CrewDayCreateSteps(
             }
         }
     }
+}
+
+/** When the homes' cards are held, in the server's words for the way this day goes ahead. An older server has one time for all. */
+private fun CrewDayEditorUi.whenHeld(): String {
+    val said = list.holdTexts?.let { if (form.conditional) it.conditional else it.guaranteed }
+    return said?.let { "$it Cards are charged after the homes have seen the work." }
+        ?: "Their card is held 24 to 48 hours before, and charged after they've seen the work."
 }
