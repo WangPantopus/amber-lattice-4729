@@ -331,6 +331,8 @@ async function claimHold(booking) {
  */
 async function placeHold(row, day, { quiet = false, first = false } = {}) {
   if (covers(row, day)) return row;
+  // No card is held for a date that isn't sure (./duty.js).
+  if (!row.started_at && require('./pilot').unsure(day, row.service_date)) return row;
   // One that stands is kept, however long it lasts, and one that ended isn't replaced by itself: its household gives a card again.
   // Once the work began its card is never in the way: it is reported, and only the payment waits (./again.js).
   if (row.hold_state === 'placed' && (row.started_at || Date.parse(row.hold_expires_at) > Date.now())) return row;

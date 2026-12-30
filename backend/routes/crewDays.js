@@ -26,6 +26,7 @@ const season = require('../services/crewDay/season');
 const walkUp = require('../services/crewDay/walkUp');
 const asks = require('../services/crewDay/asks');
 const askDate = require('../services/crewDay/askDate');
+const late = require('../services/crewDay/late');
 const statement = require('../services/crewDay/statement');
 const results = require('../services/crewDay/results');
 const grow = require('../services/crewDay/grow');
@@ -122,7 +123,7 @@ router.get('/visits/:id', answer('visit', async (req) => {
 router.post('/visits/:id/details', visit('details', (id, who, body) => bookings.details(id, who, body)));
 router.post('/visits/:id/share-address', visit('share_address', (id, who, body) => bookings.shareAddress(id, who, body)));
 // What the crew asked while it works out the price: a photo, the address, or a plain no.
-router.post('/visits/:id/ask-answer', visit('ask_answer', async (id, who, body) => { const { booking, day } = await own(id, who); return (askDate.askOf(booking)?.id === body.id && body.id ? askDate.answerHome : asks.answer)(booking, day, who, body); }));
+router.post('/visits/:id/ask-answer', visit('ask_answer', async (id, who, body) => { const { booking, day } = await own(id, who); const by = !body.id ? asks.answer : late.askOf(booking)?.id === body.id ? late.answerHome : askDate.askOf(booking)?.id === body.id ? askDate.answerHome : asks.answer; return by(booking, day, who, body); }));
 // Another day, asked by a home that has reserved. Its visit stays until both said yes.
 router.post('/visits/:id/ask-date', visit('ask_date', async (id, who, body) => { const { booking, day } = await own(id, who); return askDate.ask(booking, day, who, body); }));
 router.post('/visits/:id/ask-end', visit('ask_end', async (id, who, body) => { const { booking, day } = await own(id, who); return askDate.takeBack(booking, day, who, body); }));
@@ -219,7 +220,7 @@ router.get('/business/:businessId', verifyToken, answer('crew_list', (req) => re
 router.get('/business/:businessId/grow', verifyToken, answer('crew_grow', (req) => grow.page(req.params.businessId, req.user.id)));
 router.get('/business/:businessId/results/seasons', verifyToken, answer('crew_seasons', (req) => results.seasons(req.params.businessId, req.user.id)));
 router.get('/business/:businessId/results', verifyToken, answer('crew_results', (req) => results.list(req.params.businessId, req.user.id, req.query.before)));
-router.get('/business/:businessId/jobs', verifyToken, answer('crew_jobs', (req) => days.jobsOn(req.params.businessId, req.user.id, req.query.date)));
+router.get('/business/:businessId/jobs', verifyToken, answer('crew_jobs', (req) => days.jobsOn(req.params.businessId, req.user.id, req.query.date, req.query)));
 router.get('/business/:businessId/templates', verifyToken, answer('templates', async (req) => ({ templates: await days.templatesOf(req.params.businessId, req.user.id) })));
 router.put('/business/:businessId/templates/:service', verifyToken, answer('template_save', async (req) => ({ template: await days.saveTemplate(req.params.businessId, req.user.id, req.params.service, req.body || {}) })));
 router.delete('/business/:businessId/templates/:service', verifyToken, answer('template_remove', (req) => days.removeTemplate(req.params.businessId, req.user.id, req.params.service)));
