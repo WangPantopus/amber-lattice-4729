@@ -127,7 +127,12 @@ fun CrewDayBoardScreen(
         tag = "crewDay.board",
         toast = toast,
         crew = true,
-        above = { CrewDayUnsentReports(actions.onReport, viewModel.businessId) },
+        above = {
+            CrewDayUnsentReports(actions.onReport, viewModel.businessId)
+            val unread by viewModel.unread.collectAsStateWithLifecycle()
+            val offered = day?.routes.orEmpty().flatMap { it.stops }.filter { it.has(STOP) }.map { it.id }
+            CrewDayWithoutSignal(unread, actions.onReport, { it.dayId == viewModel.dayId && it.homeId !in offered })
+        },
         action =
             day?.takeIf { it.canEdit && it.editableFields.isNotEmpty() }?.let {
                 ContentDetailTopBarAction(PantopusIcon.Pencil, "Edit this Crew Day", "crewDay.edit", onClick = actions.onEdit)
