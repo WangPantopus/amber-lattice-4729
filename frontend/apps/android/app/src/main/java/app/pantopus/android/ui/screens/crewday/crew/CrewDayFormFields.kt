@@ -144,6 +144,7 @@ private fun PricesAndScope(
 ) {
     Template(ui, viewModel)
     Prices(ui, viewModel)
+    WorthIt(ui, viewModel)
     WhatToKnow(ui, viewModel)
     if (viewModel.offering) {
         OfferWords(viewModel, viewModel.offerDaysOf(ui))
@@ -520,7 +521,13 @@ private fun PriceRow(
             titleStyle = PantopusTextStyle.small,
         )
         // A saving is only ever shown against the crew's own published price for the same work.
-        val higher = if (kind == "Home" && cents != null) ui.list.usualPrices.filter { it.priceCents > cents } else emptyList()
+        val picked = line.usualItemId
+        val higher =
+            if (kind == "Home" && cents != null) {
+                ui.list.usualPrices.filter { it.priceCents > cents || it.id == picked }
+            } else {
+                emptyList()
+            }
         if (higher.isNotEmpty()) {
             CrewDaySelect<String?>(
                 "Show a saving against",
@@ -530,6 +537,10 @@ private fun PriceRow(
                 { onLine(line.copy(usualItemId = it)) },
                 hint = "Only your own catalog price for the same work.",
             )
+        }
+        if (picked != null && !line.needsLook) {
+            val against = higher.firstOrNull { it.id == picked }
+            if (against != null) SameWork(line, against, ui.form.notTaxed, onLine) else line.usual?.let { CrewDayQuiet(it.text) }
         }
         onRemove?.let { Remove("Remove ${line.label.ifBlank { "$kind ${at + 1}" }}", it) }
     }

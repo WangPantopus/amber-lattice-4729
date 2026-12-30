@@ -199,7 +199,8 @@ private fun CardSheet(
             when {
                 owed -> "Pay with another card"
                 visit.extra != null -> "Use another card"
-                else -> "Update your card"
+                // As on the button that opened it: "Confirm my card", when the same one is fine.
+                else -> visit.actions.firstOrNull { it.key == "fix_card" }?.label?.takeIf(String::isNotBlank) ?: "Update your card"
             },
         onDismiss = onClose,
         tag = "crewDay.card",

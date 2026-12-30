@@ -45,6 +45,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayStopResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayTeamBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
 import app.pantopus.android.data.api.models.crewday.CrewDayWalkUpsBody
+import app.pantopus.android.data.api.models.crewday.CrewDayWorthDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.services.CrewDayCrewApi
 import kotlinx.coroutines.Dispatchers
@@ -146,6 +147,14 @@ open class CrewDayCrewRepository
             businessId: String,
             form: CrewDayForm,
         ): NetworkResult<Unit> = crewDayCall { api.saveTemplate(businessId, form.service, form.template().body()).close() }
+
+        /** What an hour leaves the crew by itself and on this trip, for [form] as it stands. It keeps nothing. */
+        open suspend fun worth(
+            businessId: String,
+            form: CrewDayForm,
+            dayId: String?,
+        ): NetworkResult<CrewDayWorthDto> =
+            crewDayCall { api.worth(businessId, form.worth().apply { dayId?.let { put("crew_day_id", it) } }.body()) }
 
         open suspend fun deleteTemplate(
             businessId: String,
