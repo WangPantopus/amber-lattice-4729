@@ -181,7 +181,7 @@ async function startItem({ userId, itemId, optionIds = [], locationId = null, wi
     // A pickup watch ends with its day, however far off that is.
     filters: { shops: true, exact, days: wish === 'pickup' ? MOST_WATCH_DAYS : days, until, checked: new Date().toISOString() },
   }, NO_PLACE);
-  if (full) throw refused(`You can watch for up to ${MOST} things at a time. Take one off in Saved first.`, 'WATCH_LIMIT');
+  if (full) throw refused(`You can watch for up to ${MOST} things at a time. Stop one of your watches first.`, 'WATCH_LIMIT');
   if (gone) throw refused('This watch was taken off in the meantime.', 'WATCH_GONE');
   return { watch, updated };
 }
