@@ -168,30 +168,7 @@ internal fun StorefrontItemSheet(
                     )
                 }
                 HowToGetHere(item, overBag = before != null, overMoment = businessName != null)
-                val total = MoneyText.money(line.totalCents)
-                if (onBuyNow != null) {
-                    CommerceButton(
-                        title = if (missing == null) "Buy now · $total" else "Choose ${missing.name.lowercase()}",
-                        onClick = { onBuyNow(line) },
-                        enabled = missing == null && item.canAdd,
-                        minHeight = 52.dp,
-                        modifier = Modifier.fillMaxWidth().testTag("storefront.itemSheet.buy"),
-                    )
-                }
-                CommerceButton(
-                    title =
-                        when {
-                            !item.canAdd -> "Sold out"
-                            missing != null -> "Choose ${missing.name.lowercase()}"
-                            before != null -> "Update bag · $total"
-                            else -> "Add to bag · $total"
-                        },
-                    onClick = { onAdd(line) },
-                    style = if (onBuyNow != null) CommerceButtonStyle.Outline else CommerceButtonStyle.Filled,
-                    enabled = missing == null && item.canAdd,
-                    minHeight = 52.dp,
-                    modifier = Modifier.fillMaxWidth().testTag("storefront.itemSheet.add"),
-                )
+                IntoBag(item, line, missing?.name, changes = before != null, onBuyNow = onBuyNow, onAdd = onAdd)
                 // Under the button, so that it stands where it did.
                 watch()
             }
@@ -203,6 +180,42 @@ internal fun StorefrontItemSheet(
             }
         }
     }
+}
+
+/** "Buy now" and "Add to bag", or what is still to choose ([missing]). [changes]: it is in the bag already. */
+@Composable
+private fun IntoBag(
+    item: StorefrontItem,
+    line: BagLine,
+    missing: String?,
+    changes: Boolean,
+    onBuyNow: ((BagLine) -> Unit)?,
+    onAdd: (BagLine) -> Unit,
+) {
+    val total = MoneyText.money(line.totalCents)
+    if (onBuyNow != null) {
+        CommerceButton(
+            title = if (missing == null) "Buy now · $total" else "Choose ${missing.lowercase()}",
+            onClick = { onBuyNow(line) },
+            enabled = missing == null && item.canAdd,
+            minHeight = 52.dp,
+            modifier = Modifier.fillMaxWidth().testTag("storefront.itemSheet.buy"),
+        )
+    }
+    CommerceButton(
+        title =
+            when {
+                !item.canAdd -> "Sold out"
+                missing != null -> "Choose ${missing.lowercase()}"
+                changes -> "Update bag · $total"
+                else -> "Add to bag · $total"
+            },
+        onClick = { onAdd(line) },
+        style = if (onBuyNow != null) CommerceButtonStyle.Outline else CommerceButtonStyle.Filled,
+        enabled = missing == null && item.canAdd,
+        minHeight = 52.dp,
+        modifier = Modifier.fillMaxWidth().testTag("storefront.itemSheet.add"),
+    )
 }
 
 private fun isOnItsPage(
