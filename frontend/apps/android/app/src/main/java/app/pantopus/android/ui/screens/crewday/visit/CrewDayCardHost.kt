@@ -24,6 +24,9 @@ internal fun CrewDayCardHost(viewModel: CrewDayVisitViewModel) {
     CrewDayCardHost(ask, viewModel::cardAskShown, viewModel::cardFormEnded, viewModel::bankEnded)
 }
 
+/** The form only ever saves a card here; nothing is paid with it yet. */
+private const val NOT_SAVED = "Your card couldn't be saved. Please try again."
+
 /** The same for a card that isn't a visit's yet; [ask] is what Stripe is asked for next. */
 @Composable
 internal fun CrewDayCardHost(
@@ -39,7 +42,7 @@ internal fun CrewDayCardHost(
                 when (result) {
                     is PaymentSheetResult.Completed -> CrewDayCardResult.Done
                     is PaymentSheetResult.Canceled -> CrewDayCardResult.Left
-                    is PaymentSheetResult.Failed -> CrewDayCardResult.Refused(StripePaymentSheets.said(result.error))
+                    is PaymentSheetResult.Failed -> CrewDayCardResult.Refused(StripePaymentSheets.said(result.error, NOT_SAVED))
                 },
             )
         }

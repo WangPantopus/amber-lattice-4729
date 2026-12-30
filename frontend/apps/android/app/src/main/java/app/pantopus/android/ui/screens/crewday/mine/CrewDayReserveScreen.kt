@@ -4,12 +4,15 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -273,6 +276,11 @@ private fun ReadAndAgree(
     viewModel: CrewDayReserveViewModel,
 ) {
     val agreed by viewModel.agreed.collectAsStateWithLifecycle()
+    // Without the tick the page goes to it: on a long page it is out of sight.
+    val tick = remember { BringIntoViewRequester() }
+    var missed by remember { mutableIntStateOf(0) }
+    LaunchedEffect(missed) { if (missed > 0) tick.bringIntoView() }
+    val untold = problem == CrewDayReserveViewModel.TICK_FIRST
     Column(modifier = Modifier.fillMaxSize()) {
         // Other words start at their own top.
         key(words.version) {
@@ -295,13 +303,16 @@ private fun ReadAndAgree(
                     AgreedDay(day) { Text(day.consentText, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
                 }
                 Text(words.consentText, style = PantopusTextStyle.body, color = PantopusColors.appText)
-                CrewDayChoice(
-                    agreed,
-                    { viewModel.agree(!agreed) },
-                    if (days > 1) "I agree to this for each of these $days days." else "I agree to this.",
-                    Modifier.testTag("crewDays.reserve.agree"),
-                    multiple = true,
-                )
+                Column(Modifier.bringIntoViewRequester(tick), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                    CrewDayChoice(
+                        agreed,
+                        { viewModel.agree(!agreed) },
+                        if (days > 1) "I agree to this for each of these $days days." else "I agree to this.",
+                        Modifier.testTag("crewDays.reserve.agree"),
+                        multiple = true,
+                    )
+                    if (untold) CrewDayProblem(problem)
+                }
                 CrewDayCard(title = "Your card") {
                     CrewDayQuiet("We save it now. Nothing is held until 24 to 48 hours before your visit.")
                     if (changing) {
@@ -317,10 +328,13 @@ private fun ReadAndAgree(
             }
         }
         CrewDayBottomBar {
-            CrewDayProblem(problem)
+            if (!untold) CrewDayProblem(problem)
             CrewDayButton(
                 "Reserve",
-                { viewModel.reserve(newCard = !changing) },
+                {
+                    if (!agreed) missed++
+                    viewModel.reserve(newCard = !changing)
+                },
                 Modifier.testTag("crewDays.reserve.yes"),
                 busy = busy == CrewDayReserveViewModel.YES,
             )

@@ -214,7 +214,7 @@ class CrewDayReserveViewModel
         /** The yes: with a new card, or, for a change, with the one that is there. */
         fun reserve(newCard: Boolean) {
             if (busy.value != null || _preview.value == null) return
-            if (!_agreed.value) return say("Tick this first, so that we know you read it.")
+            if (!_agreed.value) return say(TICK_FIRST)
             clearProblem()
             working(YES)
             viewModelScope.launch {
@@ -343,6 +343,9 @@ class CrewDayReserveViewModel
             const val WORDS = "words"
             const val YES = "yes"
             const val LEAVE = "leave"
+
+            /** Said beside the tick itself. */
+            const val TICK_FIRST = "Tick this first, so that we know you read it."
             private const val PICKS = "crewDay.reserve.picks"
             const val HOME = "reserveHome"
             private const val CHANGING = "crewDay.reserve.changing"
