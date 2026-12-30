@@ -79,6 +79,7 @@ struct CrewDayVisitView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.visit")
+        .opensCrewDayAsk()
     }
 
     /// Work that stopped is never called finished, also once there is a price for the part that was done.
@@ -195,6 +196,7 @@ struct CrewDayVisitView: View {
             8
         ) }
         if visit.calendar != nil || (day.canShare && day.card == nil) { keeping(visit).crewDaySection(.trailing, 9) }
+        CrewDayVisitAskLine(visit: visit).crewDaySection(.trailing, 10)
         if !Self.foot(visit).isEmpty { foot(visit).crewDaySection(.trailing, 10) }
     }
 
@@ -224,6 +226,7 @@ struct CrewDayVisitView: View {
         CrewDayQuietLine(icon: .lock, text: "Only you, \(crewName(visit)) and Pantopus support see these photos.")
             .crewDaySection(.trailing, 5)
         messages(visit).crewDaySection(.trailing, 6)
+        CrewDayVisitAskLine(visit: visit).crewDaySection(.trailing, 7)
         if !Self.foot(visit).isEmpty { foot(visit).crewDaySection(.trailing, 7) }
     }
 

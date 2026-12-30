@@ -30,6 +30,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
 import javax.inject.Inject
 
 /**
@@ -289,8 +291,7 @@ class InviteeConfirmViewModel
                         _state.update { it.copy(values = it.values.copy(isPrefilled = shows), shownErrors = live) }
                         return
                     }
-                    _state.update { it.copy(step = ConfirmStep.Review, shownErrors = emptyMap(), errorMessage = null) }
-                    if (current.couponRetry) priceCoupon()
+                    review()
                 }
                 // The price isn't known while the coupon is being asked about.
                 ConfirmStep.Review -> if (!current.couponChecking) submit()
@@ -300,6 +301,55 @@ class InviteeConfirmViewModel
         }
 
         private fun checkDetails(values: IntakeValues): Map<String, String> = ConfirmUtils.validateIntake(values, questions, addressNeeded)
+
+        private fun review() {
+            val a = args ?: return
+            if (_state.value.submitting) return
+            // Ordinary bookings move straight to review. Only a linked opening needs a calendar read.
+            if (a.opening == null) return showReview()
+            _state.update { it.copy(step = ConfirmStep.Details, submitting = true, errorMessage = null) }
+            viewModelScope.launch {
+                if (a === args && checkOpening(a)) showReview()
+            }
+        }
+
+        private fun showReview() {
+            _state.update { it.copy(step = ConfirmStep.Review, submitting = false, shownErrors = emptyMap(), errorMessage = null) }
+            if (_state.value.couponRetry) priceCoupon()
+        }
+
+        /** Re-read the chosen interval before review and again on Book. Neither read reserves it. */
+        private suspend fun checkOpening(a: InviteeConfirmArgs): Boolean {
+            val link = a.opening ?: return true
+            val shown = _state.value
+            val start = runCatching { Instant.parse(shown.slotStartUtc) }.getOrNull()
+            val end = runCatching { Instant.parse(shown.slotEndUtc) }.getOrNull()
+            val day = runCatching { start?.atZone(ZoneId.of(shown.tz))?.toLocalDate() }.getOrNull()
+            val result =
+                day?.let {
+                    repo.publicGetSlots(
+                        a.slug.orEmpty(),
+                        a.eventTypeSlug.orEmpty(),
+                        it.toString(),
+                        it.plusDays(1).toString(),
+                        shown.tz,
+                        durationMin = link.minutes,
+                    )
+                }
+            if (a !== args) return false
+            val host = a.host?.id
+            val slots = (result as? NetworkResult.Success)?.data?.let { link.slots(it, a.eventTypeSlug, host) }
+            val found =
+                slots.orEmpty().any {
+                    Instant.parse(it.start) == start && Instant.parse(it.end) == end && (host == null || host in it.hostIds.orEmpty())
+                }
+            if (found && shown == _state.value) return true
+            val gone = !found && result !is NetworkResult.Failure
+            val message =
+                if (gone) "This opening is no longer available. Choose another time." else "Check the details and try again."
+            _state.update { it.copy(submitting = false, timeLetGo = gone, errorMessage = message) }
+            return false
+        }
 
         /**
          * To what was typed, to put it right. While it isn't paid for, booking it again keeps the time and takes the new
@@ -331,10 +381,29 @@ class InviteeConfirmViewModel
             endUtc: String?,
         ) {
             _state.update { it.copy(conflict = null, slotStartUtc = startUtc, slotEndUtc = endUtc, step = ConfirmStep.Review) }
-            submit(startUtc, endUtc)
+            // An alternative to an opening is a new choice. Show it before the customer can book.
+            if (args?.opening != null) review() else submit(startUtc, endUtc)
         }
 
         // ─── Create ──────────────────────────────────────────────────────────
+
+        private fun canSubmitOpening(overrideStart: String?): Boolean {
+            if (args?.opening == null) return true
+            val current = _state.value
+            return current.step == ConfirmStep.Review && !current.submitting && !current.timeLetGo && overrideStart == null
+        }
+
+        /** A previous checkout may take time to release a coupon. Check the opening after that wait. */
+        private suspend fun readyToBook(
+            a: InviteeConfirmArgs,
+            coupon: String?,
+        ): Boolean {
+            val offer = coupon?.let { offers?.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty()) }
+            offer?.let { offers?.awaitRelease(it) }
+            if (!checkOpening(a)) return false
+            appliedCouponDeliveryId = offer
+            return true
+        }
 
         fun submit(
             overrideStartUtc: String? = null,
@@ -344,6 +413,7 @@ class InviteeConfirmViewModel
             val start = overrideStartUtc ?: _state.value.slotStartUtc
             if (start.isBlank()) return
             val credit = _state.value.credit?.id?.takeIf { signedIn && _state.value.usingCredit }
+            if (!canSubmitOpening(overrideStartUtc)) return
             if (paysNow && credit == null && !flags.paidSchedulingEnabled) {
                 _state.update { it.copy(errorMessage = NOT_IN_APP) }
                 return
@@ -362,10 +432,7 @@ class InviteeConfirmViewModel
                     ).copy(creditId = credit)
                 // A coupon is only ever sent for the service it was opened on, by the signed-in person who holds it.
                 val coupon = _state.value.coupon?.offerRedemptionId?.takeIf { signedIn && a.oneOffToken == null && credit == null }
-                val offer = coupon?.let { offers?.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty()) }
-                // A checkout of this same coupon that was just left is let go first.
-                offer?.let { offers?.awaitRelease(it) }
-                appliedCouponDeliveryId = offer
+                if (!readyToBook(a, coupon)) return@launch
                 when (val result = send(a, body.copy(offerRedemptionId = coupon))) {
                     is NetworkResult.Success -> onCreated(result.data, a)
                     is NetworkResult.Failure -> {

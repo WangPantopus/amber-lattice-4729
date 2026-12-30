@@ -1331,7 +1331,8 @@ router.get('/discover', verifyToken, async (req, res) => {
     const ids = pageRows.map((b) => b.business_user_id);
     const [{ data: follows }, marks] = ids.length ? await Promise.all([
       supabaseAdmin.from('BusinessFollow').select('business_user_id').eq('user_id', viewerId).in('business_user_id', ids),
-      require('../services/businessCommerce/saleOrigin').marksOf(ids, { channels: ['global_search'], userId: viewerId }),
+      // The apps say of a shop found here that it came from "search", so it is marked for that word too.
+      require('../services/businessCommerce/saleOrigin').marksOf(ids, { channels: ['global_search', 'search'], userId: viewerId }),
     ]) : [{ data: [] }, new Map()];
     const followingSet = new Set((follows || []).map((f) => f.business_user_id));
 
