@@ -9,7 +9,15 @@ import { dollars } from './parts';
 /** On a crew's page: the open days it chose to be found by, and asking it for one. `canAsk`: it does work for people. */
 export default function BusinessCrewDays({ businessId, canAsk }: { businessId: string; canAsk: boolean }) {
   const [days, setDays] = useState<Awaited<ReturnType<typeof crewDays.forBusiness>>['days']>([]);
-  useEffect(() => { crewDays.forBusiness(businessId).then((r) => setDays(r.days)).catch(() => {}); }, [businessId]);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // What the server says holds until a time it names: by then it is read again, and until that answers nothing old stands here.
+    const load = () => { clearTimeout(timer); crewDays.forBusiness(businessId).then((r) => { setDays(r.days); const ends = r.days.flatMap((day) => (day.until ? [Date.parse(day.until)] : [])); if (ends.length) timer = setTimeout(() => { setDays([]); load(); }, Math.max(60_000, Math.min(...ends) - Date.now())); }).catch(() => setDays([])); };
+    const back = () => { if (document.visibilityState === 'visible') load(); };
+    load();
+    document.addEventListener('visibilitychange', back);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', back); };
+  }, [businessId]);
   if (!days.length && !canAsk) return null;
   return (
     <div className="mt-3 space-y-1.5" data-testid="business-crew-days">
