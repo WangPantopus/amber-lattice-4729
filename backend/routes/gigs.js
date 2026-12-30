@@ -2642,6 +2642,8 @@ router.get('/', optionalAuth, async (req, res) => {
       { count: 'exact' }
     );
 
+    // Apply the database cutoff before counting and paging, then recheck the returned rows.
+    query = query.neq('status', 'draft').or('undo_expires_at.is.null,undo_expires_at.lte.now');
     if (status) query = query.eq('status', status);
     if (category) query = query.eq('category', category);
     const filterUserId = requestedUserId;
@@ -3380,6 +3382,8 @@ const { getGigClusters } = require('../services/gig/clusterService');
  * Query params: lat, lng (required), radius (optional, meters, default 100mi)
  */
 router.get('/browse', optionalAuth, async (req, res) => {
+  // Even guest sections can change when Undo expires or a Task disappears.
+  res.set('Cache-Control', 'private, no-store');
   const startTime = Date.now();
   try {
     const lat = parseFloat(req.query.lat);
@@ -3402,15 +3406,6 @@ router.get('/browse', optionalAuth, async (req, res) => {
     );
     const taskArchetype = req.query.task_archetype || null;
     const userId = req.user?.id || null; // optionalAuth: Bearer (native) or session cookie (web)
-
-    // ── Cache check ──
-    if (!userId) {
-      const cached = browseCache.get(lat, lng, radius);
-      if (cached) {
-        logger.info('Browse cache hit', { lat, lng, radius, ms: Date.now() - startTime });
-        return res.json(cached);
-      }
-    }
 
     // Fetch all open gigs in radius (generous batch for sectioning)
     const fetchStart = Date.now();
@@ -3612,11 +3607,6 @@ router.get('/browse', optionalAuth, async (req, res) => {
       total_active: totalActive,
       radius_used: radius,
     };
-
-    // ── Cache store (2 min TTL) ──
-    if (!userId) {
-      browseCache.set(lat, lng, radius, result);
-    }
 
     res.json(result);
   } catch (err) {
