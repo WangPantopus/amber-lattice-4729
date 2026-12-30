@@ -8,11 +8,12 @@
  *    everything went back, within 60 days.
  *  - The crew must not be able to tell whose a rating is, also not by comparing what it read yesterday and today:
  *      · it reads new ratings in groups, each of three different guests or more, never one alone;
- *      · what it reads changes at 9 AM and 5 PM only (./publicly.js), a change and a taking back too;
- *      · no home, day, name, time or number stands there, and the order is that of the stars and words themselves;
+ *      · a changed word reaches it with the next group and isn't marked as changed; until then it reads the one from before;
+ *      · all that happens at 9 AM and 5 PM only (./publicly.js), the going of one that was taken back too;
+ *      · no home, day, month, name, time or number stands there, nothing is new, and the order is that of the stars and words themselves;
  *      · money that goes back changes nothing there: the crew knows whom it paid back.
- *  - One record for each visit: { first_at, at, word, before }. `word` is what stands since `at`, null once it was taken back. `before` is what the
- *    crew still reads until the next fixed time, kept for nobody else; then the clock takes it out, and nothing of it is left.
+ *  - One record for each visit: { first_at, at, word, before?, drop? }. `word` is what stands since `at`, null once it was taken back. `before` is what
+ *    the crew still reads instead, kept for nobody else; `drop`: when that was taken back, so it goes at the next fixed time. Then the clock takes it out.
  *  - Staff read each one from the first, with the visit: a low one can stand for a problem that nobody reported.
  *  - It isn't public and counts in no stars. The page says so before the first tap.
  */
@@ -33,8 +34,10 @@ const LEAST_GUESTS = 3;
 const LOW = 2;
 const LONGEST = 1000;
 const PAGE = 500;
-const PRIVATE = 'Only the crew and Pantopus read this. It isn\'t on their public page and doesn\'t count in their stars.';
+const PRIVATE = 'Only the crew and Pantopus read this. The crew sees it together with others, later, without your name. It isn\'t on their public page and doesn\'t count in their stars.';
+const TAKE_BACK = 'You can take it back any time. The crew may notice that one is missing.';
 const refuse = (code, message) => new CrewDayError(409, code, message);
+/** For the guest and staff. The crew reads no `changed`: it would point at one. */
 const shown = (word) => word && { stars: word.stars, comment: word.comment, changed: Boolean(word.changed) };
 
 /** One record of a kind for each visit, whoever presses twice. */
@@ -46,8 +49,12 @@ async function recordsOf(booking) {
   if (error) throw store.unavailable(KIND, error);
   return { rated: data.find((one) => one.kind === KIND)?.data || null, later: data.some((one) => one.kind === LATER) };
 }
-/** What the crew reads of a record whose word is newer than the last fixed time: the one before. */
-const forTheCrew = (record, at) => (Date.parse(record.at) <= at ? record.word : record.before || null);
+const upTo = (iso, at) => Boolean(iso) && Date.parse(iso) <= at;
+/** What the crew reads of a record in an open group. `opened`: when the newest group opened. `last`: the last fixed time. */
+function forTheCrew(record, { opened, last }) {
+  if (record.word && upTo(record.at, opened)) return record.word;
+  return record.before && !upTo(record.drop, last) ? record.before : null;
+}
 
 const allBack = (booking) => (booking.refunded_cents || 0) >= (booking.price_cents || 0);
 const paid = (booking) => ['paid', 'refunded'].includes(booking.status) && Boolean(booking.paid_at);
@@ -72,7 +79,7 @@ async function view(booking, day) {
   const closes = DateTime.fromMillis(closesAt(booking), { zone: day.timezone || rules.DEFAULT_TIMEZONE });
   return {
     can: !no, ask: !no && !rated && !later, mine,
-    until_text: no ? null : `You can change it until ${rules.formatDay(closes.toISODate(), { long: true })}.`, why: no ? no.message : null, text: PRIVATE,
+    until_text: no ? null : `You can change it until ${rules.formatDay(closes.toISODate(), { long: true })}. The crew reads a change later, with the next ones.`, back_text: mine ? TAKE_BACK : null, why: no ? no.message : null, text: PRIVATE,
     // Said once beside a low one, by whoever draws it, and never pressed.
     report: Boolean(mine && mine.stars <= LOW && !booking.problem_kind && require('./problems').reportable(booking, day)),
   };
@@ -85,7 +92,16 @@ async function replace(booking, was, data) {
   return rows.length === 1;
 }
 /** One that was taken back before any fixed time was never said, for the groups below: it begins anew if its guest rates again. */
-const firstAt = (rated, { at, word, last }) => (word ? rated.first_at || at : Date.parse(rated.first_at) <= last ? rated.first_at : null);
+const firstAt = (rated, { at, word, last }) => (word ? rated.first_at || at : upTo(rated.first_at, last) ? rated.first_at : null);
+/** What the crew still reads instead of the new word, or of none. */
+async function kept(booking, day, rated, { at, word, last }) {
+  const { opened, ids } = groupsOf(await ofBusiness(day.business_user_id), Date.parse(at));
+  const before = ids.has(idOf(KIND, booking.id)) ? forTheCrew(rated, { opened, last }) : null;
+  if (!before) return {};
+  // One that was taken back goes at the next fixed time, also when its guest rates anew meanwhile.
+  const drop = rated.drop || (word ? null : at);
+  return { before, ...(drop ? { drop } : {}) };
+}
 /** `next`: the word from the record that stands, or undefined when nothing changes. */
 async function change(booking, day, next) {
   for (let i = 0; i < 4; i += 1) {
@@ -100,11 +116,10 @@ async function change(booking, day, next) {
       if (!error) return booking;
       if (error.code !== '23505') throw store.unavailable(KIND, error);
     } else {
-      const last = publicly.lastTime(day.timezone, now);
-      const before = forTheCrew(rated, last);
       // Later than the one before in any case: the time is also what tells one version from the next.
       const at = new Date(Math.max(now, Date.parse(rated.at) + 1)).toISOString();
-      if (await replace(booking, rated, { first_at: firstAt(rated, { at, word, last }), at, word, ...(before ? { before } : {}) })) return booking;
+      const to = { at, word, last: publicly.lastTime(day.timezone, now) };
+      if (await replace(booking, rated, { first_at: firstAt(rated, to), at, word, ...await kept(booking, day, rated, to) })) return booking;
     }
     /* eslint-enable no-await-in-loop */
   }
@@ -134,43 +149,60 @@ async function later(booking, day) {
   return booking;
 }
 
-/** The clock: takes out each word that the crew doesn't read any more. */
-async function run(now = Date.now()) {
-  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('booking_id, data, day:crew_day_id!inner(timezone)').eq('kind', KIND).not('data->before', 'is', null).order('data->>at').limit(200);
-  if (error) throw store.unavailable(KIND, error);
-  let settled = 0;
-  for (const { booking_id: id, data: record, day } of data) {
-    const { before, ...rest } = record;
-    if (before && Date.parse(record.at) <= publicly.lastTime(day.timezone, now) && await replace({ id }, record, rest)) settled += 1; // eslint-disable-line no-await-in-loop -- few change
-  }
-  return { ratings_settled: settled };
-}
-
-/** Every record of this crew, however many. */
-async function ofBusiness(businessId) {
+/** Every record of this crew, or of all that keep an older word, however many. */
+async function records(only) {
   const rows = [];
   for (;;) {
-    const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('id, booking_id, data, day:crew_day_id!inner(business_user_id, timezone), visit:booking_id!inner(contact_email, household_user_id)') // eslint-disable-line no-await-in-loop -- page after page
-      .eq('kind', KIND).eq('day.business_user_id', businessId).order('id').range(rows.length, rows.length + PAGE - 1);
+    const { data, error } = await only(supabaseAdmin.from('CrewDayEvent').select('id, booking_id, data, day:crew_day_id!inner(business_user_id, timezone), visit:booking_id!inner(contact_email, household_user_id)').eq('kind', KIND)).order('id').range(rows.length, rows.length + PAGE - 1); // eslint-disable-line no-await-in-loop -- page after page
     if (error) throw store.unavailable(KIND, error);
     rows.push(...data);
     if (data.length < PAGE) return rows;
   }
 }
+const ofBusiness = (businessId) => records((all) => all.eq('day.business_user_id', businessId));
+
+const guestOf = (row) => String(row.visit.contact_email || row.visit.household_user_id || row.booking_id).toLowerCase();
+/** The first fixed time from then on. No two are nearer than some hours. */
+function nextTime(timezone, from) {
+  for (let hour = 0; ; hour += 1) { const at = publicly.lastTime(timezone, from + hour * 3600000); if (at >= from) return at; }
+}
 /**
- * What the crew may read by now. The visits stand in the order in which each was rated first, cut into groups that hold three different guests or
- * more; the last group waits until it is full. One that was taken back keeps its place, so no group is ever cut anew.
+ * The groups that are open by now: { ids, opened }. The visits stand in the order in which each was rated first, cut into groups that hold three
+ * different guests or more; the last one waits until it is full. One that was taken back keeps its place, so no group is ever cut anew.
+ * `opened`: when the newest one opened, 0 without any.
  */
-function readable(rows, now = Date.now()) {
-  const guestOf = (row) => String(row.visit.contact_email || row.visit.household_user_id || row.booking_id).toLowerCase();
-  const at = (row) => publicly.lastTime(row.day.timezone, now);
-  const [open, group] = [[], []];
-  for (const row of rows.filter((one) => Date.parse(one.data.first_at) <= at(one)).sort((a, b) => Date.parse(a.data.first_at) - Date.parse(b.data.first_at) || a.id.localeCompare(b.id))) {
+function groupsOf(rows, now = Date.now()) {
+  const [ids, group] = [new Set(), []];
+  let opened = 0;
+  for (const row of rows.filter((one) => upTo(one.data.first_at, publicly.lastTime(one.day.timezone, now))).sort((a, b) => Date.parse(a.data.first_at) - Date.parse(b.data.first_at) || a.id.localeCompare(b.id))) {
     group.push(row);
-    if (new Set(group.map(guestOf)).size >= LEAST_GUESTS) open.push(...group.splice(0));
+    if (new Set(group.map(guestOf)).size >= LEAST_GUESTS) {
+      opened = Math.max(opened, nextTime(row.day.timezone, Date.parse(row.data.first_at)));
+      for (const one of group.splice(0)) ids.add(one.id);
+    }
   }
-  const said = open.map((row) => ({ guest: guestOf(row), word: forTheCrew(row.data, at(row)) })).filter((one) => one.word);
-  return new Set(said.map((one) => one.guest)).size >= LEAST_GUESTS ? said.map((one) => shown(one.word)) : [];
+  return { ids, opened };
+}
+/** What the crew may read by now. */
+function readable(rows, now = Date.now()) {
+  const { ids, opened } = groupsOf(rows, now);
+  const said = rows.filter((row) => ids.has(row.id)).map((row) => ({ guest: guestOf(row), word: forTheCrew(row.data, { opened, last: publicly.lastTime(row.day.timezone, now) }) })).filter((one) => one.word);
+  return new Set(said.map((one) => one.guest)).size >= LEAST_GUESTS ? said.map(({ word }) => ({ stars: word.stars, comment: word.comment })) : [];
+}
+
+/** The clock: takes out each older word that the crew doesn't read any more. */
+async function run(now = Date.now()) {
+  const older = await records((all) => all.not('data->before', 'is', null));
+  let settled = 0;
+  for (const businessId of new Set(older.map((row) => row.day.business_user_id))) {
+    const { opened } = groupsOf(await ofBusiness(businessId), now); // eslint-disable-line no-await-in-loop -- few crews at a time
+    for (const { booking_id: id, data: record, day } of older.filter((row) => row.day.business_user_id === businessId)) {
+      const { before, drop, ...rest } = record;
+      const over = (record.word && upTo(record.at, opened)) || upTo(drop, publicly.lastTime(day.timezone, now));
+      if (before && over && await replace({ id }, record, rest)) settled += 1; // eslint-disable-line no-await-in-loop -- few change
+    }
+  }
+  return { ratings_settled: settled };
 }
 
 /** GET /business/:id/guest-ratings, for whoever may see its reviews. */
@@ -179,7 +211,7 @@ async function forBusiness(businessId, userId) {
   const words = readable(await ofBusiness(businessId));
   return {
     // By what is read anyway: any other order could be worked out again.
-    ratings: words.sort((a, b) => b.stars - a.stars || String(a.comment || '').localeCompare(String(b.comment || '')) || a.changed - b.changed),
+    ratings: words.sort((a, b) => b.stars - a.stars || String(a.comment || '').localeCompare(String(b.comment || ''))),
     text: `From guests without an account. Private: they aren't on your public page and don't count in your stars. New ones come in groups of ${LEAST_GUESTS} guests or more, so that nobody can tell who said what.`,
     empty_text: words.length ? null : `Ratings show here once ${LEAST_GUESTS} different guests have given one, so that nobody can tell who said what.`,
   };
