@@ -15,7 +15,7 @@
 //   - Frame 3 partial-series: warn banner + 'unavailable' rows + dual CTA.
 //   - Frame 4 recap: 34×34 accent tile + repeat icon + session count header + per-row remove.
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -34,6 +34,7 @@ import {
 import clsx from "clsx";
 import type { SlotConflict } from "@pantopus/types";
 import { scheduling } from "@pantopus/api";
+import { requestId } from "@/components/money/money";
 import {
   decodeError,
   asSlotConflict,
@@ -349,6 +350,13 @@ function visitResults(
   });
 }
 
+function watchEntry(onChange: () => void) {
+  window.addEventListener("popstate", onChange);
+  return () => window.removeEventListener("popstate", onChange);
+}
+
+const submittedEntry = () => Boolean(window.history.state?.recurringRequest);
+
 export default function RecurringSetup() {
   const owner = useSchedulingOwner();
   const searchParams = useSearchParams();
@@ -386,7 +394,12 @@ export default function RecurringSetup() {
   const [submitting, setSubmitting] = useState(false);
   const [conflict, setConflict] = useState<SlotConflict | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [receipt, setReceipt] = useState<VisitResult[] | null>(null);
+  const [result, setReceipt] = useState<VisitResult[] | null>(null);
+  // Never reconstruct a submitted series from the URL. The operator may have
+  // removed dates or changed the cadence before confirming.
+  const submitted = useSyncExternalStore(watchEntry, submittedEntry, () => false);
+  const receipt = result ?? (submitted && !submitting ? [] : null);
+
   // Frame 4 recap state
   const [reviewing, setReviewing] = useState(false);
   const [removedIndices, setRemovedIndices] = useState<Set<number>>(new Set());
@@ -438,10 +451,19 @@ export default function RecurringSetup() {
     const sessions = activeOccurrences
       .filter((_, i) => !unavailableIndices.has(i))
       .map((d) => d.toISOString());
+    // Keep only the random attempt ID on this history entry. Back or reload after
+    // a lost reply must not reserve another seat, even against an older server.
+    const attempt = requestId();
     try {
+      if (submittedEntry()) {
+        setReceipt([]);
+        return;
+      }
+      window.history.replaceState({ ...window.history.state, recurringRequest: attempt }, "");
       const res = await scheduling.createRecurringBookings(
         {
           event_type_id: eventTypeId,
+          client_request_id: attempt,
           sessions,
           invitee_timezone: tz,
         },
@@ -450,11 +472,15 @@ export default function RecurringSetup() {
       setReceipt(visitResults(sessions, res));
     } catch (err) {
       const status = (err as { statusCode?: number } | null)?.statusCode;
-      if (!status || status >= 500 || status === 408) {
-        setReceipt(visitResults(sessions));
+      const decoded = decodeError(err);
+      const alreadySent = decoded.kind === "error" && decoded.code === "SERIES_ALREADY_SUBMITTED";
+      if (!status || status >= 500 || status === 408 || alreadySent) {
+        setReceipt(alreadySent ? [] : visitResults(sessions));
         return;
       }
-      const decoded = decodeError(err);
+      if (window.history.state?.recurringRequest === attempt) {
+        window.history.replaceState({ ...window.history.state, recurringRequest: null }, "");
+      }
       const c = asSlotConflict(decoded);
       if (c) setConflict(c);
       else setError(decoded.message);
@@ -485,8 +511,8 @@ export default function RecurringSetup() {
 
   if (receipt) {
     const booked = receipt.filter((row) => row.outcome === "Booked").length;
-    const uncertain = receipt.some((row) => row.outcome === "Check calendar");
-    const complete = booked === receipt.length;
+    const uncertain = !receipt.length || receipt.some((row) => row.outcome === "Check calendar");
+    const complete = booked > 0 && booked === receipt.length;
     const calendar = schedulingHref("/app/scheduling/bookings", owner);
     return (
       <div className="mx-auto max-w-md space-y-4 py-6">
@@ -500,7 +526,9 @@ export default function RecurringSetup() {
             {uncertain ? "Check your calendar" : `${booked} of ${receipt.length} booked`}
           </h2>
           <p className="mt-2 text-sm text-app-text-muted">
-            {uncertain
+            {!receipt.length
+              ? "A series was submitted from this page. Check your bookings before setting up another one."
+              : uncertain
               ? "We couldn’t verify every date. Check your bookings before trying again."
               : complete
                 ? "All dates are confirmed."

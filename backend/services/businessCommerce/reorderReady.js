@@ -2,7 +2,8 @@
 
 /**
  * "Remind me to order this again" (V2.2 M30): whether a reminder about an order may be sent now. It only reads. Nothing is ordered, held,
- * paid or written, and no reward or gift card is looked at. Asked right before a reminder, by whoever keeps them (ai/followUps.js).
+ * paid or written, and no reward or gift card is looked at. Asked right before a reminder, by whoever keeps them (ai/followUps.js), and with
+ * `setup` when one is chosen: that is for a later day, so a shop closed today is no reason against it. Everything else is asked as always.
  *
  *   go       it can be ordered there today, at least one thing of it. What is missing or costs more, the bag says when it opens.
  *   skip     not this time: the next date stands.
@@ -73,7 +74,7 @@ async function askTheBag(order, line, userId) {
   }
 }
 
-async function look(userId, orderId, { since, now }) {
+async function look(userId, orderId, { since, now, setup }) {
   const order = await read(supabaseAdmin.from('BusinessOrder').select('*').eq('id', orderId).maybeSingle());
   if (!order || String(order.customer_user_id) !== String(userId)) return end('NOT_THEIRS');
   if (!pickedUp(order)) return end('NOT_PICKED_UP');
@@ -107,7 +108,7 @@ async function look(userId, orderId, { since, now }) {
   const paused = settingsOf.pausedUntil(shop.settings, now);
   const zone = locationZone(place) || 'America/Los_Angeles';
   if (paused && Date.parse(paused) >= DateTime.fromMillis(now, { zone }).endOf('day').toMillis()) return skip('NOT_TAKING_ORDERS');
-  if (opensToday(place, now) === false) return skip('CLOSED_TODAY');
+  if (!setup && opensToday(place, now) === false) return skip('CLOSED_TODAY');
 
   let why = 'SOLD_OUT';
   for (const line of lines) {
@@ -124,14 +125,14 @@ async function look(userId, orderId, { since, now }) {
 /**
  * @param {string} userId  whose reminder it is
  * @param {string} orderId  the order it is about
- * @param {{ since?: string|number|Date|null, now?: number }} [when]  `since`: the reminder before this one, or when it was set. An order of
- *   theirs at this shop after that makes this one needless
+ * @param {{ since?: string|number|Date|null, now?: number, setup?: boolean }} [when]  `since`: the reminder before this one, or when it was set. An order of
+ *   theirs at this shop after that makes this one needless. `setup`: one is only being chosen; today's hours don't count
  * @returns {Promise<{ answer: 'go'|'skip'|'end'|'unknown', why: string|null }>} never throws
  */
-async function reorderReady(userId, orderId, { since = null, now = Date.now() } = {}) {
+async function reorderReady(userId, orderId, { since = null, now = Date.now(), setup = false } = {}) {
   if (!UUID.test(String(userId || '')) || !UUID.test(String(orderId || ''))) return end('NOT_THEIRS');
   try {
-    return await look(userId, orderId, { since, now });
+    return await look(userId, orderId, { since, now, setup });
   } catch (err) {
     logger.warn('reorderReady.unread', { orderId, error: err.message });
     return { answer: 'unknown', why: 'UNREAD' };

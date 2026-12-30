@@ -2151,6 +2151,7 @@ const recurringSchema = Joi.object({
   owner_id: Joi.string(),
   event_type_id: Joi.string().uuid().required(),
   sessions: Joi.array().items(Joi.string().isoDate()).min(1).max(52).required(),
+  client_request_id: Joi.string().uuid(),
   invitee_name: Joi.string().max(200).allow('', null),
   invitee_email: Joi.string().email().max(320).allow('', null),
   invitee_phone: Joi.string().max(40).allow('', null), // as for one booking: with no email, it decides whether the account comes along
@@ -2168,6 +2169,7 @@ router.post('/bookings/recurring', withOwner('edit'), validate(recurringSchema),
     await bookingService.assertMayBookFor(et, req.body.invitee_email, req.user.id);
     const result = await bookingService.createRecurringBookings({
       eventType: bookedByHand(et), sessions: req.body.sessions,
+      clientRequestId: req.body.client_request_id,
       invitee: {
         user_id: account, name: req.body.invitee_name, email: req.body.invitee_email ? normalizeEmail(req.body.invitee_email) : null,
         phone: req.body.invitee_phone, timezone: req.body.invitee_timezone,
