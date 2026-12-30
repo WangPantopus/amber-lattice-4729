@@ -242,12 +242,12 @@ function orderTaxTerms(order, decision) {
   if (![goods_tax_cents, fulfillment_fee_tax_cents, item_charges_tax_cents].every(cents)
     || goods_tax_cents + fulfillment_fee_tax_cents + item_charges_tax_cents !== tax
     || (fee === 0 && fulfillment_fee_tax_cents !== 0) || (charges === 0 && item_charges_tax_cents !== 0)
-    || (tax === 0 ? decision.zero_tax_confirmed !== true : decision.zero_tax_confirmed === true)) return null;
+    || (tax === 0 ? decision.zero_tax_confirmed !== true : ![undefined, false].includes(decision.zero_tax_confirmed))) return null;
 
   // Order identity, amounts and tender already live on the order. Do not copy
   // a destination, buyer, item description or raw provider result into this record.
   return Object.freeze({
-    quote_id: order.quote_id, version, jurisdiction_code, tax_collected_by, checked_at, effective_from, effective_through,
+    quote_id: order.quote_id.toLowerCase(), version, jurisdiction_code, tax_collected_by, checked_at, effective_from, effective_through,
     goods_tax_cents, fulfillment_fee_tax_cents, item_charges_tax_cents, zero_tax_confirmed: tax === 0,
   });
 }
