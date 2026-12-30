@@ -90,6 +90,12 @@ export async function getHomeIssues(homeId: string, params?: {
   return get<{ issues: any[] }>(`/api/homes/${homeId}/issues`, params);
 }
 
+/** Work on the home that was written down: a visit saved from a Crew Day, or what somebody logged. The server gives it only to who may see the home's maintenance. */
+export interface HomeMaintenanceEntry { id: string; task: string | null; vendor: string | null; performed_at: string | null; cost: number | string | null; status: string }
+export async function getHomeMaintenance(homeId: string, params?: { status?: 'scheduled' | 'in_progress' | 'completed' | 'cancelled' }) {
+  return get<{ tasks: HomeMaintenanceEntry[] }>(`/api/homes/${homeId}/maintenance`, params);
+}
+
 export async function createHomeIssue(homeId: string, data: {
   title: string;
   description?: string;

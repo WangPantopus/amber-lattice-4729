@@ -14,9 +14,12 @@ import HomeDetails, { PriceCard, detailsOf, emptyDraft, type HomeDraft } from '.
 import PublicFrame from './PublicFrame';
 import ShareSheet from './ShareSheet';
 import StreetPicture from './StreetPicture';
+import { useShown } from './newest';
 import { Busy, Card, Checks, CrewLine, Fact, Field, Problem, Rows, StateCard, Term, TextArea, TextInput, When, aboveFoot, dollars, footBar, primaryButton, quietButton, secondaryButton, toFirstMissing } from './parts';
 import { dropDraft, keepDraft, readDraft, rememberVia, viaOf } from './visitExtras';
 
+/** On the day itself an opening is offered this long after the last answer, and no longer. */
+const SURE_MS = 3 * 60_000;
 type Step = 'offer' | 'price' | 'contact' | 'ask' | 'code';
 const HASH: Record<Step, string> = { offer: '', price: '#price', contact: '#contact', ask: '#ask', code: '#code' };
 type Ready = { missing: string | null; total: number | null; answer: crewDays.CrewDayQuoteAnswer | null };
@@ -28,7 +31,7 @@ type Ready = { missing: string | null; total: number | null; answer: crewDays.Cr
  */
 export default function Invitation({ day: given }: { day: crewDays.CrewDayInvitation }) {
   const router = useRouter();
-  const [day, setDay] = useState(given);
+  const [day, setDay, begin] = useShown(given);
   const [step, setStep] = useState<Step>('offer');
   const [draft, setDraft] = useState<HomeDraft>(emptyDraft);
   const [ready, setReady] = useState<Ready>({ missing: 'Enter your address, then pick it from the list.', total: null, answer: null });
@@ -47,21 +50,33 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   const attempt = useRef<{ key: string; id: string } | null>(null);
   const { code } = day;
 
-  // Whether a visit still fits today changes by the minute: read again while somebody looks at it.
+  // Whether a visit still fits today changes by the minute: read again while somebody looks at it. An ordinary day is read again once its booking closes.
   const onTheDay = Boolean(day.today);
+  // When this page was last answered, and what time it is for it: what isn't sure any more isn't offered, also while a reading hangs.
+  const answered = useRef(0);
+  const [lapsed, setLapsed] = useState(false);
+  const closesAt = !onTheDay && ['open', 'full'].includes(day.availability) ? Date.parse(day.booking_closes_at) : null;
+  const look = useCallback(() => { const turn = begin(); return crewDays.invitation(code).then((now) => { if (turn.show(now)) answered.current = Date.now(); }).catch(() => {}); }, [code, begin]);
   useEffect(() => {
-    if (!onTheDay || step !== 'offer') return;
-    const look = () => { if (document.visibilityState === 'visible') crewDays.invitation(code).then(setDay).catch(() => {}); };
-    const timer = setInterval(look, 60_000);
-    document.addEventListener('visibilitychange', look);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', look); };
-  }, [code, onTheDay, step]);
+    if (step !== 'offer' || (!onTheDay && closesAt === null)) { setLapsed(false); return undefined; }
+    answered.current ||= Date.now();
+    const over = () => (closesAt === null ? Date.now() - answered.current > SURE_MS : Date.now() >= closesAt);
+    const tick = () => {
+      if (document.visibilityState !== 'visible') return;
+      setLapsed(over());
+      if (onTheDay || over()) void look().then(() => setLapsed(over()));
+    };
+    const timer = setInterval(tick, 60_000);
+    const atEnd = closesAt === null ? undefined : setTimeout(tick, Math.min(2 ** 31 - 1, Math.max(0, closesAt - Date.now())));
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(timer); clearTimeout(atEnd); document.removeEventListener('visibilitychange', tick); };
+  }, [onTheDay, closesAt, step, look]);
 
   useEffect(() => {
     rememberVia(code);
     void crewDays.opened(code).catch(() => {});
     // Read again as whoever is signed in: their own visit, or their own crew's day.
-    if (getAuthToken() !== null) crewDays.invitation(code).then(setDay).catch(() => {});
+    if (getAuthToken() !== null) crewDays.invitation(code).then(begin().show).catch(() => {});
     const back = () => setStep((Object.keys(HASH) as Step[]).find((key) => HASH[key] === window.location.hash) ?? 'offer');
     window.addEventListener('popstate', back);
     // The page was read again (a phone drops a tab while someone reads their email): back to the code, with nothing lost.
@@ -77,7 +92,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
     if (again) { setStep('price'); window.history.replaceState(window.history.state, '', `${window.location.pathname}${HASH.price}`); }
     else if (window.location.hash && !(kept?.sent && window.location.hash === HASH.code)) window.history.replaceState(window.history.state, '', window.location.pathname);
     return () => window.removeEventListener('popstate', back);
-  }, [code]);
+  }, [code, begin]);
 
   const signedIn = Boolean(day.viewer);
   const { data: homesReply } = useQuery({ ...myHomesQuery(), enabled: signedIn && step === 'price' });
@@ -114,7 +129,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
     } catch (error) {
       setProblem(apiError(error).message);
       const now = apiError(error).code;
-      if (now === 'BOOKING_CLOSED') crewDays.invitation(code).then(setDay).catch(() => {});
+      if (now === 'BOOKING_CLOSED') crewDays.invitation(code).then(begin().show).catch(() => {});
       // The last opening went while they were typing: the invitation says so, and what they can do.
       if (now === 'NO_TIME_TODAY') {
         const fresh = await crewDays.invitation(code).catch(() => null);
@@ -129,10 +144,10 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   const today = day.paid_routes?.open === false ? null : day.today ?? null;
   const joins = Boolean(today?.open);
   const isOpen = joins || day.availability === 'open';
-  const canPrice = isOpen || (day.availability === 'full' && !today);
+  const canPrice = (isOpen || (day.availability === 'full' && !today)) && !lapsed;
   // Nobody outside the crew reads how many homes have joined. A server from before that rule still sends it.
   const counted = day.card.progress?.needed;
-  const card: Pick<crewDays.CrewDayInvitation['card'], 'tone' | 'title' | 'body'> = today ? { tone: joins ? 'good' : 'warn', title: today.title, body: today.text } : counted ? { ...day.card, title: `Goes ahead with ${counted} homes`, body: `If it falls short${day.decide_by_text ? ` by ${day.decide_by_text}` : ''}, you pay nothing.` } : day.card;
+  const card: Pick<crewDays.CrewDayInvitation['card'], 'tone' | 'title' | 'body'> = lapsed ? (onTheDay ? { tone: 'neutral', title: "We can't check today's openings right now", body: 'This page tries again by itself. Check your connection.' } : { tone: 'neutral', title: 'Booking has closed', body: `It closed ${day.booking_closes_text}.` }) : today ? { tone: joins ? 'good' : 'warn', title: today.title, body: today.text } : counted ? { ...day.card, title: `Goes ahead with ${counted} homes`, body: `If it falls short${day.decide_by_text ? ` by ${day.decide_by_text}` : ''}, you pay nothing.` } : day.card;
   const options = joins ? day.price_options.filter((one) => today?.option_ids.includes(one.id)) : day.price_options;
   // Nobody can come and look first today.
   const addOns = joins ? day.add_ons.filter((one) => !one.needs_look) : day.add_ons;
@@ -160,7 +175,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   const withTax = day.tax_included ? 'including tax' : '';
   // A card that only reassures is one line beside the price; one that counts homes or says the day is over stands out.
   const calledOff = ['cancelled', 'fell_through'].includes(day.availability);
-  const plain = isOpen && !today && day.card.tone === 'good' && !counted;
+  const plain = isOpen && !lapsed && !today && day.card.tone === 'good' && !counted;
   const paused = day.paid_routes && !day.paid_routes.open ? day.paid_routes.text : null;
   const actions = (
     <Card className="space-y-3">
