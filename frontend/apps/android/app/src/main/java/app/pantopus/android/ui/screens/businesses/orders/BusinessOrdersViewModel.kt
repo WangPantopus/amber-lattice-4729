@@ -106,7 +106,7 @@ sealed interface RefundStep {
     data class Unsure(val sent: SentRefund, val again: Boolean = false) : RefundStep
 
     /** The customer took the request back, or it ended, a moment before. */
-    data class Gone(val question: RefundQuestion, val amountCents: Int?) : RefundStep
+    data class Gone(val question: RefundQuestion, val amountCents: Int?, val giveRewardBack: Boolean? = null) : RefundStep
 
     /**
      * Something was refunded, or the request was answered, while the sheet was open: nothing in it is so any more. [waits]:
@@ -630,12 +630,13 @@ class BusinessOrdersViewModel
             orderId: String,
             amountCents: Int?,
             askId: String? = null,
+            giveRewardBack: Boolean? = null,
         ) {
             if (orderId in _ui.value.working) return
             val before = sentRefunds.of(orderId)
             // As it was when the sheet opened, never the newest: a live message may have moved it unseen.
             val seen = _ui.value.refundSeen
-            val sent = before ?: SentRefund(UUID.randomUUID().toString(), amountCents, askId, expectedCents = seen)
+            val sent = before ?: SentRefund(UUID.randomUUID().toString(), amountCents, askId, seen, giveRewardBack)
             sentRefunds.keep(orderId, sent)
             _ui.update { it.copy(working = it.working + orderId, sheetError = null) }
             viewModelScope.launch {
@@ -647,6 +648,7 @@ class BusinessOrdersViewModel
                             clientRequestId = sent.id,
                             askId = sent.askId,
                             expectedRefundedCents = sent.expectedCents,
+                            giveRewardBack = sent.giveRewardBack,
                         )
                     val answer = orders.refund(businessId, orderId, request)
                     val error = answer.error
@@ -680,7 +682,9 @@ class BusinessOrdersViewModel
                     silent -> RefundStep.Unsure(sent, again)
                     code != CONFLICT -> null
                     else ->
-                        problem.confirm?.takeIf { problem.code == CommerceCode.ASK_GONE }?.let { RefundStep.Gone(it, sent.amountCents) }
+                        problem.confirm
+                            ?.takeIf { problem.code == CommerceCode.ASK_GONE }
+                            ?.let { RefundStep.Gone(it, sent.amountCents, sent.giveRewardBack) }
                             // It isn't as they saw it any more: the same button would only be refused again.
                             ?: RefundStep.Moved(
                                 words = problem.refundedSince?.trimEnd('.') ?: problem.message,
