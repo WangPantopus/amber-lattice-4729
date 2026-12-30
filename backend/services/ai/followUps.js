@@ -291,7 +291,8 @@ async function setForOrder(userId, orderId, { requestId, everyDays, endsOn } = {
     const now = Date.now();
     const due = nextOrderDate(subject, now, now);
     if (!due) throw invalid;
-    const { answer } = await require('../businessCommerce/reorderReady').reorderReady(userId, order);
+    // A future reminder can be set on a closed day. Delivery still needs the shop open that day.
+    const { answer } = await require('../businessCommerce/reorderReady').reorderReady(userId, order, { setup: true });
     if (answer === 'unknown' || Date.now() - started > 90000) throw new FollowUpError(503, 'REMINDER_UNAVAILABLE', 'Please try again in a moment.');
     if (answer !== 'go') throw new FollowUpError(409, 'REMINDER_NOT_READY', 'A reminder is unavailable for this order.');
     const { data: row, error } = await supabaseAdmin.from('AgentRequest').insert({
