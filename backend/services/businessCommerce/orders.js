@@ -45,6 +45,7 @@ const events = require('./orderEvents');
 const slots = require('./pickupSlots');
 const { locationZone } = require('../scheduling/businessHours');
 const tender = require('./orderTender');
+const { payWords } = require('./payWords');
 const { patientRpc: orderRpc } = require('./patientRpc');
 
 const UNPAID_CHECKOUT_MS = 15 * 60 * 1000;
@@ -324,6 +325,8 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     amount_due_cents: priced.dueCents, amount_due_text: shared.money(priced.dueCents),
     payment_required: mode === 'prepaid' && priced.dueCents > 0,
     fee_note: 'No fee is added.',
+    before_you_pay: payWords({ name: ctx.business.name, mode, settings: ctx.settings, dueCents: priced.dueCents,
+      giftCard: priced.giftCard ? tender.tenderPreview(priced.giftCard) : null, wantsSlot: Boolean(want), slot }),
     warnings: warnings.map((w) => ({ code: w.code, message: w.message, ...(w.details ? { details: w.details } : {}) })),
   };
 }
