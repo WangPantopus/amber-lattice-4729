@@ -37,7 +37,7 @@ const NO_TABLE = ['42P01', 'PGRST205'];
 const nowIso = () => new Date().toISOString();
 const refuse = (code, message) => new CrewDayError(409, code, message);
 const listOf = (name) => new Set(String(process.env[name] || '').toLowerCase().split(',').map((one) => one.trim()).filter(Boolean));
-const setting = { on: () => String(process.env.CREW_DAY_POOL || '').trim() === 'on', areas: () => listOf('CREW_DAY_POOL_AREAS'), crews: () => listOf('CREW_DAY_POOL_CREWS') };
+const setting = { on: () => require('./switches').on('pool'), areas: () => listOf('CREW_DAY_POOL_AREAS'), crews: () => listOf('CREW_DAY_POOL_CREWS') };
 
 const EACH_TEXT = 'Each home picks what works for it. You don\'t have to decide for your street.';
 const FREE_TEXT = 'Saying yes books nothing and holds nothing. When the crew opens its day, you confirm the day, the work and the total yourself.';

@@ -74,6 +74,7 @@ data class CrewDayVisitActions(
     /** The receipt: the invoice screen the app has. */
     val onOpenInvoice: (invoiceId: String) -> Unit,
     val onOpenBusiness: (businessId: String) -> Unit,
+    val onEditProfile: (() -> Unit)? = null,
 )
 
 /** The steps that open a sheet; the others are done with the tap. */
@@ -84,13 +85,15 @@ enum class CrewDayVisitSheet { Reserve, Card, Details, Access, Dates, NoDate, Re
 /** Whether the visit still has what this sheet is about. */
 private fun CrewDayVisitSheet.fits(visit: CrewDayVisitDto): Boolean =
     when (this) {
-        CrewDayVisitSheet.Reserve -> visit.quote != null
+        CrewDayVisitSheet.Reserve -> visit.canReserve()
         CrewDayVisitSheet.Card -> visit.actions.any { it.key == "fix_card" }
         CrewDayVisitSheet.Dates, CrewDayVisitSheet.NoDate -> visit.proposal != null
         CrewDayVisitSheet.AskPhoto -> visit.photoAsk() != null
         CrewDayVisitSheet.AskDate -> visit.canAskDate != null
         else -> true
     }
+
+private const val ASKING_MS = 5_000L
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -122,13 +125,15 @@ fun CrewDayVisitScreen(
         if (visit != null && showing == null) sheet = null
     }
     CrewDayRefreshing { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
+    // A card is being asked while the crew waits on the street: every few seconds count.
+    if (visit?.walkUp?.state == "asking") CrewDayRefreshing(ASKING_MS) { viewModel.refresh() }
     CrewDayCardHost(viewModel)
     // Booked after all, here or elsewhere: what went wrong with the card before it says nothing any more.
     LaunchedEffect(visit?.agreement != null) { if (visit?.agreement != null) viewModel.clearProblem() }
     LaunchedEffect(visit?.id) {
         if (visit != null && !reviewed) {
             reviewed = true
-            if (visit.quote != null) open(CrewDayVisitSheet.Reserve)
+            if (visit.canReserve()) open(CrewDayVisitSheet.Reserve)
         }
     }
     LaunchedEffect(Unit) {
@@ -192,8 +197,8 @@ fun CrewDayVisitScreen(
                         crew()
                     }
                     CrewDayVisitStage.Receipt -> {
-                        Receipt(page, said, busy, onStep, viewModel::remind, report)
-                        HomeSaveRow(viewModel) { open(CrewDayVisitSheet.HomeSave) }
+                        Receipt(page, said, busy, onStep, actions.onOpenInvoice, { Later(page, busy, viewModel) }, report)
+                        HomeSaveRow(viewModel, actions.onEditProfile) { open(CrewDayVisitSheet.HomeSave) }
                         Conversation(page, viewModel, thread)
                         crew()
                     }
@@ -292,6 +297,7 @@ private fun VisitHead(visit: CrewDayVisitDto) {
             CrewDayIconLine(PantopusIcon.CalendarDays, visit.visit.text)
         }
     }
+    visit.today?.let { return TodayState(visit, it) }
     // A home that reserved can still help the day go ahead; the count only where the crew shows it.
     val count = day.card?.progress
     CrewDayStateCard(
@@ -334,7 +340,7 @@ private fun Share(visit: CrewDayVisitDto) {
 private fun CrewDayVisitDto.known(): List<CrewDayActionDto> =
     actions.filter {
         it.key in KNOWN && (it.key != "receipt" || receipt?.path != null)
-    }
+    }.let(::stepsToday)
 
 /** Leaving a visit that is booked, and a word that something is wrong before the work, stand last on the page. */
 private fun CrewDayVisitDto.stepsLast(): List<CrewDayActionDto> =

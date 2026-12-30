@@ -13,6 +13,9 @@ struct CrewDayDetailAnswer: Decodable {
         @Kept var sent: Int
         @Kept var invited: Int
         @Kept var moved: Int
+        /// Running late: one sentence for the crew, and what it means for each home.
+        @KeptPart var text: String?
+        @KeptList var homes: [CrewDayLateHomeDTO]
     }
 
     let crewDay: CrewDayDetailDTO

@@ -357,6 +357,7 @@ function crewDay(day, rows) {
   }
   if (!day.confirmed_at) {
     const more = Math.max(0, day.min_homes - committed);
+    if (pilot.takesNone(day) && more) return state('forming', 'Forming', 'warn', `${committed} of ${day.min_homes} homes committed`, `${pilot.TAKES_NONE} Confirm early at the same prices. If you don't by ${at(day.decide_by)}, it ends and nobody pays.`);
     return state('forming', 'Forming', 'info', `${committed} of ${day.min_homes} homes committed`, `${count(more, 'more home')} needed by ${at(day.decide_by)}. Confirm early at the same prices, or wait. If it falls short, nobody pays.`);
   }
   if (day.status === 'in_progress') {
@@ -368,7 +369,7 @@ function crewDay(day, rows) {
   }
   const left = day.capacity - committed;
   return state('open', 'Confirmed', 'good', committed ? `Confirmed with ${count(committed, 'home')}` : 'You\'re committed to this day',
-    left > 0 ? `${count(left, 'spot')} open. Every reservation stands, whoever else joins.` : 'The route is full. New homes join a waitlist.');
+    pilot.takesNone(day) ? pilot.TAKES_NONE : left > 0 ? `${count(left, 'spot')} open. Every reservation stands, whoever else joins.` : 'The route is full. New homes join a waitlist.');
 }
 
 /** One line of the private thread, for things that aren't messages. Null: not shown in the conversation. `money` false: no amounts. */
@@ -393,7 +394,8 @@ function threadLine(event, day, side, { money = true } = {}) {
     case 'date_refused': return `${the} can't come another day. The visit stays as it is.${d.note ? ` ${d.note}` : ''}`;
     case 'date_kept': return `${them} kept the visit as it is.`;
     case 'date_moved': return `The visit moved to ${require('./askDate').timeText(d.to)}.`;
-    case 'date_ask_ended': return d.by === 'household' ? `${them} took back the question about another day.` : 'The question about another day ended. The visit stays as it is.';
+    case 'date_waits': return `The visit is to move to ${require('./askDate').timeText(d.to)}. We're finishing it.`;
+    case 'date_ask_ended': return d.by === 'bank' ? 'Moving the visit couldn\'t be finished in time. It stays as it is.' : d.by === 'household' ? `${them} took back the question about another day.` : 'The question about another day ended. The visit stays as it is.';
     case 'ask_sent': return d.kind === 'photo' ? `${the} asked for one more photo.${d.note ? ` ${d.note}` : ''}` : `${the} asked to see the address.`;
     case 'ask_answered': return d.answer === 'photo' ? `${them} sent a photo.` : `${them} said to quote without ${d.kind === 'photo' ? 'another photo' : 'the address'}.`;
     case 'late_asked': return `Crew asked to come ${rules.formatWindow(d.offer.window_start, d.offer.window_end)}.`;

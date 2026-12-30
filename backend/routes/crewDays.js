@@ -30,6 +30,7 @@ const late = require('../services/crewDay/late');
 const statement = require('../services/crewDay/statement');
 const results = require('../services/crewDay/results');
 const grow = require('../services/crewDay/grow');
+const worthIt = require('../services/crewDay/worthIt');
 const messages = require('../services/crewDay/messages');
 const problems = require('../services/crewDay/problems');
 const cases = require('../services/crewDay/cases');
@@ -66,7 +67,7 @@ router.get('/public/:code', previewLimiter, optionalAuth, answer('invitation', (
 router.post('/public/:code/opened', previewLimiter, answer('opened', async (req) => { await reads.countOpening(req.params.code); return { ok: true }; }));
 router.post('/public/:code/quote', previewLimiter, optionalAuth, answer('quote', (req) => bookings.quote(req.params.code, req.body, req.user)));
 // The open days a crew chose to be found by, on its page.
-router.get('/public/business/:businessId', previewLimiter, optionalAuth, answer('business_days', async (req) => ({ days: await reads.forBusiness(req.params.businessId, req.user?.id) })));
+router.get('/public/business/:businessId', previewLimiter, optionalAuth, answer('business_days', async (req, res) => { res.set('Cache-Control', 'no-store'); return { days: await reads.forBusiness(req.params.businessId, req.user?.id) }; }));
 
 /** What a household gets back: its page; a guest's comes with its private link's token. */
 async function page(booking, { withToken = false } = {}) {
@@ -218,6 +219,8 @@ router.post('/:id/dismiss', verifyToken, answer('dismiss', (req) => bookings.dis
 
 router.get('/business/:businessId', verifyToken, answer('crew_list', (req) => reads.crewList(req.params.businessId, req.user.id)));
 router.get('/business/:businessId/grow', verifyToken, answer('crew_grow', (req) => grow.page(req.params.businessId, req.user.id)));
+// Whether the discount is worth it to the crew: for the form as it stands, or a day that exists. Keeps nothing.
+router.post('/business/:businessId/worth', verifyToken, answer('crew_worth_form', (req) => worthIt.ofForm(req.params.businessId, req.user.id, req.body || {})));
 router.get('/business/:businessId/results/seasons', verifyToken, answer('crew_seasons', (req) => results.seasons(req.params.businessId, req.user.id)));
 router.get('/business/:businessId/results', verifyToken, answer('crew_results', (req) => results.list(req.params.businessId, req.user.id, req.query.before)));
 router.get('/business/:businessId/jobs', verifyToken, answer('crew_jobs', (req) => days.jobsOn(req.params.businessId, req.user.id, req.query.date, req.query)));
@@ -235,6 +238,7 @@ router.get('/:id/past-customers', verifyToken, answer('past_customers', (req) =>
 router.get('/:id/crew', verifyToken, answer('crew_day', (req) => reads.crewDay(req.params.id, req.user.id)));
 // Every dollar of the day by home, for whoever may see money there, and the same as a file.
 // How a day went, with what it cost the crew: its own word, for the crew alone.
+router.get('/:id/worth', verifyToken, answer('crew_worth', (req) => worthIt.ofDay(req.params.id, req.user.id)));
 router.get('/:id/result', verifyToken, answer('crew_result', (req) => results.ofDay(req.params.id, req.user.id)));
 router.put('/:id/own-costs', verifyToken, answer('own_costs', async (req) => results.ofDay(await results.setCosts(req.params.id, req.user.id, req.body || {}), req.user.id)));
 router.get('/:id/statement', verifyToken, answer('crew_statement', async (req) => ({ statement: (await statement.read(req.params.id, req.user.id)).statement })));
