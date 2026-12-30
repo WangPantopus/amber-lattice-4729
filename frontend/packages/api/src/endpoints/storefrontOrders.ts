@@ -68,7 +68,7 @@ export interface StorefrontCommerce {
 }
 
 /** An item on a shop's page. `stock_unsure`: the shop counted it by hand a while ago, and it may have run out since. */
-export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean };
+export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean; batch?: ItemBatch };
 
 // ---- The business's settings ----
 
@@ -221,6 +221,8 @@ export interface PickupSlots {
   max_schedule_days: number;
   slot_interval_minutes: number;
   days: PickupDay[];
+  /** Only for things of which one is a batch: when all of them can be picked up. `no_shared_time`: never together. */
+  pickup_window?: { no_shared_time?: boolean } | null;
 }
 
 /** Why the order can't be placed as it is: a registry code (STORE_PAUSED, OUT_OF_STOCK, PAY_AT_PICKUP_…) and its sentence. */
@@ -580,8 +582,9 @@ export const previewOrder = (businessId: string, data: OrderInput, options?: { s
  * The times a pickup can be booked for, day by day. Anyone may read them; `days` is empty while it can't be booked.
  * `prep_minutes`: what the bag takes to prepare (a preview's `estimated_prep_minutes`), so no time is listed that the
  * order would be refused as too soon; without it, the times an order of the business's usual preparing can have.
+ * `items`: what is in the bag, by comma, where one of them is a batch: only the times all of it can have.
  */
-export const getPickupSlots = (businessId: string, params: { location_id?: string; days?: number; prep_minutes?: number } = {}, options?: { signal?: AbortSignal }) =>
+export const getPickupSlots = (businessId: string, params: { location_id?: string; days?: number; prep_minutes?: number; items?: string } = {}, options?: { signal?: AbortSignal }) =>
   // Asked afresh: a list half a minute old would offer again the time that just filled up.
   get<PickupSlots>(`/api/businesses/${encodeURIComponent(businessId)}/pickup-slots`, params, { ...PUBLIC_PAGE, ...options, headers: { 'Cache-Control': 'no-cache' } });
 
@@ -617,6 +620,8 @@ export const getGuestOutline = (orderId: string, guestReceiptToken: string) =>
 /** The order a guest's link opens: its outline, and all of it with the proof that they read its email. `claim_token` while it can be saved to an account. */
 export const openGuestOrder = (guestReceiptToken: string, guestProof?: string | null) =>
   post<GuestOrderAnswer>('/api/orders/guest-receipt', { guest_receipt_token: guestReceiptToken, ...(guestProof ? { guest_proof: guestProof } : {}) }, PUBLIC_PAGE);
+/** The links to an address's orders, by email. The answer is the same whether it has any. 422 VALIDATION | 429 RATE_LIMITED. */
+export const emailOrderLinks = (email: string) => post<{ title: string; text: string }>('/api/orders/link-again', { email }, PUBLIC_PAGE);
 /** Six digits to the email the order was placed with. 429 CODE_TOO_SOON or CODE_TOO_MANY. */
 export const sendGuestDigits = (guestReceiptToken: string) =>
   post<{ resend_seconds: number }>('/api/orders/guest-proof/send', { guest_receipt_token: guestReceiptToken }, PUBLIC_PAGE);
@@ -742,6 +747,73 @@ export const refundOrder = (businessId: string, orderId: string, data: {
  */
 export const setItemStock = (businessId: string, itemId: string, data: { in_stock: boolean; stock_quantity?: number | null; option?: { group_id: string; option_id: string } }) =>
   patch<{ item: StockItem }>(`/api/businesses/${encodeURIComponent(businessId)}/catalog/items/${encodeURIComponent(itemId)}/stock`, data);
+
+// ---- One batch: so many of one thing, for one pickup window, until a last moment to order ----
+
+/** What anybody may know of it. Absent on an item without one, and from an older server. */
+export interface ItemBatch {
+  /** `closed`: its last moment to order has passed. `off`: the shop took it back. */
+  state: 'open' | 'closed' | 'off';
+  order_until: string;
+  pickup_from: string;
+  pickup_until: string;
+  /** Its times are the shop's clock. */
+  timezone: string;
+  /** "Order until Fri, Jan 1, 12:00 PM" */
+  order_line: string;
+  /** "Pickup Sat, Jan 2, 9:00 AM – 12:00 PM" */
+  pickup_line: string;
+}
+
+/** The same for the shop's own team. */
+export interface TeamBatch extends ItemBatch {
+  count: number | null;
+  /** 1 for the first time this item was offered as a batch. */
+  round: number;
+  opened_at: string | null;
+  closed_at: string | null;
+  place_id: string | null;
+}
+
+export interface BatchInput {
+  /** YYYY-MM-DD and HH:MM, by the shop's clock. */
+  pickup_day: string;
+  pickup_from: string;
+  pickup_until: string;
+  order_until_day: string;
+  order_until_time: string;
+  /** How many can be ordered from now on. Left out, a batch that is open keeps its count. */
+  count?: number;
+  /** For a batch that is open: how many were left when the shop looked, so what was ordered since isn't given back. */
+  left_was?: number | null;
+  location_id?: string | null;
+  /** The same for a tap that is sent again. */
+  request_id?: string;
+  /** Whether the shop came by itself (`none`) or because Pantopus asked. */
+  prompted?: 'none' | 'pantopus';
+  /** Looks only; nothing is saved. */
+  preview?: boolean;
+}
+
+export interface BatchAnswer {
+  batch: TeamBatch | null;
+  item: CatalogItem & { batch?: TeamBatch };
+  ordered: number;
+  orders: number;
+  left: number | null;
+  pickup_times: { start_at: string; end_at: string; day: string; label: string }[];
+  customers_see: Partial<ItemBatch> & { name: string; price_cents: number | null; in_stock: boolean; low_stock: boolean };
+  notes: { code: string; text: string }[];
+  /** It is saved, and how it stands couldn't be read just now: only `batch` and `item` are there. */
+  partial?: boolean;
+}
+
+const batchPath = (businessId: string, itemId: string) => `/api/businesses/${encodeURIComponent(businessId)}/catalog/items/${encodeURIComponent(itemId)}/batch`;
+export const getItemBatch = (businessId: string, itemId: string) => get<BatchAnswer>(batchPath(businessId, itemId));
+/** Offers it, changes the one that is open, or offers it again (catalog.edit). */
+export const offerItemBatch = (businessId: string, itemId: string, data: BatchInput) => post<BatchAnswer>(batchPath(businessId, itemId), data);
+/** Takes it back; with `ordinary` the item is sold every day again. Orders that are placed stay. */
+export const takeBackItemBatch = (businessId: string, itemId: string, ordinary = false) => del<BatchAnswer>(`${batchPath(businessId, itemId)}${ordinary ? '?ordinary=1' : ''}`);
 
 /** Lets people order these items (catalog.edit; up to 500). One that can't be ordered as it stands by now stays as it is. */
 export const makeItemsOrderable = (businessId: string, itemIds: string[]) =>

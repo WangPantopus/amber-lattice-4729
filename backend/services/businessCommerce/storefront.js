@@ -15,11 +15,12 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const settingsOf = require('./settings');
 const { soldAtOf } = require('./soldAt');
+const batches = require('./batch');
 const { ORDERABLE_KINDS, MIN_ORDERABLE_CENTS } = require('./orderableItems');
 
 const MAX_PAGE_ITEMS = 300;
 const COMMERCE_COLUMNS = 'category_id, is_orderable, fulfillment_modes, modifiers, track_inventory, stock_quantity, in_stock, prep_minutes, '
-  + 'available_at_location_ids, external_provider, updated_at';
+  + 'available_at_location_ids, external_provider, updated_at, details';
 // A count typed by hand is taken at its word this long. (`updated_at` is the item's last change of any kind, a sale included,
 // so a count called old is at least this old; one hidden by a later edit of the price isn't found.)
 const COUNT_GOOD_FOR_MS = 7 * 24 * 60 * 60 * 1000;
@@ -30,8 +31,12 @@ const optionsOf = (group) => (Array.isArray(group?.options) ? group.options : []
 /** Something that has to be chosen, of which nothing is left: every size is sold out, and so the item is. */
 const nothingToChoose = (modifiers) => (Array.isArray(modifiers) ? modifiers : [])
   .some((group) => group.required === true && optionsOf(group).length > 0 && optionsOf(group).every((option) => option.sold_out === true));
-/** (Where an item was read without its options, only its own stock is asked.) */
-const inStock = (item) => item.in_stock !== false && (!tracked(item) || item.stock_quantity > 0) && !nothingToChoose(item.modifiers);
+/**
+ * Whether it can be had: also not where its batch is over (batch.js), for whoever reads the item's `details`. (Where an item was read without its
+ * options, only its own stock is asked.)
+ */
+const inStock = (item) => item.in_stock !== false && (!tracked(item) || item.stock_quantity > 0) && !nothingToChoose(item.modifiers)
+  && !batches.isOver(item) && !batches.isUncounted(item);
 const lowStock = (item) => inStock(item) && tracked(item) && item.stock_quantity <= 3;
 /** Counted by hand, and nothing about the item has changed for a week: it may have run out since. A register keeps its own. */
 const oldCount = (item, nowMs = Date.now()) => inStock(item) && tracked(item) && !item.external_provider
@@ -102,8 +107,9 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
     const decorated = rows.map((item) => {
       // How many are left stays here: the page gets in stock and running low.
       const { category_id: _c, is_orderable: _o, fulfillment_modes: _f, modifiers: _m, track_inventory: _t, stock_quantity: _q, in_stock: _s,
-        prep_minutes: _p, available_at_location_ids: _l, external_provider: _e, updated_at: _u, ...row } = item;
+        prep_minutes: _p, available_at_location_ids: _l, external_provider: _e, updated_at: _u, details: _d, ...row } = item;
       const at = soldAt(item);
+      const batch = batches.publicView(item);
       return {
         ...row,
         category_id: item.category_id || null,
@@ -120,6 +126,7 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
         ...(oldCount(item) ? { stock_unsure: true } : {}),
         prep_minutes: Number.isSafeInteger(item.prep_minutes) ? item.prep_minutes : null,
         modifiers: publicModifiers(item.modifiers),
+        ...(batch ? { batch } : {}),
       };
     });
     const pickup = locations.find((l) => l.id === (profile?.primary_location_id || read.profile.primary_location_id))
@@ -202,7 +209,8 @@ function itemWrites(body, current = {}) {
 function teamItem(item) {
   if (!item) return item;
   const { search_tsv: _search, ...rest } = item;
-  return { ...rest, low_stock: lowStock(rest) };
+  const batch = batches.teamView(rest);
+  return { ...rest, low_stock: lowStock(rest), ...(batch ? { batch } : {}) };
 }
 
 module.exports = { forPage, publicModifiers, itemKeys, checkItem, itemWrites, teamItem, inStock, lowStock, oldCount, nothingToChoose, keepSoldOut, KEYS, MAX_PAGE_ITEMS };

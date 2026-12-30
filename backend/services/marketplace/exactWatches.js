@@ -26,7 +26,7 @@ const { MOST, start, changeExactly } = require('./watchPlaces');
 
 const WISHES = Object.freeze(['stock', 'price', 'pickup']);
 const ITEM_COLUMNS = 'id, business_user_id, name, status, is_orderable, price_cents, modifiers, in_stock, track_inventory, stock_quantity, '
-  + 'fulfillment_modes, prep_minutes, available_at_location_ids';
+  + 'fulfillment_modes, prep_minutes, available_at_location_ids, details';
 // A check that found nothing new is written down at most this often.
 const WRITE_AGAIN_MS = 25 * 60 * 1000;
 // What no row here shows (a block, a payout account) is found by asking again after so long, not all of them in one run.
@@ -72,10 +72,12 @@ async function factsOf(watches) {
       || (exact.wish === 'price' && !(item.price_cents <= exact.cents));
     return {
       cant,
-      mark: cant ? null : [item.price_cents, item.modifiers, item.fulfillment_modes, item.prep_minutes, item.available_at_location_ids, shop.commerce_settings],
+      mark: cant ? null : [item.price_cents, item.modifiers, item.fulfillment_modes, item.prep_minutes, item.available_at_location_ids, shop.commerce_settings, ...(item.details?.batch ? [item.details.batch.from, item.details.batch.until] : [])],
       slots: () => {
-        const key = `${exact.shop}:${exact.at}:${item.prep_minutes}`;
-        if (!lists.has(key)) lists.set(key, orders().pickupSlots(exact.shop, { locationId: exact.at, prepMinutes: item.prep_minutes }));
+        // Only one with a batch has times of its own.
+        const own = item.details?.batch ? [item.id] : [];
+        const key = `${exact.shop}:${exact.at}:${item.prep_minutes}:${own}`;
+        if (!lists.has(key)) lists.set(key, orders().pickupSlots(exact.shop, { locationId: exact.at, prepMinutes: item.prep_minutes, itemIds: own }));
         return lists.get(key);
       },
     };
@@ -101,7 +103,7 @@ async function look(userId, exact) {
     if (exact.wish === 'pickup') {
       const { data: item, error } = await supabaseAdmin.from('BusinessCatalogItem').select('prep_minutes').eq('id', exact.item).maybeSingle();
       if (error) throw new Error(`Failed to read the item: ${error.message}`);
-      slot = openSlot(await orders().pickupSlots(exact.shop, { locationId: exact.at, prepMinutes: item?.prep_minutes }), exact.day);
+      slot = openSlot(await orders().pickupSlots(exact.shop, { locationId: exact.at, prepMinutes: item?.prep_minutes, itemIds: [exact.item] }), exact.day);
     }
     const seen = await orders().preview(exact.shop, { ...bag, ...(slot ? { scheduled_for_at: slot.start_at, pickup_window_end_at: slot.end_at } : {}) }, { id: userId });
     const stop = seen.warnings.find((warning) => NEVER.has(warning.code));
@@ -230,7 +232,7 @@ async function startItem({ userId, itemId, optionIds = [], locationId = null, wi
     }
   };
   const { selected } = await answer(async () => require('../businessCommerce/pricing').chosenOptions(item, optionIds, { soldOutToo: true }));
-  const place = await answer(() => orders().pickupSlots(item.business_user_id, { locationId }));
+  const place = await answer(() => orders().pickupSlots(item.business_user_id, { locationId, itemIds: item.details?.batch ? [item.id] : [] }));
   const zone = place.timezone || DEFAULT_ZONE;
   if (wish === 'pickup' && !place.scheduled_pickup_enabled) throw refused("This shop doesn't take orders for a later time.", 'WATCH_DAY');
   const until = wish === 'pickup' ? pickupDay(day, zone) : undefined;
