@@ -444,7 +444,8 @@ async function afterSomeRefund(order) {
     if (!(back > 0)) return true;
     // A gift card that was voided can take nothing back (as in orders.refundWithGiftCard): then the bank card's part is all of it.
     const cardAll = !order.payment_id || Boolean(own && own.refunded_amount >= own.amount_total);
-    const all = cardAll && (giftBack >= giftPaid || await cardVoided(order));
+    // Not `cardVoided`, which takes a card it can't read for one that stands: here that is asked again.
+    const all = cardAll && (giftBack >= giftPaid || (await giftCards.readCard(order.gift_card_id))?.status === 'voided');
     const said = await loyalty.lower({ businessUserId: order.business_user_id, userId: order.customer_user_id, sourceRef: `order:${order.id}`,
       saleCents: all ? 0 : Math.max(0, order.subtotal_cents - (order.discount_cents || 0) - back) });
     // A card that counts orders keeps its stamp until all of the money is back.

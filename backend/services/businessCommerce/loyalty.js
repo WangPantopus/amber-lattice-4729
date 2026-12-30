@@ -444,7 +444,7 @@ async function isNoted({ businessUserId, userId, ref }) {
   return (data?.recent_events || []).some((e) => e.ref === ref);
 }
 
-// From when a refund of a part lowers what a sale counts for: the first time a server with this ran. What was earned with money that
+// From when a refund of a part lowers what a sale counts for: the start of the first server with this. What was earned with money that
 // went back before then stays as it is. Kept with the job's row, so it is one time for every server (jobs/jobLock.js).
 const REFUND_JOB = 'punch-card-refunds';
 let refundsFrom = null;
@@ -452,7 +452,8 @@ async function refundsCountFrom() {
   if (refundsFrom) return refundsFrom;
   const { readStateOrThrow, writeState } = require('../../jobs/jobLock');
   const kept = (await readStateOrThrow(REFUND_JOB))?.from;
-  if (!kept && !await writeState(REFUND_JOB, { from: new Date().toISOString() })) throw new Error("the start couldn't be kept");
+  // When this server started, not now: what asks first may be the first refund itself.
+  if (!kept && !await writeState(REFUND_JOB, { from: new Date(Date.now() - process.uptime() * 1000).toISOString() })) throw new Error("the start couldn't be kept");
   // Read again: of two servers that begin at once, the later one's is kept, a moment apart.
   const from = kept || (await readStateOrThrow(REFUND_JOB))?.from;
   if (!from) throw new Error("the start couldn't be read");
