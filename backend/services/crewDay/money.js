@@ -600,10 +600,12 @@ async function letGo(booking) {
       await patchExtra(booking.id, (extra) => ({ ...extra, holds: (extra.holds || []).filter((h) => !apart.some((gone) => gone.invoice_id === h.invoice_id)) }));
     }
     if (booking.invoice_id && !['paid', 'refunded'].includes(booking.status)) {
-      // The visit first, then the bank: it never says that its card holds once that isn't so. What the bank doesn't answer is found again (allKnown, releaseStrays).
+      // Paid for its work, and the visit doesn't know yet: that is no hold any more, and the charge finds it.
+      if (booking.hold_state === 'placed' && !unworked(booking) && (await rail().readInvoice(booking.invoice_id))?.status === 'paid') return;
+      // The visit first, then the bank: it never says that its card holds once that isn't so. It remembers the hold until the bank itself has said that nothing
+      // stands or was taken (dropLost): the money may have gone through with the answer lost.
       const free = { invoice_id: null, hold_state: null, hold_expires_at: null, hold_failure: null, hold_fix_by: null };
-      const lost = booking.hold_state === 'placed' && (booking.proposal?.letting_go?.lost || (await endedInvoices([booking.invoice_id], { paid: unworked(booking) })).has(booking.invoice_id));
-      if (lost && await dropLost(booking, free)) return;
+      if (booking.hold_state === 'placed' && await dropLost(booking, free)) return;
       await patch(booking.id, free, (q) => q.eq('invoice_id', booking.invoice_id));
       await closeInvoice(booking.invoice_id);
     } else if (booking.hold_state) {
