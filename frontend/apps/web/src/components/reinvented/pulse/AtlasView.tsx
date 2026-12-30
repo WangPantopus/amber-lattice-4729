@@ -196,14 +196,18 @@ export default function AtlasView({
   }, [atlas.data]);
   // Held as state: the end marker goes while searching or on Posts and is drawn again after, and the watch moves to it.
   const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = atlas;
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage, refetch } = atlas;
+  const cursorGone = isFetchNextPageError && (atlas.error as { code?: string } | null)?.code === 'INVALID_CURSOR';
+  useEffect(() => {
+    if (cursorGone) void refetch();
+  }, [cursorGone, refetch]);
   useEffect(() => {
     const el = sentinel;
-    if (!el || !hasNextPage) return undefined;
+    if (!el || !hasNextPage || isFetchNextPageError) return undefined;
     const watch = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && !isFetchingNextPage && void fetchNextPage(), { rootMargin: '400px 0px' });
     watch.observe(el);
     return () => watch.disconnect();
-  }, [sentinel, hasNextPage, isFetchingNextPage, fetchNextPage, days.length]);
+  }, [sentinel, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage, days.length]);
 
   if (shelf === 'posts')
     return (
@@ -221,7 +225,7 @@ export default function AtlasView({
         </div>
       </div>
     );
-  if (atlas.isError && !isSwitchedOff(atlas.error))
+  if (atlas.isError && !isSwitchedOff(atlas.error) && !atlas.data)
     return (
       <div className="rp-atlas">
         {shelves}
@@ -267,6 +271,14 @@ export default function AtlasView({
       ))}
       {!searching && <div ref={setSentinel} className="rp-sentinel" />}
       {!searching && isFetchingNextPage && <p className="rp-muted rp-center">Loading more…</p>}
+      {!searching && isFetchNextPageError && !isFetchingNextPage && !cursorGone && (
+        <div className="rp-empty">
+          <p>Couldn’t load more.</p>
+          <button type="button" className="rp-button" onClick={() => void fetchNextPage()}>
+            Try again
+          </button>
+        </div>
+      )}
     </div>
   );
 }

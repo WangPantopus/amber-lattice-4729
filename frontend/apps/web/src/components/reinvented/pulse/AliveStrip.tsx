@@ -21,13 +21,14 @@ interface Props {
 function LiveCard({ moment: m, band, onOpen }: { moment: ListMoment; band: string | null; onOpen(): void }) {
   const picture = m.kind === 'video' ? m.poster_url : m.kind === 'photo' ? m.media_url : null;
   const temp = m.weather && typeof m.weather.temp_f === 'number' ? ` · ${Math.round(m.weather.temp_f)}°F` : '';
+  const authorName = m.author?.name || 'Someone';
   return (
     <button
       type="button"
       className="rp-alive-card rp-alive-live"
       style={!picture ? { background: colors[m.background || 'teal'] } : undefined}
       onClick={onOpen}
-      aria-label={`${m.author.name}, live from here${temp ? `, ${Math.round(m.weather!.temp_f)} degrees` : ''}${m.place_label ? `, ${m.place_label}` : ''}`}
+      aria-label={`${authorName}, live from here${temp ? `, ${Math.round(m.weather!.temp_f)} degrees` : ''}${m.place_label ? `, ${m.place_label}` : ''}`}
     >
       {picture ? <img src={picture} alt="" loading="lazy" /> : m.kind === 'text' ? <span className="rp-alive-text">{m.text}</span> : null}
       <span className="rp-alive-pill">
@@ -35,7 +36,7 @@ function LiveCard({ moment: m, band, onOpen }: { moment: ListMoment; band: strin
         Live{temp}
       </span>
       <span className="rp-alive-foot">
-        <strong>{m.author.name}</strong>
+        <strong>{authorName}</strong>
         <span>{[m.place_label, band].filter(Boolean).join(' · ')}</span>
       </span>
     </button>
@@ -70,10 +71,11 @@ function ScheduledCard({ moment: m, now, onOpen }: { moment: ListMoment; now: nu
 }
 
 function PersonRing({ ring, onOpen }: { ring: Ring; onOpen(): void }) {
+  const authorName = ring.author?.name || 'Someone';
   return (
-    <button type="button" className="rp-alive-person" onClick={onOpen} aria-label={`${ring.author.name}’s Moments${ring.unseen_count ? `, ${ring.unseen_count} new` : ''}`}>
-      <MomentFace author={ring.author} fresh={ring.unseen_count > 0} segments={ring.moments.length} />
-      <span>{ring.author.name.split(' ')[0]}</span>
+    <button type="button" className="rp-alive-person" onClick={onOpen} aria-label={`${authorName}’s Moments${ring.unseen_count ? `, ${ring.unseen_count} new` : ''}`}>
+      {ring.author && <MomentFace author={ring.author} fresh={ring.unseen_count > 0} segments={ring.moments.length} />}
+      <span>{authorName.split(' ')[0]}</span>
     </button>
   );
 }

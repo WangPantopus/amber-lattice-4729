@@ -876,12 +876,21 @@ function PostCard({
 }
 
 export default React.memo(PostCard, (prev, next) => {
+  const prevPost = prev.post as Post & { userSignal?: string | null; signals?: unknown };
+  const nextPost = next.post as Post & { userSignal?: string | null; signals?: unknown };
   return prev.post.id === next.post.id
     && prev.post.updated_at === next.post.updated_at
+    && prev.post.state === next.post.state
+    && prev.post.title === next.post.title
+    && prev.post.is_edited === next.post.is_edited
+    && prev.post.tags === next.post.tags
+    && prev.post.media_urls === next.post.media_urls
     && prev.post.like_count === next.post.like_count
     && prev.post.userHasLiked === next.post.userHasLiked
     && prev.post.userReaction === next.post.userReaction
     && prev.post.reactions === next.post.reactions
+    && prevPost.userSignal === nextPost.userSignal
+    && prevPost.signals === nextPost.signals
     && prev.post.comment_count === next.post.comment_count
     && prev.post.userHasSaved === next.post.userHasSaved
     && prev.post.userHasReposted === next.post.userHasReposted
@@ -899,6 +908,8 @@ export default React.memo(PostCard, (prev, next) => {
     && prev.surface === next.surface
     && prev.kindSaid === next.kindSaid
     && prev.kindName === next.kindName
+    && prev.overMedia === next.overMedia
+    && prev.coverMark === next.coverMark
     && prev.onLike === next.onLike
     && prev.onReact === next.onReact
     && prev.onComment === next.onComment
@@ -913,5 +924,6 @@ export default React.memo(PostCard, (prev, next) => {
     && prev.onNotHelpful === next.onNotHelpful
     && prev.onRepost === next.onRepost
     && prev.onUndoRepostRow === next.onUndoRepostRow
+    && prev.onSolved === next.onSolved
     && prev.onDismissSeeded === next.onDismissSeeded;
 });

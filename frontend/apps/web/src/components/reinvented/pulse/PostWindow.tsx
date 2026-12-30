@@ -88,6 +88,8 @@ export default function PostWindow({
   const at = useRef<{ x: number; y: number } | null>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const dragOffRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => dragOffRef.current?.(), []);
   // 12 px under the top line, as the list window (topInset runs 8 px below the line; round 20: the window sat 20 and 32 under).
   const top = topInset + 4;
   const hasColumn = kind !== 'post' && !!column;
@@ -222,6 +224,7 @@ export default function PostWindow({
         // Still open (in development React runs the effect again on the same window), or another window took over (a board's
         // piece, the board after it): that window has the focus, nothing to give back yet.
         if (el.isConnected || document.querySelector('.rp-postwin')) return;
+        outerOpened = null;
         const at = back();
         setTimeout(() => {
           const now = document.activeElement;
@@ -311,6 +314,13 @@ export default function PostWindow({
     const trail: { y: number; t: number }[] = [{ y: y0, t: t0 }];
     const el = box.current;
     if (el) el.dataset.dragging = '';
+    const detach = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (el) delete el.dataset.dragging;
+      if (dragOffRef.current === detach) dragOffRef.current = null;
+    };
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== id) return;
       trail.push({ y: ev.clientY, t: ev.timeStamp });
@@ -319,10 +329,7 @@ export default function PostWindow({
     };
     const up = (ev: PointerEvent) => {
       if (ev.pointerId !== id) return;
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
-      if (el) delete el.dataset.dragging;
+      detach();
       if (ev.type === 'pointercancel') return;
       const dy = ev.clientY - y0,
         dx = ev.clientX - x0,
@@ -338,6 +345,8 @@ export default function PostWindow({
       // below the bottom with its reply bar cut): the iPhone's rule of #5354.
       if (at.current) draw(inside(at.current.x, at.current.y));
     };
+    dragOffRef.current?.();
+    dragOffRef.current = detach;
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);

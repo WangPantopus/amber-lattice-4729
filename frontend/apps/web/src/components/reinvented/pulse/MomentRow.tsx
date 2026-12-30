@@ -160,7 +160,8 @@ function MomentRow({
   const point = !m.no_location && m.latitude != null && m.longitude != null ? { latitude: m.latitude, longitude: m.longitude } : null;
   const distance = look === 'lead' && from && point && !m.show_area ? away(from, point) : null;
   const picture = m.kind === 'video' ? m.poster_url : m.media_url;
-  const who = m.author.first_name || m.author.name;
+  const authorName = m.author?.name || 'Someone';
+  const who = m.author?.first_name || authorName;
   const mine = isSignal(m.my_signal) ? m.my_signal : null;
   const mentions = layered.mentions;
   const replies = repliesOf(m);
@@ -193,20 +194,20 @@ function MomentRow({
   };
   const byline = (
     <p className="rp-moment-by">
-      {opensProfile(m.author) ? (
+      {m.author && opensProfile(m.author) ? (
         <button
           type="button"
           className="rp-moment-author"
           onClick={() => void openAuthor()}
           aria-busy={opening || undefined}
-          aria-label={`Open ${m.author.name}’s profile`}
+          aria-label={`Open ${authorName}’s profile`}
         >
           <MomentFace author={m.author} fresh={!m.seen} />
           <strong>{who}</strong>
         </button>
       ) : (
         <>
-          <MomentFace author={m.author} fresh={!m.seen} />
+          {m.author && <MomentFace author={m.author} fresh={!m.seen} />}
           <strong>{who}</strong>
         </>
       )}
@@ -218,7 +219,7 @@ function MomentRow({
       className="rp-moment"
       data-look={look}
       data-stack={stacked || undefined}
-      aria-label={`${m.author.name}’s ${stacked ? `${stackCount} Moments` : 'Moment'}${spokenLeft ? `, ${spokenLeft}` : ''}`}
+      aria-label={`${authorName}’s ${stacked ? `${stackCount} Moments` : 'Moment'}${spokenLeft ? `, ${spokenLeft}` : ''}`}
     >
       <div className="rp-moment-frame">
         <div className="rp-moment-window" role="button" tabIndex={0} onClick={open} onKeyDown={onKey}>
@@ -237,7 +238,7 @@ function MomentRow({
             ) : pair && picture ? (
               <BeforeAfter src={picture} item={pair} still />
             ) : picture ? (
-              <img src={picture} alt={caption || `${m.author.name}’s ${m.kind === 'video' ? 'video' : 'photo'}`} loading="lazy" />
+              <img src={picture} alt={caption || `${authorName}’s ${m.kind === 'video' ? 'video' : 'photo'}`} loading="lazy" />
             ) : null}
             {stamps.length > 0 && (
               <div className="rp-moment-stamps">
@@ -297,7 +298,7 @@ function MomentRow({
               controls
               autoPlay
               playsInline
-              aria-label={caption || `${m.author.name}’s video`}
+              aria-label={caption || `${authorName}’s video`}
               style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', background: '#000' }}
             />
           )}

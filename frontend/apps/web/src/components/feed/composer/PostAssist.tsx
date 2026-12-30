@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Image as ImageIcon, Loader2, Sparkles, Undo2 } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { PostType } from '@pantopus/api';
@@ -62,8 +62,9 @@ function valuesOf(f: PostFormState): AssistValues {
  * when it was taken) behind. Null when this browser can't decode it (HEIC outside Safari).
  */
 async function suggestionPhoto(file: File): Promise<Blob | null> {
+  let bitmap: ImageBitmap | null = null;
   try {
-    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
     const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
@@ -73,10 +74,11 @@ async function suggestionPhoto(file: File): Promise<Blob | null> {
     context.fillStyle = 'white';
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
     return await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
   } catch {
     return null;
+  } finally {
+    bitmap?.close();
   }
 }
 
@@ -122,6 +124,17 @@ export function usePostAssist(
   const [applied, setApplied] = useState<AssistValues | null>(null);
   const latest = useRef(f);
   latest.current = f;
+  const seqRef = useRef(0);
+  const writingRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      seqRef.current += 1;
+      writingRef.current = false;
+    };
+  }, []);
 
   // Undo stays until the person edits the suggestion.
   const canUndo = before !== null && applied !== null && ASSIST_FIELDS.every((key) => f[key] === applied[key]);
@@ -131,11 +144,13 @@ export function usePostAssist(
     || (target.postType === 'event' && f.eventVenue.trim()) || (target.postType === 'deal' && f.dealBusinessName.trim()));
 
   const suggest = useCallback(async (added: File[] = []) => {
-    if (assist.kind === 'writing') return;
+    if (writingRef.current) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setAssist({ kind: 'failed', message: 'You’re offline. Try again when you’re back online.' });
       return;
     }
+    const seq = ++seqRef.current;
+    writingRef.current = true;
     // "Try again" right after a suggestion starts over from what the person wrote, not from the suggestion.
     const written = canUndo && before ? before : valuesOf(latest.current);
     const fields: AIPostSuggestionRequest = {
@@ -151,11 +166,13 @@ export function usePostAssist(
     setAssist({ kind: 'writing' });
     try {
       const photos = (await Promise.all(images.map(suggestionPhoto))).filter((photo): photo is Blob => photo !== null);
+      if (!mountedRef.current || seq !== seqRef.current) return;
       if (images.length > 0 && photos.length === 0 && !hasWords(fields)) {
         setAssist({ kind: 'failed', message: UNREADABLE });
         return;
       }
       const { suggestion, note } = await api.ai.suggestPost(fields, photos);
+      if (!mountedRef.current || seq !== seqRef.current) return;
       const now = valuesOf(latest.current);
       const next = suggestedValues(now, suggestion, target);
       for (const key of ASSIST_FIELDS) {
@@ -166,11 +183,16 @@ export function usePostAssist(
       setApplied(next);
       setAssist({ kind: 'suggested', note: note?.trim() || null });
     } catch (e) {
+      if (!mountedRef.current || seq !== seqRef.current) return;
       setAssist({ kind: 'failed', message: e instanceof Error && e.message ? e.message : FALLBACK });
+    } finally {
+      if (seq === seqRef.current) writingRef.current = false;
     }
-  }, [assist.kind, before, canUndo, setField, target]);
+  }, [before, canUndo, setField, target]);
 
   const undo = useCallback(() => {
+    seqRef.current += 1;
+    writingRef.current = false;
     if (!before) return;
     for (const key of ASSIST_FIELDS) setField(key, before[key]);
     setBefore(null);
@@ -179,6 +201,8 @@ export function usePostAssist(
   }, [before, setField]);
 
   const reset = useCallback(() => {
+    seqRef.current += 1;
+    writingRef.current = false;
     setBefore(null);
     setApplied(null);
     setAssist({ kind: 'idle' });

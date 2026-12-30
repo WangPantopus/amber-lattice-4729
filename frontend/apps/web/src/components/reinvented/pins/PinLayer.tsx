@@ -68,16 +68,44 @@ function readHidden() {
     }
   return hiddenAll;
 }
+const MAX_PIN_UI_ENTRIES = 64;
+function prunePinStore() {
+  while (states.size > MAX_PIN_UI_ENTRIES) {
+    const oldest = states.keys().next().value;
+    if (oldest === undefined) break;
+    states.delete(oldest);
+    snapshots.delete(oldest);
+  }
+  while (snapshots.size > MAX_PIN_UI_ENTRIES) {
+    const oldest = snapshots.keys().next().value;
+    if (oldest === undefined) break;
+    snapshots.delete(oldest);
+  }
+}
 function snapshot(id: string): string {
   const s = { ...(states.get(id) || { dropping: false, spot: null, open: null }), hidden: readHidden() };
   const next = JSON.stringify(s);
   // The same string while nothing changed, so React sees no change.
-  if (snapshots.get(id) !== next) snapshots.set(id, next);
+  if (snapshots.get(id) !== next) {
+    snapshots.set(id, next);
+    prunePinStore();
+  }
   return snapshots.get(id)!;
 }
 function setUi(id: string, patch: Partial<Omit<PinUi, 'hidden'>>) {
-  states.set(id, { ...(states.get(id) || { dropping: false, spot: null, open: null }), ...patch });
+  const merged = { ...(states.get(id) || { dropping: false, spot: null, open: null }), ...patch };
+  if (!merged.dropping && !merged.spot && !merged.open) {
+    states.delete(id);
+    snapshots.delete(id);
+  } else {
+    states.set(id, merged);
+    prunePinStore();
+  }
   listeners.forEach((l) => l());
+}
+function clearUi(id: string) {
+  const had = states.delete(id) || snapshots.delete(id);
+  if (had) listeners.forEach((l) => l());
 }
 function setHidden(next: boolean) {
   hiddenAll = next;
@@ -180,7 +208,7 @@ export default function PinLayer({ moment }: { moment: Moment }) {
   const layer = useRef<HTMLDivElement>(null);
   useEffect(
     () => () => {
-      setUi(moment.id, { dropping: false, spot: null, open: null });
+      clearUi(moment.id);
       // A voice pin still playing stops with its Moment: it went on over the next Moment, and after the viewer closed.
       playing?.pause();
       playing = null;
@@ -248,6 +276,7 @@ export function PinControls({ moment }: { moment: Moment }) {
     [reporting, setReporting] = useState(false),
     [error, setError] = useState(''),
     [note, setNote] = useState('');
+  const busyRef = useRef(false);
   // One id for one drop of this pin on this spot, kept across a retry and new for another pin: a pin whose answer was
   // lost is then kept once by the server, not once more with each try.
   const attempt = useRef<{ moment: string; x: number; y: number; what: string | Blob; id: string } | null>(null);
@@ -262,7 +291,8 @@ export function PinControls({ moment }: { moment: Moment }) {
     });
   async function drop(body: { kind: 'reaction'; signal: string } | { kind: 'voice'; blob: Blob; ms: number }) {
     const spot = ui.spot;
-    if (!spot || busy) return;
+    if (!spot || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError('');
     try {
@@ -298,10 +328,14 @@ export function PinControls({ moment }: { moment: Moment }) {
       if (isSwitchedOff(e)) void reread();
       setError(errorWords(e));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
   async function remove(pin: Pin) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
     setError('');
     try {
       await del(`/api/reinvented/moments/${encodeURIComponent(moment.id)}/replies/${encodeURIComponent(pin.id)}`);
@@ -314,9 +348,15 @@ export function PinControls({ moment }: { moment: Moment }) {
       // Already gone (removed by its writer, or from the replies): the pins are read again, and it leaves the picture.
       if ((e as { statusCode?: number } | null)?.statusCode === 404) void client.invalidateQueries({ queryKey: key });
       setError(errorWords(e));
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   }
   async function report(pin: Pin, reason: string) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
     setError('');
     try {
       await post(`/api/reinvented/moments/${encodeURIComponent(moment.id)}/replies/${encodeURIComponent(pin.id)}/report`, { reason });
@@ -326,6 +366,9 @@ export function PinControls({ moment }: { moment: Moment }) {
     } catch (e) {
       if (isSwitchedOff(e)) void reread();
       setError(errorWords(e));
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   }
   const chosen = list.find((p) => p.id === ui.open) || null;

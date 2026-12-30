@@ -44,13 +44,16 @@ import type { StudioViewerSlots } from '@/components/reinvented/viewer/slots';
 import { shareStore } from '@/components/chat/send/share-store';
 
 type Sheet = 'menu' | 'report' | 'mute' | 'block' | 'delete' | 'seen' | 'react' | 'order' | null;
+export type MomentCloseReason = 'auto' | 'next' | 'user';
+export type MomentStepReason = 'auto' | 'user';
+
 interface Props {
   id: string;
   account: string;
   ids: string[];
   wide: boolean;
-  onClose(): void;
-  onSelect(id: string): void;
+  onClose(reason?: MomentCloseReason): void;
+  onSelect(id: string, reason?: MomentStepReason): void;
   onSeen(id: string): void;
   onWatchedPlace(point: Point | null): void;
   onRemove(id: string, author?: string): void;
@@ -125,12 +128,19 @@ export default function MomentViewer(props: Props) {
   const [holding, setHolding] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [typing, setTyping] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const progressBarRef = useRef<HTMLElement | null>(null);
+  const progressValueRef = useRef(0);
+  const setProgressBar = useCallback((value: number) => {
+    const clamped = Math.max(0, Math.min(1, value));
+    progressValueRef.current = clamped;
+    if (progressBarRef.current) progressBarRef.current.style.transform = `scaleX(${clamped})`;
+  }, []);
   const [ready, setReady] = useState(false);
   const [muted, setMuted] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const [mediaFailed, setMediaFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [note, setNote] = useState('');
   const [reply, setReply] = useState('');
   const [room, setRoom] = useState('');
@@ -195,10 +205,10 @@ export default function MomentViewer(props: Props) {
   });
   const index = ids.indexOf(id);
   const step = useCallback(
-    (direction: number) => {
+    (direction: number, source: MomentCloseReason = 'user') => {
       const next = ids[index + direction];
-      if (next) onSelect(next);
-      else if (direction > 0) onClose();
+      if (next) onSelect(next, source === 'auto' ? 'auto' : 'user');
+      else if (direction > 0) onClose(source);
     },
     [ids, index, onClose, onSelect],
   );
@@ -242,18 +252,18 @@ export default function MomentViewer(props: Props) {
       const at = performance.now();
       elapsed.current += at - last;
       last = at;
-      setProgress(Math.min(elapsed.current / 6000, 1));
+      setProgressBar(Math.min(elapsed.current / 6000, 1));
       if (elapsed.current >= 6000) {
         // A dot, a pin, the replies or a voice opened in this last moment holds the Moment. The layers keep that in
         // flags of their own, which this screen reads only when it next draws: asked here too, so the Moment never
         // moves on (and closes the panel just opened) between the tap and that draw.
         if (moment && props.studio?.holds(moment, account)) return;
         clearInterval(timer);
-        step(1);
+        step(1, 'auto');
       }
     }, 70);
     return () => clearInterval(timer);
-  }, [present, halt, step, moment?.kind, moment?.state, loop]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [present, halt, step, setProgressBar, moment?.kind, moment?.state, loop]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (
@@ -268,13 +278,13 @@ export default function MomentViewer(props: Props) {
       if (e.key === 'Escape') {
         e.preventDefault();
         if (sheet) setSheet(null);
-        else onClose();
+        else onClose('user');
       }
       if (sheet || busy || (wide && e.target instanceof Element && !e.target.closest('.mo-viewer-dock')))
         return;
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault();
-        step(e.key === 'ArrowLeft' ? -1 : 1);
+        step(e.key === 'ArrowLeft' ? -1 : 1, e.key === 'ArrowRight' ? 'next' : 'user');
       }
       if (e.code === 'Space' && !(e.target instanceof HTMLButtonElement)) {
         e.preventDefault();
@@ -286,7 +296,8 @@ export default function MomentViewer(props: Props) {
   }, [sheet, busy, onClose, step, wide]);
 
   const act = async (fn: () => Promise<void>) => {
-    if (busy) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setNote('');
     try {
@@ -294,6 +305,7 @@ export default function MomentViewer(props: Props) {
     } catch (error) {
       setNote(messageOf(error, 'Please try again.'));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -321,13 +333,13 @@ export default function MomentViewer(props: Props) {
     <section className="mo-view" aria-label="Moment viewer">
       {!moment ? (
         <div className="mo-watch-state">
-          <button className="mo-v-close" aria-label="Close viewer" onClick={onClose}>
+          <button className="mo-v-close" aria-label="Close viewer" onClick={() => onClose('user')}>
             <X />
           </button>
           <Eye size={32} />
           <h2>{statusText}</h2>
           {query.isError && <button onClick={() => void query.refetch()}>Try again</button>}
-          <button onClick={onClose}>Back to Moments</button>
+          <button onClick={() => onClose('user')}>Back to Moments</button>
         </div>
       ) : (
         <>
@@ -350,13 +362,14 @@ export default function MomentViewer(props: Props) {
               if (!g) return;
               const dx = e.clientX - g.x,
                 dy = e.clientY - g.y;
-              if (dy > 70 && dy > Math.abs(dx)) onClose();
-              else if (Math.abs(dx) > 50) step(dx < 0 ? 1 : -1);
+              if (dy > 70 && dy > Math.abs(dx)) onClose('user');
+              else if (Math.abs(dx) > 50) step(dx < 0 ? 1 : -1, 'user');
               else if (Date.now() - g.start < 260 && Math.abs(dy) < 12)
                 step(
                   e.clientX - e.currentTarget.getBoundingClientRect().left < e.currentTarget.clientWidth / 3
                     ? -1
                     : 1,
+                  'user',
                 );
             }}
           >
@@ -382,10 +395,10 @@ export default function MomentViewer(props: Props) {
                 preload="auto"
                 onLoadedData={() => setReady(true)}
                 onError={() => setMediaFailed(true)}
-                onEnded={loop ? undefined : () => step(1)}
+                onEnded={loop ? undefined : () => step(1, 'auto')}
                 onTimeUpdate={(e) => {
                   const v = e.currentTarget;
-                  if (!loop && v.duration > 0) setProgress(v.currentTime / v.duration);
+                  if (!loop && v.duration > 0) setProgressBar(v.currentTime / v.duration);
                 }}
               />
             ) : (
@@ -400,7 +413,10 @@ export default function MomentViewer(props: Props) {
             >
               {(ids.length ? ids : [id]).map((s, i) => (
                 <i key={s}>
-                  <b style={{ transform: `scaleX(${i < index ? 1 : s === id ? progress : 0})` }} />
+                  <b
+                    ref={s === id ? progressBarRef : undefined}
+                    style={{ transform: `scaleX(${i < index ? 1 : s === id ? progressValueRef.current : 0})` }}
+                  />
                 </i>
               ))}
             </div>
@@ -455,7 +471,7 @@ export default function MomentViewer(props: Props) {
               <button aria-label="More options" onClick={() => setSheet('menu')}>
                 <Ellipsis />
               </button>
-              <button aria-label="Close viewer" onClick={onClose}>
+              <button aria-label="Close viewer" onClick={() => onClose('user')}>
                 <X />
               </button>
             </div>
@@ -865,10 +881,10 @@ export default function MomentViewer(props: Props) {
       )}
       {wide && moment && !sheet && (
         <div className="mo-pager">
-          <button disabled={index <= 0} aria-label="Previous Moment" onClick={() => step(-1)}>
+          <button disabled={index <= 0} aria-label="Previous Moment" onClick={() => step(-1, 'user')}>
             <ChevronLeft />
           </button>
-          <button aria-label="Next Moment" onClick={() => step(1)}>
+          <button aria-label="Next Moment" onClick={() => step(1, 'next')}>
             <ChevronRight />
           </button>
         </div>
@@ -878,7 +894,7 @@ export default function MomentViewer(props: Props) {
   return wide ? (
     section
   ) : (
-    <MomentDialog label="Watch Moment" className="mo-watch-dialog" onClose={sheet ? closeSheet : onClose}>
+    <MomentDialog label="Watch Moment" className="mo-watch-dialog" onClose={sheet ? closeSheet : () => onClose('user')}>
       {section}
     </MomentDialog>
   );

@@ -54,7 +54,7 @@ export function usePostDetail(postId: string | null, options: { enabled?: boolea
   });
   const commentsQuery = useQuery<PostComment[]>({
     queryKey: commentsKey,
-    queryFn: async () => (await api.posts.getComments(id)).comments || [],
+    queryFn: async ({ signal }) => (await api.posts.getComments(id, undefined, { signal })).comments || [],
     enabled: enabled && !!postId,
     staleTime: POST_FRESH_MS,
   });

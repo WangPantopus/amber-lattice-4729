@@ -171,7 +171,10 @@ export default function NearbyProvidersCard({
   }
 
   const fetchProviders = useCallback(async () => {
-    if (lat == null || lng == null) return;
+    if (lat == null || lng == null) {
+      setLoading(false);
+      return;
+    }
     if (hasFetched.current) return;
     hasFetched.current = true;
 

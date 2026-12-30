@@ -225,7 +225,14 @@ export function pullList(list: HTMLElement, sheet: PullSheet): { arm(on: boolean
     list.removeEventListener('touchmove', onMove);
     list.removeEventListener('wheel', onWheel);
     list.toggleAttribute('data-pull', on);
-    if (!on) return;
+    if (!on) {
+      if (wheel) {
+        window.clearTimeout(wheel.timer);
+        wheel = null;
+      }
+      if (touch) end(true);
+      return;
+    }
     list.addEventListener('touchmove', onMove, { passive: false });
     list.addEventListener('wheel', onWheel, { passive: false });
   };

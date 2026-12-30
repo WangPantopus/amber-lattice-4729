@@ -362,18 +362,20 @@ export default function FeedPage() {
   });
 
   // Trigger infinite scroll when the last virtual item is near the viewport
+  const virtualItems = virtualizer.getVirtualItems();
+  const lastVirtualIndex = virtualItems.at(-1)?.index ?? -1;
   useEffect(() => {
-    const lastItem = virtualizer.getVirtualItems().at(-1);
-    if (!lastItem) return;
+    if (lastVirtualIndex < 0) return;
     if (
-      lastItem.index >= listed.posts.length - 1 &&
+      lastVirtualIndex >= listed.posts.length - 1 &&
       feed.hasMore &&
       !feed.loading &&
-      !feed.loadingMore
+      !feed.loadingMore &&
+      !feed.loadMoreError
     ) {
       feed.loadFeed(false);
     }
-  }, [virtualizer.getVirtualItems(), feed.hasMore, feed.loading, feed.loadingMore, listed.posts.length, feed.loadFeed]);
+  }, [lastVirtualIndex, feed.hasMore, feed.loading, feed.loadingMore, feed.loadMoreError, listed.posts.length, feed.loadFeed]);
 
   // Nearby's posts on screen (the Place list, in a tab that's showing) move the "since you last looked" marker:
   // when they first show, and whenever the tab is shown again (markNearbyFeedSeen keeps it to every 5 minutes).

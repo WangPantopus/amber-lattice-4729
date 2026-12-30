@@ -113,7 +113,15 @@ export function useKeptFilters(account: string | null, time: MapTime, setTime: (
   const [readFor, setReadFor] = useState<string | null>(null);
   const loaded = useRef<string | null>(null);
   useEffect(() => {
-    if (!account || loaded.current === account) return;
+    if (!account) {
+      loaded.current = null;
+      setFilters(NO_FILTERS);
+      setUsed({});
+      setSince(null);
+      setReadFor(null);
+      return;
+    }
+    if (loaded.current === account) return;
     loaded.current = account;
     // This browser tab's own boundary first. The page mounts again on every Back from a post and after any trip to another
     // tab, and each mount read the visit the last one had written a moment before: "New since your last visit" emptied.
@@ -127,24 +135,26 @@ export function useKeptFilters(account: string | null, time: MapTime, setTime: (
     }
     const last = mine ?? store.read(`pantopus.pulse.visit.${account}`);
     const lastVisit = last && Number.isFinite(Date.parse(last)) ? last : null;
+    let nextFilters: Filters = NO_FILTERS;
     try {
       // The When is kept as `when` since All time became the default (2026-12-03). The `time` kept before is not read: a
       // "live" there was most often only the old default, written on the first visit, and would hold the person on Live.
       const kept = JSON.parse(store.read(`pantopus.pulse.filters.${account}`) || 'null') as Partial<Filters & { when: MapTime }> | null;
       if (kept && typeof kept === 'object') {
-        setFilters({
+        nextFilters = {
           kinds: Array.isArray(kept.kinds) ? kept.kinds.filter(isKind) : [],
           from: kept.from === 'connections' ? 'connections' : 'everyone',
           shared: kept.shared === 'connections' ? 'connections' : 'everyone',
           state: Array.isArray(kept.state) ? kept.state.filter((s): s is FilterState => s === 'unanswered' || s === 'room') : [],
           // "New since your last visit" is on only while a last visit is kept here (it sends that time as `since`).
           fresh: kept.fresh === true && !!lastVisit,
-        });
+        };
         if (kept.when && MAP_TIMES.includes(kept.when)) setTime(kept.when);
       }
     } catch {
       /* nothing kept, or unreadable: no filters */
     }
+    setFilters(nextFilters);
     let counts: KindsUsed = {};
     try {
       const u = JSON.parse(store.read(`pantopus.pulse.kinds-used.${account}`) || 'null') as Record<string, unknown> | null;
@@ -170,11 +180,13 @@ export function useKeptFilters(account: string | null, time: MapTime, setTime: (
     setReadFor(account);
   }, [account, setTime]);
   useEffect(() => {
-    if (!account || loaded.current !== account) return;
+    // Wait until state from the load effect has committed (`readFor === account`), otherwise the same commit
+    // where `loaded.current` flips would overwrite saved filters with the initial NO_FILTERS state.
+    if (!account || readFor !== account) return;
     // Do not overwrite the user's saved When preference when First Look widens time automatically for one visit (it widens
     // only from Live, so Live is what was kept).
     store.write(`pantopus.pulse.filters.${account}`, JSON.stringify({ ...filters, when: persistTime ? time : 'live' }));
-  }, [account, filters, time, persistTime]);
+  }, [account, readFor, filters, time, persistTime]);
   // A kind turned on in the card counts once more for this person.
   const countKind = useCallback(
     (k: Kind) => {

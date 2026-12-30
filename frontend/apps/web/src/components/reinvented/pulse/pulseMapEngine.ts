@@ -22,8 +22,15 @@ export interface Spot {
 
 /** One thing drawn at a point: a pin, a ticket or a place sound's mark. */
 export interface Mark {
+  /** Stable identifier for incremental marker reconciliation across map pans/updates. */
+  id?: string;
+  /** Visual fingerprint: when `id` and `sig` match an existing marker, its DOM node is reused in place. */
+  sig?: string;
   point: Point;
-  el: HTMLElement;
+  /** Pre-built element (for callers without incremental reconciliation) or use `build()` for lazy mounting. */
+  el?: HTMLElement;
+  /** Lazily creates the marker element only when a new or visually changed marker is mounted. */
+  build?: () => HTMLElement;
   /** Drawn centred on the point at this size; with none, its own top left sits on the point (a ticket centres itself). */
   size: [number, number] | null;
   /** Where the point sits from the mark's top left, in pixels, when not its centre (a sound's badge sits above right). */
@@ -85,8 +92,8 @@ export interface MapEngine {
   moving(): boolean;
   settle(): void;
   onPointer(move: (s: Spot) => void, leave: () => void, click: (s: Spot) => void): () => void;
-  /** Replaces what's drawn in that group. */
-  draw(group: 'pins' | 'sounds', marks: Mark[]): void;
+  /** Reconciles what's drawn in that group and returns the live element for each mark id. */
+  draw(group: 'pins' | 'sounds', marks: Mark[]): Map<string, HTMLElement>;
   beams(lines: BeamLines[], color: string): void;
   /** The basemap's own light on the globe; the flat map has none (its tiles are dimmed by `--rp-night` instead). */
   light(l: MapLight): void;
@@ -127,6 +134,17 @@ export function openFlat(el: HTMLElement, tiles: (missing: boolean) => void): Ma
   L.control.zoom({ position: 'topright' }).addTo(map);
   const beamLayer = L.layerGroup().addTo(map);
   const groups = { sounds: L.layerGroup().addTo(map), pins: L.layerGroup().addTo(map) };
+  type FlatEntry = {
+    marker: L.Marker;
+    el: HTMLElement;
+    sig: string;
+    lat: number;
+    lng: number;
+    z: number;
+    title: string;
+    onClick: () => void;
+  };
+  const flatEntries: Record<'pins' | 'sounds', Map<string, FlatEntry>> = { pins: new Map(), sounds: new Map() };
   let moving = false;
   map.on('movestart', () => {
     moving = true;
@@ -194,11 +212,53 @@ export function openFlat(el: HTMLElement, tiles: (missing: boolean) => void): Ma
     },
     draw: (group, marks) => {
       const layer = groups[group];
-      layer.clearLayers();
-      for (const mark of marks)
-        L.marker([mark.point.latitude, mark.point.longitude], {
+      const existing = flatEntries[group];
+      const next = new Map<string, FlatEntry>();
+      const elements = new Map<string, HTMLElement>();
+      let anonIdx = 0;
+      for (const mark of marks) {
+        const id = mark.id ?? `__anon_${anonIdx++}`;
+        const canReuse = mark.id !== undefined && mark.sig !== undefined;
+        const prev = canReuse ? existing.get(id) : undefined;
+        if (canReuse && prev && prev.sig === mark.sig) {
+          existing.delete(id);
+          prev.onClick = mark.onClick;
+          if (prev.lat !== mark.point.latitude || prev.lng !== mark.point.longitude) {
+            prev.marker.setLatLng([mark.point.latitude, mark.point.longitude]);
+            prev.lat = mark.point.latitude;
+            prev.lng = mark.point.longitude;
+          }
+          if (prev.z !== mark.z) {
+            prev.marker.setZIndexOffset(mark.z);
+            prev.z = mark.z;
+          }
+          if (prev.title !== mark.title) {
+            const root = prev.marker.getElement();
+            if (root) root.title = mark.title;
+            prev.title = mark.title;
+          }
+          next.set(id, prev);
+          elements.set(id, prev.el);
+          continue;
+        }
+        if (prev) {
+          layer.removeLayer(prev.marker);
+          existing.delete(id);
+        }
+        const el = mark.build ? mark.build() : mark.el!;
+        const entry: FlatEntry = {
+          marker: null as unknown as L.Marker,
+          el,
+          sig: mark.sig ?? '',
+          lat: mark.point.latitude,
+          lng: mark.point.longitude,
+          z: mark.z,
+          title: mark.title,
+          onClick: mark.onClick,
+        };
+        entry.marker = L.marker([mark.point.latitude, mark.point.longitude], {
           icon: L.divIcon({
-            html: mark.el,
+            html: el,
             className: mark.className,
             iconSize: mark.size ?? undefined,
             iconAnchor: mark.anchor ?? (mark.size ? [mark.size[0] / 2, mark.size[1] / 2] : undefined),
@@ -207,8 +267,14 @@ export function openFlat(el: HTMLElement, tiles: (missing: boolean) => void): Ma
           keyboard: true,
           title: mark.title,
         })
-          .on('click', () => mark.onClick())
+          .on('click', () => entry.onClick())
           .addTo(layer);
+        next.set(id, entry);
+        elements.set(id, el);
+      }
+      for (const stale of existing.values()) layer.removeLayer(stale.marker);
+      flatEntries[group] = next;
+      return elements;
     },
     beams: (lines, color) => {
       beamLayer.clearLayers();
@@ -286,14 +352,28 @@ export async function openGlobe(el: HTMLElement, failed: () => void, firstLight:
       /* the basemap without this setting: it stays in its light */
     }
   };
-  const markers: Record<'pins' | 'sounds', GlMarker[]> = { pins: [], sounds: [] };
+  type GlEntry = {
+    marker: GlMarker;
+    box: HTMLDivElement;
+    el: HTMLElement;
+    sig: string;
+    lat: number;
+    lng: number;
+    z: number;
+    title: string;
+    onClick: () => void;
+  };
+  const markers: Record<'pins' | 'sounds', Map<string, GlEntry>> = { pins: new Map(), sounds: new Map() };
   const settled: Array<() => void> = [];
   let beamData: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
   const remove = () => {
     if (gone) return;
     gone = true;
     window.clearTimeout(timer);
-    for (const group of Object.values(markers)) for (const m of group) m.remove();
+    for (const group of Object.values(markers)) {
+      for (const entry of group.values()) entry.marker.remove();
+      group.clear();
+    }
     map.remove();
     host.remove();
   };
@@ -449,8 +529,40 @@ export async function openGlobe(el: HTMLElement, failed: () => void, firstLight:
       };
     },
     draw: (group, marks) => {
-      for (const m of markers[group]) m.remove();
-      markers[group] = marks.map((mark) => {
+      const existing = markers[group];
+      const next = new Map<string, GlEntry>();
+      const elements = new Map<string, HTMLElement>();
+      let anonIdx = 0;
+      for (const mark of marks) {
+        const id = mark.id ?? `__anon_${anonIdx++}`;
+        const canReuse = mark.id !== undefined && mark.sig !== undefined;
+        const prev = canReuse ? existing.get(id) : undefined;
+        if (canReuse && prev && prev.sig === mark.sig) {
+          existing.delete(id);
+          prev.onClick = mark.onClick;
+          if (prev.lat !== mark.point.latitude || prev.lng !== mark.point.longitude) {
+            prev.marker.setLngLat(lngLat(mark.point));
+            prev.lat = mark.point.latitude;
+            prev.lng = mark.point.longitude;
+          }
+          if (prev.z !== mark.z) {
+            prev.box.style.zIndex = String(mark.z);
+            prev.z = mark.z;
+          }
+          if (prev.title !== mark.title) {
+            prev.box.title = mark.title;
+            prev.box.setAttribute('aria-label', mark.title);
+            prev.title = mark.title;
+          }
+          next.set(id, prev);
+          elements.set(id, prev.el);
+          continue;
+        }
+        if (prev) {
+          prev.marker.remove();
+          existing.delete(id);
+        }
+        const el = mark.build ? mark.build() : mark.el!;
         const box = document.createElement('div');
         box.className = mark.className;
         if (mark.size) {
@@ -462,26 +574,42 @@ export async function openGlobe(el: HTMLElement, failed: () => void, firstLight:
         box.setAttribute('aria-label', mark.title);
         box.setAttribute('role', 'button');
         box.tabIndex = 0;
-        box.appendChild(mark.el);
+        box.appendChild(el);
+        const entry: GlEntry = {
+          marker: null as unknown as GlMarker,
+          box,
+          el,
+          sig: mark.sig ?? '',
+          lat: mark.point.latitude,
+          lng: mark.point.longitude,
+          z: mark.z,
+          title: mark.title,
+          onClick: mark.onClick,
+        };
         // The map's own click (a place sound's nearest) is for taps beside the marks, as on the flat map.
         box.addEventListener('click', (e) => {
           e.stopPropagation();
-          mark.onClick();
+          entry.onClick();
         });
         box.addEventListener('keydown', (e) => {
           if (e.key !== 'Enter' && e.key !== ' ') return;
           e.preventDefault();
-          mark.onClick();
+          entry.onClick();
         });
         const anchor = mark.anchor;
-        return new gl.Marker({
+        entry.marker = new gl.Marker({
           element: box,
           anchor: anchor || !mark.size ? 'top-left' : 'center',
           offset: anchor ? [-anchor[0], -anchor[1]] : [0, 0],
         })
           .setLngLat(lngLat(mark.point))
           .addTo(map);
-      });
+        next.set(id, entry);
+        elements.set(id, el);
+      }
+      for (const stale of existing.values()) stale.marker.remove();
+      markers[group] = next;
+      return elements;
     },
     beams: (lines, color) => {
       const features: GeoJSON.Feature[] = [];

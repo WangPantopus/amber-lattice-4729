@@ -86,6 +86,11 @@ export default function PostDetailPanel({
   const { setPost, setComments, postQuery, commentsQuery, unavailable } = detail;
   const loading = open && postQuery.isFetching;
   const [commentPosting, setCommentPosting] = useState(false);
+  const commentPostingRef = useRef(false);
+  const commentDeletingRef = useRef(new Set<string>());
+  const commentLikingRef = useRef(new Set<string>());
+  const likeInFlight = useRef(false);
+  const reactInFlight = useRef(false);
   const [toast, setToast] = useState<{ message: string; action?: FeedToastAction } | null>(null);
   const [repostChooserOpen, setRepostChooserOpen] = useState(false);
   const repostButtonRef = useRef<HTMLButtonElement>(null);
@@ -158,8 +163,9 @@ export default function PostDetailPanel({
     businessId?: string;
     attachment?: api.posts.BusinessReplyAttachmentInput | null;
   }) => {
-    if (!postId) return false;
+    if (!postId || commentPostingRef.current) return false;
     const target = targetVersion.current;
+    commentPostingRef.current = true;
     setCommentPosting(true);
     try {
       const res = await api.posts.addComment(postId, {
@@ -222,12 +228,14 @@ export default function PostDetailPanel({
       showToast(err instanceof Error ? err.message : 'Failed to add comment');
       return false;
     } finally {
+      commentPostingRef.current = false;
       if (target === targetVersion.current) setCommentPosting(false);
     }
   };
 
   const handleDeleteComment = async (commentId: string, deletedIds: ReadonlySet<string>) => {
-    if (!postId) return;
+    if (!postId || commentDeletingRef.current.has(commentId)) return;
+    commentDeletingRef.current.add(commentId);
     const target = targetVersion.current;
     try {
       await api.posts.deleteComment(postId, commentId);
@@ -243,6 +251,8 @@ export default function PostDetailPanel({
       if (target !== targetVersion.current) return;
       console.warn('Failed to delete comment', err);
       showToast('Failed to delete comment');
+    } finally {
+      commentDeletingRef.current.delete(commentId);
     }
   };
 
@@ -261,8 +271,13 @@ export default function PostDetailPanel({
   });
 
   const handleLike = () => {
-    if (!post) return;
-    likeMutation.mutate({ postId: post.id, liked: !post.userHasLiked });
+    if (!post || likeInFlight.current) return;
+    likeInFlight.current = true;
+    likeMutation.mutate({ postId: post.id, liked: !post.userHasLiked }, {
+      onSettled: () => {
+        likeInFlight.current = false;
+      },
+    });
   };
 
   // An emoji on any kind but an event (whose Going is the like above): shown at once, put back if refused.
@@ -286,12 +301,18 @@ export default function PostDetailPanel({
   });
 
   const handleReact = (reaction: string | null) => {
-    if (!post || reactMutation.isPending) return;
-    reactMutation.mutate({ postId: post.id, reaction });
+    if (!post || reactInFlight.current || reactMutation.isPending) return;
+    reactInFlight.current = true;
+    reactMutation.mutate({ postId: post.id, reaction }, {
+      onSettled: () => {
+        reactInFlight.current = false;
+      },
+    });
   };
 
   const handleCommentLike = async (commentId: string) => {
-    if (!postId) return;
+    if (!postId || commentLikingRef.current.has(commentId)) return;
+    commentLikingRef.current.add(commentId);
     const target = targetVersion.current;
     try {
       const comment = comments.find((c) => c.id === commentId);
@@ -304,6 +325,8 @@ export default function PostDetailPanel({
     } catch (err) {
       console.warn('Failed to toggle comment like', err);
       if (target === targetVersion.current) showToast('Failed to update comment like. Please try again.');
+    } finally {
+      commentLikingRef.current.delete(commentId);
     }
   };
 

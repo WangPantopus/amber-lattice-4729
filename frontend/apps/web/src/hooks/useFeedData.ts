@@ -367,57 +367,76 @@ export function useFeedData({
 
   const hasMore = feedQuery.hasNextPage ?? false;
   // A page can come back empty with more to read: the server stops at its row limit while it skips a long run of
-  // muted, hidden or politics posts. The next page is asked at once, and the list keeps showing it's loading (the
-  // skeleton before any post, the spinner after) until a post comes or the list ends.
-  const lastPage = feedQuery.data?.pages.at(-1);
-  const skippingEmptyPage = !!lastPage && !lastPage.posts?.length && hasMore && !feedQuery.isError;
-  const { isFetching, fetchNextPage } = feedQuery;
+  // muted, hidden or politics posts. The next page is asked at once (up to a bounded streak), and the list keeps
+  // showing it's loading until a post comes or the list ends.
+  const MAX_EMPTY_PAGE_SKIPS = 5;
+  const pages = feedQuery.data?.pages ?? [];
+  let trailingEmptyPages = 0;
+  for (let i = pages.length - 1; i >= 0; i -= 1) {
+    if ((pages[i]?.posts?.length ?? 0) === 0) trailingEmptyPages += 1;
+    else break;
+  }
+  const lastPage = pages.at(-1);
+  const skippingEmptyPage =
+    !!lastPage &&
+    !lastPage.posts?.length &&
+    hasMore &&
+    !feedQuery.isError &&
+    trailingEmptyPages < MAX_EMPTY_PAGE_SKIPS;
+  const {
+    isFetching,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    isError: isFeedError,
+    fetchNextPage,
+    refetch,
+  } = feedQuery;
   useEffect(() => {
     if (skippingEmptyPage && !isFetching) void fetchNextPage();
   }, [skippingEmptyPage, isFetching, fetchNextPage]);
   const loading = feedQuery.isPending || (skippingEmptyPage && posts.length === 0);
-  const loadingMore = feedQuery.isFetchingNextPage || skippingEmptyPage;
+  const loadingMore = isFetchingNextPage || skippingEmptyPage;
 
   const retryFeed = useCallback(async () => {
-    if (feedQuery.isFetchNextPageError) {
-      await feedQuery.fetchNextPage({ cancelRefetch: false });
+    if (isFetchNextPageError) {
+      await fetchNextPage({ cancelRefetch: false });
     } else {
-      await feedQuery.refetch({ cancelRefetch: false });
+      await refetch({ cancelRefetch: false });
     }
-  }, [feedQuery]);
+  }, [isFetchNextPageError, fetchNextPage, refetch]);
 
   // Load feed — preserves external signature: loadFeed(reset?: boolean)
   const loadFeed = useCallback(
     async (reset = false) => {
       if (reset) {
         await queryClient.resetQueries({ queryKey: currentKey, exact: true });
-      } else if (feedQuery.hasNextPage && !feedQuery.isFetchingNextPage && !feedQuery.isError) {
-        await feedQuery.fetchNextPage();
+      } else if (hasMore && !isFetchingNextPage && !isFeedError) {
+        await fetchNextPage();
       }
     },
-    [queryClient, currentKey, feedQuery],
+    [queryClient, currentKey, hasMore, isFetchingNextPage, isFeedError, fetchNextPage],
   );
 
   // Infinite scroll — keep sentinel observer for back-compat (P1.5 primary path
   // is virtualizer-driven; this is a fallback).
   useEffect(() => {
-    if (!sentinelRef.current || !hasMore || feedQuery.isError) return;
+    if (!sentinelRef.current || !hasMore || isFeedError) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0].isIntersecting && !loading && !loadingMore && hasMore) {
-          feedQuery.fetchNextPage();
+          void fetchNextPage();
         }
       },
       { rootMargin: '200px' }
     );
     observer.observe(sentinelRef.current);
     return () => observer.disconnect();
-  }, [feedQuery, loading, loadingMore, hasMore]);
+  }, [fetchNextPage, isFeedError, loading, loadingMore, hasMore]);
 
   // ── Cache mutation helpers ─────────────────────────────────
-  const updatePostsInCache = useCallback(
-    (updater: (post: Post) => Post) => {
-      queryClient.setQueryData<InfiniteData<FeedPage>>(currentKey, (old) => {
+  const updatePostsInCacheForKey = useCallback(
+    (targetKey: QueryKey, updater: (post: Post) => Post) => {
+      queryClient.setQueryData<InfiniteData<FeedPage>>(targetKey, (old) => {
         if (!old) return old;
         return {
           ...old,
@@ -428,7 +447,12 @@ export function useFeedData({
         };
       });
     },
-    [queryClient, currentKey],
+    [queryClient],
+  );
+
+  const updatePostsInCache = useCallback(
+    (updater: (post: Post) => Post) => updatePostsInCacheForKey(currentKey, updater),
+    [updatePostsInCacheForKey, currentKey],
   );
 
   const removePostsFromCache = useCallback(
@@ -553,22 +577,26 @@ export function useFeedData({
     }
   }, [surface, filter, viewingLat, viewingLng, gpsTimestamp, userLat, userLng, showToast, prependPostToCache, queryClient]);
 
+  const likingRef = useRef<Set<string>>(new Set());
+
   // ── Like mutation (optimistic with automatic rollback) ──
   const likeMutation = useMutation({
     // The state the person chose goes with the request, so a re-send can't flip it back.
     mutationFn: ({ postId, liked }: { postId: string; liked: boolean }) => api.posts.toggleLike(postId, liked),
-    onMutate: ({ postId }: { postId: string; liked: boolean }) => {
-      setLikingIds((prev) => new Set(prev).add(postId));
-      const toggleLike = (p: Post): Post =>
+    onMutate: ({ postId, liked }: { postId: string; liked: boolean }) => {
+      const targetKey = currentKey;
+      const before = postsRef.current.find((p) => p.id === postId);
+      const previous = before ? { userHasLiked: before.userHasLiked, like_count: before.like_count } : null;
+      updatePostsInCacheForKey(targetKey, (p) =>
         p.id === postId
           ? {
               ...p,
-              userHasLiked: !p.userHasLiked,
-              like_count: p.userHasLiked ? Math.max(0, p.like_count - 1) : p.like_count + 1,
+              userHasLiked: liked,
+              like_count: liked ? p.like_count + (p.userHasLiked ? 0 : 1) : Math.max(0, p.like_count - (p.userHasLiked ? 1 : 0)),
             }
-          : p;
-      updatePostsInCache(toggleLike);
-      return { toggleLike };
+          : p,
+      );
+      return { targetKey, postId, previous };
     },
     onSuccess: (res, { postId }) => {
       // The server's answer wins, as for saves: a card that was stale when clicked shows what the toggle did.
@@ -576,66 +604,66 @@ export function useFeedData({
       patchPostInFeedCaches(queryClient, postId, { userHasLiked: res.liked, like_count: res.likeCount });
     },
     onError: (_err, _vars, context) => {
-      if (!context) return;
-      // A refused like rolls back and says so (Instant Screens: pending taps never fail silently).
-      updatePostsInCache(context.toggleLike);
+      if (context?.previous) {
+        // A refused like restores the exact snapshot on the originating cache key.
+        updatePostsInCacheForKey(context.targetKey, (p) => (p.id === context.postId ? { ...p, ...context.previous } : p));
+      }
       showToast("Couldn't update your reaction. Try again.");
     },
     onSettled: (_data, _err, { postId }) => {
-      setLikingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(postId);
-        return next;
-      });
+      likingRef.current.delete(postId);
+      setLikingIds(new Set(likingRef.current));
     },
   });
 
   const handleLike = useCallback((postId: string) => {
-    if (likingIds.has(postId)) return;
+    if (likingRef.current.has(postId)) return;
+    likingRef.current.add(postId);
+    setLikingIds(new Set(likingRef.current));
     likeMutation.mutate({ postId, liked: !(postsRef.current.find((p) => p.id === postId)?.userHasLiked ?? false) });
-  }, [likingIds, likeMutation]);
+  }, [likeMutation]);
 
   // ── Reaction mutation (optimistic with automatic rollback) ──
   // The viewer's emoji on any post but an event (whose Going is the like above), or null to take it away.
   const reactMutation = useMutation({
     mutationFn: ({ postId, reaction }: { postId: string; reaction: string | null }) => api.posts.setReaction(postId, reaction),
     onMutate: ({ postId, reaction }: { postId: string; reaction: string | null }) => {
-      setLikingIds((prev) => new Set(prev).add(postId));
+      const targetKey = currentKey;
       const before = postsRef.current.find((p) => p.id === postId);
       if (!before) return undefined;
-      updatePostsInCache((p) => (p.id === postId ? { ...p, ...reactedPostPatch(p, reaction) } : p));
-      return { previous: reactionFieldsOf(before) };
+      updatePostsInCacheForKey(targetKey, (p) => (p.id === postId ? { ...p, ...reactedPostPatch(p, reaction) } : p));
+      return { targetKey, previous: reactionFieldsOf(before) };
     },
     onSuccess: (res, { postId }) => {
       // The server's answer wins in every cached list, as for likes; counts it couldn't read keep the ones shown.
       patchPostInFeedCaches(queryClient, postId, serverReactionPatch(res, postsRef.current.find((p) => p.id === postId)?.reactions));
     },
     onError: (_err, { postId }, context) => {
-      if (context) updatePostsInCache((p) => (p.id === postId ? { ...p, ...context.previous } : p));
+      if (context) updatePostsInCacheForKey(context.targetKey, (p) => (p.id === postId ? { ...p, ...context.previous } : p));
       showToast("Couldn't update your reaction. Try again.");
     },
     onSettled: (_data, _err, { postId }) => {
-      setLikingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(postId);
-        return next;
-      });
+      likingRef.current.delete(postId);
+      setLikingIds(new Set(likingRef.current));
     },
   });
 
   const handleReact = useCallback((postId: string, reaction: string | null) => {
-    if (likingIds.has(postId)) return;
+    if (likingRef.current.has(postId)) return;
+    likingRef.current.add(postId);
+    setLikingIds(new Set(likingRef.current));
     reactMutation.mutate({ postId, reaction });
-  }, [likingIds, reactMutation]);
+  }, [reactMutation]);
 
   // ── Save mutation (optimistic with automatic rollback) ──
   const saveMutation = useMutation({
     // The state the person chose goes with the request, so a re-send can't flip it back.
     mutationFn: ({ postId, saved }: { postId: string; saved: boolean }) => api.posts.toggleSave(postId, saved),
     onMutate: ({ postId, saved }: { postId: string; saved: boolean }) => {
-      const previousSaved = posts.find((p) => p.id === postId)?.userHasSaved ?? false;
-      updatePostsInCache((p) => (p.id === postId ? { ...p, userHasSaved: saved } : p));
-      return { postId, previousSaved };
+      const targetKey = currentKey;
+      const previousSaved = postsRef.current.find((p) => p.id === postId)?.userHasSaved ?? false;
+      updatePostsInCacheForKey(targetKey, (p) => (p.id === postId ? { ...p, userHasSaved: saved } : p));
+      return { targetKey, postId, previousSaved };
     },
     onSuccess: (res, { postId }) => {
       patchPostInFeedCaches(queryClient, postId, { userHasSaved: res.saved });
@@ -645,7 +673,7 @@ export function useFeedData({
     },
     onError: (_err, _vars, context) => {
       if (!context) return;
-      updatePostsInCache((p) => (p.id === context.postId ? { ...p, userHasSaved: context.previousSaved } : p));
+      updatePostsInCacheForKey(context.targetKey, (p) => (p.id === context.postId ? { ...p, userHasSaved: context.previousSaved } : p));
       showToast('Failed to update save');
     },
   });
