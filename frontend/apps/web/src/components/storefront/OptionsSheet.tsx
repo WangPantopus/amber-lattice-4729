@@ -9,6 +9,7 @@ import { optionsOk } from './bag';
 import { batchOf, closedLine, orderLine, pickupLine, whyNot } from './batch';
 import HowToGetIt from './HowToGetIt';
 import Stepper from './Stepper';
+import WatchItem from './WatchItem';
 import type { StorefrontValue } from './Storefront';
 
 type Add = (quantity: number, optionIds: string[], note: string) => void;
@@ -16,7 +17,7 @@ type Add = (quantity: number, optionIds: string[], note: string) => void;
 type Before = { quantity: number; optionIds: string[]; note: string };
 
 /** An item on its way into the bag: its options, how many, and a note for the counter. `body` scrolls; `button` stays in view. */
-function useOptions(item: PublicCatalogItem, onAdd: Add, before?: Before): { body: ReactNode; button: ReactNode } {
+function useOptions(item: PublicCatalogItem, onAdd: Add, before?: Before): { choices: ReactNode; note: ReactNode; button: ReactNode; chosen: string[]; ready: boolean; showMissing: () => void } {
   const groups = item.modifiers ?? [];
   // A group that has to be chosen from, with only one way to choose it, is chosen. So is what was chosen before and is still there.
   const [chosen, setChosen] = useState<string[]>(() => groups.flatMap((group) => {
@@ -38,8 +39,9 @@ function useOptions(item: PublicCatalogItem, onAdd: Add, before?: Before): { bod
     return mine.length >= group.max_select ? now : [...now, optionId];
   });
 
-  const body = (
-    <div className="space-y-5">
+  const showMissing = () => { setTried(true); document.getElementById(`options-${missing[0]?.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+  const choices = (
+    <>
       {groups.map((group) => {
         const many = group.max_select > 1;
         const unmet = tried && missing.includes(group);
@@ -74,11 +76,13 @@ function useOptions(item: PublicCatalogItem, onAdd: Add, before?: Before): { bod
           </fieldset>
         );
       })}
-      <div>
-        <label htmlFor="bag-item-note" className="mb-1 block text-sm font-semibold text-app-text">Note <span className="font-normal text-app-text-secondary">(optional)</span></label>
-        <input id="bag-item-note" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="Light ice, please"
-          className="h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm" />
-      </div>
+    </>
+  );
+  const noteField = (
+    <div>
+      <label htmlFor="bag-item-note" className="mb-1 block text-sm font-semibold text-app-text">Note <span className="font-normal text-app-text-secondary">(optional)</span></label>
+      <input id="bag-item-note" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="Light ice, please"
+        className="h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm" />
     </div>
   );
   const button = (
@@ -86,7 +90,7 @@ function useOptions(item: PublicCatalogItem, onAdd: Add, before?: Before): { bod
       <Stepper value={quantity} onChange={setQuantity} label={item.name} />
       <button type="button" data-testid="add-to-bag"
         onClick={() => {
-          if (!optionsOk(groups, chosen)) { setTried(true); document.getElementById(`options-${missing[0]?.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+          if (!optionsOk(groups, chosen)) { showMissing(); return; }
           onAdd(quantity, chosen, note);
         }}
         className="h-12 flex-1 rounded-xl bg-violet-600 px-4 text-sm font-bold text-white hover:bg-violet-700">
@@ -94,7 +98,7 @@ function useOptions(item: PublicCatalogItem, onAdd: Add, before?: Before): { bod
       </button>
     </div>
   );
-  return { body, button };
+  return { choices, note: noteField, button, chosen, ready: optionsOk(groups, chosen), showMissing };
 }
 
 /** When a batch is picked up, and until when it can be ordered; nothing for an item without one. */
@@ -116,13 +120,14 @@ function BatchTimes({ item }: { item: PublicCatalogItem }) {
  */
 export default function OptionsSheet({ item, store, before, preview = false, onClose, onAdd }: {
   item: PublicCatalogItem;
-  store: Pick<StorefrontValue, 'businessId' | 'businessName' | 'commerce' | 'places' | 'place' | 'catalog'>;
+  store: Pick<StorefrontValue, 'businessId' | 'businessName' | 'commerce' | 'places' | 'place' | 'catalog' | 'signedIn'>;
   before?: Before;
   preview?: boolean;
   onClose: () => void;
   onAdd: Add;
 }) {
-  const { body, button } = useOptions(item, onAdd, before);
+  const { choices, note, button, chosen, ready, showMissing } = useOptions(item, onAdd, before);
+  const body = <div className="space-y-5">{choices}{note}</div>;
   const why = whyNot(item);
   const batch = batchOf(item);
   const others = store.catalog.some((one) => one.id !== item.id && one.is_orderable && !whyNot(one));
@@ -138,10 +143,13 @@ export default function OptionsSheet({ item, store, before, preview = false, onC
       ) : button}>
       {why ? (
         // What happened first. A next step for what can't be had goes below this, above the way to the rest of the shop.
-        <div className="space-y-2 text-sm text-app-text-secondary" data-testid={`item-${why}`}>
-          <p role="status" className="text-base font-semibold text-app-text">{why === 'closed' && batch ? closedLine(batch) : why === 'off' ? `${store.businessName} isn’t offering this right now` : batch ? 'Sold out' : 'Sold out right now'}{item.price_cents != null ? <span className="font-normal text-app-text-secondary"> · {formatCents(item.price_cents)}</span> : null}</p>
-          {batch && why !== 'off' && <p>It was for {pickupLine(batch).replace(/^Pickup/, 'pickup')}.</p>}
-          <p>{before ? `${why === 'sold_out' ? 'It sold out' : 'Orders for it closed'} while it was in your bag. Take it out to go on.` : `Keep the link: when ${store.businessName} ${batch ? 'offers' : 'has'} it again, it opens here.`}</p>
+        <div className="space-y-5" data-testid={`item-${why}`}>
+          <div className="space-y-2 text-sm text-app-text-secondary">
+            <p role="status" className="text-base font-semibold text-app-text">{why === 'closed' && batch ? closedLine(batch) : why === 'off' ? `${store.businessName} isn’t offering this right now` : batch ? 'Sold out' : 'Sold out right now'}{item.price_cents != null ? <span className="font-normal text-app-text-secondary"> · {formatCents(item.price_cents)}</span> : null}</p>
+            {batch && why !== 'off' && <p>It was for {pickupLine(batch).replace(/^Pickup/, 'pickup')}.</p>}
+            <p>{before ? `${why === 'sold_out' ? 'It sold out' : 'Orders for it closed'} while it was in your bag. Take it out to go on.` : `Keep the link: when ${store.businessName} ${batch ? 'offers' : 'has'} it again, it opens here.`}</p>
+          </div>
+          {!before && !preview && <WatchItem item={item} store={store} soldOut optionIds={chosen} ready={ready} choices={choices} onMissing={showMissing} />}
         </div>
       ) : (
         <div className="space-y-5">
@@ -150,6 +158,7 @@ export default function OptionsSheet({ item, store, before, preview = false, onC
           {preview ? <fieldset disabled className="contents">{body}</fieldset> : body}
           {/* The bag says where and when. */}
           {!before && <HowToGetIt item={item} store={store} />}
+          {!before && !preview && <WatchItem item={item} store={store} soldOut={false} optionIds={chosen} ready={ready} onMissing={showMissing} />}
         </div>
       )}
     </BottomSheet>
@@ -158,6 +167,6 @@ export default function OptionsSheet({ item, store, before, preview = false, onC
 
 /** Inside something that is a sheet already (a Moment's viewer). */
 export function OptionsForm({ item, onAdd }: { item: PublicCatalogItem; onAdd: Add }) {
-  const { body, button } = useOptions(item, onAdd);
-  return <div className="space-y-5"><BatchTimes item={item} />{body}{button}</div>;
+  const { choices, note, button } = useOptions(item, onAdd);
+  return <div className="space-y-5"><BatchTimes item={item} />{choices}{note}{button}</div>;
 }
