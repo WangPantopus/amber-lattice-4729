@@ -259,7 +259,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       // A refusal carries no visit. The note goes together with the page as it stands now, or the old one would offer its button and its old terms again.
       const now = await crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null);
       if (now) { setVisit(now); if (now.yes?.card || !cardFor.yes) setCardFor(now); }
-      if (now && (became ? became.again : true)) dropTap(id, tap); else setDoubt({ tap: endedTap(id, who, tap), text: became?.text ?? null });
+      if (now) endTap({ ...tap, ended: !tap.numbered }, { booking: now, ...(became ? { try: became } : {}), byPage: !tap.numbered }); else setDoubt({ tap: endedTap(id, who, tap), text: became?.text ?? null });
       throw error;
     }
     // The bank said yes and the payment isn't there yet: not a refusal.
