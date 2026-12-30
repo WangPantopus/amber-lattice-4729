@@ -112,7 +112,7 @@ class CrewDayVisitViewModel
 
         override suspend fun read(): NetworkResult<CrewDayVisitDto> {
             val began = cardTerms.reading()
-            return readNow().also { if (it is NetworkResult.Success) cardTerms.follow(it.data, began) }
+            return readNow().also { if (it is NetworkResult.Success && cardTerms.follow(it.data, began)) clearProblem() }
         }
 
         private suspend fun readNow(): NetworkResult<CrewDayVisitDto> {
@@ -292,6 +292,7 @@ class CrewDayVisitViewModel
         /** Pays what waits, for exactly the sum and the card in [shown]. */
         fun pay(shown: CrewDayPayDto) {
             if (busy.value != null) return
+            if (cardTerms.unsure) return checkAgain()
             clearProblem()
             working(PAY)
             viewModelScope.launch {
@@ -571,14 +572,19 @@ class CrewDayVisitViewModel
             }
         }
 
-        /** Without an answer the same tap can be sent again, card and terms as they are: the server knows one it has done already. */
+        /** The visit couldn't be read after a payment got no answer: until it is, no button pays. */
+        fun checkAgain() {
+            viewModelScope.launch { refresh() }
+        }
+
+        /** Without an answer the same hold can be asked for again, card and terms as they are: the server knows one it has done already. */
         private suspend fun yesRefused(
             error: NetworkError,
             waited: Boolean,
         ) {
             val lost = error.code.let { it == null || it >= SERVER_FAULT }
             if (error.crewDayCode in CARD_REFUSED) cardTerms.drop()
-            if (!lost) cardTerms.refused(error.crewDayCode)
+            if (lost) cardTerms.unanswered() else cardTerms.refused(error.crewDayCode)
             working(null)
             say(error.crewDayMessage)
             refresh()

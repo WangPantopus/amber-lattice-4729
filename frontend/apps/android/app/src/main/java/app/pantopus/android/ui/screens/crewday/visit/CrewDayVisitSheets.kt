@@ -241,8 +241,10 @@ private fun CardYesSheet(
         onDismiss = onClose,
         tag = "crewDay.card",
         foot = {
-            CrewDayProblem(problem)
-            if (!waits) {
+            CrewDayProblem(problem ?: "We don't know yet how your payment went.".takeIf { waits })
+            if (waits) {
+                CrewDayButton("Check again", viewModel::checkAgain, Modifier.testTag("crewDay.card.again"), CrewDayButtonStyle.Secondary)
+            } else {
                 CardYesText(read.terms.text)
                 if (chosen == null) {
                     CrewDayButton("Add a card", viewModel::takeCard, Modifier.testTag("crewDay.card.button"), busy = asking)
