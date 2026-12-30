@@ -596,25 +596,27 @@ async function moveVisit(booking, day, fields) {
  */
 async function letGo(booking) {
   try {
-    const apart = ['paid', 'refunded'].includes(booking.status) ? [] : rules.extraHolds(booking);
+    const settled = ['paid', 'refunded'].includes(booking.status);
+    const apart = settled ? [] : rules.extraHolds(booking);
     const held = apart.filter((hold) => !hold.paid).map((hold) => hold.invoice_id);
-    // One already charged (the visit's own card was refused after it) is given back in full, once.
-    const giveBack = async (hold) => {
-      const paid = await closeInvoice(hold.invoice_id);
+    const without = (extra) => ({ ...extra, holds: (extra?.holds || []).filter((h) => !apart.some((one) => one.invoice_id === h.invoice_id)) });
+    // An extra already charged (the visit's own card was refused after it) is given back in full, once.
+    const end = async (invoiceId) => {
+      const paid = await closeInvoice(invoiceId);
       if (paid) await require('../paymentRefundService').create({ paymentId: paid.payment_id, amount: null, reason: 'other', actorId: null, actorMode: 'policy', requestId: rail().uuidFrom(`crew-day-extra-back:${paid.id}`), description: 'Crew Day extra work given back' });
     };
-    for (const hold of apart.filter((one) => one.paid)) await giveBack(hold); // eslint-disable-line no-await-in-loop -- a few
-    // Read before anything is let go: what our own record calls ended already, nothing would find again.
-    const gone = await endedInvoices([...(booking.hold_state === 'placed' && booking.invoice_id ? [booking.invoice_id] : []), ...held], { paid: unworked(booking) });
-    if (apart.length) {
-      // The visit first, then the bank, as for its own hold below.
-      await patchExtra(booking.id, (extra) => ({ ...extra, holds: (extra.holds || []).filter((h) => !apart.some((one) => one.invoice_id === h.invoice_id)) }));
-      if (!gone.size) for (const hold of apart.filter((one) => !one.paid)) await giveBack(hold); // eslint-disable-line no-await-in-loop -- a few
-    }
+    for (const hold of apart.filter((one) => one.paid)) await end(hold.invoice_id); // eslint-disable-line no-await-in-loop -- a few
     const free = { invoice_id: null, hold_state: null, hold_expires_at: null, hold_failure: null, hold_fix_by: null };
-    if (!['paid', 'refunded'].includes(booking.status) && (gone.size || (booking.hold_state === 'placed' && booking.proposal?.letting_go?.lost)) && await dropLost(booking, free, held)) return;
-    if (booking.invoice_id && !['paid', 'refunded'].includes(booking.status)) {
-      // The visit first, then the bank: it never says that its card holds once that isn't so. What the bank doesn't answer is found again (allKnown, releaseStrays).
+    const stands = !settled && booking.hold_state === 'placed' && Boolean(booking.invoice_id || booking.proposal?.letting_go?.lost);
+    // Paid for its work, and the visit doesn't know yet: that is no hold any more, and the charge finds it.
+    const charged = stands && booking.invoice_id && !unworked(booking) && (await rail().readInvoice(booking.invoice_id))?.status === 'paid';
+    // The visit first, then the bank: it never says that its card holds once that isn't so. It remembers every hold, its own and those for extra work, until the
+    // bank itself has said that nothing stands or was taken: the money may have gone through with the answer lost.
+    if (!charged && (stands || held.length) && await dropLost(booking, free, { also: held, without })) return;
+    if (apart.length) await patchExtra(booking.id, without);
+    for (const id of held) await end(id); // eslint-disable-line no-await-in-loop -- a few
+    if (charged) return;
+    if (booking.invoice_id && !settled) {
       await patch(booking.id, free, (q) => q.eq('invoice_id', booking.invoice_id));
       await closeInvoice(booking.invoice_id);
     } else if (booking.hold_state) {
@@ -627,14 +629,20 @@ async function letGo(booking) {
 
 /**
  * The same for a hold that was lost: our own record says already that it ended, so nothing would find it again. The visit remembers it, whatever becomes of
- * the visit, until its bank has answered (finishLost; the clock asks again). False when the visit points at another hold by now.
+ * the visit, until its bank has answered (finishLost; the clock asks again). `also`: holds for extra work that go with it, off the visit in the same write
+ * (`without`). False when the visit points at another hold by now.
  */
-async function dropLost(booking, free, also = []) {
+async function dropLost(booking, free, { also = [], without = null } = {}) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     /* eslint-disable no-await-in-loop -- the next try only when this one lost a race */
     const now = await readBooking(booking.id);
     if (now?.invoice_id !== booking.invoice_id) return false;
-    const kept = await patch(now.id, { ...free, proposal: { ...(now.proposal || {}), letting_go: { invoice_id: booking.invoice_id, since: nowIso(), lost: true, ...(also.length ? { also } : {}) } } }, (q) => q.eq('updated_at', now.updated_at));
+    // What an earlier mark still asks its bank about stays asked.
+    const before = now.proposal?.letting_go;
+    const invoice = booking.invoice_id || before?.invoice_id || null;
+    const more = [...new Set([before?.invoice_id, ...(before?.also || []), ...also])].filter((id) => id && id !== invoice);
+    const mark = { invoice_id: invoice, since: nowIso(), lost: true, ...(more.length ? { also: more } : {}) };
+    const kept = await patch(now.id, { ...free, ...(also.length ? { extra: without(now.extra) } : {}), proposal: { ...(now.proposal || {}), letting_go: mark } }, (q) => q.eq('updated_at', now.updated_at));
     if (kept) { await finishLost(kept); return true; }
     /* eslint-enable no-await-in-loop */
   }
