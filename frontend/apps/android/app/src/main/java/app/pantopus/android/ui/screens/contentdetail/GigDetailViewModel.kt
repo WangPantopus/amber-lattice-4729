@@ -994,6 +994,7 @@ class GigDetailViewModel
             canTip = false
             canInstantAccept = false
             _activeTask.value = null
+            clearChangeOrders()
             _noShowConsequences.value = emptyList()
             _fulfillment.value = null
             _state.value = if (message == null) ContentDetailUiState.Loading else ContentDetailUiState.Error(message)
@@ -1045,8 +1046,12 @@ class GigDetailViewModel
             if (!detailIsCurrent(revision) || refreshQueued) return
             val result = repo.detail(gigId)
             if (!detailIsCurrent(revision) || refreshQueued) return
-            when (result) {
-                is NetworkResult.Success -> {
+            when {
+                result is NetworkResult.Success && (gigId.isBlank() || result.data.gig.id != gigId) -> {
+                    proofDenied = true
+                    withholdDetail("Couldn’t verify this task. Try again.")
+                }
+                result is NetworkResult.Success -> {
                     val gig = result.data.gig
                     val bids = fetchOwnerBids(gig)
                     if (revision != detailRevision || refreshQueued) return
@@ -1064,7 +1069,7 @@ class GigDetailViewModel
                     applyLoaded(gig, bids, historicalTip)
                     loadQuestions()
                 }
-                is NetworkResult.Failure -> {
+                result is NetworkResult.Failure -> {
                     if (result.error.code in listOf(401, 403, 404, 410)) proofDenied = true
                     withholdDetail(result.error.displayMessage("Couldn't load detail."))
                 }
@@ -1181,6 +1186,7 @@ class GigDetailViewModel
         ) {
             val uid = currentUserId()
             val sameAssignment = sameStartAssignment(rawGig, gig)
+            if (!sameAssignment || rawGig?.status != gig.status) clearChangeOrders()
             if (!sameAssignment || gig.status !in listOf("assigned", "in_progress")) startAttempt = null
             if (!sameAssignment || rawGig?.scheduledStart != gig.scheduledStart || !awaitingStart(gig)) arrivalSession++
             rawGig = gig
@@ -1746,6 +1752,11 @@ class GigDetailViewModel
 
         // MARK: - Phase 5b · change orders (work item 2)
 
+        private fun clearChangeOrders() {
+            _changeOrders.value = emptyList()
+            _newPrice.value = null
+        }
+
         /** Both participants while assigned / in progress; cleared otherwise. */
         private fun refreshChangeOrders(
             gig: GigDto,
@@ -1754,21 +1765,20 @@ class GigDetailViewModel
             val participant = uid != null && (uid == gig.userId || uid == gig.acceptedBy)
             val status = gig.status?.lowercase()
             if (!participant || (status != "assigned" && status != "in_progress")) {
-                _changeOrders.value = emptyList()
-                _newPrice.value = null
+                clearChangeOrders()
                 return
             }
+            val revision = detailRevision
             viewModelScope.launch {
-                when (val result = repo.changeOrders(gigId)) {
-                    is NetworkResult.Success -> {
-                        // A new time has its own card.
-                        _changeOrders.value = result.data.changeOrders.filter { it.type != "new_time" }
-                        _newPrice.value = gigNewPrice(gig, result.data.changeOrders, uid)
-                        (_state.value as? ContentDetailUiState.Loaded)?.let { loaded ->
-                            _state.value = loaded.copy(content = holdStart(loaded.content))
-                        }
-                    }
-                    is NetworkResult.Failure -> Unit
+                val orders = (repo.changeOrders(gigId) as? NetworkResult.Success)?.data?.changeOrders ?: return@launch
+                // A late response must not restore an old assignment’s price or disable Start on the new one.
+                if (!detailIsCurrent(revision) || rawGig != gig || uid != currentUserId()) return@launch
+                if (orders.any { it.gigId != null && it.gigId != gigId }) return@launch
+                // A new time has its own card.
+                _changeOrders.value = orders.filter { it.type != "new_time" }
+                _newPrice.value = gigNewPrice(gig, orders, uid)
+                (_state.value as? ContentDetailUiState.Loaded)?.let { loaded ->
+                    _state.value = loaded.copy(content = holdStart(loaded.content))
                 }
             }
         }
