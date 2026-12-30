@@ -8,7 +8,7 @@
  *  - Leaving out notes it. The clock looks some minutes later whether anything of the visit names it: its lists, a case or an extra, any
  *    record. While something does, it stays, and the clock looks again later. If nothing does, it is marked to go, and from then on no list
  *    may name it any more (`refuseGone`). Only the next time, after one more look, it is deleted. So a list that is saved about then either
- *    keeps its photo or is told that it is gone. (Only when that can't be read, a stop and a finished report go through all the same.)
+ *    keeps its photo or is told that it is gone, and never holds one that isn't there.
  *  - The answer says what the name tells, and whether this visit still uses the photo: the same whether it is there, was deleted before, or
  *    never was.
  */
@@ -52,19 +52,24 @@ async function leaveOut(day, booking, sender, path, purposes) {
 }
 
 /**
- * Before any list of photos is saved (routes/crewDays.js): one that is going or gone can't be named any more. Stopping work never waits for a photo: it goes through without it.
- * A finished report, sent from a phone's queue perhaps hours later, isn't held up when this can't be read. */
+ * Before any list of photos is saved (routes/crewDays.js): one that is going or gone can't be named any more, and none is named that couldn't be checked.
+ *  - Stopping work never waits for a photo. It goes through without those, and its answer says so (`leftOutText`).
+ *  - Everything else hears 503 while nobody can check. A finished report from a phone's queue stays there and is sent again by itself: both phones do that
+ *    with every answer from 500 on, however late it is by then.
+ */
 async function refuseGone(req, res, next) {
   const paths = Array.isArray(req.body?.photo_paths) ? [...new Set(req.body.photo_paths.map(String))].slice(0, 20) : [];
   if (!paths.length) return next();
   const stopping = /\/stop\/?$/.test(req.path);
+  const without = (gone, why) => { req.photosLeftOut = why; req.body.photo_paths = paths.filter((path) => !gone.includes(path)); return next(); };
   const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').in('id', paths.map(noteId)).eq('kind', KIND);
-  if (error) return stopping || /\/done\/?$/.test(req.path) ? next() : res.status(503).json({ error: "We couldn't check your photos just now, so nothing was sent. Please try again.", code: 'UNAVAILABLE' });
+  if (error) return stopping ? without(paths, 'unchecked') : res.status(503).json({ error: "We couldn't check your photos just now, so nothing was sent. Please try again.", code: 'UNAVAILABLE' });
   const gone = data.filter((note) => !note.data.look_at).map((note) => note.data.path);
-  if (gone.length && !stopping) return res.status(409).json({ error: 'One of these photos was left out before and is deleted. Take it off, add it again, and send this once more.', code: 'PHOTO_GONE' });
-  if (gone.length) req.body.photo_paths = paths.filter((path) => !gone.includes(path));
-  return next();
+  if (!gone.length) return next();
+  return stopping ? without(gone, 'gone') : res.status(409).json({ error: 'One of these photos was left out before and is deleted. Take it off, add it again, and send this once more.', code: 'PHOTO_GONE' });
 }
+/** What a crew reads when its stop went through without some of its photos. `started`: it can still say what was done, with photos. */
+const leftOutText = (why, started) => `${why === 'gone' ? 'A photo that was left out before is deleted, so it didn\'t go along.' : 'We couldn\'t check your photos just now, so they didn\'t go along.'} ${started ? 'You can add photos when you say what was done here.' : 'Keep your photos in case Pantopus support asks for them.'}`;
 
 /** Whether anything of the visit names this photo, read now: its row whole, and every record of it. */
 async function named(bookingId, path) {
@@ -106,4 +111,4 @@ async function run(now = Date.now()) {
   return done;
 }
 
-module.exports = { KIND, WAIT_MINUTES, MARKED_MINUTES, senderOf, leaveOut, refuseGone, run };
+module.exports = { KIND, WAIT_MINUTES, MARKED_MINUTES, senderOf, leaveOut, refuseGone, leftOutText, run };

@@ -286,6 +286,8 @@ router.post('/homes/:id/start', verifyToken, home('start', (id, userId) => dayOf
 router.post('/homes/:id/cant-get-in', verifyToken, home('cant_get_in', (id, userId, body) => dayOf.cantGetIn(id, userId, body)));
 router.post('/homes/:id/stop', verifyToken, answer('home_stop', async (req) => {
   const { booking, sent } = await stops.stop(req.params.id, req.user.id, req.body || {});
+  // A stop never waits for its photos. Without some of them it says so, in the words both phones show.
+  if (req.photosLeftOut && sent.taken !== 'again') sent.text = `${sent.text} ${require('../services/crewDay/photoGone').leftOutText(req.photosLeftOut, Boolean(booking?.started_at))}`;
   // Whoever is off the route by now reads the answer to the stop, not the home.
   return { home: booking ? await reads.crewHomePage(req.params.id, req.user.id) : null, stop_sent: sent };
 }));
