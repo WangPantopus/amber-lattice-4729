@@ -6,7 +6,6 @@ import app.pantopus.android.data.api.models.crewday.CrewDayYesTermsDto
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.util.UUID
 
 /** What stands beside the button; [pays]: work that is done is paid with it, now. */
 data class CrewDayCardRead(
@@ -27,7 +26,7 @@ class CrewDayCardTerms(
     /** Null where the visit has no terms, as from an older server, or none any more. */
     val read: StateFlow<CrewDayCardRead?> = _read.asStateFlow()
 
-    /** A payment was on its way when the app went away: nobody here knows how it ended. */
+    /** A tap was on its way when the app went away: nobody here knows how it ended. */
     private val interrupted = kept.get<Boolean>(PAYING) == true
 
     private val _waits = MutableStateFlow(interrupted)
@@ -78,46 +77,27 @@ class CrewDayCardTerms(
 
     fun drop() = choose(null)
 
-    /** The number of a hold with this [card] on these [terms]: the same one for as long as the same request may go out again. */
-    fun number(
-        card: String,
-        terms: CrewDayYesTermsDto,
-    ): String {
-        val same = "$card|${terms.shown}|${terms.totalCents}"
-        if (kept.get<String>(TRY_OF) != same) {
-            kept[TRY_OF] = same
-            kept[TRY] = UUID.randomUUID().toString()
-        }
-        return kept.get<String>(TRY).orEmpty()
-    }
-
     private fun choose(setupId: String?) {
         kept[PAYING] = null
-        kept[TRY_OF] = null
         kept[CHOSEN] = setupId
         _chosen.value = setupId
     }
 
     // ── The terms ──
 
-    /** A yes to what stands here is on its way: nothing takes its place meanwhile. */
-    fun sending() {
+    /** A yes to what stands here is on its way: nothing takes its place meanwhile. [once]: it may not simply be sent again. */
+    fun sending(once: Boolean) {
         refused = false
-        kept[PAYING] = _read.value?.pays
+        kept[PAYING] = once
     }
 
-    fun refused(code: String?) {
-        // That tap is over: the next one has a number of its own.
-        kept[TRY_OF] = null
-        readAnew(waits = code in NOTHING_TO_PRESS)
-    }
+    fun refused(code: String?) = readAnew(waits = code in NOTHING_TO_PRESS)
 
     /**
-     * No answer came. A hold may be asked for again with the same tap: the server knows one it has done. A payment may not: the visit is
-     * read first, and the button is there again only with what the server says then.
+     * Nobody knows how a tap ended that may not simply be sent again: the button is there again only once the server has said it, with
+     * the terms it gives then.
      */
     fun unanswered() {
-        if (_read.value?.pays != true) return
         readAnew(waits = true)
         unsure = true
     }
@@ -174,8 +154,6 @@ class CrewDayCardTerms(
         const val PAYING = "crewDay.card.yes.paying"
         const val FORM = "crewDay.card.yes.form"
         const val CHOSEN = "crewDay.card.yes.chosen"
-        const val TRY = "crewDay.card.yes.try"
-        const val TRY_OF = "crewDay.card.yes.tryOf"
     }
 }
 

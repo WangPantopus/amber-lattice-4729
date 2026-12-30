@@ -30,6 +30,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayShareAddressBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
+import app.pantopus.android.data.api.models.crewday.CrewDayTryDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitResponse
 import app.pantopus.android.data.api.models.crewday.CrewDaysTodayResponse
@@ -179,13 +180,13 @@ open class CrewDaysRepository
         open suspend fun answerExtra(
             id: String,
             body: CrewDayExtraAnswerBody,
-        ): NetworkResult<CrewDayVisitDto> = visitOf { api.answerExtra(id, body) }
+        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.answerExtra(id, body) }
 
         open suspend fun looksGood(
             id: String,
             yes: CrewDayChargeOkDto? = null,
             tryId: String? = null,
-        ): NetworkResult<CrewDayVisitDto> = visitOf { api.looksGood(id, CrewDayPayBody(yes, tryId)) }
+        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.looksGood(id, CrewDayPayBody(yes, tryId)) }
 
         open suspend fun pay(
             id: String,
@@ -221,7 +222,12 @@ open class CrewDaysRepository
         open suspend fun settleProblem(
             id: String,
             body: CrewDaySettleBody,
-        ): NetworkResult<CrewDayVisitDto> = visitOf { api.settleProblem(id, body) }
+        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.settleProblem(id, body) }
+
+        open suspend fun settleTry(
+            id: String,
+            tryId: String,
+        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.settleTry(id, tryId) }
 
         open suspend fun homeSave(id: String): NetworkResult<CrewDayHomeSaveDto> = crewDayCall { api.homeSave(id) }
 
@@ -275,6 +281,23 @@ open class CrewDaysRepository
             crewDayCall { requireNotNull(call().booking) { "no booking in the answer" } }
     }
 
+/** The visit in a step's answer, for a step that needs nothing else of it. */
+fun NetworkResult<CrewDayVisitResponse>.visitAlone(): NetworkResult<CrewDayVisitDto> =
+    when (this) {
+        is NetworkResult.Failure -> this
+        is NetworkResult.Success ->
+            data.booking?.let { NetworkResult.Success(it) }
+                ?: NetworkResult.Failure(NetworkError.Decoding(IllegalArgumentException("no booking in the answer")))
+    }
+
+/** What became of the tap with a number; null where the answer doesn't say, and without one. */
+val NetworkResult<CrewDayVisitResponse>.tried: CrewDayTryDto?
+    get() =
+        when (this) {
+            is NetworkResult.Success -> data.tried
+            is NetworkResult.Failure -> error.crewDayTry
+        }
+
 /** A call whose refusals keep the server's own sentence, a 403's and a 404's too. */
 internal suspend inline fun <T> crewDayCall(crossinline block: suspend () -> T): NetworkResult<T> =
     try {
@@ -306,6 +329,19 @@ val NetworkError.crewDayField: String?
 /** The step a refusal still leaves open: `new_time`, `release`; null for none. */
 val NetworkError.crewDayNext: String?
     get() = crewDayBody()?.takeUnless { it.isNull("next") }?.optString("next")?.takeIf { it.isNotBlank() }
+
+/** What a refusal says of the tap with a number. */
+private val NetworkError.crewDayTry: CrewDayTryDto?
+    get() =
+        crewDayBody()?.optJSONObject("try")?.let {
+            CrewDayTryDto(
+                id = it.optString("id"),
+                outcome = it.optString("outcome"),
+                known = it.optBoolean("known"),
+                again = it.optBoolean("again"),
+                text = it.takeUnless { one -> one.isNull("text") }?.optString("text"),
+            )
+        }
 
 /** The server's own sentence, else this error's plain words. */
 val NetworkError.crewDayMessage: String

@@ -142,7 +142,7 @@ fun CrewDayVisitScreen(
         sheet = next
     }
     // What a sheet asks can go away under it (the last spot went, so there is no quote): it closes, and the page says why.
-    val showing = sheet?.takeIf { visit != null && it.fits(visit, card) }
+    val showing = sheet?.takeIf { visit != null && it.fits(visit, card.takeUnless { unknown }) }
     LaunchedEffect(sheet, showing, visit == null) {
         if (visit != null && showing == null) sheet = null
     }

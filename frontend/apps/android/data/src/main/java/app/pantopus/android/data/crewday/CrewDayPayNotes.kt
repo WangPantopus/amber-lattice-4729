@@ -22,7 +22,8 @@ import javax.inject.Singleton
 data class CrewDayPayNote(
     val accountId: String,
     val kind: String,
-    val tryId: String,
+    /** Null where the server takes none: then nobody can ask for that very tap, and only the visit itself says how it ended. */
+    val tryId: String? = null,
 )
 
 /**
@@ -68,18 +69,19 @@ class CrewDayPayNotes
         fun of(visitId: String): CrewDayPayNote? = read(visitId)?.takeIf { it.accountId == account() }
 
         /**
-         * A new tap's number, on the disk before this returns, and so before the request goes out with it. Null: it isn't there, or the
-         * person is signing out. Then nothing may be sent.
+         * The note of a new tap, on the disk before this returns, and so before the request goes out; with a number of its own where the
+         * server takes one ([numbered]). Null: it isn't there, or the person is signing out. Then nothing may be sent.
          */
         suspend fun keep(
             visitId: String,
             kind: String,
-        ): String? =
+            numbered: Boolean,
+        ): CrewDayPayNote? =
             disk.withLock {
                 val me = account() ?: return null
-                val note = CrewDayPayNote(me, kind, UUID.randomUUID().toString())
+                val note = CrewDayPayNote(me, kind, if (numbered) UUID.randomUUID().toString() else null)
                 val written = withContext(Dispatchers.IO) { prefs.edit().putString(visitId, adapter.toJson(note)).commit() }
-                if (written && account() == me) return note.tryId
+                if (written && account() == me) return note
                 forget(visitId)
                 null
             }

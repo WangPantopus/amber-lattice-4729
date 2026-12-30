@@ -239,7 +239,7 @@ private fun CardYesSheet(
         tag = "crewDay.card",
         foot = {
             // Nothing here may ask for another try while nobody knows how this one ended.
-            CrewDayProblem(if (waits && viewModel.cardTerms.unsure) PAYMENT_UNKNOWN else problem)
+            CrewDayProblem(problem)
             if (waits) {
                 CrewDayButton("Check again", viewModel::checkAgain, Modifier.testTag("crewDay.card.again"), CrewDayButtonStyle.Secondary)
             } else {
@@ -276,7 +276,6 @@ private fun CardYesSheet(
     }
 }
 
-private const val PAYMENT_UNKNOWN = "We didn't hear back, so we can't say yet whether you paid. Please don't pay again yet."
 
 /** What the button under it agrees to, read out again when it changes. */
 @Composable
