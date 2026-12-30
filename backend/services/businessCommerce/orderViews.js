@@ -363,7 +363,7 @@ function allowedActions(order, payment, perms, nowMs = Date.now(), gift = null) 
 }
 
 /**
- * The line on the refund screen of a picked-up order that used a punch-card reward: whether it comes back too. It is for a refund
+ * The line on the refund screen of an order that is over and used a punch-card reward: whether it comes back too. It is for a refund
  * of `all_back_cents`, all that can still go back; with less than that a screen leaves it out.
  */
 function rewardLine(reward, payment, gift) {
@@ -421,12 +421,12 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
   const seesRefunds = perms.finance || perms.refund;
   if (seesRefunds && payment?.returned) out.returned_note = returnedRefunds.shopNote(payment.returned, out.customer.first_name);
   if (seesRefunds) Object.assign(out, givenBack(payment, gift));
-  if (reward && out.can_refund) out.reward_back = rewardLine(reward, payment, gift);
   else if (out.gift_card) {
     // What went back isn't for everyone who runs the queue, to a gift card as to a card.
     const { refunded_cents: _cents, refunded_text: _text, ...paid } = out.gift_card;
     out.gift_card = paid;
   }
+  if (reward && out.can_refund) out.reward_back = { ...rewardLine(reward, payment, gift), picked_up: require('./orderTender').wasPickedUp(order) };
   return out;
 }
 

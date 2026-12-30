@@ -1421,8 +1421,8 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   }
   if (rewardHere) {
     const given = await tender.giveRewardBack(now);
-    await tellGift(await tender.rewardBackWords(now));
-    // The same refund, sent again, finishes it, and so does the sweeper (orderTender.sweepRewardsBack).
+    // What this doesn't get to, the same refund sent again finishes, and so does the sweeper (orderTender.sweepRewardsBack).
+    if (given) await tender.tellGiftRefund(now);
     if (!given) throw fail(503, 'refund_pending', "The money went back, but we couldn't give the reward back yet. Try again in a moment; it won't be refunded twice.");
   }
   const amount = giftPart + (refundCard ? result.refund?.amountCents ?? cardPart : 0);
