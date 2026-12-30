@@ -317,7 +317,7 @@ export const readStopEmails = (token: string) => get<CrewDayStopEmails>(`${base}
 /** It only ever stops, and says the same the second time. */
 export const stopEmails = (token: string) => post<CrewDayStopEmails>(`${base}/hear-again/stop`, { token }, PUBLIC_PAGE);
 /** This home's own yes to another open day of its crew. `approve`: the bank asks the household itself first. */
-export const takeOtherDay = (bookingId: string, day: CrewDayOtherDay, who: CrewDayHousehold = null) => post<CardResult>(`${visit(bookingId)}/instead`, { code: day.code, consent: { date: day.date, window_start: day.window_start, window_end: day.window_end, total_cents: day.total_cents }, ...(day.card_ok ? { card_ok: day.card_ok } : {}) }, as(who));
+export const takeOtherDay = (bookingId: string, day: CrewDayOtherDay, who: CrewDayHousehold = null) => post<CardResult>(`${visit(bookingId)}/instead`, { code: day.code, consent: { date: day.date, window_start: day.window_start, window_end: day.window_end, total_cents: day.total_cents, hold: day.hold, card_text: day.card_text }, ...(day.card_ok ? { card_ok: day.card_ok } : {}) }, as(who));
 export const hideOtherDay = (bookingId: string, code: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/instead-no`, { code }, as(who));
 export const remindNextSeason = (bookingId: string, on: boolean, who: CrewDayHousehold = null) => patch<Page>(visit(bookingId), { remind_next_season: on }, as(who));
 
