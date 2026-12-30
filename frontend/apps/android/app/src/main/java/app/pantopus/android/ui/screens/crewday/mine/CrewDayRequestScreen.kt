@@ -158,6 +158,7 @@ fun CrewDayRequestScreen(
     onBack: () -> Unit,
     onOpenInvitation: (code: String) -> Unit,
     onOpenVisit: (bookingId: String) -> Unit,
+    onReserve: (requestId: String, offerId: String?) -> Unit,
     viewModel: CrewDayRequestViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -192,6 +193,7 @@ fun CrewDayRequestScreen(
         val request = page.request
         val can = request.can
         CrewDayColumn(stands = "${request.status}${page.role}") {
+            request.reservation?.let { ReservationLine(it) { onReserve(request.id, null) } }
             RequestHead(request)
             request.lastNo?.takeIf { it.text.isNotBlank() }?.let { no ->
                 CrewDayStateCard("neutral", no.text, no.note?.takeIf(String::isNotBlank)?.let { "\u201C$it\u201D" })
@@ -223,7 +225,7 @@ fun CrewDayRequestScreen(
             }
             if (request.pool != null) {
                 val wrong = viewModel.said?.let { id -> problem?.let { id to it } }
-                EachAnswers(request, busy, wrong, viewModel, onOpenInvitation, onOpenVisit)
+                EachAnswers(request, busy, wrong, viewModel, onOpenInvitation, onOpenVisit) { onReserve(request.id, it) }
             } else if (request.offers.isNotEmpty()) {
                 CrewDayPaused(page.paidRoutes)
                 // One that ran out stays readable, but nobody comes for it.

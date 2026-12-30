@@ -34,6 +34,8 @@ import app.pantopus.android.ui.screens.crewday.mine.AskForCrewDayScreen
 import app.pantopus.android.ui.screens.crewday.mine.AskForCrewDayViewModel
 import app.pantopus.android.ui.screens.crewday.mine.CrewDayRequestScreen
 import app.pantopus.android.ui.screens.crewday.mine.CrewDayRequestViewModel
+import app.pantopus.android.ui.screens.crewday.mine.CrewDayReserveScreen
+import app.pantopus.android.ui.screens.crewday.mine.CrewDayReserveViewModel
 import app.pantopus.android.ui.screens.crewday.mine.MyCrewDaysActions
 import app.pantopus.android.ui.screens.crewday.mine.MyCrewDaysScreen
 import app.pantopus.android.ui.screens.crewday.visit.CrewDayVisitActions
@@ -69,6 +71,8 @@ object CrewDayRoutes {
 
     /** One request for a day, with the crews' offers. */
     const val REQUEST_PAGE = "crew-days/requests/{${CrewDayRequestViewModel.REQUEST_ID_KEY}}"
+    private const val RESERVE_OFFER = CrewDayReserveViewModel.OFFER_KEY
+    const val RESERVE = "$REQUEST_PAGE/reserve?$RESERVE_OFFER={$RESERVE_OFFER}"
 
     /** Ask one crew, or any, for a day. */
     const val ASK = "crew-days/ask?$CREW={$CREW}&$CREW_NAME={$CREW_NAME}"
@@ -117,6 +121,12 @@ object CrewDayRoutes {
     ): String = "crew-days/visits/${Uri.encode(bookingId)}?$REVIEW=$review"
 
     fun requestPage(requestId: String): String = "crew-days/requests/${Uri.encode(requestId)}"
+
+    /** Reserving there before a crew has said yes; [offerId]: the offer it was opened from. */
+    fun reserve(
+        requestId: String,
+        offerId: String?,
+    ): String = "${requestPage(requestId)}/reserve?$RESERVE_OFFER=${Uri.encode(offerId.orEmpty())}"
 
     fun ask(
         crewId: String? = null,
@@ -329,7 +339,14 @@ private fun NavGraphBuilder.householdPages(
             onBack = back,
             onOpenInvitation = { nav.navigate(CrewDayRoutes.invitation(it, CrewDayVia.REQUEST)) },
             onOpenVisit = { nav.navigate(CrewDayRoutes.visit(it)) },
+            onReserve = { request, offer -> nav.navigate(CrewDayRoutes.reserve(request, offer)) },
         )
+    }
+    composable(
+        CrewDayRoutes.RESERVE,
+        CrewDayRoutes.words(CrewDayRequestViewModel.REQUEST_ID_KEY, CrewDayReserveViewModel.OFFER_KEY),
+    ) {
+        CrewDayReserveScreen(onBack = back, onOpenVisit = { nav.navigate(CrewDayRoutes.visit(it)) })
     }
     composable(CrewDayRoutes.ASK, CrewDayRoutes.words(AskForCrewDayViewModel.CREW_ID_KEY, AskForCrewDayViewModel.CREW_NAME_KEY)) {
         AskForCrewDayScreen(

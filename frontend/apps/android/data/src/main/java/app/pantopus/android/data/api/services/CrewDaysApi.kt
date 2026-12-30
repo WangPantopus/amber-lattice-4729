@@ -54,6 +54,9 @@ import app.pantopus.android.data.api.models.crewday.CrewDayRemindBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReminderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
+import app.pantopus.android.data.api.models.crewday.CrewDayReservationResponse
+import app.pantopus.android.data.api.models.crewday.CrewDayReserveChoiceBody
+import app.pantopus.android.data.api.models.crewday.CrewDayReservePreviewResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayResultResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayResultsDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySeasonsDto
@@ -384,6 +387,44 @@ interface CrewDaysApi {
         @Path("id") offerId: String,
         @Body body: CrewDayWorksBody,
     ): CrewDayRequestPageDto
+
+    // ── Reserving before a crew has said yes ──
+
+    @GET("api/crew-days/requests/{id}/reservation")
+    suspend fun reservation(
+        @Path("id") requestId: String,
+    ): CrewDayReservationResponse
+
+    /** The exact words and totals of a choice. It writes nothing. */
+    @POST("api/crew-days/requests/{id}/reservation/preview")
+    suspend fun previewReservation(
+        @Path("id") requestId: String,
+        @Body body: CrewDayReserveChoiceBody,
+    ): CrewDayReservePreviewResponse
+
+    @POST("api/crew-days/requests/{id}/reservation/card-setup")
+    suspend fun reservationCardSetup(
+        @Path("id") requestId: String,
+    ): CrewDayCardSetupDto
+
+    /** The home's yes to exactly the previewed words. The same yes twice is one reservation. */
+    @POST("api/crew-days/requests/{id}/reservation")
+    suspend fun reserveFirst(
+        @Path("id") requestId: String,
+        @Body body: CrewDayReserveChoiceBody,
+    ): CrewDayReservationResponse
+
+    /** Other days or prices, with a new yes. The card stays unless a new one is sent. */
+    @PATCH("api/crew-days/requests/{id}/reservation")
+    suspend fun changeReservation(
+        @Path("id") requestId: String,
+        @Body body: CrewDayReserveChoiceBody,
+    ): CrewDayReservationResponse
+
+    @DELETE("api/crew-days/requests/{id}/reservation")
+    suspend fun leaveReservation(
+        @Path("id") requestId: String,
+    ): CrewDayReservationResponse
 
     /** What a home is asked for each kind of work. An older server has no such page. */
     @GET("api/crew-days/questions")

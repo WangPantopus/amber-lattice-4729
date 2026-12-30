@@ -8,9 +8,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import app.pantopus.android.data.api.models.crewday.CrewDayCompareOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
+import app.pantopus.android.data.api.models.crewday.CrewDayReservationLineDto
 import app.pantopus.android.data.api.models.crewday.CrewDayWorksBody
 import app.pantopus.android.data.api.models.crewday.CrewDayWorksDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
+import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
+import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayChip
 import app.pantopus.android.ui.screens.crewday.CrewDayChoice
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
@@ -53,6 +56,8 @@ internal fun EachAnswers(
     viewModel: CrewDayRequestViewModel,
     onOpenInvitation: (code: String) -> Unit,
     onOpenVisit: (bookingId: String) -> Unit,
+    /** Before a crew has said yes; without an offer: naming several days. */
+    onReserve: (offerId: String?) -> Unit,
 ) {
     val open = request.openDays
     val running = request.offers - open.toSet()
@@ -83,9 +88,41 @@ internal fun EachAnswers(
             "Star the one you like best: it is a wish, not a promise.".takeIf { running.any { it.works != null } },
         ).joinToString(" "),
     )
-    running.forEach { offer ->
-        OfferToCompare(offer) { WorksForMe(offer, busy, problem?.takeIf { it.first == offer.id }?.second, viewModel) }
+    val reservable = if (request.reservation == null) running.filter { it.can.reserve } else emptyList()
+    if (reservable.size > 1) {
+        CrewDayCard(title = "Don't want to wait for one crew?") {
+            CrewDayQuiet("Say which of these days are fine, and Pantopus puts you with one of them.")
+            CrewDayButton(
+                "Let Pantopus match me",
+                { onReserve(null) },
+                Modifier.testTag("crewDays.request.matchMe"),
+                CrewDayButtonStyle.Secondary,
+            )
+        }
     }
+    running.forEach { offer ->
+        OfferToCompare(offer) {
+            WorksForMe(offer, busy, problem?.takeIf { it.first == offer.id }?.second, viewModel)
+            if (offer in reservable) {
+                CrewDayButton(
+                    "Reserve",
+                    { onReserve(offer.id) },
+                    Modifier.testTag("crewDays.offer.reserve.${offer.id}"),
+                    CrewDayButtonStyle.Secondary,
+                )
+            }
+        }
+    }
+}
+
+/** What this home reserved there, before everything else on the page. */
+@Composable
+internal fun ReservationLine(
+    reservation: CrewDayReservationLineDto,
+    onOpen: () -> Unit,
+) {
+    CrewDayStateCard("info", reservation.title, reservation.text)
+    CrewDayButton("See your reservation", onOpen, Modifier.testTag("crewDays.request.reservation"))
 }
 
 @Composable

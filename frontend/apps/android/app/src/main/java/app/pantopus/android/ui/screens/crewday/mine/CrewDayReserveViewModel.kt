@@ -1,0 +1,325 @@
+package app.pantopus.android.ui.screens.crewday.mine
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.crewday.CrewDayMyReservationDto
+import app.pantopus.android.data.api.models.crewday.CrewDayReservationDto
+import app.pantopus.android.data.api.models.crewday.CrewDayReserveChoiceBody
+import app.pantopus.android.data.api.models.crewday.CrewDayReserveOfferDto
+import app.pantopus.android.data.api.models.crewday.CrewDayReservePickBody
+import app.pantopus.android.data.api.models.crewday.CrewDayReservePreviewDto
+import app.pantopus.android.data.api.net.NetworkError
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.crewday.CrewDaysRepository
+import app.pantopus.android.data.crewday.crewDayCode
+import app.pantopus.android.data.crewday.crewDayMessage
+import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import app.pantopus.android.ui.screens.crewday.loaded
+import app.pantopus.android.ui.screens.crewday.visit.CrewDayCardAsk
+import app.pantopus.android.ui.screens.crewday.visit.CrewDayCardResult
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+internal const val THIS_CREW = "this_crew"
+internal const val MATCH_ME = "match_me"
+private const val FEWEST_TO_MATCH = 2
+
+/** One day that is picked: with which of its prices, and what else. */
+data class CrewDayPick(
+    val offerId: String,
+    val optionId: String,
+    val addOns: List<String> = emptyList(),
+)
+
+/** What the home picks, before it read the words for it. */
+data class CrewDayPicks(
+    val mode: String,
+    val homeId: String?,
+    val days: List<CrewDayPick> = emptyList(),
+    val first: String? = null,
+)
+
+/**
+ * Reserving once, before a crew has said yes: choosing, reading the exact words, one yes and one card. Nothing is held by it. The
+ * words that are agreed to are the server's preview, and the yes carries its version.
+ */
+@HiltViewModel
+@Suppress("TooManyFunctions")
+class CrewDayReserveViewModel
+    @Inject
+    constructor(
+        private val repository: CrewDaysRepository,
+        private val kept: SavedStateHandle,
+    ) : CrewDayStepsViewModel<CrewDayReservationDto>() {
+        private val id: String = kept.get<String>(CrewDayRequestViewModel.REQUEST_ID_KEY).orEmpty()
+
+        /** The offer the page was opened from. */
+        private val opened: String? = kept.get<String>(OFFER_KEY)?.takeIf(String::isNotBlank)
+
+        private val _picks = MutableStateFlow(kept.get<String>(PICKS)?.let(::picksOf))
+
+        /** Null until the page was read. */
+        val picks: StateFlow<CrewDayPicks?> = _picks.asStateFlow()
+
+        private val _preview = MutableStateFlow<CrewDayReservePreviewDto?>(null)
+
+        /** The words that are being read; null while days are chosen. */
+        val preview: StateFlow<CrewDayReservePreviewDto?> = _preview.asStateFlow()
+
+        private val _agreed = MutableStateFlow(false)
+
+        /** Never ticked beforehand, and gone with every other wording. */
+        val agreed: StateFlow<Boolean> = _agreed.asStateFlow()
+
+        /** An earlier reservation is being changed. */
+        val changing: StateFlow<Boolean> = kept.getStateFlow(CHANGING, false)
+
+        private val _cardAsk = MutableStateFlow<CrewDayCardAsk?>(null)
+        val cardAsk: StateFlow<CrewDayCardAsk?> = _cardAsk.asStateFlow()
+
+        override suspend fun read(): NetworkResult<CrewDayReservationDto> =
+            repository.reservation(id).also { if (it is NetworkResult.Success) begin(it.data) }
+
+        private fun begin(page: CrewDayReservationDto) {
+            if (_picks.value != null) return
+            val mode = if (opened == null && page.can.match) MATCH_ME else THIS_CREW
+            val some = page.offers.filter { it.can.reserve }
+            val only = some.firstOrNull { it.offerId == opened } ?: some.singleOrNull()
+            val liked = some.filter { it.works?.yes == true }
+            val days = if (mode == MATCH_ME) liked.take(page.most) else listOfNotNull(only)
+            val first = liked.firstOrNull { it.works?.first == true }?.offerId
+            put(CrewDayPicks(mode, page.homes.firstOrNull()?.homeId, days.map { it.pick() }, first))
+        }
+
+        private fun put(next: CrewDayPicks) {
+            _picks.value = next
+            kept[PICKS] = next.keep()
+            clearProblem()
+        }
+
+        fun pickMode(mode: String) {
+            val now = _picks.value ?: return
+            put(now.copy(mode = mode, days = if (mode == THIS_CREW) now.days.take(1) else now.days))
+        }
+
+        fun pickHome(homeId: String) {
+            _picks.value?.let { put(it.copy(homeId = homeId)) }
+        }
+
+        fun pickDay(offer: CrewDayReserveOfferDto) {
+            val now = _picks.value ?: return
+            val had = now.days.any { it.offerId == offer.offerId }
+            val most = state.value.loaded?.most ?: 1
+            when {
+                now.mode == THIS_CREW -> put(now.copy(days = listOf(offer.pick())))
+                had -> {
+                    val left = now.days.filter { it.offerId != offer.offerId }
+                    put(now.copy(days = left, first = now.first.takeIf { it != offer.offerId }))
+                }
+                now.days.size >= most -> say("Pick $most at most.")
+                else -> put(now.copy(days = now.days + offer.pick()))
+            }
+        }
+
+        fun changeDay(day: CrewDayPick) {
+            _picks.value?.let { now -> put(now.copy(days = now.days.map { if (it.offerId == day.offerId) day else it })) }
+        }
+
+        fun pickFirst(offerId: String) {
+            _picks.value?.let { put(it.copy(first = offerId.takeIf { one -> one != it.first })) }
+        }
+
+        /** On to the exact words of what is picked. */
+        fun readWords() {
+            val now = _picks.value ?: return
+            if (busy.value != null) return
+            if (now.mode == MATCH_ME && now.days.size < FEWEST_TO_MATCH) return say("Pick at least two days, or reserve one crew.")
+            if (now.days.isEmpty()) return say("Pick a crew and day first.")
+            clearProblem()
+            working(WORDS)
+            viewModelScope.launch {
+                freshWords(null)
+                working(null)
+            }
+        }
+
+        private suspend fun freshWords(why: String?) {
+            _agreed.value = false
+            when (val words = repository.previewReservation(id, choice() ?: return)) {
+                is NetworkResult.Success -> {
+                    _preview.value = words.data
+                    say(why)
+                }
+                is NetworkResult.Failure -> {
+                    _preview.value = null
+                    refused(words.error)
+                }
+            }
+        }
+
+        private fun choice(): CrewDayReserveChoiceBody? =
+            _picks.value?.let { now ->
+                val first = now.first.takeIf { now.mode == MATCH_ME }
+                val days = now.days.map { CrewDayReservePickBody(it.offerId, it.optionId, it.addOns, first = it.offerId == first) }
+                CrewDayReserveChoiceBody(now.mode, now.homeId, days)
+            }
+
+        fun backToChoosing() {
+            _preview.value = null
+            _agreed.value = false
+            clearProblem()
+        }
+
+        fun agree(on: Boolean) {
+            _agreed.value = on
+            clearProblem()
+        }
+
+        /** The yes: with a new card, or, for a change, with the one that is there. */
+        fun reserve(newCard: Boolean) {
+            if (busy.value != null || _preview.value == null) return
+            if (!_agreed.value) return say("Tick this first, so that we know you read it.")
+            clearProblem()
+            working(YES)
+            viewModelScope.launch {
+                // A card that was just saved goes along again when no answer came: the same yes twice is one reservation.
+                if (!newCard || kept.get<Boolean>(CARD_SAVED) == true) return@launch send()
+                when (val setup = repository.reservationCardSetup(id)) {
+                    is NetworkResult.Success -> {
+                        kept[SETUP] = setup.data.setupIntentId
+                        _cardAsk.value = CrewDayCardAsk.Form(setup.data, "Reserve")
+                    }
+                    is NetworkResult.Failure -> {
+                        working(null)
+                        refused(setup.error)
+                    }
+                }
+            }
+        }
+
+        fun cardAskShown() {
+            _cardAsk.value = null
+        }
+
+        fun cardFormEnded(result: CrewDayCardResult) {
+            when (result) {
+                CrewDayCardResult.Done -> {
+                    kept[CARD_SAVED] = true
+                    working(YES)
+                    viewModelScope.launch { send() }
+                }
+                CrewDayCardResult.Left -> working(null)
+                is CrewDayCardResult.Refused -> {
+                    working(null)
+                    say(result.message ?: "Your card couldn't be saved. Try another card.")
+                }
+            }
+        }
+
+        private suspend fun send() {
+            val words = _preview.value
+            val yes = choice()?.copy(version = words?.version, consent = true, setupIntentId = kept.get<String>(SETUP))
+            if (words == null || yes == null) {
+                // The app was closed behind the card's form: the words are read once more before any yes goes out.
+                freshWords("Read it once more before you reserve. Your card is saved.")
+                return working(null)
+            }
+            when (val done = repository.reserve(id, yes, change = changing.value)) {
+                is NetworkResult.Success -> {
+                    over()
+                    show(done.data)
+                    working(null)
+                }
+                is NetworkResult.Failure -> {
+                    notReserved(done.error)
+                    working(null)
+                }
+            }
+        }
+
+        private suspend fun notReserved(error: NetworkError) {
+            val answered = error.code.let { it != null && it < SERVER_FAULT }
+            if (!answered) return say("We don't know whether that worked. Look at your request before you try again.")
+            when (error.crewDayCode) {
+                "CHANGED" -> freshWords("A price or a day just changed. Read it again before you reserve.")
+                else -> {
+                    forgetCard()
+                    say(error.crewDayMessage)
+                    if (error.crewDayCode == "OFFER_ENDED") {
+                        backToChoosing()
+                        say(error.crewDayMessage)
+                        _picks.value = null
+                        kept.remove<String>(PICKS)
+                    }
+                    working(null)
+                    refresh()
+                }
+            }
+        }
+
+        /** Picks what stands in the reservation, to change it. */
+        fun change(mine: CrewDayMyReservationDto) {
+            val page = state.value.loaded ?: return
+            val days =
+                mine.alternatives.filter { it.state != "over" }.mapNotNull { one ->
+                    val offer = page.offers.firstOrNull { it.offerId == one.offerId && it.can.reserve } ?: return@mapNotNull null
+                    // The words are read again before any yes: what isn't known here starts as it is usual for this home.
+                    val option = one.optionId?.takeIf { id -> offer.options.any { it.optionId == id } }
+                    offer.pick().let { usual -> usual.copy(optionId = option ?: usual.optionId, addOns = one.addOnIds.orEmpty()) }
+                }
+            kept[CHANGING] = true
+            put(CrewDayPicks(mine.mode, mine.homeId, days, mine.alternatives.firstOrNull { it.first }?.offerId))
+        }
+
+        fun keepAsItIs() = over()
+
+        private fun over() {
+            backToChoosing()
+            forgetCard()
+            kept[CHANGING] = false
+            _picks.value = null
+            kept.remove<String>(PICKS)
+        }
+
+        private fun forgetCard() {
+            listOf(SETUP, CARD_SAVED).forEach { kept.remove<Any>(it) }
+        }
+
+        fun leave() = step(LEAVE) { repository.leaveReservation(id) }
+
+        companion object {
+            const val OFFER_KEY = "reserveOffer"
+            const val WORDS = "words"
+            const val YES = "yes"
+            const val LEAVE = "leave"
+            private const val PICKS = "crewDay.reserve.picks"
+            private const val CHANGING = "crewDay.reserve.changing"
+            private const val SETUP = "crewDay.reserve.setup"
+            private const val CARD_SAVED = "crewDay.reserve.cardSaved"
+            private const val SERVER_FAULT = 500
+        }
+    }
+
+private fun CrewDayReserveOfferDto.pick(): CrewDayPick =
+    CrewDayPick(offerId, (options.firstOrNull { it.suggested } ?: options.firstOrNull())?.optionId.orEmpty())
+
+private const val PART = "|"
+
+/** To come back to after the app was closed behind it: ids only. */
+private fun CrewDayPicks.keep(): String {
+    val picked = days.map { (listOf(it.offerId, it.optionId) + it.addOns).joinToString(",") }
+    return (listOf(mode, homeId.orEmpty(), first.orEmpty()) + picked).joinToString(PART)
+}
+
+private fun picksOf(kept: String): CrewDayPicks? =
+    runCatching {
+        val parts = kept.split(PART)
+        val days = parts.drop(DAYS_AT).map { day -> day.split(",").let { CrewDayPick(it[0], it[1], it.drop(2)) } }
+        CrewDayPicks(parts[0], parts[1].ifEmpty { null }, days, parts[2].ifEmpty { null })
+    }.getOrNull()
+
+private const val DAYS_AT = 3

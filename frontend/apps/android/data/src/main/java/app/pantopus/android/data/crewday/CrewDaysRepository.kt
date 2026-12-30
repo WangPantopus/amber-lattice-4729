@@ -27,6 +27,9 @@ import app.pantopus.android.data.api.models.crewday.CrewDayRemindBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReminderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
+import app.pantopus.android.data.api.models.crewday.CrewDayReservationDto
+import app.pantopus.android.data.api.models.crewday.CrewDayReserveChoiceBody
+import app.pantopus.android.data.api.models.crewday.CrewDayReservePreviewDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayShareAddressBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
@@ -128,6 +131,30 @@ open class CrewDaysRepository
             offerId: String,
             body: CrewDayWorksBody,
         ): NetworkResult<CrewDayRequestPageDto> = crewDayCall { api.sayWorks(offerId, body) }
+
+        // ── Reserving before a crew has said yes ──
+
+        open suspend fun reservation(requestId: String): NetworkResult<CrewDayReservationDto> =
+            crewDayCall { api.reservation(requestId).reservation }
+
+        open suspend fun previewReservation(
+            requestId: String,
+            choice: CrewDayReserveChoiceBody,
+        ): NetworkResult<CrewDayReservePreviewDto> = crewDayCall { api.previewReservation(requestId, choice).preview }
+
+        open suspend fun reservationCardSetup(requestId: String): NetworkResult<CrewDayCardSetupDto> =
+            crewDayCall { api.reservationCardSetup(requestId) }
+
+        /** The yes to what was previewed; [change]: in place of an earlier one. */
+        open suspend fun reserve(
+            requestId: String,
+            choice: CrewDayReserveChoiceBody,
+            change: Boolean,
+        ): NetworkResult<CrewDayReservationDto> =
+            crewDayCall { (if (change) api.changeReservation(requestId, choice) else api.reserveFirst(requestId, choice)).reservation }
+
+        open suspend fun leaveReservation(requestId: String): NetworkResult<CrewDayReservationDto> =
+            crewDayCall { api.leaveReservation(requestId).reservation }
 
         // ── One visit ──
 

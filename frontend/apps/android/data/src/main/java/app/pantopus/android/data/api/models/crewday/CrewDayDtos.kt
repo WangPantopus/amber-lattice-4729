@@ -767,6 +767,8 @@ data class CrewDayCompareCanDto(
     @Json(name = "ask_again") val askAgain: Boolean = false,
     /** To say that this offer works for this home; only on a street where each home answers for itself. */
     val works: Boolean = false,
+    /** To reserve it before the crew has said yes. */
+    val reserve: Boolean = false,
 )
 
 /** What this home said to an offer: free, and without booking anything. */
@@ -931,6 +933,8 @@ data class CrewDayRequestDto(
     val pool: CrewDayPoolDto? = null,
     /** To a crew: the street decides home by home. An offer there stands for days, not hours. */
     val pooled: Boolean = false,
+    /** What this home reserved there before a crew said yes. */
+    val reservation: CrewDayReservationLineDto? = null,
 )
 
 /** [key]: `day` opens the invitation [code]; `months`, `neighbors` and `ask_others` change the request. Others are left out. */
