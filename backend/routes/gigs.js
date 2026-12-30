@@ -1957,6 +1957,18 @@ router.get('/bid-stats', verifyToken, async (req, res) => {
 router.get('/reliability/:userId', optionalAuth, async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   try {
+    // A signed-in reader's blocks and preview permissions depend on their identity.
+    // Keep a failed sign-in check distinct from someone opening a public link.
+    const viewer = req.user?.id || null;
+    const staleWebSession = req.cookies?.pantopus_session === '1'
+      && !req.cookies?.pantopus_access && !req.headers.authorization;
+    if (!viewer && (req.authRejected || staleWebSession)) {
+      return res.status(401).json({ error: 'Invalid or expired token', code: 'SESSION_REFRESH_REQUIRED' });
+    }
+    if (!viewer && req.authUnavailable) {
+      return res.status(503).json({ error: 'Could not check your sign-in right now. Please try again.', code: 'AUTH_UNAVAILABLE' });
+    }
+
     const { previewAudience, previewProfileAccess } = require('../utils/profilePreview');
     const { isSearchable, isScopedBlocked, isUnpublishedBusiness } = require('../utils/visibilityPolicy');
     const linkRule = require('../services/profilePage/oldReads');
@@ -1974,7 +1986,6 @@ router.get('/reliability/:userId', optionalAuth, async (req, res) => {
     }
     const preview = previewAudience(req, user.id);
     if (preview.refusal) return res.status(preview.refusal.status).json(preview.refusal.body);
-    const viewer = req.user?.id || null;
     if (preview.audience || viewer !== user.id) {
       const hidden = () => res.status(403).json({ error: 'This profile is private' });
       if (user.account_type === 'system') return hidden();
