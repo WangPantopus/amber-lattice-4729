@@ -20,6 +20,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const money = require('../businessMoney/shared');
 const storefront = require('../businessCommerce/storefront');
+const batches = require('../businessCommerce/batch');
 const shared = require('../campaignMoney/shared');
 const { words, line, RULE } = require('../campaignMoney/resultsPage');
 
@@ -30,7 +31,7 @@ const NEW_DAYS = 7;
 const LISTED = 20;
 const WEEKS_BACK = 8;
 const MIN_BUDGET_CENTS = 500;
-const ITEM_COLUMNS = 'id, business_user_id, name, price_cents, status, is_orderable, in_stock, track_inventory, stock_quantity, external_provider, created_at, updated_at';
+const ITEM_COLUMNS = 'id, business_user_id, name, price_cents, status, is_orderable, in_stock, track_inventory, stock_quantity, external_provider, created_at, updated_at, details';
 // An order counts once the shop took it; one declined, cancelled or never picked up sold nothing.
 const SOLD = ['accepted', 'preparing', 'ready', 'completed'];
 
@@ -39,12 +40,12 @@ const counted = (item) => item.track_inventory === true && Number.isSafeInteger(
 const offSale = (item) => item.status !== 'active' || item.is_orderable !== true;
 const soldOut = (item) => !item || offSale(item) || !storefront.inStock(item);
 /** `item` as shown() answers it, or null: why it can't be ordered, and what the owner does about it. */
-const gone = (item) => (item && !item.off_sale ? { why: 'is sold out', todo: 'Add to its stock' } : { why: 'can’t be ordered right now', todo: 'Put it back on sale' });
+const gone = (item) => (item?.batch_over ? { why: 'can’t be ordered any more: its batch is over', todo: 'Offer it again' } : item && !item.off_sale ? { why: 'is sold out', todo: 'Add to its stock' } : { why: 'can’t be ordered right now', todo: 'Put it back on sale' });
 
 function shown(item) {
   return {
     id: item.id, name: item.name, price_cents: item.price_cents, created_at: item.created_at,
-    left: counted(item) ? Math.max(0, item.stock_quantity) : null, sold_out: soldOut(item), off_sale: offSale(item), old_count: storefront.oldCount(item),
+    left: counted(item) ? Math.max(0, item.stock_quantity) : null, sold_out: soldOut(item), off_sale: offSale(item), old_count: storefront.oldCount(item), batch_over: batches.isOver(item),
   };
 }
 
