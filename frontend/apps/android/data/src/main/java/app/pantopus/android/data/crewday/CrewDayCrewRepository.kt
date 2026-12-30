@@ -25,12 +25,16 @@ import app.pantopus.android.data.api.models.crewday.CrewDayMyOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
+import app.pantopus.android.data.api.models.crewday.CrewDayOwnCostsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReasonBody
+import app.pantopus.android.data.api.models.crewday.CrewDayResultDto
+import app.pantopus.android.data.api.models.crewday.CrewDayResultsDto
+import app.pantopus.android.data.api.models.crewday.CrewDayStatementDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStepResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayStopBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
@@ -40,6 +44,8 @@ import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
 import app.pantopus.android.data.api.models.crewday.CrewDayWalkUpsBody
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.services.CrewDayCrewApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -130,6 +136,33 @@ open class CrewDayCrewRepository
             businessId: String,
             service: String,
         ): NetworkResult<Unit> = crewDayCall { api.deleteTemplate(businessId, service).close() }
+
+        // ── What days brought in ──
+
+        open suspend fun results(
+            businessId: String,
+            before: String?,
+        ): NetworkResult<CrewDayResultsDto> = crewDayCall { api.results(businessId, before) }
+
+        open suspend fun result(dayId: String): NetworkResult<CrewDayResultDto> =
+            crewDayCall { requireNotNull(api.result(dayId).result) { "no result in the answer" } }
+
+        /** An empty [costs] takes them away for good. */
+        open suspend fun setOwnCosts(
+            dayId: String,
+            costs: CrewDayOwnCostsBody,
+        ): NetworkResult<CrewDayResultDto> =
+            crewDayCall { requireNotNull(api.setOwnCosts(dayId, costs).result) { "no result in the answer" } }
+
+        open suspend fun statement(dayId: String): NetworkResult<CrewDayStatementDto> =
+            crewDayCall { requireNotNull(api.statement(dayId).statement) { "no statement in the answer" } }
+
+        /** The spreadsheet's text, read off the main thread. */
+        open suspend fun statementCsv(dayId: String): NetworkResult<String> =
+            crewDayCall {
+                val body = api.statementCsv(dayId)
+                withContext(Dispatchers.IO) { body.use { it.string() } }
+            }
 
         // ── One day ──
 
