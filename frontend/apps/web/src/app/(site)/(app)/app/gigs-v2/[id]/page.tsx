@@ -456,6 +456,7 @@ function GigDetailV2Content() {
   // Counts reads of the task, so the price panels read their own part again with it.
   const [gigReads, setGigReads] = useState(0);
   const [offersLoading, setOffersLoading] = useState(false);
+  const [offersUnavailable, setOffersUnavailable] = useState(false);
   const [loading, setLoading] = useState(true);
   const [gigPayment, setGigPayment] = useState<any>(null);
   const [gigMedia, setGigMedia] = useState<any[]>([]);
@@ -524,16 +525,23 @@ function GigDetailV2Content() {
     // Only owner sees offers
     if (!isMyGig) return;
     setOffersLoading(true);
+    setOffersUnavailable(false);
+    setOffersV2([]);
     try {
       const res = await api.gigs.getGigOffersV2(gigId);
-      if (current()) setOffersV2(res?.offers || []);
+      if (!Array.isArray(res?.offers)) throw new Error('Missing offers');
+      if (current()) setOffersV2(res.offers);
     } catch {
-      // Fallback: legacy bids
+      // Manual bids can remain available without a ranking. If neither
+      // read succeeds, never offer a previous recommendation for hire.
       if (!current()) return;
       try {
         const bidsRes = await api.gigs.getGigBids(gigId);
-        if (current()) setOffersV2((bidsRes as any)?.bids || []);
-      } catch { /* ignore */ }
+        if (!Array.isArray(bidsRes?.bids)) throw new Error('Missing bids');
+        if (current()) setOffersV2(bidsRes.bids);
+      } catch {
+        if (current()) setOffersUnavailable(true);
+      }
     } finally {
       if (current()) setOffersLoading(false);
     }
@@ -874,15 +882,19 @@ function GigDetailV2Content() {
 
           {launchFeatures.openGigs && !setPrice && (engagementMode === 'curated_offers' || engagementMode === 'quotes') && isMyGig && (
             <div className="bg-white border border-gray-200 rounded-2xl p-5">
-              <OffersPanelV2Comp
-                // One recommendation, on Compare bids: this list keeps the server's order and calls none of them the best.
-                offers={scope ? offersV2.map((offer) => ({ ...offer, is_recommended: false, match_rank: null })) : offersV2}
-                gig={gig}
-                onAcceptOffer={handleAcceptOffer}
-                onDeclineOffer={handleDeclineOffer}
-                loading={offersLoading}
-                acceptLabel={scope ? 'See this bid' : undefined}
-              />
+              {offersUnavailable ? (
+                <ErrorState message="Couldn't load the latest offers. Try again before picking someone." onRetry={() => void loadOffers()} />
+              ) : (
+                <OffersPanelV2Comp
+                  // One recommendation, on Compare bids: this list keeps the server's order and calls none of them the best.
+                  offers={scope ? offersV2.map((offer) => ({ ...offer, is_recommended: false, match_rank: null })) : offersV2}
+                  gig={gig}
+                  onAcceptOffer={handleAcceptOffer}
+                  onDeclineOffer={handleDeclineOffer}
+                  loading={offersLoading}
+                  acceptLabel={scope ? 'See this bid' : undefined}
+                />
+              )}
             </div>
           )}
 
