@@ -370,6 +370,13 @@ class CrewDayVisitViewModel
 
         fun remind(on: Boolean) = step("remind") { repository.remindNextSeason(id, on) }
 
+        fun setReminder(
+            on: Boolean,
+            months: Int?,
+        ) = step("remind") { repository.setReminder(id, on, months) }
+
+        fun setHearAgain(on: Boolean) = step("hear_again") { repository.setHearAgain(id, on) }
+
         // ── The card ──
 
         /** Opens Stripe's form for the quote on screen ([quote]) or for another card; one already saved is only sent again. */

@@ -66,7 +66,8 @@ final class StorefrontCheckoutModel {
 
     let api: APIClient
     let bags: StorefrontBags
-    let checkout: CheckoutCoordinator
+    /// Nil: a sheet of its own for each order, so that its button names the amount.
+    let checkout: CheckoutCoordinator?
     private var pricing: Task<Void, Never>?
     /// The one read of what can be verified; let go when the bag changes, so an old answer is never written back.
     @ObservationIgnored private var proofTask: Task<Void, Never>?
@@ -88,7 +89,7 @@ final class StorefrontCheckoutModel {
         pickupAt: Date? = nil,
         api: APIClient = .shared,
         bags: StorefrontBags = .shared,
-        checkout: CheckoutCoordinator = CheckoutCoordinator()
+        checkout: CheckoutCoordinator? = nil
     ) {
         self.businessId = businessId
         self.businessName = businessName

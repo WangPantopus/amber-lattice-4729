@@ -474,6 +474,41 @@ data class CrewDayReceiptDto(
     val path: String? = null,
 )
 
+/** One payment's receipt; extra work and what was paid later have their own. */
+@JsonClass(generateAdapter = true)
+data class CrewDayOneReceiptDto(
+    val label: String = "",
+    @Json(name = "amount_cents") val amountCents: Int = 0,
+    @Json(name = "invoice_id") val invoiceId: String = "",
+    /** Where this person reads it; null while the visit isn't in an account. */
+    val path: String? = null,
+)
+
+/** When the home could be written to: [text] says around which day. */
+@JsonClass(generateAdapter = true)
+data class CrewDayReminderChoiceDto(
+    val months: Int = 0,
+    val label: String = "",
+    val text: String? = null,
+)
+
+/** A word before the next season. [choices] has only those whose time is still ahead. */
+@JsonClass(generateAdapter = true)
+data class CrewDayReminderDto(
+    val on: Boolean = false,
+    val months: Int = 0,
+    val choices: List<CrewDayReminderChoiceDto> = emptyList(),
+    val text: String? = null,
+)
+
+/** Whether this crew may tell the home about its next days nearby. */
+@JsonClass(generateAdapter = true)
+data class CrewDayHearAgainDto(
+    val on: Boolean = false,
+    val title: String = "",
+    val text: String? = null,
+)
+
 /** What would be kept with the home, and who reads it there (`GET /api/crew-days/visits/:id/home-save`). */
 @JsonClass(generateAdapter = true)
 data class CrewDayHomeSaveDto(
@@ -536,6 +571,12 @@ data class CrewDayVisitDto(
     @Json(name = "problem_kinds") val problemKinds: List<CrewDayKindDto> = emptyList(),
     val receipt: CrewDayReceiptDto? = null,
     @Json(name = "remind_next_season") val remindNextSeason: Boolean = false,
+    /** Null when there is none to choose, and from an older server, which only has [remindNextSeason]. */
+    val reminder: CrewDayReminderDto? = null,
+    /** Null while anything waits for the home, unless it is on. */
+    @Json(name = "hear_again") val hearAgain: CrewDayHearAgainDto? = null,
+    /** Every payment's; null from an older server, which only has the first one's. */
+    val receipts: List<CrewDayOneReceiptDto>? = null,
     val thread: List<CrewDayThreadItemDto> = emptyList(),
     @Json(name = "can_message") val canMessage: Boolean = false,
     val calendar: CrewDayCalendarDto? = null,
@@ -905,7 +946,32 @@ data class CrewDayDetailsBody(
     @Json(name = "add_on_ids") val addOnIds: List<String>? = null,
     val note: String? = null,
     @Json(name = "share_address") val shareAddress: Boolean? = null,
+    /** From where the person came to this day ([CrewDayVia]); left out when that isn't known. */
+    val via: String? = null,
 )
+
+/** The ways to a day that the server knows. `crew` is the crew's own link. No page says anything about it. */
+object CrewDayVia {
+    const val CREW = "crew"
+    const val NEARBY = "nearby"
+    const val REQUEST = "request"
+    const val INVITE = "invite"
+
+    /** A home that shared the day with another. */
+    const val NEIGHBOR = "neighbor"
+    const val SEARCH = "search"
+
+    private val ALL = setOf(CREW, NEIGHBOR, NEARBY, REQUEST, INVITE, SEARCH)
+
+    private const val MARK = "via="
+
+    /** [said] when it is one of them. */
+    fun known(said: String?): String? = said?.takeIf { it in ALL }
+
+    /** Who passed a link on, by its [query]. Marks that contradict each other say nothing. */
+    fun inLink(query: String): String? =
+        known(query.split('&').filter { it.startsWith(MARK) }.map { it.removePrefix(MARK) }.distinct().singleOrNull())
+}
 
 @JsonClass(generateAdapter = true)
 data class CrewDayShareAddressBody(
@@ -1002,6 +1068,17 @@ data class CrewDayAskDateBody(
 @JsonClass(generateAdapter = true)
 data class CrewDayPhotosBody(
     @Json(name = "photo_paths") val photoPaths: List<String>,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayReminderBody(
+    val on: Boolean,
+    val months: Int? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayHearAgainBody(
+    val on: Boolean,
 )
 
 @JsonClass(generateAdapter = true)

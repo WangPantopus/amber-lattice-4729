@@ -192,7 +192,7 @@ fun CrewDayVisitScreen(
                         crew()
                     }
                     CrewDayVisitStage.Receipt -> {
-                        Receipt(page, said, busy, onStep, viewModel::remind, report)
+                        Receipt(page, said, busy, onStep, actions.onOpenInvoice, { Later(page, busy, viewModel) }, report)
                         HomeSaveRow(viewModel) { open(CrewDayVisitSheet.HomeSave) }
                         Conversation(page, viewModel, thread)
                         crew()

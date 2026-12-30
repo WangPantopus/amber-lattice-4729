@@ -331,9 +331,6 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
   };
 }
 
-/** "Ginger bowl" inside a sentence: "ginger bowl"; a name with other capitals stays as it is ("BLT", "Turkey Club"). */
-const inSentence = (name) => (/[A-Z]/.test(name.slice(1)) ? name : name.charAt(0).toLowerCase() + name.slice(1));
-
 /**
  * For a bag that came from Pantopus's own suggestion (`way_in: "assistant"`, 14-ordering-contract.md, section 5): until when it
  * can be canceled, and whether its price changed since it was shown (`seen_total_cents`: the things and their tax, without tip,
@@ -342,7 +339,7 @@ const inSentence = (name) => (/[A-Z]/.test(name.slice(1)) ? name : name.charAt(0
 async function suggestedKeys(ctx, body, { viewer, mode, priced, pickupTotal }) {
   if (body.way_in !== 'assistant' || !(await require('../ideas/orders').ordersOn(viewer))) return {};
   const seen = Number.isSafeInteger(body.seen_total_cents) && body.seen_total_cents > 0 ? body.seen_total_cents : null;
-  const what = priced.lines.length === 1 ? inSentence(priced.lines[0].name) : 'order';
+  const what = priced.lines.length === 1 ? priced.lines[0].name : 'order';
   return {
     changed: seen !== null && seen !== pickupTotal
       ? { title: `Your ${what} is ${shared.money(pickupTotal)} now`, line: `It was ${shared.money(seen)} when we found it.` } : null,
