@@ -133,8 +133,13 @@ final class RecurringSetupViewModel {
                 return
             }
             eventType = service
-            state = .configuring
-            updateDates()
+            // Retry a rejected selection with the exact dates reviewed. Rebuilding
+            // from today could apply an omission to a different visit.
+            if !removedIndices.isEmpty, let first = bookableOccurrences.first, first.date > Date() {
+                state = .reviewing
+            } else {
+                backToConfigure()
+            }
         } catch let error as SchedulingError {
             state = .error(message: error.userMessage ?? "We couldn't load this event type.")
         } catch {
