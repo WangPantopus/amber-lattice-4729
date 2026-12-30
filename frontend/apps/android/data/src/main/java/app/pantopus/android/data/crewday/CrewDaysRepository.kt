@@ -287,6 +287,10 @@ private fun NetworkError.crewDayBody(): JSONObject? =
 val NetworkError.crewDayCode: String?
     get() = crewDayBody()?.optString("code")?.takeIf { it.isNotBlank() }
 
+/** The step a refusal still leaves open: `new_time`, `release`; null for none. */
+val NetworkError.crewDayNext: String?
+    get() = crewDayBody()?.takeUnless { it.isNull("next") }?.optString("next")?.takeIf { it.isNotBlank() }
+
 /** The server's own sentence, else this error's plain words. */
 val NetworkError.crewDayMessage: String
     get() =

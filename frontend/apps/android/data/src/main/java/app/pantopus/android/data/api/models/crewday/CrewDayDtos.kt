@@ -674,7 +674,7 @@ data class CrewDayAskedOfferDto(
 data class CrewDayAskDto(
     val id: String = "",
     val kind: String = "",
-    /** `open`, `offered`, `answered`, `refused`, `ended` or `taken_back`. */
+    /** `open`, `offered`, `answered`, `refused`, `ended`, `taken_back`, or `moving`: agreed, and the bank isn't done with the old hold. */
     val state: String = "",
     val title: String = "",
     val text: String? = null,
@@ -687,6 +687,8 @@ data class CrewDayAskDto(
     val offer: CrewDayAskedOfferDto? = null,
     /** The sum and the card a yes to another day holds again. */
     val card: CrewDayPayDto? = null,
+    /** The card on file couldn't be held for that day: another one can be. */
+    @Json(name = "needs_card") val needsCard: Boolean = false,
 )
 
 /** A home that reserved may ask for another day until [untilText]. */
