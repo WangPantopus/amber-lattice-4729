@@ -6,8 +6,10 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVia
+import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDaysRepository
+import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.ui.screens.crewday.CrewDayHomeDetails
@@ -100,6 +102,8 @@ class CrewDayInvitationViewModel
             }
         }
 
+        suspend fun lookAgain() = read()
+
         private suspend fun read() {
             when (val result = repository.invitation(code)) {
                 is NetworkResult.Success -> {
@@ -137,11 +141,14 @@ class CrewDayInvitationViewModel
                         attempt = null
                         details.forget()
                         go(CrewDayInviteStep.Offer)
-                        _started.emit(CrewDayStarted(result.data.id, review = result.data.actions.any { it.key == "reserve" }))
+                        _started.emit(CrewDayStarted(result.data.id, review = result.data.priced()))
                     }
                     is NetworkResult.Failure -> {
                         _ui.update { it.copy(problem = result.error.crewDayMessage) }
                         read()
+                        // The last opening went while they were typing: the invitation says so, and what they can do.
+                        val today = _state.value.loaded?.today
+                        if (result.error.crewDayCode == NO_TIME_TODAY && today?.open != true) go(CrewDayInviteStep.Offer)
                     }
                 }
                 _ui.update { it.copy(sending = false) }
@@ -152,5 +159,8 @@ class CrewDayInvitationViewModel
             const val CODE_KEY = "code"
             const val VIA_KEY = "via"
             private const val STEP_KEY = "crewDay.inviteStep"
+            private const val NO_TIME_TODAY = "NO_TIME_TODAY"
+
+            private fun CrewDayVisitDto.priced() = actions.any { it.key == "reserve" } || walkUp?.state == "price"
         }
     }

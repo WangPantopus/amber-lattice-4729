@@ -24,6 +24,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayGrowDto
+import app.pantopus.android.data.api.models.crewday.CrewDayHearAgainBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
@@ -50,6 +51,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayQuoteResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayReasonBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRecommendBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRemindBody
+import app.pantopus.android.data.api.models.crewday.CrewDayReminderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
 import app.pantopus.android.data.api.models.crewday.CrewDayResultResponse
@@ -300,6 +302,20 @@ interface CrewDaysApi {
     suspend fun setPhotos(
         @Path("id") bookingId: String,
         @Body body: CrewDayPhotosBody,
+    ): CrewDayVisitResponse
+
+    /** Whether, and after how many months, the home is asked about the same work again. */
+    @POST("api/crew-days/visits/{id}/reminder")
+    suspend fun setReminder(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayReminderBody,
+    ): CrewDayVisitResponse
+
+    /** This crew alone may tell the home about its next days nearby. */
+    @POST("api/crew-days/visits/{id}/hear-again")
+    suspend fun setHearAgain(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayHearAgainBody,
     ): CrewDayVisitResponse
 
     /** Route backend/routes/crewDays.js:107 */
