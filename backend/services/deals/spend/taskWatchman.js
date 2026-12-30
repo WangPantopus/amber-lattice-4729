@@ -302,8 +302,8 @@ async function settle(attempt, gig, payment) {
   if (final.status !== 'canceled' || ended?.payment_status !== 'canceled' || !after
       || after.gig.payment_id || after.gig.started_at || after.gig.status !== 'open'
       || (!booked && after.acceptance.state !== 'canceled')) return 'person';
+  // Reopening the bid already records the helper’s notice in finish_gig_stop. Only the poster needs an explanation here.
   await tell(attempt.user_id, gigId, { key: `task-watchman:${attempt.id}:poster`, title: `Our mistake: ${title}`, body: `I held ${money} on your card${booked ? ` and booked ${attempt.terms_snapshot.helper_name}` : ''} in a way you hadn’t allowed. It’s undone, and you aren’t charged. I’ve stopped booking by myself.` });
-  if (booked) await tell(helper, gigId, { key: `task-watchman:${attempt.id}:helper`, title: `This booking was our mistake: ${title}`, body: 'It’s canceled, and your offer still stands. We’re sorry.' });
   return 'undone';
 }
 async function undo(gig, attempt, payment) {
