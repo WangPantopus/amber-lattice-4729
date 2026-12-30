@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { CalendarClock, Clock, Truck } from 'lucide-react';
 import type { DeliveryAddress, DeliverySlot } from '@pantopus/api/endpoints/storefrontOrders';
-import { useKeptFocus } from './HowYouGetIt';
+import { focused, useKeptFocus } from './HowYouGetIt';
 import { isTyped, TYPED, type BagDelivery, type Typed } from './useBagDelivery';
 
 const FIELD = 'h-11 w-full rounded-xl border border-app-border bg-app px-3 text-base text-app-text sm:text-sm';
@@ -21,7 +21,13 @@ function Details({ delivery, name, disabled, onDone }: { delivery: BagDelivery; 
   const [own, setOwn] = useState<{ field: string; text: string } | null>(null);
   const wrong = own ?? addressProblem;
   const box = useRef<HTMLFormElement>(null);
-  useEffect(() => { (box.current?.querySelector<HTMLElement>(`[data-field="${wrong?.field}"]`) ?? box.current?.querySelector('input'))?.focus(); }, [wrong]);
+  // Opened: the first field. Refused: that one. Put right, the focus stays where they are typing.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current && !wrong) return;
+    opened.current = true;
+    (box.current?.querySelector<HTMLElement>(`[data-field="${wrong?.field}"]`) ?? box.current?.querySelector('input'))?.focus();
+  }, [wrong]);
   const labels: Record<(typeof TYPED)[number], string> = { recipient: 'Who it is for', phone: 'Phone', way_in: 'How to find you' };
   return (
     <form ref={box} className="space-y-3" data-testid="delivery-details"
@@ -58,6 +64,8 @@ function Times({ times, delivery, disabled }: { times: DeliverySlot[]; delivery:
     pressed.current = false;
     box.current?.querySelector<HTMLElement>(open ? '[role="radio"][aria-checked="true"], [role="radio"]' : '[data-testid="delivery-time-chosen"]')?.focus();
   }, [open]);
+  // The time went, and the button that was pressed is off now: the focus goes to the others.
+  useEffect(() => { if (timeProblem && !focused()) box.current?.querySelector<HTMLElement>('[role="radio"]')?.focus(); }, [timeProblem, times]);
   const left = times.filter((one) => !full.includes(one.scheduled_for_at));
   const shown = all ? left : left.slice(0, 4);
   if (!open && !time) return <div className="h-11 animate-pulse rounded-xl bg-app-surface-sunken" aria-label="Looking for a time" />;

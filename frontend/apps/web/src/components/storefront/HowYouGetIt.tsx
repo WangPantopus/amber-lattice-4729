@@ -7,10 +7,13 @@ import type { FulfillmentOption } from '@pantopus/api/endpoints/storefrontOrders
 import { formatCents } from '@/components/money/money';
 import { ABOUT_HOME, type BagDelivery, type NotDelivered } from './useBagDelivery';
 
+/** Whether the focus is on anything: a button that goes, or is switched off, takes it along. */
+export const focused = (): boolean => Boolean(document.activeElement && document.activeElement !== document.body);
+
 /** What was tapped is gone once something else takes its place, and the focus with it: then it goes to what took the place. */
 export function useKeptFocus<T extends HTMLElement>(what: string) {
   const box = useRef<T>(null);
-  useEffect(() => { if (!document.activeElement || document.activeElement === document.body) box.current?.focus({ preventScroll: true }); }, [what]);
+  useEffect(() => { if (!focused()) box.current?.focus({ preventScroll: true }); }, [what]);
   return box;
 }
 
@@ -23,6 +26,10 @@ const plain = (text: string) => text.replace(/\.00$/, '');
 /** Pickup or delivery, each with what this very bag costs that way. The amounts are the server's. */
 export default function HowYouGetIt({ options, delivery, disabled, onWay }: { options: FulfillmentOption[]; delivery: BagDelivery; disabled: boolean; onWay: (way: 'pickup' | 'local_delivery') => void }) {
   const { way, not } = delivery;
+  // "Pick it up" goes with its card: the focus is on the way that is chosen then.
+  const box = useRef<HTMLDivElement>(null);
+  const had = useRef(false);
+  useEffect(() => { if (had.current && !not && !focused()) box.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true }); had.current = Boolean(not); }, [not]);
   const under = (option: FulfillmentOption) => {
     const reason = option.reason ?? (option.mode === 'local_delivery' && way === 'pickup' && not && (ABOUT_HOME.has(not.reason) || not.reason === 'time') ? not.reason : null);
     if (!reason) return option.tax_known ? option.total_text : `${option.total_text} + tax`;
@@ -32,7 +39,7 @@ export default function HowYouGetIt({ options, delivery, disabled, onWay }: { op
   return (
     <div>
       <p className="mb-2 text-sm font-semibold text-app-text" id="bag-how">How you get it</p>
-      <div role="radiogroup" aria-labelledby="bag-how" className="grid grid-cols-2 gap-1 rounded-xl bg-app-surface-sunken p-1" data-testid="bag-how">
+      <div ref={box} role="radiogroup" aria-labelledby="bag-how" className="grid grid-cols-2 gap-1 rounded-xl bg-app-surface-sunken p-1" data-testid="bag-how">
         {options.filter((option) => option.mode === 'pickup' || option.mode === 'local_delivery').map((option) => {
           const mode = option.mode as 'pickup' | 'local_delivery';
           return (
