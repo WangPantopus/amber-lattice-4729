@@ -48,6 +48,14 @@ async function all(make, what) {
 
 /** Whether these thirty minutes lie in their hours, counted by the minute. */
 function inHours({ hours, zone }, from) {
+  if (!zone || !Number.isFinite(from)) return false;
+  const clock = /^([01]\d|2[0-3]):(00|15|30|45)$/;
+  for (const range of [hours?.week, hours?.weekend]) {
+    if (!range || typeof range !== 'object') return false;
+    if ('any' in range) {
+      if (range.any !== true || Object.keys(range).length !== 1) return false;
+    } else if (!clock.test(range.from) || !clock.test(range.to) || range.from === range.to) return false;
+  }
   const minute = (text) => Number(text.slice(0, 2)) * 60 + Number(text.slice(3));
   const covers = (day, at) => {
     const range = day.weekday > 5 ? hours.weekend : hours.week;
@@ -57,11 +65,13 @@ function inHours({ hours, zone }, from) {
     if (day.hasSame(at, 'day')) return now >= a && (b <= a || now < b);
     return b <= a && now < b;
   };
-  for (let i = 0; i < 30; i += 1) {
-    const at = DateTime.fromMillis(from + i * MINUTE, { zone });
-    if (![at, at.minus({ days: 1 })].some((day) => covers(day, at))) return false;
-  }
-  return true;
+  const allowed = (instant) => {
+    const at = DateTime.fromMillis(instant, { zone });
+    return at.isValid && [at, at.minus({ days: 1 })].some((day) => covers(day, at));
+  };
+  for (let i = 0; i < 30; i += 1) if (!allowed(from + i * MINUTE)) return false;
+  // A hold can start partway through a minute. Check the last fraction before the free period ends.
+  return allowed(from + 30 * MINUTE - 1);
 }
 const costOf = (payment) => (payment.metadata?.gig_fee?.state === 'captured' ? payment.metadata.gig_fee.fee_cents : payment.amount_total) - (payment.refunded_amount || 0);
 
