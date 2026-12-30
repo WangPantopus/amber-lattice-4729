@@ -279,10 +279,7 @@ const mayMove = async () => !(await lately()).stopped;
 /** What is at risk with each business, the most first: [{ business_user_id, name, outstanding_cents, share_pct, limit_cents, own_limit, room_cents, charges }]. */
 async function byBusiness(now) {
   const ids = [...new Set([...now.counted.map((one) => one.business_user_id).filter(Boolean).map(String), ...now.config.business.own.keys()])];
-  // In parts: they travel in the address of the request. A page without a name is a page all the same.
-  const parts = [];
-  for (let i = 0; i < ids.length; i += 100) parts.push(ids.slice(i, i + 100));
-  const facts = new Map((await Promise.all(parts.map((some) => store.crewFacts(some).catch(() => new Map())))).flatMap((one) => [...one]));
+  const facts = await store.crewFacts(ids);
   return ids.map((id) => {
     const mine = ofBusiness(now, id);
     const [at, limit] = [riskOf(mine), commitment.businessCeiling(now.config, id)];
