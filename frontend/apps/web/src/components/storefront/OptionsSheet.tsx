@@ -118,18 +118,16 @@ export default function OptionsSheet({ item, store, before, preview = false, onC
   return (
     <BottomSheet open overTable={Boolean(before)} onClose={onClose} title={item.name} subhead={item.description || undefined}
       footer={why ? (
-        <div className="space-y-2" data-testid="item-sold-out">
-          <p role="status" className="text-center text-sm font-semibold text-app-text">{why === 'closed' && batch ? closedLine(batch) : why === 'off' ? `${store.businessName} isn’t offering this right now` : batch ? 'Sold out' : 'Sold out right now'}{item.price_cents != null ? <span className="font-normal text-app-text-secondary"> · {formatCents(item.price_cents)}</span> : null}</p>
-          <button type="button" onClick={onClose} className="h-12 w-full rounded-xl bg-violet-600 px-4 text-sm font-bold text-white hover:bg-violet-700">{before ? 'Back to your bag' : others ? `See what else ${store.businessName} has` : 'Close'}</button>
-        </div>
+        <button type="button" onClick={onClose} className="h-12 w-full rounded-xl bg-violet-600 px-4 text-sm font-bold text-white hover:bg-violet-700">{before ? 'Back to your bag' : others ? `See what else ${store.businessName} has` : 'Close'}</button>
       ) : preview ? (
         <p className="text-center text-sm text-app-text-secondary" data-testid="item-preview">
           This is what a customer sees, with “Add to bag{item.price_cents != null ? ` · ${formatCents(item.price_cents)}` : ''}” here. You can’t order from your own business.
         </p>
       ) : button}>
       {why ? (
-        // A next step for what can't be had goes below this, above the way to the rest of the shop.
+        // What happened first. A next step for what can't be had goes below this, above the way to the rest of the shop.
         <div className="space-y-2 text-sm text-app-text-secondary" data-testid={`item-${why}`}>
+          <p role="status" className="text-base font-semibold text-app-text">{why === 'closed' && batch ? closedLine(batch) : why === 'off' ? `${store.businessName} isn’t offering this right now` : batch ? 'Sold out' : 'Sold out right now'}{item.price_cents != null ? <span className="font-normal text-app-text-secondary"> · {formatCents(item.price_cents)}</span> : null}</p>
           {batch && why !== 'off' && <p>It was for {pickupLine(batch).replace(/^Pickup/, 'pickup')}.</p>}
           <p>{before ? `${why === 'sold_out' ? 'It sold out' : 'Orders for it closed'} while it was in your bag. Take it out to go on.` : `Keep the link: when ${store.businessName} ${batch ? 'offers' : 'has'} it again, it opens here.`}</p>
         </div>
