@@ -133,13 +133,7 @@ async function standing(now = Date.now()) {
     .map((one) => ({ ...one, risk_cents: commitment.atRisk(one, config) }));
   const known = charges.map((charge) => ({ payment_id: charge.payment_id, kind: charge.kind, booking_id: charge.booking_id, day_id: charge.day_id, business_user_id: charge.business_user_id, dispute: charge.dispute,
     ...commitment.lossesOf({ ...charge, dispute: charge.dispute && (charge.dispute_state === 'won' ? 'won' : 'lost') }) }));
-  // What was settled in writing counts too. Where a payment shows a loss itself, the larger of the two, never both.
-  for (const { key, payment_id: paymentId, booking_id: bookingId, day_id: dayId, cents } of settled) {
-    const own = paymentId && known.find((one) => one.payment_id === paymentId);
-    if (!own) known.push({ payment_id: paymentId || null, kind: 'settled', key, booking_id: bookingId || null, day_id: dayId || null, business_user_id: null, dispute: null, lost_cents: cents, recovered_cents: 0, loss_cents: cents });
-    else if (cents > own.loss_cents) Object.assign(own, { lost_cents: cents + own.recovered_cents, loss_cents: cents });
-  }
-  const losses = known.filter((one) => one.lost_cents > 0);
+  const losses = commitment.withSettled(known, settled).filter((one) => one.lost_cents > 0);
   const total = (key) => losses.reduce((sum, one) => sum + one[key], 0);
   const lossCents = total('loss_cents');
   // Remembered at once, by whoever sees it first: a step that takes money, the clock or staff's page.
