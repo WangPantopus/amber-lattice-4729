@@ -295,6 +295,14 @@ data class CrewDayPilotHoursDto(
     val text: String? = null,
 )
 
+/** How a day is doing, for homes: a status and never a number of homes. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStandingDto(
+    val key: String = "",
+    val label: String = "",
+    val text: String? = null,
+)
+
 @JsonClass(generateAdapter = true)
 data class CrewDayHomeProblemDto(
     /** `open`, or `resolved` once it is settled. */

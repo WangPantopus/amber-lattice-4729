@@ -66,7 +66,7 @@ struct CrewDayNextStop: View {
                 CrewDayIconButton(title: "Open this home", icon: .home) { onOpen(nil) }
                     .accessibilityIdentifier("crewDay.next.open")
             }
-            CrewDayProblemButton { model.problemHome = home }
+            CrewDayProblemButton(home: home) { model.problemHome = home }
         }
         .padding(Spacing.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -241,7 +241,8 @@ struct CrewDayHomeRow: View {
     @ViewBuilder private var names: some View {
         Text(home.shownName).scaledFont(15.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
         // The server still says "Working": what is finished and waits on this device is said first.
-        if [.waiting, .needsYou].contains(CrewDayReports.shared.report(of: home.id)?.stage) {
+        if [.waiting, .needsYou].contains(CrewDayReports.shared.report(of: home.id)?.stage)
+            || CrewDayReports.shared.stops.waits(home.id) {
             CrewDayChip(text: "Not sent", tone: "warn")
         } else {
             CrewDayChip(text: home.state.label, tone: home.state.tone)
@@ -266,13 +267,28 @@ struct CrewDayHomeRow: View {
 
 /// Red words on white, for what can't wait.
 struct CrewDayProblemButton: View {
+    let title: String
+    var icon = PantopusIcon.alertTriangle
     let perform: @MainActor () -> Void
+
+    init(title: String, icon: PantopusIcon = .alertTriangle, perform: @escaping @MainActor () -> Void) {
+        self.title = title
+        self.icon = icon
+        self.perform = perform
+    }
+
+    /// "Stop work" once it has begun, in the server's words.
+    init(home: CrewDayHomeDTO, perform: @escaping @MainActor () -> Void) {
+        self.init(title: home.actions.first { $0.key == "stop" }?.label ?? "Problem", perform: perform)
+    }
 
     var body: some View {
         Button(action: perform) {
             HStack(spacing: Spacing.s2) {
-                Icon(.alertTriangle, size: 17, color: Theme.Color.error)
-                Text("Problem").scaledFont(15, weight: .semibold).foregroundStyle(Theme.Color.error)
+                Icon(icon, size: 17, color: Theme.Color.error)
+                Text(title)
+                    .scaledFont(15, weight: .semibold)
+                    .foregroundStyle(Theme.Color.error)
             }
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, 10)
@@ -317,14 +333,9 @@ struct CrewDayMoneyCard: View {
                 )
             }
             .accessibilityElement(children: .combine)
-            CrewDayRows(rows: [
-                .init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents)),
-                .init(
-                    // One percent isn't true for homes that pay different rates.
-                    label: money.feePct > 0 && !money.feeMixed ? "Pantopus fee (\(money.feePct.formatted())% before tax)" : "Pantopus fee",
-                    value: CrewDayMoney.text(-money.feeCents)
-                )
-            ])
+            CrewDayRows(rows: [.init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents))] + CrewDayFees.rows(money))
+            // Each rate in the server's words: who pays the card's fee goes with it.
+            ForEach(money.rates, id: \.self) { CrewDayWords(text: $0.text, isQuiet: true) }
             Divider().overlay(Theme.Color.appBorder)
             if real.isEmpty {
                 CrewDayWords(text: "Nothing is collected until the work is done and reviewed.", isQuiet: true)
@@ -332,6 +343,22 @@ struct CrewDayMoneyCard: View {
                 CrewDayRows(rows: real)
             }
         }
+    }
+}
+
+/// What isn't the crew's, never the card's fee under Pantopus's name.
+private enum CrewDayFees {
+    static func rows(_ money: CrewDayMoneyDTO) -> [CrewDayRows.Row] {
+        // One percent isn't true for homes that pay different rates, and before the first home nobody knows which it will be.
+        let rate = money.homes > 0 && money.feePct > 0 && !money.feeMixed ? " (\(money.feePct.formatted())% before tax)" : ""
+        if let commission = money.commissionCents, let card = money.cardFeeCents {
+            let own = CrewDayRows.Row(label: "Pantopus fee\(rate)", value: CrewDayMoney.text(-commission))
+            return card > 0 ? [own, .init(label: "Card fees", value: CrewDayMoney.text(-card))] : [own]
+        }
+        // Added up by the server. Only from homes that Pantopus brought is all of it Pantopus's, which pays for the card there.
+        let isPantopusOnly = !money.rates.isEmpty && money.rates.allSatisfy { $0.basis == "pantopus" }
+        let label = isPantopusOnly || money.feeCents == 0 ? "Pantopus fee\(rate)" : "Pantopus fee and card fees"
+        return [.init(label: label, value: CrewDayMoney.text(-money.feeCents))]
     }
 }
 
@@ -344,7 +371,9 @@ struct CrewDayDaySteps: View {
     var body: some View {
         VStack(spacing: Spacing.s2) {
             if day.can.messageAll { button("Message every home", .messageSquare, "message") { model.open(.message) } }
-            if day.can.move { button("Move for rain", .cloudRain, "move") { model.open(.move) } }
+            if day.can.move || day.lacksRainDate {
+                button(day.onlyRainDate.map { "Move to \($0.dateText)" } ?? "Move for rain", .cloudRain, "move") { model.open(.move) }
+            }
             if day.canEdit {
                 button("Who works this route", .users, "team") {
                     model.open(.team)

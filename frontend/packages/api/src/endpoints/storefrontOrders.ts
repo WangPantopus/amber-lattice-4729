@@ -99,7 +99,7 @@ export interface CommerceSettings {
   scheduled_pickup_enabled?: boolean;
   /** 1 to 14. */
   max_schedule_days?: number;
-  /** 15 to 1440. */
+  /** 15 minutes to 4 days. */
   min_schedule_lead_minutes?: number;
   slot_interval_minutes?: 15 | 30 | 60 | number;
   /** "Stop getting requests like this" (tables); absent until somebody has used it. */
@@ -313,6 +313,11 @@ export interface OrderPreview {
   changed?: { title: string; line: string | null } | null;
   /** For Pantopus's own suggestion, at a business that accepts by itself: "… you can't cancel after you pay." */
   cancel_line?: string | null;
+  /**
+   * What happens with their money, until when the shop answers and whether they can cancel, in the server's words: `bag` beside the bag's
+   * button, `card` where the card is typed. Null while the pickup time they chose can't be had.
+   */
+  before_you_pay?: { bag: string; card: string } | null;
 }
 
 // ---- An order ----
@@ -384,6 +389,10 @@ interface OrderCore {
   pickup_window_end_at?: string | null;
   scheduled_pickup_text?: string | null;
   pickup_timezone?: string | null;
+  /** Handed over with the customer's four digits. Absent from an older server. */
+  pickup_code_required?: boolean;
+  /** How it was picked up: "code", "none" (an order without one) or "unconfirmed" (nobody closed it for a day). */
+  pickup_proof?: string | null;
 }
 
 /** What became of a refund that the customer's bank sent back (contract 14, 6.1). Every amount and word is the server's; a line without an amount isn't there. */
@@ -437,11 +446,15 @@ export interface BuyerOrder extends OrderCore {
   /** With `can_review`: send `post` to businessReviews.postReview. */
   review?: { post: Record<string, string>; prompt: string; paid_customer: boolean } | null;
   is_guest?: boolean;
+  /** Four digits to say at the counter. Only on the order's own page, once it is ready. Never in a log or an address. */
+  pickup_code?: string;
   refunded_cents?: number;
   refunded_text?: string | null;
 }
 
-export type QueueAction = 'accept' | 'decline' | 'preparing' | 'ready' | 'completed' | 'no_show' | 'cancel' | 'refund';
+export type QueueAction = 'accept' | 'decline' | 'preparing' | 'ready' | 'completed' | 'no_show' | 'cancel' | 'refund'
+  /** For an order with a pickup code: the counter's money, and the handover itself. */
+  | 'record_payment' | 'remove_payment' | 'hand_over';
 
 /** With 409 REFUND_STATE_CHANGED: what was refunded since the sheet opened ("Ben refunded $2.00 a moment ago."). `by`: null where it isn't known. */
 export interface RefundedSince { cents: number; text: string; by: string | null; line: string }
@@ -476,6 +489,9 @@ export interface QueueOrder extends OrderCore {
   /** What this person may do to it now. `cancel` is declineOrder on an order already accepted. */
   allowed_actions?: (QueueAction | (string & {}))[];
   no_show_available_at?: string | null;
+  /** After five wrong codes: until when it can't be handed over. */
+  pickup_code_locked_until?: string | null;
+  counter_paid_at?: string | null;
   /** Which location it is picked up at ("Downtown, Camas"), for a business with several. Absent from an older server. */
   pickup_place?: string | null;
   /** An order for later: when to start making it, and whether that is still a way off (nothing to do yet). */
@@ -600,6 +616,11 @@ export const cancelOrder = (orderId: string, guestReceiptToken?: string | null, 
   post<{ order: BuyerOrder | GuestOrderOutline }>(`${order(orderId)}/cancel`,
     guestReceiptToken ? { guest_receipt_token: guestReceiptToken, ...(guestProof ? { guest_proof: guestProof } : {}) } : {}, PUBLIC_PAGE);
 
+/** A new pickup code; the one before stops working. */
+export const newPickupCode = (orderId: string, guestReceiptToken?: string | null, guestProof?: string | null) =>
+  post<{ order: BuyerOrder }>(`${order(orderId)}/pickup-code`,
+    guestReceiptToken ? { guest_receipt_token: guestReceiptToken, ...(guestProof ? { guest_proof: guestProof } : {}) } : {}, PUBLIC_PAGE);
+
 /** Asks the shop for the money back, or with `ask: false` only tells it. The same request twice is one. Refusals carry the order as it stands. */
 export const askOrderHelp = (orderId: string, data: { reason: string; words: string | null; ask: boolean }) =>
   post<{ order: BuyerOrder }>(`${order(orderId)}/help`, data, PUBLIC_PAGE);
@@ -658,6 +679,13 @@ export const acceptOrder = (businessId: string, orderId: string, prepMinutes?: n
 
 export const setOrderStatus = (businessId: string, orderId: string, status: 'preparing' | 'ready' | 'completed' | 'no_show') =>
   post<{ order: QueueOrder; show_stripe_unlock_prompt?: boolean }>(act(businessId, orderId, 'status'), { status });
+
+/** The four digits the customer said. 422 WRONG_CODE (`details.tries_left`), 429 CODE_LOCKED (`details.locked_until`). */
+export const handOverOrder = (businessId: string, orderId: string, code: string) =>
+  post<{ order: QueueOrder; show_stripe_unlock_prompt?: boolean }>(act(businessId, orderId, 'hand-over'), { code });
+/** Money taken at the counter, or taken off again. The same twice is once. */
+export const recordCounterPayment = (businessId: string, orderId: string, paid: boolean) =>
+  post<{ order: QueueOrder; show_stripe_unlock_prompt?: boolean }>(act(businessId, orderId, 'counter-payment'), { paid });
 
 /** Also cancels an order already accepted; a paid one is refunded in full, which needs finance.manage. */
 export type DeclineReason = 'sold_out' | 'too_busy' | 'closing_soon' | 'other';
