@@ -249,8 +249,9 @@ struct CrewDayVisitView: View {
         if hasSteps(visit) { steps(visit, proxy: proxy).crewDaySection(.leading, 4) }
         if visit.status == "paid" {
             CrewDayHomeSave(visitId: visit.id).placeColumn(.leading, order: 5)
-            remind(visit).crewDaySection(.leading, 5)
+            CrewDayRemind(visit: visit, model: model).crewDaySection(.leading, 5)
         }
+        if let hear = visit.hearAgain { CrewDayHearAgain(hear: hear, model: model).crewDaySection(.leading, 5) }
         if let work = visit.work { CrewDayWorkPanel(work: work, crew: crewName(visit)).crewDaySection(.trailing, 6) }
         if let report = visit.actions.first(where: { $0.key == "report" }), let perform = model.step(for: report.key) {
             CrewDayPanel(title: "Something wrong?") {
@@ -479,18 +480,5 @@ private extension CrewDayVisitView {
             }
             if shares { note("Sharing shows the public offer, never your visit.").multilineTextAlignment(.center) }
         }
-    }
-
-    func remind(_ visit: CrewDayVisitDTO) -> some View {
-        CrewDayChoice(
-            title: "Remind me next season",
-            detail: "We ask first. Nothing is ever booked for you.",
-            isBox: true,
-            isOn: visit.remindNextSeason
-        ) {
-            Task { await model.run("remind", CrewDayEndpoints.remind(visit: visit.id, isOn: !visit.remindNextSeason)) }
-        }
-        .disabled(model.busy != nil)
-        .accessibilityIdentifier("crewDay.remind")
     }
 }

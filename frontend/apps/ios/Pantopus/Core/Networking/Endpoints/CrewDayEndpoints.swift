@@ -189,6 +189,11 @@ enum CrewDayEndpoints {
         return Endpoint(method: .post, path: "\(visit(id))/extra-answer", body: answer, timeout: 45)
     }
 
+    /// `POST /visits/:id/hear-again`: whether this crew may write when it is back.
+    static func hearAgain(visit id: String, isOn: Bool) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/hear-again", body: ["on": isOn])
+    }
+
     /// `POST /visits/:id/looks-good`. Route `backend/routes/crewDays.js:101`.
     /// `shown`: the sentence beside the button, where it asks the card anew.
     static func looksGood(visit id: String, shown: CrewDayPayDTO?) -> Endpoint {

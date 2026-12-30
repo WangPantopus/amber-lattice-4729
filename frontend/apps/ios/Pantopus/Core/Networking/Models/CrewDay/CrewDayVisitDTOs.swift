@@ -174,6 +174,8 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptPart var receipt: Receipt?
     @KeptList var receipts: [Receipt]
     @Kept var remindNextSeason: Bool
+    /// Whether the household wants to hear when this crew is back; nil where that can't be asked now.
+    @KeptPart var hearAgain: CrewDayHearAgainDTO?
     @KeptList var thread: [CrewDayThreadItemDTO]
     @Kept var canMessage: Bool
     @KeptPart var calendar: Calendar?
@@ -193,6 +195,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         case canShareAddress = "can_share_address"
         case problemKinds = "problem_kinds"
         case remindNextSeason = "remind_next_season"
+        case hearAgain = "hear_again"
         case canMessage = "can_message"
     }
 }
