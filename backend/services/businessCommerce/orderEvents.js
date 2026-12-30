@@ -4,7 +4,8 @@
  * What a storefront order tells people as it moves (wire contract section 7, addendum O11 and O12).
  *
  *  - The business's order screen: sockets in the room `business:<id>:orders`, joined by staff with orders.manage
- *    (checked when they join). The order sent to a room is built for the room, not for one person: no refund flags.
+ *    (checked when they join, and again before every order: a role that ended ends it). The order sent to a room is
+ *    built for the room, not for one person: no refund flags.
  *  - The buyer: `order:status` on each of their own sockets, and a notice (with its push) at each step.
  *  - The team: a notice when an order arrives, a reminder two minutes later, and (where the business asked for it and
  *    this server can send it) one text to the number it gave. That number is never logged.
@@ -70,6 +71,37 @@ function registerSocketHandlers(socket, on, userId) {
   });
 }
 
+/**
+ * The sockets in the business's room of people who handle its orders as of now. Anybody else there leaves it and is told
+ * (`business:orders:ended`), so that their open screen empties: they were removed, or their role or permission changed.
+ * While that can't be read nobody unsure is sent anything; they stay, and their screen reads the queue by itself.
+ */
+async function listenersOf(businessUserId) {
+  const room = roomOf(businessUserId);
+  const here = [...(io?.sockets.adapter.rooms.get(room) || [])].map((id) => io.sockets.sockets.get(id)).filter(Boolean);
+  const { actingForBusiness } = require('../businessActing');
+  const people = [...new Set(here.map((socket) => socket.userId))];
+  const answers = new Map(await Promise.all(people.map(async (userId) => [userId,
+    await actingForBusiness({ businessUserId, actorUserId: userId, permission: 'orders.manage' })])));
+  return here.filter((socket) => {
+    const acting = answers.get(socket.userId);
+    if (!acting.ok && acting.status !== 503) {
+      socket.leave(room);
+      socket.emit('business:orders:ended', { business_id: businessUserId });
+    }
+    return acting.ok;
+  });
+}
+
+/** Somebody's place on the business's team changed: whoever may not see its orders any more stops hearing them now. */
+async function teamChanged(businessUserId) {
+  try {
+    await listenersOf(businessUserId);
+  } catch (err) {
+    logger.warn('businessCommerce.listeners_unchecked', { businessUserId, error: err.message });
+  }
+}
+
 /** The order to the business's open order screens. `event`: 'business:order:new' or 'business:order:updated'. */
 async function toQueue(order, event = 'business:order:updated') {
   try {
@@ -80,7 +112,8 @@ async function toQueue(order, event = 'business:order:updated') {
       views.businessViews(order.business_user_id, [order], { perms: { manage: true, refund: false, finance: false } }),
       pendingCount(order.business_user_id),
     ]);
-    io.to(room).emit(event, { order: view, pending_orders_count: count });
+    // Last, so that a role that ended while the order was read counts too.
+    for (const socket of await listenersOf(order.business_user_id)) socket.emit(event, { order: view, pending_orders_count: count });
   } catch (err) {
     logger.warn('businessCommerce.queue_event_skipped', { orderId: order.id, error: err.message });
   }
@@ -369,8 +402,8 @@ async function deliveryStep(order) {
   }
   if (step === 'call_off') {
     if (state !== 'out') return;
-    await toCarrier(order, by, on ? { type: 'business_delivery_yours', key: 'delivery-called-off', title: `Don't deliver order ${order.order_number}`, body: 'It was called off. Please bring it back to the shop.' }
-      : { type: 'business_delivery_yours', key: 'delivery-after-all', title: `Order ${order.order_number} is to be delivered after all`, body: "Its money couldn't go back, so it wasn't called off." });
+    await toCarrier(order, by, on ? { type: 'business_delivery_yours', key: 'delivery-called-off', title: `Don't deliver order ${order.order_number}`, body: 'It was cancelled. Please bring it back to the shop.' }
+      : { type: 'business_delivery_yours', key: 'delivery-after-all', title: `Order ${order.order_number} is to be delivered after all`, body: "Its money couldn't go back, so it wasn't cancelled." });
     return;
   }
   if (['leave', 'hand_on'].includes(step) && String(by) !== String(actor)) {
@@ -413,20 +446,20 @@ async function toCarrier(order, userId, { type, key, title, body }) {
 /** It was called off while somebody has it with them: they bring it back. Never throws. */
 async function calledOffOnTheWay(order) {
   if (order?.delivery?.state !== 'out') return;
-  await toCarrier(order, order.delivery.by, { type: 'business_delivery_yours', key: 'delivery-called-off', title: `Don't deliver order ${order.order_number}`, body: 'It was called off. Please bring it back to the shop.' })
+  await toCarrier(order, order.delivery.by, { type: 'business_delivery_yours', key: 'delivery-called-off', title: `Don't deliver order ${order.order_number}`, body: 'It was cancelled. Please bring it back to the shop.' })
     .catch((err) => logger.warn('businessCommerce.carrier_not_told', { orderId: order.id, error: err.message }));
 }
 
 /** It was to be called off, and its money isn't on its way after all: the team decides again. */
 async function notCalledOff(order) {
-  await toTeam(order, { type: 'business_delivery_late', key: `delivery-not-called-off:${order.delivery.rev}`, title: `Order ${order.order_number} wasn't called off`, body: "Its money couldn't go back. Call it off again, or deliver it." });
+  await toTeam(order, { type: 'business_delivery_late', key: `delivery-not-called-off:${order.delivery.rev}`, title: `Order ${order.order_number} wasn't cancelled`, body: "Its money couldn't go back. Cancel it again, or deliver it." });
 }
 
 /** It should be there by now. `day`: which day of being late. */
 async function deliveryLate(order, day) {
   const out = order.delivery?.state === 'out';
   await toTeam(order, { type: 'business_delivery_late', key: `delivery-late:${day}`, title: `Order ${order.order_number} should be delivered by now`,
-    body: out ? 'It is on its way. Say how it went, or tell your customer.' : 'It hasn’t been delivered. Bring it, tell your customer, or call it off.' });
+    body: out ? 'It is on its way. Say how it went, or tell your customer.' : 'It hasn’t been delivered. Bring it, tell your customer, or cancel it.' });
 }
 
 /** A refund was asked for on it, or that changed (orderHelp.js): both sides' open screens read the order again. Nobody is notified from here. */
@@ -537,4 +570,4 @@ async function addressCorrected(order) {
     words: `Pantopus support changed the email address on your order from ${business.name} to this one. Open it to confirm it's you.` });
 }
 
-module.exports = { deliveryStep, notCalledOff, calledOffOnTheWay, deliveryLate, addressCorrected, guestOrderLink, helpChanged, refundChanged, giftRefunded, giftRefundStored, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms, atTheCar };
+module.exports = { deliveryStep, notCalledOff, calledOffOnTheWay, deliveryLate, addressCorrected, guestOrderLink, helpChanged, refundChanged, giftRefunded, giftRefundStored, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms, atTheCar, teamChanged };
