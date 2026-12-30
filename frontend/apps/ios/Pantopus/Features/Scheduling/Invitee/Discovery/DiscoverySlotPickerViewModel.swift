@@ -31,7 +31,7 @@ final class DiscoverySlotPickerViewModel {
     private(set) var monthAnchor: Date
     private(set) var selectedDate: Date
     private(set) var selectedSlotStart: String?
-    /// All slots fetched for the visible month range.
+    /// Invitations may list times outside the requested month.
     private(set) var rangeSlots: [SlotDTO] = []
     /// Who can do it, when the customer can choose, and whom they picked; nil is anyone.
     private(set) var hosts: [BookingHostDTO] = []
@@ -163,8 +163,11 @@ final class DiscoverySlotPickerViewModel {
         await loadHostInfo()
         guard fetchGeneration == 0 else { return }
         if let asked, await open(at: asked.time) { return }
+        let generation = fetchGeneration &+ 1
         await fetchRange()
-        if phase == .ready, availableDays.isEmpty {
+        guard generation == fetchGeneration, !Task.isCancelled, phase == .ready else { return }
+        if oneOffToken != nil, let first = availableDays.min() { selectDate(first) }
+        if availableDays.isEmpty {
             await jumpNextAvailable()
         }
     }
@@ -311,6 +314,7 @@ extension DiscoverySlotPickerViewModel {
 
     func selectDate(_ date: Date) {
         let repeated = date == selectedDate
+        if oneOffToken != nil { monthAnchor = date }
         selectedDate = date
         selectedSlotStart = nil
         takenSlotStart = nil
@@ -370,33 +374,34 @@ extension DiscoverySlotPickerViewModel {
     func changeMonth(_ delta: Int) async {
         let cal = DiscoveryCalendar.calendar(tz: timezoneId)
         guard let newAnchor = cal.date(byAdding: .month, value: delta, to: monthAnchor) else { return }
-        // Never page before the current month — past days are all unbookable and
-        // would hand the backend an inverted (from > to) range.
         let currentMonthStart = cal.dateInterval(of: .month, for: Date())?.start ?? cal.startOfDay(for: Date())
         guard let newMonthStart = cal.dateInterval(of: .month, for: newAnchor)?.start,
               newMonthStart >= currentMonthStart else { return }
         monthAnchor = newAnchor
-        if let interval = cal.dateInterval(of: .month, for: newAnchor) {
-            selectedDate = max(interval.start, cal.startOfDay(for: Date()))
-        }
+        selectedDate = max(newMonthStart, cal.startOfDay(for: Date()))
         selectedSlotStart = nil
         await fetchRange()
     }
 
     func changeTimezone(_ identifier: String) async {
         guard identifier != timezoneId else { return }
-        timezoneId = identifier
-        // Re-normalize anchors to the new zone so the visible month / selected day
-        // don't drift by a day at zone/DST boundaries.
         let cal = DiscoveryCalendar.calendar(tz: identifier)
-        monthAnchor = cal.startOfDay(for: monthAnchor)
-        selectedDate = cal.startOfDay(for: selectedDate)
-        await fetchRange()
+        if oneOffToken != nil {
+            // Follow the actual invitation instant. On an empty day keep the browsed calendar date.
+            let start = (selectedSlotStart ?? daySlots.first?.start).flatMap(SchedulingTime.parseUTC)
+            let day = DiscoveryCalendar.calendar(tz: timezoneId).dateComponents([.year, .month, .day], from: selectedDate)
+            guard let date = start ?? cal.date(from: day) else { return }
+            selectedDate = cal.startOfDay(for: date)
+            monthAnchor = selectedDate
+        } else {
+            monthAnchor = cal.startOfDay(for: monthAnchor)
+            selectedDate = cal.startOfDay(for: selectedDate)
+        }
+        timezoneId = identifier
+        await fetchRange(preserveDay: oneOffToken != nil)
     }
 
-    /// Move to the next day with availability — within the loaded range first,
-    /// then scanning forward up to six months. Honors the "next-horizon paging"
-    /// contract so the booker is never dead-ended.
+    /// Use loaded days first, then search up to six months ahead.
     func jumpNextAvailable() async {
         let cal = DiscoveryCalendar.calendar(tz: timezoneId)
         let afterStart = cal.startOfDay(for: selectedDate)
@@ -409,39 +414,35 @@ extension DiscoverySlotPickerViewModel {
         for _ in 0..<6 {
             guard let nextAnchor = cal.date(byAdding: .month, value: 1, to: monthAnchor) else { break }
             monthAnchor = nextAnchor
+            let generation = fetchGeneration &+ 1
             await fetchRange()
+            guard generation == fetchGeneration, !Task.isCancelled else { return }
             guard phase == .ready else { break }
-            if let first = availableDays.min() {
-                selectDate(first)
+            if let next = availableDays.filter({ $0 > afterStart }).min() {
+                selectDate(next)
                 return
             }
+            if oneOffToken != nil, !availableDays.isEmpty { break }
         }
-        // Nothing open in the scanned horizon — restore the starting month rather
-        // than stranding the booker in a far-future empty month.
         monthAnchor = savedAnchor
         selectedDate = savedSelected
         selectedSlotStart = nil
-        await fetchRange()
+        await fetchRange(preserveDay: oneOffToken != nil)
     }
-
-    // MARK: - Helpers
 
     private func selectFirstAvailableDayIfNeeded() {
         guard openingMinutes == nil, daySlots.isEmpty else { return }
         let cal = DiscoveryCalendar.calendar(tz: timezoneId)
         let todayStart = cal.startOfDay(for: Date())
-        if let first = availableDays.filter({ $0 >= todayStart }).min() {
-            selectedDate = first
+        let days = availableDays.filter {
+            $0 >= todayStart && (oneOffToken == nil || cal.isDate($0, equalTo: monthAnchor, toGranularity: .month))
         }
+        if let first = days.min() { selectedDate = first }
     }
 
     private func message(for error: SchedulingError) -> String {
-        switch error {
-        case .notFound:
-            "This link isn't available"
-        default:
-            error.userMessage ?? "Something went wrong. Try again."
-        }
+        if case .notFound = error { return "This link isn't available" }
+        return error.userMessage ?? "Something went wrong. Try again."
     }
 }
 
