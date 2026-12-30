@@ -49,6 +49,31 @@ extension StorefrontEndpoints {
         Endpoint(method: .post, path: "\(order(businessId, orderId))/address")
     }
 
+    /// `GET …/orders/:orderId/delivery-photo` (`orders.manage`) — the photo it was left at the door with. Route
+    /// `backend/routes/businessOrders.js` (businessRouter).
+    static func deliveryPhoto(businessId: String, orderId: String) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: deliveryPhotoPath(businessId: businessId, orderId: orderId),
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
+    /// Where the photo goes, too (`MultipartUploader+DeliveryPhoto`).
+    static func deliveryPhotoPath(businessId: String, orderId: String) -> String {
+        "\(order(businessId, orderId))/delivery-photo"
+    }
+
+    /// `GET /api/orders/:orderId/delivery-photo` — the same for its buyer, once it is delivered, with where it was taken. Route
+    /// `backend/routes/businessOrders.js` (buyerRouter).
+    static func ownDeliveryPhoto(orderId: String) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/orders/\(Endpoint.pathSegment(orderId))/delivery-photo",
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
     /// `POST …/orders/:orderId/left-out` (`orders.manage` and `finance.manage`). Route `backend/routes/businessOrders.js`
     /// (businessRouter).
     static func leaveOut(businessId: String, orderId: String, body: OrderLeftOutBody) -> Endpoint {

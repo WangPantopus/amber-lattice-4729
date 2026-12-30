@@ -70,6 +70,9 @@ final class BusinessOrdersViewModel {
     private(set) var arrivals = 0
 
     private var finishedCursor: String?
+    /// Counts what the server said of single orders, and when each was last heard of: a list that was asked for before that is behind.
+    @ObservationIgnored private var heardCount = 0
+    @ObservationIgnored private(set) var heardAt: [String: Int] = [:]
     let api: APIClient
     /// Pages of open orders one read asks for, a hundred each.
     private static let mostPages = 10
@@ -120,10 +123,6 @@ final class BusinessOrdersViewModel {
         }
     }
 
-    var pausedUntil: Date? {
-        settings?.pausedUntil()
-    }
-
     var hasMoreFinished: Bool {
         finishedCursor != nil
     }
@@ -133,6 +132,7 @@ final class BusinessOrdersViewModel {
     /// Runs while the queue shows.
     func follow() async {
         await load()
+        DeliveryPhotos.shared.sendWaiting()
         let waiting = orders(.placed).count
         await showFocused()
         showWantedAsks()
@@ -152,6 +152,7 @@ final class BusinessOrdersViewModel {
     }
 
     func load() async {
+        let asked = heardCount
         do {
             let answer: BusinessOrdersResponse = try await StorefrontAPI.send(
                 StorefrontEndpoints.businessOrders(businessId: businessId, status: "active"), api: api
@@ -171,6 +172,7 @@ final class BusinessOrdersViewModel {
             guard !Task.isCancelled else { return }
             var seen = Set<String>()
             found = found.filter { seen.insert($0.id).inserted }
+            found = withNewer(found, than: asked)
             // One that came while the socket was down is as new as one it told of.
             let known = Set(open.map(\.id))
             if state == .loaded, found.contains(where: { $0.status == .placed && !known.contains($0.id) }) { arrivals += 1 }
@@ -320,6 +322,8 @@ final class BusinessOrdersViewModel {
     }
 
     func put(_ order: BusinessOrderDTO) {
+        heardCount += 1
+        heardAt[order.id] = heardCount
         brought.moved(order)
         if let at = refundAsks?.firstIndex(where: { $0.id == order.id }) { refundAsks?[at] = order }
         open.removeAll { $0.id == order.id }

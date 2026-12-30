@@ -92,6 +92,11 @@ final class OrderTrackerModel {
         _ = await readNow()
     }
 
+    /// The photo it was left at the door with: a new link each time.
+    func deliveryPhoto() async throws -> OrderDeliveryPhotoDTO {
+        try await StorefrontAPI.send(StorefrontEndpoints.ownDeliveryPhoto(orderId: orderId), api: api)
+    }
+
     /// A read that began before a tap was answered is out of date: it must not take the answer back.
     @discardableResult
     private func readNow() async -> StorefrontOrderDTO? {

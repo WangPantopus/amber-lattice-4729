@@ -26,6 +26,7 @@ final class OrderAddressModel {
     /// "Change the address" is open, with what was typed: the page can move under it without losing a word.
     var draft: Draft?
     private(set) var isSaving = false
+    private(set) var isOpening = false
     private(set) var problem: Problem?
 
     struct Draft: Identifiable {
@@ -68,7 +69,12 @@ final class OrderAddressModel {
         (state, draft, problem) = (.loading, nil, nil)
     }
 
-    func change() {
+    /// With the address as it is now: it may have been put right on another device meanwhile.
+    func change() async {
+        guard !isOpening, draft == nil else { return }
+        isOpening = true
+        await read()
+        isOpening = false
         guard case let .shown(address) = state else { return }
         problem = nil
         draft = Draft(address: address)
@@ -107,12 +113,43 @@ final class OrderAddressModel {
     }
 }
 
+extension OrderTrackerModel {
+    /// The shop doesn't bring it (any more).
+    var goesNowhere: Bool {
+        guard let order, let delivery = order.delivery else { return true }
+        return OrderDeliveryCard.goesNowhere(order, delivery)
+    }
+
+    /// Pulled down: the address, too, may have been put right on another device.
+    func refresh() async {
+        await read()
+        if !goesNowhere { await address.read() }
+    }
+}
+
+extension View {
+    /// The page's: where the order goes leaves with the page, and with an order that isn't brought any more; and the sheet to put it right.
+    func looksAfterAddress(_ model: OrderTrackerModel) -> some View {
+        onChange(of: model.goesNowhere) { _, nowhere in if nowhere { model.address.forget() } }
+            .onDisappear { if model.address.draft == nil { model.address.forget() } }
+            .sheet(item: Bindable(model.address).draft) { _ in
+                OrderAddressSheet(
+                    shop: model.order?.business.name ?? "The shop",
+                    orderNumber: model.order?.orderNumber ?? "",
+                    model: model.address
+                ) { model.addressSaved() }
+            }
+    }
+}
+
 /// "Goes to 2417 Cedar Hollow Lane", and what isn't in the order.
 @MainActor
 struct OrderDeliveryCard: View {
     let order: StorefrontOrderDTO
     let delivery: OrderDeliveryDTO
     let address: OrderAddressModel
+    let photo: @MainActor () async throws -> OrderDeliveryPhotoDTO
+    @Environment(\.scenePhase) private var scenePhase
 
     /// It ended without being brought, or they came for it: where it was to go says nothing any more.
     static func goesNowhere(_ order: StorefrontOrderDTO, _ delivery: OrderDeliveryDTO) -> Bool {
@@ -127,6 +164,10 @@ struct OrderDeliveryCard: View {
         if !hidesAddress || !delivery.leftOut.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 if !hidesAddress { place }
+                if !hidesAddress, order.status == .completed, let proof = delivery.proof {
+                    Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+                    OrderDeliveryPhotoRow(proof: proof, identifier: "orderTracker.delivery.photo", load: photo)
+                }
                 if !hidesAddress, !delivery.leftOut.isEmpty { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
                 if !delivery.leftOut.isEmpty { leftOut }
             }
@@ -138,6 +179,13 @@ struct OrderDeliveryCard: View {
             .task(id: "\(order.status.rawValue)-\(delivery.state.rawValue)-\(hidesAddress)") {
                 if hidesAddress { address.forget() } else { await address.read() }
             }
+            // It doesn't wait on a phone that was put away: read again when they are back. What they are typing stays.
+            .onChange(of: scenePhase) { _, phase in
+                guard !hidesAddress, address.draft == nil else { return }
+                if phase == .background { address.forget() }
+                if phase == .active, address.state == .loading { Task { await address.read() } }
+            }
+            .hiddenInAppSwitcher(active: !hidesAddress)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("orderTracker.delivery")
         }
@@ -183,7 +231,7 @@ struct OrderDeliveryCard: View {
             ? "The shop doesn\u{2019}t see it any more. It\u{2019}s erased 30 days after delivery, or later while a refund is open."
             : "Only staff filling this order see it.")
         if delivery.canChangeAddress {
-            link("Change the address or note", id: "change") { address.change() }
+            link(address.isOpening ? "Opening\u{2026}" : "Change the address or note", id: "change") { Task { await address.change() } }
         }
     }
 
@@ -298,6 +346,7 @@ struct OrderAddressSheet: View {
         .dismissesKeyboardOnTapOutside()
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large])
+        .hiddenInAppSwitcher()
         .accessibilityIdentifier("orderAddress")
     }
 
@@ -405,7 +454,7 @@ enum OrderDeliveryWords {
     static func detail(_ order: StorefrontOrderDTO, _ delivery: OrderDeliveryDTO) -> String? {
         let shop = order.business.name
         func at(_ iso: String?) -> String? {
-            StorefrontTime.date(iso).map { StorefrontTime.clock($0) }
+            StorefrontTime.date(iso).map { StorefrontTime.moment($0) }
         }
         if order.status == .completed {
             return [delivery.howText, at(delivery.deliveredAt)].compactMap(\.self).joined(separator: " at ")

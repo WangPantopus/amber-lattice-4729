@@ -43,7 +43,7 @@ struct BusinessOrderTicket: View {
             if let side = order.carSide, order.status.isOpen {
                 BusinessOrderCarSide(side: side, firstName: order.customer.firstName)
             }
-            if let delivery = order.delivery { BusinessOrderDeliveryAbout(order: order, delivery: delivery) }
+            BusinessOrderDeliveryHead(order: order, loadPhoto: actions.delivery.photo)
             lines
             if let note = order.customerNote, !note.isEmpty {
                 Text("\u{201C}\(note)\u{201D}")

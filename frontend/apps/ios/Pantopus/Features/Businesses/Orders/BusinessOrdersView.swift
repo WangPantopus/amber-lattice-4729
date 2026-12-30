@@ -62,6 +62,7 @@ struct BusinessOrdersView: View {
             }
         }
         .onChange(of: BusinessRefundAsksWanted.shared.businessId) { _, _ in viewModel.showWantedAsks() }
+        .looksAfterDeliveries(viewModel)
         .sensoryFeedback(.warning, trigger: viewModel.arrivals)
         .sheet(item: $sheet) { sheetBody($0) }
         .onChange(of: missedHasLeft) { _, hasLeft in
@@ -107,6 +108,8 @@ struct BusinessOrdersView: View {
             BusinessDeliveryPeopleSheet(opened: order, viewModel: viewModel)
         case let .leaveOut(order):
             BusinessLeaveOutSheet(opened: order, viewModel: viewModel)
+        case let .doorPhoto(order):
+            BusinessDoorPhotoSheet(opened: order, viewModel: viewModel)
         case .stock:
             StorefrontStockSheet(businessId: viewModel.businessId)
         case .orderable:

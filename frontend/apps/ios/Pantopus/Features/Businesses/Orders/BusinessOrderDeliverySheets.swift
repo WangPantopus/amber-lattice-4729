@@ -141,7 +141,7 @@ struct BusinessLeaveOutSheet: View {
                     VStack(spacing: Spacing.s3) { ForEach(lines) { row($0) } }
                     if let problem {
                         StorefrontNotice(icon: .alertCircle, text: problem, tone: unsure == nil ? .error : .warning)
-                            .accessibilityIdentifier("businessOrders.leaveOut.problem")
+                            .accessibilityIdentifier("businessOrders.leaveOutSheet.error")
                     }
                 }
                 .padding(Spacing.s4)
@@ -312,6 +312,7 @@ private struct ClosesOnceMoved: ViewModifier {
 
     private var hasMoved: Bool {
         guard opened.delivery != nil, !isSending else { return false }
+        if viewModel.hasGone(opened) { return true }
         let now = viewModel.shown(opened)
         if let before = opened.refundedCentsSaid, let after = now.refundedCentsSaid, before != after { return true }
         return footing(now) != footing(opened)

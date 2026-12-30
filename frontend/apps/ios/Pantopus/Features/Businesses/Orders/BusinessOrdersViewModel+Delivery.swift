@@ -87,6 +87,10 @@ struct BusinessOrderDeliveryActions {
     let onStep: @MainActor (OrderDeliveryStepBody) -> Void
     let onPeople: @MainActor () -> Void
     let onMissing: @MainActor () -> Void
+    /// Left at the door: a new photo. One of this trip that the server has already goes with the step itself.
+    let onDoor: @MainActor () -> Void
+    /// The photo it was left at the door with.
+    let photo: @MainActor () async throws -> OrderDeliveryPhotoDTO
     /// The order moved while a question about it was open.
     let onMoved: @MainActor () -> Void
 }
@@ -113,6 +117,8 @@ extension BusinessOrdersViewModel {
             onStep: { step in Task { await self.take(step, on: order) } },
             onPeople: { open(.deliveryPeople(order)) },
             onMissing: { open(.leaveOut(order)) },
+            onDoor: { open(.doorPhoto(order)) },
+            photo: { try await self.photo(of: order) },
             onMoved: { self.sayMoved(order) }
         )
     }
@@ -166,13 +172,36 @@ extension BusinessOrdersViewModel {
         } catch {
             brought.stepEnds(order.id, from: step.seen, to: step.seen)
             guard let failure = error as? StorefrontFailure else { return false }
+            let now = await read(order.id)
+            if let now {
+                put(now)
+                follow(now)
+            } else {
+                await load()
+            }
+            // Only the answer was lost.
+            if !failure.isPlainNo, let now, Self.took(step, now) {
+                if step.by != nil || step.step == .done { brought.set(nil, for: order.id) }
+                toast = ToastMessage(text: Self.said(step, order, by: person), kind: .success)
+                return true
+            }
             // A colleague was faster, or it was cancelled: that is no error of theirs, and the ticket shows how it stands.
             toast = ToastMessage(
                 text: Self.words(for: failure, or: "That didn't go through. Try again."),
                 kind: failure.refusal?.status == 409 ? .neutral : .error
             )
-            if let now = await read(order.id) { put(now) } else { await load() }
             return false
+        }
+    }
+
+    /// The order stands where this very step leads.
+    private static func took(_ step: OrderDeliveryStepBody, _ order: BusinessOrderDTO) -> Bool {
+        guard let delivery = order.delivery, delivery.rev == step.seen + 1 else { return false }
+        return switch step.step {
+        case .leave, .handOn: delivery.state == .out && (step.by == nil || step.by == delivery.by?.id)
+        case .back: step.why == .notLeft ? delivery.state == .here : delivery.state == .back || delivery.isToBringBack || !order.status
+            .isOpen
+        case .done: order.status == .completed && delivery.isCollected == (step.how == .collected)
         }
     }
 
@@ -197,6 +226,27 @@ extension BusinessOrdersViewModel {
             return order.delivery?.isCalledOff == true ? "\(number) is back at the shop."
                 : "\(customer) knows \(number) couldn't be delivered."
         }
+    }
+
+    // MARK: - Left at the door
+
+    /// Kept on this phone and on its way: the ticket shows how far it is. False where the phone had no room.
+    func leftAtDoor(_ order: BusinessOrderDTO, _ jpeg: Data, takenAt: Date, place: DeliveryPhotos.Waiting.Place?) -> Bool {
+        DeliveryPhotos.shared.keep(jpeg, of: order, businessId: businessId, takenAt: takenAt, place: place)
+    }
+
+    func hear(_ heard: DeliveryPhotos.Heard?) {
+        guard let heard, heard.businessId == businessId else { return }
+        if let order = heard.order {
+            put(order)
+        } else {
+            Task { await load() }
+        }
+        toast = heard.toast
+    }
+
+    private func photo(of order: BusinessOrderDTO) async throws -> OrderDeliveryPhotoDTO {
+        try await StorefrontAPI.send(StorefrontEndpoints.deliveryPhoto(businessId: businessId, orderId: order.id), api: api)
     }
 
     func deliveryPeople() async throws -> [OrderDeliveryPeopleResponse.Person] {

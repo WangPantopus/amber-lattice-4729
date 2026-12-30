@@ -221,6 +221,8 @@ final class StorefrontBags {
         account = nil
         bags = [:]
         ShownMarks.forget()
+        // And a photo at a customer's door that was still waiting to be sent.
+        DeliveryPhotos.signedOut()
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.keyPrefix) {
             defaults.removeObject(forKey: key)
         }

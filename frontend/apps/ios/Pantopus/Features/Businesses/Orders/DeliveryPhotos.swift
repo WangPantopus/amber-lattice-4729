@@ -1,0 +1,355 @@
+//
+//  DeliveryPhotos.swift
+//  Pantopus
+//
+//  The photo of an order left at the door, on this phone until the server has it: a doorstep often has no signal. It is written down first
+//  and sent from there, and then the order is said to be delivered; until the server answers, it isn't, and the ticket says so. The file is
+//  closed while the phone is locked and in no backup. Photo and place go once they were sent, when they are taken back, after a day, on
+//  signing out, and when this person no longer handles the orders.
+//
+
+import Foundation
+import Observation
+import UIKit
+
+@Observable
+@MainActor
+final class DeliveryPhotos {
+    static let shared = DeliveryPhotos()
+
+    struct Waiting: Codable, Equatable, Identifiable, CustomStringConvertible, CustomReflectable {
+        /// The request's own: the same photo sent twice is kept once.
+        let id: String
+        let account: String
+        let businessId: String
+        let orderId: String
+        let orderNumber: String
+        /// The order's `rev` it was taken at: for this trip alone.
+        let seen: Int
+        let takenAt: Date
+        /// Shared by a tap, for this photo.
+        var place: Place?
+        /// The server has the photo; that it is delivered is still to be said.
+        var isSent = false
+        /// Why the server didn't take it: the photo is gone, and another one is needed.
+        var said: String?
+
+        struct Place: Codable, Equatable {
+            let latitude: Double
+            let longitude: Double
+            let accuracyMeters: Double
+        }
+
+        var isOver: Bool {
+            Date().timeIntervalSince(takenAt) > 24 * 60 * 60
+        }
+
+        /// Printed, in a log or a crash report, it says nothing of where a customer lives.
+        var description: String {
+            "A photo at a door"
+        }
+
+        var customMirror: Mirror {
+            Mirror(self, children: [])
+        }
+    }
+
+    /// What the server said about one, for the queue that shows it.
+    struct Heard: Equatable {
+        let id = UUID()
+        let businessId: String
+        /// The order as it is now.
+        let order: BusinessOrderDTO?
+        let toast: ToastMessage
+
+        static func == (one: Heard, other: Heard) -> Bool {
+            one.id == other.id
+        }
+    }
+
+    private var all: [Waiting] = []
+    /// The order whose photo is on its way now.
+    private(set) var sending: String?
+    private(set) var heard: Heard?
+
+    @ObservationIgnored private let background = CrewDayBackgroundTime("Delivery photo")
+    @ObservationIgnored private var tries = 0
+    @ObservationIgnored private var again: Task<Void, Never>?
+    @ObservationIgnored private var opening: (any NSObjectProtocol)?
+
+    private init() {
+        opening = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.sendWaiting() }
+        }
+        watch()
+    }
+
+    private var account: String? {
+        if case let .signedIn(user) = AuthManager.shared.state { return user.id }
+        return nil
+    }
+
+    func waiting(for orderId: String) -> Waiting? {
+        guard let account else { return nil }
+        return all.first { $0.orderId == orderId && $0.account == account }
+    }
+
+    // MARK: - Keeping
+
+    /// Written down, and on its way at once. False where the phone couldn't: nothing was kept.
+    func keep(_ jpeg: Data, of order: BusinessOrderDTO, businessId: String, takenAt: Date, place: Waiting.Place?) -> Bool {
+        guard let account, let seen = order.delivery?.rev, sending != order.id else { return false }
+        let photo = Waiting(
+            id: UUID().uuidString.lowercased(),
+            account: account,
+            businessId: businessId,
+            orderId: order.id,
+            orderNumber: order.orderNumber,
+            seen: seen,
+            takenAt: takenAt,
+            place: place
+        )
+        guard DeliveryPhotoFiles.write(photo, jpeg) else { return false }
+        remove(order.id)
+        all.append(photo)
+        tries = 0
+        sendWaiting()
+        return true
+    }
+
+    /// Taken back, or read: nothing of it stays. One on its way can't be called back.
+    func remove(_ orderId: String) {
+        guard sending != orderId else { return }
+        drop { $0.orderId == orderId }
+    }
+
+    /// This person doesn't handle the business's orders any more.
+    func ended(_ businessId: String) {
+        drop { $0.businessId == businessId }
+    }
+
+    /// Also where no queue was opened since the app started, so nothing was read yet.
+    static func signedOut() {
+        shared.again?.cancel()
+        (shared.all, shared.heard) = ([], nil)
+        DeliveryPhotoFiles.removeAll()
+    }
+
+    private func drop(_ isGone: (Waiting) -> Bool) {
+        all.filter(isGone).forEach { DeliveryPhotoFiles.remove($0.id) }
+        all.removeAll(where: isGone)
+    }
+
+    /// What lies on this phone and isn't here yet: from before the app was opened, or closed until now because the phone was locked.
+    private func readKept() {
+        guard let account else { return }
+        let known = Set(all.map(\.id))
+        all += DeliveryPhotoFiles.all().filter { !known.contains($0.id) }
+        // One left from somebody else, whose session ended some other way, goes too.
+        drop { $0.account != account || ($0.isOver && sending != $0.orderId) }
+    }
+
+    // MARK: - Sending
+
+    /// Everything that waits, one after another. A second call while one is on its way does nothing.
+    func sendWaiting() {
+        guard sending == nil else { return }
+        readKept()
+        guard NetworkMonitor.shared.isOnline, let first = next([]) else { return }
+        again?.cancel()
+        background.begin()
+        sending = first.orderId
+        Task {
+            var failed: Set<String> = []
+            while let photo = next(failed) {
+                sending = photo.orderId
+                if await send(photo) { tries = 0 } else { failed.insert(photo.id) }
+            }
+            sending = nil
+            background.end()
+            if !failed.isEmpty { tryLater() }
+        }
+    }
+
+    private func next(_ failed: Set<String>) -> Waiting? {
+        guard let account else { return nil }
+        return all.first { $0.account == account && $0.said == nil && !failed.contains($0.id) }
+    }
+
+    /// It is still to go: its person is signed in, and handles the orders.
+    private func isStill(_ photo: Waiting) -> Bool {
+        photo.account == account && all.contains { $0.id == photo.id }
+    }
+
+    /// True once it needn't be tried again: it is delivered, or the server said no.
+    private func send(_ given: Waiting) async -> Bool {
+        var photo = given
+        do {
+            if !photo.isSent {
+                guard let jpeg = DeliveryPhotoFiles.photo(photo.id) else {
+                    // Closed because the phone was locked meanwhile: it is read once it is open again.
+                    guard UIApplication.shared.isProtectedDataAvailable else { return false }
+                    refuse(photo, "The photo can\u{2019}t be read any more. Take it again.")
+                    return true
+                }
+                _ = try await MultipartUploader.shared.uploadDeliveryPhoto(jpeg, of: photo)
+                guard isStill(photo) else { return true }
+                // Neither photo nor place is needed here any more.
+                (photo.isSent, photo.place) = (true, nil)
+                replace(photo)
+            }
+            let answer: BusinessOrderResponse = try await StorefrontAPI.send(StorefrontEndpoints.moveDelivery(
+                businessId: photo.businessId, orderId: photo.orderId, body: .init(step: .done, seen: photo.seen, how: .atDoor)
+            ))
+            guard isStill(photo) else { return true }
+            isDelivered(photo, answer.order)
+            return true
+        } catch {
+            guard isStill(photo) else { return true }
+            return await failed(photo, error as? StorefrontFailure)
+        }
+    }
+
+    private func isDelivered(_ photo: Waiting, _ order: BusinessOrderDTO) {
+        drop { $0.id == photo.id }
+        heard = Heard(
+            businessId: photo.businessId,
+            order: order,
+            toast: ToastMessage(text: "\(photo.orderNumber) is delivered.", kind: .success)
+        )
+    }
+
+    /// No answer, or a server in trouble: it goes on waiting. After a no, how the order stands decides what is said.
+    private func failed(_ photo: Waiting, _ failure: StorefrontFailure?) async -> Bool {
+        guard let failure, failure.isPlainNo, let refusal = failure.refusal, ![401, 429].contains(refusal.status) else { return false }
+        let words = failure.message(or: "The photo wasn\u{2019}t taken. Take it again.")
+        if [403, 404].contains(refusal.status) {
+            drop { $0.id == photo.id }
+            heard = Heard(businessId: photo.businessId, order: nil, toast: ToastMessage(text: words, kind: .error))
+            return true
+        }
+        let answer: BusinessOrderResponse? = try? await StorefrontAPI.send(
+            StorefrontEndpoints.businessOrder(businessId: photo.businessId, orderId: photo.orderId)
+        )
+        guard isStill(photo) else { return true }
+        // Not known how it stands: asked again with the next try.
+        guard let order = answer?.order else { return false }
+        if order.status == .completed, order.delivery?.isCollected != true {
+            // Only the answer was lost.
+            isDelivered(photo, order)
+        } else if order.status.isOpen, order.delivery?.state == .out, order.delivery?.rev == photo.seen {
+            refuse(photo, words)
+        } else {
+            drop { $0.id == photo.id }
+            heard = Heard(businessId: photo.businessId, order: order, toast: ToastMessage(text: words, kind: .neutral))
+        }
+        return true
+    }
+
+    /// The photo is no use any more; why stays on the ticket until another one is taken.
+    private func refuse(_ photo: Waiting, _ words: String) {
+        var photo = photo
+        (photo.said, photo.place) = (words, nil)
+        replace(photo)
+    }
+
+    private func replace(_ photo: Waiting) {
+        guard let at = all.firstIndex(where: { $0.id == photo.id }) else { return }
+        all[at] = photo
+        DeliveryPhotoFiles.rewrite(photo)
+    }
+
+    /// With a connection that didn't carry it: after a quarter of a minute, then a little later each time.
+    private func tryLater() {
+        tries += 1
+        let wait = min(15 * tries, 120)
+        again?.cancel()
+        again = Task {
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled else { return }
+            sendWaiting()
+        }
+    }
+
+    /// A connection that comes back, or their own sign-in, sends what waits.
+    private func watch() {
+        withObservationTracking {
+            _ = NetworkMonitor.shared.isOnline
+            _ = AuthManager.shared.state
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.watch()
+                self?.sendWaiting()
+            }
+        }
+    }
+}
+
+/// Where they lie: for each its words, and the picture until it is sent.
+enum DeliveryPhotoFiles {
+    private static var root: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("DeliveryPhotos", isDirectory: true)
+    }
+
+    private static func words(_ id: String) -> URL {
+        root.appendingPathComponent(id).appendingPathExtension("json")
+    }
+
+    private static func picture(_ id: String) -> URL {
+        root.appendingPathComponent(id).appendingPathExtension("jpg")
+    }
+
+    static func photo(_ id: String) -> Data? {
+        try? Data(contentsOf: picture(id))
+    }
+
+    static func all() -> [DeliveryPhotos.Waiting] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        // A picture without its words: the app was closed while it was written down.
+        for file in files where file.pathExtension == "jpg" {
+            let id = file.deletingPathExtension().lastPathComponent
+            if !FileManager.default.fileExists(atPath: words(id).path) { remove(id) }
+        }
+        return files.filter { $0.pathExtension == "json" }.compactMap { file in
+            (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(DeliveryPhotos.Waiting.self, from: $0) }
+        }
+    }
+
+    static func write(_ photo: DeliveryPhotos.Waiting, _ jpeg: Data) -> Bool {
+        do {
+            try FileManager.default.createDirectory(
+                at: root, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete]
+            )
+            var folder = root
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try folder.setResourceValues(values)
+            try jpeg.write(to: picture(photo.id), options: [.atomic, .completeFileProtection])
+            try JSONEncoder().encode(photo).write(to: words(photo.id), options: [.atomic, .completeFileProtection])
+            return true
+        } catch {
+            remove(photo.id)
+            return false
+        }
+    }
+
+    /// Its picture is sent, or no use any more. While the phone is locked nothing can be written down: then it stays, and the same request
+    /// is sent again, which changes nothing.
+    static func rewrite(_ photo: DeliveryPhotos.Waiting) {
+        guard let data = try? JSONEncoder().encode(photo),
+              (try? data.write(to: words(photo.id), options: [.atomic, .completeFileProtection])) != nil else { return }
+        try? FileManager.default.removeItem(at: picture(photo.id))
+    }
+
+    static func remove(_ id: String) {
+        try? FileManager.default.removeItem(at: words(id))
+        try? FileManager.default.removeItem(at: picture(id))
+    }
+
+    static func removeAll() {
+        try? FileManager.default.removeItem(at: root)
+    }
+}

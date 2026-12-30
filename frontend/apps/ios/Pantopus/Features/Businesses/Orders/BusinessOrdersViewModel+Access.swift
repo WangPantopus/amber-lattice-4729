@@ -26,6 +26,7 @@ extension BusinessOrdersViewModel {
         for await signal in signals where signal.businessId == businessId {
             // Where a customer lives goes at the word itself.
             brought.forgetAll()
+            DeliveryPhotos.shared.ended(businessId)
             await load()
         }
     }
@@ -42,6 +43,28 @@ extension BusinessOrdersViewModel {
             return failure.message(or: "The card couldn't be charged. Try again, or decline the order.")
         }
         return failure.message(or: fallback)
+    }
+}
+
+// MARK: - A list that comes late
+
+extension BusinessOrdersViewModel {
+    var pausedUntil: Date? {
+        settings?.pausedUntil()
+    }
+
+    /// What the server said of an order after this list was asked for stands: also that it is over.
+    func withNewer(_ list: [BusinessOrderDTO], than asked: Int) -> [BusinessOrderDTO] {
+        let newer = Set(heardAt.filter { $0.value > asked }.keys)
+        guard !newer.isEmpty else { return list }
+        return (list.filter { !newer.contains($0.id) } + open.filter { newer.contains($0.id) })
+            .sorted { ($0.placedAt ?? "") < ($1.placedAt ?? "") }
+    }
+
+    /// It was open, and a list read since has it no more: a colleague finished it while nothing was heard.
+    func hasGone(_ order: BusinessOrderDTO) -> Bool {
+        state == .loaded && order.status.isOpen && !busy.contains(order.id)
+            && ![open, finished, refundAsks ?? []].contains { $0.contains { $0.id == order.id } }
     }
 }
 

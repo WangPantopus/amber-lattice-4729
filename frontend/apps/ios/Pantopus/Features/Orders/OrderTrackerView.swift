@@ -49,14 +49,7 @@ struct OrderTrackerView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .overlay(alignment: .bottom) { toast }
         .task { await model.follow() }
-        .onDisappear { if model.address.draft == nil { model.address.forget() } }
-        .sheet(item: Bindable(model.address).draft) { _ in
-            OrderAddressSheet(
-                shop: model.order?.business.name ?? "The shop",
-                orderNumber: model.order?.orderNumber ?? "",
-                model: model.address
-            ) { model.addressSaved() }
-        }
+        .looksAfterAddress(model)
         .onChange(of: isHidden, initial: true) { was, isHidden in
             model.isHidden = isHidden
             if was, !isHidden { Task { await model.read() } }
@@ -174,7 +167,7 @@ struct OrderTrackerView: View {
             .frame(maxWidth: WideLayout.splits(width: width, dynamicTypeSize: typeSize) ? .infinity : 640)
             .frame(maxWidth: .infinity)
         }
-        .refreshable { await model.read() }
+        .refreshable { await model.refresh() }
         .sensoryFeedback(.success, trigger: order.status) { _, new in new == .ready && order.delivery == nil }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // On a window that holds two columns the order takes the window's whole width (`WideColumns`).
@@ -404,6 +397,7 @@ private extension OrderTrackerView {
                     .scaledFont(14)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(order.delivery == nil ? "" : "orderTracker.delivery.says")
             }
             if let line = order.delivery?.line {
                 StorefrontNotice(icon: .alertCircle, text: line, tone: .warning)
@@ -414,7 +408,7 @@ private extension OrderTrackerView {
     }
 
     func deliveryCard(_ order: StorefrontOrderDTO, _ delivery: OrderDeliveryDTO) -> some View {
-        OrderDeliveryCard(order: order, delivery: delivery, address: model.address)
+        OrderDeliveryCard(order: order, delivery: delivery, address: model.address) { try await model.deliveryPhoto() }
     }
 
     func headline(_ order: StorefrontOrderDTO) -> String {

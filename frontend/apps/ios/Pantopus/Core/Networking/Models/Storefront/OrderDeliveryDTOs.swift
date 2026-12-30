@@ -30,6 +30,8 @@ public struct OrderDeliveryDTO: Decodable, Sendable, Hashable {
     /// It is being cancelled at this moment: nobody brings it any more.
     public let isCalledOff: Bool
     public let leftOut: [LeftOut]
+    /// The photo it was left at the door with; the buyer hears of it once it is delivered.
+    public let proof: OrderDeliveryProofDTO?
 
     // The buyer's.
 
@@ -82,7 +84,7 @@ public struct OrderDeliveryDTO: Decodable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case state, how, line, rev, by
+        case state, how, line, rev, by, proof
         case leftAt = "left_at"
         case backAt = "back_at"
         case whyText = "why_text"
@@ -109,6 +111,7 @@ public struct OrderDeliveryDTO: Decodable, Sendable, Hashable {
         isLate = c.lenient(Bool.self, forKey: .isLate) ?? false
         isCalledOff = c.lenient(Bool.self, forKey: .isCalledOff) ?? false
         leftOut = c.lossyList(LeftOut.self, forKey: .leftOut)
+        proof = c.lenient(OrderDeliveryProofDTO.self, forKey: .proof)
         line = c.lenient(String.self, forKey: .line)
         canChangeAddress = c.lenient(Bool.self, forKey: .canChangeAddress) ?? false
         rev = c.lenient(Int.self, forKey: .rev) ?? 0
@@ -121,6 +124,70 @@ public struct OrderDeliveryDTO: Decodable, Sendable, Hashable {
     /// How many of a line are still to be brought.
     func left(of line: StorefrontOrderLineDTO) -> Int {
         max(0, line.quantity - leftOut.flatMap(\.items).filter { $0.lineId == line.id }.reduce(0) { $0 + $1.quantity })
+    }
+}
+
+/// What is said of the photo at the door without asking for it: never where it was taken.
+public struct OrderDeliveryProofDTO: Decodable, Sendable, Hashable {
+    /// When the server got it.
+    public let at: String
+    /// The phone's own time, for one that waited for a connection.
+    public let takenAt: String?
+    /// Chosen from a computer's files, so nobody knows when or where it was taken.
+    public let isUpload: Bool
+    /// "At the address", "Place not shared": the server's words; none for an upload.
+    public let nearText: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case at, source
+        case takenAt = "taken_at"
+        case nearText = "near_text"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        at = try c.decode(String.self, forKey: .at)
+        takenAt = c.lenient(String.self, forKey: .takenAt)
+        isUpload = c.lenient(String.self, forKey: .source) != "camera"
+        nearText = c.lenient(String.self, forKey: .nearText)
+    }
+}
+
+/// The photo itself, by a link that ends after ten minutes: asked for on a tap, each time anew, and never kept.
+public struct OrderDeliveryPhotoDTO: Decodable, Sendable, Hashable, CustomStringConvertible, CustomDebugStringConvertible,
+    CustomReflectable {
+    public let proof: OrderDeliveryProofDTO
+    public let url: URL
+    /// Where it was taken, for the buyer alone.
+    public let place: Place?
+
+    public struct Place: Decodable, Sendable, Hashable {
+        public let latitude: Double
+        public let longitude: Double
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case place
+        case url = "photo_url"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        proof = try OrderDeliveryProofDTO(from: decoder)
+        url = try c.decode(URL.self, forKey: .url)
+        place = c.lenient(Place.self, forKey: .place)
+    }
+
+    public var description: String {
+        "A photo at a door"
+    }
+
+    public var debugDescription: String {
+        description
+    }
+
+    public var customMirror: Mirror {
+        Mirror(self, children: [])
     }
 }
 
@@ -310,4 +377,16 @@ struct OrderLeftOutResponse: Decodable {
 /// The answer to a preview: only its amount is read.
 struct OrderLeftOutPreview: Decodable {
     let refund: OrderLeftOutRefund
+}
+
+public extension StorefrontTime {
+    /// "3:10 PM" today, else with its day: "Dec 29, 3:10 PM".
+    static func moment(_ date: Date, in zone: TimeZone? = nil) -> String {
+        var calendar = Calendar.current
+        if let zone { calendar.timeZone = zone }
+        guard !calendar.isDateInToday(date) else { return clock(date, in: zone) }
+        var day = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        if let zone { day.timeZone = zone }
+        return "\(date.formatted(day)), \(clock(date, in: zone))"
+    }
 }

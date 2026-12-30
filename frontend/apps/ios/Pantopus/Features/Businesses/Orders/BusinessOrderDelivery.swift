@@ -44,7 +44,6 @@ struct BusinessOrderDeliveryAbout: View {
                 if isLate { words("It should have been delivered by now.", strong: true) }
                 if delivery.isAddressChanged {
                     words("Your customer changed the address. Look before you leave.", strong: true)
-                        .accessibilityIdentifier("businessOrders.delivery.addressChanged")
                 }
                 ForEach(Array(delivery.leftOut.enumerated()), id: \.offset) { _, entry in
                     words("Not in it: \(entry.words)" + (entry.text.map { " \u{00B7} \($0)" } ?? ""))
@@ -72,7 +71,7 @@ struct BusinessOrderDeliveryAbout: View {
 
     private func at(_ iso: String?) -> String {
         let zone = order.pickupTimezone.flatMap(TimeZone.init(identifier:))
-        return StorefrontTime.date(iso).map { " at \(StorefrontTime.clock($0, in: zone))" } ?? ""
+        return StorefrontTime.date(iso).map { " at \(StorefrontTime.moment($0, in: zone))" } ?? ""
     }
 
     private var said: String {
@@ -138,30 +137,40 @@ struct BusinessOrderDeliverySteps: View {
                 onShow: actions.onShowAddress,
                 onHide: actions.onHideAddress
             ) }
-            if isToPack {
-                button("Packed", id: "packed", isMain: true) { onPacked() }
-            }
-            if order.allows(.deliveryLeave) {
-                button(
-                    delivery.state == .back ? "I\u{2019}m bringing it again" : "I\u{2019}m on my way with it",
-                    id: "leave",
-                    isMain: !isToPack
-                ) {
-                    actions.onStep(.init(step: .leave, seen: delivery.rev))
-                }
-            }
-            if order.allows(.deliveryDone) {
-                button("Delivered", id: "done", isMain: true) { ask(.done) }
-                    .dialogsOpenHere { $0.modifier(doneQuestion) }
-            }
-            if order.allows(.deliveryBack) { back }
-            small
+            if let photo = DeliveryPhotos.shared.waiting(for: order.id) { BusinessDoorPhotoWaiting(photo: photo) }
+            // Its photo is on the way, and says that it is delivered: nothing else is, until the server answered.
+            if !isAtDoor { steps }
         }
         .onChange(of: delivery.rev) { _, _ in
             guard asked != nil else { return }
             asked = nil
             actions.onMoved()
         }
+    }
+
+    private var isAtDoor: Bool {
+        DeliveryPhotos.shared.waiting(for: order.id).map { $0.said == nil } ?? false
+    }
+
+    @ViewBuilder private var steps: some View {
+        if isToPack {
+            button("Packed", id: "packed", isMain: true) { onPacked() }
+        }
+        if order.allows(.deliveryLeave) {
+            button(
+                delivery.state == .back ? "I\u{2019}m bringing it again" : "I\u{2019}m on my way with it",
+                id: "leave",
+                isMain: !isToPack
+            ) {
+                actions.onStep(.init(step: .leave, seen: delivery.rev))
+            }
+        }
+        if order.allows(.deliveryDone) {
+            button("Delivered", id: "done", isMain: true) { ask(.done) }
+                .dialogsOpenHere { $0.modifier(doneQuestion) }
+        }
+        if order.allows(.deliveryBack) { back }
+        small
     }
 
     @ViewBuilder private var back: some View {
@@ -207,13 +216,28 @@ struct BusinessOrderDeliverySteps: View {
     private var doneQuestion: some ViewModifier {
         DeliveryQuestion(
             title: "How was \(number) delivered?",
-            message: "\(customer) is told.",
+            message: "\(customer) is told. If you left it at the door, take a photo of it there.",
             isAsked: isAsking(.done),
             asked: asked?.rev
         ) { rev in
             Button("I handed it to somebody") { actions.onStep(.init(step: .done, seen: rev, how: .handed)) }
-            Button("I left it at the door") { actions.onStep(.init(step: .done, seen: rev, how: .atDoor)) }
+                .accessibilityIdentifier("businessOrders.delivery.how.handed")
+            // Taken on this trip, and only the step after it was lost.
+            if let proof = delivery.proof {
+                Button("I left it at the door, use the photo\(at(proof.takenAt ?? proof.at))") {
+                    actions.onStep(.init(step: .done, seen: rev, how: .atDoor))
+                }
+                .accessibilityIdentifier("businessOrders.delivery.how.at_door.photo")
+            }
+            Button(delivery.proof == nil ? "I left it at the door" : "Take another photo at the door") { actions.onDoor() }
+                .accessibilityIdentifier("businessOrders.delivery.how.at_door")
         }
+    }
+
+    /// " from 2:14 PM".
+    private func at(_ iso: String) -> String {
+        let zone = order.pickupTimezone.flatMap(TimeZone.init(identifier:))
+        return StorefrontTime.date(iso).map { " from \(StorefrontTime.clock($0, in: zone))" } ?? ""
     }
 
     private var backQuestion: some ViewModifier {
@@ -225,6 +249,7 @@ struct BusinessOrderDeliverySteps: View {
         ) { rev in
             ForEach(OrderDeliveryStepBody.Why.allCases, id: \.self) { why in
                 Button(Self.words(why)) { actions.onStep(.init(step: .back, seen: rev, why: why)) }
+                    .accessibilityIdentifier("businessOrders.delivery.why.\(why.rawValue)")
             }
         }
     }
@@ -237,6 +262,7 @@ struct BusinessOrderDeliverySteps: View {
             asked: asked?.rev
         ) { rev in
             Button("Yes, collected") { actions.onStep(.init(step: .done, seen: rev, how: .collected)) }
+                .accessibilityIdentifier("businessOrders.delivery.collected.yes")
         }
     }
 
@@ -317,15 +343,19 @@ private struct BusinessOrderAddress: View {
     let onShow: @MainActor () -> Void
     let onHide: @MainActor () -> Void
     @State private var isCopied = false
+    /// Asked for by a tap here: only then is it read out as it comes.
+    @State private var isAsked = false
     @Environment(\.openURL) private var openURL
-    @Environment(\.scenePhase) private var scenePhase
     @AccessibilityFocusState private var readsAddress: Bool
 
     var body: some View {
         if case let .address(address, _)? = state {
             shown(address)
         } else {
-            Button(action: onShow) {
+            Button {
+                isAsked = true
+                onShow()
+            } label: {
                 HStack(spacing: Spacing.s2) {
                     Icon(.mapPin, size: 17, color: Theme.Color.business)
                         .accessibilityHidden(true)
@@ -378,12 +408,16 @@ private struct BusinessOrderAddress: View {
         .foregroundStyle(Theme.Color.appText)
         .fixedSize(horizontal: false, vertical: true)
         // The app switcher keeps a picture of the screen: not of where a customer lives.
-        .privacySensitive()
-        .redacted(reason: scenePhase == .active ? [] : .privacy)
+        .hiddenInAppSwitcher()
         .padding(Spacing.s3)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
-        .onAppear { readsAddress = true }
+        .onAppear {
+            isCopied = false
+            if isAsked { readsAddress = true }
+            isAsked = false
+        }
+        .onChange(of: address) { _, _ in isCopied = false }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("businessOrders.delivery.address")
     }
@@ -408,5 +442,26 @@ private struct BusinessOrderAddress: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("businessOrders.delivery.\(id)")
+    }
+}
+
+extension View {
+    /// The queue's: what the server said of a photo at a door, and where customers live, which doesn't wait on a phone that was put away or
+    /// behind another part of Business Mode.
+    func looksAfterDeliveries(_ viewModel: BusinessOrdersViewModel) -> some View {
+        modifier(LooksAfterDeliveries(viewModel: viewModel))
+    }
+}
+
+private struct LooksAfterDeliveries: ViewModifier {
+    let viewModel: BusinessOrdersViewModel
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isHiddenSubTab) private var isHidden
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: DeliveryPhotos.shared.heard) { _, heard in viewModel.hear(heard) }
+            .onChange(of: scenePhase) { _, phase in if phase == .background { viewModel.brought.forgetAddresses() } }
+            .onChange(of: isHidden) { _, hidden in if hidden { viewModel.brought.forgetAddresses() } }
     }
 }

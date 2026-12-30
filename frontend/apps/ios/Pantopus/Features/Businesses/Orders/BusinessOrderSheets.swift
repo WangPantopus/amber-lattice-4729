@@ -15,6 +15,8 @@ enum BusinessOrdersSheet: Identifiable {
     /// One the shop brings: who left with it or has it now, and what isn't in it.
     case deliveryPeople(BusinessOrderDTO)
     case leaveOut(BusinessOrderDTO)
+    /// It was left at the door: the camera opens at once.
+    case doorPhoto(BusinessOrderDTO)
     case stock
     case orderable
     case settings
@@ -26,6 +28,7 @@ enum BusinessOrdersSheet: Identifiable {
         case let .declineRefund(order): "declineRefund-\(order.id)"
         case let .deliveryPeople(order): "deliveryPeople-\(order.id)"
         case let .leaveOut(order): "leaveOut-\(order.id)"
+        case let .doorPhoto(order): "doorPhoto-\(order.id)"
         case .stock: "stock"
         case .orderable: "orderable"
         case .settings: "settings"
