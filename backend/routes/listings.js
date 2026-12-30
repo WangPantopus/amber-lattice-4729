@@ -17,7 +17,6 @@ const { setListingSaved } = require('../services/saved/listingSaves');
 const savedSearchService = require('../services/marketplace/savedSearchService');
 const { assertListingInteractionAllowed } = require('../services/marketplace/listingBlocks');
 const listingOfferService = require('../services/marketplace/listingOfferService');
-const tradeService = require('../services/marketplace/tradeService');
 const listingPhotos = require('../services/marketplace/listingPhotos');
 const { LISTING_LIST } = require('../utils/columns');
 const { budgetOf, withBudget } = require('../utils/wantedBudget');
@@ -1848,7 +1847,6 @@ async function heldByOffer(listing) {
  */
 async function takeBack(existing, status) {
   try {
-    await tradeService.endTradesOf(existing, status);
     const done = await listingOfferService.takeListingBack({ listingId: existing.id, sellerId: existing.user_id, from: existing.status, to: status });
     return { data: done?.listing || null, error: null };
   } catch (error) {
@@ -1875,7 +1873,7 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     }
 
     const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing')
-      .select('id, user_id, title, status, sold_at, home_id, is_address_attached, layer, taken_down_at').eq('id', id).maybeSingle();
+      .select('id, user_id, status, sold_at, home_id, is_address_attached, layer, taken_down_at').eq('id', id).maybeSingle();
     if (fetchErr) {
       logger.error('Error fetching listing for status change', { error: fetchErr.message, listingId: id });
       return res.status(500).json({ error: 'Failed to fetch listing' });
@@ -1992,7 +1990,6 @@ router.delete('/:id', verifyToken, async (req, res) => {
     // Deleting it deletes its offers. A sale that is being paid is settled first, and every offer that was accepted for it ends before it is gone, with
     // what its buyer had begun to pay: it is put away in that step, so that nothing new begins meanwhile.
     await listingOfferService.keepSales(id);
-    if (existing.status !== 'sold') await tradeService.endTradesOf(existing, 'gone');
     const closed = existing.status === 'sold' || await listingOfferService.takeListingBack({ listingId: id, sellerId: userId, from: existing.status, to: 'gone' });
     // It is put away now, whatever comes of the delete below: an active one gives its Home's inventory slot back here, as a second try finds it archived.
     if (closed && existing.status === 'active' && isAddressAttachedListing(existing)) {
