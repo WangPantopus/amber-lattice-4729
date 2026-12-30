@@ -183,7 +183,7 @@ fun RecurringBody(
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
             Text(
-                text = "Book the whole series in one go. We'll find the same time each week and flag any that's taken.",
+                text = "Review your dates first. Each visit is checked separately when you confirm.",
                 style = PantopusTextStyle.caption,
                 color = PantopusColors.appTextSecondary,
             )
@@ -206,7 +206,7 @@ fun RecurringBody(
                 val overlineText =
                     when {
                         unavailableCount > 0 -> "$openCount OPEN · $unavailableCount FULL"
-                        failedCount == 0 -> "ALL ${occurrences.size} OPEN"
+                        failedCount == 0 -> "${occurrences.size} PLANNED"
                         else -> "$openCount OPEN · $failedCount NEEDS A NEW TIME"
                     }
                 Text(text = overlineText, style = PantopusTextStyle.overline, color = PantopusColors.appTextSecondary)
@@ -304,7 +304,7 @@ private fun ConfigCard(
             }
         }
         Text(
-            text = "We'll find $timeLabel each $weekdayShort and flag any that's taken.",
+            text = "Availability at $timeLabel is checked when you confirm.",
             style = PantopusTextStyle.caption,
             color = PantopusColors.appTextSecondary,
         )
@@ -500,7 +500,8 @@ private fun SeriesStrip(occurrences: List<RecurrenceOccurrence>) {
 
 @Composable
 private fun OccurrenceRow(occ: RecurrenceOccurrence) {
-    val failed = occ.status == OccurrenceStatus.Failed
+    val confirmed = occ.status == OccurrenceStatus.Confirmed
+    val failed = occ.status == OccurrenceStatus.Failed || occ.status == OccurrenceStatus.Unknown
     val unavailable = occ.status == OccurrenceStatus.Unavailable
     Row(
         modifier =
@@ -515,7 +516,7 @@ private fun OccurrenceRow(occ: RecurrenceOccurrence) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
-        // Icon tile: success green for open, warn amber for conflict, sunken for unavailable.
+        // Only a confirmed visit gets a check mark.
         Box(
             modifier =
                 Modifier
@@ -525,7 +526,8 @@ private fun OccurrenceRow(occ: RecurrenceOccurrence) {
                         when {
                             failed -> PantopusColors.warningBg
                             unavailable -> PantopusColors.appSurfaceSunken
-                            else -> PantopusColors.successBg
+                            confirmed -> PantopusColors.successBg
+                            else -> PantopusColors.appSurfaceSunken
                         },
                     ),
             contentAlignment = Alignment.Center,
@@ -536,7 +538,8 @@ private fun OccurrenceRow(occ: RecurrenceOccurrence) {
                         failed -> PantopusIcon.AlertCircle
                         // Design Frame 3 OccurrenceRow unavailable: calendar-x icon.
                         unavailable -> PantopusIcon.CalendarX
-                        else -> PantopusIcon.CalendarCheck
+                        confirmed -> PantopusIcon.CalendarCheck
+                        else -> PantopusIcon.Clock
                     },
                 contentDescription = null,
                 size = 15.dp,
@@ -544,7 +547,8 @@ private fun OccurrenceRow(occ: RecurrenceOccurrence) {
                     when {
                         failed -> PantopusColors.warning
                         unavailable -> PantopusColors.appTextMuted
-                        else -> PantopusColors.success
+                        confirmed -> PantopusColors.success
+                        else -> PantopusColors.appTextSecondary
                     },
             )
         }
@@ -558,51 +562,24 @@ private fun OccurrenceRow(occ: RecurrenceOccurrence) {
                 color = if (unavailable) PantopusColors.appTextMuted else PantopusColors.appText,
             )
             Text(
-                text =
-                    when {
-                        failed -> "That time is taken"
-                        unavailable -> "Fully booked"
-                        else -> occ.timeLabel
-                    },
+                text = occ.timeLabel,
                 style = PantopusTextStyle.caption,
                 color = if (failed) PantopusColors.warning else PantopusColors.appTextSecondary,
             )
         }
-        when {
-            failed -> {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-                    Text(text = "PICK ANOTHER", style = PantopusTextStyle.overline, color = ACCENT)
-                    PantopusIconImage(icon = PantopusIcon.ChevronRight, contentDescription = null, size = 13.dp, tint = ACCENT)
-                }
-            }
-            unavailable -> {
-                // Design Frame 3: "Full" badge in a neutral sunken pill at 0.6 opacity via parent.
-                Text(
-                    text = "Full",
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = PantopusColors.appTextMuted,
-                    modifier =
-                        Modifier
-                            .clip(RoundedCornerShape(Radii.pill))
-                            .background(PantopusColors.appSurfaceSunken)
-                            .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.pill))
-                            .padding(horizontal = Spacing.s2, vertical = Spacing.s1),
-                )
-            }
-            else -> {
-                Text(
-                    text = "OPEN",
-                    style = PantopusTextStyle.overline,
-                    color = PantopusColors.success,
-                    modifier =
-                        Modifier
-                            .clip(RoundedCornerShape(Radii.pill))
-                            .background(PantopusColors.successBg)
-                            .padding(horizontal = Spacing.s2, vertical = Spacing.s1),
-                )
-            }
-        }
+        Text(
+            text =
+                when (occ.status) {
+                    OccurrenceStatus.Confirmed -> "Booked"
+                    OccurrenceStatus.Pending -> "Pending approval"
+                    OccurrenceStatus.Unknown -> "Check calendar"
+                    OccurrenceStatus.Failed, OccurrenceStatus.Unavailable -> "Unavailable"
+                    OccurrenceStatus.Open -> "Planned"
+                },
+            style = PantopusTextStyle.caption,
+            fontWeight = FontWeight.Bold,
+            color = if (confirmed) PantopusColors.success else PantopusColors.appTextSecondary,
+        )
     }
 }
 
@@ -758,6 +735,11 @@ private fun ReviewBody(
                     )
                 }
             }
+            Text(
+                text = "If a date is unavailable, the other visits can still be booked.",
+                style = PantopusTextStyle.small,
+                color = PantopusColors.appTextSecondary,
+            )
             // RecapRow list inside a card.
             Column(
                 modifier =
@@ -863,7 +845,8 @@ private fun ResultBody(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val partial = result.failed.isNotEmpty()
+    val partial = result.created != result.requested
+    val uncertain = occurrences.any { it.status == OccurrenceStatus.Unknown }
     Column(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Spacing.s4),
@@ -872,12 +855,12 @@ private fun ResultBody(
             EdgeHalo(
                 tone = if (partial) EdgeTone.Warn else EdgeTone.Success,
                 icon = if (partial) PantopusIcon.AlertCircle else PantopusIcon.CalendarCheck,
-                title = if (partial) "We booked ${result.created} of ${result.requested}" else "Your series is booked",
+                title = if (uncertain) "Check your calendar" else "${result.created} of ${result.requested} booked",
                 body =
-                    if (partial) {
-                        "Some weeks were full. The ones that worked are confirmed."
+                    if (uncertain) {
+                        "We couldn’t verify every date. Check your bookings before trying again."
                     } else {
-                        "All ${result.created} sessions are confirmed."
+                        "Only visits marked Booked are confirmed."
                     },
             )
             occurrences.forEach { OccurrenceRow(it) }

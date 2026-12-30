@@ -11,18 +11,14 @@ enum class RecurrenceRepeat {
     Weekly,
 }
 
-/**
- * Per-occurrence status in the preview / after submit.
- * - Open: slot is available (calendar-check icon, green).
- * - Failed: conflict — time is already taken, user can pick another (alert-circle, warn).
- * - Unavailable: host is fully booked for that slot — cannot be resolved by changing
- *   time; row is dimmed 0.6 + strikethrough + calendar-x icon + "Full" badge
- *   (design Frame 3, recurring-frames.jsx lines 203-231).
- */
+/** The preview is a proposal. Only a returned booking can confirm a date. */
 enum class OccurrenceStatus {
     Open,
     Failed,
     Unavailable,
+    Confirmed,
+    Pending,
+    Unknown,
 }
 
 /** One generated session in the series. */

@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.scheduling.invitee.customer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.CreateRecurringRequest
+import app.pantopus.android.data.api.models.scheduling.RecurringBookingsResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
@@ -83,6 +84,7 @@ class RecurringSetupViewModel
 
         /** Advance from configure step → Frame 4 review state. */
         fun review() {
+            if (_submit.value != RecurringSubmitState.Idle) return
             val occs = _occurrences.value
             if (occs.isEmpty()) return
             _submit.value = RecurringSubmitState.Reviewing(reviewOccurrences = occs)
@@ -102,6 +104,7 @@ class RecurringSetupViewModel
 
         /** Go back from Frame 4 review to the configure step. */
         fun backFromReview() {
+            if (_submit.value !is RecurringSubmitState.Reviewing) return
             _submit.value = RecurringSubmitState.Idle
         }
 
@@ -119,6 +122,7 @@ class RecurringSetupViewModel
             }
 
         private fun update(transform: (RecurringConfig) -> RecurringConfig) {
+            if (_submit.value == RecurringSubmitState.Saving || _submit.value is RecurringSubmitState.Result) return
             _config.value = transform(_config.value)
             recompute()
         }
@@ -145,10 +149,13 @@ class RecurringSetupViewModel
 
         fun confirm() {
             val loaded = _load.value as? RecurringLoadState.Loaded ?: return
-            // Confirm uses the review-state occurrences (may differ after removes),
-            // falling back to the full generated list when called from outside review.
-            val reviewOccs = (_submit.value as? RecurringSubmitState.Reviewing)?.reviewOccurrences
-            val sessions = (reviewOccs ?: _occurrences.value).map { it.startUtc }
+            val submitted =
+                when (val step = _submit.value) {
+                    is RecurringSubmitState.Reviewing -> step.reviewOccurrences
+                    RecurringSubmitState.Idle -> _occurrences.value
+                    else -> return
+                }
+            val sessions = submitted.map { it.startUtc }
             if (sessions.isEmpty()) return
             _submit.value = RecurringSubmitState.Saving
             viewModelScope.launch {
@@ -160,37 +167,52 @@ class RecurringSetupViewModel
                     )
                 _submit.value =
                     when (val r = repo.createRecurringBookings(SchedulingOwner.Personal, body)) {
-                        is NetworkResult.Success -> {
-                            val failedStarts = r.data.failed.mapNotNull { it.start }.toSet()
-                            val failed =
-                                _occurrences.value
-                                    .filter { occ -> failedStarts.any { sameInstant(it, occ.startUtc) } }
-                                    .map { it.copy(status = OccurrenceStatus.Failed) }
-                            val created = (sessions.size - failed.size).coerceAtLeast(0)
-                            // reflect failures in the preview list
-                            _occurrences.value =
-                                _occurrences.value.map { occ ->
-                                    if (failedStarts.any {
-                                            sameInstant(
-                                                it,
-                                                occ.startUtc,
-                                            )
-                                        }
-                                    ) {
-                                        occ.copy(status = OccurrenceStatus.Failed)
-                                    } else {
-                                        occ
-                                    }
-                                }
-                            RecurringSubmitState.Result(created = created, requested = sessions.size, failed = failed)
+                        is NetworkResult.Success -> receipt(submitted, r.data)
+                        is NetworkResult.Failure -> {
+                            val status = r.error.code
+                            if (status == null || status >= 500 || status == 408) {
+                                receipt(submitted, null)
+                            } else {
+                                RecurringSubmitState.Error("Check the dates and your calendar before trying again.")
+                            }
                         }
-                        is NetworkResult.Failure -> RecurringSubmitState.Error("Couldn't book the series — try again.")
                     }
             }
         }
 
+        // Only the submitted dates belong on the receipt, including after a skip.
+        private fun receipt(
+            submitted: List<RecurrenceOccurrence>,
+            response: RecurringBookingsResponse?,
+        ): RecurringSubmitState.Result {
+            val visits = submitted.map { it.copy(status = outcome(it.startUtc, response)) }
+            _occurrences.value = visits
+            return RecurringSubmitState.Result(
+                created = visits.count { it.status == OccurrenceStatus.Confirmed },
+                requested = visits.size,
+                failed = visits.filter { it.status == OccurrenceStatus.Failed },
+            )
+        }
+
+        private fun outcome(
+            start: String,
+            response: RecurringBookingsResponse?,
+        ): OccurrenceStatus {
+            val booking = response?.created?.firstOrNull { it.startAt?.let { at -> sameInstant(at, start) } == true }
+            val failure = response?.failed?.firstOrNull { it.start?.let { at -> sameInstant(at, start) } == true }
+            if (failure != null) {
+                val taken = setOf("SLOT_UNAVAILABLE", "SLOT_CONFLICT", "SLOT_TAKEN", "SLOT_FULL", "HOST_UNAVAILABLE")
+                return if (booking == null && failure.error in taken) OccurrenceStatus.Failed else OccurrenceStatus.Unknown
+            }
+            return when (booking?.status) {
+                "confirmed" -> OccurrenceStatus.Confirmed
+                "pending" -> OccurrenceStatus.Pending
+                else -> OccurrenceStatus.Unknown
+            }
+        }
+
         fun resetSubmit() {
-            _submit.value = RecurringSubmitState.Idle
+            if (_submit.value is RecurringSubmitState.Error) _submit.value = RecurringSubmitState.Idle
         }
 
         private fun sameInstant(
