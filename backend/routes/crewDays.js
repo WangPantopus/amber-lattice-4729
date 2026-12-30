@@ -112,7 +112,11 @@ router.get('/today', verifyToken, answer('today', (req) => reads.today(req.user.
 
 router.use('/visits/:id', privateLimiter, asHousehold);
 const visit = (where, fn) => answer(`visit_${where}`, async (req) => {
-  const done = await fn(req.params.id, req.who, req.body || {}, req);
+  const done = await fn(req.params.id, req.who, req.body || {}, req).catch(async (err) => {
+    // A tap that is about something older (services/crewDay/paymentYes.js): its answer shows the visit as it is now.
+    if (err.look) Object.assign(err.extra, await page((await own(req.params.id, req.who)).booking).catch(() => ({})));
+    throw err;
+  });
   const booking = done?.booking || done;
   return { ...await page(booking), ...(done?.approve !== undefined ? { approve: done.approve } : {}) };
 });
