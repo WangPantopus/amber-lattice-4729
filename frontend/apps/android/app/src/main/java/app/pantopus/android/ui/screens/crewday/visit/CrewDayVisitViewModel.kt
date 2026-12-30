@@ -826,6 +826,7 @@ class CrewDayVisitViewModel
         private suspend fun approved(note: CrewDayPayNote?) {
             if (note == null) return
             if (busy.value != null) {
+                notes.landed(note)
                 _payNote.value = note
                 return
             }
