@@ -7,9 +7,10 @@
  * be ordered only for a time inside its pickup window and only until its last moment; the server refuses everything else (pricing.price, pickupSlots,
  * orders.js). An item without one is as it always was. Nothing opens by itself: a shop offers each batch, and takes it back.
  *
- *   batch: { from, until, order_until, tz, place_id, round, count, opened_at, closed_at, before: [...] }
+ *   batch: { from, until, order_until, tz, place_id, round, count, prompted, opened_at, closed_at, before: [...] }
  *
  * `count` (how many were offered), `round` and `before` (the earlier ones, the newest first) are the shop's alone: never on a public answer.
+ * `prompted`: whether the shop offered it by itself (`none`) or because Pantopus asked (`pantopus`), as the screen it came from says, else `unknown`.
  * Two limits, told to the shop: the last moment is asked when an order arrives, not under the database's lock; and a card checkout begun before it has
  * its usual 15 minutes.
  */
@@ -141,6 +142,7 @@ const bodySchema = Joi.object({
   // How many can be ordered from now on. Asked for whenever a batch opens; left out, a batch that is open keeps its count.
   count: Joi.number().integer().min(1).max(100000).optional(),
   location_id: Joi.string().uuid().optional().allow(null),
+  prompted: Joi.string().valid('none', 'pantopus', 'unknown').default('unknown'),
   // Looks only: what customers would see, and what stands in the way.
   preview: Joi.boolean().default(false),
 }).unknown(false);
@@ -257,7 +259,7 @@ async function answerFor(item, { nowMs = Date.now(), saved = true } = {}) {
   };
 }
 
-const forPast = (batch, nowMs) => ({ round: batch.round || 1, from: batch.from, until: batch.until, order_until: batch.order_until, count: batch.count ?? null, opened_at: batch.opened_at || null,
+const forPast = (batch, nowMs) => ({ round: batch.round || 1, from: batch.from, until: batch.until, order_until: batch.order_until, count: batch.count ?? null, prompted: batch.prompted || 'unknown', opened_at: batch.opened_at || null,
   closed_at: batch.closed_at || (ms(batch.order_until) <= nowMs ? batch.order_until : new Date(nowMs).toISOString()) });
 
 /**
@@ -289,7 +291,7 @@ async function offer(businessUserId, itemId, sent, { actorId = null, nowMs = Dat
     const left = body.count ?? item.stock_quantity;
     const batch = {
       ...times, place_id: place.id, round: goesOn ? now.round || 1 : (now?.round || 0) + 1,
-      count: Number.isSafeInteger(left) ? left + already : null,
+      count: Number.isSafeInteger(left) ? left + already : null, prompted: goesOn ? now.prompted || 'unknown' : body.prompted,
       opened_at: goesOn ? now.opened_at : new Date(nowMs).toISOString(), closed_at: null,
       before: goesOn ? now.before || [] : now ? [forPast(now, nowMs), ...(now.before || [])].slice(0, MOST_BEFORE) : [],
     };
@@ -304,7 +306,8 @@ async function offer(businessUserId, itemId, sent, { actorId = null, nowMs = Dat
     const saved = await save(item, change);
     if (saved) {
       slots().forget(businessUserId);
-      await audited(saved, actorId, goesOn ? 'catalog.batch_changed' : 'catalog.batch_offered'); // eslint-disable-line no-await-in-loop
+      // eslint-disable-next-line no-await-in-loop
+      await audited(saved, actorId, goesOn ? 'catalog.batch_changed' : 'catalog.batch_offered', goesOn ? {} : { again_of: now ? now.round || 1 : null, prompted: batch.prompted });
       return answerFor(saved, { nowMs });
     }
   }
@@ -332,7 +335,9 @@ async function takeBack(businessUserId, itemId, { actorId = null, nowMs = Date.n
 
 const read = async (businessUserId, itemId) => answerFor(await readItem(businessUserId, itemId));
 
-const audited = (item, actorUserId, action) => require('../businessActing').audit({ businessUserId: item.business_user_id, actorUserId, action, targetType: TABLE, targetId: item.id, metadata: {} }).catch(() => null);
+/** A line in the team's activity list. `again_of`: the round before this one, null for the first. One that can't be written stops nothing. */
+const audited = (item, actorUserId, action, metadata = {}) => Promise.resolve()
+  .then(() => require('../businessActing').audit({ businessUserId: item.business_user_id, actorUserId, action, targetType: TABLE, targetId: item.id, metadata })).catch(() => null);
 
 /**
  * `details` as the general way to change an item may save it: a batch in it is left out, and the one the item has is kept.
