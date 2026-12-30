@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import clsx from "clsx";
 import { useQuery } from "@tanstack/react-query";
+import { authSessionMarker } from "@pantopus/api/client";
 import { getAuthToken, mailCoupons, publicBooking, scheduling } from "@pantopus/api";
 import type {
   BookingSlot,
@@ -149,8 +150,7 @@ export default function ConfirmFlow({
   const [emailFull, setEmailFull] = useState(false);
   // Its answer was lost, or it is still being made: the button sends the same booking again.
   const [tryAgain, setTryAgain] = useState(false);
-  // They took too long to pay and the time was let go: the server's sentence about it (and about the card).
-  const [letGo, setLetGo] = useState<string | null>(null);
+  const [checkoutNotice, setCheckoutNotice] = useState<{ title: string; message: string } | null>(null);
   // The server asked for an account after all.
   const [guestsOff, setGuestsOff] = useState(false);
   const guestScope = `book:${slug}/${eventTypeSlug}`;
@@ -278,56 +278,105 @@ export default function ConfirmFlow({
   const signIn = () =>
     router.push(authPageHref("/login", `${window.location.pathname}${window.location.search}`));
 
-  // Tracks whether THIS booking checkout actually attached/held the coupon (not another tab's checkout),
-  // so backing out releases our hold even after payment -> Edit -> details -> Back, without touching unrelated checkouts.
-  const couponHeldRef = useRef(false);
-  const releasingRef = useRef(false);
+  // Only a new signed-in booking can return the version of its own coupon hold.
+  // A second tab or a refreshed page cannot infer this from a preview or receipt.
+  const hold = useRef<{
+    delivery: string;
+    redemption: string;
+    version: string;
+    token: string;
+    session: string;
+  } | null>(null);
+  const writing = useRef(false);
+  const releasing = useRef(false);
+  const paymentStarted = useRef<string | null>(null);
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+      hold.current = null;
+    };
+  }, []);
 
-  // Stripe has the card; the server says whether the booking is paid.
+  const accountChanged = useCallback(() => {
+    hold.current = null;
+    setCheckoutNotice({ title: "Your account changed", message: "Check your booking before trying again." });
+  }, []);
+
+  const beginPayment = () => {
+    if (!active.current || releasing.current || !manageToken || checkoutNotice) return false;
+    if (hold.current && (hold.current.session !== authSessionMarker() || !getAuthToken())) {
+      accountChanged();
+      return false;
+    }
+    // A lost response or bank redirect can still lead to a charge. Never undo
+    // that checkout on Back, even if an immediate server read says unpaid.
+    paymentStarted.current = manageToken;
+    hold.current = null;
+    return true;
+  };
+
   const confirmPaid = async () => {
     if (!manageToken) return;
     const check = await checkPayment(manageToken);
-    // Paid, or let go: this checkout is finished with, so the same time booked again is a booking of its own.
+    if (!active.current || paymentStarted.current !== manageToken) return;
     if (check.state === "paid" || check.state === "closed") dropPurchase(guestScope);
     if (check.state === "closed") {
-      couponHeldRef.current = false;
-      setLetGo(check.message);
+      setCheckoutNotice({ title: "This time was let go", message: check.message });
       return;
     }
     if (check.state !== "paid") throw new Error(check.message);
-    couponHeldRef.current = false;
     router.push(confirmedPath(manageToken));
   };
 
-  // Without it: a checkout of ours that still holds it lets it go first, so it can be used elsewhere.
-  const removeCoupon = async () => {
-    if (releasingRef.current) return;
-    if (couponHeldRef.current && coupon) {
-      releasingRef.current = true;
-      couponHeldRef.current = false;
-      await mailCoupons.releaseOffer(coupon.deliveryId).catch(() => {});
-      releasingRef.current = false;
+  const leaveCheckout = async () => {
+    if (writing.current || releasing.current || !active.current) return false;
+    const saved = hold.current;
+    if (!saved) return true;
+    hold.current = null;
+    if (saved.session !== authSessionMarker() || !getAuthToken()) {
+      accountChanged();
+      return false;
     }
+    if (paymentStarted.current === saved.token || saved.token !== manageToken
+      || saved.delivery !== coupon?.deliveryId || saved.redemption !== coupon.redemptionId) return true;
+    releasing.current = true;
+    try {
+      const result = await mailCoupons.releaseOffer(saved.delivery, saved.version);
+      if (!result.released) throw new Error("Release not confirmed");
+    } catch {
+      // The server may have already consumed, replaced or released it. Do not retry without a version.
+      if (active.current) {
+        setCheckoutNotice({
+          title: "We couldn’t confirm the coupon was released",
+          message: "Check your booking before trying again.",
+        });
+      }
+      return false;
+    } finally {
+      releasing.current = false;
+    }
+    if (!active.current) return false;
+    if (saved.session !== authSessionMarker()) {
+      accountChanged();
+      return false;
+    }
+    return true;
+  };
+
+  const removeCoupon = async () => {
+    if (!(await leaveCheckout())) return;
     setCoupon(null);
     setCouponOff(null);
     setCouponNote(null);
   };
 
   const goBackToPicker = async () => {
-    if (releasingRef.current) return;
-    // Await release before navigating back so the slot and coupon are free by the time the picker / next confirm loads.
-    if (couponHeldRef.current && coupon?.deliveryId) {
-      releasingRef.current = true;
-      couponHeldRef.current = false;
-      try {
-        await mailCoupons.releaseOffer(coupon.deliveryId).catch(() => {});
-      } finally {
-        releasingRef.current = false;
-      }
-    }
+    if (!(await leaveCheckout())) return;
     const base = buildBookingEventPath(slug, eventTypeSlug);
     const qs = new URLSearchParams();
-    if (coupon) {
+    if (coupon && !checkoutNotice) {
       qs.set("coupon", coupon.redemptionId);
       qs.set("offer", coupon.deliveryId);
     }
@@ -363,7 +412,14 @@ export default function ConfirmFlow({
 
   const submit = useCallback(
     async () => {
-      if (conflict || submitting || waitingForCoupon || waitingForCredits) return;
+      if (checkoutNotice || conflict || submitting || waitingForCoupon || waitingForCredits || writing.current || releasing.current) return;
+      const session = authSessionMarker();
+      const current = () => active.current && session === authSessionMarker();
+      if (couponOff && couponOff.offer_redemption_id !== coupon?.redemptionId) {
+        setErrorMsg("Your coupon changed. Open it again to review the price.");
+        return;
+      }
+      writing.current = true;
       setSubmitting(true);
       setErrorMsg(null);
       setEmailFull(false);
@@ -377,6 +433,12 @@ export default function ConfirmFlow({
           addressNeeded,
         });
         const renewed = await renewSignIn();
+        if (!current()) return;
+        if (couponOff && !getAuthToken()) {
+          setSignedIn(false);
+          setSubmitting(false);
+          return;
+        }
         // One checkout per time in this tab: a retry, or the same again after a refresh, is the same booking, and a
         // corrected email or another person changes the one that holds the time. A sign-in just renewed isn't a guest's.
         const guest = asGuest && !renewed;
@@ -398,6 +460,7 @@ export default function ConfirmFlow({
             ...(guest ? { guest_email: body.email, client_request_id: guestRequestId } : {}),
           },
         );
+        if (!current()) return;
         setManageToken(res.manageToken);
         if (res.guest_receipt_token) keepGuestBooking(res.manageToken, res.guest_receipt_token, body.email);
         // Stash one-shot context for the confirmed screen (confetti + message).
@@ -414,16 +477,27 @@ export default function ConfirmFlow({
         }
 
         if (paidEnabled && res.clientSecret) {
-          couponHeldRef.current = Boolean(couponOff);
+          const version = res.coupon_reservation_version;
+          if (paymentStarted.current === res.manageToken) {
+            hold.current = null;
+          } else if (!guest && coupon && couponOff && typeof version === "string" && version.trim()) {
+            hold.current = {
+              delivery: coupon.deliveryId, redemption: coupon.redemptionId,
+              version, token: res.manageToken, session,
+            };
+          } else if (hold.current?.token !== res.manageToken) {
+            hold.current = null;
+          }
           keepPayment(res.manageToken, res.clientSecret);
           setClientSecret(res.clientSecret);
           setStep("payment");
           setSubmitting(false);
           return;
         }
-        couponHeldRef.current = false;
+        hold.current = null;
         router.push(confirmedPath(res.manageToken));
       } catch (err) {
+        if (!current()) return;
         const decoded = decodeError(err);
         const c = asSlotConflict(decoded);
         if (host && decoded.kind === "error" && decoded.code === "HOST_NOT_OFFERED") {
@@ -459,14 +533,23 @@ export default function ConfirmFlow({
           setTryAgain(sendsAgain(err));
         }
         setSubmitting(false);
+      } finally {
+        writing.current = false;
+        if (active.current && session !== authSessionMarker()) {
+          setSubmitting(false);
+          accountChanged();
+        }
       }
     },
     [
       slot,
+      accountChanged,
+      checkoutNotice,
       finish,
       conflict,
       submitting,
       eventType.default_duration,
+      coupon,
       values,
       durationMin,
       tz,
@@ -557,26 +640,43 @@ export default function ConfirmFlow({
     ? "Review booking"
     : tryAgain ? "Try again" : credit ? "Use 1 session & book" : reviewCtaLabel(priced, paidEnabled);
 
+  const topBar = (
+    <div className="flex h-12 items-center border-b border-app-border bg-app-surface px-2">
+      <button
+        type="button"
+        aria-label="Back"
+        onClick={() =>
+          !conflict && !checkoutNotice && step === "review" ? setStep("details") : void goBackToPicker()
+        }
+        className="flex h-9 w-9 items-center justify-center rounded-lg text-app-text hover:bg-app-hover"
+      >
+        <ChevronLeft className="h-5 w-5" aria-hidden />
+      </button>
+      <h1 ref={heading} tabIndex={-1} className="flex-1 focus:outline-none text-center text-[15px] font-semibold text-app-text">
+        {conflict ? eventName : title}
+      </h1>
+      <span className="h-9 w-9" aria-hidden />
+    </div>
+  );
+
+  // A refused release or a change of account ends this review. Don't keep
+  // the old invitee's answers or an actionable coupon behind the warning.
+  if (checkoutNotice) {
+    return (
+      <div className="mx-auto w-full max-w-md">
+        {topBar}
+        <div className="m-4 rounded-xl border border-app-warning-light bg-app-warning-bg px-3 py-3" role="alert">
+          <p className="text-sm font-bold text-app-warning">{checkoutNotice.title}</p>
+          <p className="mt-0.5 text-xs leading-4 text-app-warning">{checkoutNotice.message}</p>
+          <button type="button" onClick={goBackToPicker} className={clsx("mt-2.5 rounded-lg px-4 py-2 text-sm font-semibold", tk.bg, tk.textOn)}>Pick a time again</button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto w-full max-w-md">
-      {/* Top bar */}
-      <div className="flex h-12 items-center border-b border-app-border bg-app-surface px-2">
-        <button
-          type="button"
-          aria-label="Back"
-          onClick={() =>
-            !conflict && step === "review" ? setStep("details") : void goBackToPicker()
-          }
-          className="flex h-9 w-9 items-center justify-center rounded-lg text-app-text hover:bg-app-hover"
-        >
-          <ChevronLeft className="h-5 w-5" aria-hidden />
-        </button>
-        <h1 ref={heading} tabIndex={-1} className="flex-1 focus:outline-none text-center text-[15px] font-semibold text-app-text">
-          {conflict ? eventName : title}
-        </h1>
-        <span className="h-9 w-9" aria-hidden />
-      </div>
-
+      {topBar}
       {conflict && (
         <SlotConflictAlternatives
           className="p-4"
@@ -594,14 +694,6 @@ export default function ConfirmFlow({
       )}
 
       <div hidden={!!conflict} className="space-y-3.5 px-4 py-4 pb-28">
-        {letGo && (
-          <div className="rounded-xl border border-app-warning-light bg-app-warning-bg px-3 py-3" role="alert">
-            <p className="text-sm font-bold text-app-warning">This time was let go</p>
-            <p className="mt-0.5 text-xs leading-4 text-app-warning">{letGo}</p>
-            <button type="button" onClick={goBackToPicker} className={clsx("mt-2.5 rounded-lg px-4 py-2 text-sm font-semibold", tk.bg, tk.textOn)}>Pick a time again</button>
-          </div>
-        )}
-
         {mustSignIn && (
           <div className="rounded-xl border border-app-border bg-app-surface px-4 py-4 text-center" data-testid="booking-sign-in">
             <p className="text-sm font-semibold text-app-text">Sign in to book</p>
@@ -739,7 +831,7 @@ export default function ConfirmFlow({
           </>
         )}
 
-        {step === "payment" && clientSecret && !letGo && (
+        {step === "payment" && clientSecret && (
           <>
             <RefundText eventType={priced} />
             <CheckoutPanel
@@ -747,6 +839,7 @@ export default function ConfirmFlow({
               payLabel={reviewCtaLabel(priced, true)}
               pillar={pillar}
               onPaid={confirmPaid}
+              onPaymentStart={beginPayment}
               returnUrl={bankReturnUrl(manageToken ?? "")}
               purchaseScope={manageToken ? bookingScope(manageToken) : undefined}
             />

@@ -24,6 +24,7 @@ interface CheckoutInnerProps {
   pillar: Pillar;
   /** Stripe took the card: ask the server. A rejection's message is shown and Pay stays. */
   onPaid: () => Promise<void>;
+  onPaymentStart?: () => boolean;
   /** Where a bank's own page returns to. */
   returnUrl: string;
   /** A guest's purchase (lib/guestPurchase), so a bank's page that comes back in another tab can finish it there. */
@@ -36,6 +37,7 @@ function CheckoutInner({
   payLabel,
   pillar,
   onPaid,
+  onPaymentStart,
   returnUrl,
   purchaseScope,
   cardError,
@@ -62,7 +64,8 @@ function CheckoutInner({
   };
 
   const handlePay = async () => {
-    if (!stripe || !elements) return;
+    if (!stripe || !elements || submitting) return;
+    if (!accepted && onPaymentStart && !onPaymentStart()) return;
     setSubmitting(true);
     setCardError(null);
     if (accepted) {
@@ -169,6 +172,7 @@ export default function CheckoutPanel({
   payLabel,
   pillar,
   onPaid,
+  onPaymentStart,
   returnUrl,
   purchaseScope,
 }: {
@@ -176,6 +180,7 @@ export default function CheckoutPanel({
   payLabel: string;
   pillar: Pillar;
   onPaid: () => Promise<void>;
+  onPaymentStart?: () => boolean;
   returnUrl: string;
   purchaseScope?: string;
 }) {
@@ -208,6 +213,7 @@ export default function CheckoutPanel({
         payLabel={payLabel}
         pillar={pillar}
         onPaid={onPaid}
+        onPaymentStart={onPaymentStart}
         returnUrl={returnUrl}
         purchaseScope={purchaseScope}
         cardError={cardError}
