@@ -7,6 +7,7 @@
  *   CREW_DAY_POOL_AREAS      the cities it is open in, with commas: "Camas, Washougal". Empty: nowhere
  *   CREW_DAY_POOL_CREWS      the business ids that may offer there. Empty: nobody
  *
+ *  - It is there only once its table was seen (`ready`). A server whose switch was set too early works as if it were off.
  *  - Homes that want the same work on one street are one pool, whoever asked first. Each says for itself which offers work for it, as many
  *    as suit, one of them its first choice. The one that asked has one voice like everybody, and nobody decides for anybody.
  *  - A yes books nothing, holds nothing and is no promise. When a crew opens its day, each home is asked to confirm for itself: crew, day,
@@ -44,8 +45,30 @@ const FREE_TEXT = 'Saying yes books nothing and holds nothing. When the crew ope
 const CLOSED_TEXT = 'You can say what works for you. Booking with this crew isn\'t open yet, and nothing is held or promised.';
 const CREW_CLOSED_TEXT = 'Homes can say what works for them. Booking with you isn\'t open yet, so you can\'t open this day, and nothing is held or promised.';
 
+// Whether the table is there: null until it was looked for. Once seen it stays; a missing one is looked for again after a minute.
+const table = { there: null, at: 0, looking: null };
+function look() {
+  table.looking ??= (async () => {
+    const { error } = await supabaseAdmin.from('CrewDayAcceptance').select('id').limit(1);
+    if (!error || NO_TABLE.includes(error.code)) Object.assign(table, { there: !error, at: Date.now() });
+    if (error) logger.warn('crewDay.pool_not_there', { error: error.message });
+  })().catch((err) => logger.warn('crewDay.pool_not_there', { error: err.message })).finally(() => { table.looking = null; });
+  return table.looking;
+}
+/** Before anything asks whether a street is a pool: routes/crewDays.js. With the switch off it costs nothing. */
+async function ready() {
+  if (setting.on() && !table.there && (table.there === null || Date.now() - table.at > 60000)) await look();
+}
+/** What couldn't be read or written. A table that went away is a pool that isn't there, from the next request on. */
+function failed(what, error) {
+  if (NO_TABLE.includes(error.code)) Object.assign(table, { there: false, at: Date.now() });
+  return store.unavailable(what, error);
+}
+// A server looks as it starts, so its clock and staff's pages know too.
+ready();
+
 /** Whether a street's request belongs to a pool. One that asked a certain crew by name never does. */
-const isPooled = (request) => setting.on() && request?.kind === 'request' && request.status === 'requested' && !request.business_user_id && !request.fulfilled_by && request.service !== 'other' && setting.areas().has(String(request.city || '').trim().toLowerCase());
+const isPooled = (request) => setting.on() && table.there === true && request?.kind === 'request' && request.status === 'requested' && !request.business_user_id && !request.fulfilled_by && request.service !== 'other' && setting.areas().has(String(request.city || '').trim().toLowerCase());
 const takesPart = (businessUserId) => setting.on() && setting.crews().has(String(businessUserId || '').toLowerCase());
 
 const pointOf = (r) => ({ latitude: Number(r.center_latitude), longitude: Number(r.center_longitude) });
@@ -71,7 +94,7 @@ async function yesesTo(offerIds) {
   const map = new Map(offerIds.map((id) => [String(id), []]));
   if (!offerIds.length) return map;
   const { data, error } = await store.inParts(offerIds, 50, (some) => supabaseAdmin.from('CrewDayAcceptance').select('*').in('proposal_id', some).gt('updated_at', new Date(Date.now() - KEPT_DAYS * DAY_MS).toISOString()).order('created_at').limit(1000));
-  if (error) throw store.unavailable('pool_yeses', error);
+  if (error) throw failed('pool_yeses', error);
   for (const row of data || []) map.get(String(row.proposal_id)).push(row);
   return map;
 }
@@ -101,7 +124,8 @@ function priceForMe(offer, home, service) {
 /** For a crew's form: how long an offer to a street of a pool may last. */
 const forOffers = () => ({ days: { ...OFFER_DAYS }, text: `Your offer stands ${OFFER_DAYS.least} to ${OFFER_DAYS.usual} days. Homes say which days work for them, and you open your day yourself.` });
 async function works({ offer, request, live }, userId, body = {}) {
-  if (!isPooled(request)) throw refuse('REQUEST_CLOSED', 'This street isn\'t looking for a crew any more.');
+  // A page from before the switch went off, or a server without the table.
+  if (!isPooled(request)) throw request.status === 'requested' && !request.fulfilled_by ? refuse('NOT_A_POOL', 'Saying what works for you isn\'t there on this street right now, so nothing was kept. Refresh to see how its offers are answered.') : refuse('REQUEST_CLOSED', 'This street isn\'t looking for a crew any more.');
   const homes = await homesOf(await street(request), userId);
   if (!homes.length) throw new CrewDayError(404, 'NOT_FOUND', "We couldn't find that offer.");
   const home = body.home_id ? homes.find((one) => String(one.home_id) === String(body.home_id)) : homes.find((one) => reaches(offer, request, one)) || homes[0];
@@ -109,24 +133,24 @@ async function works({ offer, request, live }, userId, body = {}) {
   const own = (query) => query.eq('user_id', userId).eq('address_key', home.address_key);
   if (body.on === false) {
     const { error } = await own(supabaseAdmin.from('CrewDayAcceptance').delete().eq('proposal_id', offer.id));
-    if (error) throw store.unavailable('pool_take_back', error);
+    if (error) throw failed('pool_take_back', error);
     return home.request_id;
   }
   if (!live) throw refuse('OFFER_ENDED', 'This offer has ended.');
   if (!reaches(offer, request, home)) throw refuse('NOT_YOUR_HOME', 'This offer doesn\'t reach your home, or isn\'t in a month you asked for.');
   const option = priceFor(offer, home, request.service);
   const { data: before, error: unread } = await own(supabaseAdmin.from('CrewDayAcceptance').select('first_choice').eq('proposal_id', offer.id)).maybeSingle();
-  if (unread) throw store.unavailable('pool_yes', unread);
+  if (unread) throw failed('pool_yes', unread);
   const first = body.first === undefined ? before?.first_choice === true : body.first === true;
   if (first && !before?.first_choice) {
     // One first choice for a home: the one it had gives way.
     const { error } = await own(supabaseAdmin.from('CrewDayAcceptance').update({ first_choice: false }).eq('request_id', home.request_id).eq('first_choice', true));
-    if (error) throw store.unavailable('pool_first', error);
+    if (error) throw failed('pool_first', error);
   }
   const { error } = await supabaseAdmin.from('CrewDayAcceptance').upsert({ proposal_id: offer.id, request_id: home.request_id, user_id: userId, home_id: home.home_id, address_key: home.address_key, first_choice: first, updated_at: nowIso(),
     ...(option ? { option_id: option.id, price_state: 'listed', price_cents: option.price_cents } : { option_id: null, price_state: 'asked', price_cents: null }) }, { onConflict: 'proposal_id,user_id,address_key' });
   if (error?.code === '23505') throw refuse('CHANGED', 'Your choices just changed. Refresh and look again.');
-  if (error) throw store.unavailable('pool_yes', error);
+  if (error) throw failed('pool_yes', error);
   return home.request_id;
 }
 
@@ -151,7 +175,7 @@ async function forget(requestId, userId, homeId = null) {
   if (homeId) query = query.eq('home_id', homeId);
   const { error } = await query;
   // A database from before the table has none of them.
-  if (error && !NO_TABLE.includes(error.code)) throw store.unavailable('pool_forget', error);
+  if (error && !NO_TABLE.includes(error.code)) throw failed('pool_forget', error);
 }
 
 /**
@@ -163,11 +187,11 @@ async function run(now = Date.now()) {
   const { count, error } = await supabaseAdmin.from('CrewDayAcceptance').delete({ count: 'exact' }).lte('updated_at', at(KEPT_DAYS));
   // A database from before the table has none of them.
   if (error && NO_TABLE.includes(error.code)) return { yeses_ended: 0, yeses_told: 0 };
-  if (error) throw store.unavailable('pool_ended', error);
+  if (error) throw failed('pool_ended', error);
   const result = { yeses_ended: count || 0, yeses_told: 0 };
   if (!setting.on()) return result;
   const { data: soon, error: unread } = await supabaseAdmin.from('CrewDayAcceptance').select('id, user_id, updated_at, proposal:proposal_id!inner(id, request_id, business_user_id, service_date, status, expires_at)').eq('proposal.status', 'pending').gt('proposal.expires_at', new Date(now).toISOString()).lte('updated_at', at(SOON_DAYS)).limit(300);
-  if (unread) throw store.unavailable('pool_soon', unread);
+  if (unread) throw failed('pool_soon', unread);
   for (const row of soon || []) {
     const request = await store.getDay(row.proposal.request_id, { kind: 'request' }); // eslint-disable-line no-await-in-loop -- few
     // Once for each yes, by its key.
@@ -176,4 +200,4 @@ async function run(now = Date.now()) {
   return result;
 }
 
-module.exports = { setting, isPooled, takesPart, street, homesOf, yesesTo, reaches, priceForMe, forOffers, mine, works, countFor, neighborsSay, forget, run, OFFER_DAYS, KEPT_DAYS, EACH_TEXT, FREE_TEXT, CLOSED_TEXT, CREW_CLOSED_TEXT };
+module.exports = { setting, ready, isPooled, takesPart, street, homesOf, yesesTo, reaches, priceForMe, forOffers, mine, works, countFor, neighborsSay, forget, run, OFFER_DAYS, KEPT_DAYS, EACH_TEXT, FREE_TEXT, CLOSED_TEXT, CREW_CLOSED_TEXT };
