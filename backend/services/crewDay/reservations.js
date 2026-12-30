@@ -526,9 +526,9 @@ async function back(reservation, from) {
   if (error) throw failed(error, 'reservation_release');
   return data;
 }
-/** What is left of a visit that was begun for it and never came to be. One whose card a bank was asked about stays for whoever settles that. */
+/** What is left of a visit that was begun for it and never came to be. One whose card a bank was asked about, or that somebody is still placing (./claims.js), stays for whoever settles that. */
 async function clearHalf(reservation, only = (query) => query) {
-  const { error } = await only(supabaseAdmin.from('CrewDayBooking').delete().eq('reservation_id', reservation.id).eq('status', 'price_offered').is('invoice_id', null));
+  const { error } = await only(supabaseAdmin.from('CrewDayBooking').delete().eq('reservation_id', reservation.id).eq('status', 'price_offered').is('invoice_id', null).is('proposal->claim', null));
   if (error) throw store.unavailable('reservation_half', error);
 }
 /** Its own card failed. That is nobody else's doing, and no other day is asked with the same card: it ends, and says why. `tell`: nobody told it yet. */
@@ -605,6 +605,7 @@ async function toVisit(reservation, option, offer, day) {
   // One that was begun for another of its days and never came to be is no visit, and would stand in the way of this one.
   await clearHalf(reservation, (query) => query.neq('client_request_id', begun));
   let booking = await visitOf(reservation);
+  if (booking?.status === 'price_offered' && booking.client_request_id !== begun) throw refuse('CHANGED', 'Another day is still being settled for this home.');
   if (!booking || !rules.LIVE.includes(booking.status)) {
     const details = await bookings().detailsFrom(day, { home_id: reservation.home_id, option_id: option.option_id, add_on_ids: option.add_on_ids }, reservation.user_id);
     const { data, error } = await supabaseAdmin.from('CrewDayBooking').insert({ crew_day_id: day.id, household_user_id: reservation.user_id, ...details, status: 'price_offered', price_cents: option.price_cents, tax_cents: option.tax_cents, line_items: option.line_items, quote_no: 1, quote_expires_at: new Date(Date.now() + DAY_MS).toISOString(),
