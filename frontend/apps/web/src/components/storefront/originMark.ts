@@ -1,7 +1,7 @@
 /**
  * What the server gave with a shop in a search, kept from the tap on it until something is ordered there, so the server can see that it
  * showed them that shop (backend saleOrigin.js). It is kept in this browser for a week at most, never in an address, and says nothing
- * here: no price or answer depends on it.
+ * here: no price or answer a customer sees depends on it.
  */
 const PREFIX = 'pantopus.origin.';
 const KEPT_FOR_MS = 7 * 24 * 60 * 60 * 1000;
