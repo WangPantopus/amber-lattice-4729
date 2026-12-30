@@ -9,7 +9,8 @@
  *  - The order: the bank's side has to be known; the yes is written down; the visit moves, or nothing does; only then the old hold is let go, and only once it
  *    is gone a card is asked again. A hold that lasts long enough for the new day is kept, and the bank is asked nothing.
  *  - That the old hold is still to be let go is written by the move itself, as `proposal.letting_go`. Until the bank confirms it the visit's hold stays on record as it
- *    was, so that nobody asks for a second one, and the clock goes on with it (`run`), also after a server that stopped halfway.
+ *    was, so that nobody asks for a second one. The one clock for every visit goes on with it (./askDate.js, finishMoves), also after a server that stopped halfway, and
+ *    right after it the run of the holds decides whether the new day needs one.
  *  - After the move the visit has its place, whatever a bank says. A card that is refused is repaired as after any refused hold.
  *  - Off, unless CREW_DAY_ANOTHER_DAY=on. It needs the database's step for it, so it goes on after that.
  */
@@ -19,7 +20,6 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const cards = require('./cards');
-const clock = require('./clock');
 const money = require('./money');
 const pilot = require('./pilot');
 const rules = require('./rules');
@@ -236,22 +236,13 @@ const without = (proposal, keys) => {
 /** What the visit takes along, and, where its hold doesn't last, that it is to be let go. */
 const takenAlong = (b, plan) => ({ ...without(b.proposal, OF_THE_DAY), ...(plan === 'again' ? { letting_go: { invoice_id: b.invoice_id, since: new Date().toISOString() } } : {}) });
 
-/** Lets the old hold go: the visit without it, or null while the bank hasn't confirmed that. Only then is it taken off the visit. */
-async function letGo(b) {
-  const { invoice_id: invoice } = b.proposal.letting_go;
-  await money.closeInvoice(invoice);
-  if ((await openHolds(b.id)).length) return null;
-  const now = await money.readBooking(b.id);
-  if (now?.proposal?.letting_go?.invoice_id !== invoice) return now;
-  return money.patch(b.id, { invoice_id: null, hold_state: null, hold_expires_at: null, hold_failure: null, hold_fix_by: null, proposal: without(now.proposal, ['letting_go']) }, (q) => q.eq('updated_at', now.updated_at).eq('invoice_id', invoice));
-}
-
 /** The hold after the move: { booking, hold, approve }. The visit has its place by now, so nothing here takes that back, and nothing is asked before the old hold is gone. */
 async function afterwards(moved, there) {
   let now = moved;
   if (now.proposal?.letting_go) {
-    now = await letGo(now).catch((err) => { logger.warn('crewDay.other_day_letting_go', { bookingId: moved.id, error: err.message }); return null; });
-    if (!now) return { booking: await money.readBooking(moved.id), hold: 'letting_go', approve: null };
+    const free = await money.letGoForSure(now).catch((err) => { logger.warn('crewDay.other_day_letting_go', { bookingId: moved.id, error: err.message }); return null; });
+    if (!free?.gone) return { booking: await money.readBooking(moved.id), hold: 'letting_go', approve: null };
+    now = free.booking;
   }
   if (now.hold_state === 'placed') return { booking: now, hold: 'kept', approve: null };
   if (!there.confirmed_at || !soon(there)) return { booking: now, hold: 'later', approve: null };
@@ -262,19 +253,6 @@ async function afterwards(moved, there) {
     return { booking, hold: 'approve', approve };
   }
   return { booking: held, hold: held.hold_state === 'failed' ? 'repair' : 'later', approve: null };
-}
-
-/** The clock's: old holds that a bank hadn't confirmed as gone. Once one is, the card is asked for the new day, as the home agreed. Answers how many went and how many still wait. */
-async function run() {
-  const rows = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('*').in('status', ['booked', 'new_dates', 'on_the_way']).not('proposal->letting_go', 'is', null), 'other_day_letting_go');
-  const days = await store.daysById(rows.map((b) => b.crew_day_id));
-  const out = { other_day_let_go: 0, other_day_waits: 0 };
-  for (const b of rows) {
-    // eslint-disable-next-line no-await-in-loop -- a few at most, each with its own bank call
-    const { hold } = await afterwards(b, days.get(String(b.crew_day_id))).catch((err) => { logger.warn('crewDay.other_day_hold_later', { bookingId: b.id, error: err.message }); return { hold: 'letting_go' }; });
-    if (hold === 'letting_go') out.other_day_waits += 1; else out.other_day_let_go += 1;
-  }
-  return out;
 }
 
 /**
@@ -321,4 +299,4 @@ async function move({ booking, day, to, consent, card_ok: cardOk = null, who }) 
   return { ...after, day: today, moved: true };
 }
 
-module.exports = { KINDS, mayMove, sameWork, whyNot, holdOn, offered, hide, couldGo, move, run };
+module.exports = { KINDS, mayMove, sameWork, whyNot, holdOn, offered, hide, couldGo, move };

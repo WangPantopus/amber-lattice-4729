@@ -32,9 +32,7 @@ module.exports = {
   // First what waits for a bank to let an earlier hold go: only then a card may be asked again (services/crewDay/askDate.js).
   crewDayHolds: logged('crewDayHolds', async () => {
     const moves = await require('../services/crewDay/askDate').finishMoves().catch((err) => { logger.error('crewDay.moves_not_run', { error: err.message }); return {}; });
-    const result = await money.runHolds();
-    // An old hold of a visit that moved, which a bank hadn't confirmed as gone (services/crewDay/anotherDay.js).
-    return { ...moves, ...result, ...await require('../services/crewDay/anotherDay').run().catch((err) => { logger.warn('crewDay.other_day_later', { error: err.message }); return {}; }) };
+    return { ...moves, ...await money.runHolds() };
   }),
   crewDayCharges: logged('crewDayCharges', async () => ({ ...await money.runCharges(), ...await giveBack.run(), ...await payouts.run() })),
   crewDayReminders: logged('crewDayReminders', () => schedule.runReminders()),
