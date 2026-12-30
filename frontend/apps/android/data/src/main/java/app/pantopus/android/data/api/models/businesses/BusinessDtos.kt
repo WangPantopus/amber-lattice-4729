@@ -363,6 +363,8 @@ data class BusinessCatalogItemDto(
     @Json(name = "in_stock") val inStock: Boolean? = null,
     /** Three or fewer left; the count itself is the business's own. */
     @Json(name = "low_stock") val lowStock: Boolean? = null,
+    /** The shop counted it by hand a while ago, and it may have run out since. */
+    @Json(name = "stock_unsure") val stockUnsure: Boolean? = null,
     @Json(name = "prep_minutes") val prepMinutes: Int? = null,
     val modifiers: List<CatalogModifierGroupDto>? = null,
     /** The locations it is sold at; null is every one. */
@@ -785,6 +787,19 @@ data class CreateBusinessLocationRequest(
     @Json(name = "service_area") val serviceArea: BusinessLocationAreaDto? = null,
     @Json(name = "place_id") val placeId: String? = null,
 )
+
+/** `DELETE …/locations/:locationId`: what the removed location leaves to be done. */
+@JsonClass(generateAdapter = true)
+data class BusinessLocationRemovedResponse(
+    /** How many items were sold only there. */
+    @Json(name = "items_sold_nowhere") val itemsSoldNowhere: Int? = null,
+    /** How many orders are still to be picked up there; null when the server couldn't count them, [NOT_SAID] from one that doesn't say. */
+    @Json(name = "open_orders") val openOrders: Int? = NOT_SAID,
+) {
+    companion object {
+        const val NOT_SAID = -1
+    }
+}
 
 /** Generic `{ message }` envelope from publish / update success paths. */
 @JsonClass(generateAdapter = true)

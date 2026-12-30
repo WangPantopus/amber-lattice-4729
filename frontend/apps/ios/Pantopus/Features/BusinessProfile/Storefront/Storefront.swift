@@ -18,6 +18,9 @@ struct StorefrontItem: Hashable, Identifiable {
     let canOrder: Bool
     let inStock: Bool
     let lowStock: Bool
+    /// Counted by hand a while ago: it may have run out since.
+    var stockUnsure = false
+    var prepMinutes: Int?
     let options: [StorefrontModifierGroupDTO]
     /// The locations it is sold at; nil is every one.
     var soldAt: [String]?
@@ -53,6 +56,8 @@ extension StorefrontItem {
             canOrder: fields?.isOrderable == true && item.priceCents != nil,
             inStock: fields?.inStock ?? true,
             lowStock: fields?.lowStock ?? false,
+            stockUnsure: fields?.stockUnsure ?? false,
+            prepMinutes: fields?.prepMinutes,
             options: fields?.modifiers.filter { !$0.options.isEmpty } ?? [],
             soldAt: fields?.soldAt,
             onlyAt: SoldAt.words(fields?.soldAt, of: places)
@@ -65,6 +70,8 @@ struct Storefront: Hashable {
         let id: String
         let name: String
         let address: String?
+        /// Where its clock is, when it says so.
+        var timezone: String?
     }
 
     let commerce: StorefrontCommerceDTO
@@ -73,6 +80,11 @@ struct Storefront: Hashable {
     let categories: [String]
     /// Where it can be picked up; more than one only for a business with several places people go to.
     let places: [Place]
+
+    /// What can be ordered couldn't be read this time: its items may stand here, and nothing can be bought.
+    var isUnread: Bool {
+        commerce.catalogUnread
+    }
 
     /// Enough items that finding one is worth a search box.
     var isLong: Bool {
@@ -119,11 +131,12 @@ struct Storefront: Hashable {
         return commerce.openForOrdersNow ? nil : "Not taking orders right now. You can fill your bag and order when they open."
     }
 
-    /// Nil unless the business takes orders and something can be ordered.
+    /// Nil unless the business takes orders and something can be ordered, or that couldn't be read.
     @MainActor
     init?(_ page: BusinessPublicResponse, services: [BusinessServiceRow]) {
-        guard let commerce = page.commerce, commerce.orderingEnabled,
-              page.storefrontItems.values.contains(where: \.isOrderable) else { return nil }
+        guard let commerce = page.commerce,
+              commerce.catalogUnread || (commerce.orderingEnabled && page.storefrontItems.values.contains(where: \.isOrderable))
+        else { return nil }
         self.commerce = commerce
         let everywhere = page.locations.map(Place.init)
         let rows = Dictionary(services.map { ($0.id, $0) }) { first, _ in first }

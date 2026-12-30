@@ -140,6 +140,8 @@ const PUBLIC_PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, pric
 // Storefront ordering (Wave D): the catalog's ordering fields, and the dashboard's keys.
 const storefrontPage = require('../services/businessCommerce/storefront');
 const soldAt = require('../services/businessCommerce/soldAt');
+const itemBatch = require('../services/businessCommerce/batch');
+const itemSaves = require('../services/businessCommerce/itemSaves');
 // Pickup times are worked out from the opening hours: a change to them is not answered from the list kept before it.
 const { forget: forgetPickupSlots } = require('../services/businessCommerce/pickupSlots');
 const { pageExtras } = require('../services/businessCommerce/pageExtras');
@@ -2434,7 +2436,12 @@ router.delete('/:businessId/locations/:locationId', verifyToken, async (req, res
       logger.warn('Items of a deleted location unread', { businessId, error: err.message });
       return 0;
     });
-    res.json({ message: 'Location deleted', items_sold_nowhere: unsold });
+    // Orders waiting there keep that address: their buyers still go there, so the shop is told. Null: nobody could tell.
+    const openOrders = await soldAt.openOrdersAt(businessId, locationId).catch((err) => {
+      logger.warn('Open orders of a deleted location unread', { businessId, error: err.message });
+      return null;
+    });
+    res.json({ message: 'Location deleted', items_sold_nowhere: unsold, open_orders: openOrders });
   } catch (err) {
     logger.error('Delete location error', { error: err.message });
     res.status(500).json({ error: 'Failed to delete location' });
@@ -3008,6 +3015,8 @@ router.post('/:businessId/catalog/items', verifyToken, validate(createCatalogIte
 
     const { client_request_id: requestId, ...sent } = req.body;
     const fields = { ...sent, ...storefrontPage.itemWrites(sent) };
+    // A batch is offered by its own route alone (services/businessCommerce/batch.js).
+    if (sent.details) [{ details: fields.details }] = await itemBatch.keepOwn(businessId, [{ details: sent.details }]);
     // A new item goes last. The phones don't say where, and the column's own 0 put it among the first.
     if (fields.sort_order === undefined) fields.sort_order = await catalogItems.nextPlace(businessId);
     let created;
@@ -3124,10 +3133,11 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       }
     }
     // Ordering for pickup (Wave D) is checked against the item as it will stand: its kind, price and stock count.
+    let before = {};
     if (storefrontPage.KEYS.some((key) => req.body[key] !== undefined) || ['kind', 'price_cents', 'price_max_cents'].some((key) => req.body[key] !== undefined)) {
       const { data: stored, error: storedError } = await supabaseAdmin
         .from('BusinessCatalogItem')
-        .select('kind, price_cents, price_max_cents, is_orderable, track_inventory, stock_quantity')
+        .select('kind, price_cents, price_max_cents, is_orderable, track_inventory, stock_quantity, modifiers, updated_at')
         .eq('id', itemId)
         .eq('business_user_id', businessId)
         .maybeSingle();
@@ -3136,18 +3146,15 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       const pricesProblem = catalogItems.priceProblem(req.body, stored);
       if (pricesProblem) return res.status(400).json({ error: pricesProblem, code: 'VALIDATION', field: 'price_max_cents' });
       const orderingProblem = storefrontPage.checkItem(req.body, stored);
+      before = stored;
       if (orderingProblem) return res.status(400).json(orderingProblem);
     }
     const placesProblem = await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
     if (placesProblem) return res.status(400).json(placesProblem);
 
-    const { data: item, error } = await supabaseAdmin
-      .from('BusinessCatalogItem')
-      .update({ ...req.body, ...storefrontPage.itemWrites(req.body), updated_at: new Date().toISOString() })
-      .eq('id', itemId)
-      .eq('business_user_id', businessId)
-      .select()
-      .maybeSingle();
+    if (req.body.details) [{ details: req.body.details }] = await itemBatch.keepOwn(businessId, [{ id: itemId, details: req.body.details }]);
+    // A size marked sold out while the form was open, or while it is saved, stays marked.
+    const { data: item, error } = await itemSaves.saveForm(businessId, itemId, req.body, before);
 
     if (error) {
       if (error.code === '23514' && error.message === 'CATALOG_CATEGORY_UNAVAILABLE') {
@@ -4918,6 +4925,8 @@ router.post('/:businessId/inbox/start', verifyToken, inboxStartLimiter, async (r
     }
 
     res.json({ roomId, existing, draft_text: askForQuote.draftText(item?.name) });
+    // A Task outreach draft is unsent. Only chat can confirm an actual request.
+    if (req.body?.source === 'gig_outreach') return;
     // "Ask for a quote" (the app says so, or names a service) is a quote request in the business's Insights (Wave F),
     // and where the person opened the conversation from (`source`, allowlisted) becomes their way in if they become a
     // customer (quotes.recordQuoteCustomer).

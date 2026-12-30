@@ -29,6 +29,10 @@ data class StorefrontItem(
     val quotable: Boolean,
     /** "Only at Downtown, Camas", for what isn't sold at every location. */
     val onlyAt: String? = null,
+    /** What it takes to make, where that isn't the shop's usual. */
+    val prepMinutes: Int? = null,
+    /** The shop counted it by hand a while ago, and it may have run out since. */
+    val stockUnsure: Boolean = false,
 ) {
     val hasChoices: Boolean get() = choices.any { !it.options.isNullOrEmpty() }
 
@@ -68,6 +72,24 @@ data class StorefrontItem(
     /** Only what leaves nothing to choose: Pantopus suggested the thing, and never chooses for them (contract 14, rule 6). */
     val onlyChoices: Set<String>
         get() = choices.filter { it.required == true }.mapNotNull { it.options?.singleOrNull()?.id }.toSet()
+
+    /** What is picked when its sheet opens: over a bag ([before]), what was chosen and is still there. */
+    fun startsWith(
+        before: BagLine?,
+        suggested: Boolean,
+    ): Set<String> =
+        when {
+            before != null -> stillThere(before.optionIds)
+            suggested -> onlyChoices
+            else -> startingChoices
+        }
+
+    /** Of what was chosen before, what each group still has and still takes. */
+    private fun stillThere(optionIds: List<String>): Set<String> =
+        choices
+            .flatMap { group ->
+                group.options.orEmpty().map { it.id }.filter { it in optionIds }.take((group.maxSelect ?: 1).coerceAtLeast(1))
+            }.toSet()
 
     /** The first group still owed a choice, or null when the item can go in the bag. */
     fun missing(optionIds: Set<String>): CatalogModifierGroupDto? =
@@ -115,6 +137,8 @@ data class StorefrontItem(
             booking = booking,
             quotable = quotable,
             onlyAt = onlyAt,
+            prepMinutes = dto.prepMinutes,
+            stockUnsure = dto.stockUnsure == true,
         )
     }
 }
@@ -133,7 +157,12 @@ data class StorefrontOpening(
     val pickupAt: String? = null,
     /** Pantopus suggested ordering here ([SuggestedOrder]). */
     val suggested: SuggestedOrder? = null,
-)
+    /** An earlier order's things ("Order again"), by the names and at the prices of then. Never in an address. */
+    val again: List<BagLine>? = null,
+) {
+    /** It says what to order, so it asks before it takes the place of a bag that was there. */
+    val bringsOrder: Boolean get() = suggested != null || prefill != null || again != null
+}
 
 /** A business's page as a place to order from; null on a business that takes no orders, whose page stays as it was. */
 data class StorefrontContent(
@@ -141,6 +170,9 @@ data class StorefrontContent(
     val items: List<StorefrontItem>,
     val places: StorefrontPlaces = StorefrontPlaces(),
 ) {
+    /** What can be ordered couldn't be read this time: its items may stand here, and nothing can be bought. */
+    val isUnread: Boolean get() = commerce.catalogUnread == true
+
     /** Its categories in the order its items name them. */
     val categories: List<String> get() = items.mapNotNull { it.category }.distinct()
 
@@ -150,6 +182,7 @@ data class StorefrontContent(
     val closedText: String?
         get() =
             when {
+                isUnread -> null
                 commerce.pausedUntil != null ->
                     clockWords(commerce.pausedUntil)?.let { "Not taking orders right now — back at $it." }
                         ?: "Not taking orders right now."
@@ -159,5 +192,5 @@ data class StorefrontContent(
             }
 
     val readyText: String?
-        get() = commerce.defaultPrepMinutes?.takeIf { closedText == null }?.let { "Open now · ready in about $it min" }
+        get() = commerce.defaultPrepMinutes?.takeIf { closedText == null && !isUnread }?.let { "Open now · ready in about $it min" }
 }

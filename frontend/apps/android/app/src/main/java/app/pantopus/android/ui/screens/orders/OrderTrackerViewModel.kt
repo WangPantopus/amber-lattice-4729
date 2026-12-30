@@ -34,6 +34,7 @@ data class OrderTrackerUi(
     val failed: String? = null,
     val refreshing: Boolean = false,
     val cancelling: Boolean = false,
+    val renewingCode: Boolean = false,
 )
 
 /** One order as its buyer follows it: live over the socket, and read again now and then in case that is lost. */
@@ -55,7 +56,7 @@ class OrderTrackerViewModel
 
         private val _again = MutableSharedFlow<String>(extraBufferCapacity = 1)
 
-        /** "Order again" filled the bag: the business's page opens on it. */
+        /** "Order again": the business's page opens, and asks before it replaces a bag that is there. */
         val again: SharedFlow<String> = _again.asSharedFlow()
 
         private var watchJob: Job? = null
@@ -73,8 +74,9 @@ class OrderTrackerViewModel
                     while (true) {
                         delay(READ_AGAIN_MS)
                         val order = _ui.value.order
-                        // Also after pickup, while they wait for the shop's answer or for the money.
-                        if (order?.isOpen != false || order.help?.state in WAITS_FOR) read()
+                        // Also after pickup, while they wait for the shop's answer or for the money, and once it ended, while its
+                        // card is being settled.
+                        if (order?.isOpen != false || order.help?.state in WAITS_FOR || order.isSettling) read()
                     }
                 }
         }
@@ -142,11 +144,31 @@ class OrderTrackerViewModel
             }
         }
 
+        /** A new pickup code: the one before stops working at once. */
+        fun renewCode() {
+            if (_ui.value.renewingCode) return
+            _ui.update { it.copy(renewingCode = true) }
+            viewModelScope.launch {
+                when (val result = orders.newPickupCode(orderId)) {
+                    is NetworkResult.Success -> {
+                        readJob?.cancel()
+                        _ui.update { it.copy(order = result.data, renewingCode = false, refreshing = false) }
+                        _notices.emit("Your new code is ready. The one before no longer works.")
+                    }
+                    is NetworkResult.Failure -> {
+                        _ui.update { it.copy(renewingCode = false) }
+                        read()
+                        _notices.emit(result.error.commerceProblem("Couldn't get a new code. Try again.").message)
+                    }
+                }
+            }
+        }
+
         fun orderAgain() {
             val order = _ui.value.order ?: return
             val business = order.business?.id ?: return
             viewModelScope.launch {
-                if (fillBag(bags, order)) _again.emit(business) else _notices.emit("None of this is on their page any more.")
+                if (bags.wantAgain(order)) _again.emit(business) else _notices.emit("None of this is on their page any more.")
             }
         }
 
@@ -156,14 +178,10 @@ class OrderTrackerViewModel
         }
     }
 
-/** Puts an order's items back in the business's bag; false when it no longer sells any of them. */
-internal suspend fun fillBag(
-    bags: StorefrontBagStore,
-    order: BuyerOrderDto,
-): Boolean {
+/** Asks for an order's things at their business again; false when none of them can still be there. */
+internal fun StorefrontBagStore.wantAgain(order: BuyerOrderDto): Boolean {
     val business = order.business?.id ?: return false
-    val lines = bagLines(order)
-    if (lines.isEmpty()) return false
-    bags.update(business) { bag -> lines.fold(bag) { filled, line -> filled.adding(line) }.copy(wayIn = "reorder") }
+    if (order.items.orEmpty().none { it.catalogItemId != null }) return false
+    wantAgain(business, bagLines(order))
     return true
 }

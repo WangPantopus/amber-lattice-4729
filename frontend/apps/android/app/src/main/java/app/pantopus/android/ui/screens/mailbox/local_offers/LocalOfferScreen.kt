@@ -65,6 +65,8 @@ import app.pantopus.android.core.routing.WebLinkFallback
 import app.pantopus.android.core.routing.openInMapsApp
 import app.pantopus.android.data.api.models.mailoffers.LocalOfferDto
 import app.pantopus.android.data.api.models.mailoffers.OfferQrDto
+import app.pantopus.android.data.api.models.mailoffers.OfferRedemptionDto
+import app.pantopus.android.data.orders.clockWords
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
@@ -206,6 +208,7 @@ private fun OfferBody(
     val offer = content.offer
     val creative = offer.creative
     val live = !offer.isRedeemed && !offer.isExpired
+    val held = offer.redemption?.takeIf { live && it.isHeld }
     Column(
         modifier =
             Modifier
@@ -220,13 +223,14 @@ private fun OfferBody(
         if (offer.isRedeemed) RedeemedCard(offer)
         creative.body?.takeIf { it.isNotBlank() }?.let { Text(it, color = PantopusColors.appText, fontSize = 15.sp, lineHeight = 22.sp) }
 
+        held?.let { HeldByCheckout(it, content.working, viewModel::cancelCheckout) }
         if (live && creative.isCoupon) {
             if (creative.allowsOrder) {
                 PrimaryButton(
                     title = orderTitle(creative),
                     onClick = viewModel::order,
                     isLoading = content.working == OfferAction.Order,
-                    isEnabled = content.working == null,
+                    isEnabled = content.working == null && held == null,
                     modifier = Modifier.fillMaxWidth().testTag("localOffer.order"),
                 )
             }
@@ -238,7 +242,7 @@ private fun OfferBody(
                             title = title,
                             onClick = viewModel::showQr,
                             isLoading = content.working == OfferAction.Qr,
-                            isEnabled = content.working == null,
+                            isEnabled = content.working == null && held == null,
                             modifier = Modifier.fillMaxWidth().testTag("localOffer.showQr"),
                         )
                     } else {
@@ -246,7 +250,7 @@ private fun OfferBody(
                             title = title,
                             onClick = viewModel::showQr,
                             isLoading = content.working == OfferAction.Qr,
-                            isEnabled = content.working == null,
+                            isEnabled = content.working == null && held == null,
                             modifier = Modifier.fillMaxWidth().testTag("localOffer.showQr"),
                         )
                     }
@@ -530,6 +534,47 @@ private fun RedeemedCard(offer: LocalOfferDto) {
                 if (offer.redemption?.where == "online") "Used on a Pantopus order." else "Used in store. This coupon can't be used again.",
                 color = PantopusColors.appTextSecondary,
                 fontSize = 13.sp,
+            )
+        }
+    }
+}
+
+/**
+ * Why the coupon can't be used now, and the way to have it back. With no end time an order that was sent has it: that is called
+ * off from the order, never from here.
+ */
+@Composable
+private fun HeldByCheckout(
+    held: OfferRedemptionDto,
+    working: OfferAction?,
+    onCancel: (version: String) -> Unit,
+) {
+    val end = clockWords(held.reservedUntil)
+    val version = held.reservationVersion
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.lg))
+                .background(PantopusColors.appSurfaceSunken)
+                .padding(Spacing.s3)
+                .testTag("localOffer.held"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        Text(
+            end?.let { "A checkout is holding this coupon until $it." }
+                ?: "An order is using this coupon. If the order ends without it, the coupon comes back.",
+            color = PantopusColors.appText,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+        )
+        if (end != null && version != null) {
+            GhostButton(
+                title = "Cancel that checkout",
+                onClick = { onCancel(version) },
+                isLoading = working == OfferAction.Release,
+                isEnabled = working == null,
+                modifier = Modifier.fillMaxWidth().testTag("localOffer.cancelCheckout"),
             )
         }
     }

@@ -73,7 +73,34 @@ data class StorefrontActions(
     val onBook: (BusinessServiceBooking) -> Unit,
     val onAskForQuote: (itemId: String) -> Unit,
     val menu: StorefrontMenuPlace? = null,
+    /** Reads the page again, after what it sells couldn't be read. */
+    val onReload: (() -> Unit)? = null,
 )
+
+/** What can be ordered couldn't be read: its items where at least they could be, and never a shop with nothing to sell. */
+@Composable
+private fun StorefrontUnread(
+    storefront: StorefrontContent,
+    onReload: (() -> Unit)?,
+) {
+    val words =
+        if (storefront.items.isEmpty()) {
+            "We couldn't load what they sell."
+        } else {
+            "We couldn't check what is in stock, so nothing can be ordered at the moment."
+        }
+    CommerceBanner(words, CommerceTone.Wait, modifier = Modifier.testTag("storefront.unread")) {
+        onReload?.let {
+            CommerceButton(
+                title = "Try again",
+                onClick = it,
+                style = CommerceButtonStyle.Outline,
+                minHeight = 44.dp,
+                modifier = Modifier.testTag("storefront.reload"),
+            )
+        }
+    }
+}
 
 /** Where the menu is on its page, so a link that came here to order opens at it and not at the top. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -94,6 +121,8 @@ internal fun StorefrontMenu(
     modifier: Modifier = Modifier,
     /** The one a link or Saved asked for. */
     markedId: String? = null,
+    /** Said before anything else, such as that the item they came for couldn't be read. */
+    note: (@Composable () -> Unit)? = null,
 ) {
     val palette = commercePalette
     var category by rememberSaveable { mutableStateOf<String?>(null) }
@@ -115,6 +144,9 @@ internal fun StorefrontMenu(
                 .testTag("storefront.menu"),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
+        note?.invoke()
+        if (storefront.isUnread) StorefrontUnread(storefront, actions?.onReload)
+        if (storefront.items.isEmpty()) return@Column
         storefront.closedText?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("storefront.closed")) }
         storefront.readyText?.let {
             Text(
@@ -189,7 +221,8 @@ private fun StorefrontRow(
 ) {
     val palette = commercePalette
     val inBag = actions?.bag?.lines?.filter { it.itemId == item.id }?.sumOf { it.quantity } ?: 0
-    val opens = actions != null && item.canAdd
+    // One that is sold out can be watched there.
+    val opens = actions != null && item.opens
     Row(
         modifier =
             Modifier

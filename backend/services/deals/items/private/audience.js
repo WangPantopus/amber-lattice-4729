@@ -83,7 +83,7 @@ async function choices(user, { category = null, free = false }) {
     title: 'Who can see it', suggested: 'public', note: changes ? 'You can change this later. It’s then reviewed again, and open offers end.' : 'Choose before it goes up. To change it later, take it down and put it up again.',
     audiences: [
       { value: 'public', label: LABEL.public, line: 'Anyone looking nearby can find it, with your name on it.', offered: true, why: null, needs: null },
-      { value: 'private', label: LABEL.private, line: 'Only verified neighbors it fits can see it. No page anyone can open, and no name or address until a pickup is booked.', offered: !first, why: first?.line || null, needs: first?.needs || null, blocked: first ? standsStill(first) : null },
+      { value: 'private', label: LABEL.private, line: 'Only people it fits, with a verified home nearby, can see it. No page anyone can open, and no name or address until a pickup is booked.', offered: !first, why: first?.line || null, needs: first?.needs || null, blocked: first ? standsStill(first) : null },
     ],
   };
 }
@@ -153,7 +153,7 @@ async function preview(user, form, at = new Date()) {
     // The same form as in a listing's own sheet (goals.forSeller). `floor`: the lowest offer that isn't turned away.
     sums: { ask: sum(price), floor: sum(floor), least: gross ? { amount_cents: gross, line: offers.leastLine(gross, form.min_net_cents) } : null },
     facts: kept ? facts.rows({ item_facts: kept }).map(({ key, label, text }) => ({ key, label, text })) : [],
-    others_see: `Verified neighbors it fits see it, its price${kept && Object.keys(kept.facts).length ? ', what you confirmed' : ''} and about how far it is. Nobody sees your name or address before a pickup is booked${free ? '' : ', or the least you’d take'}.`,
+    others_see: `People it fits, with a verified home nearby, see it, its price${kept && Object.keys(kept.facts).length ? ', what you confirmed' : ''} and about how far it is. Nobody sees your name or address before a pickup is booked${free ? '' : ', or the least you’d take'}.`,
     runner_note: runner ? 'Someone nearby may collect it for the buyer as a favor, without pay. They read your address only while they’re on their way.' : null,
     ends: leaving?.ends || [], button: leaving ? 'Make it a private match' : 'Put it up privately',
     steps: problems.length ? [] : [

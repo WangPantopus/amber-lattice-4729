@@ -11,10 +11,12 @@ import SwiftUI
 struct CrewDayActionButton: View {
     let action: CrewDayActionDTO
     var busy: String?
+    /// False while something else on the page has to be answered first: one main button at a time.
+    var mayBeMain = true
     let perform: @MainActor () -> Void
 
     var body: some View {
-        switch action.style {
+        switch !mayBeMain && action.style == "primary" ? "secondary" : action.style {
         case "primary":
             PrimaryButton(title: action.label, isLoading: busy == action.key, isEnabled: busy == nil) { perform() }
                 .accessibilityIdentifier("crewDay.action.\(action.key)")
@@ -110,6 +112,8 @@ struct CrewDayChoice: View {
     var isBox = false
     /// Long words read as a sentence, not as a name: the consent.
     var isSentence = false
+    /// Asked for and not given yet: its outline says where.
+    var isMissing = false
     let isOn: Bool
     let pick: @MainActor () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -153,7 +157,10 @@ struct CrewDayChoice: View {
             .background(fill, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                    .stroke(isOn ? tint : Theme.Color.appBorderStrong, lineWidth: isOn ? 1.5 : 1)
+                    .stroke(
+                        isMissing ? Theme.Color.error : isOn ? tint : Theme.Color.appBorderStrong,
+                        lineWidth: isOn || isMissing ? 1.5 : 1
+                    )
             )
             .opacity(isEnabled ? 1 : 0.55)
             .contentShape(Rectangle())
@@ -170,18 +177,20 @@ struct CrewDayChoice: View {
         return kind == .business ? Theme.Color.businessBg : Theme.Color.infoBg
     }
 
+    /// Dark enough to be seen outdoors while it is empty.
+    private var outline: Color {
+        isMissing ? Theme.Color.error : isOn ? tint : Theme.Color.appTextSecondary
+    }
+
     private var mark: some View {
         ZStack {
             if isBox {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(isOn ? tint : Theme.Color.appSurface)
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(
-                        isOn ? tint : Theme.Color.appBorderStrong,
-                        lineWidth: 1.5
-                    ))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(outline, lineWidth: 1.5))
                 if isOn { Icon(.check, size: 13, strokeWidth: 3, color: Theme.Color.appTextInverse) }
             } else {
-                Circle().stroke(isOn ? tint : Theme.Color.appBorderStrong, lineWidth: isOn ? 6 : 1.5).padding(isOn ? 3 : 1)
+                Circle().stroke(outline, lineWidth: isOn ? 6 : 1.5).padding(isOn ? 3 : 1)
             }
         }
         .frame(width: 22, height: 22)
@@ -255,6 +264,10 @@ struct CrewDayDollarBox: View {
     @Binding var cents: Int?
     var placeholder = ""
     var hint: String?
+    /// Nothing at all is an answer here: "$0".
+    var takesZero = false
+    /// Something is typed that is no amount.
+    var isUnread: Binding<Bool>?
     var identifier: String
     @State private var typed = ""
     @FocusState private var isTyping: Bool
@@ -277,7 +290,9 @@ struct CrewDayDollarBox: View {
         .onChange(of: typed) { _, now in
             let amount = now.filter { $0.isNumber || $0 == "." || $0 == "," }
             if amount != now { typed = amount }
-            cents = BusinessMoneyFormat.cents(fromDollars: amount)
+            let isZero = amount.contains("0") && !amount.contains { $0.isNumber && $0 != "0" }
+            cents = takesZero && isZero ? 0 : BusinessMoneyFormat.cents(fromDollars: amount)
+            isUnread?.wrappedValue = !amount.isEmpty && cents == nil
         }
     }
 }

@@ -29,6 +29,7 @@ import type {
   SlotConflict,
 } from "@pantopus/types";
 import { buildBookingEventPath } from "@pantopus/utils";
+import { wallTime } from "@/components/quotes/zonedTime";
 import {
   asSlotConflict,
   CancellationPolicy,
@@ -40,6 +41,7 @@ import {
   TimezoneSelector,
 } from "@/components/scheduling";
 import { authPageHref } from "@/lib/auth-utils";
+import { fitsFinishBy, writeFinishBy, type FinishBy } from "@/components/quotes/zonedTime";
 import { useMe } from "@/lib/me";
 import BookingSummaryCard, { type SummaryAnswer } from "./BookingSummaryCard";
 import CheckoutPanel from "./CheckoutPanel";
@@ -59,6 +61,8 @@ import {
   buildBookingInput,
   durationLabelFromMinutes,
   formatCents,
+  formatSlotRange,
+  tzChipLabel,
   emptyIntake,
   type IntakeValues,
   type PublicEventTypeWithQuestions,
@@ -80,6 +84,7 @@ interface ConfirmFlowProps {
   startAt: string | null;
   endAt: string | null;
   initialTz: string;
+  finish?: FinishBy | null;
   durationMin: number | null;
   /** Opened from a mail coupon's "Order" (Wave E): the home's coupon and the offer it is from. */
   coupon?: { redemptionId: string; deliveryId: string } | null;
@@ -101,6 +106,7 @@ export default function ConfirmFlow({
   startAt,
   endAt,
   initialTz,
+  finish = null,
   durationMin,
   coupon: broughtCoupon = null,
   host = null,
@@ -130,6 +136,12 @@ export default function ConfirmFlow({
   });
   const [submitting, setSubmitting] = useState(false);
   const [conflict, setConflict] = useState<SlotConflict | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const wasConflict = useRef(false);
+  useEffect(() => {
+    if (conflict || wasConflict.current) heading.current?.focus();
+    wasConflict.current = Boolean(conflict);
+  }, [conflict]);
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [manageToken, setManageToken] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -314,12 +326,19 @@ export default function ConfirmFlow({
       }
     }
     const base = buildBookingEventPath(slug, eventTypeSlug);
-    if (!coupon) {
-      router.push(base);
-      return;
+    const qs = new URLSearchParams();
+    if (coupon) {
+      qs.set("coupon", coupon.redemptionId);
+      qs.set("offer", coupon.deliveryId);
     }
-    const qs = new URLSearchParams({ coupon: coupon.redemptionId, offer: coupon.deliveryId });
-    router.push(`${base}?${qs.toString()}`);
+    writeFinishBy(qs, finish);
+    if (host) qs.set("host", host.id);
+    if (source) qs.set("source", source);
+    // Returning from a review uses the day actually chosen, including a replacement after a conflict.
+    if (new URLSearchParams(window.location.search).has("preferredDay") && Number.isFinite(Date.parse(slot.start))) {
+      qs.set("preferredDay", wallTime(new Date(slot.start), initialTz).date);
+    }
+    router.push(qs.size ? `${base}?${qs.toString()}` : base);
   };
 
   const answersSummary: SummaryAnswer[] = useMemo(
@@ -343,17 +362,15 @@ export default function ConfirmFlow({
   );
 
   const submit = useCallback(
-    async (overrideSlot?: { start: string; end: string }) => {
-      if (waitingForCoupon || waitingForCredits) return;
-      const useSlot = overrideSlot ?? slot;
+    async () => {
+      if (conflict || submitting || waitingForCoupon || waitingForCredits) return;
       setSubmitting(true);
       setErrorMsg(null);
       setEmailFull(false);
       setTryAgain(false);
-      setConflict(null);
       try {
         const body = buildBookingInput(values, {
-          startAt: useSlot.start,
+          startAt: slot.start,
           durationMin: durationMin ?? undefined,
           timezone: tz,
           questions,
@@ -363,7 +380,7 @@ export default function ConfirmFlow({
         // One checkout per time in this tab: a retry, or the same again after a refresh, is the same booking, and a
         // corrected email or another person changes the one that holds the time. A sign-in just renewed isn't a guest's.
         const guest = asGuest && !renewed;
-        const what = useSlot.start;
+        const what = slot.start;
         const kept = keptPurchase(guestScope);
         const guestRequestId = kept?.what === what ? kept.requestId : requestId();
         if (guest) keepPurchase(guestScope, { requestId: guestRequestId, what, email: body.email, name: body.name });
@@ -409,8 +426,18 @@ export default function ConfirmFlow({
       } catch (err) {
         const decoded = decodeError(err);
         const c = asSlotConflict(decoded);
-        if (c) {
-          setConflict(c);
+        if (host && decoded.kind === "error" && decoded.code === "HOST_NOT_OFFERED") {
+          setConflict({ error: "HOST_UNAVAILABLE", message: decoded.message, alternatives: [] });
+        } else if (c) {
+          // Keep the duration and the original finish clock, even if the review now displays another zone.
+          const minutes = durationMin ?? eventType.default_duration;
+          const alternatives = c.alternatives.filter((alt) => {
+            const start = Date.parse(alt?.start);
+            const end = Date.parse(alt?.end);
+            return start !== Date.parse(slot.start) && end - start === minutes * 60_000
+              && (!finish || fitsFinishBy(start, end, finish));
+          });
+          setConflict({ ...c, alternatives });
         } else if (decoded.kind === "validation") {
           setErrors(fieldErrors(decoded));
           setShowErrors(true);
@@ -436,6 +463,10 @@ export default function ConfirmFlow({
     },
     [
       slot,
+      finish,
+      conflict,
+      submitting,
+      eventType.default_duration,
       values,
       durationMin,
       tz,
@@ -444,7 +475,7 @@ export default function ConfirmFlow({
       slug,
       eventTypeSlug,
       paidEnabled,
-      me?.email,
+      me,
       router,
       couponOff,
       waitingForCoupon,
@@ -472,10 +503,17 @@ export default function ConfirmFlow({
   };
 
   const handlePickAlternative = (alt: BookingSlot) => {
-    setConflict(null);
+    if (!conflict?.alternatives.includes(alt)) return;
+    if (finish && !fitsFinishBy(Date.parse(alt.start), Date.parse(alt.end), finish)) return;
+    // Choosing a replacement changes the review. Only the confirm button books it.
+    const url = new URL(window.location.href);
+    url.searchParams.set("start", alt.start);
+    url.searchParams.set("end", alt.end);
+    url.searchParams.set("tz", tz);
+    window.history.replaceState(window.history.state, "", url);
     setSlot({ start: alt.start, end: alt.end });
+    setConflict(null);
     setStep("review");
-    void submit({ start: alt.start, end: alt.end });
   };
 
   const shownErrors = showErrors ? errors : {};
@@ -527,19 +565,35 @@ export default function ConfirmFlow({
           type="button"
           aria-label="Back"
           onClick={() =>
-            step === "review" ? setStep("details") : void goBackToPicker()
+            !conflict && step === "review" ? setStep("details") : void goBackToPicker()
           }
           className="flex h-9 w-9 items-center justify-center rounded-lg text-app-text hover:bg-app-hover"
         >
           <ChevronLeft className="h-5 w-5" aria-hidden />
         </button>
-        <h1 className="flex-1 text-center text-[15px] font-semibold text-app-text">
-          {title}
+        <h1 ref={heading} tabIndex={-1} className="flex-1 focus:outline-none text-center text-[15px] font-semibold text-app-text">
+          {conflict ? eventName : title}
         </h1>
         <span className="h-9 w-9" aria-hidden />
       </div>
 
-      <div className="space-y-3.5 px-4 py-4 pb-28">
+      {conflict && (
+        <SlotConflictAlternatives
+          className="p-4"
+          conflict={conflict}
+          pillar={pillar}
+          detailsSaved={false}
+          review={{
+            unavailable: formatSlotRange(slot.start, slot.end, tz),
+            context: [host?.name, tzChipLabel(tz, slot.start)].filter(Boolean).join(" · "),
+            range: (alt) => formatSlotRange(alt.start, alt.end, tz),
+          }}
+          onPick={handlePickAlternative}
+          onPickAnother={goBackToPicker}
+        />
+      )}
+
+      <div hidden={!!conflict} className="space-y-3.5 px-4 py-4 pb-28">
         {letGo && (
           <div className="rounded-xl border border-app-warning-light bg-app-warning-bg px-3 py-3" role="alert">
             <p className="text-sm font-bold text-app-warning">This time was let go</p>
@@ -556,16 +610,7 @@ export default function ConfirmFlow({
           </div>
         )}
 
-        {conflict && (
-          <SlotConflictAlternatives
-            conflict={conflict}
-            pillar={pillar}
-            onPick={handlePickAlternative}
-            onPickAnother={goBackToPicker}
-          />
-        )}
-
-        {errorMsg && !conflict && (
+        {errorMsg && (
           <div className="flex items-start gap-2.5 rounded-xl border border-app-error-light bg-app-error-bg px-3 py-2.5">
             <AlertCircle
               className="mt-0.5 h-4 w-4 shrink-0 text-app-error"
@@ -710,7 +755,7 @@ export default function ConfirmFlow({
       </div>
 
       {/* Sticky CTA — hidden on the payment step (CheckoutPanel owns its button) */}
-      {step !== "payment" && !mustSignIn && (
+      {!conflict && step !== "payment" && !mustSignIn && (
         <div className="sticky bottom-[var(--fab-lift,0px)] border-t border-app-border bg-app-surface/95 px-4 py-3 pb-5 backdrop-blur">
           {submitting ? (
             <div className="flex h-12 w-full items-center justify-center rounded-xl bg-app-surface-sunken text-[13px] font-semibold text-app-text-muted">

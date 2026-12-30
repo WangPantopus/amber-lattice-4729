@@ -12,6 +12,8 @@
  *   GET   /:businessId/orders/:orderId                one order (orders.manage)
  *   POST  /:businessId/orders/:orderId/accept         { prep_minutes? }
  *   POST  /:businessId/orders/:orderId/status         { status: preparing | ready | completed | no_show }
+ *   POST  /:businessId/orders/:orderId/hand-over      { code }: the four digits the customer says (orders.manage)
+ *   POST  /:businessId/orders/:orderId/counter-payment { paid }: money taken at the counter, or taken off again (orders.manage)
  *   POST  /:businessId/orders/:orderId/decline        { reason, note?, sold_out_item_ids? }
  *   POST  /:businessId/orders/:orderId/refund         { amount_cents?, reason?, note?, client_request_id, ask_id? } (finance.manage)
  *   POST  /:businessId/orders/:orderId/refund-ask/decline  { note? }: "We can't refund this" (finance.manage)
@@ -19,18 +21,27 @@
  *   PATCH /:businessId/commerce-settings              change them (catalog.manage; see services/businessCommerce/settings.js)
  *   POST  /:businessId/catalog/items/orderable        let people order these items: { item_ids } (catalog.edit)
  *   PATCH /:businessId/catalog/items/:itemId/stock    { in_stock, stock_quantity? } (orders.manage or catalog.edit)
+ *   GET   /:businessId/catalog/items/:itemId/batch    its batch, what was ordered of it, and what customers see (catalog.edit)
+ *   POST  /:businessId/catalog/items/:itemId/batch    offers one, changes it or offers it again; { preview: true } only looks (catalog.edit)
+ *   DELETE /:businessId/catalog/items/:itemId/batch   takes it back; ?ordinary=1 sells the item every day again (catalog.edit)
+ *   GET   /:businessId/catalog/items/:itemId/batch/results  what became of it, beside its earlier times (catalog.edit; money with finance.view)
  *
  * buyerRouter, mounted at /api/orders:
  *   GET   /mine                                       the signed-in buyer's orders
- *   POST  /guest-receipt                              { guest_receipt_token }: a guest's order by its token alone
+ *   POST  /guest-receipt                              { guest_receipt_token, guest_proof? }: a guest's order by its token
+ *   POST  /guest-proof/send                           { guest_receipt_token }: six digits to the email it was ordered with
+ *   POST  /guest-proof/check                          { guest_receipt_token, code }: { guest_proof, guest_proof_expires_at, order }
+ *   POST  /link-again                                 { email }: the links to that address's orders, by email; the answer is always the same
  *   GET   /:orderId                                   one order (the buyer, or a guest by their token)
  *   POST  /:orderId/confirm-auth                      the card sheet closed: the order is sent once Stripe says authorized
  *   POST  /:orderId/cancel                            the buyer calls it off, before it is accepted
+ *   POST  /:orderId/pickup-code                       a new pickup code; the one before stops working
  *   POST  /:orderId/help                              { reason, words?, ask }: asks for the money back, or only tells the shop
  *   DELETE /:orderId/help                             takes that request back, until the shop has answered
  *
  * A guest sends their receipt token as body `guest_receipt_token` or header X-Guest-Receipt-Token; it is never logged
- * and never read from a query string. Every answer is private (no-store, noindex) but the pickup times, which are
+ * and never read from a query string. The token alone answers an outline with `needs_proof`: the shop and how far the order is.
+ * The rest needs the proof as well, as body `guest_proof` or header X-Guest-Proof (services/guestProof.js). Every answer is private (no-store, noindex) but the pickup times, which are
  * the same for everyone.
  */
 
@@ -45,6 +56,7 @@ const { isStripeFault } = require('../services/businessMoney/shared');
 const { checkBusinessPermission, getBusinessPrimaryOwnerId } = require('../utils/businessPermissions');
 const { actingForBusiness, audit } = require('../services/businessActing');
 const guestCheckout = require('../services/guestCheckout');
+const guestProof = require('../services/guestProof');
 const orders = require('../services/businessCommerce/orders');
 const settingsOf = require('../services/businessCommerce/settings');
 const orderableItems = require('../services/businessCommerce/orderableItems');
@@ -53,6 +65,7 @@ const giftCards = require('../services/businessCommerce/giftCards');
 const { dueOf } = require('../services/businessCommerce/orderTender');
 const orderHelp = require('../services/businessCommerce/orderHelp');
 const catalogItems = require('../services/businessCatalogItems');
+const batches = require('../services/businessCommerce/batch');
 
 const businessRouter = express.Router();
 const buyerRouter = express.Router();
@@ -130,6 +143,11 @@ const guestTokenOf = (req) => {
   return typeof sent === 'string' ? sent : null;
 };
 
+const proofOf = (req) => {
+  const sent = req.body?.guest_proof || req.get('X-Guest-Proof');
+  return typeof sent === 'string' ? sent : null;
+};
+
 // ── Buyers, at a business ────────────────────────────────────
 
 // The longest an item may take to prepare (services/businessCommerce/storefront.js).
@@ -146,7 +164,8 @@ const slotsLimiter = rateLimit({
 
 // The same answer for everyone who asks the same thing, kept for 30 seconds (services/businessCommerce/pickupSlots.js)
 // as in the caller's cache. `prep_minutes`: what the bag takes to prepare (a preview's estimated_prep_minutes), so
-// no time is offered that the order would be refused as too soon; without it, the business's usual.
+// no time is offered that the order would be refused as too soon; without it, the business's usual. `items`: what is in the bag, ids with commas
+// between, for a bag with a batch in it (services/businessCommerce/batch.js).
 businessRouter.get('/:businessId/pickup-slots', slotsLimiter, async (req, res) => {
   try {
     const sentDays = Number(req.query.days);
@@ -154,10 +173,13 @@ businessRouter.get('/:businessId/pickup-slots', slotsLimiter, async (req, res) =
     const locationId = typeof req.query.location_id === 'string' && req.query.location_id ? req.query.location_id : null;
     const sentPrep = typeof req.query.prep_minutes === 'string' && /^\d{1,3}$/.test(req.query.prep_minutes) ? Number(req.query.prep_minutes) : 0;
     const prepMinutes = sentPrep >= 1 && sentPrep <= PREP_MINUTES_MAX ? sentPrep : null;
-    const body = await pickupSlots.keptList(req.params.businessId, `${String(locationId || '').toLowerCase()}:${days || ''}:${prepMinutes || ''}`,
-      () => orders.pickupSlots(req.params.businessId, { locationId, days, prepMinutes }));
+    const { error: badItems, value: itemIds } = catalogItems.itemIds.max(40).validate(typeof req.query.items === 'string' && req.query.items ? [...new Set(req.query.items.toLowerCase().split(','))].sort() : undefined);
+    if (badItems) return res.status(400).json({ error: 'These items could not be read.', code: 'VALIDATION', field: 'items' });
+    const read = () => orders.pickupSlots(req.params.businessId, { locationId, days, prepMinutes, itemIds: itemIds || [] });
+    // For a bag it is never kept: its batch may be over, or sold out, in the next second.
+    const body = itemIds ? await read() : await pickupSlots.keptList(req.params.businessId, `${String(locationId || '').toLowerCase()}:${days || ''}:${prepMinutes || ''}`, read);
     res.set('X-Robots-Tag', 'noindex, nofollow');
-    res.set('Cache-Control', 'public, max-age=30');
+    res.set('Cache-Control', itemIds ? 'no-store' : 'public, max-age=30');
     res.json(body);
   } catch (err) {
     res.set('Cache-Control', 'no-store');
@@ -268,6 +290,21 @@ businessRouter.post('/:businessId/orders/:orderId/status', privateAnswer, verify
   }
 });
 
+// Both answer the order as it then stands; a refusal about the code or the money carries `details` for the ticket.
+const atTheCounter = (path, act, line) => businessRouter.post(`/:businessId/orders/:orderId/${path}`, privateAnswer, verifyToken, financialWriteLimiter, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'orders.manage'))) return;
+    const order = await teamOrder(req, res);
+    if (!order) return;
+    const view = await orders.viewForBusiness(await act(order, req.body || {}, { actorId: req.user.id }), await permsOf(req), await giftView(req));
+    res.json({ order: view, show_stripe_unlock_prompt: view.show_stripe_unlock_prompt });
+  } catch (err) {
+    sendError(res, err, line);
+  }
+});
+atTheCounter('hand-over', (order, body, by) => orders.handOver(order, body.code, by), 'Order handover error');
+atTheCounter('counter-payment', (order, body, by) => orders.counterPayment(order, body.paid, by), 'Counter payment error');
+
 businessRouter.post('/:businessId/orders/:orderId/decline', privateAnswer, verifyToken, financialWriteLimiter, async (req, res) => {
   try {
     if (!(await actingFor(req, res, 'orders.manage'))) return;
@@ -292,7 +329,7 @@ businessRouter.post('/:businessId/orders/:orderId/refund', privateAnswer, verify
     try {
       done = await orders.refund(order, { amountCents: amount === undefined || amount === null ? null : Number(amount), reason: req.body?.reason || null,
         note: req.body?.note || null, clientRequestId: req.body?.client_request_id, actorId: req.user.id, askId: req.body?.ask_id || null,
-        expectedRefundedCents: req.body?.expected_refunded_cents ?? null, ...(await giftView(req)) });
+        expectedRefundedCents: req.body?.expected_refunded_cents ?? null, giveRewardBack: req.body?.give_reward_back === true, ...(await giftView(req)) });
     } catch (err) {
       // The request it started from is gone, or was answered, or more was refunded since: the order as it stands goes along.
       const asked = req.body?.ask_id && ['ASK_GONE', 'ALREADY_ANSWERED', 'REFUND_IN_PROGRESS', 'CANT_REFUND'].includes(err.code);
@@ -390,6 +427,20 @@ businessRouter.patch('/:businessId/catalog/items/:itemId/stock', privateAnswer, 
   }
 });
 
+const batchRoute = (run, status = 200) => [privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, ['catalog.edit']))) return;
+    res.status(status).json(await run(req));
+  } catch (err) {
+    sendError(res, err, 'Batch error');
+  }
+}];
+businessRouter.get('/:businessId/catalog/items/:itemId/batch', ...batchRoute(({ params }) => batches.read(params.businessId, params.itemId)));
+businessRouter.post('/:businessId/catalog/items/:itemId/batch', ...batchRoute(({ params, body, user }) => batches.offer(params.businessId, params.itemId, body, { actorId: user.id })));
+businessRouter.get('/:businessId/catalog/items/:itemId/batch/results', ...batchRoute(async (req) => require('../services/businessCommerce/batchResults')
+  .read(req.params.businessId, req.params.itemId, { finance: await has(req, 'finance.view') })));
+businessRouter.delete('/:businessId/catalog/items/:itemId/batch', ...batchRoute(({ params, query, user }) => batches.takeBack(params.businessId, params.itemId, { ordinary: query.ordinary === '1', actorId: user.id })));
+
 // ── Buyers, their own orders ─────────────────────────────────
 
 buyerRouter.get('/mine', verifyToken, async (req, res) => {
@@ -404,13 +455,71 @@ buyerRouter.post('/guest-receipt', guestCheckout.guestTokenLimiter, async (req, 
   try {
     const order = await orders.orderOfReceipt(req.body?.guest_receipt_token);
     if (!order) return res.status(404).json(NOT_FOUND);
-    res.json({ order: await orders.viewForBuyer(order, await giftView(req)), claimed: guestCheckout.isClaimed('order', order),
+    if (!guestProof.proven(order, proofOf(req))) {
+      return res.json({ order: await orders.outlineForGuest(order), needs_proof: true, claimed: guestCheckout.isClaimed('order', order) });
+    }
+    res.json({ order: await orders.viewForBuyer(order, await giftView(req)), claimed: false,
       // Saving an order to an account asks for a charged card: one a gift card paid in full is not offered it.
-      ...(dueOf(order) > 0 ? guestCheckout.claimTokenFor({ kind: 'order', row: order }) : {}) });
+      ...(dueOf(order) > 0 ? guestCheckout.claimTokenFor({ kind: 'order', row: order, proof: proofOf(req) }) : {}) });
   } catch (err) {
     sendError(res, err, 'Guest order receipt error');
   }
 });
+
+const linkAgainLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `order-link-again:${clientIpKey(req)}`,
+  message: { error: 'Too many tries. Please try again in an hour.', code: 'RATE_LIMITED' },
+});
+
+// Someone who ordered without an account and lost the email. The answer never says whether that address has an order.
+buyerRouter.post('/link-again', linkAgainLimiter, (req, res) => {
+  try {
+    res.json(require('../services/businessCommerce/orderLinkAgain').again(req.body || {}));
+  } catch (err) {
+    sendError(res, err, 'Order link error');
+  }
+});
+
+// By network, which people share: each order's own limits (guest_order_proof) are the ones that hold a guess back.
+const proofLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 60,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `guest-proof:${clientIpKey(req)}`,
+  message: { error: 'Too many tries. Please wait a few minutes and try again.', code: 'RATE_LIMITED' },
+});
+
+buyerRouter.post('/guest-proof/send', proofLimiter, async (req, res) => {
+  try {
+    const order = await orders.orderOfReceipt(req.body?.guest_receipt_token);
+    if (!order) return res.status(404).json(NOT_FOUND);
+    res.json(await guestProof.send(order, (await orders.outlineForGuest(order)).business.name));
+  } catch (err) {
+    sendError(res, err, 'Guest digits error');
+  }
+});
+
+buyerRouter.post('/guest-proof/check', proofLimiter, async (req, res) => {
+  try {
+    const order = await orders.orderOfReceipt(req.body?.guest_receipt_token);
+    if (!order) return res.status(404).json(NOT_FOUND);
+    const made = await guestProof.check(order, req.body?.code);
+    res.json({ ...made, order: await orders.viewForBuyer(order, await giftView(req)) });
+  } catch (err) {
+    sendError(res, err, 'Guest digits check error');
+  }
+});
+
+/** What this reader may see of an order they may open: all of it, or for a guest without the proof its outline. */
+async function buyerAnswer(req, order) {
+  if (req.user || guestProof.proven(order, proofOf(req))) return { order: await orders.viewForBuyer(order, await buyerSees(req)) };
+  return { order: await orders.outlineForGuest(order), needs_proof: true };
+}
 
 /** The buyer's own order, or the one their guest token opens; anything else is "not found". */
 async function buyerOrder(req, res) {
@@ -423,7 +532,7 @@ buyerRouter.get('/:orderId', knownViewer, tokenLimiter, async (req, res) => {
   try {
     const order = await buyerOrder(req, res);
     if (!order) return;
-    res.json({ order: await orders.viewForBuyer(order, await buyerSees(req)) });
+    res.json(await buyerAnswer(req, order));
   } catch (err) {
     sendError(res, err, 'Order read error');
   }
@@ -433,7 +542,7 @@ buyerRouter.post('/:orderId/confirm-auth', knownViewer, tokenLimiter, async (req
   try {
     const order = await buyerOrder(req, res);
     if (!order) return;
-    res.json({ order: await orders.viewForBuyer(await orders.confirmAuth(order), await buyerSees(req)) });
+    res.json(await buyerAnswer(req, await orders.confirmAuth(order)));
   } catch (err) {
     sendError(res, err, 'Order confirm error');
   }
@@ -443,9 +552,23 @@ buyerRouter.post('/:orderId/cancel', knownViewer, tokenLimiter, async (req, res)
   try {
     const order = await buyerOrder(req, res);
     if (!order) return;
-    res.json({ order: await orders.viewForBuyer(await orders.buyerCancel(order), await buyerSees(req)) });
+    // A checkout that was never finished is its page's to call off; an order that was sent is the proven buyer's.
+    if (!req.user && order.status !== 'pending_payment' && !guestProof.proven(order, proofOf(req))) throw guestProof.needed();
+    res.json(await buyerAnswer(req, await orders.buyerCancel(order)));
   } catch (err) {
     sendError(res, err, 'Order cancel error');
+  }
+});
+
+// The code was seen by someone else, or read out wrong: a new one, for the proven buyer only.
+buyerRouter.post('/:orderId/pickup-code', knownViewer, tokenLimiter, async (req, res) => {
+  try {
+    const order = await buyerOrder(req, res);
+    if (!order) return;
+    if (!req.user && !guestProof.proven(order, proofOf(req))) throw guestProof.needed();
+    res.json(await buyerAnswer(req, await orders.newPickupCode(order)));
+  } catch (err) {
+    sendError(res, err, 'Pickup code error');
   }
 });
 

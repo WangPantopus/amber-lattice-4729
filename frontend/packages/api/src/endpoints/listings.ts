@@ -506,6 +506,13 @@ export async function createOffer(
   return post(`/api/listings/${listingId}/offers`, params);
 }
 
+/** Something of the Marketplace that the signed-in person's own card is held for, as their payment. */
+export interface HeldItem { id: string; payer_id: string; listing_id: string; offer_id: string; amount_total: number; description: string | null; created_at: string }
+/** All of them, newest first. */
+export async function getHeldItems(): Promise<{ held: HeldItem[] }> {
+  return get('/api/listings/offers/held');
+}
+
 export async function getListingOffers(listingId: string): Promise<{ offers: ListingOffer[] }> {
   return get(`/api/listings/${listingId}/offers`);
 }
@@ -575,6 +582,8 @@ export interface ItemSearchFilters {
   is_wanted?: boolean;
   min_price?: number;
   max_price?: number;
+  /** "Watch for this": what shops sell too. It ends 30 days after `created_at`. */
+  shops?: boolean;
 }
 
 export interface SavedSearch {
@@ -590,6 +599,51 @@ export interface SavedSearch {
   radius_miles: number | null;
   last_matched_at?: string | null;
   created_at: string;
+  /** Of a shop watch: when it ends. */
+  ends_at?: string;
+}
+
+/** What a watch on one exact item waits for: it is back, one comes to a price or less, or a pickup time opens on a day. */
+export type ShopWatchWish = 'stock' | 'price' | 'pickup';
+
+/** A shop watch as its owner sees it (backend/services/marketplace/watchDesk.js): for words, or for one exact item. */
+export interface ShopWatch {
+  id: string;
+  kind: 'words' | 'item';
+  title: string;
+  /** `told`: it told what it was for, and is over. */
+  state: 'running' | 'paused' | 'told' | 'ended';
+  /** It runs, but its owner has paused everything ("Taken care of"). */
+  resting?: boolean;
+  days: number;
+  started_at: string;
+  ends_at: string;
+  /** The last check that worked, and whether that is too long ago. */
+  checked_at: string | null;
+  check_late: boolean;
+  link: string | null;
+  radius_miles?: number | null;
+  wish?: ShopWatchWish;
+  wish_text?: string;
+  max_total_cents?: number | null;
+  pickup_day?: string | null;
+  item_id?: string;
+  option_ids?: string[];
+  options_text?: string | null;
+  location_id?: string | null;
+  /** Which of the shop's places, where it has several. */
+  location_name?: string | null;
+  business_id?: string;
+  business_name?: string | null;
+  told_at?: string | null;
+  /** It was so already when it went on after a pause: the next time is told of. */
+  so_already?: boolean;
+}
+
+export interface ShopWatchList {
+  watches: ShopWatch[];
+  places: number;
+  places_taken: number;
 }
 
 export interface SellerAnalytics {
@@ -650,12 +704,39 @@ export async function createSavedSearch(
   return post('/api/marketplace/saved-searches', params);
 }
 
-export async function getSavedSearches(): Promise<{ searches: SavedSearch[] }> {
-  return get('/api/marketplace/saved-searches');
+/** The searches for items; with `shops`, the shop watches instead. */
+export async function getSavedSearches(params?: { shops: 1 }): Promise<{ searches: SavedSearch[] }> {
+  return get('/api/marketplace/saved-searches', params);
 }
 
 export async function deleteSavedSearch(id: string): Promise<{ deleted: boolean }> {
   return del(`/api/marketplace/saved-searches/${id}`);
+}
+
+/** Every shop watch of the person, newest first. */
+export async function getShopWatches(): Promise<ShopWatchList> {
+  return get('/api/marketplace/watches');
+}
+
+/** Watches one exact item. 400 `WATCH_MET` when it is so already, `WATCH_LIMIT` when all places are taken. */
+export async function startShopWatch(params: {
+  item_id: string; option_ids: string[]; location_id?: string; wish: ShopWatchWish; max_total_cents?: number; pickup_day?: string; days?: number;
+}): Promise<{ watch: ShopWatch; updated: boolean }> {
+  return post('/api/marketplace/watches', params);
+}
+
+export async function pauseShopWatch(id: string, paused: boolean): Promise<{ watch: ShopWatch }> {
+  return patch(`/api/marketplace/watches/${id}`, { paused });
+}
+
+/** Starts it again, for so many days from now. */
+export async function renewShopWatch(id: string, days: number): Promise<{ watch: ShopWatch }> {
+  return patch(`/api/marketplace/watches/${id}`, { days });
+}
+
+/** Pauses all of them, or lets all go on. */
+export async function pauseShopWatches(paused: boolean): Promise<ShopWatchList> {
+  return post('/api/marketplace/watches/pause', { paused });
 }
 
 // ============ SELLER ANALYTICS ============

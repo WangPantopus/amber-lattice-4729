@@ -98,6 +98,12 @@ function makeGig(overrides = {}) {
   };
 }
 
+// Browse reads current release state after the spatial query.
+function seedSearchResults(gigs) {
+  seedTable('Gig', gigs.map((gig) => ({ undo_expires_at: null, ...gig })));
+  setRpcMock(() => ({ data: gigs, error: null }));
+}
+
 // ─── Tests ──────────────────────────────────────────────────
 
 describe('GET /api/gigs/browse', () => {
@@ -170,7 +176,7 @@ describe('GET /api/gigs/browse', () => {
       }),
     ];
 
-    setRpcMock(() => ({ data: gigs, error: null }));
+    seedSearchResults(gigs);
 
     const res = await request(app).get('/api/gigs/browse?lat=37.77&lng=-122.42');
     expect(res.status).toBe(200);
@@ -191,7 +197,7 @@ describe('GET /api/gigs/browse', () => {
       makeGig({ id: 'urgent-title', title: 'ASAP need help moving' }),
     ];
 
-    setRpcMock(() => ({ data: gigs, error: null }));
+    seedSearchResults(gigs);
 
     const res = await request(app).get('/api/gigs/browse?lat=37.77&lng=-122.42');
     const urgentIds = res.body.sections.urgent.map((g) => g.id);
@@ -208,7 +214,7 @@ describe('GET /api/gigs/browse', () => {
       makeGig({ id: `gig-${i}`, price: (i + 1) * 10 })
     );
 
-    setRpcMock(() => ({ data: gigs, error: null }));
+    seedSearchResults(gigs);
 
     const res = await request(app).get('/api/gigs/browse?lat=37.77&lng=-122.42');
     const highPaying = res.body.sections.high_paying;
@@ -225,7 +231,7 @@ describe('GET /api/gigs/browse', () => {
     // Only 2 gigs total — no meaningful percentile
     const gigs = [makeGig({ price: 50 }), makeGig({ price: 60 })];
 
-    setRpcMock(() => ({ data: gigs, error: null }));
+    seedSearchResults(gigs);
 
     const res = await request(app).get('/api/gigs/browse?lat=37.77&lng=-122.42');
     expect(res.body.sections.high_paying).toEqual([]);
@@ -241,7 +247,7 @@ describe('GET /api/gigs/browse', () => {
       makeGig({ id: 'old', created_at: oldTime }),
     ];
 
-    setRpcMock(() => ({ data: gigs, error: null }));
+    seedSearchResults(gigs);
 
     const res = await request(app).get('/api/gigs/browse?lat=37.77&lng=-122.42');
     const newTodayIds = res.body.sections.new_today.map((g) => g.id);
@@ -257,7 +263,7 @@ describe('GET /api/gigs/browse', () => {
       makeGig({ id: 'expensive', price: 200 }),
     ];
 
-    setRpcMock(() => ({ data: gigs, error: null }));
+    seedSearchResults(gigs);
 
     const res = await request(app).get('/api/gigs/browse?lat=37.77&lng=-122.42');
     const quickIds = res.body.sections.quick_jobs.map((g) => g.id);
@@ -287,7 +293,7 @@ describe('GET /api/gigs/browse', () => {
       }),
     ];
 
-    setRpcMock(() => ({ data: gigs, error: null }));
+    seedSearchResults(gigs);
 
     const res = await request(app)
       .get('/api/gigs/browse?lat=37.77&lng=-122.42')
@@ -314,7 +320,7 @@ describe('GET /api/gigs/browse', () => {
       makeGig({ price: 300 }),
     ];
 
-    setRpcMock(() => ({ data: gigs, error: null }));
+    seedSearchResults(gigs);
 
     const res = await request(app).get('/api/gigs/browse?lat=37.77&lng=-122.42');
     expect(res.body.sections.quick_jobs).toEqual([]);
@@ -359,7 +365,7 @@ describe('GET /api/gigs/browse', () => {
 
   it('returns total_active and radius_used in response', async () => {
     const gigs = Array.from({ length: 7 }, () => makeGig({}));
-    setRpcMock(() => ({ data: gigs, error: null }));
+    seedSearchResults(gigs);
 
     const res = await request(app).get('/api/gigs/browse?lat=37.77&lng=-122.42');
     expect(res.body.total_active).toBe(7);
@@ -368,7 +374,7 @@ describe('GET /api/gigs/browse', () => {
 
   it('best_matches limited to 5', async () => {
     const gigs = Array.from({ length: 20 }, () => makeGig({}));
-    setRpcMock(() => ({ data: gigs, error: null }));
+    seedSearchResults(gigs);
 
     const res = await request(app).get('/api/gigs/browse?lat=37.77&lng=-122.42');
     expect(res.body.sections.best_matches.length).toBeLessThanOrEqual(5);
@@ -379,7 +385,7 @@ describe('GET /api/gigs/browse', () => {
     const gigs = Array.from({ length: 20 }, () =>
       makeGig({ created_at: new Date(now.getTime() - 1000).toISOString() })
     );
-    setRpcMock(() => ({ data: gigs, error: null }));
+    seedSearchResults(gigs);
 
     const res = await request(app).get('/api/gigs/browse?lat=37.77&lng=-122.42');
     expect(res.body.sections.new_today.length).toBeLessThanOrEqual(10);

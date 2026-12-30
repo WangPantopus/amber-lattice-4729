@@ -105,7 +105,10 @@ interface ListingsReadApi {
 
     /** `GET /api/marketplace/saved-searches` — the caller's saved searches for items. Route `backend/routes/marketplace.js`. */
     @GET("api/marketplace/saved-searches")
-    suspend fun savedItemSearches(): SavedItemSearchesResponse
+    suspend fun savedItemSearches(
+        /** 1: the shop watches ("Watch for this") instead, which the list leaves out. */
+        @Query("shops") shops: Int? = null,
+    ): SavedItemSearchesResponse
 
     /** `GET /api/listings/categories` — backend's canonical enums. */
     @GET("api/listings/categories")

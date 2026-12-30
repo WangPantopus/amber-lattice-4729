@@ -33,14 +33,19 @@ final class CrewDayCardFlow {
             guard let setup = try await card(for: visitId) else { return nil }
             let answer = try await send(setup)
             saved = nil
-            guard let approve = answer.approve, !approve.clientSecret.isEmpty else { return answer.booking }
-            return try await approved(approve, visitId: visitId)
+            return try await finish(answer, visitId: visitId)
         } catch {
             problem = CrewDayErrors.message(error)
             // Another card is needed: the sheet is for a new one again.
-            if ["CARD_DECLINED", "PAYMENT_METHOD_INVALID"].contains(CrewDayErrors.code(error) ?? "") { saved = nil }
+            if ["CARD_DECLINED", "PAYMENT_METHOD_INVALID", "EXTRA_CARD_FAILED"].contains(CrewDayErrors.code(error) ?? "") { saved = nil }
             return nil
         }
+    }
+
+    /// The visit after a step on the card that is saved already: with the bank's own approval first, where it asks for one.
+    func finish(_ answer: CrewDayVisitAnswer, visitId: String) async throws -> CrewDayVisitDTO {
+        guard let approve = answer.approve, !approve.clientSecret.isEmpty else { return answer.booking }
+        return try await approved(approve, visitId: visitId)
     }
 
     func forget() {

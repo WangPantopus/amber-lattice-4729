@@ -45,6 +45,8 @@
 //   - businessFileAlerts         → daily at 15:30 UTC (business file: a linked licence, bond or insurance ending or changing; business_file switch)
 //   - sweepOverdueInvoices       → daily at 17:05 UTC (business invoices past their due day: marked, one reminder each)
 //   - businessOrderSweeper       → every minute (storefront orders: unpaid checkouts, the 2-minute reminder, the accept deadline)
+//   - crewDayExtras              → every minute (reminders and expiry for proposed extra work)
+//   - crewDaySeasons             → hourly (opted-in reminders for next season)
 //   - posSyncSweep               → hourly at :40 (Square and Shopify registers not read whole for 20 hours)
 //   - dispatchGoodsSweeper       → every 5 minutes (item dispatches: offers, approvals, handoffs and watches that ran out)
 //   - dispatchSweep              → every 5 minutes (Real-World Dispatch: held invite pushes, requests nobody took, the day-after capture)
@@ -371,6 +373,10 @@ function startJobs(options = {}) {
   // The evening-before reminder, and everything with a time to answer by (group minimums, quotes, new dates, cards).
   scheduleCron('4,19,34,49 * * * *', wrapJob('crewDayReminders', crewDayJobs.crewDayReminders), { scheduled: true, timezone: 'UTC' });
   scheduleCron('8,23,38,53 * * * *', wrapJob('crewDayDeadlines', crewDayJobs.crewDayDeadlines), { scheduled: true, timezone: 'UTC' });
+  // A proposal can expire before the next visit reminder, including after a restart.
+  scheduleCron('* * * * *', wrapJob('crewDayExtras', crewDayJobs.crewDayExtras), { scheduled: true, timezone: 'UTC' });
+  // The season handler checks its own switch and the local time at each home.
+  scheduleCron('31 * * * *', wrapJob('crewDaySeasons', crewDayJobs.crewDaySeasons), { scheduled: true, timezone: 'UTC' });
 
   scheduleCron('*/5 * * * *', wrapJob('reconcilePaymentRefunds', reconcilePaymentRefunds), { scheduled: true, timezone: 'UTC' });
   scheduleCron('*/5 * * * *', wrapJob('reconcileMailPieces', reconcileMailPieces), { scheduled: true, timezone: 'UTC' });
@@ -558,6 +564,10 @@ function startJobs(options = {}) {
   // ─── Marketplace handovers that wait for a person ───
   // Every 10 minutes: said again when half of the time is over and nobody has begun, and when all of it is.
   scheduleCron('7,17,27,37,47,57 * * * *', wrapJob('handover-problems', () => require('../services/marketplace/handoverProblems').remind()), { scheduled: true, timezone: 'UTC' });
+
+  // ─── "Watch for this" ───
+  // Every 10 minutes: a new item of a shop near somebody who watches for one like it.
+  scheduleCron('9,19,29,39,49,59 * * * *', wrapJob('shop-watches', () => require('./jobLock').withJobLock('shop-watches', 10 * 60, () => require('../services/marketplace/shopWatches').tellOfNewItems())), { scheduled: true, timezone: 'UTC' });
 
   // ─── Compute Reputation Scores (Marketplace) ───
   // Runs every 30 minutes at :07/:37.
