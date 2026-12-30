@@ -714,7 +714,7 @@ export const adminAnswerRequest = (requestId: string, data: { action: 'offer_rea
 export interface CrewDayGuestRating { can: boolean; ask: boolean; mine: { stars: number; comment: string | null; changed: boolean } | null; until_text: string | null; /** Before taking it back. */ back_text: string | null; why: string | null; text: string; report: boolean }
 export interface CrewDayVisit { rating?: CrewDayGuestRating | null }
 export const rateVisit = (bookingId: string, rating: { stars: number; comment: string | null }, who: CrewDayHousehold = null) => put<Page>(`${visit(bookingId)}/rating`, rating, as(who));
-export const takeRatingBack = (bookingId: string, who: CrewDayHousehold = null) => del<Page>(`${visit(bookingId)}/rating`, as(who));
+export const takeRatingBack = (bookingId: string, who: CrewDayHousehold = null) => del<Page>(`${visit(bookingId)}/rating`, undefined, as(who));
 export const rateLater = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/rating-later`, {}, as(who));
 /** What the crew reads of its guests' ratings: nothing before three different guests. Never which visit. */
 export interface CrewDayGuestRatings { ratings: { stars: number; comment: string | null }[]; text: string; empty_text: string | null }

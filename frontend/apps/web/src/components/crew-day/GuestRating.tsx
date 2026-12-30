@@ -45,7 +45,7 @@ export default function GuestRating({ visit, crewName, who, onVisit, onGone, onR
       {open ? (
         <form className="mt-2 space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); if (!picked) { setProblem('Pick one to five stars.'); return; } void run('save', () => crewDays.rateVisit(visit.id, { stars: picked, comment: words.trim() || null }, who), (now) => setOffer(Boolean(now?.report))); }}>
           <StarPicker value={picked} size={30} label={`Stars for ${crewName}`} onChange={(n) => { setPicked(n); setProblem(''); }} />
-          <Field label="Anything to add? (optional)" hint="Leave out your name and address if the crew shouldn't know who wrote this.">{(p) => <TextArea {...p} rows={3} maxLength={1000} value={words} disabled={Boolean(busy)} onChange={(e) => setWords(e.target.value)} />}</Field>
+          <Field label="Anything to add? (optional)" hint="The crew reads your words exactly as you write them. Leave out what shows that it was you, like your name, your address or your house.">{(p) => <TextArea {...p} rows={3} maxLength={1000} value={words} disabled={Boolean(busy)} onChange={(e) => setWords(e.target.value)} />}</Field>
           <p className="text-[0.8125rem] leading-5 text-app-text-secondary">{rating.text}</p>
           <Problem>{problem}</Problem>
           <button type="submit" className={primaryButton} disabled={Boolean(busy)}><Busy on={busy === 'save'}>{mine ? 'Save my rating' : 'Send my rating'}</Busy></button>
