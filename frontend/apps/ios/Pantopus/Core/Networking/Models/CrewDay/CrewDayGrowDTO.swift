@@ -76,6 +76,8 @@ struct CrewDayGrowDTO: Decodable, Hashable {
 
     @KeptList var days: [Day]
     @KeptPart var emptyText: String?
+    /// "These are your next 12 days.", where there are more.
+    @KeptPart var moreText: String?
     /// While nothing paid is taken nobody can reserve.
     @KeptPart var paidRoutes: CrewDayPaidRoutesDTO?
 
@@ -83,5 +85,6 @@ struct CrewDayGrowDTO: Decodable, Hashable {
         case days
         case paidRoutes = "paid_routes"
         case emptyText = "empty_text"
+        case moreText = "more_text"
     }
 }

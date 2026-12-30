@@ -55,6 +55,9 @@ struct CrewDayGrowView: View {
             CrewDayGrowCard(day: day) { step(day, $0) }
                 .crewDaySection(index.isMultiple(of: 2) ? .leading : .trailing, index)
         }
+        if let more = now.moreText, !more.isEmpty {
+            CrewDayWords(text: more, isQuiet: true).crewDaySection(.leading, now.days.count)
+        }
     }
 
     private func step(_ day: CrewDayGrowDTO.Day, _ step: CrewDayGrowCard.Step) {
