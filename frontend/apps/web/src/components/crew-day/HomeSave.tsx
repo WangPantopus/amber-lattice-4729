@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { House } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
@@ -26,12 +27,14 @@ export default function HomeSave({ bookingId }: { bookingId: string }) {
       // Somebody else can read it by now, or the price changed: what stands there is new, and so is the yes to it.
       const next = (error as { data?: { preview?: crewDays.CrewDayHomeSave } })?.data?.preview;
       if (apiError(error).code === 'CHANGED' && next) { setNow(next); setPrice(false); follow(); }
+      // Not allowed any more: the page says why, and what would help.
+      if (apiError(error).code === 'NOT_ALLOWED') await crewDays.homeSave(bookingId).then((now) => { setNow(now); setOpen(false); follow(); }).catch(() => {});
     }
     setBusy(false);
   };
   return (
     <Card title={<span className="flex items-center gap-2"><House className="h-5 w-5 flex-none text-app-text-secondary" aria-hidden />Save to my home</span>}>
-      <div ref={body} tabIndex={-1} className="outline-none">{now.saved ? <p role="status" className="text-sm leading-5 text-app-text-strong">Saved in your home&apos;s record.</p> : !now.can_save ? <p className="text-sm leading-5 text-app-text-secondary">{now.why}</p> : !open ? (
+      <div ref={body} tabIndex={-1} className="outline-none">{now.saved ? <p role="status" className="text-sm leading-5 text-app-text-strong">Saved in your home&apos;s record.</p> : !now.can_save ? <><p className="text-sm leading-5 text-app-text-secondary">{now.why}</p>{now.why_key === 'age' && <Link href="/app/profile/edit#profile-date-of-birth" className={`${secondaryButton} mt-3`}>Add my date of birth</Link>}</> : !open ? (
         <><p className="mb-3 text-sm leading-5 text-app-text-secondary">Off until you say so. You see who can read it first.</p><button type="button" className={secondaryButton} onClick={() => { setOpen(true); follow(); }}>See what would be saved</button></>
       ) : (
         <div className="space-y-3">
