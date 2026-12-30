@@ -91,6 +91,7 @@ class RecurringSetupViewModelTest {
             val visits = vm.occurrences.value.map { BookingDto(id = it.startUtc, startAt = it.startUtc, status = "confirmed") }
             coEvery { repo.createRecurringBookings(any(), any()) } returns
                 NetworkResult.Success(RecurringBookingsResponse(created = visits))
+            vm.review()
             vm.confirm()
             advanceUntilIdle()
             val result = vm.submit.value as RecurringSubmitState.Result
@@ -116,6 +117,7 @@ class RecurringSetupViewModelTest {
                         failed = listOf(RecurringFailure(start = firstStart, error = "SLOT_CONFLICT")),
                     ),
                 )
+            vm.review()
             vm.confirm()
             advanceUntilIdle()
             val result = vm.submit.value as RecurringSubmitState.Result

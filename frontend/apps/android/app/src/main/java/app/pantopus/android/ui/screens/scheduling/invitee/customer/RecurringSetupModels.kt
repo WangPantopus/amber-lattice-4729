@@ -2,14 +2,13 @@
 
 package app.pantopus.android.ui.screens.scheduling.invitee.customer
 
-/**
- * Recurrence cadence for a series. Design only specifies Weekly; Daily is
- * removed to match the design's single-option dropdown (recurring-frames.jsx
- * lines 92-103 — RepeatsSelect shows one value + chevron, no Daily option).
- */
-enum class RecurrenceRepeat {
-    Weekly,
+enum class RecurrenceRepeat(val label: String) {
+    Weekly("Weekly"),
+    Biweekly("Every 2 weeks"),
+    Monthly("Monthly"),
 }
+
+data class RecurringService(val id: String, val label: String)
 
 /** The preview is a proposal. Only a returned booking can confirm a date. */
 enum class OccurrenceStatus {
@@ -37,9 +36,7 @@ data class RecurringConfig(
     /** Minutes from midnight (local). */
     val startMinutes: Int = 14 * 60,
     val count: Int = 6,
-    val durationMin: Int = 30,
-    /** Whether the Repeats dropdown row is expanded (showing a future sheet/picker). */
-    val repeatsDropdownOpen: Boolean = false,
+    val dateProblem: String? = null,
 )
 
 /** Loading the user's event type to attach the series to. */
@@ -51,9 +48,8 @@ sealed interface RecurringLoadState {
     data class Error(val message: String) : RecurringLoadState
 
     data class Loaded(
-        val eventTypeId: String,
-        val eventTypeName: String,
-        val durationMin: Int,
+        val services: List<RecurringService>,
+        val selected: RecurringService?,
     ) : RecurringLoadState
 }
 
