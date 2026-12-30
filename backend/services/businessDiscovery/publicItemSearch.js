@@ -29,6 +29,7 @@ const { askedTime, windowOf } = require('./askedTime');
 const itemPlaces = require('./itemPlaces');
 const nearbyShops = require('./nearbyShops');
 const { readyBy } = require('./readyBy');
+const saysSo = require('./saysSo');
 
 const DEFAULT_RADIUS_MILES = 10;
 const MAX_RADIUS_MILES = 30;
@@ -89,7 +90,8 @@ async function viewerExclusions(userId) {
  *   promise of them so they are read beside the businesses; null for a public read
  * @returns {Promise<{ items: object[], total: number, page: number, page_size: number, has_more: boolean, few: boolean }>} the
  *   body of GET /api/businesses/items/search. Each item: id, name, description, kind, price_cents, price_text,
- *   image_url, is_orderable, in_stock, stock_unsure and low_stock (only when it is), ready_text (only where the words name a time or a day), with it
+ *   image_url, is_orderable, in_stock, says_so_text (to be shown with it, when "gluten free" or "vegan" was asked for: only the shop says so),
+ *   stock_unsure and low_stock (only when it is), ready_text (only where the words name a time or a day), with it
  *   order_by and order_by_text where it is a pickup time, bookable,
  *   can_ask_quote, business { id, name, username, logo_url, verified, average_rating, review_count, distance_miles, open_now,
  *   town, ordering_enabled }, and for a shop with several places
@@ -172,6 +174,7 @@ async function searchItems({
     itemPlaces.openAt(shown.map(placeFor).filter((place) => place?.id && !place.main)),
     withShops && few && page === 1 && !anything ? nearbyShops.shopsFor({ lat, lon, text: thing, radiusMiles, businesses: nearby || [], now }) : null,
   ]);
+  const said = saysSo.textFor(text);
   const items = shown.map((item) => {
     const business = businesses.get(String(item.business_user_id));
     const orderable = canOrder(item);
@@ -188,6 +191,7 @@ async function searchItems({
       is_orderable: orderable,
       in_stock: inStock(item),
       ...(oldCount(item) ? { stock_unsure: true } : {}),
+      ...(said ? { says_so_text: said } : {}),
       // By the rule of the shop's own page; how many they are stays there.
       ...(lowStock(item) && !oldCount(item) ? { low_stock: true } : {}),
       ...(ready?.has(item.id) ? whenOf(ready.get(item.id)) : {}),
