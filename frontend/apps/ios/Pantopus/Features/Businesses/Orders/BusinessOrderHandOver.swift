@@ -127,6 +127,8 @@ struct BusinessOrderHandOver: View {
                 }
             main("Hand over") { Task { await send() } }
                 .disabled(code.count != 4)
+                // The fourth digit closes the keypad, and Return on a keyboard still sends the code.
+                .keyboardShortcut(.defaultAction)
                 .opacity(code.count == 4 ? 1 : 0.5)
                 .accessibilityIdentifier("businessOrders.handOver")
         }
