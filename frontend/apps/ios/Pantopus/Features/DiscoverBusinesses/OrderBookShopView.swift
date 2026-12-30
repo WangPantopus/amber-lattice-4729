@@ -101,6 +101,7 @@ struct OrderBookShopView: View {
                 if model.intent == .quote, DispatchFlags.shared.isOn {
                     dispatchCard.modifier(OrderBookShopLine())
                 }
+                areaLine
                 results
             }
             .wideColumnsMargins(Spacing.s4)
@@ -364,15 +365,6 @@ struct OrderBookShopView: View {
         link(icon: .search, "Search people, homes and more", identifier: "orderBookShop.globalSearch") {
             actions.openSearch(model.query.trimmingCharacters(in: .whitespacesAndNewlines))
         }
-    }
-
-    func heading(_ text: String) -> some View {
-        Text(text.uppercased())
-            .font(.system(size: 11, weight: .bold))
-            .kerning(0.9)
-            .foregroundStyle(Theme.Color.appTextMuted)
-            .padding(.top, Spacing.s2)
-            .accessibilityAddTraits(.isHeader)
     }
 }
 

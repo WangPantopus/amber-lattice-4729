@@ -64,7 +64,11 @@ final class OrderBookShopModel {
     /// The query the results are for (items need two letters).
     private(set) var searched = ""
     /// Where to look for a person with no home (the server looks around the home of one who has it).
-    private(set) var here: UserCoordinate?
+    private(set) var area: ShopArea?
+    var here: UserCoordinate? {
+        area?.point
+    }
+
     private var reads = 0
     private var debounceTask: Task<Void, Never>?
     private let api: APIClient
@@ -188,12 +192,18 @@ final class OrderBookShopModel {
             ReinventedLocationOff.shared.said = true
             return
         }
-        guard let place = found ?? Self.lastKnownPlace() else {
+        guard let place = found ?? ShopArea.lastKnownPlace() else {
             noFix = true
             return
         }
         noFix = false
-        here = place
+        area = ShopArea(point: place)
+        await search()
+    }
+
+    /// Another area was chosen: the same search around that one.
+    func areaChanged() async {
+        area = await ShopArea.find(api: api) ?? area
         await search()
     }
 
@@ -228,10 +238,10 @@ final class OrderBookShopModel {
         // Stopped by the next letter: that letter's search answers instead.
         guard read == reads, !Task.isCancelled else { return }
         if case .nowhere = found, around == nil {
-            let place = await Self.placeWithNoHome()
+            let place = await ShopArea.find(api: api)
             guard read == reads, !Task.isCancelled else { return }
             if let place {
-                here = place
+                area = place
                 await search(cancellingDebounce: false)
                 return
             }
@@ -320,24 +330,6 @@ final class OrderBookShopModel {
             (value * 1000).rounded() / 1000
         }
         return UserCoordinate(latitude: rounded(point.latitude), longitude: rounded(point.longitude), accuracyMeters: 0)
-    }
-
-    /// Where a person with no home is looking from, as Today and Pulse take it: an address they saved, else where the
-    /// phone last was, else the area Today shows.
-    private static func placeWithNoHome() async -> UserCoordinate? {
-        if let saved = try? await HomesStoreReads.savedPlaces().value.savedPlaces.first {
-            return UserCoordinate(latitude: saved.latitude, longitude: saved.longitude, accuracyMeters: 0)
-        }
-        return lastKnownPlace() ?? TodayAreaStore.shared.area.map {
-            UserCoordinate(latitude: $0.latitude, longitude: $0.longitude, accuracyMeters: 0)
-        }
-    }
-
-    /// Where the phone last was, while its location is shared; never asks.
-    private static func lastKnownPlace() -> UserCoordinate? {
-        DeviceLocationProvider.shared.lastKnown().map {
-            UserCoordinate(latitude: $0.latitude, longitude: $0.longitude, accuracyMeters: 0)
-        }
     }
 
     /// What the item search found, and whether that is little.
