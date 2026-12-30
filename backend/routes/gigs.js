@@ -85,7 +85,9 @@ const {
   serializeTaskPerson,
   withoutAccountPoster,
 } = require('../utils/listingCreatorIdentity');
-const { namingFor } = require('../utils/shownNames');
+const { isWritten, namingFor, shownName } = require('../utils/shownNames');
+const { chosenUsernameOrNull } = require('../utils/personalUsername');
+const { checkedSearchPeople } = require('../services/personSearch');
 
 // ============ HELPERS ============
 
@@ -3038,6 +3040,27 @@ router.get('/saved', verifyToken, async (req, res) => {
   }
 });
 
+// A suggestion shows only the identity the helper makes public. A missing Local Profile
+// permits a chosen handle alone. Never fill a missing name or photo from the account.
+async function pastHelpers(viewerId, workerIds) {
+  const [people, ratings] = await Promise.all([
+    checkedSearchPeople({ viewerId, candidates: workerIds.map(userId => ({ userId })) }),
+    supabaseAdmin.from('User').select('id, average_rating').in('id', workerIds),
+  ]);
+  if (ratings.error || !Array.isArray(ratings.data)) throw new Error('Could not read past helpers');
+  const byId = new Map(ratings.data.map(worker => [worker.id, worker.average_rating]));
+  const workers = new Map();
+  for (const { userId: id, account, profile } of people) {
+    if (!byId.has(id) || profile?.deleted_at || profile?.archived_at || (profile?.status && profile.status !== 'active')) continue;
+    const type = account.account_type === 'business' ? 'business' : 'local';
+    const label = chosenUsernameOrNull(profile?.display_name) || chosenUsernameOrNull(profile ? profile.handle : account.username);
+    if (!label) continue;
+    const displayName = shownName(id, label, { chosen: type === 'business' || isWritten(label, account) });
+    workers.set(id, { type, id, displayName, avatarUrl: profile?.avatar_url || null, rating: byId.get(id) ?? null });
+  }
+  return workers;
+}
+
 /**
  * GET /api/gigs/rebookable
  * Suggested past helpers only. A receipt grants no permission to invite or pay.
@@ -3099,20 +3122,11 @@ router.get('/rebookable', verifyToken, async (req, res) => {
     // 3. Fetch workers: each is named by their Local Profile, as the task names them, with their rating
     const workerIds = candidates.filter(id => !blocked.has(id));
     if (!workerIds.length) return res.json({ rebookable: [] });
-    const { data: workers, error: workersErr } = await supabaseAdmin
-      .from('User')
-      .select('id, average_rating')
-      .in('id', workerIds);
-
-    if (workersErr || !Array.isArray(workers)) {
+    let workerMap;
+    try {
+      workerMap = await pastHelpers(userId, workerIds);
+    } catch {
       return res.status(503).json({ error: 'Could not check past helpers. Please retry.' });
-    }
-
-    const workerRows = workers.map(w => ({ user_id: w.id, average_rating: w.average_rating }));
-    await hydrateListingCreatorIdentities(workerRows);
-    const workerMap = new Map();
-    for (const { user_id, creator, average_rating } of workerRows) {
-      if (creator?.id === user_id) workerMap.set(user_id, { ...serializeTaskPerson(creator), rating: average_rating });
     }
     const limited = deduped.filter(gig => workerMap.has(gig.accepted_by)).slice(0, 10);
     if (!limited.length) return res.json({ rebookable: [] });
