@@ -6,6 +6,7 @@ import type { ShopItem } from '@pantopus/api/endpoints/storefrontOrders';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { formatCents } from '@/components/money/money';
 import { optionsOk } from './bag';
+import Elsewhere from './Elsewhere';
 import HowToGetIt from './HowToGetIt';
 import Stepper from './Stepper';
 import WatchItem from './WatchItem';
@@ -131,6 +132,7 @@ export default function OptionsSheet({ item, store, before, preview = false, onC
       {soldOut ? (
         <div className="space-y-5">
           <p className="text-sm text-app-text-secondary">{before ? 'It sold out while it was in your bag. Take it out to go on.' : `Keep the link: when ${store.businessName} has it again, it opens here.`}</p>
+          {!before && !preview && <Elsewhere businessId={store.businessId} itemId={item.id} placeId={store.place?.id} shopName={store.businessName} />}
           {!before && !preview && <WatchItem item={item} store={store} soldOut optionIds={chosen} ready={ready} choices={choices} onMissing={showMissing} />}
         </div>
       ) : (
