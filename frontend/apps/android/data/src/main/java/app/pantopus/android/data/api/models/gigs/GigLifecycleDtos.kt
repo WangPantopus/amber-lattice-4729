@@ -62,6 +62,15 @@ data class GigInstantAcceptResponse(
         )
 }
 
+/** The assignment and prior acknowledgement the helper saw, including explicit nulls. */
+@JsonClass(generateAdapter = true)
+data class WorkerAckAssignment(
+    @Json(name = "accepted_at") val acceptedAt: String?,
+    @Json(name = "worker_ack_status") val workerAckStatus: String?,
+    @Json(name = "worker_ack_updated_at") val workerAckUpdatedAt: String?,
+    @Json(name = "scheduled_start") val scheduledStart: String?,
+)
+
 /**
  * Body for `POST /api/gigs/:gigId/worker-ack`
  * (`backend/routes/gigs.js:5838`). `status` is `starting_now` or
@@ -70,6 +79,7 @@ data class GigInstantAcceptResponse(
 @JsonClass(generateAdapter = true)
 data class WorkerAckBody(
     val status: String,
+    @Json(name = "expected_assignment") val expectedAssignment: WorkerAckAssignment,
     @Json(name = "eta_minutes") val etaMinutes: Int? = null,
     val note: String? = null,
 )
@@ -79,6 +89,7 @@ data class WorkerAckBody(
 data class WorkerAckResponse(
     val success: Boolean? = null,
     @Json(name = "worker_ack_status") val workerAckStatus: String? = null,
+    @Json(name = "worker_ack_updated_at") val workerAckUpdatedAt: String? = null,
     val message: String? = null,
 )
 
@@ -160,7 +171,13 @@ data class ReportProblemBody(val message: String)
 data class GigStepResponse(val gig: GigStepDto? = null)
 
 @JsonClass(generateAdapter = true)
-data class GigStepDto(val id: String? = null, val status: String? = null)
+data class GigStepDto(
+    val id: String? = null,
+    val status: String? = null,
+    @Json(name = "user_id") val userId: String? = null,
+    @Json(name = "accepted_by") val acceptedBy: String? = null,
+    @Json(name = "accepted_at") val acceptedAt: String? = null,
+)
 
 /**
  * Body for `POST /api/gigs/:gigId/report-no-show`
