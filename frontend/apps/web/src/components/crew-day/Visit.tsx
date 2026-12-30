@@ -326,7 +326,12 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const askMoveBank = async (approve: crewDays.CrewDayApprove) => {
     setBusy('move_bank');
     setMoveBankProblem('');
-    try { setVisit(await approveWithBank(id, approve, who)); setMoveBank(null); } catch (error) {
+    try {
+      const now = await approveWithBank(id, approve, who);
+      setVisit(now);
+      // Approved, and the hold isn't there yet: not a no, and not done either.
+      if (needsCard(now)) setMoveBankProblem("Your bank's answer isn't here yet. Try again in a moment."); else setMoveBank(null);
+    } catch (error) {
       // An answer that was lost isn't a no: the visit says how the card stands.
       const now = await readNow();
       if (now) setVisit(now);
