@@ -400,11 +400,24 @@ class CrewDayVisitViewModel
             cardTerms.begin(visit)
         }
 
-        /** The one just saved isn't the one: the form opens again. */
+        /** The card chosen before, while the form is open for another one. */
+        private var before: String? = null
+
+        /** The one just saved isn't the one: the form opens again. Closed without another card, that one stays. */
         fun typeAnother() {
             if (busy.value != null) return
+            val chosen = kept.get<String>(SETUP)
             forgetCard()
-            useCard(null, CONTINUE)
+            before = chosen
+            useCard(null, ONLY_SAVE)
+        }
+
+        private fun keepBefore() {
+            val chosen = before ?: return
+            before = null
+            kept[SETUP] = chosen
+            kept[SAVED] = true
+            _cardSaved.value = true
         }
 
         /**
@@ -421,7 +434,7 @@ class CrewDayVisitViewModel
             kept[MAY_ARRANGE] = mayArrange
             kept[QUOTE_NO] = quote?.no
             kept[TOTAL] = quote?.totalCents
-            openForm(if (quote == null && cardTerms.read.value != null) CONTINUE else button)
+            openForm(if (quote == null && cardTerms.read.value != null) ONLY_SAVE else button)
         }
 
         private fun openForm(button: String) {
@@ -435,6 +448,7 @@ class CrewDayVisitViewModel
                         _cardAsk.value = CrewDayCardAsk.Form(setup.data, button)
                     }
                     is NetworkResult.Failure -> {
+                        keepBefore()
                         working(null)
                         refused(setup.error)
                     }
@@ -449,6 +463,7 @@ class CrewDayVisitViewModel
         fun cardFormEnded(result: CrewDayCardResult) {
             when (result) {
                 CrewDayCardResult.Done -> {
+                    before = null
                     kept[SAVED] = true
                     _cardSaved.value = true
                     val asksFirst = cardTerms.read.value != null && kept.get<Int>(QUOTE_NO) == null && kept.get<String>(EXTRA) == null
@@ -456,8 +471,12 @@ class CrewDayVisitViewModel
                     working(CARD)
                     viewModelScope.launch { sendCard() }
                 }
-                CrewDayCardResult.Left -> working(null)
+                CrewDayCardResult.Left -> {
+                    keepBefore()
+                    working(null)
+                }
                 is CrewDayCardResult.Refused -> {
+                    keepBefore()
                     working(null)
                     say(result.message ?: "Your card couldn't be saved. Try another card.")
                 }
@@ -536,6 +555,7 @@ class CrewDayVisitViewModel
         /** A sheet opened anew starts with a new card: one saved for an earlier try is not used without being shown. */
         fun forgetCard() {
             listOf(SETUP, SAVED, QUOTE_NO, TOTAL, EXTRA, MAY_ARRANGE).forEach { kept.remove<Any>(it) }
+            before = null
             _cardSaved.value = false
         }
 
@@ -572,7 +592,7 @@ class CrewDayVisitViewModel
             private const val CARD_DECLINED = "CARD_DECLINED"
             private const val EXTRA_CARD_FAILED = "EXTRA_CARD_FAILED"
             private const val AT_BANK = "crewDay.card.atBank"
-            private const val CONTINUE = "Continue"
+            private const val ONLY_SAVE = "Save this card"
             private const val SERVER_FAULT = 500
         }
     }
