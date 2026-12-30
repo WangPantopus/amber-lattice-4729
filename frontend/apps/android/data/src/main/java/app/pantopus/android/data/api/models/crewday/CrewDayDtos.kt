@@ -777,12 +777,30 @@ data class CrewDayRequestDto(
     @Json(name = "last_no") val lastNo: CrewDayLastNoDto? = null,
     /** Null from an older server, whose requests have no page of their own. */
     val can: CrewDayRequestCanDto? = null,
+    /** What else this home can do while no offer fits it, best first. */
+    val alternatives: List<CrewDayOtherWayDto> = emptyList(),
+    /** When it hears again, in the server's words; null: nothing is said about a time. */
+    @Json(name = "next_word") val nextWord: CrewDayNextWordDto? = null,
     /** To a crew: it asked for any local crew, not this one by name. */
     @Json(name = "any_crew") val anyCrew: Boolean = false,
     /** To a crew: how far it is, and how many homes close by want the same. */
     val detail: String? = null,
     /** To a crew setting up a day for it: who hears, and what they said. */
     @Json(name = "setup_note") val setupNote: String? = null,
+)
+
+/** [key]: `day` opens the invitation [code]; `months`, `neighbors` and `ask_others` change the request. Others are left out. */
+@JsonClass(generateAdapter = true)
+data class CrewDayOtherWayDto(
+    val key: String = "",
+    val title: String = "",
+    val text: String = "",
+    val code: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayNextWordDto(
+    val text: String = "",
 )
 
 @JsonClass(generateAdapter = true)
