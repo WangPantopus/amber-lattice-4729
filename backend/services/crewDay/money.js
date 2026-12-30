@@ -216,6 +216,8 @@ async function makeInvoice(day, booking) {
     logger.error('crewDay.invoice_not_made', { bookingId: booking.id, error: error.message });
     throw store.unavailable('invoice', error);
   }
+  // Beside it, for staff: who brought this home. No price waits for it or goes by it.
+  require('./brought').record(day, booking, basis);
   return data;
 }
 
