@@ -63,6 +63,11 @@ function lists(offers, key) {
   return { same: everywhere.join('. ') || null, values: said.map((list) => list.filter((one) => !shared.has(plain(one))).join('. ') || (list.length ? 'Nothing more' : null)) };
 }
 
+/** Each offer with its price for this home in words, `price_text`: the very same as in the comparison below, for the offer's own card. */
+function withPrices(request, shown, offers, fit) {
+  const rawOf = new Map(offers.map((offer) => [String(offer.id), offer]));
+  return shown.map((offer) => ({ ...offer, price_text: priceText(offer, rawOf.get(String(offer.id)), fit, request.service) }));
+}
 /** `shown`: ./offers.js forHomes's answer, in its order. `offers`: the rows behind it. `fit`: what this home said of itself, or null. */
 function of(request, shown, offers, fit) {
   const running = shown.filter((offer) => LIVE.includes(offer.status) && !offer.open_day);
@@ -71,7 +76,7 @@ function of(request, shown, offers, fit) {
   const each = (read) => running.map(read);
   const [included, excluded] = [lists(running, 'included'), lists(running, 'excluded')];
   const rows = [
-    ['price', 'For your home', each((o) => priceText(o, rawOf.get(String(o.id)), fit, request.service))],
+    ['price', 'For your home', each((o) => o.price_text ?? priceText(o, rawOf.get(String(o.id)), fit, request.service))],
     ['day', 'Day', each((o) => o.date_text)], ['hours', 'Hours', each((o) => o.window_text)], ['goes', 'Trip', each((o) => o.needs_text)],
     ['included', 'Included', included.values, included.same], ['excluded', 'Not included', excluded.values, excluded.same],
     ['extras', 'Extras', each(extrasText), null, 'None listed'],
@@ -88,10 +93,10 @@ function of(request, shown, offers, fit) {
     else differs.push({ key, label: shared ? `Also ${label.toLowerCase()}` : label, values: running.map((offer, i) => ({ offer_id: offer.id, text: values[i] ?? otherwise })) });
   }
   return {
-    text: `${{ 2: 'Both', 3: 'All three' }[running.length] || 'These'} offers are for this street. ${running.some(eachForItself) ? 'Saying that one works for you books nothing.' : 'Asking a crew to confirm books nothing.'}`,
+    text: `${{ 2: 'Both', 3: 'All three' }[running.length] || 'These'} offers are for this street.${running.some(eachForItself) ? ' Saying that one works for you books nothing.' : ''}`,
     offers: running.map((offer) => ({ id: offer.id, name: offer.crew?.name || 'This crew' })), differs, same,
     words_text: [...differs, ...same].some((row) => ['included', 'excluded'].includes(row.key)) ? 'Included and not included are each crew\'s own words. Ask the crew if something isn\'t clear.' : null,
   };
 }
 
-module.exports = { of };
+module.exports = { of, withPrices };

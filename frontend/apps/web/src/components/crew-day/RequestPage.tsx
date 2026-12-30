@@ -257,6 +257,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
               <h2 id="crew-day-pool" className="text-lg font-bold text-app-text">{held ? 'Other offers on your street' : openDays.length ? 'Other days on your street' : 'Which days work for you?'}</h2>
               {held ? <p className="text-sm leading-5 text-app-text-secondary">They aren&apos;t part of your reservation. A yes here books nothing.</p> : <p className="text-sm leading-5 text-app-text-secondary">Say yes to as many as you like. {request.pool?.text} A yes books nothing, holds nothing on a card and costs nothing. When a crew opens its day, you confirm the day, the work and the total yourself.{saidYes ? ' Star the one you like best: it is a wish, not a promise.' : ''}</p>}
               {mayReserve.length > 1 && <Card title="Don't want to wait for one crew?"><p className="text-sm leading-5 text-app-text-strong">Say which of these days are fine, and Pantopus puts you with one of them.</p><button type="button" className={`${secondaryButton} mt-3`} onClick={() => openReserve(null)}>Let Pantopus match me</button></Card>}
+              <OffersBeside beside={request.beside} />
               <PoolOffers offers={running} busy={busy} onWorks={works} onFirst={first} onReserve={mayReserve.length ? (offer) => openReserve(offer.id) : undefined} />
             </section>
           )}
