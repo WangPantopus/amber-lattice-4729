@@ -490,6 +490,7 @@ public final class GigDetailViewModel {
         if viewerIsWorker, let previous = rawGig,
            !Self.matchesStartAssignment(gig, previous)
            || (assignmentPending && previous.acceptedAt == nil)
+           || (previous.status == "assigned" && previous.scheduledStart != gig.scheduledStart)
            || (previous.status == "in_progress" && gig.status == "assigned")
            || (previous.startedAt != nil && gig.startedAt != previous.startedAt)
            || gig.words?.photoRequired != previous.words?.photoRequired

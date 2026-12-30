@@ -673,17 +673,20 @@ public struct WorkerAckBody: Encodable, Sendable {
     /// Preserve fractional seconds and offsets. A missing value is an explicit null, including on the first update.
     public struct Assignment: Encodable, Equatable, Sendable {
         let acceptedAt: String?
+        let scheduledStart: String?
         let status: String?
         let updatedAt: String?
 
         init(_ gig: GigDTO) {
             acceptedAt = gig.acceptedAt
+            scheduledStart = gig.scheduledStart
             status = gig.workerAckStatus
             updatedAt = gig.workerAckUpdatedAt
         }
 
         private enum CodingKeys: String, CodingKey {
             case acceptedAt = "accepted_at"
+            case scheduledStart = "scheduled_start"
             case status = "worker_ack_status"
             case updatedAt = "worker_ack_updated_at"
         }
@@ -691,6 +694,7 @@ public struct WorkerAckBody: Encodable, Sendable {
         public func encode(to encoder: any Encoder) throws {
             var values = encoder.container(keyedBy: CodingKeys.self)
             try values.encode(acceptedAt, forKey: .acceptedAt)
+            try values.encode(scheduledStart, forKey: .scheduledStart)
             try values.encode(status, forKey: .status)
             try values.encode(updatedAt, forKey: .updatedAt)
         }
