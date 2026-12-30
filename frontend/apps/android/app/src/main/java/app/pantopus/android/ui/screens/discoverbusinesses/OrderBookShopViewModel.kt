@@ -39,6 +39,8 @@ data class OrderBookShopState(
     val chip: String = DiscoverBusinessesChip.ALL,
     val filters: DiscoverBusinessFilters = DiscoverBusinessFilters.Default,
     val showsFilters: Boolean = false,
+    /** The words were brought here by a tap elsewhere ([ShopDraft]) and nobody searched for them yet. */
+    val isDraft: Boolean = false,
     /** The words the rows on screen are for. */
     val searched: String = "",
     /** Nothing to show yet, or the last read left nothing on screen: the rows' skeleton. */
@@ -207,7 +209,7 @@ private fun plainName(text: String): String =
 
 private fun OrderBookShopState.ask(): ShopAsk =
     ShopAsk(
-        words = text.trim(),
+        words = if (isDraft) "" else text.trim(),
         // The chip and the sheet's categories add up (the server matches any of them), as in Discover businesses.
         categories = (filters.categories + setOf(chip).minus(DiscoverBusinessesChip.ALL)).sorted(),
         miles = miles,
@@ -260,6 +262,7 @@ class OrderBookShopViewModel
         private val things: SearchItemsRepository,
         private val map: BusinessMapFeature,
         private val areas: ShopAreas,
+        private val draft: ShopDraft,
     ) : ViewModel() {
         private val _state = MutableStateFlow(OrderBookShopState())
         val state: StateFlow<OrderBookShopState> = _state.asStateFlow()
@@ -300,17 +303,28 @@ class OrderBookShopViewModel
 
         fun type(text: String) {
             val changed = text.trim() != _state.value.text.trim()
-            _state.update { it.copy(text = text) }
+            _state.update { it.copy(text = text, isDraft = it.isDraft && !changed) }
             if (changed) read(after = TYPING_RESTS_MS)
         }
 
         fun clearText() {
-            _state.update { it.copy(text = "") }
+            _state.update { it.copy(text = "", isDraft = false) }
             read()
         }
 
+        /** The page came up for words left for it: they stand in the box unsearched, and what an earlier search found goes. */
+        fun takeDraft() {
+            val words = draft.take() ?: return
+            val before = _state.value.ask()
+            _state.update { it.copy(text = words, isDraft = true) }
+            if (_state.value.ask() != before) read()
+        }
+
         /** The keyboard's Search key. */
-        fun submit() = read()
+        fun submit() {
+            _state.update { it.copy(isDraft = false) }
+            read()
+        }
 
         /** An intent sorts what is already here; only the nearby places are read again for it. */
         fun pick(intent: ShopIntent?) {

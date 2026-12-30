@@ -65,6 +65,7 @@ struct OrderBookShopView: View {
             async let first: Void = model.search()
             _ = await (shortcuts, first)
         }
+        .modifier(TakesShopDraft(model: model) { fieldFocused = true })
         .onChange(of: model.intent) { _, _ in Task { await model.search() } }
         .onChange(of: model.query) { _, words in
             model.scheduleSearch()
@@ -149,7 +150,7 @@ struct OrderBookShopView: View {
                     .focused($fieldFocused)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
-                    .onSubmit { Task { await model.search() } }
+                    .onSubmit { Task { await model.submit() } }
                     .font(.system(size: 15))
                     .accessibilityIdentifier("orderBookShop.field")
                 if !model.query.isEmpty {
