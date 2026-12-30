@@ -155,16 +155,16 @@ const lastMoment = (offer, timezone) => startsAt(offer, timezone).minus({ hours:
 const lacksDuty = (offer, request) => pilot.takesPart(offer.business_user_id) && !pilot.dutyStands(request, offer.service_date);
 /** It ended because nobody at Pantopus was there, not because its crew didn't answer. */
 const missedByUs = (offer, request) => Boolean(offer.chosen_at) && ((request.pilot?.duty?.[offer.service_date]?.missed || []).includes(offer.id) || (offer.status === 'chosen' && standing(offer) === 'expired' && lacksDuty(offer, request)));
+const rainOf = ({ rain_date: rain }) => (rain ? { ...rain, date_text: rules.formatDay(rain.date, { long: true }), window_text: rules.formatWindow(rain.window_start, rain.window_end) } : null);
 function terms(offer, request) {
   const waits = standing(offer) === 'chosen' && lacksDuty(offer, request);
   const { timezone } = request;
-  const rain = offer.rain_date;
   return {
     id: offer.id, request_id: offer.request_id, status: standing(offer), service_date: offer.service_date, window_start: rules.hhmm(offer.window_start), window_end: rules.hhmm(offer.window_end),
     date_text: rules.formatDay(offer.service_date, { long: true }), window_text: rules.formatWindow(offer.window_start, offer.window_end), commitment: offer.commitment, min_homes: offer.min_homes,
     needs_text: offer.commitment === 'conditional' ? `Goes ahead with ${offer.min_homes} homes` : 'Comes for one home', capacity: offer.capacity, tax_included: offer.tax_rate_bp > 0,
     price_options: offer.price_options.map(option), add_ons: offer.add_ons.map(option), included: offer.included, excluded: offer.excluded, outside_only: offer.outside_only, prep_note: offer.prep_note, note: offer.note,
-    rain_date: rain ? { ...rain, date_text: rules.formatDay(rain.date, { long: true }), window_text: rules.formatWindow(rain.window_start, rain.window_end) } : null,
+    rain_date: rainOf(offer),
     expires_at: offer.expires_at, expires_text: `Offer ends ${rules.formatDeadline(offer.expires_at, timezone)}`,
     confirm_by: waits ? null : offer.confirm_by, confirm_by_text: offer.confirm_by && !waits ? rules.formatDeadline(offer.confirm_by, timezone) : null, waits_for_pantopus: waits,
   };
@@ -208,21 +208,23 @@ function forHomes(request, offers, facts, { starter, rows = [], everyone = [], a
  * The same in a pooled street (./pool.js): nobody chooses for the others, and every home says for itself what works. `homes`: this
  * person's own there; `yeses`: everybody's, by offer.
  */
-function forPool(request, offers, facts, { homes, yeses, dayOfOffer, untaxed, paid }) {
+function forPool(request, offers, facts, { homes, yeses, dayOfOffer, visits, untaxed, paid }) {
   const own = new Set(homes.map((home) => home.address_key));
   // Those that run, and those whose day is open and can be confirmed.
-  const openDay = (o) => { const day = o.status === 'opened' && dayOfOffer.get(String(o.crew_day_id)); return day && day.status === 'open' ? { code: day.share_code, title: day.title } : null; };
+  const openDay = (o) => { const day = o.status === 'opened' && dayOfOffer.get(String(o.crew_day_id)); return day && day.status === 'open' ? { code: day.share_code, title: day.title, booking_id: visits.get(String(day.id)) || null } : null; };
   return offers.filter((o) => standing(o) === 'pending' || openDay(o)).map((o) => {
     const [status, all] = [standing(o), yeses.get(String(o.id)) || []];
-    const reached = homes.some((home) => pool.reaches(o, request, home));
+    const near = homes.find((home) => pool.reaches(o, request, home));
+    const reached = Boolean(near);
     const theirs = all.find((row) => own.has(row.address_key) && homes.some((home) => String(home.home_id) === String(row.home_id))) || null;
     const says = status === 'pending' && reached;
     // Whether it could be confirmed at all: paid days are open for this crew, and the crew can be paid.
     const crew = facts.get(String(o.business_user_id));
     const open = pilot.within(paid, 'household', dayOf(o, request)).open && Boolean(crew?.payouts_enabled);
     return {
-      ...terms(o, request), not_taxed: untaxed.has(o.id), crew: store.publicCrew(crew), fits_my_home: reached,
-      recommended_text: pool.neighborsSay(all, own, request.timezone) ? 'Neighbors recommend this' : null,
+      ...terms(o, request), not_taxed: untaxed.has(o.id), crew: store.publicCrew(crew), fits_my_home: reached, price_for_me: pool.priceForMe(o, near || homes[0], request.service),
+      // It only means that the date suits others too: nobody judged the crew.
+      recommended_text: pool.neighborsSay(all, own, request.timezone) ? 'Works for other homes too' : null,
       works: pool.mine(theirs, o), open_day: openDay(o), booking_open: open, booking_text: open ? pool.FREE_TEXT : pool.CLOSED_TEXT,
       // An app from before the pool shows its own words for a recommendation. Its tap is this home's yes.
       recommended_by_me: Boolean(theirs), can: { works: says, choose: false, recommend: says, change_mind: false, ask_again: false }, choose_text: pool.EACH_TEXT, asked_again: false,
@@ -245,9 +247,10 @@ async function worksFor(offers, paid) {
     const { homes, text } = await pool.countFor(offer, await pool.street(request), yeses.get(String(offer.id)), fits.roomFor(offer.capacity, windowMinutes(offer), offer.minutes_per_home));
     const needs = offer.commitment === 'conditional' ? offer.min_homes : 0;
     const booking = { open: paidOut && pilot.within(paid, 'crew', dayOf(offer, request)).open };
-    const late = !fitsNow(offer, request.timezone);
-    out.set(String(offer.id), { pooled: true, works_text: text ? `${text} say this works` : null, ...(bands.size ? { reserved_text: bands.get(String(offer.id)) } : {}), enough: homes >= 2 && homes >= needs, booking_open: booking.open, can_open: booking.open && !late,
-      open_text: !booking.open ? pool.CREW_CLOSED_TEXT : late ? 'It is too late to open this day: homes need time to book.' : needs ? `You can open this day whenever you like. It goes ahead once ${needs} homes reserve.` : 'You can open this day whenever you like. Each home then confirms for itself.' });
+    // eslint-disable-next-line no-await-in-loop -- a few offers of one crew
+    const { clash, late } = await check(offer, request);
+    out.set(String(offer.id), { pooled: true, works_text: text ? `${text} say this works` : null, ...(bands.size ? { reserved_text: bands.get(String(offer.id)) } : {}), enough: homes >= 2 && homes >= needs, booking_open: booking.open, can_open: booking.open && !late && !clash,
+      open_text: !booking.open ? pool.CREW_CLOSED_TEXT : clash ? `You have a job then, ${clash.time_text}. You can't open this day.` : late ? 'It is too late to open this day: homes need time to book.' : needs ? `You can open this day whenever you like. It goes ahead once ${needs} homes reserve.` : 'You can open this day whenever you like. Each home then confirms for itself.' });
   }
   return out;
 }
@@ -271,13 +274,15 @@ async function fitting(offers, requests, rows, keys) {
 function forItsCrew(offer, request) {
   const status = standing(offer);
   const at = (iso) => rules.formatDeadline(iso, request.timezone);
+  // In a pool nobody chooses for the others: the crew opens its day by itself.
+  const pooled = pool.isPooled(request);
   const [title, text] = {
-    pending: ['Sent', `Your calendar stays free until they choose you. Ends ${at(offer.expires_at)}.`],
+    pending: pooled ? ['Sent', `Homes say whether this day works for them. Your calendar stays free until you open the day. Ends ${at(offer.expires_at)}.`] : ['Sent', `Your calendar stays free until they choose you. Ends ${at(offer.expires_at)}.`],
     chosen: lacksDuty(offer, request) ? ['They chose you', 'Pantopus still looks for somebody on duty that day. Your time to answer begins once somebody is there, and we tell you. Check your calendar meanwhile, phone jobs too.'] : ['They chose you', `Check your calendar, phone jobs too. The day isn't open and nobody is booked. Answer by ${at(offer.confirm_by || nowIso())}.`],
     opened: ['Your day is open', 'Homes can check their price and reserve.'],
     declined: ['You said you can\'t come', 'The homes were told.'], withdrawn: ['You took it back', 'Nobody was booked.'],
     closed: ['Closed', 'You opened another day over these hours.'],
-    expired: missedByUs(offer, request) ? ['Pantopus had nobody that day', 'So the day couldn\'t open. It doesn\'t count against you. You can offer another day.'] : offer.chosen_at ? ['Time to confirm ran out', 'The homes can look at other offers now. Nobody was booked.'] : ['This offer has ended', 'The homes chose another day, or time ran out. Your calendar was never blocked.'],
+    expired: missedByUs(offer, request) ? ['Pantopus had nobody that day', 'So the day couldn\'t open. It doesn\'t count against you. You can offer another day.'] : offer.chosen_at ? ['Time to confirm ran out', 'The homes can look at other offers now. Nobody was booked.'] : ['This offer has ended', pooled ? 'It wasn\'t opened in time. Your calendar was never blocked.' : 'The homes chose another day, or time ran out. Your calendar was never blocked.'],
   }[status];
   return { ...terms(offer, request), title, text, crew_day_id: offer.crew_day_id, can: { withdraw: status === 'pending', confirm: status === 'chosen' && !lacksDuty(offer, request), decline: status === 'chosen' } };
 }
@@ -445,9 +450,9 @@ async function changeMind(offerId, userId) {
 
 /** POST /offers/:id/works { on?, first?, home_id? }: what works for this home (./pool.js). Answers the page of its own request. */
 async function works(offerId, userId, body = {}) {
-  const { offer, request, rows } = await forHome(offerId, userId);
-  await pool.works({ offer, request, live: standing(offer) === 'pending' }, userId, body);
-  return rows[0]?.request_id || request.id;
+  const { offer, request } = await forHome(offerId, userId);
+  // In a pool the page of the home that was tapped comes back, also when somebody has two on the street.
+  return pool.works({ offer, request, live: standing(offer) === 'pending' }, userId, body);
 }
 
 /** POST /offers/:id/recommend { on }: a neighbor's word to the others. It chooses nothing. */
@@ -500,6 +505,12 @@ async function calendar(offerId, userId) {
   const waits = lacksDuty(offer, request);
   const left = Math.max(0, Math.floor(hoursToBook(offer, request.timezone, DateTime.now())));
   const status = standing(offer);
+  if (pool.isPooled(request) && status === 'pending') {
+    // The same as the crew's list says, and what its yes would answer. Asking for somebody on duty is part of that yes.
+    const works = (await worksFor([offer], view)).get(String(offer.id));
+    return { offer: { ...forItsCrew(offer, request), ...works }, jobs, clash, hours_left: left, can_confirm: works.can_open,
+      text: !works.can_open ? works.open_text : waits ? 'You\'re free then. Pantopus needs somebody on duty that day: when you open it, we look for somebody and tell you.' : 'You\'re free then. Check your phone jobs too: we can\'t see those.' };
+  }
   const text = status !== 'chosen' ? forItsCrew(offer, request).text : clash ? `You have a job then, ${clash.time_text}. You can't open this day.`
     : late ? `There isn't time to fill this day. Homes need ${BOOKING_HOURS} hours to book, and opening now leaves ${left}.` : !paid.open ? paid.text : waits ? forItsCrew(offer, request).text : 'You\'re free then. Check your phone jobs too: we can\'t see those.';
   return { offer: forItsCrew(offer, request), jobs, clash, hours_left: left, can_confirm: status === 'chosen' && !clash && !late && !waits && paid.open, text };
@@ -692,4 +703,4 @@ async function run() {
   return result;
 }
 
-module.exports = { fitting, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };
+module.exports = { fitting, rainOf, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };

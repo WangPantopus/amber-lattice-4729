@@ -22,6 +22,7 @@ const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const cards = require('./cards');
+const fits = require('./fits');
 const interest = require('./interest');
 const pilot = require('./pilot');
 const pool = require('./pool');
@@ -57,6 +58,8 @@ const failed = (error, where) => (/CREW_DAY_FULL/.test(error?.message) ? refuse(
 const isOn = (request) => switches.on('reserve_first') && pool.isPooled(request);
 const mayMatch = () => switches.on('match_me');
 const FRAME = { this_crew: 'Reserve me with this crew on this day, and with no other.', match_me: 'Pantopus may put me with one of these crews and days, and with no other.' };
+const PERMISSION = () => require('./steps').PERMISSION;
+const CANCEL_TEXT = 'Leave free any time before the crew starts the work.';
 const FREE = 'Nothing is held or charged now. I can leave free until the crew starts the work.';
 
 // ── Reading ────────────────────────────────────────────────────
@@ -92,6 +95,13 @@ async function hasVisit(addressKey, service, exceptReservation = null) {
 }
 
 const priceable = (offer) => (offer.price_options || []).filter((one) => !one.needs_look && one.price_cents);
+/** The prices this home's own answers don't speak against. */
+const forHome = (offer, home, service) => priceable(offer).filter((option) => !fits.against(home.fit, option, service));
+/** A date the crew may offer when it rains. The home chooses it then, or cancels free. */
+function rainFor(offer) {
+  const rain = offers().rainOf(offer);
+  return { rain_date: rain, rain_text: rain ? `If it rains, the crew can offer ${rain.date_text}, ${rain.window_text}. You choose it then, or cancel free. Nothing moves by itself.` : null };
+}
 const quoteOf = (offer, optionId, addOnIds) => bookings().priceFor(offer, optionId, addOnIds);
 const whenText = (offer) => `${rules.formatDay(offer.service_date, { long: true })}, ${rules.formatWindow(offer.window_start, offer.window_end)}`;
 const nameOf = (facts, offer) => facts.get(String(offer.business_user_id))?.name || 'The crew';
@@ -105,7 +115,7 @@ function whyNot({ offer, asked }, home, { facts, paid }) {
   const taken = pilot.within(paid, 'household', { ...offers().dayOf(offer, asked), status: 'draft' });
   if (!taken.open && !pilot.onlyDuty({ ...offers().dayOf(offer, asked), status: 'draft' })) return taken.text;
   if (!facts.get(String(offer.business_user_id))?.payouts_enabled) return pool.CLOSED_TEXT;
-  if (!priceable(offer).length) return 'The crew prices your home first.';
+  if (!forHome(offer, home, asked.service).length) return 'The crew prices your home first.';
   if (!offers().fitsNow(offer, asked.timezone)) return 'It is too late for this day: homes and the crew need time to answer.';
   return null;
 }
@@ -123,15 +133,15 @@ async function view(requestId, userId, homeId = null) {
     const why = whyNot(one, home, found);
     const suits = pool.priceFor(offer, home, asked.service)?.id;
     const yes = (yeses.get(String(offer.id)) || []).find((row) => row.address_key === home.address_key && String(row.user_id) === String(userId));
-    return { offer_id: offer.id, crew: store.publicCrew(facts.get(String(offer.business_user_id))), service_date: offer.service_date, date_text: rules.formatDay(offer.service_date, { long: true }), window_text: rules.formatWindow(offer.window_start, offer.window_end), needs_text: needsText(offer),
-      options: priceable(offer).map((option) => ({ option_id: option.id, label: option.label, price_cents: option.price_cents, tax_cents: rules.taxInside(option.price_cents, offer.tax_rate_bp), suggested: option.id === suits })), add_ons: offer.add_ons || [],
+    return { offer_id: offer.id, crew: store.publicCrew(facts.get(String(offer.business_user_id))), service_date: offer.service_date, date_text: rules.formatDay(offer.service_date, { long: true }), window_text: rules.formatWindow(offer.window_start, offer.window_end), needs_text: needsText(offer), ...rainFor(offer),
+      options: forHome(offer, home, asked.service).map((option) => ({ option_id: option.id, label: option.label, price_cents: option.price_cents, tax_cents: rules.taxInside(option.price_cents, offer.tax_rate_bp), suggested: option.id === suits })), add_ons: offer.add_ons || [],
       works: yes ? { yes: true, first: yes.first_choice } : null, can: { reserve: !why }, why };
   });
   const could = shown.filter((one) => one.can.reserve).length;
   const taken = mine && mine.status !== 'ended';
   const why = taken && !own ? 'This home has a reservation for this work already.' : !taken && visit ? 'This home has a visit for this work already.' : could ? null : shown.find((one) => one.why)?.why || 'No crew has made an offer yet.';
   const may = !taken && !visit && could > 0;
-  return { can: { reserve: may, match: may && mayMatch() && could > 1 }, why: may ? null : why, most: MOST, homes: homes.map((one) => ({ home_id: one.home_id, label: labels.get(String(one.home_id)) || 'Your home' })), offers: shown, mine: own ? await mineView(own, found) : null };
+  return { can: { reserve: may, match: may && mayMatch() && could > 1 }, why: may ? null : why, most: MOST, home_id: home.home_id, homes: homes.map((one) => ({ home_id: one.home_id, label: labels.get(String(one.home_id)) || 'Your home' })), offers: shown, mine: own ? await mineView(own, found) : null };
 }
 function pickHome(homes, homeId) {
   const home = homeId ? homes.find((one) => String(one.home_id) === String(homeId)) : homes[0];
@@ -175,14 +185,16 @@ function parse(found, body = {}) {
     let quote;
     try { quote = quoteOf(row.offer, one.option_id, one.add_on_ids || []); } catch (err) { throw err.extra?.field ? invalid(err.message, `options.${i}.${err.extra.field}`) : err; }
     if (quote.needs_look || !quote.price_cents) throw invalid('The crew prices your home first.', `options.${i}.option_id`);
+    if (fits.against(home.fit, row.offer.price_options.find((option) => option.id === quote.option_id), row.asked.service)) throw invalid('This price is for other homes than what you said about yours. Pick another one, or change your answers.', `options.${i}.option_id`);
     const name = nameOf(found.facts, row.offer);
-    return { offer_id: row.offer.id, crew_name: name, when_text: whenText(row.offer), option_id: quote.option_id, add_on_ids: quote.add_on_ids, line_items: quote.line_items, price_cents: quote.price_cents, tax_cents: quote.tax_cents, first: one.first === true, consent_text: wordsFor(row.offer, name, quote) };
+    return { offer_id: row.offer.id, crew_name: name, date: row.offer.service_date, when_text: whenText(row.offer), ...rainFor(row.offer), option_id: quote.option_id, add_on_ids: quote.add_on_ids, line_items: quote.line_items, price_cents: quote.price_cents, tax_cents: quote.tax_cents, first: one.first === true, consent_text: wordsFor(row.offer, name, quote) };
   });
-  const consent = `${FRAME[mode]} ${FREE}`;
-  const version = crypto.createHash('sha256').update(JSON.stringify([mode, String(home.home_id), consent, alternatives.map((one) => [one.offer_id, one.option_id, one.add_on_ids, one.price_cents, one.first, one.consent_text])])).digest('hex').slice(0, 16);
+  // One yes stands for all of it, as when a home reserves an open day: the card, the frame, and that it may arrange this work there.
+  const consent = `${PERMISSION()} ${FRAME[mode]} ${FREE}`;
+  const version = crypto.createHash('sha256').update(JSON.stringify([mode, String(home.home_id), consent, alternatives.map((one) => [one.offer_id, one.option_id, one.add_on_ids, one.price_cents, one.first, one.consent_text, one.rain_text])])).digest('hex').slice(0, 16);
   return { mode, home, consent_text: consent, alternatives, version };
 }
-const shownOf = ({ mode, consent_text: consent, alternatives, version }) => ({ mode, version, consent_text: consent, alternatives: alternatives.map(({ option_id: _option, add_on_ids: _addOns, ...one }) => one) });
+const shownOf = ({ mode, consent_text: consent, alternatives, version }) => ({ mode, version, consent_text: consent, permission_text: PERMISSION(), cancel_text: CANCEL_TEXT, alternatives });
 
 /** POST /requests/:id/reservation/preview: the exact words and totals. Writes nothing. */
 const preview = async (requestId, userId, body) => shownOf(parse(await about(requestId, userId), body));
@@ -321,7 +333,7 @@ async function lastText(reservation) {
   return data[0]?.data.text || null;
 }
 async function mineView(mine, { facts }) {
-  const base = { id: mine.id, mode: mine.mode, status: mine.status, home_id: mine.home_id, last_text: null, card: null, alternatives: [], assigned_offer_id: null, answer_by: null, answer_by_text: null, ends_text: null, booking_id: null, ended_reason: null, can: { change: false, leave: false }, leave_text: null };
+  const base = { id: mine.id, mode: mine.mode, status: mine.status, home_id: mine.home_id, last_text: null, card: null, alternatives: [], assigned_offer_id: null, answer_by: null, answer_by_text: null, ends_text: null, booking_id: null, ended_reason: null, can: { change: false, leave: false, renew: false }, leave_text: null };
   if (mine.status === 'ended') {
     const [title, text] = ENDED[mine.ended_reason] || ENDED.no_crew;
     return { ...base, title, text, ended_reason: mine.ended_reason };
@@ -335,7 +347,7 @@ async function mineView(mine, { facts }) {
   const alternatives = [...mine.options].sort((a, b) => Number(b.first_choice) - Number(a.first_choice) || stand.get(String(a.id)).offer.service_date.localeCompare(stand.get(String(b.id)).offer.service_date)).map((o) => {
     const { offer, state, state_text: text } = stand.get(String(o.id));
     const chosen = assigned && o.id === assigned.id;
-    return { offer_id: offer.id, crew_name: name(offer), when_text: whenText(offer), work_text: o.line_items.map((item) => item.label).join(', '), price_cents: o.price_cents, tax_cents: o.tax_cents, first: o.first_choice, consent_text: o.consent_text,
+    return { offer_id: offer.id, crew_name: name(offer), date: offer.service_date, when_text: whenText(offer), ...rainFor(offer), option_id: o.option_id, add_on_ids: o.add_on_ids, line_items: o.line_items, work_text: o.line_items.map((item) => item.label).join(', '), price_cents: o.price_cents, tax_cents: o.tax_cents, first: o.first_choice, consent_text: o.consent_text,
       ...(chosen ? { state: 'chosen', state_text: mine.status === 'visit' ? 'Booked' : 'Being checked' } : assigned && state === 'possible' ? { state: 'kept', state_text: `Kept for you in case ${name(theirs)} can't come` } : { state, state_text: text }) };
   });
   const whole = { ...base, alternatives, last_text: last, card: { brand: mine.card_brand, last4: mine.card_last4, label }, assigned_offer_id: theirs?.id || null };
@@ -343,7 +355,9 @@ async function mineView(mine, { facts }) {
     const booked = visit || assigned;
     return { ...whole, last_text: null, title: `${name(theirs)} comes on ${rules.formatDay(visit?.service_date || theirs.service_date, { long: true })}`, text: `${rules.formatMoney(booked.price_cents)} is held on ${label} 24 to 48 hours before the visit. You don't have to do anything.`, booking_id: visit?.id || null };
   }
-  const leaving = { can: { change: mine.status === 'open', leave: true }, leave_text: 'Leaving is free. We forget your card at once.' };
+  // A new yes to the same days starts its time anew: PATCH with what it has.
+  const renew = mine.status === 'open' && Date.now() - Date.parse(mine.consent_at) >= SOON_DAYS * DAY_MS;
+  const leaving = { can: { change: mine.status === 'open', leave: true, renew }, leave_text: 'Leaving is free. We forget your card at once.' };
   if (mine.status === 'assigned') {
     const by = mine.protected_until;
     const zone = stand.get(String(assigned.id)).asked?.timezone || rules.DEFAULT_TIMEZONE;
@@ -371,6 +385,15 @@ async function brief(request, homes, userId) {
   if (!mine) return null;
   const { id, status, title, text, booking_id: booking } = await mineView(mine, { facts: new Map() });
   return { id, status, title, text, booking_id: booking };
+}
+/** A home that changes its answers: refused while what it reserved is for other homes than it says now. `fit`: the new answers. */
+async function mustStillFit(service, addressKey, userId, fit) {
+  if (!switches.on('reserve_first') || !addressKey) return;
+  const mine = (await ofHomes([addressKey], service)).get(addressKey);
+  if (!mine || !['open', 'assigned'].includes(mine.status) || String(mine.user_id) !== String(userId)) return;
+  const stand = await standOf(mine.options);
+  const wrong = mine.options.find((o) => { const option = (stand.get(String(o.id)).offer?.price_options || []).find((one) => one.id === o.option_id); return option && fits.against(fit, option, service); });
+  if (wrong) throw refuse('RESERVED', `You reserved "${wrong.line_items[0].label}", and that is for other homes. Change your reservation or leave it first.`);
 }
 /** For an offer's crew: how many homes reserved it, as a band. One home alone says nothing. Map of offer id → text or null. */
 async function bandsFor(offerIds) {
@@ -450,7 +473,7 @@ async function toVisit(reservation, option, offer, day) {
   }
   if (booking.status === 'price_offered') {
     try {
-      ({ booking } = await bookings().place(booking, day, { card: { payment_method_id: reservation.payment_method_id, card_brand: reservation.card_brand, card_last4: reservation.card_last4 }, who, agreed: { consent_text: option.consent_text, consent_at: option.consent_at } }));
+      ({ booking } = await bookings().place(booking, day, { card: { payment_method_id: reservation.payment_method_id, card_brand: reservation.card_brand, card_last4: reservation.card_last4 }, who, arrange: true, agreed: { consent_text: option.consent_text, consent_at: option.consent_at } }));
     } catch (err) {
       // It never was a visit: nothing of it stays. One whose card a bank is being asked about is left to whoever settles that.
       if (err.code !== 'HOLD_UNSURE') await supabaseAdmin.from('CrewDayBooking').delete().eq('id', booking.id).eq('status', 'price_offered').is('invoice_id', null);
@@ -578,4 +601,4 @@ async function run(now = Date.now()) {
   return result;
 }
 
-module.exports = { MOST, KEPT_DAYS, GONE_DAYS, isOn, view, preview, cardSetup, make, change, leave, forPage, bandsFor, assign, release, takeAll, visitEnded, bookedElsewhere, leftStreet, run };
+module.exports = { MOST, KEPT_DAYS, GONE_DAYS, isOn, view, preview, cardSetup, make, change, leave, forPage, mustStillFit, bandsFor, assign, release, takeAll, visitEnded, bookedElsewhere, leftStreet, run };
