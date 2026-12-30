@@ -319,7 +319,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const instead = (visit.instead ?? []).filter((one) => one.code !== hiding?.code);
   // Its own day is off, was missed or can't be reached: these days are part of the answer then.
   const needsDay = visit.status === 'new_dates' || ['missed', 'blocked'].includes(state.key);
-  const toOtherDays = () => setTimeout(() => { otherBox.current?.scrollIntoView({ block: 'nearest' }); otherBox.current?.focus({ preventScroll: true }); }, 350);
+  const toOtherDays = () => setTimeout(() => { const to = otherBox.current ?? standing.current; to?.scrollIntoView({ block: 'nearest' }); to?.focus({ preventScroll: true }); }, 350);
   const readNow = () => crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null);
   const needsCard = (booking: Visit) => booking.actions.some((action) => action.key === 'fix_card');
   /** The visit has its place by now, whatever the bank says: only the hold hangs on this. */
@@ -364,7 +364,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       if (now?.day.code === to.code) { setOtherDayProblem(''); there(now); } else {
         if (now) setVisit(now);
         setAskedDay(null);
-        setOtherDayProblem(code === 'CARD_YES_NEEDED' ? `${to.date_text}: the words about your card changed, so nothing moved. Look at that day again.` : code === 'HOLD_UNSURE' ? message : known ? `${to.date_text}: ${message}`
+        setOtherDayProblem(code === 'CARD_YES_NEEDED' ? `${to.date_text}: the words about your card changed, so nothing moved. Look at that day again.` : code === 'HOLD_UNSURE' ? message : known ? `${to.date_text}. ${message}`
           : now ? 'We still have no answer, and your visit shows its old day. Look at this page again in a minute before you try once more.' : "We don't know whether your visit moved. Check your connection and look at this page again before you try once more.");
         toOtherDays();
       }
