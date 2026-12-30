@@ -6,7 +6,7 @@
  * everything else is read from the item and its orders, so nothing here is stored twice.
  *
  *   listFor(business, targets)   what the composer offers: the counted items a customer can order now, the slowest first
- *   itemFor(businessId, id)      one item as it stands: { id, name, price_cents, left, sold_out, old_count }
+ *   itemFor(businessId, id)      one item as it stands: { id, name, price_cents, left, sold_out, off_sale, old_count }
  *   coverFor(...)                the sales that would cover the mail, held against what is left
  *   resultsFor(campaign, ...)    what was sold of it since the mail arrived, beside the same days before
  *   pauseSoldOut()               the lifecycle job's part: a running campaign whose item sold out stops charging for reads
@@ -26,6 +26,7 @@ const { words, line, RULE } = require('../campaignMoney/resultsPage');
 const { num, cash, short, plural } = words;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LATELY_DAYS = 28;
+const NEW_DAYS = 7;
 const LISTED = 20;
 const WEEKS_BACK = 8;
 const MIN_BUDGET_CENTS = 500;
@@ -34,12 +35,16 @@ const ITEM_COLUMNS = 'id, business_user_id, name, price_cents, status, is_ordera
 const SOLD = ['accepted', 'preparing', 'ready', 'completed'];
 
 const counted = (item) => item.track_inventory === true && Number.isSafeInteger(item.stock_quantity);
-const soldOut = (item) => !item || item.status !== 'active' || item.is_orderable !== true || !storefront.inStock(item);
+// Hidden, or not to be ordered: its count says nothing about that, and more stock wouldn't help.
+const offSale = (item) => item.status !== 'active' || item.is_orderable !== true;
+const soldOut = (item) => !item || offSale(item) || !storefront.inStock(item);
+/** `item` as shown() answers it, or null: why it can't be ordered, and what the owner does about it. */
+const gone = (item) => (item && !item.off_sale ? { why: 'is sold out', todo: 'Add to its stock' } : { why: 'can’t be ordered right now', todo: 'Put it back on sale' });
 
 function shown(item) {
   return {
     id: item.id, name: item.name, price_cents: item.price_cents, created_at: item.created_at,
-    left: counted(item) ? Math.max(0, item.stock_quantity) : null, sold_out: soldOut(item), old_count: storefront.oldCount(item),
+    left: counted(item) ? Math.max(0, item.stock_quantity) : null, sold_out: soldOut(item), off_sale: offSale(item), old_count: storefront.oldCount(item),
   };
 }
 
@@ -80,14 +85,17 @@ async function listFor(business, targets, now = new Date()) {
   }
   const rows = items.map((item) => {
     const lately = sold.get(item.id) || 0;
-    return { item, lately, days: lately ? (item.stock_quantity * LATELY_DAYS) / lately : Infinity };
+    const age = Math.floor((now.getTime() - new Date(item.created_at).getTime()) / DAY_MS);
+    const since = Math.min(LATELY_DAYS, Math.max(1, age));
+    // Nothing sold of it in its first days says nothing yet: it goes last.
+    return { item, lately, age, days: lately ? (item.stock_quantity * since) / lately : age < NEW_DAYS ? 0 : Infinity };
   }).sort((a, b) => b.days - a.days || b.item.stock_quantity - a.item.stock_quantity || a.item.name.localeCompare(b.item.name));
   return {
     label: 'Sell what I have left',
     question: 'What do you have left?',
-    items: rows.slice(0, LISTED).map(({ item, lately }) => ({
+    items: rows.slice(0, LISTED).map(({ item, lately, age }) => ({
       id: item.id, name: item.name, price_cents: item.price_cents, price_text: cash(item.price_cents), left: item.stock_quantity,
-      line: `${num(item.stock_quantity)} left · ${lately ? `${num(lately)} sold` : 'none sold'} in the last ${LATELY_DAYS} days`,
+      line: `${num(item.stock_quantity)} left · ${lately ? `${num(lately)} sold` : 'none sold'} ${age >= LATELY_DAYS ? `in the last ${LATELY_DAYS} days` : `since you added it ${age < 1 ? 'today' : age === 1 ? 'yesterday' : `${age} days ago`}`}`,
       note: storefront.oldCount(item) ? 'This count is over a week old. Check it first.' : null,
       headline: headlineFor(item.name), url: open.get(String(item.id)).url,
     })),
@@ -96,14 +104,16 @@ async function listFor(business, targets, now = new Date()) {
 
 // ─── Before it is paid for ─────────────────────────────────────
 
-/** What one sale of the item leaves: { each, order }, or null while the discount can't be worked out. */
+/** What one order of the item leaves: { each, order, off, pieces }, or null while the discount can't be worked out. */
 function eachOf(item, offer, margin) {
-  const order = Math.max(item.price_cents, offer?.min_purchase_cents || 0);
+  // A coupon with a smallest order takes that many of the item: they come off what is left.
+  const pieces = Math.max(1, Math.ceil((offer?.min_purchase_cents || 0) / item.price_cents));
+  const order = pieces * item.price_cents;
   let off = 0;
   if (offer?.discount_type === 'percentage') off = Math.min(Math.round((order * offer.discount_value) / 100), offer.max_discount_cents || Infinity);
   else if (offer?.discount_type === 'fixed') off = Math.min(offer.discount_value, order);
   else if (offer) return null;
-  return { order, off, each: Math.round((order * margin) / 100) - off };
+  return { order, off, pieces, each: Math.round((order * margin) / 100) - off };
 }
 
 /**
@@ -111,7 +121,7 @@ function eachOf(item, offer, margin) {
  * be said: no margin yet, a free item, or no count.
  */
 function coverFor(item, offer, margin, highCost) {
-  if (!item || item.sold_out || item.left === null || !margin) return null;
+  if (!item || item.sold_out || item.left === null || !(item.price_cents > 0) || !margin) return null;
   const sale = eachOf(item, offer, margin);
   if (!sale) return null;
   const at = sale.off ? `at ${short(sale.off)} off` : 'at full price';
@@ -119,12 +129,14 @@ function coverFor(item, offer, margin, highCost) {
     return { text: 'More sales wouldn’t cover it.', sub: `A ${short(sale.order)} order ${at} leaves you nothing after your costs. A smaller discount, or full price, changes that.`, tone: 'warning' };
   }
   const needed = Math.max(1, Math.ceil(highCost / sale.each));
-  const keeps = `You keep about ${cash(sale.each)} of a ${short(sale.order)} order ${at}.`;
-  if (needed <= item.left) return { text: `About ${plural(needed, 'extra sale')} would cover it, and you have ${num(item.left)} left.`, sub: keeps, tone: 'success' };
-  const most = Math.floor((sale.each * item.left) / 100) * 100;
+  const keeps = `You keep about ${cash(sale.each)} of a ${short(sale.order)} order ${at}.${sale.pieces === 1 ? '' : ` The coupon starts at ${short(offer.min_purchase_cents)}, so an order is ${num(sale.pieces)} of them.`}`;
+  const all = sale.pieces === 1 ? 'Selling all of them' : 'What you have left';
+  const sales = sale.pieces === 1 ? plural(needed, 'extra sale') : `${plural(needed, 'extra order')} of ${num(sale.pieces)}`;
+  if (needed * sale.pieces <= item.left) return { text: `About ${sales} would cover it, and you have ${num(item.left)} left.`, sub: keeps, tone: 'success' };
+  const most = Math.floor((sale.each * Math.floor(item.left / sale.pieces)) / 100) * 100;
   return {
-    text: `It would take about ${plural(needed, 'extra sale')} to cover it, and you have ${num(item.left)} left.`,
-    sub: `${keeps} ${most >= MIN_BUDGET_CENTS ? `Selling all of them would cover about ${short(most)} of mail.` : 'Selling all of them wouldn’t cover a mailing. A free note to your customers costs nothing.'}`,
+    text: `It would take about ${sales} to cover it, and you have ${num(item.left)} left.`,
+    sub: `${keeps} ${most >= MIN_BUDGET_CENTS ? `${all} would cover about ${short(most)} of mail.` : `${all} wouldn’t cover a mailing. A free note to your customers costs nothing.`}`,
     tone: 'warning',
   };
 }
@@ -133,7 +145,7 @@ function coverFor(item, offer, margin, highCost) {
 function checksFor(item, pauses) {
   const mind = (title, body) => ({ ok: false, title, body, action: null });
   if (!item) return [mind('This item isn’t in your storefront any more', 'Choose another one, or write this mail without an item.')];
-  if (item.sold_out) return [mind(`${item.name} is sold out`, 'Add to its stock before you send this.')];
+  if (item.sold_out) return [mind(`${item.name} ${gone(item).why}`, `${gone(item).todo} before you send this.`)];
   return [
     item.old_count ? mind(`Do you still have ${num(item.left)} of ${item.name}?`, 'That count is over a week old. Check it before you pay.') : null,
     pauses ? { ok: true, title: `Pauses by itself when ${item.name} sells out`, body: null, action: null }
@@ -229,7 +241,7 @@ async function tellPaused(campaign, item) {
   if (!ownerId) return;
   await require('../notificationService').createNotification({
     userId: ownerId, type: 'business_mail_campaign', title: 'Your mail campaign is paused',
-    body: `${item?.name || 'Its item'} is sold out, so "${campaign.name}" stopped charging for reads. Add to its stock and resume it, or end it to get the rest back.`,
+    body: `${item?.name || 'Its item'} ${gone(item).why}, so "${campaign.name}" stopped charging for reads. ${gone(item).todo} and resume it, or end it to get the rest back.`,
     icon: '✉️', link: `/app/businesses/${campaign.business_user_id}/dashboard?tab=mail`,
     metadata: { campaign_id: campaign.id, business_id: campaign.business_user_id },
     idempotencyKey: `mail_campaign_sold_out:${campaign.id}:${item?.updated_at || 'gone'}`,
@@ -253,7 +265,7 @@ async function pauseSoldOut() {
       try {
         if (!await shared.moveCampaign(campaign.id, 'active', 'paused')) continue;
         paused += 1;
-        await tellPaused(campaign, item);
+        await tellPaused(campaign, item ? { ...shown(item), updated_at: item.updated_at } : null);
       } catch (err) {
         logger.warn('mailCampaigns.sold_out_pause_failed', { campaignId: campaign.id, error: err.message });
       }
@@ -261,4 +273,4 @@ async function pauseSoldOut() {
   }
 }
 
-module.exports = { listFor, itemFor, coverFor, checksFor, resultsFor, pauseSoldOut, ordinaryDays };
+module.exports = { gone, listFor, itemFor, coverFor, checksFor, resultsFor, pauseSoldOut, ordinaryDays };

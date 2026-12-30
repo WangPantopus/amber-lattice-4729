@@ -190,7 +190,10 @@ function stateOf(c) {
   if (budget?.refund_note) {
     return { title: budget.refund_note, body: 'We still owe it to you, and someone at Pantopus is looking at it.' };
   }
-  if (status === 'paused' && c.item?.sold_out) return { title: 'No new reads are charged.', body: `${c.item.name} is sold out. Add to its stock to resume, or end it to get the rest back.` };
+  if (status === 'paused' && c.item?.sold_out) {
+    const { why, todo } = require('../mailCampaigns/remaining').gone(c.item);
+    return { title: 'No new reads are charged.', body: `${c.item.name} ${why}. ${todo} to resume, or end it to get the rest back.` };
+  }
   if (status === 'paused') return { title: 'No new reads are charged.', body: c.coupon && until ? `Coupons already clipped still work through ${until}.` : 'Resume whenever you like.' };
   if (status === 'budget_exhausted') {
     return { title: 'Every read you paid for has happened.', body: `${c.coupon ? 'Clipped coupons still work. ' : ''}A home can still open it, and that costs you nothing.` };
