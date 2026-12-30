@@ -76,7 +76,8 @@ final class OrderTrackerModel {
             try? await Task.sleep(for: .seconds(order?.status == .pendingPayment ? 4 : isMoving ? 12 : 30))
             guard !Task.isCancelled else { return }
             // Picked up long ago, and a refund may still be waiting for the business or for Stripe.
-            let waits = order?.help?.state == .asked || order?.help?.state == .agreed
+            // Or it ended, and its card is still being settled.
+            let waits = order?.help?.state == .asked || order?.help?.state == .agreed || order.map(OrderMoneyWords.isSettling) == true
             if !isHidden, isMoving || waits { await read() }
         }
     }

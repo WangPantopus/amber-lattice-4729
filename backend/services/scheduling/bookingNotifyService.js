@@ -679,4 +679,14 @@ async function sendBookingReminder({ booking: given, eventType, page, kind, offs
   }
 }
 
-module.exports = { notifyBookingEvent, notifyNewTimeAnswer, notifyBookingReassigned, sendBookingReminder, businessNameOf, formatWhen, hostBookingLink, _internal: { bookingEmailHtml, buildBookingIcs } };
+/** Link to the ordinary public service only. A waitlist notice carries no hold or guest management token. */
+function waitlistNotice(pageSlug, eventSlug) {
+  const link = `/book/${encodeURIComponent(pageSlug)}/${encodeURIComponent(eventSlug)}`;
+  const target = new URL(link, process.env.PUBLIC_WEB_URL || APP_URL);
+  const title = 'A time opened up';
+  const body = 'Check the available times. You still need to book your visit.';
+  const html = `<p>${escapeHtml(body)}</p><p><a href="${escapeHtml(target.href)}">See available times</a></p>`;
+  return { title, body, link, html };
+}
+
+module.exports = { waitlistNotice, notifyBookingEvent, notifyNewTimeAnswer, notifyBookingReassigned, sendBookingReminder, businessNameOf, formatWhen, hostBookingLink, _internal: { bookingEmailHtml, buildBookingIcs } };

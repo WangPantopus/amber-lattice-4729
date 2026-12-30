@@ -105,9 +105,9 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
   const handleSend = useCallback(() => {
     const text = input.trim();
     if (!text || isStreaming || deleting) return;
+    if (!sendMessage(text)) return;
     setInput('');
     setLead(null);
-    sendMessage(text);
   }, [input, isStreaming, deleting, sendMessage]);
 
   const handleKeyDown = useCallback(
@@ -234,7 +234,7 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
         ))}
 
         {error && (
-          <div className="mx-auto max-w-md px-4 py-2.5 rounded-xl bg-red-50 text-red-700 text-sm text-center">
+          <div role="alert" className="mx-auto max-w-md px-4 py-2.5 rounded-xl bg-red-50 text-red-700 text-sm text-center">
             {error}
           </div>
         )}

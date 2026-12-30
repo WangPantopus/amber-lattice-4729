@@ -383,10 +383,45 @@ async function close(order, to, { from, patch = {}, by }) {
   const moved = await transition(order.id, from, to, patch);
   if (!moved.ok) throw moved.error === 'ORDER_NOT_FOUND' ? notFound() : moved.error === 'COUNTER_PAID' ? counterPaid(moved.order) : closedError(moved.current_status);
   if (moved.changed) {
-    await payments.settleClosed(moved.order);
-    await events.closed(moved.order, { by }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
+    const settled = await payments.settleEnded(moved.order);
+    await events.closed(moved.order, { by, settled }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
   }
   return moved.order;
+}
+
+/**
+ * A checkout for a later pickup time that was started with a coupon, before those were refused (pricing.couponFor). Nobody can keep
+ * the coupon until the shop answers, so it goes no further: it ends here, and its card and coupon are settled as for any order that
+ * ended (settleClosed; the sweeper goes on with what couldn't be). One that was already sent, or whose money is in, stays as it is.
+ */
+const couponForLater = (order) => order.status === 'pending_payment' && Boolean(order.scheduled_for_at && order.coupon_redemption_id);
+const endCouponForLater = (order) => endForCoupon(order, "Your coupon can't be used for a later pickup time yet");
+
+/** A checkout that can't go on with its coupon ends unsent: the shop never hears of it. Answers the order as it stands. */
+async function endForCoupon(order, why) {
+  logger.info('businessOrders.checkout_ended_for_coupon', { orderId: order.id });
+  try {
+    return await close(order, 'cancelled', { from: ['pending_payment'], by: 'checkout', patch: { decline_reason: why } });
+  } catch (err) {
+    if (err.code !== 'ORDER_ALREADY_CLOSED') throw err;
+    return (await readOrder(order.id)) || order;
+  }
+}
+
+/** What is known of its card and coupon once it ended: never a word on money or a coupon that wasn't confirmed. */
+async function couponEndedError(order) {
+  const { readRedemption } = require('../coupons/offerRedemptions');
+  const [payment, redemption] = await Promise.all([
+    order.payment_id ? payments.readPayment(order.payment_id).catch(() => undefined) : null,
+    readRedemption(order.coupon_redemption_id).catch(() => null),
+  ]);
+  // No payment was ever started, or its hold is confirmed gone. One that is named and can't be found is not known.
+  const status = order.payment_id ? payment?.payment_status : 'canceled';
+  const card = status === 'canceled' ? 'Nothing was charged.' : status === 'refunded_full' ? 'Your payment went back to your card.'
+    : "We're still settling your card. Open the order to see how it stands.";
+  const saved = redemption?.status === 'clipped' ? ' Your coupon stays saved.' : '';
+  return fail(409, 'COUPON_INVALID', `Your coupon can't be used for a later pickup time yet. ${card}${saved}`,
+    { details: { reason: 'not_for_later', order_id: order.id } });
 }
 
 // ── Create ───────────────────────────────────────────────────
@@ -396,18 +431,42 @@ function viewerFrom(user, guest, receipt) {
   return guestCheckout.guestPayer(guest, receipt);
 }
 
+/** Whether a request names the very coupon an order was placed with, or none where it has none: two can take the same off. */
+async function sameCoupon(order, body, { businessUserId, buyerId }) {
+  const { offer_redemption_id: id = null, offer_delivery_id: deliveryId = null, coupon_code: code = null } = body;
+  if (!order.coupon_redemption_id) return !id && !deliveryId && !code;
+  if (id) return id === order.coupon_redemption_id;
+  if (deliveryId) return (await require('../coupons/offerRedemptions').readRedemption(order.coupon_redemption_id))?.delivery_id === deliveryId;
+  if (!code) return false;
+  try {
+    return await require('../coupons/savedCoupons').couponFrom({ offer_code: code }, { businessUserId, buyerId }) === order.coupon_redemption_id;
+  } catch (err) {
+    if (err.statusCode && err.statusCode < 500) return false;
+    throw err;
+  }
+}
+
 /**
  * The order this buyer's same request already made at this business, or null. A request id used before by someone
- * else, or by this buyer for another bag, is refused (ORDER_REQUEST_REUSED), as the database would.
+ * else, or by this buyer for another bag, is refused (ORDER_REQUEST_REUSED), as the database would. Its own buyer is told which
+ * one and how far it is, and a guest what opens it: whoever has the request id is the browser that made it.
  */
-async function earlierRequest(businessUserId, body, viewer, mode, want = null) {
+async function earlierRequest(ctx, body, viewer, mode, want = null, token = null) {
+  const businessUserId = ctx.business.id;
   const { data: order, error } = await supabaseAdmin.from('BusinessOrder').select('*')
     .eq('business_user_id', businessUserId).eq('client_request_id', String(body.client_request_id).toLowerCase()).maybeSingle();
   if (error) throw unavailable();
   if (!order) return null;
-  const reused = (orderId) => fail(409, 'ORDER_REQUEST_REUSED', 'This order was already started with a different bag. Start again.', { details: { order_id: orderId } });
+  const reused = (orderId, more = {}) => fail(409, 'ORDER_REQUEST_REUSED', 'This order was already started with a different bag. Start again.', { details: { order_id: orderId, ...more } });
   const theirs = viewer.id ? order.customer_user_id === viewer.id : !order.customer_user_id && order.guest_token_hash === viewer.guest.hash;
   if (!theirs) throw reused(null);
+  const another = () => reused(order.id, {
+    current_status: order.status,
+    payment_mode: order.payment_mode,
+    ...(token ? { guest_receipt_token: token } : {}),
+  });
+  // Typed again for another address, it would send that order's receipt to the first one.
+  if (viewer.guest && String(order.guest_email || '').toLowerCase() !== String(viewer.guest.email || '').toLowerCase()) throw another();
   const bag = pricing.bagFrom(body.items);
   const lines = (await views.itemsOf([order.id])).get(order.id) || [];
   const key = (id, quantity, options, note) => JSON.stringify([String(id).toLowerCase(), quantity, [...options].map((o) => String(o).split(':').pop()).sort(), note || null]);
@@ -415,12 +474,16 @@ async function earlierRequest(businessUserId, body, viewer, mode, want = null) {
   const kept = lines.map((l) => key(l.catalog_item_id, l.quantity, (l.selected_modifiers || []).map((m) => m.option_id), l.item_note)).sort();
   const sameTotal = body.expected_total_cents === undefined || body.expected_total_cents === null || Number(body.expected_total_cents) === order.total_cents;
   const sameTip = mode !== 'prepaid' || Number(body.tip_cents || 0) === (order.tip_cents || 0);
+  // Where it is picked up, as the request names it or as it is without a word, and the note the business reads.
+  const place = body.location_id ? String(body.location_id).toLowerCase() : (await pickupLocation(ctx, null))?.id || null;
+  const sameWords = String(order.customer_note || '').trim() === String(body.customer_note || '').trim();
   // The pickup window whole, as place_scheduled_business_order compares it: its end too, where the request sent one.
   const sameTime = (order.scheduled_for_at ? Date.parse(order.scheduled_for_at) : null) === (want ? want.startMs : null)
     && (!want || want.endMs === null || (order.pickup_window_end_at ? Date.parse(order.pickup_window_end_at) : null) === want.endMs);
-  if (order.payment_mode !== mode || !sameTotal || !sameTip || !sameTime || JSON.stringify(sent) !== JSON.stringify(kept)) throw reused(order.id);
-  // The same reward and the same gift card, too: either would make it another order.
-  if (!tender.sameAsk(order, body) || !(await tender.sameCard(order, body))) throw reused(order.id);
+  if (order.payment_mode !== mode || !sameTotal || !sameTip || !sameTime || !sameWords || place !== (order.location_id || null) || JSON.stringify(sent) !== JSON.stringify(kept)) throw another();
+  // The same coupon, reward and gift card, too: any of them would make it another order.
+  if (!(await sameCoupon(order, body, { businessUserId, buyerId: viewer.id }))) throw another();
+  if (!tender.sameAsk(order, body) || !(await tender.sameCard(order, body))) throw another();
   return order;
 }
 
@@ -454,14 +517,23 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   const giftCardsOn = await require('./giftCards').enabledFor(viewer.id ? viewer : null);
   const answer = async (order, status, sheet = null) => {
     const fresh = (await readOrder(order.id)) || order;
-    const [view] = await views.buyerViews([fresh], { giftCards: giftCardsOn, viewerId: viewer.id });
-    return { status, body: { order: token ? views.withoutPickup(view) : view, payment: sheet ? await payments.sheet(sheet.payment, sheet.clientSecret) : null, guest_receipt_token: token } };
+    // A guest's checkout shows the bag they just typed. Once it was sent, or ended, a repeat of the request shows what their link
+    // alone does: whoever has this request may not read the email it was ordered with.
+    const [view] = token && fresh.status !== 'pending_payment' ? [await outlineForGuest(fresh)]
+      : await views.buyerViews([fresh], { giftCards: giftCardsOn, viewerId: viewer.id });
+    return { status, body: { order: token && fresh.status === 'pending_payment' ? views.withoutPickup(view) : view, payment: sheet ? await payments.sheet(sheet.payment, sheet.clientSecret) : null, guest_receipt_token: token } };
   };
 
   // The same request again (a lost answer, a second tap) answers the order it already made, before anything is
   // checked anew: its own stock, coupon and open-order count would otherwise be read as someone else's.
-  const earlier = await earlierRequest(businessUserId, body, viewer, mode, want);
+  const earlier = await earlierRequest(ctx, body, viewer, mode, want, token);
   if (earlier) {
+    if (couponForLater(earlier)) {
+      // Never its card form again. One whose money came in meanwhile is an order, and is answered as one.
+      const now = await markAuthorized(earlier, { source: 'replay' });
+      if (!views.RELEASED.includes(now.status)) return answer(now, 200);
+      throw await couponEndedError(now);
+    }
     if (mode === 'prepaid' && earlier.status === 'pending_payment' && earlier.payment_id) return pickUp(earlier, answer);
     if (!(mode === 'prepaid' && earlier.status === 'pending_payment')) return answer(earlier, 200);
     // Its payment was never started (the first try stopped in between): it is started now, for the order as it was
@@ -533,7 +605,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
     tender.assertDueSeen(body, { giftCard: priced.giftCard, totalCents: priced.totalCents });
   } catch (err) {
     // Unless it went to this very request: another copy of it was placed since it was looked for above.
-    const made = attempt < 2 ? await earlierRequest(businessUserId, body, viewer, mode, want) : null;
+    const made = attempt < 2 ? await earlierRequest(ctx, body, viewer, mode, want, token) : null;
     if (made && !views.RELEASED.includes(made.status)) return create(businessUserId, body, user, { network, attempt: attempt + 1 });
     throw err;
   }
@@ -597,10 +669,13 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
     throw unavailable("We couldn't place this order. Please try again.");
   }
   let order = placed.order;
-  // The database answered an order this request id made before (two sends that crossed): it must be for the same
-  // pickup time. An order for now is placed by a function that does not compare pickup times, so it is compared here.
-  if (placed.replayed && (order.scheduled_for_at ? Date.parse(order.scheduled_for_at) : null) !== (want ? want.startMs : null)) {
-    throw fail(409, 'ORDER_REQUEST_REUSED', 'This order was already started with a different bag. Start again.', { details: { order_id: order.id } });
+  // The database answered an order this request id made before (two sends that crossed). It compares less than is compared above, so
+  // that is done for this one too, before anything is set aside or asked of a card.
+  if (placed.replayed) order = await earlierRequest(ctx, body, viewer, mode, want, token) || order;
+  // What shows that Pantopus brought them, noted beside the order and used for nothing yet. Nobody waits for it.
+  if (!placed.replayed) {
+    void require('./saleOrigin').observe({ kind: 'order', saleId: order.id, at: order.created_at, businessId: businessUserId, userId: viewer.id || null,
+      locationId: order.location_id, wayIn: priced.wayIn, discovered: pricing.DISCOVERED.has(priced.wayIn), mark: body.origin_mark, coupon: priced.coupon });
   }
   if (slot && !order.scheduled_for_at) {
     // The pickup time was not kept: never an order for now by mistake.
@@ -639,7 +714,11 @@ const giftCardsOff = (body) => invalid(body.gift_card_id ? 'gift_card_id' : 'gif
 /** An order whose card payment was already started: its payment sheet again, or the order as Stripe says it now stands. */
 async function pickUp(order, answer) {
   const again = await payments.resume(order);
-  if (again) return answer(order, 200, again);
+  if (again) {
+    // The payment sheet opens again only with the coupon still kept for it: its total counts on it.
+    await keepCoupon(order, again.payment);
+    return answer(order, 200, again);
+  }
   return answer(await markAuthorized(order, { source: 'replay' }), 200);
 }
 
@@ -686,13 +765,17 @@ async function startCard(placedOrder, { ctx, viewer, priced, basis, answer, stat
     logger.error('businessOrders.payment_not_started', { orderId: order.id, error: err.message });
     throw unavailable("We couldn't start the payment. Please try again.");
   }
-  const kept = await payments.holdCoupon(started.payment);
-  if (!kept.ok) {
-    await close(order, 'cancelled', { from: ['pending_payment'], by: 'checkout' }).catch(() => null);
-    if (kept.reason === 'unavailable') throw unavailable("We couldn't check your coupon. Please try again.");
-    throw fail(409, 'COUPON_INVALID', 'This coupon is being used somewhere else right now.', { details: { reason: kept.reason } });
-  }
+  await keepCoupon(order, started.payment, { started: true });
   return answer(order, status, started);
+}
+
+/** Keeps the coupon for this checkout, or ends the checkout and throws why. One that can't be checked ends only a new checkout. */
+async function keepCoupon(order, payment, { started = false } = {}) {
+  const kept = await payments.holdCoupon(payment);
+  if (kept.ok) return;
+  if (started || kept.reason !== 'unavailable') await close(order, 'cancelled', { from: ['pending_payment'], by: 'checkout' }).catch(() => null);
+  if (kept.reason === 'unavailable') throw unavailable("We couldn't check your coupon. Please try again.");
+  throw fail(409, 'COUPON_INVALID', 'This coupon is being used somewhere else right now.', { details: { reason: kept.reason } });
 }
 
 // ── The card is authorized ───────────────────────────────────
@@ -709,7 +792,11 @@ async function markAuthorized(order, { source = 'confirm' } = {}) {
     if (views.RELEASED.includes(order.status)) await payments.settleClosed(order);
     return order;
   }
-  if (tender.nothingDue(order)) {
+  if (couponForLater(order)) {
+    // Whoever asks (the page, Stripe, the sweeper): it isn't sent, unless its money is in already.
+    const status = order.payment_id ? await payments.authorization(order) : null;
+    if (!payments.isKept(status)) return endCouponForLater(order);
+  } else if (tender.nothingDue(order)) {
     // No card to wait for. It is sent only with its reward taken and its gift card's money set aside: both are
     // asked for again here (a repeat changes nothing), so an order that stopped half-way is never sent short.
     try {
@@ -720,7 +807,18 @@ async function markAuthorized(order, { source = 'confirm' } = {}) {
     }
   } else {
     const status = await payments.authorization(order);
-    if (!(status === 'authorized' || status === 'capture_pending' || payments.wasTaken(status))) return order;
+    // Money that went back, or is in dispute, makes no new order: it runs out as any unpaid checkout, and is settled as one.
+    if (!(status === 'authorized' || status === 'capture_pending' || payments.isKept(status))) return order;
+    if (status === 'authorized' && order.coupon_redemption_id) {
+      // Kept until the shop answers, before the shop hears of it. Gone to another purchase: the discounted total can't be charged,
+      // so nothing is sent. Can't be checked now: an error, never an answer, so that nobody takes
+      // the order for unpaid; whoever asks next (the page, Stripe, the sweeper) checks again.
+      const { settings } = await settingsOf.read(order.business_user_id);
+      const payment = await payments.readPayment(order.payment_id).catch(() => null);
+      const kept = payment ? await payments.holdCoupon(payment, Math.min(60, settings.accept_timeout_minutes + 10)) : { ok: false, reason: 'unavailable' };
+      if (!kept.ok && kept.reason === 'unavailable') throw unavailable("We couldn't check your coupon. Please try again in a moment.");
+      if (!kept.ok) return endForCoupon(order, 'Your coupon went to another purchase');
+    }
   }
   const ctx = await settingsOf.read(order.business_user_id);
   const moved = await transition(order.id, ['pending_payment'], 'placed', {
@@ -728,15 +826,17 @@ async function markAuthorized(order, { source = 'confirm' } = {}) {
     accept_deadline_at: order.scheduled_for_at ? await slots.acceptDeadline(order, ctx.settings)
       : new Date(Date.now() + ctx.settings.accept_timeout_minutes * 60 * 1000).toISOString(),
   });
+  if (!moved.ok && moved.error === 'COUPON_INVALID') {
+    // Its coupon could not be kept until the answer: nothing is sent at that total. Unless another try had sent it by then.
+    const now = await readOrder(order.id);
+    return now?.status === 'pending_payment' ? endForCoupon(now, 'Your coupon went to another purchase') : now || order;
+  }
   if (!moved.ok) {
     if (views.RELEASED.includes(moved.current_status) && moved.order) await payments.settleClosed(moved.order);
     return moved.order || order;
   }
   if (!moved.changed) return moved.order;
   logger.info('businessOrders.placed', { orderId: order.id, source });
-  const payment = await payments.readPayment(order.payment_id).catch(() => null);
-  // The coupon is held until the business answers.
-  if (payment) await payments.holdCoupon(payment, Math.min(60, ctx.settings.accept_timeout_minutes + 10)).catch(() => null);
   const tellPlaced = (placedOrder) => events.placed(placedOrder)
     .catch((err) => logger.warn('businessOrders.placed_events_skipped', { orderId: order.id, error: err.message }));
   if (ctx.settings.auto_accept_prepaid) {
@@ -788,8 +888,13 @@ async function accept(order, { actorId = null, prepMinutes = null, source = 'bus
     } catch (err) {
       if (err.captureRefused) {
         // Its coupon went to another purchase: the discounted total is never charged, and the order ends.
-        await close(order, 'declined', { from: ['placed'], patch: { decline_reason: 'The coupon on this order was no longer available.' }, by: 'business' }).catch(() => null);
-        throw closedError('declined');
+        await close(order, 'declined', { from: ['placed'], patch: { decline_reason: 'The coupon on this order was no longer available.' }, by: 'business' })
+          .catch((e) => logger.warn('businessOrders.not_ended_for_coupon', { orderId: order.id, error: e.message }));
+        // Answered from how it stands, never from what was tried: someone else may have accepted it, or ended it another way.
+        const now = await readOrder(order.id);
+        if (['accepted', 'preparing', 'ready', 'completed'].includes(now?.status)) return now;
+        if (views.RELEASED.includes(now?.status)) throw closedError(now.status);
+        throw unavailable("We couldn't answer this order. Please try again.");
       }
       if (err.statusCode === 503) throw err;
       logger.warn('businessOrders.capture_failed', { orderId: order.id, error: err.message });
@@ -947,17 +1052,9 @@ async function counterPayment(order, paid, { actorId }) {
   return done.order;
 }
 
-/** Support put a mistyped address right (routes/adminOrders.js). */
-async function correctGuestEmail(order, email) {
-  const saved = await transition(order.id, null, null, { guest_email: email });
-  if (!saved.ok) throw notFound();
-  await events.addressCorrected(saved.order);
-  return saved.order;
-}
-
 /** A new pickup code for the buyer; the one before stops working. */
-async function newPickupCode(order, { unlock = false } = {}) {
-  const now = await pickupCode.replace(order, { unlock });
+async function newPickupCode(order) {
+  const now = await pickupCode.replace(order);
   await events.helpChanged(now).catch(() => null);
   return now;
 }
@@ -1055,8 +1152,8 @@ async function cancelPaid(order, words, actorId) {
     ended = (noted.ok && noted.order) || moved.order;
   }
   // What a gift card paid of it goes back on the gift card, and its reward to the buyer's punch card.
-  await tender.settleClosed(ended);
-  await events.closed(ended, { by: 'business' }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
+  const restBack = await tender.settleClosed(ended);
+  await events.closed(ended, { by: 'business', settled: { card: 'refunded', restBack } }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
   return ended;
 }
 
@@ -1670,23 +1767,116 @@ async function sweepExpired({ limit = 50 } = {}) {
   return ended;
 }
 
+/** Where the n-th of so many equal parts of all ids begins. Ids are random, so each part holds about as many. */
+const partEdge = (n, parts) => `${Math.floor((n / parts) * 2 ** 32).toString(16).padStart(8, '0')}-0000-0000-0000-000000000000`;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Payments with nothing left to do for an ended order: let go, all returned, or never begun. */
+const SETTLED = ['canceled', 'refunded_full', 'none', 'setup_pending', 'ready_to_authorize'];
+/** What a person was told of within the day, and has in hand: part of it returned, in dispute, or paid out to the business already. */
+const IN_HAND = ['refunded_partial', 'disputed', 'transfer_pending', 'transferred'];
+
 /**
- * Card orders that ended in the last day whose payment is still neither let go nor returned (a Stripe call that
- * failed, a capture that crossed the end): settled now. Answers how many were looked at.
+ * Ended card orders whose payment is still neither let go nor returned, `older` than a day or not: settled now. Some can't be yet, so
+ * no run may stop at those: the ids are cut into parts of about `limit`, and each minute takes the next part whole. An older one has
+ * its turn once an hour, one that failed too. Answers how many were looked at.
  */
-async function sweepUnsettled({ limit = 50 } = {}) {
-  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*, payment:payment_id(payment_status)')
-    .eq('payment_mode', 'prepaid').in('status', views.RELEASED).not('payment_id', 'is', null)
-    .gte('closed_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).order('closed_at', { ascending: false }).limit(200);
-  if (error) throw new Error(error.message);
-  const open = (data || []).filter((o) => o.payment && !['canceled', 'refunded_full'].includes(o.payment.payment_status)).slice(0, limit);
-  for (const { payment: _payment, ...order } of open) await payments.settleClosed(order);
+async function settleTurn({ older, limit, now }) {
+  const dayAgo = new Date(now - DAY_MS).toISOString();
+  const ended = (columns, options) => {
+    const asked = supabaseAdmin.from('BusinessOrder').select(columns, options).eq('payment_mode', 'prepaid').in('status', views.RELEASED)
+      .not('payment.payment_status', 'in', `(${[...SETTLED, ...(older ? IN_HAND : [])].join(',')})`);
+    return older ? asked.lt('closed_at', dayAgo).is('payment.dispute_id', null) : asked.gte('closed_at', dayAgo);
+  };
+  const { count, error: countError } = await ended('id, payment:payment_id!inner(payment_status, dispute_id)', { count: 'exact', head: true });
+  if (countError) throw new Error(countError.message);
+  if (!count) return 0;
+  const rounds = older ? 60 : 1;
+  const parts = rounds * 2 ** Math.max(0, Math.ceil(Math.log2(count / (limit * rounds))));
+  const part = Math.floor(now / 60000) % parts;
+  const page = limit * 10;
+  let looked = 0;
+  for (let last = null; ;) {
+    let asked = ended('*, payment:payment_id!inner(payment_status, dispute_id)');
+    asked = last ? asked.gt('id', last) : asked.gte('id', partEdge(part, parts));
+    if (part + 1 < parts) asked = asked.lt('id', partEdge(part + 1, parts));
+    const { data, error } = await asked.order('id').limit(page);
+    if (error) throw new Error(error.message);
+    for (const { payment: _payment, ...order } of data || []) {
+      // One that fails is left for its next turn, and the ones after it have theirs now.
+      await payments.settleClosed(order)
+        .catch((err) => logger.warn('businessOrders.unsettled_order_failed', { orderId: order.id, error: err.message }));
+    }
+    looked += (data || []).length;
+    if ((data || []).length < page) return looked;
+    last = data[data.length - 1].id;
+  }
+}
+
+/**
+ * Card orders that ended with their payment still neither let go nor returned (a Stripe call that failed, a capture that crossed the
+ * end, a server that was away), however long ago. Answers how many were looked at.
+ */
+async function sweepUnsettled({ limit = 50, now = Date.now() } = {}) {
+  let looked = 0;
+  for (const older of [false, true]) {
+    looked += await settleTurn({ older, limit, now })
+      .catch((err) => { logger.warn('businessOrders.unsettled_sweep_failed', { older, error: err.message }); return 0; });
+  }
   // Ended orders that carried a reward or a gift card are settled again too (a step that failed is finished now).
   await tender.sweepClosed().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
   await tender.sweepAccepted().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
   // And a sale that never reached the buyer's punch card (no gift card on the order, so nothing above finds it).
   await tender.sweepStamps().catch((err) => logger.warn('businessOrders.stamp_sweep_failed', { error: err.message }));
-  return open.length;
+  return looked;
+}
+
+/** Whether an ended order's own payment still holds its coupon, or used it, though that payment came to nothing. */
+function couponStillOut({ payment, coupon, payment_id: paymentId }) {
+  if (coupon.status === 'reserved') return Boolean(payment.stripe_payment_intent_id) && coupon.reserved_payment_intent_id === payment.stripe_payment_intent_id;
+  return payment.payment_status === 'refunded_full' && coupon.status === 'redeemed' && coupon.payment_id === paymentId;
+}
+
+/**
+ * The coupon of an ended card order whose hold was let go, or whose money all went back, however long ago: when only the coupon's own
+ * step failed, it is seen to again (offerRedemptions.recoverOrderCoupon asks no card company). Some can never come back, as when the
+ * offer has run out, so no run may stop at those: the ids are cut into as many equal parts as it takes to read about `size` at a time,
+ * and each minute takes the next part whole. Every order gets its turn, whatever was restarted in between. Answers how many came back.
+ */
+async function sweepCoupons({ size = 200, page = 500, now = Date.now() } = {}) {
+  const ended = (columns, options) => supabaseAdmin.from('BusinessOrder').select(columns, options)
+    .eq('payment_mode', 'prepaid').in('status', views.RELEASED).not('coupon_redemption_id', 'is', null)
+    .in('payment.payment_status', ['canceled', 'refunded_full']).is('payment.dispute_id', null).in('coupon.status', ['reserved', 'redeemed']);
+  const columns = 'id, payment_id, coupon_redemption_id, payment:payment_id!inner(payment_status, stripe_payment_intent_id, dispute_id), '
+    + 'coupon:coupon_redemption_id!inner(status, reserved_payment_intent_id, payment_id)';
+  const { count, error: countError } = await ended(columns, { count: 'exact', head: true });
+  if (countError) throw new Error(countError.message);
+  if (!count) return 0;
+  // Ids are random, so equal parts hold about as many each. One coupon can have many old orders, though, so a part is read to its end,
+  // page by page.
+  // The number of parts only doubles or halves, so it seldom changes; an order whose turn that moves has it in the next round.
+  const parts = 2 ** Math.max(0, Math.ceil(Math.log2(count / size)));
+  const part = Math.floor(now / 60000) % parts;
+  let back = 0;
+  for (let last = null; ;) {
+    let asked = ended(columns);
+    if (part + 1 < parts) asked = asked.lt('coupon_redemption_id', partEdge(part + 1, parts));
+    asked = last ? asked.or(`coupon_redemption_id.gt.${last.coupon_redemption_id},and(coupon_redemption_id.eq.${last.coupon_redemption_id},id.gt.${last.id})`)
+      : asked.gte('coupon_redemption_id', partEdge(part, parts));
+    const { data, error } = await asked.order('coupon_redemption_id').order('id').limit(page);
+    if (error) throw new Error(error.message);
+    for (const order of (data || []).filter(couponStillOut)) {
+      try {
+        if (await require('../coupons/offerRedemptions').recoverOrderCoupon({
+          orderId: order.id, paymentId: order.payment_id, redemptionId: order.coupon_redemption_id,
+        })) back += 1;
+      } catch (err) {
+        logger.warn('businessOrders.coupon_sweep_failed', { orderId: order.id, error: err.message });
+      }
+    }
+    if (!data || data.length < page) return back;
+    last = data[data.length - 1];
+  }
 }
 
 /**
@@ -1718,8 +1908,8 @@ async function sweepStale({ limit = 50 } = {}) {
 }
 
 module.exports = {
-  preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, handOver, counterPayment, newPickupCode, correctGuestEmail, decline, buyerCancel, expire, cancelRefunded, refund,
+  preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, handOver, counterPayment, newPickupCode, decline, buyerCancel, expire, cancelRefunded, refund,
   quickStockToggle, listForBusiness, viewForBusiness, orderOfBusiness, listMine, orderOfBuyer, orderOfReceipt, viewForBuyer, outlineForGuest, readOrder,
-  dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepScheduledPrep, sweepStale, pickupSlots, context, lowStock,
+  dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepCoupons, sweepScheduledPrep, sweepStale, pickupSlots, context, lowStock,
   pickupReason, DECLINE_WORDS, refundedSince,
 };

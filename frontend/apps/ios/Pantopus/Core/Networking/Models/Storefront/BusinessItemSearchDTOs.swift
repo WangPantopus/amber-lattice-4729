@@ -43,12 +43,47 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
     public let items: [Item]
     public let total: Int
     public let hasMore: Bool
+    /// Fewer than three of all of them can still be had.
+    public let few: Bool
+    /// Then, the words ask for a kind of business ("dentist"), which a list of businesses answers better.
+    public let namesBusiness: Bool
+    /// Asked for (`shops=1`) with few found: shops near there that may carry it. Nil while the business map is off.
+    public let shops: [Shop]?
+    /// They were asked for and couldn't be read, which isn't the same as none.
+    public let shopsUnread: Bool
+
+    /// A shop of the business map: where to look, never what it has or what that costs.
+    public struct Shop: Decodable, Sendable, Hashable, Identifiable {
+        public let id: String
+        public let name: String
+        public let category: String?
+        public let lat: Double
+        public let lng: Double
+        public let distanceMiles: Double
+        public let openNow: Bool?
+        public let website: String?
+        public let phone: String?
+        /// The day its listing was last renewed ("2025-08-19").
+        public let listedOn: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case id, name, category, lat, lng, website
+            case distanceMiles = "distance_miles"
+            case openNow = "open_now"
+            case phone = "phone_e164"
+            case listedOn = "listed_on"
+        }
+    }
 
     public struct Item: Decodable, Sendable, Hashable, Identifiable {
         public let match: MatchedCatalogItemDTO
         public let description: String?
         public let imageURL: String?
         public let canAskQuote: Bool
+        /// The shop counted it by hand a while ago, and it may have run out since.
+        public let stockUnsure: Bool
+        /// Searched with a time ("quiche by 5 pm"): when it can be picked up, in words.
+        public let readyText: String?
         public let business: Business
 
         public var id: String {
@@ -59,6 +94,8 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
             case description, business
             case imageURL = "image_url"
             case canAskQuote = "can_ask_quote"
+            case stockUnsure = "stock_unsure"
+            case readyText = "ready_text"
         }
 
         public init(from decoder: any Decoder) throws {
@@ -67,6 +104,8 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
             description = c.lenient(String.self, forKey: .description)
             imageURL = c.lenient(String.self, forKey: .imageURL)
             canAskQuote = c.lenient(Bool.self, forKey: .canAskQuote) ?? false
+            stockUnsure = c.lenient(Bool.self, forKey: .stockUnsure) ?? false
+            readyText = c.lenient(String.self, forKey: .readyText)
             business = try c.decode(Business.self, forKey: .business)
         }
     }
@@ -79,9 +118,16 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
         public let reviewCount: Int
         public let distanceMiles: Double?
         public let openNow: Bool?
+        /// The nearest of its places that sells the thing, which the distance and the hours are about ("East, Washougal").
+        /// Nil for a business with one place.
+        public let placeName: String?
+
+        private struct Place: Decodable {
+            let name: String?
+        }
 
         private enum CodingKeys: String, CodingKey {
-            case id, name, verified
+            case id, name, verified, location
             case averageRating = "average_rating"
             case reviewCount = "review_count"
             case distanceMiles = "distance_miles"
@@ -97,12 +143,15 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
             reviewCount = c.lenient(Int.self, forKey: .reviewCount) ?? 0
             distanceMiles = c.lenient(Double.self, forKey: .distanceMiles)
             openNow = c.lenient(Bool.self, forKey: .openNow)
+            placeName = c.lenient(Place.self, forKey: .location)?.name
         }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case items, total
+        case items, total, few, shops
         case hasMore = "has_more"
+        case shopsUnread = "shops_unread"
+        case namesBusiness = "names_business"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -110,6 +159,10 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
         items = c.lossyList(Item.self, forKey: .items)
         total = c.lenient(Int.self, forKey: .total) ?? items.count
         hasMore = c.lenient(Bool.self, forKey: .hasMore) ?? false
+        few = c.lenient(Bool.self, forKey: .few) ?? false
+        namesBusiness = c.lenient(Bool.self, forKey: .namesBusiness) ?? false
+        shops = c.contains(.shops) ? c.lossyList(Shop.self, forKey: .shops) : nil
+        shopsUnread = c.lenient(Bool.self, forKey: .shopsUnread) ?? false
     }
 }
 

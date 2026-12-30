@@ -24,6 +24,12 @@ data class StorefrontCommerceDto(
     /** It takes orders for a later day too, also while it is closed; null from a server without them (Wave 1). */
     @Json(name = "scheduled_pickup_enabled") val scheduledPickupEnabled: Boolean? = null,
     @Json(name = "max_schedule_days") val maxScheduleDays: Int? = null,
+    /** How long before a chosen time it has to be ordered. */
+    @Json(name = "min_schedule_lead_minutes") val minScheduleLeadMinutes: Int? = null,
+    /** A card order is accepted, and charged, the moment it arrives: it can't be called off after that. */
+    @Json(name = "accepts_at_once") val acceptsAtOnce: Boolean? = null,
+    /** The items, or what of them can be ordered, couldn't be read this time: not a shop with nothing to sell. */
+    @Json(name = "catalog_unread") val catalogUnread: Boolean? = null,
 )
 
 /** One pickup window a customer can order for (`GET /api/businesses/:businessId/pickup-slots`). */

@@ -38,7 +38,7 @@ final class CrewDayCardFlow {
         } catch {
             problem = CrewDayErrors.message(error)
             // Another card is needed: the sheet is for a new one again.
-            if ["CARD_DECLINED", "PAYMENT_METHOD_INVALID"].contains(CrewDayErrors.code(error) ?? "") { saved = nil }
+            if ["CARD_DECLINED", "PAYMENT_METHOD_INVALID", "EXTRA_CARD_FAILED"].contains(CrewDayErrors.code(error) ?? "") { saved = nil }
             return nil
         }
     }

@@ -148,6 +148,7 @@ fun BusinessCatalogScreen(
             editorTarget = CatalogEditorTarget.Edit(row)
         }
     }
+    var linkedId by rememberSaveable { mutableStateOf<String?>(null) }
     var showsCategories by remember { mutableStateOf(false) }
     var showsBooking by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<BusinessCatalogItemRow?>(null) }
@@ -302,6 +303,7 @@ fun BusinessCatalogScreen(
                                     editorTarget = CatalogEditorTarget.Copy(row)
                                 }.takeIf { canEditItems },
                             onStatus = if (canEditItems) viewModel::setStatus else null,
+                            onLink = commerce?.let { { row: BusinessCatalogItemRow -> linkedId = row.id } },
                             places = places,
                         ),
                     accessNotice = { accessNotice(null) },
@@ -313,6 +315,16 @@ fun BusinessCatalogScreen(
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 88.dp),
             )
         }
+    }
+
+    (state as? BusinessCatalogUiState.Loaded)?.content?.items?.firstOrNull { it.id == linkedId }?.let { row ->
+        CatalogItemLinkSheet(
+            row = row,
+            pageUrl = commerce?.pageUrl,
+            takesOrders = commerce?.orderingEnabled == true,
+            onCopied = { viewModel.showNotice("Link copied.") },
+            onDismiss = { linkedId = null },
+        )
     }
 
     if (showsBooking) {
@@ -565,6 +577,7 @@ private fun CatalogList(
                         onMove = onMove?.takeIf { filter.isWhole }?.let { move -> { direction -> move(row.id, direction) } },
                         onCopy = more.onCopy?.let { copy -> { copy(row) } },
                         onStatus = more.onStatus?.let { set -> { status -> set(row, status) } },
+                        onLink = more.onLink?.let { open -> { open(row) } },
                         onDelete = onRequestDelete?.let { archive -> { archive(row) } },
                         storefront = storefront,
                         places = more.places,

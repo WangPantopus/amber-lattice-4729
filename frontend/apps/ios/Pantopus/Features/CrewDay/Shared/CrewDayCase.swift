@@ -1,0 +1,203 @@
+//
+//  CrewDayCase.swift
+//  Pantopus
+//
+//  A report from both sides: what the crew offers, the household's answer, what happened so far and where the money stands.
+//  The household says yes or no; Pantopus support decides what stays open, and either side can appeal that once.
+//
+
+import SwiftUI
+
+/// What happened so far, oldest first, and the money. Nothing here decides anything.
+struct CrewDayCaseHistory: View {
+    let problem: CrewDayProblemDTO
+
+    var body: some View {
+        if !problem.history.isEmpty || problem.moneyText != nil {
+            CrewDayPanel(title: "What happened", identifier: "crewDay.case.history") {
+                ForEach(Array(problem.history.enumerated()), id: \.offset) { _, entry in
+                    VStack(alignment: .leading, spacing: 2) {
+                        CrewDayWords(text: entry.text)
+                        Text(entry.atText).scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                if let money = problem.moneyText, !money.isEmpty { CrewDayQuietLine(icon: .creditCard, text: money) }
+            }
+        }
+    }
+}
+
+/// Damage the crew noted before it touched anything, as both sides read it.
+struct CrewDayDamageNoted: View {
+    let damage: CrewDayDamageDTO?
+
+    var body: some View {
+        if let damage, !damage.note.isEmpty {
+            CrewDayPanel(title: "Damage that was already here", identifier: "crewDay.damage.card") {
+                CrewDayWords(text: damage.note)
+                CrewDayPhotoGrid(photos: damage.photos, label: "Photo of the damage")
+            }
+        }
+    }
+}
+
+/// What the crew offers, as either side reads it.
+struct CrewDayCaseOffer: View {
+    let problem: CrewDayProblemDTO
+    let offer: CrewDayProblemDTO.Offer
+    /// The household's side: "they" is the crew.
+    let isHousehold: Bool
+    /// The visit is paid, so what an open offer takes off would come back.
+    let isPaid: Bool
+
+    private var isOpen: Bool {
+        offer.status == "open"
+    }
+
+    private var title: String {
+        let they = isOpen ? "They offer" : "They offered"
+        return switch offer.kind {
+        case "finish": isHousehold ? "\(they) to come back" : "You offered to come back"
+        case "lower_price": isHousehold ? "\(they) a lower price" : "You offered a lower price"
+        default: isHousehold ? "What the crew says" : "What you told them"
+        }
+    }
+
+    private var rows: [CrewDayRows.Row] {
+        var rows: [CrewDayRows.Row] = []
+        if offer.kind == "finish", let visit = offer.visitText { rows.append(.init(label: "Return visit", value: visit)) }
+        if offer.kind == "lower_price", let total = offer.totalCents {
+            let tax = offer.taxCents ?? 0
+            rows.append(.init(
+                label: isHousehold ? "You pay in all" : "They pay in all",
+                value: CrewDayMoney.text(total),
+                isStrong: true,
+                under: tax > 0 ? "Includes \(CrewDayMoney.text(tax)) sales tax" : nil
+            ))
+            if let back = offer.backCents, back > 0 {
+                // Once answered it may never have been charged: "taken off" is true either way.
+                rows.append(.init(label: isPaid && isOpen ? "Comes back" : "Taken off", value: CrewDayMoney.text(back)))
+            }
+            if let keep = offer.youKeepCents { rows.append(.init(label: "You keep", value: CrewDayMoney.text(keep))) }
+        }
+        return rows
+    }
+
+    private var stands: String? {
+        switch offer.status {
+        case "accepted": isHousehold ? "You agreed." : "They agreed."
+        case "declined": isHousehold ? "You said no." : "They said no."
+        case "open": offer.answerByText
+        default: nil
+        }
+    }
+
+    var body: some View {
+        CrewDayPanel(title: title, identifier: "crewDay.case.offer") {
+            if let note = offer.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
+            CrewDayPhotoGrid(photos: offer.photos, label: "Photo from the crew")
+            if !rows.isEmpty { CrewDayRows(rows: rows) }
+            if let stands { CrewDayQuietLine(icon: .clock, text: stands) }
+            if let returning = problem.returning, returning.status == "reported" {
+                CrewDayHeading(text: isHousehold ? "They came back" : "You went back")
+                CrewDayPhotoGrid(photos: returning.photos, label: "Photo of the return visit", leads: true)
+                if let note = returning.note, !note.isEmpty { CrewDayWords(text: note) }
+            }
+        }
+    }
+}
+
+/// The household's answer. Every button says what it does; saying nothing is never a yes.
+struct CrewDayCaseAnswer: View {
+    let problem: CrewDayProblemDTO
+    let model: CrewDayVisitModel
+
+    private var isBack: Bool {
+        problem.returning?.status == "reported"
+    }
+
+    private func yes(_ offer: CrewDayProblemDTO.Offer) -> String {
+        if isBack { return "It's right now" }
+        guard offer.kind == "lower_price", let total = offer.totalCents else { return "Yes, come back" }
+        return total == 0 ? "Agree, I pay nothing" : "Agree to \(CrewDayMoney.text(total)) in all"
+    }
+
+    var body: some View {
+        let can = problem.can
+        if can?.answer == true || can?.help == true || can?.appeal == true || can?.withdraw == true {
+            VStack(spacing: Spacing.s3) {
+                if can?.answer == true, let offer = problem.offer {
+                    PrimaryButton(title: yes(offer), isLoading: model.busy == "case_accept", isEnabled: model.busy == nil) {
+                        await model.answer(offer, "accept")
+                    }
+                    .accessibilityIdentifier("crewDay.case.accept")
+                    GhostButton(
+                        title: isBack ? "Still not right" : "I don't agree",
+                        isLoading: model.busy == "case_decline",
+                        isEnabled: model.busy == nil
+                    ) { await model.answer(offer, "decline") }
+                        .accessibilityIdentifier("crewDay.case.decline")
+                }
+                if can?.withdraw == true {
+                    CrewDayQuietButton(title: "It was a mistake. Unpause.", isBusy: model.busy == "case_withdraw") {
+                        Task { await model.takeBackReport() }
+                    }
+                    .disabled(model.busy != nil)
+                    .accessibilityIdentifier("crewDay.case.withdraw")
+                }
+                if can?.help == true {
+                    CrewDayIconButton(title: "Ask Pantopus to help", icon: .lifeBuoy, isBusy: model.busy == "case_help") {
+                        Task { await model.answer(problem.offer, "help") }
+                    }
+                    .disabled(model.busy != nil)
+                    .accessibilityIdentifier("crewDay.case.help")
+                }
+                if can?.appeal == true {
+                    CrewDayQuietButton(title: "I don't agree with this decision") { model.open(.appeal) }
+                        .accessibilityIdentifier("crewDay.case.appeal")
+                }
+                CrewDayWords(
+                    text: (can?.answer == true ? "Saying nothing is never a yes. " : "") + "Your rights with your bank stay the same.",
+                    isQuiet: true
+                )
+            }
+        }
+    }
+}
+
+/// Why a decision should be looked at again, by somebody who didn't make it.
+struct CrewDayAppealSheet: View {
+    let isBusy: Bool
+    let problem: String?
+    let onClose: @MainActor () -> Void
+    let send: @MainActor (String) async -> Void
+    @State private var text = ""
+    @State private var pressed = false
+
+    var body: some View {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        CrewDaySheet(
+            title: "Ask for a second look",
+            line: "Pantopus support looks at it again. You can ask once.",
+            holdsWork: !words.isEmpty,
+            isBusy: isBusy,
+            onClose: onClose
+        ) {
+            CrewDayTextBox(
+                label: "What did we get wrong?",
+                text: $text,
+                problem: pressed && words.isEmpty ? "Say what should be looked at again." : nil,
+                limit: 1000,
+                lines: 3...8,
+                identifier: "crewDay.case.appealNote"
+            )
+            CrewDayProblemNote(text: problem)
+            PrimaryButton(title: "Send", isLoading: isBusy) {
+                pressed = true
+                if !words.isEmpty { await send(words) }
+            }
+            .accessibilityIdentifier("crewDay.case.appealSend")
+        }
+    }
+}

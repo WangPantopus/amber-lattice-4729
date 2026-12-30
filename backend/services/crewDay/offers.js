@@ -1,0 +1,531 @@
+'use strict';
+
+/**
+ * A crew's offer to a street that asked (docs/product/crew-day/README.md): a day, its hours, prices and terms, good for 24
+ * hours. It holds nobody's calendar and nobody's money, and no crew sees another's.
+ *
+ *  - The home that asked chooses first; from three quarters of the offer's time any home that joined may. Before that a
+ *    neighbor can only recommend one.
+ *  - Choosing opens nothing. The crew has a few staffed hours to check its calendar, phone jobs included. Its yes opens the
+ *    day, and every home still books for itself. Its no, or its silence, leaves the request open.
+ *  - Other offers run out on their own terms and are never brought back: a crew whose offer ended can be asked once whether
+ *    it is still free, and answers with a fresh one.
+ *  - Homes need 48 whole hours to book before a trip that needs a minimum is counted, 48 hours before the work. Time already
+ *    gone is never given back: with too little left the day can't be offered, chosen or opened.
+ *  - A crew that opens a day closes its own other offers over those hours, and nobody else's.
+ */
+
+const { DateTime } = require('luxon');
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const rules = require('./rules');
+const store = require('./store');
+const days = require('./days');
+const interest = require('./interest');
+const requests = require('./requests');
+const notices = require('./notices');
+const paidRoutes = require('./paidRoutes');
+const pilot = require('./pilot');
+
+const { CrewDayError } = rules;
+const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
+const refuse = (code, message, extra = {}) => new CrewDayError(409, code, message, extra);
+const notFound = () => new CrewDayError(404, 'NOT_FOUND', "We couldn't find that offer.");
+const nowIso = () => new Date().toISOString();
+const OFFER_HOURS = { min: 12, usual: 24 };
+const [REMIND_AT, NEIGHBORS_AT] = [0.5, 0.75];
+// Someone answers between these hours. A choice later than the last start waits for the next morning.
+const STAFFED = { from: 9, to: 20 };
+const CHECK_HOURS = { usual: 5, least: 4 };
+// Counted 48 hours before the work, after 48 hours in which homes could book. A trip that goes anyway only needs a day.
+const BOOKING_HOURS = 48;
+const NEEDS_HOURS = { conditional: rules.DECIDE_BEFORE_HOURS + BOOKING_HOURS, guaranteed: 24 };
+const CLAIM_MS = 2 * 60 * 1000;
+const LIVE = ['pending', 'chosen'];
+
+// ── Time ───────────────────────────────────────────────────────
+
+/** Until when a crew chosen at `at` checks its calendar: about five staffed hours, the last at 8 PM. */
+function confirmBy(at, timezone) {
+  const chosen = DateTime.fromJSDate(at).setZone(timezone);
+  const morning = chosen.set({ hour: STAFFED.from, minute: 0, second: 0, millisecond: 0 });
+  const evening = morning.set({ hour: STAFFED.to });
+  const start = chosen < morning ? morning : chosen > evening.minus({ hours: CHECK_HOURS.least }) ? morning.plus({ days: 1 }) : chosen;
+  const by = start.plus({ hours: CHECK_HOURS.usual });
+  const whole = by.minute || by.second || by.millisecond ? by.startOf('hour').plus({ hours: 1 }) : by;
+  return DateTime.min(whole, start.set({ hour: STAFFED.to, minute: 0, second: 0, millisecond: 0 }));
+}
+
+const startsAt = (offer, timezone) => rules.localInstant(offer.service_date, offer.window_start, timezone);
+/** Hours homes would have to book if the day opened at `at`, before it is counted (or, for one that goes anyway, before the work). */
+const hoursToBook = (offer, timezone, at) => startsAt(offer, timezone).diff(at, 'hours').hours - (offer.commitment === 'conditional' ? rules.DECIDE_BEFORE_HOURS : 0);
+const fits = (offer, timezone, at) => startsAt(offer, timezone).diff(at, 'hours').hours >= NEEDS_HOURS[offer.commitment];
+function tooLittle(offer, timezone, at) {
+  const left = Math.max(0, Math.floor(hoursToBook(offer, timezone, at)));
+  return refuse('TOO_LITTLE_TIME', offer.commitment === 'conditional' ? `Homes need ${BOOKING_HOURS} hours to book before the trip is counted. This day would leave ${left}. Pick a later day.`
+    : `Homes need a day to book. This one would leave ${left} hours. Pick a later day.`, { hours_left: left });
+}
+
+const neighborsFrom = (offer) => new Date(Date.parse(offer.created_at) + (Date.parse(offer.expires_at) - Date.parse(offer.created_at)) * NEIGHBORS_AT);
+/** Where an offer stands by this server's clock, whatever the row still says. */
+function standing(offer, now = Date.now()) {
+  if (offer.status === 'pending' && Date.parse(offer.expires_at) <= now) return 'expired';
+  if (offer.status === 'chosen' && Date.parse(offer.confirm_by) <= now) return 'expired';
+  return offer.status;
+}
+const isLive = (offer) => LIVE.includes(standing(offer));
+
+// ── Rows ───────────────────────────────────────────────────────
+
+async function load(offerId) {
+  if (!/^[0-9a-f-]{36}$/i.test(String(offerId || ''))) return null;
+  const { data, error } = await supabaseAdmin.from('CrewDayProposal').select('*').eq('id', offerId).maybeSingle();
+  if (error) throw store.unavailable('offer', error);
+  return data;
+}
+
+/** Every offer to these requests by request id, oldest first. */
+async function rowsOf(requestIds) {
+  const map = new Map(requestIds.map((id) => [String(id), []]));
+  for (let i = 0; i < requestIds.length; i += 100) {
+    // eslint-disable-next-line no-await-in-loop -- a page or two
+    const { data, error } = await supabaseAdmin.from('CrewDayProposal').select('*').in('request_id', requestIds.slice(i, i + 100)).order('created_at').limit(1000);
+    if (error) throw store.unavailable('offers', error);
+    for (const row of data) map.get(String(row.request_id)).push(row);
+  }
+  return map;
+}
+
+/** Moves an offer from one of `from`; null when it moved meanwhile. The database's own refusals by code. */
+async function move(offer, from, fields, guard = (q) => q) {
+  const { data, error } = await guard(supabaseAdmin.from('CrewDayProposal').update({ ...fields, updated_at: nowIso() }).eq('id', offer.id).in('status', from)).select('*').maybeSingle();
+  if (error) throw refusalOf(error) || store.unavailable('offer_write', error);
+  return data;
+}
+
+function refusalOf(error) {
+  if (/CREW_DAY_OFFERS_FULL/.test(error.message)) return refuse('OFFERS_FULL', 'This street has as many offers as it can compare right now. Try again tomorrow.');
+  if (/CREW_DAY_REQUEST_CLOSED/.test(error.message)) return refuse('REQUEST_CLOSED', 'This street already has its day, or took its request back.');
+  if (/one_live/.test(error.message)) return refuse('ALREADY_OFFERED', 'You already have an offer open for this street. Withdraw it to send another.');
+  if (/one_chosen/.test(error.message)) return refuse('CREW_IS_CHECKING', 'Another crew is checking its calendar for this street right now.');
+  return null;
+}
+
+/** The offer and its request, for someone who sets up days for that business. */
+async function forCrew(offerId, userId) {
+  const offer = await load(offerId);
+  if (!offer) throw notFound();
+  if (!(await days.crewAccess(offer.business_user_id, userId, 'profile.edit')).hasAccess) {
+    throw (await days.crewAccess(offer.business_user_id, userId)).hasAccess ? new CrewDayError(403, 'NOT_ALLOWED', "Only the business's owners and editors can answer for it.") : notFound();
+  }
+  return { offer, request: await store.getDay(offer.request_id, { kind: 'request' }) };
+}
+
+/** The offer and its request, for the home that asked or one that joined and that the offer reaches. */
+async function forHome(offerId, userId) {
+  const offer = await load(offerId);
+  const request = offer && await store.getDay(offer.request_id, { kind: 'request' });
+  if (!request) throw notFound();
+  const starter = String(request.created_by) === String(userId);
+  const rows = (await interest.rowsOf([request.id])).get(String(request.id)).filter((row) => String(row.user_id) === String(userId));
+  if (!starter && !rows.length) throw notFound();
+  return { offer, request, starter, rows, reached: starter || rows.some((row) => interest.suits(row, placeOf(offer, request))) };
+}
+/** An offer as the day it would become, for the pilot's limits. */
+const dayOf = (offer, request) => ({ business_user_id: offer.business_user_id, service: request.service, state: request.state, timezone: request.timezone, radius_m: offer.radius_m, service_date: offer.service_date, window_start: offer.window_start, window_end: offer.window_end, pilot: { rain_date: offer.rain_date } });
+const placeOf = (offer, request) => ({ center_latitude: request.center_latitude, center_longitude: request.center_longitude, radius_m: offer.radius_m, service_date: offer.service_date });
+
+// ── What each side reads ───────────────────────────────────────
+
+const option = (o) => ({ id: o.id, label: o.label, needs_look: Boolean(o.needs_look), price_cents: o.needs_look ? null : o.price_cents });
+function terms(offer, request) {
+  const { timezone } = request;
+  const rain = offer.rain_date;
+  return {
+    id: offer.id, request_id: offer.request_id, status: standing(offer), service_date: offer.service_date, window_start: rules.hhmm(offer.window_start), window_end: rules.hhmm(offer.window_end),
+    date_text: rules.formatDay(offer.service_date, { long: true }), window_text: rules.formatWindow(offer.window_start, offer.window_end), commitment: offer.commitment, min_homes: offer.min_homes,
+    needs_text: offer.commitment === 'conditional' ? `Goes ahead with ${offer.min_homes} homes` : 'Comes for one home', capacity: offer.capacity, tax_included: offer.tax_rate_bp > 0,
+    price_options: offer.price_options.map(option), add_ons: offer.add_ons.map(option), included: offer.included, excluded: offer.excluded, outside_only: offer.outside_only, prep_note: offer.prep_note, note: offer.note,
+    rain_date: rain ? { ...rain, date_text: rules.formatDay(rain.date, { long: true }), window_text: rules.formatWindow(rain.window_start, rain.window_end) } : null,
+    expires_at: offer.expires_at, expires_text: `Offer ends ${rules.formatDeadline(offer.expires_at, timezone)}`,
+    confirm_by: offer.confirm_by, confirm_by_text: offer.confirm_by ? rules.formatDeadline(offer.confirm_by, timezone) : null,
+  };
+}
+
+/**
+ * A request's offers as a home compares them: the live ones, and the ended ones that can be asked again. `rows`: this
+ * person's own interest rows (none for the home that asked). `paid`: whether paid routes are open (paidRoutes.view), since
+ * nobody can choose while they aren't.
+ */
+function forHomes(request, offers, facts, { starter, rows = [], everyone = [], asked = new Set(), untaxed = new Set(), paid }) {
+  const checking = offers.find((o) => standing(o) === 'chosen');
+  const open = request.status === 'requested';
+  const crews = new Set(offers.filter(isLive).map((o) => String(o.business_user_id)));
+  const latest = new Map(offers.map((o) => [String(o.business_user_id), o]));
+  return offers.filter((o) => isLive(o) || (open && latest.get(String(o.business_user_id)) === o && standing(o) === 'expired' && !crews.has(String(o.business_user_id)))).map((o) => {
+    const status = standing(o);
+    const reached = starter || rows.some((row) => interest.suits(row, placeOf(o, request)));
+    const mayChoose = open && status === 'pending' && reached && !checking;
+    const from = neighborsFrom(o);
+    const turn = mayChoose && (starter || !request.created_by || Date.now() >= from.getTime());
+    const taken = pilot.within(paid, 'household', dayOf(o, request));
+    const late = turn && !fits(o, request.timezone, confirmBy(new Date(), request.timezone));
+    const why = !mayChoose ? null : !turn ? `The home that asked chooses first. From ${rules.formatDeadline(from.toISOString(), request.timezone)} any interested home can.`
+      : !taken.open ? taken.text : late ? 'It is too late to open this day: homes need time to book.' : null;
+    return {
+      ...terms(o, request), not_taxed: untaxed.has(o.id), crew: store.publicCrew(facts.get(String(o.business_user_id))), fits_my_home: reached,
+      recommended_text: everyone.some((row) => row.recommends_id === o.id && !rows.includes(row)) ? 'A neighbor recommends this' : null, recommended_by_me: rows.some((row) => row.recommends_id === o.id),
+      can: { choose: turn && !why, recommend: open && !starter && status === 'pending' && !checking, change_mind: status === 'chosen' && (starter || rows.some((row) => String(row.user_id) === String(o.chosen_by))), ask_again: open && status === 'expired' && reached && !checking && !asked.has(o.id) },
+      choose_text: why, asked_again: asked.has(o.id),
+    };
+  });
+}
+
+/** An offer as its own crew reads it. */
+function forItsCrew(offer, request) {
+  const status = standing(offer);
+  const at = (iso) => rules.formatDeadline(iso, request.timezone);
+  const [title, text] = {
+    pending: ['Sent', `Your calendar stays free until they choose you. Ends ${at(offer.expires_at)}.`],
+    chosen: ['They chose you', `Check your calendar, phone jobs too. The day isn't open and nobody is booked. Answer by ${at(offer.confirm_by || nowIso())}.`],
+    opened: ['Your day is open', 'Homes can check their price and reserve.'],
+    declined: ['You said you can\'t come', 'The homes were told.'], withdrawn: ['You took it back', 'Nobody was booked.'],
+    closed: ['Closed', 'You opened another day over these hours.'],
+    expired: offer.chosen_at ? ['Time to confirm ran out', 'The homes can look at other offers now. Nobody was booked.'] : ['This offer has ended', 'The homes chose another day, or time ran out. Your calendar was never blocked.'],
+  }[status];
+  return { ...terms(offer, request), title, text, crew_day_id: offer.crew_day_id, can: { withdraw: status === 'pending', confirm: status === 'chosen', decline: status === 'chosen' } };
+}
+
+// ── The crew sends one ─────────────────────────────────────────
+
+/** POST /requests/:id/offers { business_id, service_date, window_start, window_end, price_options, … as a day, note?, rain_date?, hours? } */
+async function send(requestId, userId, body = {}) {
+  const businessUserId = String(body.business_id || '');
+  await days.editorOf(businessUserId, userId);
+  const ready = await store.readiness(businessUserId);
+  if (!ready.can_offer) throw refuse('BUSINESS_NOT_READY', ready.offer_text, { missing: ready.offer_missing });
+  const request = await requests.forCrew(requestId, businessUserId);
+  const hours = body.hours == null ? OFFER_HOURS.usual : Number(body.hours);
+  if (!Number.isInteger(hours) || hours < OFFER_HOURS.min || hours > OFFER_HOURS.usual) throw invalid(`An offer lasts ${OFFER_HOURS.min} to ${OFFER_HOURS.usual} hours.`, 'hours');
+  const note = body.note == null ? null : rules.withoutContact(String(body.note).trim());
+  if (note && note.length > 300) throw invalid('Keep the note to 300 characters.', 'note');
+  const now = DateTime.now();
+  const expires = now.plus({ hours });
+  const commitment = body.commitment === 'guaranteed' ? 'guaranteed' : 'conditional';
+  const wanted = { service_date: String(body.service_date || ''), window_start: body.window_start, commitment };
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(wanted.service_date) ? startsAt(wanted, request.timezone) : null;
+  if (!start) throw invalid('Pick the date and hours.', 'service_date');
+  // Before the form's own checks, which would only say that the date is too near.
+  const latest = confirmBy(expires.toJSDate(), request.timezone);
+  if (!fits(wanted, request.timezone, latest)) throw refuse('TOO_LITTLE_TIME', `Pick ${rules.formatDay(earliest(request, commitment, latest))} or later. That covers the offer, your calendar check and the time homes need to book.`,
+    { field: 'service_date', earliest_date: earliest(request, commitment, latest) });
+  const form = days.parseForm({ ...body, ...wanted, ...dayFrom(request), decide_by: commitment === 'conditional' ? start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() : undefined, booking_closes_at: undefined, title: undefined }, { timezone: request.timezone });
+  days.mustSayTax(form, 'offer');
+  if (!interest.wants(request.request_months, form.service_date)) throw invalid(`This street asked for ${interest.monthsText(request.request_months)}.`, 'service_date');
+  const row = Object.fromEntries(['service_date', 'window_start', 'window_end', 'capacity', 'radius_m', 'commitment', 'min_homes', 'minutes_per_home', 'tax_rate_bp', 'add_ons', 'included', 'excluded', 'outside_only', 'prep_note'].map((key) => [key, form[key]]));
+  // An offer whose time passed is no longer live, whatever the clock's last run says.
+  await end({ business: businessUserId, request: request.id });
+  const before = (await rowsOf([request.id])).get(String(request.id)).filter((o) => String(o.business_user_id) === businessUserId).pop();
+  const { data: offer, error } = await supabaseAdmin.from('CrewDayProposal').insert({ ...row, request_id: request.id, business_user_id: businessUserId, created_by: userId, follows_id: before?.id || null,
+    price_options: await days.withUsualPrices(businessUserId, form.price_options), rain_date: form.pilot.rain_date, note, expires_at: expires.toUTC().toISO() }).select('*').single();
+  if (error) throw refusalOf(error) || store.unavailable('offer_send', error);
+  await store.addEvent({ day: request, actorUserId: userId, actorRole: 'crew', kind: 'offer_sent', data: { offer_id: offer.id, business_user_id: businessUserId, follows_id: offer.follows_id, ...(offer.tax_rate_bp > 0 ? {} : { not_taxed: true }) }, visibleTo: 'operator' });
+  await tellHomes(request, offer, 'sent').catch((err) => logger.warn('crewDay.offer_not_told', { offerId: offer.id, error: err.message }));
+  return forItsCrew(offer, request);
+}
+
+/** What a day for a request is and where, from the request: the street's middle to the nearest hundred meters, never the house. */
+const dayFrom = (request) => ({ service: request.service, street_label: request.street_label, city: request.city, state: request.state,
+  center: { latitude: Math.round(request.center_latitude * 1000) / 1000, longitude: Math.round(request.center_longitude * 1000) / 1000 } });
+
+/** The first date an offer sent now can name. */
+function earliest(request, commitment, latest) {
+  return latest.plus({ hours: NEEDS_HOURS[commitment] }).setZone(request.timezone).plus({ days: 1 }).toISODate();
+}
+
+/** The first dates an offer sent now with its usual 24 hours can name, in a month the street asked for: { conditional, guaranteed }. */
+function firstDates(request, now = DateTime.now()) {
+  const latest = confirmBy(now.plus({ hours: OFFER_HOURS.usual }).toJSDate(), request.timezone);
+  const months = (request.request_months || []).filter((month) => month !== 'any').sort();
+  return Object.fromEntries(['conditional', 'guaranteed'].map((commitment) => {
+    const from = earliest(request, commitment, latest);
+    const month = months.find((one) => one >= from.slice(0, 7));
+    return [commitment, month && month > from.slice(0, 7) ? `${month}-01` : from];
+  }));
+}
+
+/** The last crew that was chosen and then couldn't come, or never answered, by request id: { offer, note }. */
+async function lastNo(requestIds, offers) {
+  const last = new Map();
+  for (const id of requestIds) {
+    const no = (offers.get(String(id)) || []).filter((o) => o.status === 'declined' || (o.chosen_at && standing(o) === 'expired')).sort((a, b) => Date.parse(a.chosen_at) - Date.parse(b.chosen_at)).pop();
+    if (no) last.set(String(id), { offer: no, note: null });
+  }
+  if (!last.size) return last;
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('crew_day_id, data').eq('kind', 'offer_declined').in('crew_day_id', [...last.keys()]).limit(1000);
+  if (error) throw store.unavailable('offer_notes', error);
+  for (const one of last.values()) one.note = data.find((e) => e.data.offer_id === one.offer.id)?.data.note || null;
+  return last;
+}
+
+/** The same as a home reads it: who, which day and the crew's own words. */
+const forHomesNo = (no, request, facts) => {
+  const crew = facts.get(String(no.offer.business_user_id));
+  const day = rules.formatDay(no.offer.service_date, { long: true });
+  return { offer_id: no.offer.id, crew: store.publicCrew(crew), date_text: day, answered: no.offer.status === 'declined', note: no.note,
+    text: no.offer.status === 'declined' ? `${crew?.name || 'The crew'} can't come ${day}. Nothing was reserved or charged.` : `${crew?.name || 'The crew'} didn't confirm ${day} in time. Nothing was reserved or charged.` };
+};
+
+/** POST /offers/:id/withdraw: before anyone chose it. */
+async function withdraw(offerId, userId) {
+  const { offer, request } = await forCrew(offerId, userId);
+  if (offer.status === 'withdrawn') return forItsCrew(offer, request);
+  const gone = standing(offer) === 'pending' && await move(offer, ['pending'], { status: 'withdrawn', ended_at: nowIso() });
+  if (!gone) throw refuse('OFFER_ENDED', offer.status === 'chosen' ? 'They chose you. Say that you can\'t come instead.' : 'This offer has already ended.');
+  await store.addEvent({ day: request, actorUserId: userId, actorRole: 'crew', kind: 'offer_withdrawn', data: { offer_id: offer.id }, visibleTo: 'operator' });
+  return forItsCrew(gone, request);
+}
+
+// ── The homes choose ───────────────────────────────────────────
+
+/** POST /offers/:id/choose: asks the crew to check its calendar. Books nothing, for anyone. */
+async function choose(offerId, userId) {
+  const { offer, request, starter, reached } = await forHome(offerId, userId);
+  if (standing(offer) === 'chosen' && String(offer.chosen_by) === String(userId)) return offer.request_id;
+  if (request.status !== 'requested') throw refuse('REQUEST_CLOSED', 'A day is already open for this street.');
+  if (!reached) throw refuse('NOT_YOUR_HOME', 'This offer doesn\'t reach your home, or isn\'t in a month you asked for.');
+  if (standing(offer) !== 'pending') throw refuse('OFFER_ENDED', 'This offer has ended. You can ask the crew if it is still free.');
+  if (!starter && request.created_by && Date.now() < neighborsFrom(offer).getTime()) {
+    throw refuse('STARTER_FIRST', `The home that asked chooses first. From ${rules.formatDeadline(neighborsFrom(offer).toISOString(), request.timezone)} any interested home can.`);
+  }
+  await paidRoutes.mustBeOpen('household');
+  pilot.mustTake('household', dayOf(offer, request));
+  const by = confirmBy(new Date(), request.timezone);
+  if (!fits(offer, request.timezone, by)) throw tooLittle(offer, request.timezone, by);
+  await end({ request: request.id });
+  const chosen = await move(offer, ['pending'], { status: 'chosen', chosen_by: userId, chosen_at: nowIso(), confirm_by: by.toUTC().toISO() }, (q) => q.gt('expires_at', nowIso()));
+  if (!chosen) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');
+  await store.addEvent({ day: request, actorUserId: userId, actorRole: 'household', kind: 'offer_chosen', data: { offer_id: offer.id, business_user_id: offer.business_user_id }, visibleTo: 'operator' });
+  await notices.offerForCrew(request, chosen, 'chosen').catch(() => {});
+  return offer.request_id;
+}
+
+/** POST /offers/:id/change-mind: takes the choice back before the crew answers. The offer goes on with the time it had. */
+async function changeMind(offerId, userId) {
+  const { offer, request, starter } = await forHome(offerId, userId);
+  if (!starter && String(offer.chosen_by) !== String(userId)) throw notFound();
+  if (standing(offer) !== 'chosen') throw refuse('OFFER_ENDED', 'The crew already answered, or its time ran out.');
+  const still = Date.parse(offer.expires_at) > Date.now();
+  const back = await move(offer, ['chosen'], { status: still ? 'pending' : 'expired', chosen_by: null, chosen_at: null, confirm_by: null, ...(still ? {} : { ended_at: nowIso() }) });
+  if (!back) throw refuse('CHANGED', 'The crew just answered. Refresh and look again.');
+  await store.addEvent({ day: request, actorUserId: userId, actorRole: 'household', kind: 'offer_unchosen', data: { offer_id: offer.id }, visibleTo: 'operator' });
+  await notices.offerForCrew(request, back, 'unchosen').catch(() => {});
+  return offer.request_id;
+}
+
+/** POST /offers/:id/recommend { on }: a neighbor's word to the others. It chooses nothing. */
+async function recommend(offerId, userId, body = {}) {
+  const { offer, request, rows } = await forHome(offerId, userId);
+  if (!rows.length) throw refuse('NOT_ALLOWED', 'You asked for this day, so you can choose. Neighbors recommend.');
+  if (body.on !== false && standing(offer) !== 'pending') throw refuse('OFFER_ENDED', 'This offer has ended.');
+  const { error } = await supabaseAdmin.from('CrewDayInterest').update({ recommends_id: body.on === false ? null : offer.id, updated_at: nowIso() }).eq('request_id', request.id).eq('user_id', userId);
+  if (error) throw store.unavailable('recommend', error);
+  return offer.request_id;
+}
+
+/** POST /offers/:id/ask-again: "Still free?", once for an offer that ended by time. The crew answers with a fresh offer, or not at all. */
+async function askAgain(offerId, userId) {
+  const { offer, request, reached } = await forHome(offerId, userId);
+  if (request.status !== 'requested' || !reached) throw refuse('REQUEST_CLOSED', 'This street isn\'t looking for a crew any more.');
+  const all = (await rowsOf([request.id])).get(String(request.id));
+  if (standing(offer) !== 'expired' || all.some((o) => isLive(o) && String(o.business_user_id) === String(offer.business_user_id))) throw refuse('OFFER_LIVE', 'This crew has an offer open, or already said no.');
+  if ((await askedAgain([request.id])).has(offer.id)) return offer.request_id;
+  await store.addEvent({ day: request, actorUserId: userId, actorRole: 'household', kind: 'offer_asked_again', data: { offer_id: offer.id, business_user_id: offer.business_user_id }, visibleTo: 'operator' });
+  await notices.offerForCrew(request, offer, 'asked_again').catch(() => {});
+  return offer.request_id;
+}
+
+/** The ended offers whose crews were asked if they are still free. */
+async function askedAgain(requestIds) {
+  if (!requestIds.length) return new Set();
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('kind', 'offer_asked_again').in('crew_day_id', requestIds).limit(1000);
+  if (error) throw store.unavailable('asked_again', error);
+  return new Set(data.map((e) => e.data.offer_id));
+}
+
+// ── The crew answers ───────────────────────────────────────────
+
+const overlap = (a, b) => a.service_date === b.service_date && rules.hhmm(a.window_start) < rules.hhmm(b.window_end) && rules.hhmm(a.window_end) > rules.hhmm(b.window_start);
+
+/** What stands in the way of opening the day now: { clash, late }. */
+async function check(offer, request) {
+  const { jobs } = await days.jobsFor(offer.business_user_id, offer.service_date);
+  return { jobs, clash: jobs.find((job) => job.start < rules.hhmm(offer.window_end) && job.end > rules.hhmm(offer.window_start)) || null, late: !fits(offer, request.timezone, DateTime.now()) };
+}
+
+/** GET /offers/:id/calendar: the crew's own day beside this trip, read now. */
+async function calendar(offerId, userId) {
+  const { offer, request } = await forCrew(offerId, userId);
+  const [{ jobs, clash, late }, view] = await Promise.all([check(offer, request), paidRoutes.view('crew')]);
+  const paid = pilot.within(view, 'crew', dayOf(offer, request));
+  const left = Math.max(0, Math.floor(hoursToBook(offer, request.timezone, DateTime.now())));
+  const status = standing(offer);
+  const text = status !== 'chosen' ? forItsCrew(offer, request).text : clash ? `You have a job then, ${clash.time_text}. You can't open this day.`
+    : late ? `There isn't time to fill this day. Homes need ${BOOKING_HOURS} hours to book, and opening now leaves ${left}.` : !paid.open ? paid.text : 'You\'re free then. Check your phone jobs too: we can\'t see those.';
+  return { offer: forItsCrew(offer, request), jobs, clash, hours_left: left, can_confirm: status === 'chosen' && !clash && !late && paid.open, text };
+}
+
+/** POST /offers/:id/confirm { discoverable? }: the crew's yes. Only now a day opens, at the terms it offered. */
+async function confirm(offerId, userId, body = {}) {
+  const { offer, request } = await forCrew(offerId, userId);
+  if (offer.status === 'opened' && offer.crew_day_id) return offer.crew_day_id;
+  if (standing(offer) !== 'chosen') throw refuse('OFFER_ENDED', offer.chosen_at ? 'The time to confirm ran out. Offer another day.' : 'Nobody chose this offer.');
+  const { clash, late } = await check(offer, request);
+  if (clash) throw refuse('CALENDAR_CLASH', `You have a job then, ${clash.time_text}. Offer another day, or say that you can't come.`);
+  if (late) throw tooLittle(offer, request.timezone, DateTime.now());
+  await paidRoutes.mustBeOpen('crew');
+  pilot.mustTake('crew', dayOf(offer, request));
+  const taken = await move(offer, ['chosen'], { status: 'opened' }, (q) => q.gt('confirm_by', nowIso()));
+  if (!taken) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');
+  let day;
+  try {
+    // Two yeses of one crew over the same hours, at once: each sees the other here, and neither goes on.
+    const { data: others, error } = await supabaseAdmin.from('CrewDayProposal').select('*').eq('business_user_id', offer.business_user_id).eq('status', 'opened').is('crew_day_id', null)
+      .neq('id', offer.id).gte('updated_at', new Date(Date.now() - CLAIM_MS).toISOString());
+    if (error) throw store.unavailable('offer_overlap', error);
+    if (others.some((other) => overlap(other, offer))) throw refuse('CHANGED', 'You are opening another day over these hours right now. Try again in a moment.');
+    day = await openFrom(taken, request, userId, body);
+  } catch (err) {
+    await move(taken, ['opened'], { status: 'chosen' }).catch((again) => logger.error('crewDay.offer_left_open', { offerId: offer.id, error: again.message }));
+    throw err;
+  }
+  await finish(taken, request, day);
+  return day.id;
+}
+
+/** Whether its crew said that this offer's work isn't taxed. One sent before that was asked says nothing, and nobody says it for the crew. */
+const saidNotTaxed = async (offer) => (await untaxedOf([offer])).has(offer.id);
+/** The ids of those offers. */
+async function untaxedOf(offers) {
+  const some = offers.filter((offer) => !(offer.tax_rate_bp > 0));
+  const { data, error } = some.length ? await supabaseAdmin.from('CrewDayEvent').select('data').in('crew_day_id', [...new Set(some.map((offer) => offer.request_id))]).eq('kind', 'offer_sent').eq('data->>not_taxed', 'true').limit(1000) : { data: [] };
+  if (error) throw store.unavailable('offer_tax', error);
+  const said = new Set((data || []).map((e) => e.data.offer_id));
+  return new Set(some.map((offer) => offer.id).filter((id) => said.has(id)));
+}
+
+/** The day an offer becomes: a draft tied to the request first, then opened like any other, with the tax as it was sent. */
+async function openFrom(offer, request, userId, { discoverable = false } = {}) {
+  const start = startsAt(offer, request.timezone);
+  const draft = await days.create(userId, { business_id: offer.business_user_id, ...dayFrom(request), service_date: offer.service_date, window_start: rules.hhmm(offer.window_start), window_end: rules.hhmm(offer.window_end),
+    capacity: offer.capacity, radius_m: offer.radius_m, commitment: offer.commitment, min_homes: offer.min_homes, minutes_per_home: offer.minutes_per_home, tax_rate_bp: offer.tax_rate_bp, not_taxed: await saidNotTaxed(offer),
+    decide_by: offer.commitment === 'conditional' ? start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() : undefined, price_options: offer.price_options, add_ons: offer.add_ons, included: offer.included, excluded: offer.excluded,
+    outside_only: offer.outside_only, prep_note: offer.prep_note, rain_date: offer.rain_date, show_count: offer.commitment === 'conditional', discoverable: discoverable === true });
+  const { data: tied, error } = await supabaseAdmin.from('CrewDay').update({ fulfilled_by: draft.id, updated_at: nowIso() }).eq('id', request.id).eq('status', 'requested').is('fulfilled_by', null).select('id').maybeSingle();
+  if (error || !tied) {
+    await supabaseAdmin.from('CrewDay').delete().eq('id', draft.id).eq('status', 'draft');
+    throw error ? store.unavailable('offer_tie', error) : refuse('REQUEST_CLOSED', 'This street already has its day, or took its request back.');
+  }
+  try {
+    return await days.openDay(draft.id, userId, {}, { asSent: true });
+  } catch (err) {
+    await supabaseAdmin.from('CrewDay').update({ fulfilled_by: null, updated_at: nowIso() }).eq('id', request.id).eq('fulfilled_by', draft.id);
+    await supabaseAdmin.from('CrewDay').delete().eq('id', draft.id).eq('status', 'draft');
+    throw err;
+  }
+}
+
+/** The day is open: the offer names it, and the same crew's other offers over those hours close. Everyone else's run on. */
+async function finish(offer, request, day) {
+  await move(offer, ['opened'], { crew_day_id: day.id, ended_at: nowIso() });
+  await store.addEvent({ day: request, actorRole: 'crew', kind: 'offer_opened', data: { offer_id: offer.id, crew_day_id: day.id, business_user_id: offer.business_user_id }, visibleTo: 'operator' });
+  const { data, error } = await supabaseAdmin.from('CrewDayProposal').select('*').eq('business_user_id', offer.business_user_id).eq('service_date', offer.service_date).in('status', LIVE).neq('id', offer.id);
+  if (error) return void logger.warn('crewDay.offers_not_closed', { offerId: offer.id, error: error.message });
+  for (const other of data.filter((o) => overlap(o, offer))) {
+    /* eslint-disable no-await-in-loop -- a few */
+    const closed = await move(other, LIVE, { status: 'closed', ended_at: nowIso() }).catch(() => null);
+    const theirs = closed && other.status === 'chosen' ? await store.getDay(other.request_id, { kind: 'request' }) : null;
+    if (theirs) await tellHomes(theirs, closed, 'cannot_come').catch(() => {});
+    /* eslint-enable no-await-in-loop */
+  }
+  return undefined;
+}
+
+/** POST /offers/:id/decline { note? }: the chosen crew can't come after all. The request stays open. */
+async function decline(offerId, userId, body = {}) {
+  const { offer, request } = await forCrew(offerId, userId);
+  if (offer.status === 'declined') return forItsCrew(offer, request);
+  const no = standing(offer) === 'chosen' && await move(offer, ['chosen'], { status: 'declined', ended_at: nowIso() });
+  if (!no) throw refuse('OFFER_ENDED', 'This offer has already ended.');
+  const note = body.note == null ? null : rules.withoutContact(String(body.note).trim().slice(0, 300));
+  await store.addEvent({ day: request, actorUserId: userId, actorRole: 'crew', kind: 'offer_declined', data: { offer_id: offer.id, ...(note ? { note } : {}) }, visibleTo: 'operator' });
+  await tellHomes(request, no, 'cannot_come', note).catch(() => {});
+  return forItsCrew(no, request);
+}
+
+// ── Who hears, and the clock ───────────────────────────────────
+
+/** Tells the home that asked, and each home that joined and that the offer reaches. */
+async function tellHomes(request, offer, what, note = null) {
+  const rows = (await interest.rowsOf([request.id])).get(String(request.id)).filter((row) => interest.suits(row, placeOf(offer, request)));
+  const starter = request.created_by ? [String(request.created_by)] : [];
+  const others = [...new Set(rows.map((row) => String(row.user_id)))].filter((id) => !starter.includes(id));
+  const crew = (await store.crewFacts([offer.business_user_id])).get(String(offer.business_user_id));
+  await notices.offerForHomes(request, offer, what, { starter, others, crewName: crew?.name || 'The crew', note });
+}
+
+/** Offers whose time passed, written down. Of one request or crew when a new choice or offer needs the place, else of all. */
+async function end({ request = null, business = null } = {}) {
+  const at = nowIso();
+  let query = supabaseAdmin.from('CrewDayProposal').update({ status: 'expired', ended_at: at, updated_at: at }).or(`and(status.eq.pending,expires_at.lte.${at}),and(status.eq.chosen,confirm_by.lte.${at})`);
+  if (request) query = query.eq('request_id', request);
+  if (business) query = query.eq('business_user_id', business);
+  const { data, error } = await query.select('*');
+  if (error) throw store.unavailable('offers_end', error);
+  for (const offer of data.filter((o) => o.chosen_at)) {
+    /* eslint-disable no-await-in-loop -- few run out of time */
+    const theirs = await store.getDay(offer.request_id, { kind: 'request' });
+    if (theirs?.status !== 'requested') continue;
+    await tellHomes(theirs, offer, 'no_answer').catch(() => {});
+    await notices.offerForCrew(theirs, offer, 'ran_out').catch(() => {});
+    /* eslint-enable no-await-in-loop */
+  }
+  return data.length;
+}
+
+/** The clock's run: what ended, the home that asked reminded halfway, and a yes that a stop of the server left half done. */
+async function run() {
+  const result = { offers_ended: await end(), offers_reminded: 0, offers_repaired: 0 };
+  const { data, error } = await supabaseAdmin.from('CrewDayProposal').select('*').eq('status', 'pending').is('reminded_at', null).limit(300);
+  if (error) throw store.unavailable('offers_open', error);
+  const requestOf = await store.daysById(data.map((o) => o.request_id));
+  /* eslint-disable no-await-in-loop -- a few offers at a time */
+  const reminded = new Set();
+  for (const offer of data) {
+    if (Date.now() < Date.parse(offer.created_at) + (Date.parse(offer.expires_at) - Date.parse(offer.created_at)) * REMIND_AT) continue;
+    const request = requestOf.get(String(offer.request_id));
+    const mine = await move(offer, ['pending'], { reminded_at: nowIso() }, (q) => q.is('reminded_at', null));
+    if (!mine || request?.status !== 'requested' || reminded.has(request.id)) continue;
+    reminded.add(request.id);
+    await notices.offerReminder(request, offer).catch(() => {});
+    result.offers_reminded += 1;
+  }
+  const { data: half, error: unread } = await supabaseAdmin.from('CrewDayProposal').select('*').eq('status', 'opened').is('crew_day_id', null).lt('updated_at', new Date(Date.now() - 5 * CLAIM_MS).toISOString()).limit(20);
+  if (unread) throw store.unavailable('offers_half', unread);
+  for (const offer of half) {
+    const request = await store.getDay(offer.request_id, { kind: 'request' });
+    const day = request?.fulfilled_by ? await store.getDay(request.fulfilled_by, { kind: 'offer' }) : null;
+    const opened = day && String(day.business_user_id) === String(offer.business_user_id) && day.status !== 'draft';
+    if (opened) await finish(offer, request, day);
+    else {
+      if (day?.status === 'draft') await supabaseAdmin.from('CrewDay').update({ fulfilled_by: null, updated_at: nowIso() }).eq('id', request.id).eq('fulfilled_by', day.id);
+      await move(offer, ['opened'], { status: 'chosen' }).catch(() => {});
+    }
+    result.offers_repaired += 1;
+  }
+  /* eslint-enable no-await-in-loop */
+  return result;
+}
+
+module.exports = { dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run };

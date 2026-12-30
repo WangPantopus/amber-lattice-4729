@@ -2,7 +2,7 @@
 //  CrewDayHomeSheets.swift
 //  Pantopus
 //
-//  A crew's steps at one home that need words, an amount, a time or photos.
+//  A crew's steps at one home that need words, an amount or a time.
 //
 
 import SwiftUI
@@ -14,7 +14,6 @@ struct CrewDayHomeSheet: View {
     @State private var text: String
     @State private var cents: Int?
     @State private var minutes = 20
-    @State private var tray: CrewDayPhotoTray
     private let startText: String
 
     init(step: CrewDayHomeModel.Step, page: CrewDayHomePageDTO, model: CrewDayHomeModel) {
@@ -28,7 +27,6 @@ struct CrewDayHomeSheet: View {
         }
         _text = State(initialValue: startText)
         _cents = State(initialValue: step == .quote ? page.home.priceCents : nil)
-        _tray = State(initialValue: CrewDayPhotoTray(place: .work(homeId: page.id), most: 8))
     }
 
     private var home: CrewDayHomeDTO {
@@ -44,20 +42,18 @@ struct CrewDayHomeSheet: View {
         case .quote: "Quote \(home.label)"
         case .decline: "Can't take \(home.label)?"
         case .release: "Release \(home.label)?"
-        case .extra: "Propose extra work"
         case .newTime: "Offer another time"
         case .onTheWay: "On our way"
         case .cantGetIn: "Can't get in"
-        case .done: "Report the work done"
         }
     }
 
     var body: some View {
         CrewDaySheet(
             title: title,
-            holdsWork: text != startText || cents != nil && step == .extra || !tray.photos.isEmpty || step == .newTime,
+            holdsWork: text != startText || step == .newTime,
             isBusy: model.busy != nil,
-            detents: [.done, .newTime, .quote, .extra].contains(step) ? [.large] : [.medium, .large],
+            detents: [.newTime, .quote, .cantGetIn].contains(step) ? [.large] : [.medium, .large],
             onClose: model.close
         ) {
             content
@@ -77,7 +73,6 @@ struct CrewDayHomeSheet: View {
             )
             box("A short note (optional)")
             send("Release at no charge", CrewDayCrewEndpoints.release(home: home.id, note: words))
-        case .extra: extra
         case .newTime:
             CrewDayDatesForm(
                 least: 1,
@@ -100,12 +95,25 @@ struct CrewDayHomeSheet: View {
             CrewDayArrivalPicker(minutes: $minutes)
             send("Tell this home", CrewDayHomeModel.onTheWay(home: home.id, minutes: minutes), done: "They know when to expect you.")
         case .cantGetIn:
-            box(
-                "Message",
-                hint: "Only this household gets it. If it stays blocked, offer another time. Never report unfinished work as done."
-            )
-            send("Ask the household", CrewDayCrewEndpoints.cantGetIn(home: home.id, note: words), isReady: !words.isEmpty)
-        case .done: done
+            box("Message", hint: "Only this household gets it. You don't see their number.")
+            send("Tell the home we're outside", CrewDayCrewEndpoints.cantGetIn(home: home.id, note: words), isReady: !words.isEmpty)
+            noAnswer
+        }
+    }
+
+    /// What a blocked home leaves to do, each only where the server offers it.
+    private var noAnswer: some View {
+        CrewDayPanel(title: "No answer?") {
+            CrewDayWords(text: "Go on to your next stop, and come back if they open. Never report work here that wasn't done.")
+            ForEach(home.actions.filter { ["skip", "new_time"].contains($0.key) }) { action in
+                CrewDayIconButton(
+                    title: action.label,
+                    icon: action.key == "skip" ? .skipForward : .calendar,
+                    isBusy: model.busy == action.key
+                ) { model.perform(action.key)?() }
+                    .disabled(model.busy != nil)
+                    .accessibilityIdentifier("crewDay.blocked.\(action.key)")
+            }
         }
     }
 
@@ -117,40 +125,6 @@ struct CrewDayHomeSheet: View {
             CrewDayCrewEndpoints.quote(home: home.id, totalCents: cents ?? 0, scope: words),
             isReady: cents != nil && !words.isEmpty,
             done: "Private quote sent."
-        )
-    }
-
-    @ViewBuilder private var extra: some View {
-        box("What is it?", placeholder: "Flush the detached garage downspout")
-        CrewDayDollarBox(
-            label: "Added price, tax included",
-            cents: $cents,
-            hint: (cents.map { "New total \(CrewDayMoney.text((home.priceCents ?? 0) + $0)). " } ?? "")
-                + "Wait for their approval before you start it.",
-            identifier: "crewDay.extra.amount"
-        )
-        send(
-            "Send for approval",
-            CrewDayCrewEndpoints.extra(home: home.id, description: words, amountCents: cents ?? 0),
-            isReady: cents != nil && !words.isEmpty,
-            done: "Sent. The original agreement stands until they approve."
-        )
-    }
-
-    @ViewBuilder private var done: some View {
-        CrewDayField(label: "Photos of the finished work", hint: "The first one is shown large.", isGroup: true) {
-            CrewDayPhotoPicker(tray: tray)
-        }
-        box(
-            "What you did here",
-            placeholder: "Gutters cleared, downspouts flushed, debris hauled away. Back left downspout was packed.",
-            hint: "They see this and the photos, and have 24 hours to look before the charge."
-        )
-        send(
-            "Report done",
-            CrewDayCrewEndpoints.done(home: home.id, photoPaths: tray.paths, summary: words),
-            isReady: !tray.paths.isEmpty && !words.isEmpty && !tray.isBusy,
-            done: "Reported. The household has 24 hours to look."
         )
     }
 

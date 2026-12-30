@@ -52,6 +52,8 @@ const SERVICE_KEYS = Object.keys(SERVICES);
 const COMMITTED = ['booked', 'new_dates', 'on_the_way', 'done', 'paid', 'payment_failed'];
 const ASKING = ['price_pending', 'price_offered'];
 const ENDED = ['cancelled', 'declined', 'refunded'];
+// A day in one of these never opened: once its date is over it holds no request any more.
+const NOT_OPENED = ['draft', 'declined', 'awaiting_crew', 'pending_review'];
 // Everything still going on, asked or committed.
 const LIVE = ['question', 'waitlisted', ...ASKING, ...COMMITTED];
 // Before the crew has started the work: what a household can still leave free.
@@ -59,6 +61,20 @@ const LEAVABLE = ['question', 'waitlisted', ...ASKING, 'booked', 'new_dates', 'o
 // The work is still to do on the home's day.
 const ON_ROUTE = ['booked', 'on_the_way'];
 const WORK_DONE = ['done', 'paid', 'payment_failed', 'refunded'];
+/** The work was done and then nothing is owed: the crew took the whole price off, or support did. Its row is closed as `cancelled`. */
+const doneFree = (b) => b.status === 'cancelled' && Boolean(b.done_at) && ['price_dropped', 'waived'].includes(b.cancel_reason);
+/** A home at the truck whose card is being asked (./walkUp.js): its place is taken, and nobody at the crew knows of it yet. */
+const asking = (b) => b.status === 'booked' && b.proposal?.walk_up?.state === 'asking';
+const workDone = (b) => WORK_DONE.includes(b.status) || doneFree(b);
+/** Stopped before it was finished (./stops.js), and not yet on its way to another price. */
+const stopped = (b) => ON_ROUTE.includes(b.status) && !b.missed_at && Boolean(b.proposal?.stop);
+/** Passed over for now, before any work: it waits at the end of today's route until there is a way in. */
+const skipped = (b) => ON_ROUTE.includes(b.status) && !b.started_at && !b.missed_at && Boolean(b.proposal?.route?.skipped_at) && !b.proposal.route.restored_at;
+/** Reported after midnight without a tap on Start: a person looks before any money moves, unless its household says it is fine. */
+/** An open case whose time to answer is over. Nothing ends by itself then: Pantopus support has it in its queue, and an answer still counts. */
+const caseOverdue = (b) => b.problem_status === 'open' && Boolean(b.problem_due_at) && Date.parse(b.problem_due_at) <= Date.now();
+const OVERDUE = { theirs: 'The time to answer is over. Pantopus support looks at it.', ours: 'Pantopus support\'s answer is late. We\'re still looking at it.' };
+const lateReport = (b) => b.problem_status === 'open' && b.proposal?.case?.late === true && !b.problem_note;
 // Days a household can reach by link: open, started or finished.
 const LIVE_DAY_STATUSES = ['open', 'in_progress', 'done'];
 
@@ -136,6 +152,33 @@ function taxInside(totalCents, taxRateBp) {
   const rate = Number(taxRateBp) || 0;
   return rate > 0 ? totalCents - Math.round((totalCents * 10000) / (10000 + rate)) : 0;
 }
+
+// ── Extra work ──────────────────────────────────────────────────
+// Kept on the booking as `extra`: { id, status, … } the latest proposal, `holds` one entry for each approved extra whose
+// money is held apart from the visit's own hold, `note` what a worker told whoever sets prices.
+const EXTRA_ANSWER_MINUTES = 10;
+
+const extraExpiresAt = (extra) => extra.expires_at || DateTime.fromISO(extra.sent_at).plus({ minutes: EXTRA_ANSWER_MINUTES }).toUTC().toISO();
+/** The household can still answer it: sent, on a visit still to be done, and in time by this server's clock. */
+const extraOpen = (b, now = Date.now()) => b.extra?.status === 'open' && ON_ROUTE.includes(b.status) && Date.parse(extraExpiresAt(b.extra)) > now;
+
+/** Approved extras with a hold of their own: [{ id, label, amount_cents, tax_cents, invoice_id, expires_at, paid, … }]. */
+/** A price written into the words of a scope or of extra work, for someone who may not see it. */
+const withoutAmounts = (text) => (text ? text.replace(/(\s+(for|at|of|is))?\s*\$\s?\d[\d,]*(\.\d{1,2})?/gi, '').replace(/\s{2,}/g, ' ').trim() || null : text);
+
+const extraHolds = (b) => b.extra?.holds || [];
+
+/** The part of a home's agreement its first hold is for: all of it but the extras held apart. */
+function basePart(b) {
+  const holds = extraHolds(b);
+  if (!holds.length) return b;
+  const apart = new Set(holds.map((h) => h.id));
+  const sum = (key) => holds.reduce((total, h) => total + h[key], 0);
+  return { ...b, price_cents: b.price_cents - sum('amount_cents'), tax_cents: b.tax_cents - sum('tax_cents'), line_items: b.line_items.filter((item) => !apart.has(item.id)) };
+}
+
+/** What is still to pay of the agreed total: an extra whose own hold was already charged is not asked for again. */
+const dueCents = (b) => b.price_cents - extraHolds(b).reduce((total, h) => total + (h.paid ? h.amount_cents : 0), 0);
 
 // ── Copy formats (01-spec.md "Copy") ────────────────────────────
 // "Tue, Nov 17"
@@ -217,6 +260,22 @@ function distanceMeters(a, b) {
   return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+/** "1420 Maple Street, 2B" and "1420 maple st #2b" are one home. */
+function addressKey(address) {
+  const words = { street: 'st', avenue: 'ave', road: 'rd', drive: 'dr', lane: 'ln', court: 'ct', place: 'pl', circle: 'cir', boulevard: 'blvd',
+    parkway: 'pkwy', terrace: 'ter', trail: 'trl', highway: 'hwy', north: 'n', south: 's', east: 'e', west: 'w', northeast: 'ne', northwest: 'nw',
+    southeast: 'se', southwest: 'sw', apartment: '', apt: '', unit: '', suite: '', ste: '' };
+  const line = String(address.line).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').map((w) => words[w] ?? w).filter(Boolean).join(' ');
+  return `${line}|${String(address.zip || address.city || '').toLowerCase().slice(0, 40)}`.slice(0, 240);
+}
+
+/** Words passed between strangers, without a phone number or an email address in them: "Call [removed]." Null when nothing else was said. */
+function withoutContact(text) {
+  if (!text) return text || null;
+  const said = text.replace(/\b[\w.%+-]+@[\w.-]+\.[a-z]{2,}\b/gi, '[removed]').replace(/(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\b\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b/g, '[removed]').replace(/\s{2,}/g, ' ').trim();
+  return /[\p{L}\p{N}]/u.test(said.replaceAll('[removed]', '')) ? said : null;
+}
+
 function inArea(day, point) {
   if (!point || !Number.isFinite(Number(point.latitude)) || !Number.isFinite(Number(point.longitude))) return false;
   const center = { latitude: Number(day.center_latitude), longitude: Number(day.center_longitude) };
@@ -240,16 +299,25 @@ function webUrl(pathname) {
 }
 
 module.exports = {
+  asking,
   DEFAULT_TIMEZONE,
   SERVICES,
   SERVICE_KEYS,
   COMMITTED,
   ASKING,
   ENDED,
+  NOT_OPENED,
   LIVE,
   LEAVABLE,
   ON_ROUTE,
   WORK_DONE,
+  doneFree,
+  workDone,
+  lateReport,
+  caseOverdue,
+  OVERDUE,
+  skipped,
+  stopped,
   LIVE_DAY_STATUSES,
   CAPACITY,
   RADIUS_M,
@@ -268,6 +336,13 @@ module.exports = {
   hoursUntil,
   formatDeadline,
   taxInside,
+  EXTRA_ANSWER_MINUTES,
+  extraExpiresAt,
+  extraOpen,
+  extraHolds,
+  withoutAmounts,
+  basePart,
+  dueCents,
   todayIn,
   formatDay,
   formatMonth,
@@ -278,6 +353,8 @@ module.exports = {
   formatMoney,
   formatReceipt,
   distanceMeters,
+  addressKey,
+  withoutContact,
   inArea,
   timezoneFor,
   webUrl,

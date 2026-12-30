@@ -31,7 +31,7 @@ public enum ListingPart: Hashable, Sendable {
     }
 }
 
-/// Where such a link leads. With the switch off it opens the listing, as today.
+/// Where such a link leads. With the switch off it opens the listing, as today, but for a discussion and a held card.
 struct ListingPartScreen: View {
     let listingId: String
     let part: ListingPart
@@ -41,6 +41,7 @@ struct ListingPartScreen: View {
 
     private var place: ItemPlace {
         if case let .talk(id) = part { return .talk(listingId: listingId, id: id) }
+        if case let .handover(.some(offer)) = part { return .handover(listingId: listingId, offer: offer) }
         guard DealItemsFlags.shared.isOn else { return .listing(listingId) }
         return switch part {
         case let .offers(offer): .offers(listingId: listingId, offer: offer)

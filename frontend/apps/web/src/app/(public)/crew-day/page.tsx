@@ -46,7 +46,7 @@ const STEPS = [
 
 const PRIVACY_ITEMS = [
   { title: 'Other homes never see yours.', text: 'Not your address, your price, your messages or that you booked.' },
-  { title: 'The crew sees your address when it needs it.', text: 'To price your home, then from 5 PM the evening before the visit until the day is over.' },
+  { title: 'The crew sees your address when it needs it.', text: 'Whoever plans the route from 48 hours before your visit, the people doing the work from 5 PM the evening before, until the work is done. For a private price, only if you share it.' },
   { title: 'A gate code goes when the work is done.', text: 'You add it after booking, only the crew on the route can read it, and you can take it back any time.' },
   { title: 'Invitations stay off search engines.', text: 'A street’s page opens from its link.' },
 ];
@@ -63,6 +63,10 @@ const QUESTIONS = [
   {
     q: 'When is my card charged?',
     a: 'After the crew reports the work done. You can say it looks good and pay then, or leave it and the charge goes through 24 hours later. Before the visit your card is only held.',
+  },
+  {
+    q: 'I booked without an account and lost the email. How do I get back?',
+    a: 'Enter the email your updates go to at pantopus.com/crew-day/visit/find. If a visit uses it, we send its private link there again.',
   },
   {
     q: 'What happens if it rains?',

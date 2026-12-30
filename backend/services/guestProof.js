@@ -33,6 +33,7 @@ const REFUSALS = {
   TOO_MANY: [429, 'CODE_TOO_MANY', "We've sent as many emails as we can for this order today. Please try again tomorrow."],
   EXPIRED: [410, 'CODE_EXPIRED', 'Those digits have run out. Ask for new ones.'],
   NO_TRIES: [429, 'CODE_NO_TRIES', 'Those digits have been tried too many times. Ask for new ones.'],
+  CHANGED: [409, 'TRY_AGAIN', "The email on this order was just changed. Please try again."],
   WRONG: [422, 'CODE_WRONG', "Those digits aren't right."],
 };
 function refusal(answer) {
@@ -42,11 +43,13 @@ function refusal(answer) {
     answer.retry_at ? { details: { retry_at: new Date(answer.retry_at).toISOString() } } : {});
 }
 
+/** Which round of checks an order is in: a revoke ends the ones before. */
+const epochOf = (order) => order.guest_proof?.epoch || 0;
 const codeHash = (orderId, code) => sign(keys()[0], `pantopus:guest-order-code:v1:${orderId}:${code}`);
 
-async function move(order, action, hash = null) {
+async function move(order, action, hash = null, email = null) {
   const { data, error } = await supabaseAdmin.rpc('guest_order_proof', {
-    p_order_id: order.id, p_token_hash: order.guest_token_hash, p_action: action, p_code_hash: hash,
+    p_order_id: order.id, p_token_hash: order.guest_token_hash, p_action: action, p_code_hash: hash, ...(email ? { p_email: email } : {}),
   });
   if (error || !data) {
     logger.error('guestProof.failed', { orderId: order.id, action, error: error?.message });
@@ -57,9 +60,11 @@ async function move(order, action, hash = null) {
 
 /** Emails new digits to the address the order was placed with. Answers { resend_seconds }, never the address. */
 async function send(order, businessName) {
+  // Saved to an account since, it has no email of its own any more.
+  if (order.customer_user_id) throw refusal({ error: 'CLAIMED' });
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   const hash = codeHash(order.id, code);
-  const made = await move(order, 'issue', hash);
+  const made = await move(order, 'issue', hash, order.guest_email);
   if (!made.ok) throw refusal(made);
   const sent = await require('./emailService').sendGuestOrderCodeEmail({ toEmail: order.guest_email, code, businessName, minutes: CODE_MINUTES })
     .catch((err) => ({ success: false, error: err.message }));
@@ -71,7 +76,7 @@ async function send(order, businessName) {
   return { resend_seconds: RESEND_SECONDS };
 }
 
-/** The proof for these digits: { guest_proof, guest_proof_expires_at }. Throws why not. */
+/** The proof for these digits: { guest_proof, guest_proof_expires_at, guest_proof_seconds }. Throws why not. */
 async function check(order, typed) {
   const code = String(typed || '').trim();
   if (!/^\d{6}$/.test(code)) throw fail(422, 'VALIDATION', 'Type the six digits from the email.', { field: 'code' });
@@ -79,21 +84,26 @@ async function check(order, typed) {
   if (!done.ok) throw refusal(done);
   const exp = Math.floor((Date.now() + PROOF_MS) / 1000);
   const body = Buffer.from(JSON.stringify([1, order.id, order.guest_token_hash.slice(0, 32), done.epoch, exp])).toString('base64url');
-  return { guest_proof: `${body}.${sign(keys()[0], `pantopus:guest-order-proof:v1:${body}`)}`, guest_proof_expires_at: new Date(exp * 1000).toISOString() };
+  return { guest_proof: `${body}.${sign(keys()[0], `pantopus:guest-order-proof:v1:${body}`)}`, guest_proof_expires_at: new Date(exp * 1000).toISOString(),
+    guest_proof_seconds: PROOF_MS / 1000 };
 }
 
-/** Whether this proof opens this order now. Never throws. */
-function proven(order, proof) {
-  if (!order?.guest_token_hash || order.customer_user_id || typeof proof !== 'string' || proof.length > 600) return false;
+/** What this proof gives for this order now: { epoch, exp }, or null when it opens nothing. Never throws. */
+function grantOf(order, proof) {
+  if (!order?.guest_token_hash || order.customer_user_id || typeof proof !== 'string' || proof.length > 600) return null;
   const [body, signature, extra] = proof.split('.');
-  if (!body || !signature || extra !== undefined || !keys().some((key) => same(signature, sign(key, `pantopus:guest-order-proof:v1:${body}`)))) return false;
+  if (!body || !signature || extra !== undefined || !keys().some((key) => same(signature, sign(key, `pantopus:guest-order-proof:v1:${body}`)))) return null;
   try {
     const [version, id, ref, epoch, exp] = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
-    return version === 1 && id === order.id && ref === order.guest_token_hash.slice(0, 32) && epoch === (order.guest_proof?.epoch || 0) && exp * 1000 > Date.now();
+    const good = version === 1 && id === order.id && ref === order.guest_token_hash.slice(0, 32) && epoch === epochOf(order) && exp * 1000 > Date.now();
+    return good ? { epoch, exp } : null;
   } catch (_) {
-    return false;
+    return null;
   }
 }
+
+/** Whether this proof opens this order now. */
+const proven = (order, proof) => Boolean(grantOf(order, proof));
 
 /** Whether somebody has shown they read the email this order was placed with. */
 const emailProven = (order) => Boolean(order.guest_proof?.proven_at);
@@ -101,7 +111,13 @@ const emailProven = (order) => Boolean(order.guest_proof?.proven_at);
 /** Ends every proof of this order made so far. */
 const revoke = (order) => move(order, 'revoke');
 
+/** A mistyped address put right: `email` takes its place and every proof and save link made with the old one ends, in one change. */
+async function correct(order, email) {
+  const done = await move(order, 'correct', null, email);
+  if (!done.ok) throw refusal(done);
+}
+
 /** What someone is told who has the link and not the proof. */
 const needed = () => fail(403, 'PROVE_EMAIL', "Confirm the email you ordered with first. We'll send you six digits.");
 
-module.exports = { send, check, proven, emailProven, revoke, needed };
+module.exports = { send, check, proven, grantOf, epochOf, emailProven, revoke, correct, needed };

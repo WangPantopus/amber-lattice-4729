@@ -17,15 +17,29 @@ public enum CrewDayRoute: Hashable, Sendable {
     case mine
     /// "Ask for a day", of one crew or of any.
     case ask(businessId: String?, crewName: String?)
+    /// A street's request: this person's own, one they joined, or one they could join.
+    case request(id: String)
+    /// The crews' offers to it, side by side.
+    case offers(requestId: String)
 
     /// A crew's list, outside Business Mode.
     case crewList(businessId: String)
     /// One day for its crew; `homeId` opens beside it on a big screen.
     case crewDay(businessId: String, dayId: String, homeId: String? = nil)
-    /// One home, where a list and a home don't stand side by side; `reports` opens "Report done" on it.
-    case crewHome(homeId: String, reports: Bool = false)
+    /// One home, where a list and a home don't stand side by side. `opens` is what it was opened for; `hidesMoney` for somebody
+    /// who works the route and doesn't run it.
+    case crewHome(homeId: String, opens: CrewDayHomeOpening? = nil, hidesMoney: Bool = false)
     case newDay(businessId: String, start: CrewDayStart)
     case editDay(businessId: String, dayId: String)
+    /// A street chose this crew: is it really free?
+    case calendarCheck(businessId: String, offerId: String)
+}
+
+/// What a home's page is opened for, from the route: the page comes up with it.
+public enum CrewDayHomeOpening: String, Hashable, Sendable {
+    case report, cantGetIn, newTime, extra, messages
+    /// Damage that was there before the crew came.
+    case damage
 }
 
 /// What a new day starts from.
@@ -36,6 +50,8 @@ public enum CrewDayStart: Hashable, Sendable {
     /// A street that asked.
     case request(id: String)
     case repeating(dayId: String)
+    /// An offer to a street that asked: the same form, and no day until a home chooses it and the crew says yes.
+    case offer(requestId: String)
 }
 
 /// What a Crew Day screen opens.
@@ -126,6 +142,10 @@ struct CrewDayScreen: View {
             CrewDaysMineView(onBack: onBack, open: open)
         case let .ask(businessId, crewName):
             CrewDayAskView(businessId: businessId, crewName: crewName, onBack: onBack, open: open)
+        case let .request(id):
+            CrewDayRequestView(requestId: id, onBack: onBack, open: open)
+        case let .offers(requestId):
+            CrewDayOffersView(requestId: requestId, onBack: onBack, open: open)
         case let .crewList(businessId):
             VStack(spacing: Spacing.s0) {
                 ContentDetailTopBar(title: "Crew Days", onBack: onBack, action: nil, scalesType: true)
@@ -135,14 +155,17 @@ struct CrewDayScreen: View {
         case let .crewDay(businessId, dayId, homeId):
             CrewDayPageView(businessId: businessId, dayId: dayId, homeId: homeId, onBack: onBack, open: open)
                 .environment(\.mainButtonKind, .business)
-        case let .crewHome(homeId, reports):
-            CrewDayHomeView(homeId: homeId, reports: reports, onBack: onBack)
+        case let .crewHome(homeId, opens, hidesMoney):
+            CrewDayHomeView(homeId: homeId, opens: opens, hidesMoney: hidesMoney, onBack: onBack)
                 .environment(\.mainButtonKind, .business)
         case let .newDay(businessId, start):
             CrewDayFormView(businessId: businessId, start: start, onBack: onBack, open: open)
                 .environment(\.mainButtonKind, .business)
         case let .editDay(businessId, dayId):
             CrewDayFormView(businessId: businessId, editing: dayId, onBack: onBack, open: open)
+                .environment(\.mainButtonKind, .business)
+        case let .calendarCheck(businessId, offerId):
+            CrewDayCalendarCheckView(businessId: businessId, offerId: offerId, onBack: onBack, open: open)
                 .environment(\.mainButtonKind, .business)
         }
     }

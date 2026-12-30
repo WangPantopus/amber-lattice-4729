@@ -26,6 +26,8 @@ public struct BusinessCatalogView: View {
     @State private var showsCategories = false
     @State private var pendingDelete: BusinessCatalogItemRow?
     @State private var isImporting = false
+    /// Whose link and code are open.
+    @State private var linked: BusinessCatalogItemRow?
     @State var filter = BusinessCatalogFilter()
     /// The item Insights' "Update … stock" asked for: its editor opens over the list, once.
     @State private var asked: String?
@@ -135,6 +137,13 @@ public struct BusinessCatalogView: View {
                 onCreate: { name in await viewModel.createCategory(name: name) },
                 onRename: { id, name in await viewModel.renameCategory(id: id, name: name) },
                 onDelete: { id in await viewModel.deleteCategory(id: id) }
+            )
+        }
+        .sheet(item: $linked) { row in
+            BusinessCatalogItemLinkSheet(
+                row: viewModel.state.items.first { $0.id == row.id } ?? row,
+                pageURL: viewModel.pageURL,
+                takesOrders: viewModel.takesOrders
             )
         }
         .sheet(isPresented: $isImporting) {
@@ -321,6 +330,7 @@ public struct BusinessCatalogView: View {
                 onMove: { direction in Task { await viewModel.move(itemId: row.id, direction: direction) } },
                 onCopy: { open(.copy(row), beside: beside) },
                 onStatus: { status in Task { await viewModel.setStatus(status, of: row) } },
+                onLink: linkAction(row),
                 onDelete: { pendingDelete = row },
                 isOpen: beside && form.item?.id == row.id,
                 archiveQuestion: archiveQuestion
@@ -355,6 +365,12 @@ public struct BusinessCatalogView: View {
 // MARK: - Dock
 
 private extension BusinessCatalogView {
+    /// Opens an item's link and code, once it is known whether the business's page is published.
+    func linkAction(_ row: BusinessCatalogItemRow) -> (@MainActor () -> Void)? {
+        guard viewModel.knowsPage else { return nil }
+        return { linked = row }
+    }
+
     func dock(beside: Bool) -> some View {
         Button { open(.create, beside: beside) } label: {
             HStack(spacing: Spacing.s1) {
