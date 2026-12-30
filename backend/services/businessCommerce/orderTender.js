@@ -421,16 +421,20 @@ async function afterFullRefund(order) {
 
 /**
  * Somebody said that this order was picked up: with the customer's code, or, for an order without one, with the shop's own tap, which
- * leaves who it was. One that the clock closed names nobody ("unconfirmed" where it had a code): completed, but not known to be collected.
+ * leaves who it was. One that the clock closed names nobody ("unconfirmed" where it had a code): completed, but not known to be
+ * collected, and nothing here calls it picked up.
  */
 const wasPickedUp = (order) => order.status === 'completed' && order.pickup_proof !== 'unconfirmed'
   && (order.pickup_proof === 'code' || Boolean(order.handed_over_by_user_id));
 
-/** Whether a refund of all of this order may give back the punch-card reward it used: only once it was picked up (before, it comes back by itself). */
-const rewardMayComeBack = (order) => order.loyalty_reward_applied === true && wasPickedUp(order) && Boolean(order.customer_user_id);
+/**
+ * Whether a refund of all of this order may give back the punch-card reward it used, if the shop chooses so: once the order is over,
+ * picked up or closed by the clock with nobody's word. Until then a refund of all of it cancels it, and the reward comes back by itself.
+ */
+const rewardMayComeBack = (order) => order.loyalty_reward_applied === true && order.status === 'completed' && Boolean(order.customer_user_id);
 
 /**
- * All of a picked-up order's money went back, and the shop chose to give the reward it used back too. Its stamp goes first: taking
+ * All of an order's money went back after it was over, and the shop chose to give the reward it used back too. Its stamp goes first: taking
  * that back afterwards could take the reward along. Once an order, any number of times; one that has run out stays used. Answers
  * false when it has to be asked again. Never throws.
  */
@@ -598,7 +602,7 @@ async function sweepRewardsBack({ now = Date.now() } = {}) {
     shared.readAllRows((a, b) => supabaseAdmin.from('BusinessGiftCardLedger').select('id, order_id', { count: 'exact' }).eq('entry_kind', 'refund_credit')
       .like('idempotency_key', `refund:%${WITH_REWARD}`).gte('created_at', since).order('id').range(a, b)),
   ]);
-  const read = (ids, column) => shared.readByIds(ids, (some) => supabaseAdmin.from('BusinessOrder').select('*, payment:payment_id(payment_status)').in(column, some));
+  const read = (ids, column) => shared.readByIds(ids, (some) => supabaseAdmin.from('BusinessOrder').select('*, payment:payment_id(id, payment_status, metadata)').in(column, some));
   const [byCard, byGift] = await Promise.all([read(paymentIds, 'payment_id'), read(gifts.map((row) => row.order_id), 'id')]);
   if (rewardsSettled.size > 20000) rewardsSettled.clear();
   const until = Date.now() + SWEEP_MS;
@@ -608,22 +612,35 @@ async function sweepRewardsBack({ now = Date.now() } = {}) {
     // The rest is asked with the next run, which looks as far back again.
     if (Date.now() > until) return asked;
     asked += 1;
-    // A payment refund that brought back all there was; a gift card's was made only as all of it.
-    if (!onGift && order.payment?.payment_status !== 'refunded_full') continue;
-    const wasBack = Boolean(await rewardBackWords(order));
+    // A refund of all of this order's own payment; a gift card's was made only as all of it.
+    if (!onGift && !(order.payment?.payment_status === 'refunded_full' && require('../businessMoney/refunds').isPaymentOfOrder(order.payment, order))) continue;
     if (!await giveRewardBack(order)) continue;
+    // Stopped after the reward and before the notice: the customer is told now. (A card's refund keeps that itself, on its own row.)
+    if (onGift && !await tellGiftRefund(order)) continue;
     rewardsSettled.add(order.id);
-    // Brought back by this run: whoever refunded never got as far as telling the customer.
-    if (onGift && !wasBack) await tellGiftRefund(order).catch((err) => logger.warn('orderTender.gift_refund_untold', { orderId: order.id, error: err.message }));
   }
   if (long) longLookAt = now;
   return asked;
 }
 
-/** The notice of such a refund, for one whose answer never came: said once, with the reward where it is back. */
+/**
+ * The notice of a refund that went to the gift card alone and was to give the reward back: sent once for that refund, with the reward
+ * where it is back. That it was sent is noted on the punch card, by the refund's own key: the notice itself can be deleted, and is not
+ * sent again then. Answers false when it has to be asked again. Never throws.
+ */
 async function tellGiftRefund(order) {
-  const refund = await giftRefundWithReward(order);
-  if (refund) await require('./orderEvents').giftRefunded(order, { ...refund, more: await rewardBackWords(order) });
+  const card = { businessUserId: order.business_user_id, userId: order.customer_user_id };
+  try {
+    const refund = await giftRefundWithReward(order);
+    if (!refund || await loyalty.isNoted({ ...card, ref: `told:${refund.key}` })) return true;
+    await require('./orderEvents').giftRefunded(order, { ...refund, more: await rewardBackWords(order) });
+    // Two at once send one notice (its key is unique). One that couldn't be stored isn't noted.
+    if (!await require('./orderEvents').giftRefundStored(order, refund.key)) return false;
+    return await loyalty.note({ ...card, ref: `told:${refund.key}` });
+  } catch (err) {
+    logger.warn('orderTender.gift_refund_untold', { orderId: order.id, error: err.message });
+    return false;
+  }
 }
 
 // ── In words, and on the statement ───────────────────────────
@@ -664,5 +681,5 @@ async function statementPart(businessUserId, { from, to }) {
 
 module.exports = {
   MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardEnded, cardVoided, creditBack,
-  settleClosed, afterAccepted, afterFullRefund, wasPickedUp, rewardMayComeBack, WITH_REWARD, giveRewardBack, rewardBackWords, sweepClosed, sweepAccepted, sweepStamps, sweepRewardsBack, balanceChanged, partsOf, statementPart,
+  settleClosed, afterAccepted, afterFullRefund, wasPickedUp, rewardMayComeBack, WITH_REWARD, tellGiftRefund, giveRewardBack, rewardBackWords, sweepClosed, sweepAccepted, sweepStamps, sweepRewardsBack, balanceChanged, partsOf, statementPart,
 };

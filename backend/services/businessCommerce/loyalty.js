@@ -417,8 +417,20 @@ async function reverse({ businessUserId, userId, sourceRef }) {
   }
 }
 
+/**
+ * A word kept on the card by a reference of its own, once: that a customer was told of something. As reverse_loyalty_credit keeps a
+ * reference it doesn't know, it counts for nothing and is no visit. Answers false when it has to be asked again. Never throws.
+ */
+const note = ({ businessUserId, userId, ref }) => reverse({ businessUserId, userId, sourceRef: ref });
+
+async function isNoted({ businessUserId, userId, ref }) {
+  const { data, error } = await supabaseAdmin.from('CustomerLoyaltyCard').select('recent_events').eq('business_user_id', businessUserId).eq('user_id', userId).maybeSingle();
+  if (error) throw unavailable();
+  return (data?.recent_events || []).some((e) => e.ref === ref);
+}
+
 module.exports = {
   REWARD_LABEL, ONE_SOURCE, programFrom, programView, summaryOf, rewardText, targetText, progressText, usableRewards, discountFor,
   readProgram, readCard, forOwner, save, pageKeys, mine, assertOneSource, forCheckout, previewKey, consume, restore, credit, reverse,
-  usedRewards, rewardOfOrder,
+  usedRewards, rewardOfOrder, note, isNoted,
 };
