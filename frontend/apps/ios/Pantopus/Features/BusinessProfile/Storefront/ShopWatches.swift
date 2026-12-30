@@ -152,6 +152,8 @@ extension ShopWatchDTO {
             return "We told you\(day), so this watch is over."
         case "ended": return "Ended \(lastDay)."
         case "paused": return "Paused. It ends \(lastDay) either way."
+        case _ where resting == true:
+            return "Everything is paused, so this watch rests too. Resume in Taken care of. It ends \(lastDay) either way."
         default: return ["Watching until \(lastDay).", alreadyWords, checkedWords].compactMap(\.self).joined(separator: " ")
         }
     }

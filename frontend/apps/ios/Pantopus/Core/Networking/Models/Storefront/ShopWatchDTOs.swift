@@ -25,6 +25,8 @@ public struct ShopWatchDTO: Decodable, Sendable, Hashable, Identifiable {
     public let title: String
     /// `running | paused | told | ended`. Told: it told what it was for, and is over.
     public let state: String
+    /// It runs, but its owner has paused everything ("Taken care of").
+    public let resting: Bool?
     public let endsAt: String
     /// The last check that worked, and whether that is too long ago.
     public let checkedAt: String?
@@ -47,7 +49,7 @@ public struct ShopWatchDTO: Decodable, Sendable, Hashable, Identifiable {
     public let soAlready: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, kind, title, state, link, wish
+        case id, kind, title, state, resting, link, wish
         case endsAt = "ends_at"
         case checkedAt = "checked_at"
         case checkLate = "check_late"
