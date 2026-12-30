@@ -235,13 +235,16 @@ function forPool(request, offers, facts, { homes, yeses, dayOfOffer, visits, unt
 /** For these offers of one crew in a pool, by id: { works_text, enough, can_open, open_text }. */
 async function worksFor(offers, paid) {
   const out = new Map();
-  if (!offers.length) return out;
+  if (!offers.length || !pool.setting.on()) return out;
   const fits = require('./fits');
-  const [yeses, requestOf, facts] = await Promise.all([pool.yesesTo(offers.map((o) => o.id)), store.daysById(offers.map((o) => o.request_id)), store.crewFacts([offers[0].business_user_id])]);
+  const requestOf = await store.daysById(offers.map((o) => o.request_id));
+  // Only these are asked for: elsewhere there may be no table to ask.
+  const running = offers.filter((o) => pool.isPooled(requestOf.get(String(o.request_id))) && standing(o) === 'pending');
+  if (!running.length) return out;
+  const [yeses, facts] = await Promise.all([pool.yesesTo(running.map((o) => o.id)), store.crewFacts([offers[0].business_user_id])]);
   const paidOut = Boolean(facts.get(String(offers[0].business_user_id))?.payouts_enabled);
-  for (const offer of offers) {
+  for (const offer of running) {
     const request = requestOf.get(String(offer.request_id));
-    if (!pool.isPooled(request) || standing(offer) !== 'pending') continue; // eslint-disable-line no-continue
     // eslint-disable-next-line no-await-in-loop -- a few offers of one crew
     const { homes, text } = await pool.countFor(offer, await pool.street(request), yeses.get(String(offer.id)), fits.roomFor(offer.capacity, windowMinutes(offer), offer.minutes_per_home));
     const needs = offer.commitment === 'conditional' ? offer.min_homes : 0;
