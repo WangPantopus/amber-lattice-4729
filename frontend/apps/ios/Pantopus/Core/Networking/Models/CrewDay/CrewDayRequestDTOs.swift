@@ -32,12 +32,19 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
         }
     }
 
+    /// The last crew that was chosen and said no, or never answered.
+    struct LastNo: Decodable, Hashable {
+        @Kept var text: String
+        @KeptPart var note: String?
+    }
+
     @Kept var id: String
     @Kept var service: String
     @Kept var serviceLabel: String
     @Kept var streetLabel: String
     @Kept var status: String
     @Kept var statusText: String
+    @KeptPart var lastNo: LastNo?
     @KeptPart var answerNote: String?
     @KeptPart var crew: CrewDayCrewDTO?
     /// The day that answers it, once it is open.
@@ -63,6 +70,7 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
         case monthsText = "months_text"
         case homesText = "homes_text"
         case endsText = "ends_text"
+        case lastNo = "last_no"
     }
 }
 

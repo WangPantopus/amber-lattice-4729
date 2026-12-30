@@ -66,6 +66,13 @@ struct CrewDayRequestView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .crewDaySection(.leading, 0)
         state(request).crewDaySection(.leading, 1)
+        if let no = request.lastNo, !no.text.isEmpty {
+            CrewDayPanel(identifier: "crewDay.request.lastNo") {
+                CrewDayWords(text: no.text)
+                if let note = no.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}", isQuiet: true) }
+            }
+            .crewDaySection(.leading, 1)
+        }
         next(request).crewDaySection(.leading, 2)
         if !request.steps.isEmpty {
             CrewDayPanel(title: "What happened", identifier: "crewDay.steps") { CrewDayStepList(steps: request.steps) }

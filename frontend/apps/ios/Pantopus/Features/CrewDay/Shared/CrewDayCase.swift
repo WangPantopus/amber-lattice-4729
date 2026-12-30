@@ -13,7 +13,7 @@ struct CrewDayCaseHistory: View {
     let problem: CrewDayProblemDTO
 
     var body: some View {
-        if !problem.history.isEmpty || problem.moneyText != nil {
+        if !problem.history.isEmpty || problem.moneyText != nil || problem.caseNo != nil {
             CrewDayPanel(title: "What happened", identifier: "crewDay.case.history") {
                 ForEach(Array(problem.history.enumerated()), id: \.offset) { _, entry in
                     VStack(alignment: .leading, spacing: 2) {
@@ -23,7 +23,45 @@ struct CrewDayCaseHistory: View {
                     .accessibilityElement(children: .combine)
                 }
                 if let money = problem.moneyText, !money.isEmpty { CrewDayQuietLine(icon: .creditCard, text: money) }
+                if !facts.isEmpty { CrewDayRows(rows: facts) }
+                if let number = problem.caseNo, !number.isEmpty { CrewDayCaseNumber(number: number) }
             }
+        }
+    }
+
+    private var facts: [CrewDayRows.Row] {
+        var rows: [CrewDayRows.Row] = []
+        if let next = problem.next, !next.text.isEmpty { rows.append(.init(label: "Next", value: next.text, under: next.byText)) }
+        if let owner = problem.ownerText, !owner.isEmpty { rows.append(.init(label: "Who has it", value: owner)) }
+        return rows
+    }
+}
+
+/// The number to name when somebody calls or writes.
+private struct CrewDayCaseNumber: View {
+    let number: String
+    @State private var isCopied = false
+
+    var body: some View {
+        HStack(spacing: Spacing.s2) {
+            CrewDayRows(rows: [.init(label: "Case", value: number)])
+            Button {
+                UIPasteboard.general.string = number
+                isCopied = true
+            } label: {
+                Icon(isCopied ? .check : .copy, size: 17, color: Theme.Color.appTextSecondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .pointerHighlight()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isCopied ? "Copied" : "Copy case number")
+            .accessibilityIdentifier("crewDay.case.copy")
+        }
+        .task(id: isCopied) {
+            guard isCopied else { return }
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { isCopied = false }
         }
     }
 }
@@ -69,6 +107,12 @@ struct CrewDayCaseOffer: View {
         if offer.kind == "finish", let visit = offer.visitText { rows.append(.init(label: "Return visit", value: visit)) }
         if offer.kind == "lower_price", let total = offer.totalCents {
             let tax = offer.taxCents ?? 0
+            if let agreed = problem.originalTotalCents {
+                rows.append(.init(label: "Agreed total", value: CrewDayMoney.text(agreed)))
+                // What went back before this offer: without it the sums don't add up.
+                let before = agreed - total - (offer.backCents ?? agreed - total)
+                if before > 0 { rows.append(.init(label: "Already given back", value: CrewDayMoney.text(-before))) }
+            }
             rows.append(.init(
                 label: isHousehold ? "You pay in all" : "They pay in all",
                 value: CrewDayMoney.text(total),
@@ -99,6 +143,7 @@ struct CrewDayCaseOffer: View {
             CrewDayPhotoGrid(photos: offer.photos, label: "Photo from the crew")
             if !rows.isEmpty { CrewDayRows(rows: rows) }
             if let stands { CrewDayQuietLine(icon: .clock, text: stands) }
+            if let unsure = problem.returning?.unsureText, !unsure.isEmpty { CrewDayQuietLine(icon: .info, text: unsure) }
             if let returning = problem.returning, returning.status == "reported" {
                 CrewDayHeading(text: isHousehold ? "They came back" : "You went back")
                 CrewDayPhotoGrid(photos: returning.photos, label: "Photo of the return visit", leads: true)

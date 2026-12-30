@@ -17,6 +17,12 @@ extension CrewDayFormModel {
         onRainDate?.jobs
     }
 
+    /// The first date an offer sent now can name; it moves with time, so the server may still say that it is too late.
+    var firstOffered: Date? {
+        guard let id = offered, let from = list?.requests.first(where: { $0.id == id })?.offerFrom else { return nil }
+        return CrewDayClock.date(draft.isConditional ? from.conditional : from.guaranteed)
+    }
+
     /// Only the time left is offered: the jobs of that date fill the busy hours in, where the crew has other work.
     func readDate() async {
         onDate = nil
