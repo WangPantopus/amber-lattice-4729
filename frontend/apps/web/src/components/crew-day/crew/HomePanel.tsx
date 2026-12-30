@@ -18,6 +18,7 @@ import { NamedDays } from '../AnotherDay';
 import AgreeToDay, { type AgreeTyped } from './AgreeToDay';
 import { insideHours, returnDays } from './pilot';
 import DatesForm from './DatesForm';
+import { boundBy } from './pilot';
 import { DamageForm, ManagerCall, StopForm, StopReportForm, Stopped, type StopTyped } from './Stop';
 
 type Home = crewDays.CrewDayHomePage;
@@ -145,6 +146,7 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
   );
   if (!home) return <><div key="home" className="py-10 text-center text-sm text-app-text-secondary" role="status">{(step !== 'stop' && problem) || 'Opening this home…'}{step !== 'stop' && problem && <button type="button" className={`${secondaryButton} mx-auto mt-3 !w-auto`} onClick={() => { setProblem(''); load(); }}>Try again</button>}</div>{stopSheet}</>;
 
+  const usual = boundBy(pilot);
   const close = () => { if (step) drafts.current.set(step, { text, cents, minutes, photos, when }); setProblem(''); setStep(null); };
   const open = (next: Step) => {
     setProblem('');
@@ -266,7 +268,7 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
       <button type="button" className={`${quietButton} w-full lg:hidden`} onClick={onClose}>Close</button>
 
       <BottomSheet open={step !== null && step !== 'stop'} onClose={close} title={step ? titles[step] : undefined} tall={['stop_report', 'damage', 'done', 'new_time', 'extra', 'extra_note', 'finish', 'lower_price'].includes(step ?? '')} overTable>
-        {step === 'new_time' ? <DatesForm min={1} hint={pilot?.on ? `For now, visits are ${pilot.days_text}, ${pilot.hours_text}.` : null} start={home.day.window_start} end={home.day.window_end} note="" submitLabel="Send these times" busy={busy === 'new_time'} problem={problem} onSubmit={(data) => void run('new_time', () => crewDays.offerTime(home.id, data), 'Sent. They pick one or cancel free.')} /> : (
+        {step === 'new_time' ? <DatesForm min={1} hint={usual ? `For now, visits are ${usual.days_text}, ${usual.hours_text}.` : null} start={home.day.window_start} end={home.day.window_end} note="" submitLabel="Send these times" busy={busy === 'new_time'} problem={problem} onSubmit={(data) => void run('new_time', () => crewDays.offerTime(home.id, data), 'Sent. They pick one or cancel free.')} /> : (
           <div className="space-y-4 pb-4">
             {step === 'quote' && <><Field label="Total, tax included">{(p) => <DollarInput {...p} autoFocus cents={cents} parse={parseDollars} onCents={setCents} />}</Field>{words('What it includes', 'They approve exactly this price and scope. It stands even if you change it later in a message.')}{submit(cents ? `Send quote for ${dollars(cents)}` : 'Send quote', 'quote', () => crewDays.quoteHome(home.id, cents ?? 0, text.trim()), !cents ? 'Enter the total.' : !text.trim() && 'Say what the price includes.', 'Private quote sent.')}</>}
             {step === 'agree_date' && dateAsk && <AgreeToDay ask={dateAsk} typed={agreeing.current} onEdit={() => setProblem('')} busy={busy === 'agree_date'} problem={problem} onAgree={(to) => void run('agree_date', () => crewDays.answerDateAsk(home.id, { id: dateAsk.id, ...to }))} />}
