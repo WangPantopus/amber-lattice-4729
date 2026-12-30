@@ -157,7 +157,7 @@ private fun CheckPage(
     val photo = photos[at]
     val bar: @Composable ColumnScope.() -> Unit = {
         if (asking) {
-            CrewDayPhotoQuestion("Leave this photo out?", "It hasn't been sent.")
+            CrewDayPhotoQuestion("Leave this photo out?", "It hasn't been sent. A photo you just took is nowhere else.")
             CrewDayPair(
                 { CrewDayButton("Keep it", onBack, it.testTag("crewDay.photos.keep"), CrewDayButtonStyle.Secondary) },
                 { CrewDayButton("Leave it out", { check.leaveOut(photo) }, it.testTag("crewDay.photos.leaveOut")) },
