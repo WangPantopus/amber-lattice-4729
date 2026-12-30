@@ -376,9 +376,13 @@ async function waitingFor(businessUserId) {
     const others = [...interest.homesOf(everyone.filter((o) => o.service === r.service && o.service !== 'other' && !asked.includes(o)
       && rules.distanceMeters(pointOf(o), pointOf(r)) <= NEAR_EACH_OTHER_M), rows, keys)].filter((key) => !here.has(key)).length;
     const theirs = asked.flatMap((o) => offers.get(String(o.id)));
-    const mine = theirs.filter((o) => String(o.business_user_id) === String(businessUserId)).pop() || null;
+    const own_ = theirs.filter((o) => String(o.business_user_id) === String(businessUserId)).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    // In a pool it may have one for each request of the street. The newest that still runs stands first, and all that run are there.
+    const running = own_.filter(offersOf.isLive);
+    const mine = running[running.length - 1] || own_[own_.length - 1] || null;
+    const placeFor = (o) => asked.find((one) => one.id === o.request_id) || street[0].request;
+    const seen = (o) => ({ ...offersOf.forItsCrew(o, placeFor(o)), fits_text: fitting.get(String(o.id)) || null, ...(works.get(String(o.id)) || {}), ...(require('./tripGroups').isOn() ? { group: null } : {}), ...(groupOf.get(String(o.id)) || {}) });
     const live = theirs.filter(offersOf.isLive);
-    const place = asked.find((o) => o.id === mine?.request_id) || r;
     const months = [...new Set(asked.flatMap((o) => o.request_months || []))];
     const notes = [...new Set(asked.map((o) => rules.withoutContact(o.request_note)).filter(Boolean))].join('\u201D \u201C') || null;
     const told = here.size > 1 ? `${interest.bandText(here.size)} near ${r.street_label} want this. They get your invitation the moment the day opens.`
@@ -393,7 +397,7 @@ async function waitingFor(businessUserId) {
       fit_text: interest.fitText(asked.flatMap((o) => [o.pilot?.fit, ...(rows.get(String(o.id)) || []).map((row) => row.fit)]), r.service), offer_from: offersOf.firstDates(r),
       any_crew: meters !== null, homes: interest.band(here.size), homes_text: interest.bandText(here.size),
       // Only whether there is room for an offer: a crew never learns that another sent one, or its price.
-      my_offer: mine && { ...offersOf.forItsCrew(mine, place), fits_text: fitting.get(String(mine.id)) || null, ...(works.get(String(mine.id)) || {}), ...(require('./tripGroups').isOn() ? { group: null } : {}), ...(groupOf.get(String(mine.id)) || {}) }, asked_again: Boolean(mine) && again.has(mine.id), can_offer: !live.some((o) => o === mine) && live.length < 3 && !asked.some((o) => o.fulfilled_by) && (inPool || !asked.some((o) => pool().isPooled(o))), detail: detail.filter(Boolean).join(' '),
+      my_offer: mine && seen(mine), my_offers: asked.some((o) => pool().isPooled(o)) ? running.map(seen).sort((a, b) => a.service_date.localeCompare(b.service_date)) : null, asked_again: Boolean(mine) && again.has(mine.id), can_offer: !running.length && live.length < 3 && !asked.some((o) => o.fulfilled_by) && (inPool || !asked.some((o) => pool().isPooled(o))), detail: detail.filter(Boolean).join(' '),
       // While the crew sets up the day for it.
       setup_note: [told, notes ? `They said: \u201C${notes}\u201D` : null].filter(Boolean).join(' '),
       // Where a day would start from: the street, to the nearest hundred meters or so, never the house.

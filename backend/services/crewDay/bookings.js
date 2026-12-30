@@ -569,7 +569,9 @@ async function place(booking, day, { card, who, walking = false, arrange = false
     if (err.code !== 'DAY_FULL' || agreed) {
       await letGo(mark);
       // Whoever typed an address learns nothing (./people.js). A home's own account may read that it is its own visit.
-      if (err.code === 'HOME_TAKEN' && !agreed && await require('./reservations').isTheirs(booking.address_key, day.service, who.userId)) throw new CrewDayError(409, 'HAS_VISIT', 'This home has a visit for this work already.');
+      const own = err.code === 'HOME_TAKEN' && !agreed ? await require('./reservations').theirsIs(booking.address_key, day.service, who.userId) : null;
+      if (own === 'assigned') throw new CrewDayError(409, 'BEING_CHECKED', 'A crew is checking your reservation right now. Leave it first if you want this day.');
+      if (own) throw new CrewDayError(409, 'HAS_VISIT', 'This home has a visit for this work already.');
       throw err;
     }
     if (walking) {

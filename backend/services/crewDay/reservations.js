@@ -69,6 +69,16 @@ const FREE = 'Nothing is held or charged now. I can leave free until the crew st
 
 // ── Reading ────────────────────────────────────────────────────
 
+/** A home that asked for the work itself and joined a neighbor's request too is one home: it wants the months of both. */
+function onceEach(homes) {
+  const each = new Map();
+  for (const home of homes) {
+    const known = each.get(String(home.home_id));
+    if (known) known.months = [...new Set([...(known.months || []), ...(home.months || [])])];
+    else each.set(String(home.home_id), { ...home });
+  }
+  return [...each.values()];
+}
 /** Places left on each offer that is with its crew as a group. */
 async function placesOf(list) {
   const checking = list.filter((offer) => tripGroups().isGroup(offer));
@@ -80,7 +90,7 @@ async function about(requestId, userId) {
   const request = await store.getDay(requestId, { kind: 'request' });
   if (!request || !switches.on('reserve_first')) throw notFound();
   const street = await pool.street(request);
-  const homes = await pool.homesOf(street, userId);
+  const homes = onceEach(await pool.homesOf(street, userId));
   if (!homes.length) throw notFound();
   const rows = await offers().rowsOf(street.map((one) => one.id));
   const askedOf = new Map(street.map((one) => [String(one.id), one]));
@@ -670,11 +680,11 @@ async function bookedElsewhere(booking, day) {
   const mine = (await ofHomes([booking.address_key], day.service)).get(booking.address_key);
   if (mine?.status === 'open') await finish(mine, 'own_visit', ['open']);
 }
-/** Whether this person's own reservation at that address has a visit or is in a trip: only then is it told why it can't get a second one. */
-async function isTheirs(addressKey, service, userId) {
-  if (!switches.on('reserve_first') || !addressKey || !userId) return false;
+/** What this person's own reservation at that address stands in the way with, `visit` or `assigned`, or null: only its own person is told why it can't get a second one. */
+async function theirsIs(addressKey, service, userId) {
+  if (!switches.on('reserve_first') || !addressKey || !userId) return null;
   const mine = (await ofHomes([addressKey], service)).get(addressKey);
-  return ['assigned', 'visit'].includes(mine?.status) && String(mine.user_id) === String(userId);
+  return ['assigned', 'visit'].includes(mine?.status) && String(mine.user_id) === String(userId) ? mine.status : null;
 }
 /** It left the street, or took its request back: with it goes what it had reserved there. */
 async function leftStreet(requestId, userId, homeId = null) {
@@ -747,4 +757,4 @@ async function run(now = Date.now()) {
   return result;
 }
 
-module.exports = { MOST, KEPT_DAYS, GONE_DAYS, isOn, view, preview, cardSetup, make, change, leave, forPage, mustStillFit, bandsFor, waitingFor, assign, back, protect, fill, release, takeAll, visitEnded, bookedElsewhere, isTheirs, leftStreet, run };
+module.exports = { MOST, KEPT_DAYS, GONE_DAYS, isOn, view, preview, cardSetup, make, change, leave, forPage, mustStillFit, bandsFor, waitingFor, assign, back, protect, fill, release, takeAll, visitEnded, bookedElsewhere, theirsIs, leftStreet, run };
