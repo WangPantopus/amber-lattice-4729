@@ -12,6 +12,7 @@ import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { summarizeText, type PublicFetchResult } from '@/lib/publicShare';
 import { ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from './jsonLd';
 import { publicReadLimit } from '@/lib/publicReadLimit';
+import { shopState, type ShopState } from './shopPublic';
 
 const API = API_BASE_URL.replace(/\/+$/, '');
 const USERNAME_RE = /^[a-z0-9_.-]{1,64}$/i;
@@ -149,9 +150,10 @@ function serverReadHeaders(): Record<string, string> {
   };
 }
 
+/** `revalidate`: how many seconds an answer is kept; 0 reads it anew each time. */
 export async function fetchBizJson<T>(path: string, revalidate = 60): Promise<PublicFetchResult<T>> {
   try {
-    const res = await fetch(`${API}${path}`, { next: { revalidate }, signal: publicReadLimit(), headers: serverReadHeaders() });
+    const res = await fetch(`${API}${path}`, { ...(revalidate ? { next: { revalidate } } : { cache: 'no-store' }), signal: publicReadLimit(), headers: serverReadHeaders() });
     if (!res.ok) return { data: null, status: res.status };
     return { data: (await res.json()) as T, status: res.status };
   } catch {
@@ -181,25 +183,33 @@ function sanitizeBusinessPayload(data: PublicBusinessPayload | null): PublicBusi
   };
 }
 
-export const fetchPublicBusiness = cache(async (username: string, slug?: string): Promise<PublicFetchResult<PublicBusinessPayload>> => {
+/**
+ * One business's public page, or one of its extra pages (`slug`). What is kept of it is used only when the API says at this view that it is
+ * public: `state` when it was asked already, else it is asked here, beside the read. An extra page can be taken down by itself, so it is read
+ * anew. Status 503: it can't be known right now.
+ */
+export const fetchPublicBusiness = cache(async (username: string, slug?: string, state?: ShopState): Promise<PublicFetchResult<PublicBusinessPayload>> => {
   const cleanUser = String(username || '').trim();
   if (!USERNAME_RE.test(cleanUser) || cleanUser.toLowerCase() === 'sitemap') {
     return { data: null, status: 404 };
   }
+  if (state === 'gone') return { data: null, status: 404 };
+  if (state === 'unknown') return { data: null, status: 503 };
   let res: PublicFetchResult<PublicBusinessPayload>;
   if (slug !== undefined) {
     // Any slug the server could hold (1 to 100 characters, as an owner typed it): the server says whether it exists.
     const cleanSlug = String(slug || '');
     if (!cleanSlug || cleanSlug.length > 100) return { data: null, status: 404 };
-    res = await fetchBizJson<PublicBusinessPayload>(`/api/b/${encodeURIComponent(cleanUser)}/${encodeURIComponent(cleanSlug)}`);
+    res = await fetchBizJson<PublicBusinessPayload>(`/api/b/${encodeURIComponent(cleanUser)}/${encodeURIComponent(cleanSlug)}`, 0);
   } else {
-    res = await fetchBizJson<PublicBusinessPayload>(`/api/b/${encodeURIComponent(cleanUser)}`);
+    const [now, kept] = await Promise.all([state ?? shopState(cleanUser), fetchBizJson<PublicBusinessPayload>(`/api/b/${encodeURIComponent(cleanUser)}`)]);
+    res = now === 'public' ? kept : { data: null, status: now === 'gone' ? 404 : 503 };
   }
   return { ...res, data: sanitizeBusinessPayload(res.data) };
 });
 
 export const fetchBusinessSitemap = cache(async (): Promise<PublicBusinessSitemapEntry[]> => {
-  const res = await fetchBizJson<{ businesses?: PublicBusinessSitemapEntry[] }>('/api/b/sitemap', 600);
+  const res = await fetchBizJson<{ businesses?: PublicBusinessSitemapEntry[] }>('/api/b/sitemap', 0);
   return Array.isArray(res.data?.businesses) ? res.data.businesses : [];
 });
 
