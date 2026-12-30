@@ -5,7 +5,8 @@
  * sees it, in Saved (services/saved/savedList.js).
  *
  * A shop watch ("Watch for this", where an item search found little) is one with `filters.shops`: it tells of what a
- * shop has (shopWatches.js) as well as of what somebody lists, for 30 days, and a person keeps ten at most.
+ * shop has (shopWatches.js) as well as of what somebody lists, for 30 days, and a person keeps ten at most. One on one exact
+ * item of a shop (`filters.exact`, exactWatches.js) takes one of the same ten places and has nothing to do with what people list.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -179,6 +180,7 @@ function isMatch(listing, search) {
   if (filters.layer && listing.layer !== filters.layer) return false;
   if (filters.is_free === true && !listing.is_free) return false;
   if (filters.is_wanted === true && !listing.is_wanted) return false;
+  if (filters.exact) return false;
   // Somebody else looking for the thing is no answer to a person who wants one.
   if (filters.shops === true && listing.is_wanted) return false;
   // As browse: a listing without a price is in no price range.
@@ -204,7 +206,7 @@ const sameSearch = (row, query, filters) => (row.query || '').toLowerCase() === 
  * Saves a search. The same words and filters again change that search's distance and alerts (`updated`), so a search is
  * in Saved once. A shop watch saved again looks for another 30 days.
  */
-async function createSavedSearch({ userId, query, filters: asked, label, latitude, longitude, radiusMiles, notify = true }) {
+async function createSavedSearch({ userId, query, filters: asked, label, latitude, longitude, radiusMiles, notify = true, days }) {
   const words = String(query || '').trim().replace(/\s+/g, ' ') || null;
   const filters = plainFilters(asked);
   if (!words && !Object.keys(filters).length) throw refused('Search for something first, or pick a filter.');
@@ -216,7 +218,7 @@ async function createSavedSearch({ userId, query, filters: asked, label, latitud
     if (Object.keys(filters).length > 1) throw refused('A watch looks for words only. Take the price and the other filters off first.', 'WATCH_FILTERS');
     // As long as item search takes.
     if (words.length > MAX_Q) throw refused(`Watch for something in ${MAX_Q} letters or fewer.`);
-    const { watch, updated, full, gone } = await start({ user_id: userId, query: words, filters, label }, place);
+    const { watch, updated, full, gone } = await start({ user_id: userId, query: words, filters: { ...filters, days }, label }, place);
     if (full) throw refused(`You can watch for up to ${MAX_SHOP_WATCHES} things at a time. Take one off in Saved first.`, 'WATCH_LIMIT');
     if (gone) throw refused('This watch was taken off in the meantime.', 'WATCH_GONE');
     return { search: await require('./shopWatches').begin(watch), updated };
