@@ -2468,8 +2468,8 @@ class GigDetailViewModel
             val gig = gigSnapshot() ?: return null
             val actor = currentUserId() ?: return null
             if (actor != gig.acceptedBy || !awaitingStart(gig)) return null
-            // Keep the server strings unchanged, including sub-millisecond assignment and update times.
-            val expected = WorkerAckAssignment(gig.acceptedAt, gig.workerAckStatus, gig.workerAckUpdatedAt)
+            // A new time can be agreed before the first update. Echo every server timestamp at its original precision.
+            val expected = WorkerAckAssignment(gig.acceptedAt, gig.workerAckStatus, gig.workerAckUpdatedAt, gig.scheduledStart)
             return ArrivalTarget(arrivalSession, actor, checkoutIdentities.scopeMarker(), expected)
         }
 

@@ -68,6 +68,7 @@ data class WorkerAckAssignment(
     @Json(name = "accepted_at") val acceptedAt: String?,
     @Json(name = "worker_ack_status") val workerAckStatus: String?,
     @Json(name = "worker_ack_updated_at") val workerAckUpdatedAt: String?,
+    @Json(name = "scheduled_start") val scheduledStart: String?,
 )
 
 /**

@@ -521,8 +521,9 @@ class GigDetailSaveViewModelTest {
     fun worker_running_late_gate_and_endpoint() =
         runTest {
             val acceptedAt = "2026-09-15T12:00:00.123456+00:00"
-            val gig = assignedGig(acceptedBy = "viewer-1").copy(acceptedAt = acceptedAt)
-            val expected = WorkerAckAssignment(acceptedAt, null, null)
+            val scheduledStart = "2026-09-15T14:00:00.654321Z"
+            val gig = assignedGig(acceptedBy = "viewer-1").copy(acceptedAt = acceptedAt, scheduledStart = scheduledStart)
+            val expected = WorkerAckAssignment(acceptedAt, null, null, scheduledStart)
             val vm = lifecycleVm(gig, checkoutIdentity = { "viewer-1" to "worker-session" })
             val panel = vm.activeTask.value!!
             assertTrue("Assigned worker may flag running late", panel.showRunningLate)
