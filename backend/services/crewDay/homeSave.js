@@ -157,7 +157,7 @@ async function preview(bookingId, who) {
 
 const CHANGED = (now) => new CrewDayError(409, 'CHANGED', 'Who can read this, or the price, isn\'t what you saw. Look again before you save.', { preview: now });
 
-const NOT_SHOWN = () => new CrewDayError(409, 'OPEN_AGAIN', 'Open this page again before you save, so that you see who can read it. If that doesn\'t help, update the app.');
+const NOT_SHOWN = () => new CrewDayError(409, 'OPEN_AGAIN', 'This isn\'t saved yet. Open this page again to see who can read it, then save. If that doesn\'t help, save it at pantopus.com or update the app.');
 
 const REFUSED = { not_allowed: NOT_YOURS, no_age: NO_AGE, too_young: TOO_YOUNG, not_paid: NOT_PAID, taken: TAKEN };
 // Something that moves all the time isn't chased for ever: then the payer looks again.
