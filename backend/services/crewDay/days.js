@@ -407,14 +407,18 @@ async function open(day, userId, { reviewed = false, asSent = false } = {}) {
     await notices.reviewNeeded(waiting, { businessName: ready.facts?.name }).catch(() => {});
     return waiting;
   }
+  await require('./trials').mustFit(day);
   const first = await week().whyNotFirst(day.service_date, day.id);
   if (first) throw new CrewDayError(409, 'PILOT_FIRST', first, { field: 'service_date' });
   const guaranteed = day.commitment === 'guaranteed';
-  const giveBack = await week().take(day);
+  const weekBack = await week().take(day);
+  // The route's number last: nothing after it is refused but by a change that somebody made meanwhile.
+  const route = await require('./trials').take(day).catch(async (err) => { await weekBack(); throw err; });
+  const giveBack = async () => { await route.giveBack(); await weekBack(); };
   // Read again: somebody may have accepted this date, or given it up, since.
   const newest = await store.getDay(day.id);
   if (!pilot.dutyStands(newest, day.service_date)) { await giveBack(); throw new CrewDayError(409, 'NEEDS_DUTY', pilot.dutyText('open', day.service_date)); }
-  const opened = await update(day, { status: 'open', pilot: require('./payouts').opened(newest), submitted_at: day.submitted_at || now, ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}),
+  const opened = await update(day, { status: 'open', pilot: { ...require('./payouts').opened(newest), ...route.pilot }, submitted_at: day.submitted_at || now, ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}),
     price_options: await withUsualPrices(day.business_user_id, day.price_options) }).catch(async (err) => { await giveBack(); throw err; });
   await store.addEvent({ day: opened, actorUserId: userId, actorRole: reviewed ? 'operator' : 'crew', kind: 'day_opened', data: day.tax_rate_bp > 0 ? {} : { not_taxed: day.pilot?.not_taxed === true }, visibleTo: 'both' });
   await require('./requests').answerFrom(opened).catch((err) => logger.warn('crewDay.request_not_answered', { crewDayId: opened.id, error: err.message }));
@@ -495,6 +499,7 @@ async function edit(dayId, userId, body = {}) {
     const rows = (await store.bookingsByDay([day.id])).get(String(day.id));
     const committed = rows.filter((b) => rules.COMMITTED.includes(b.status));
     const form = parseForm(body, day, { checkTiming: !['open', 'in_progress'].includes(day.status) });
+    if (asked.includes('capacity') && ['open', 'in_progress'].includes(day.status)) require('./trials').mustKeep(day, form.capacity);
     if (form.capacity < committed.length) {
       throw new CrewDayError(409, 'CAPACITY_BELOW_BOOKED', `${committed.length} homes have reserved, so the day needs room for at least ${committed.length}.`);
     }

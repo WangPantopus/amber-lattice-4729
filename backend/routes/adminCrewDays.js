@@ -23,6 +23,7 @@ const { CrewDayError } = require('../services/crewDay/rules');
 const pilot = require('../services/crewDay/pilot');
 const duty = require('../services/crewDay/duty');
 const checks = require('../services/crewDay/checks');
+const trials = require('../services/crewDay/trials');
 
 const router = express.Router();
 router.use(verifyToken, requireAdmin);
@@ -38,6 +39,9 @@ router.get('/payouts/:businessId', answer('admin_payouts_crew', async (req) => (
 router.post('/payouts/:businessId/review', answer('admin_payouts_review', async (req) => ({ crew: await payouts.review(crewId(req), req.user.id, req.body || {}) })));
 router.post('/payouts/:businessId/hold', answer('admin_payouts_hold', async (req) => ({ crew: await payouts.hold(crewId(req), req.user.id, req.body || {}) })));
 // The checks of money, journey and risk (services/crewDay/checks.js). 404 until each is there.
+// The pilot's order of routes, and what staff write down between them (services/crewDay/trials.js).
+router.get('/pilot-steps', answer('admin_pilot_steps', () => trials.page()));
+router.post('/pilot-steps', answer('admin_pilot_steps_write', (req) => trials.write(req.user.id, req.body || {})));
 router.get('/money-check', answer('admin_money_check', () => checks.moneyPage()));
 router.post('/money-check/cause', answer('admin_money_cause', (req) => checks.moneyCause(req.user.id, req.body || {})));
 router.post('/money-check/confirm', answer('admin_money_confirm', (req) => checks.moneyConfirm(req.user.id, req.body || {})));
