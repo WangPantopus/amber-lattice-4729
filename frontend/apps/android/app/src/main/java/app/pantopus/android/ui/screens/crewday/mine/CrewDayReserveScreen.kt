@@ -391,7 +391,7 @@ private fun Mine(
         }
         if (mine.can.change) {
             CrewDayButton(
-                "Change my reservation",
+                if (mine.can.renew) "Keep or change my reservation" else "Change my reservation",
                 { viewModel.change(mine) },
                 Modifier.testTag("crewDays.reserve.change"),
                 CrewDayButtonStyle.Secondary,

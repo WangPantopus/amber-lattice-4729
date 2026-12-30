@@ -96,6 +96,8 @@ data class CrewDayMyReservationDto(
 data class CrewDayMyReservationCanDto(
     val change: Boolean = false,
     val leave: Boolean = false,
+    /** Its last week: the same choices and a new yes keep it. */
+    val renew: Boolean = false,
 )
 
 @JsonClass(generateAdapter = true)
