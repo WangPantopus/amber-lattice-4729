@@ -65,7 +65,7 @@ function returnVisit(day, body) {
   // Without hours of its own it is offered in the pilot's.
   const { window_start: from, window_end: until } = require('./pilot').binds(day) ? require('./pilot').RETURN_HOURS : {};
   const [start, end] = [String(body.window_start || from || ''), String(body.window_end || until || '')];
-  if (!time.test(start) || !time.test(end) || end <= start) throw invalid('Give the hours you come between, like 09:00 to 11:00.', 'window_start');
+  if (!time.test(start) || !time.test(end) || end <= start) throw invalid('Give the hours you come between, like 09:00 to 11:00.', time.test(start) ? 'window_end' : 'window_start');
   if (rules.localInstant(date, end, day.timezone) <= DateTime.now()) throw invalid('Pick hours that are still ahead.', 'window_end');
   return { date, window_start: start, window_end: end };
 }
@@ -391,7 +391,7 @@ const LINES = {
 function returnDays(day) {
   const today = rules.todayIn(day.timezone);
   const bound = require('./pilot').binds(day);
-  return { first: today, last: DateTime.fromISO(today).plus({ days: RETURN_WITHIN_DAYS }).toISODate(), ...(bound ? require('./pilot').RETURN_HOURS : { window_start: null, window_end: null }),
+  return { first: today, until: DateTime.fromISO(today).plus({ days: RETURN_WITHIN_DAYS }).toISODate(), ...(bound ? require('./pilot').RETURN_HOURS : { window_start: null, window_end: null }),
     text: bound ? 'Any day you both agree on. Tuesday to Thursday, 10 AM to 2 PM, the home is asked at once. For another time Pantopus first makes sure somebody is on duty.' : null };
 }
 

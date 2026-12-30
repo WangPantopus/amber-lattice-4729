@@ -272,4 +272,4 @@ function view(b, day, side, { crewName = 'The crew', works = true } = {}) {
   return { ...base, title: home ? 'You asked for another day' : 'This home asked for another day', answer_text: answers[state] };
 }
 
-module.exports = { movedByItself, ask, answerCrew, answerHome, takeBack, endUnanswered, canAsk, view, askOf, live, askedText, timeText };
+module.exports = { waiting: live, movedByItself, ask, answerCrew, answerHome, takeBack, endUnanswered, canAsk, view, askOf, live, askedText, timeText };

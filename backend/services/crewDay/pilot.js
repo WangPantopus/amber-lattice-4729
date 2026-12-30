@@ -45,6 +45,9 @@ function fits({ date, window_start: start, window_end: end }, { rain = false } =
 /** Whether a day was opened under these rules. One from before carries no mark. */
 const binds = (day) => day?.pilot?.payout_rules === 1;
 const OPENED = ['open', 'in_progress'];
+/** Whether a stretch, as the clock on that street says it, lies wholly within the pilot's hours. */
+const withinHours = (from, to) => from.toFormat('HH:mm') >= RULES.from && to.toFormat('HH:mm') <= RULES.to && from < to;
+const dayEnds = (date, timezone) => rules.localInstant(date, RULES.to, timezone);
 const no = (code, message, field = null) => ({ code, message, field });
 
 /** The first rule a day doesn't keep, { code, message, field } in its crew's words, or null. `day`: a day, a form or an offer as one. */
@@ -113,4 +116,4 @@ function configured() {
   return { crews, services, extras: setting.extras(), missing: [...(crews.length ? [] : ['No crew is named.']), ...(services.length ? [] : ['No kind of work is named.'])] };
 }
 
-module.exports = { RULES, setting, binds, whyNot, mustTake, within, takesPart, forCrew, stillWorking, RETURN_HOURS, needsCover, mustFit, mayBeOn, mustAllowExtras, view, configured };
+module.exports = { RULES, setting, binds, withinHours, dayEnds, whyNot, mustTake, within, takesPart, forCrew, stillWorking, RETURN_HOURS, needsCover, mustFit, mayBeOn, mustAllowExtras, view, configured };

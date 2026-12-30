@@ -79,12 +79,12 @@ async function onTheWay(bookingId, userId, body = {}) {
   const end = etaInstant(body.eta_end, 'eta_end');
   if (end <= start || end.diff(start, 'hours').hours > 4) throw invalid('Give a window of up to four hours.', 'eta_end');
   if (rules.skipped(booking)) throw new CrewDayError(409, 'ACCESS_NEEDED', 'You skipped this home. Say that there is a way in first.');
-  // On a pilot day the home's yes comes first when it would be later than it agreed to.
-  if (require('./pilot').binds(day) && start >= rules.localInstant(booking.service_date, booking.window_end, day.timezone)) {
-    throw new CrewDayError(409, 'OUTSIDE_WINDOW', `This home agreed to ${rules.formatWindow(booking.window_start, booking.window_end)}. Offer it another day, and it moves when it says yes.`, { field: 'eta_start' });
-  }
+  // On a pilot day nothing later than it agreed to is said for a home: it is asked first (./late.js).
+  const bound = require('./pilot').binds(day);
+  if (bound && start >= rules.localInstant(booking.service_date, booking.window_end, day.timezone)) return require('./late').outsideOnTheWay(booking, day, userId, start, end);
   const moved = booking.status === 'on_the_way';
-  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', eta_start: start.toISO(), eta_end: end.toISO(), eta_updated_at: nowIso() });
+  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', eta_start: start.toISO(), eta_end: end.toISO(), eta_updated_at: nowIso(),
+    ...(bound && (booking.proposal?.cant_reach || booking.proposal?.late_ask) ? { proposal: require('./late').inTime(booking) } : {}) });
   await startDay(day);
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: moved ? 'eta_changed' : 'on_the_way',
     data: { eta_start: updated.eta_start, eta_end: updated.eta_end }, visibleTo: 'both' });
@@ -155,41 +155,6 @@ async function startWork(bookingId, userId) {
   return updated;
 }
 
-/**
- * Late on a pilot day. The hours a home agreed to are never moved for it: within them its arrival time is, and a home that can't be
- * reached in them any more is asked, by an offer of another day, and stays where it is until it says yes. Work that began goes on.
- * Answers { date, moved, outside, text }: how many heard of the delay, and the homes that need another day.
- */
-async function lateInside(day, rows, { userId, minutes, date }) {
-  const moved = [];
-  const outside = [];
-  for (const b of rows) {
-    const ends = rules.localInstant(b.service_date, b.window_end, day.timezone);
-    const comes = DateTime.max(b.eta_start ? DateTime.fromISO(b.eta_start) : DateTime.now(), rules.localInstant(b.service_date, b.window_start, day.timezone)).plus({ minutes });
-    /* eslint-disable no-await-in-loop -- a few homes */
-    if (comes >= ends) {
-      outside.push(b.id);
-      await store.addEvent({ day, booking: b, actorUserId: userId, actorRole: 'crew', kind: 'eta_changed', data: { minutes, outside: true }, visibleTo: 'both' });
-      await notices.runningLate(day, b, null).catch(() => {});
-      continue; // eslint-disable-line no-continue
-    }
-    const { walk_up: walk, ...rest } = b.proposal || {};
-    // What a home at the truck was told when it joined isn't true any more.
-    const told = walk?.arrives_text ? { proposal: { ...rest, walk_up: { ...walk, arrives_text: null, done_by_text: null } } } : {};
-    const eta = b.eta_start ? { eta_start: comes.toUTC().toISO(), eta_end: DateTime.min(DateTime.fromISO(b.eta_end).plus({ minutes }), ends).toUTC().toISO(), eta_updated_at: new Date().toISOString() } : {};
-    const updated = await bookings.transition(b, ON_ROUTE, { ...eta, ...told }, (q) => q.eq('updated_at', b.updated_at).is('started_at', null)).catch(() => null);
-    if (!updated) continue; // eslint-disable-line no-continue
-    moved.push(updated.id);
-    await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'eta_changed', data: { minutes, window_start: updated.window_start, window_end: updated.window_end }, visibleTo: 'both' });
-    await (updated.eta_start ? notices.etaChanged(day, updated) : notices.runningLate(day, updated, minutes)).catch(() => {});
-    /* eslint-enable no-await-in-loop */
-  }
-  const n = outside.length;
-  const text = !n ? null : n === 1 ? '1 home can\'t be reached in the hours it agreed to. Offer it another day. It stays as it is until it says yes.'
-    : `${n} homes can't be reached in the hours they agreed to. Offer each another day. They stay as they are until they say yes.`;
-  return { date, moved: moved.length, outside, text };
-}
-
 /** POST /:id/running-late { minutes, date }: every home still waiting that date moves back and is told. */
 async function runningLate(dayId, userId, body = {}) {
   const day = await store.getDay(dayId, { kind: 'offer' });
@@ -200,11 +165,11 @@ async function runningLate(dayId, userId, body = {}) {
   const { data: rows, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', day.id)
     .eq('service_date', date).in('status', ON_ROUTE).is('started_at', null);
   if (error) throw store.unavailable('running_late', error);
+  if (require('./pilot').binds(day)) return require('./late').runningLate(day, rows || [], { userId, minutes, date });
   const shift = (time) => DateTime.fromISO(`${date}T${rules.hhmm(time)}`).plus({ minutes });
   if ((rows || []).some((b) => shift(b.window_end).toISODate() !== date)) {
     throw new CrewDayError(409, 'TOO_LATE', 'That would run past midnight. Message the households instead.');
   }
-  if (require('./pilot').binds(day)) return lateInside(day, rows || [], { userId, minutes, date });
   const moved = [];
   for (const b of rows || []) {
     const fields = { window_start: shift(b.window_start).toFormat('HH:mm'), window_end: shift(b.window_end).toFormat('HH:mm') };
