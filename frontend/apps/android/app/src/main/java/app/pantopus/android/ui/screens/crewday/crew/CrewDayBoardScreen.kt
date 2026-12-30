@@ -41,6 +41,10 @@ import app.pantopus.android.data.api.models.crewday.CrewDayMoneyDto
 import app.pantopus.android.data.api.models.crewday.CrewDayProgressDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRouteDto
 import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.screens.crewday.ABOUT_THIS_DAY
+import app.pantopus.android.ui.screens.crewday.AskPantopus
+import app.pantopus.android.ui.screens.crewday.CrewDayAskLine
+import app.pantopus.android.ui.screens.crewday.CrewDayAskSurface
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
@@ -82,11 +86,14 @@ data class CrewDayBoardActions(
     val onOpenInvitation: (code: String) -> Unit,
     /** Every dollar of this day, by home. */
     val onStatement: () -> Unit,
+    /** Ask Pantopus; null: no way there from here. */
+    val onAskPantopus: AskPantopus? = null,
 )
 
 enum class CrewDayBoardSheet { Share, Confirm, Move, Message, Late, Team, Past, Cancel }
 
 private const val DAY_REFRESH_MS = 30_000L
+private val ASKABLE = setOf("open", "in_progress")
 
 @Composable
 @Suppress("CyclomaticComplexMethod", "LongMethod")
@@ -194,6 +201,11 @@ fun CrewDayBoardScreen(
                 }
             }
             ThisDay(page)
+            if (page.status in ASKABLE) {
+                // The second half only for whoever sees money here.
+                val question = "What is this day waiting for" + if (page.money != null) ", and is its discount worth it?" else "?"
+                CrewDayAskLine(CrewDayAskSurface.Day, page.id, ABOUT_THIS_DAY, question, actions.onAskPantopus)
+            }
             WalkUps(page, busy, problem, viewModel::setWalkUps)
             BoardMore(page, actions, ::open)
         }
@@ -521,6 +533,7 @@ private fun ThisDay(day: CrewDayDetailDto) {
             ),
         )
         day.taxText?.takeIf { day.canEdit }?.let { CrewDayQuiet(it) }
+        day.places?.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
         SavingsWaiting(day.priceOptions.orEmpty())
     }
 }

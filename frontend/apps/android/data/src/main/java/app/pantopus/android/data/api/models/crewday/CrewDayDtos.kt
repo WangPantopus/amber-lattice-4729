@@ -128,6 +128,14 @@ data class CrewDayViewerDto(
     @Json(name = "booking_id") val bookingId: String? = null,
     /** Every visit of this person on the day: they may book for more than one home. */
     @Json(name = "booking_ids") val bookingIds: List<String>? = null,
+    /** Ask Pantopus can read this day for this person. Missing: it can't. */
+    @Json(name = "may_ask") val mayAsk: Boolean = false,
+)
+
+/** Of `GET /api/ai/health`: 1 when Ask can read Crew Days for whoever may see them. */
+@JsonClass(generateAdapter = true)
+data class CrewDayAskReadsDto(
+    @Json(name = "crew_day_reads") val crewDayReads: Int? = null,
 )
 
 /** The backup date a crew names when it opens a day. Nothing is held for it, and each home still chooses. */

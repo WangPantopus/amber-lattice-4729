@@ -28,6 +28,10 @@ import app.pantopus.android.data.api.models.crewday.CrewDayActionDto
 import app.pantopus.android.data.api.models.crewday.CrewDayTermsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.screens.crewday.ABOUT_THIS_DAY
+import app.pantopus.android.ui.screens.crewday.AskPantopus
+import app.pantopus.android.ui.screens.crewday.CrewDayAskLine
+import app.pantopus.android.ui.screens.crewday.CrewDayAskSurface
 import app.pantopus.android.ui.screens.crewday.CrewDayBottomBar
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
@@ -79,6 +83,8 @@ data class CrewDayVisitActions(
     val onOpenBusiness: (businessId: String) -> Unit,
     /** Null: no way to the crew's chat from here. */
     val onAskCrew: AskCrew? = null,
+    /** Ask Pantopus; null: no way there from here. */
+    val onAskPantopus: AskPantopus? = null,
     val onEditProfile: (() -> Unit)? = null,
 )
 
@@ -253,6 +259,10 @@ fun CrewDayVisitScreen(
                             )
                         }
                         crew()
+                        // One that was called off has nothing more to come.
+                        if (page.status != "cancelled") {
+                            CrewDayAskLine(CrewDayAskSurface.Day, page.day.id, ABOUT_THIS_DAY, WHAT_NEXT, actions.onAskPantopus)
+                        }
                         if (!talksFirst) Conversation(page, viewModel, thread)
                         Extras(page, toast)
                         if (!page.visit.off) OtherDays(page, busy, viewModel)
@@ -375,6 +385,7 @@ private fun CrewDayVisitDto.besidePay(step: CrewDayActionDto): CrewDayActionDto 
         step
     }
 
+private const val WHAT_NEXT = "What happens next with my visit?"
 private val FOOT = setOf("looks_good", "fix_card", "report")
 
 /** The steps a finished visit keeps on its page rather than at its foot. */

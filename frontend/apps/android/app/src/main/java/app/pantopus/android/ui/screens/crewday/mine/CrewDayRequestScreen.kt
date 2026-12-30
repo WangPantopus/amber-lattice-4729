@@ -27,6 +27,9 @@ import app.pantopus.android.data.crewday.CrewDayInterestBody
 import app.pantopus.android.data.crewday.CrewDayRequestChangeBody
 import app.pantopus.android.data.crewday.CrewDaysRepository
 import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.screens.crewday.AskPantopus
+import app.pantopus.android.ui.screens.crewday.CrewDayAskLine
+import app.pantopus.android.ui.screens.crewday.CrewDayAskSurface
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
@@ -159,6 +162,7 @@ fun CrewDayRequestScreen(
     onOpenInvitation: (code: String) -> Unit,
     onOpenVisit: (bookingId: String) -> Unit,
     onReserve: (requestId: String, offerId: String?, homeId: String?) -> Unit,
+    onAskPantopus: AskPantopus? = null,
     viewModel: CrewDayRequestViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -242,6 +246,9 @@ fun CrewDayRequestScreen(
                 val taking = page.paidRoutes?.open != false
                 request.offers.forEach { offer -> OfferToChoose(offer, taking, busy, viewModel) { choosing = offer.id } }
             }
+            // Where a street chooses and where each home answers for itself.
+            val running = request.offers.count { it.status in RUNNING }
+            if (running > 0) AskAboutOffers(request.id, running, onAskPantopus)
             OtherWays(otherWays, request.offers.isNotEmpty(), busy, viewModel, onOpenInvitation)
             request.nextWord?.text?.takeIf(String::isNotBlank)?.let {
                 CrewDayIconLine(PantopusIcon.Clock, it, style = PantopusTextStyle.small)
@@ -315,6 +322,23 @@ private fun RequestHead(request: CrewDayRequestDto) {
         )
     }
 }
+
+/** Offers a home can still answer; not one that ran out, was taken back or has its day by now. */
+private val RUNNING = setOf("pending", "chosen")
+
+@Composable
+private fun AskAboutOffers(
+    requestId: String,
+    /** How many still run. */
+    live: Int,
+    onAsk: AskPantopus?,
+) = CrewDayAskLine(
+    CrewDayAskSurface.Offers,
+    requestId,
+    if (live > 1) "Ask about these offers" else "Ask about this offer",
+    if (live > 1) "How do these offers differ?" else "What does this offer include?",
+    onAsk,
+)
 
 /** What stays true whatever happens here. */
 @Composable
