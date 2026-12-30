@@ -15,9 +15,12 @@ const { readAllRows } = require('../businessMoney/shared');
 const rules = require('./rules');
 const store = require('./store');
 
-/** A date's window in its own timezone, as UTC milliseconds. Where the clocks skip a part of it, what is left of it. */
+/**
+ * A date's window in its own timezone, as UTC milliseconds. The hour the clocks go through twice counts both times, the one they skip not at
+ * all. "crew_day_busy" in the database says the same.
+ */
 function spanOf(date, start, end, timezone) {
-  const at = [start, end].map((time) => rules.localInstant(date, time, timezone)?.toMillis());
+  const at = [start, end].flatMap((time) => rules.localInstant(date, time, timezone)?.getPossibleOffsets().map((one) => one.toMillis()) || [NaN]);
   if (!at.every(Number.isFinite)) throw new Error('A window that is no time');
   return { startMs: Math.min(...at), endMs: Math.max(...at) };
 }
