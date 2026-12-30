@@ -36,12 +36,13 @@ BEGIN
   END LOOP;
   RETURN v_sum = p_tax_cents
     AND coalesce(p_terms->>'quote_id', '') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-    AND jsonb_typeof(p_terms->'version') IS NOT DISTINCT FROM 'number'
+    AND jsonb_typeof(p_terms->'version') IS NOT DISTINCT FROM 'string' AND p_terms->>'version' ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$'
     AND coalesce(p_terms->>'tax_collected_by', '') IN ('pantopus', 'shop')
-    AND jsonb_typeof(p_terms->'jurisdiction_code') IS NOT DISTINCT FROM 'string' AND length(p_terms->>'jurisdiction_code') BETWEEN 1 AND 40
+    AND jsonb_typeof(p_terms->'jurisdiction_code') IS NOT DISTINCT FROM 'string' AND p_terms->>'jurisdiction_code' ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$'
     AND jsonb_typeof(p_terms->'checked_at') IS NOT DISTINCT FROM 'string'
+    AND coalesce(p_terms->>'effective_from', '') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND coalesce(p_terms->>'effective_through', '') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
     AND jsonb_typeof(p_terms->'zero_tax_confirmed') IS NOT DISTINCT FROM 'boolean'
-    AND (v_sum > 0 OR (p_terms->>'zero_tax_confirmed')::boolean);
+    AND (p_terms->>'zero_tax_confirmed')::boolean = (v_sum = 0);
 END $function$;
 REVOKE ALL ON FUNCTION public.order_tax_terms_fit(jsonb, integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.order_tax_terms_fit(jsonb, integer) TO service_role;
