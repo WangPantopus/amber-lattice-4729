@@ -14,8 +14,8 @@ import app.pantopus.android.data.crewday.CrewDayReport
 import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.CrewDaySentReport
 import app.pantopus.android.data.network.NetworkMonitor
+import app.pantopus.android.ui.screens.crewday.CrewDayPhotoCheck
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
-import app.pantopus.android.ui.screens.crewday.crewDayFiles
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -94,10 +93,11 @@ class CrewDayReportViewModel
                 }
             }.stateIn(viewModelScope, SharingStarted.Eagerly, CrewDayUiState.Loading)
 
-        private val _reading = MutableStateFlow(0)
+        /** Photos wait here to be looked at before one joins the report. */
+        val check = CrewDayPhotoCheck(viewModelScope, kept, "crewDay.report.check")
 
         /** Photos picked or taken that aren't in the report yet. */
-        val reading: StateFlow<Int> = _reading.asStateFlow()
+        val reading: StateFlow<Int> = check.waiting
 
         private val _problem = MutableStateFlow<String?>(null)
         val problem: StateFlow<String?> = _problem.asStateFlow()
@@ -135,27 +135,18 @@ class CrewDayReportViewModel
             uris: List<Uri>,
             original: File? = null,
         ) {
-            if (uris.isEmpty()) return
-            _reading.update { it + 1 }
             _problem.value = null
-            val app = context.applicationContext
-            viewModelScope.launch {
-                val files = app.crewDayFiles(uris)
-                original?.delete()
-                val room = MAX_PHOTOS - (kept()?.photos?.size ?: 0)
-                val saved =
-                    files.take(room.coerceAtLeast(0)).map { file ->
-                        reports.addPhoto(homeId, withContext(Dispatchers.IO) { file.readBytes() })
-                    }
-                files.forEach { it.delete() }
-                when {
-                    files.size < uris.size -> _problem.value = UNREADABLE
-                    saved.any { !it } -> _problem.value = FULL
-                    files.size > room -> _problem.value = "A report holds $MAX_PHOTOS photos."
-                }
-                _reading.update { it - 1 }
+            check.take(context, uris, original, room = { MAX_PHOTOS - (kept()?.photos?.size ?: 0) }) {
+                _problem.value = "A report holds $MAX_PHOTOS photos."
             }
         }
+
+        /** They were looked at: now they join the report, and go up with it. */
+        fun useChecked() =
+            check.use { file ->
+                if (!reports.addPhoto(homeId, withContext(Dispatchers.IO) { file.readBytes() })) _problem.value = FULL
+                file.delete()
+            }
 
         private fun kept(): CrewDayReport? = ((state.value as? CrewDayUiState.Loaded)?.data as? CrewDayReportPage.Kept)?.report
 
@@ -174,6 +165,7 @@ class CrewDayReportViewModel
         fun change() = reports.change(homeId)
 
         fun discard(then: () -> Unit) {
+            check.clear()
             viewModelScope.launch {
                 reports.discard(homeId)
                 then()
@@ -188,7 +180,6 @@ class CrewDayReportViewModel
         companion object {
             const val MAX_PHOTOS = 8
             private const val REPORTED = "reported"
-            private const val UNREADABLE = "That photo couldn't be read. Try another."
             private const val FULL = "This phone couldn't save it. Free up some space, then try again."
         }
     }
