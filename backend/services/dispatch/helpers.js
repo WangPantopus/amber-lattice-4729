@@ -109,6 +109,8 @@ async function urgentMembershipVersion(input) {
     || resolveHomeRole(row) === 'restricted_member' || !isUuid(row.membership_version)) return null;
   // Both the grant and the window are exclusive of their end instant.
   if (end <= Date.now() || !currentOccupancy(row, end - 1) || staleAffectsTrust(row.verified_at, end - 1)) return null;
+  // The urgent window also has to fit the explicit verification deadline.
+  if (row.verification_expires_at != null && !(Date.parse(row.verification_expires_at) >= end)) return null;
   if (checking && !same(row.membership_version, input.expectedVersion)) return null;
   return row.membership_version;
 }
