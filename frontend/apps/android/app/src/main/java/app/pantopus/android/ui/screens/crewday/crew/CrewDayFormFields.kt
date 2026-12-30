@@ -84,7 +84,7 @@ private fun WorkAndTime(
     if (ui.can("service") && !viewModel.offering) {
         CrewDayCard(title = "The work") {
             CrewDaySelect("Service", ui.list.services.map { it.key to it.label }, ui.form.service, viewModel::pickService)
-            ui.outside?.service?.let { CrewDayCaution(it) }
+            ui.otherService?.let { CrewDayCaution(it) }
         }
     }
     if (ui.can("service_date")) WhereAndWhen(ui, viewModel)
@@ -124,11 +124,13 @@ private fun RainDate(
                 earliest = visit.plusDays(1),
                 hint = listOfNotNull("Within $RAIN_DAYS days of the visit.", ui.limits?.rainText).joinToString(" "),
             )
-            ui.outside?.rainDate?.let { CrewDayCaution(it) }
+            val rain = ui.rainDay.about(form.rainDate)
+            rain?.why?.let { CrewDayCaution(it) }
+            rain?.note?.let { CrewDayQuiet(it) }
             CrewDayHours(form.rainStart.ifEmpty { form.windowStart }, form.rainEnd.ifEmpty { form.windowEnd }) { start, end ->
                 viewModel.change { it.copy(rainStart = start, rainEnd = end) }
             }
-            ui.outside?.rainWindow?.let { CrewDayCaution(it) }
+            rain?.hoursText?.let { CrewDayQuiet("Hours on that date: $it.") }
             CrewDayCaution("This time isn't held for you. We check your calendar again before you offer it.", icon = PantopusIcon.Clock)
         }
     }
@@ -185,20 +187,15 @@ private fun WhereAndWhen(
             },
             Modifier.testTag("crewDay.editor.date"),
             earliest = viewModel.firstOfferDate(ui),
+            latest = LocalDate.now().plusDays(ui.list.limits.horizonDays.toLong()),
         )
-        ui.outside?.date?.let { CrewDayCaution(it) }
+        val picked = ui.pilotDay.about(form.serviceDate)
+        picked?.why?.let { CrewDayCaution(it) }
+        picked?.note?.let { CrewDayQuiet(it) }
         CrewDayHours(form.windowStart, form.windowEnd) { start, end ->
-            viewModel.change {
-                val moved = start != it.windowStart
-                it.copy(
-                    windowStart = start,
-                    windowEnd = end,
-                    decideBy = it.decideBy.takeUnless { moved },
-                    bookingClosesAt = it.bookingClosesAt.takeUnless { moved },
-                )
-            }
+            viewModel.change { it.at(start, end) }
         }
-        ui.outside?.window?.let { CrewDayCaution(it) }
+        picked?.hoursText?.let { CrewDayQuiet("Hours on that date: $it.") }
         CrewDayChoice(
             ui.otherWork,
             { viewModel.setOtherWork(!ui.otherWork) },
