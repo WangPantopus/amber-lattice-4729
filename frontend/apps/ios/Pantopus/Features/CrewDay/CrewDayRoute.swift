@@ -95,7 +95,7 @@ extension CrewDayRoute {
     /// The screen of a person's own link; nil for a crew's, whose stack its business makes.
     init?(_ destination: DeepLinkRouter.Destination) {
         switch destination {
-        case let .crewDayInvitation(code): self = .invitation(code: code)
+        case let .crewDayInvitation(code, via): self = .invitation(code: code, via: via.flatMap(CrewDayVia.init(rawValue:)))
         case let .crewDayVisit(id): self = .visit(id: id)
         case .crewDays: self = .mine
         case let .crewDayAsk(businessId): self = .ask(businessId: businessId, crewName: nil)
