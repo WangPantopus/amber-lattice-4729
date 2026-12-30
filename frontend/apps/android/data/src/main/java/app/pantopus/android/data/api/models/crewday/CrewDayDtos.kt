@@ -565,6 +565,8 @@ data class CrewDayHomeSaveDto(
     val entry: CrewDayHomeEntryDto? = null,
     @Json(name = "price_cents") val priceCents: Int? = null,
     @Json(name = "readers_text") val readersText: String? = null,
+    /** Stands for who can read it and for the price, as they are shown here; null from an older server. */
+    val shown: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -578,6 +580,8 @@ data class CrewDayHomeEntryDto(
 @JsonClass(generateAdapter = true)
 data class CrewDayHomeSaveBody(
     @Json(name = "show_price") val showPrice: Boolean,
+    /** What was on the screen: it is saved for these people, or not at all. */
+    val shown: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

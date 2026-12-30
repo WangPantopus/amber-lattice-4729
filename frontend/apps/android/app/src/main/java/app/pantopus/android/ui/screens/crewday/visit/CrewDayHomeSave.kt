@@ -61,8 +61,9 @@ internal fun HomeSaveSheet(
     onClose: () -> Unit,
 ) {
     val save by viewModel.homeSave.collectAsStateWithLifecycle()
-    var price by rememberSaveable { mutableStateOf(false) }
     val now = save?.takeIf { it.canSave } ?: return
+    // Ticked for this price and these readers only.
+    var price by rememberSaveable(now.shown) { mutableStateOf(false) }
     CrewDaySheet("Save to my home", onClose, "crewDay.homeSave.sheet") {
         now.entry?.let { entry ->
             CrewDayRows(
@@ -82,7 +83,7 @@ internal fun HomeSaveSheet(
         Text(now.readersText.orEmpty(), style = PantopusTextStyle.body, color = PantopusColors.appTextStrong)
         CrewDayQuiet("Never the photos, the crew's note or a report.")
         CrewDayProblem(problem)
-        CrewDayButton("Save to my home", { viewModel.saveToHome(price) }, Modifier.testTag("crewDay.homeSave.button"), busy = working)
+        CrewDayButton("Save to my home", { viewModel.saveToHome(now, price) }, Modifier.testTag("crewDay.homeSave.button"), busy = working)
         CrewDayButton("Not now", onClose, style = CrewDayButtonStyle.Secondary)
     }
 }
