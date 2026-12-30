@@ -204,6 +204,8 @@ data class CrewDayPilotDayDto(
     @Json(name = "hours_text") val hoursText: String? = null,
     /** Why not, or what it still needs. */
     val why: String? = null,
+    /** What to know about a date that can be picked, like a Saturday that isn't sure yet. */
+    val note: String? = null,
 )
 
 /** The hours of every date from [first] to [last], null for "until now" and "from then on". */

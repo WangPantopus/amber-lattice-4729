@@ -123,6 +123,7 @@ private fun RainDate(
             )
             val rain = ui.rainDay.about(form.rainDate)
             rain?.why?.let { CrewDayCaution(it) }
+            rain?.note?.let { CrewDayQuiet(it) }
             CrewDayHours(form.rainStart.ifEmpty { form.windowStart }, form.rainEnd.ifEmpty { form.windowEnd }) { start, end ->
                 viewModel.change { it.copy(rainStart = start, rainEnd = end) }
             }
@@ -183,9 +184,11 @@ private fun WhereAndWhen(
             },
             Modifier.testTag("crewDay.editor.date"),
             earliest = viewModel.firstOfferDate(ui),
+            latest = LocalDate.now().plusDays(ui.list.limits.horizonDays.toLong()),
         )
         val picked = ui.pilotDay.about(form.serviceDate)
         picked?.why?.let { CrewDayCaution(it) }
+        picked?.note?.let { CrewDayQuiet(it) }
         CrewDayHours(form.windowStart, form.windowEnd) { start, end ->
             viewModel.change { it.at(start, end) }
         }
