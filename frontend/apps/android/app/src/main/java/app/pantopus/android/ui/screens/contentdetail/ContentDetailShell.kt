@@ -1692,10 +1692,15 @@ private fun BidRow(
                 if (!largeText) BidRowTag(bid)
             }
             if (largeText) BidRowTag(bid)
-            bid.ratingLine?.let { line ->
+            if (bid.verified) BidDetail("Verified home")
+            bid.paidTaskCount?.takeIf { it >= 0 }?.let { count ->
+                BidDetail(if (count == 0) "New here" else "$count completed ${if (count == 1) "job" else "jobs"}")
+            }
+            val reviews = bid.reviewCount
+            if (bid.ratingLine != null && reviews != null && reviews > 0) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s1)) {
                     PantopusIconImage(icon = PantopusIcon.Star, contentDescription = null, size = 9.dp, tint = PantopusColors.warning)
-                    Text(text = line, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, color = PantopusColors.appTextSecondary)
+                    BidDetail("${bid.ratingLine} ($reviews ${if (reviews == 1) "review" else "reviews"})")
                 }
             }
         }
@@ -1707,6 +1712,11 @@ private fun BidRow(
             textDecoration = if (bid.dimmed) TextDecoration.LineThrough else null,
         )
     }
+}
+
+@Composable
+private fun BidDetail(text: String) {
+    Text(text = text, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, color = PantopusColors.appTextSecondary)
 }
 
 @Composable

@@ -1140,14 +1140,20 @@ public struct TransactionalDetailShell: View {
                         bidTagPill(tag, foreground: Theme.Color.primaryInkStrong, background: Theme.Color.primary50)
                     }
                 }
-                if let ratingLine = bid.ratingLine {
-                    HStack(spacing: Spacing.s1) {
-                        Icon(.star, size: 9, color: Theme.Color.warning)
-                        Text(ratingLine)
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
+                Group {
+                    if bid.verified { Text("Verified home") }
+                    if let count = bid.paidTaskCount, count >= 0 {
+                        Text(count == 0 ? "New here" : "\(count) completed \(count == 1 ? "job" : "jobs")")
+                    }
+                    if let rating = bid.ratingLine, let reviews = bid.reviewCount, reviews > 0 {
+                        HStack(spacing: Spacing.s1) {
+                            Icon(.star, size: 9, color: Theme.Color.warning)
+                            Text("\(rating) (\(reviews) \(reviews == 1 ? "review" : "reviews"))")
+                        }
                     }
                 }
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(Theme.Color.appTextSecondary)
             }
             Spacer()
             Text(bid.amount)
