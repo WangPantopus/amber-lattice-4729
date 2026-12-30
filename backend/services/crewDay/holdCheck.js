@@ -78,11 +78,14 @@ function of({ booking, date_text: date, holds, payments, claimed = false, now })
   if (sums.open !== sum(all, (one) => one.held + one.moving + one.not_known + (early && !took(one.payment) ? one.taken : 0))) throw new Error('the holds of a visit do not add up');
   if (claimed) return { found: find.found, sums };
 
-  for (const one of all.filter((x) => x.moving > 0)) find.missing('hold_processing', one.moving, one.payment.updated_at, `${m(one.moving)} for the visit on ${date} is under way at the bank, neither held nor taken yet.`, more(one.payment.id));
+  // Two authorizations for one hold: both can be taken, also where together they come to the right sum. Said once, with everything of theirs in it.
+  const across = beside.length > 0 && standing.length > 1;
+  const doubled = across ? [] : [...names].map((invoice) => all.filter((one) => one.invoice === invoice && one.held + one.moving > 0)).filter((rows) => rows.length > 1);
+  for (const one of all.filter((x) => x.moving > 0 && !doubled.flat().includes(x))) find.missing('hold_processing', one.moving, one.payment.updated_at, `${m(one.moving)} for the visit on ${date} is under way at the bank, neither held nor taken yet.`, more(one.payment.id));
   const says = (h) => `The visit on ${date} says that ${m(h.cents)} ${h.ref ? 'for extra work ' : ''}is held`;
   const saying = said.length ? `says that ${m(sum(said, (h) => h.cents))} is held` : 'names no hold';
   let handled = new Set();
-  if (beside.length && standing.length > 1) {
+  if (across) {
     // Its own is in this sum too, so nothing more is said of it.
     const total = sum(standing, (one) => one.held);
     find.unexplained('two_holds', total, newest(beside.map((one) => one.payment.created_at)), `The visit on ${date} ${saying}, and ${standing.length} holds stand at the same time: ${standing.map((one) => m(one.held)).join(' and ')}, ${m(total)} together.`, more(null, { payments: standing.map((one) => ({ payment_id: one.payment.id, cents: one.held })) }));
@@ -94,6 +97,13 @@ function of({ booking, date_text: date, holds, payments, claimed = false, now })
       find.unexplained('hold_elsewhere', one.held, newest(one.payment.updated_at, one.payment.created_at), `${says(own)}, and the payment that holds ${m(one.held)} isn't the one it names. ${YES_AGAIN}`, more(null));
       handled.add(String(own.invoice_id));
     } else find.missing('hold_unsaid', one.held, newest(one.payment.updated_at, one.payment.created_at), `${m(one.held)} is held for the visit on ${date}, and the visit doesn't say so.`, more(one.payment.id));
+  }
+  for (const rows of doubled) {
+    const own = said.find((h) => String(h.invoice_id) === rows[0].invoice);
+    const cents = (one) => one.held + one.moving;
+    const total = sum(rows, cents);
+    find.unexplained('two_holds', total, newest(rows.map((one) => one.payment.created_at)), `${own ? `${says(own)}, and for this one hold` : `For one hold of the visit on ${date}`} ${rows.length} authorizations stand at the same time: ${rows.map((one) => `${m(cents(one))}${one.moving ? ' under way' : ''}`).join(' and ')}, ${m(total)} together.`, more(own?.ref || null, { payments: rows.map((one) => ({ payment_id: one.payment.id, cents: cents(one) })) }));
+    handled.add(rows[0].invoice);
   }
   if (letting && !handled.has(String(letting.invoice_id))) {
     const cents = said.find((h) => String(h.invoice_id) === String(letting.invoice_id))?.cents ?? booking.price_cents;
