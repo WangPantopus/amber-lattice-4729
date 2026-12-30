@@ -1,0 +1,184 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * Offline, one closed month. Pipe a de-identified JSON statement into this command.
+ * All keys are opaque local reconciliation keys, never account details. No network,
+ * credentials, storage, customer lists or fee changes. Only company totals leave here.
+ *
+ * One need is the original obligation and deadline, including retries across products.
+ * Split payments have distinct event ids and the same obligation and fee basis.
+ * Submit net earned fees AFTER fee reversals. Refunds of principal are not a second
+ * expense. Exclude tips, tax, payment holds, gift loads and unsettled ad budgets.
+ * Include costs even for free, failed and abandoned use. Missing costs are unknown.
+ * All monetary inputs and amounts in the result are integer microdollars.
+ *
+ * Statement input, one currency and period per invocation:
+ * needs [{id, household, outcome, incremental, provider, source, firstForProvider, introductionConfirmed, paidMail}]
+ * charges [{id, need, basis, netPaid, earnedFee, settled}] (id = captured payment, not webhook)
+ * locations [{location, tier, state, channel, collected, sales, matched, sellerCosts, coreSales, coreCosts, minutes, coreMinutes}]
+ *   sales exclude tax and tips, sellerCosts exclude the plan. Only compare equivalent periods.
+ * payouts [{id, account, volume, settled}] and payoutRates {account, event, volume_bps}
+ * costs [{id, kind, amount}] excluding the bank events above, plus settledMail, recoveries and fixed.
+ * Mark reconciled and aiReconciled true only after matching all ledgers, including unpaid activity.
+ * For a forecast instead use {projection: {baseline, payers, fixed, budget, additions: [{id, units, net}]}}.
+ * Additions are mutually exclusive net changes from Core after churn. An upgrade earns the difference.
+ */
+const { readFileSync } = require('node:fs');
+const { isDeepStrictEqual } = require('node:util');
+
+function check(ok, message) {
+  if (!ok) throw new Error(message);
+}
+function key(value) {
+  check(typeof value === 'string' && value.trim().length > 0, 'Missing reconciliation key');
+  return value;
+}
+function amount(value) {
+  check(Number.isSafeInteger(value) && value >= 0, 'Missing or invalid amount');
+  return value;
+}
+function sum(rows, read) {
+  return rows.reduce((total, row) => amount(total + amount(read(row))), 0);
+}
+function once(rows, by = (row) => row.id) {
+  check(Array.isArray(rows), 'Missing statement section');
+  const entries = new Map();
+  for (const row of rows) {
+    const id = key(by(row));
+    check(!entries.has(id) || isDeepStrictEqual(entries.get(id), row), 'Conflicting versions of a statement entry');
+    entries.set(id, row);
+  }
+  return [...entries.values()];
+}
+
+// Count bank events independently of claims, ledger transfers and products. Weekly
+// consolidation can only remove events. It cannot remove account or volume costs.
+function payoutComparison(events, rates) {
+  const paid = once(events);
+  const accounts = new Map();
+  for (const row of paid) {
+    check(row.settled === true && amount(row.volume) > 0, 'Expected settled bank events');
+    const account = key(row.account);
+    accounts.set(account, (accounts.get(account) || 0) + 1);
+  }
+  const volume = sum(paid, (row) => row.volume);
+  const byVolume = Math.round(amount(volume * amount(rates.volume_bps)) / 10000);
+  const accountCost = amount(accounts.size * amount(rates.account));
+  const byEvent = amount(paid.length * amount(rates.event));
+  const weeklyEvents = sum([...accounts.values()], (count) => Math.min(4, count));
+  const current = amount(accountCost + byEvent + byVolume);
+  // Compare only accounts consisting entirely of new, single-merchant sales.
+  // This is a ceiling before residual costs and liability, never booked as income.
+  const excluded = new Set(paid.filter((row) => row.newSingleMerchant !== true).map((row) => row.account));
+  const eligible = paid.filter((row) => !excluded.has(row.account));
+  const volumeEligible = sum(eligible, (row) => row.volume);
+  const directCeiling = (accounts.size - excluded.size) * rates.account + eligible.length * rates.event
+    + Math.round(volumeEligible * rates.volume_bps / 10000);
+  return { accounts: accounts.size, events: paid.length, volume, accountCost, byVolume, byEvent,
+    current, directCeiling, fourWeeks: current - (paid.length - weeklyEvents) * rates.event };
+}
+
+// One reconciled bill per location for the month across all products. Supply the
+// final collected amount including any upgrade difference, less refunds. Overlapping
+// channels must be resolved upstream, never added together or picked by timestamp.
+function locationTotals(rows) {
+  const bills = once(rows, (bill) => bill.location);
+  for (const bill of bills) {
+    check(['core', 'growth', 'pro'].includes(bill.tier), 'Unknown plan');
+    if (amount(bill.collected)) {
+      check(bill.tier !== 'core' && bill.state === 'settled', 'Unverified plan income');
+      key(bill.channel);
+    }
+  }
+  const collected = sum(bills, (bill) => bill.collected);
+  const comparisons = bills.filter((bill) => bill.matched === true);
+  const saved = sum(comparisons, (b) => b.coreMinutes) - sum(comparisons, (b) => b.minutes);
+  const added = sum(comparisons, (b) => b.sales) - sum(comparisons, (b) => b.sellerCosts)
+    - sum(comparisons, (b) => b.collected) - sum(comparisons, (b) => b.coreSales) + sum(comparisons, (b) => b.coreCosts);
+  return {
+    locations: bills.length, paidMonths: bills.filter((bill) => bill.collected > 0).length,
+    collected, matched: comparisons.length, grossSales: sum(bills, (bill) => bill.sales),
+    marginOverCore: comparisons.length ? added : null, staffMinutesSaved: comparisons.length ? saved : null,
+  };
+}
+
+const CATEGORIES = ['processing', 'support', 'acquisition', 'incentives', 'communications', 'onboarding',
+  'ai', 'losses', 'operations', 'other'];
+
+function monthly(statement) {
+  const needs = once(statement.needs);
+  const byNeed = new Map(needs.map((row) => [row.id, row]));
+  const charges = once(statement.charges);
+  const bases = new Map();
+  const payers = new Set();
+  for (const row of charges) {
+    const need = byNeed.get(row.need);
+    check(need && row.settled === true, 'Missing need or unresolved payment');
+    const basis = key(row.basis);
+    check(['own', 'pantopus'].includes(basis), 'Unresolved fee basis');
+    check(!bases.has(row.need) || basis === bases.get(row.need), 'Changed fee basis within one obligation');
+    bases.set(row.need, basis);
+    if (amount(row.netPaid) > 0) payers.add(key(need.household));
+  }
+  const completed = needs.filter((need) => need.outcome === 'completed');
+  // A matched first introduction and additional work answer different questions.
+  // A referral parameter, a model turn and a link are never introduction evidence.
+  const introductions = new Set();
+  for (const need of completed) {
+    if (need.firstForProvider === true && need.introductionConfirmed === true && !need.paidMail
+      && ['search', 'global_search', 'accepted_request'].includes(need.source)) {
+      introductions.add(JSON.stringify([key(need.household), key(need.provider)]));
+    }
+  }
+  const extra = completed.filter((need) => need.incremental === true).length;
+  const displaced = needs.filter((need) => need.outcome === 'displaced').length;
+  const costs = Object.fromEntries(CATEGORIES.map((name) => [name, 0]));
+  const unknown = new Set();
+  for (const row of once(statement.costs)) {
+    check(Object.hasOwn(costs, row.kind), 'Unknown expense category');
+    if (row.amount === null) unknown.add(row.kind);
+    else costs[row.kind] = amount(costs[row.kind] + amount(row.amount));
+  }
+  const plans = locationTotals(statement.locations);
+  const payouts = payoutComparison(statement.payouts, statement.payoutRates);
+  const fees = sum(charges, (row) => row.earnedFee);
+  const revenue = amount(fees + plans.collected + amount(statement.settledMail));
+  const expense = amount(payouts.current + sum(Object.values(costs), (v) => v));
+  const complete = !unknown.size && statement.reconciled === true && statement.aiReconciled === true;
+  const result = complete ? amount(revenue + amount(statement.recoveries)) - expense : null;
+  const ai = unknown.has('ai') || statement.aiReconciled !== true ? null : costs.ai;
+  return {
+    introductions: introductions.size, completed: completed.length, incremental: extra, displaced, netAdditional: extra - displaced,
+    payingHouseholds: payers.size, plans, payouts, fees, revenue, costs, unknownCosts: [...unknown],
+    contribution: result, recoveries: amount(statement.recoveries),
+    perPayer: payers.size && result !== null ? Math.round(result / payers.size) : null,
+    aiPerCompletion: completed.length && ai !== null ? Math.round(ai / completed.length) : null,
+    operatingResult: result === null ? null : result - amount(statement.fixed),
+  };
+}
+
+// Compare hypotheses separately from the actual statement. Baseline and unit amounts
+// are already net of their own variable costs. The additional budget includes acquisition.
+// Half volume still incurs that entire budget. No subscription revenue from households.
+function projection({ baseline, payers, fixed, budget, additions }) {
+  check(amount(payers) > 0, 'Expected a positive paying household count');
+  const lift = sum(once(additions), (row) => amount(row.units) * amount(row.net));
+  const contribution = amount(amount(baseline) + lift) - amount(budget);
+  return { modeled: true, contribution, perPayer: Math.round(contribution / payers),
+    operatingResult: contribution - amount(fixed), halfVolumeResult: contribution - Math.round(lift / 2) - fixed };
+}
+
+if (require.main === module) {
+  try {
+    const input = JSON.parse(readFileSync(0, 'utf8'));
+    const report = input.projection ? projection(input.projection) : monthly(input);
+    console.log(JSON.stringify(report, null, 2));
+  } catch (error) {
+    // Never include supplied data or parser excerpts in errors.
+    console.error(error.constructor === Error ? error.message : 'Could not read the monthly statement');
+    process.exitCode = 1;
+  }
+}
+
+module.exports = { monthly, payoutComparison, projection };
