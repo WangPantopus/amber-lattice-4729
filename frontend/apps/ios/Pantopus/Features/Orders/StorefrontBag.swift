@@ -63,6 +63,12 @@ struct StorefrontBag: Codable, Hashable {
         static let unsure = "?"
     }
 
+    /// "Saturday harvest box is $42.00 now", and what it was.
+    struct PriceMove: Codable, Hashable {
+        let title: String
+        let line: String?
+    }
+
     /// The time it will be picked up, when it isn't as soon as possible.
     struct Pickup: Codable, Hashable {
         let startAt: String
@@ -90,6 +96,8 @@ struct StorefrontBag: Codable, Hashable {
     var pickup: Pickup?
     /// What Pantopus said this bag costs when it suggested it, until something in the bag changes.
     var seenCents: Int?
+    /// What costs more or less than when it was ordered before ("Order again"), until something in the bag changes.
+    var priceMove: PriceMove?
     /// A reward from the business's punch card comes off; nil is no. Never together with a coupon.
     var usesReward: Bool?
     /// A gift card on the person's account that pays here, by its id; its code is never kept.
@@ -99,6 +107,11 @@ struct StorefrontBag: Codable, Hashable {
 
     var count: Int {
         lines.reduce(0) { $0 + $1.quantity }
+    }
+
+    /// The bag is another one: what was said of its price is over.
+    mutating func isAnother() {
+        (seenCents, priceMove) = (nil, nil)
     }
 
     /// An offer's coupon on it, also in a bag from before this was written down, or a coupon that came off it.
@@ -196,7 +209,7 @@ final class StorefrontBags {
     func add(_ line: StorefrontBagLine, businessId: String, businessName: String, wayIn: String) {
         edit(businessId, starting: StorefrontBag(businessId: businessId, businessName: businessName, wayIn: wayIn)) { bag in
             bag.businessName = businessName
-            bag.seenCents = nil
+            bag.isAnother()
             // Only a coupon waited here: what is in the bag came from the suggestion. Without one, only an order nobody has answered for.
             if bag.lines.isEmpty, wayIn == StorefrontWayIn.suggested || bag.coupon == nil { bag.wayIn = wayIn }
             if let index = bag.lines.firstIndex(where: { $0.id == line.id }) {
@@ -217,8 +230,8 @@ final class StorefrontBags {
         save()
     }
 
-    /// What Pantopus suggested, in place of what was in the bag. A coupon they brought stays theirs, and with the very same
-    /// things the time they chose stays too, unless it is for another place.
+    /// What Pantopus suggested, or a link or an earlier order brought, in place of what was in the bag. A coupon they brought stays
+    /// theirs, and with the very same things the time they chose stays too, unless it is for another place.
     func suggest(_ suggested: StorefrontBag, movesPlace: Bool) {
         var bag = suggested
         if let mine = bags[suggested.businessId] {
@@ -227,7 +240,7 @@ final class StorefrontBags {
                 bag = mine
                 // An order whose answer was lost is asked for again as it was, or it would become a second one.
                 if mine.attempt == nil { bag.wayIn = suggested.wayIn }
-                bag.seenCents = suggested.seenCents
+                (bag.seenCents, bag.priceMove) = (suggested.seenCents, suggested.priceMove)
                 if movesPlace { (bag.locationId, bag.pickup) = (suggested.locationId, nil) }
             }
         }
@@ -245,7 +258,7 @@ final class StorefrontBags {
     func setQuantity(_ quantity: Int, of lineId: String, businessId: String) {
         edit(businessId) { bag in
             guard let index = bag.lines.firstIndex(where: { $0.id == lineId }) else { return }
-            bag.seenCents = nil
+            bag.isAnother()
             if quantity <= 0 {
                 bag.lines.remove(at: index)
             } else {
@@ -258,7 +271,7 @@ final class StorefrontBags {
     func change(_ lineId: String, to line: StorefrontBagLine, businessId: String) {
         edit(businessId) { bag in
             guard bag.lines.contains(where: { $0.id == lineId }) else { return }
-            bag.seenCents = nil
+            bag.isAnother()
             var line = line
             if line.id != lineId, let twin = bag.lines.firstIndex(where: { $0.id == line.id }) {
                 line.quantity = min(StorefrontBagLine.mostOfOne, line.quantity + bag.lines[twin].quantity)
@@ -271,7 +284,7 @@ final class StorefrontBags {
     func remove(items ids: Set<String>, businessId: String) {
         edit(businessId) { bag in
             bag.lines.removeAll { ids.contains($0.itemId) }
-            bag.seenCents = nil
+            bag.isAnother()
         }
     }
 
@@ -338,7 +351,7 @@ final class StorefrontBags {
         edit(businessId) { bag in
             bag.locationId = locationId
             bag.pickup = nil
-            bag.seenCents = nil
+            bag.isAnother()
             bag.takeCouponBack()
         }
     }

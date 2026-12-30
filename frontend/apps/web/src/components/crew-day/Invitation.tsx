@@ -14,7 +14,7 @@ import PublicFrame from './PublicFrame';
 import ShareSheet from './ShareSheet';
 import StreetPicture from './StreetPicture';
 import { Busy, Card, Checks, Chip, CrewLine, Fact, Field, Problem, Rows, StateCard, Term, TextArea, TextInput, When, aboveFoot, dollars, footBar, primaryButton, quietButton, secondaryButton, toFirstMissing } from './parts';
-import { dropDraft, keepDraft, readDraft } from './visitExtras';
+import { dropDraft, keepDraft, readDraft, rememberVia, viaOf } from './visitExtras';
 
 type Step = 'offer' | 'price' | 'contact' | 'ask' | 'code';
 const HASH: Record<Step, string> = { offer: '', price: '#price', contact: '#contact', ask: '#ask', code: '#code' };
@@ -57,6 +57,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   }, [code, onTheDay, step]);
 
   useEffect(() => {
+    rememberVia(code);
     void crewDays.opened(code).catch(() => {});
     // Read again as whoever is signed in: their own visit, or their own crew's day.
     if (getAuthToken() !== null) crewDays.invitation(code).then(setDay).catch(() => {});
@@ -104,7 +105,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
     const key = JSON.stringify([what, who]);
     if (attempt.current?.key !== key) attempt.current = { key, id: requestId() };
     try {
-      const result = await crewDays.start(code, { client_request_id: attempt.current.id, ...what, ...who });
+      const result = await crewDays.start(code, { client_request_id: attempt.current.id, ...what, ...who, via: viaOf(code) });
       if (result.booking) { router.push(`/app/crew-days/bookings/${result.booking.id}#reserve`); return; }
       setSent(result.code_sent);
       keepDraft(code, { draft, person, message, sent: result.code_sent });
