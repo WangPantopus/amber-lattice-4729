@@ -11,18 +11,20 @@ ALTER TABLE public."HelperPreference"
   ADD COLUMN urgent_started_at timestamptz,
   ADD COLUMN urgent_until timestamptz,
   ADD COLUMN urgent_home_id uuid REFERENCES public."Home"(id) ON DELETE SET NULL,
+  ADD COLUMN urgent_membership_version uuid,
   ADD COLUMN urgent_radius_miles numeric(4,1),
   ADD COLUMN urgent_categories text[] NOT NULL DEFAULT '{}',
   ADD COLUMN urgent_channels text[] NOT NULL DEFAULT '{}',
   ADD CONSTRAINT helper_urgent_window CHECK (
     urgent_revision >= 0 AND (
       (urgent_started_at IS NULL AND urgent_until IS NULL AND urgent_home_id IS NULL
-       AND urgent_radius_miles IS NULL AND cardinality(urgent_categories) = 0
+       AND urgent_membership_version IS NULL AND urgent_radius_miles IS NULL AND cardinality(urgent_categories) = 0
        AND cardinality(urgent_channels) = 0)
       OR
       (NOT paused AND urgent_started_at IS NOT NULL AND urgent_until IS NOT NULL
        AND urgent_until > urgent_started_at AND urgent_until <= urgent_started_at + interval '2 hours'
-       AND urgent_home_id IS NOT NULL AND urgent_radius_miles IS NOT NULL
+       AND urgent_home_id IS NOT NULL AND urgent_membership_version IS NOT NULL
+       AND urgent_radius_miles IS NOT NULL
        AND urgent_radius_miles BETWEEN 0.5 AND 25
        AND cardinality(urgent_categories) BETWEEN 1 AND 8
        AND urgent_channels IN (ARRAY['in_app'], ARRAY['in_app','push']))
@@ -43,6 +45,7 @@ BEGIN
     NEW.urgent_started_at := NULL;
     NEW.urgent_until := NULL;
     NEW.urgent_home_id := NULL;
+    NEW.urgent_membership_version := NULL;
     NEW.urgent_radius_miles := NULL;
     NEW.urgent_categories := '{}';
     NEW.urgent_channels := '{}';
@@ -61,7 +64,7 @@ CREATE TRIGGER stop_urgent_helper_window_trg
 -- neither home access nor eligibility, including after consent has expired.
 CREATE FUNCTION public.set_urgent_helper_window(
   p_user_id uuid, p_expected_revision bigint, p_enabled boolean,
-  p_home_id uuid, p_until timestamptz, p_radius_miles numeric,
+  p_home_id uuid, p_membership_version uuid, p_until timestamptz, p_radius_miles numeric,
   p_categories text[], p_channels text[]
 ) RETURNS bigint
 LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = '' SET lock_timeout = '3s' AS $$
@@ -74,7 +77,7 @@ BEGIN
       OR p_enabled IS NULL THEN RETURN NULL; END IF;
 
   IF p_enabled THEN
-    IF p_home_id IS NULL OR p_until IS NULL OR NOT isfinite(p_until)
+    IF p_home_id IS NULL OR p_membership_version IS NULL OR p_until IS NULL OR NOT isfinite(p_until)
        OR p_radius_miles IS NULL OR p_radius_miles NOT BETWEEN 0.5 AND 25
        OR round(p_radius_miles, 1) <> p_radius_miles
        OR p_channels IS NULL OR p_channels NOT IN (ARRAY['in_app'], ARRAY['in_app','push'])
@@ -84,7 +87,7 @@ BEGIN
          SELECT count(DISTINCT category) FROM unnest(p_categories) AS t(category)
          WHERE category IN ('pet_care','tutoring','moving','yard_snow','house_watching','errands','tech_setup')
        ) THEN RETURN NULL; END IF;
-  ELSIF p_home_id IS NOT NULL OR p_until IS NOT NULL OR p_radius_miles IS NOT NULL
+  ELSIF p_home_id IS NOT NULL OR p_membership_version IS NOT NULL OR p_until IS NOT NULL OR p_radius_miles IS NOT NULL
       OR p_categories IS NOT NULL OR p_channels IS NOT NULL THEN
     RETURN NULL;
   END IF;
@@ -100,21 +103,28 @@ BEGIN
       OR NOT EXISTS (
         SELECT FROM public."HomeOccupancy" AS ho
         WHERE ho.user_id = p_user_id AND ho.home_id = p_home_id AND ho.is_active
+          AND ho.membership_version = p_membership_version
           AND ho.verification_status = 'verified'
           AND coalesce(ho.verification_source, '') NOT IN ('household','claim')
           AND coalesce(ho.age_band::text, 'adult') = 'adult'
-          AND coalesce(ho.role_base::text, '') NOT IN ('guest','service_provider','restricted_member')
+          AND coalesce(ho.role_base::text, ho.role::text) IN
+            ('owner','admin','property_manager','manager','tenant','renter','lease_resident','roommate','family','member')
           AND (ho.start_at IS NULL OR ho.start_at <= v_now)
           AND (ho.access_start_at IS NULL OR ho.access_start_at <= v_now)
           AND (ho.end_at IS NULL OR ho.end_at >= p_until)
           AND (ho.access_end_at IS NULL OR ho.access_end_at >= p_until)
           AND (ho.verification_expires_at IS NULL OR ho.verification_expires_at >= p_until)
+        FOR SHARE OF ho
       )) THEN RETURN NULL; END IF;
+
+  -- A verification change may have held the row until after the chosen cutoff.
+  IF p_enabled AND p_until <= clock_timestamp() THEN RETURN NULL; END IF;
 
   UPDATE public."HelperPreference" AS h
     SET urgent_revision = v_revision + 1,
         urgent_started_at = CASE WHEN p_enabled THEN v_now END,
         urgent_until = p_until, urgent_home_id = p_home_id,
+        urgent_membership_version = p_membership_version,
         urgent_radius_miles = p_radius_miles,
         urgent_categories = coalesce(p_categories, '{}'),
         urgent_channels = coalesce(p_channels, '{}'),
@@ -124,6 +134,6 @@ BEGIN
   RETURN v_revision;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.set_urgent_helper_window(uuid,bigint,boolean,uuid,timestamptz,numeric,text[],text[]) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.set_urgent_helper_window(uuid,bigint,boolean,uuid,timestamptz,numeric,text[],text[]) TO service_role;
+REVOKE ALL ON FUNCTION public.set_urgent_helper_window(uuid,bigint,boolean,uuid,uuid,timestamptz,numeric,text[],text[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.set_urgent_helper_window(uuid,bigint,boolean,uuid,uuid,timestamptz,numeric,text[],text[]) TO service_role;
 COMMIT;
