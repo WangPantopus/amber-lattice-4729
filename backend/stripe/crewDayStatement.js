@@ -72,9 +72,10 @@ const INTENT_STATES = new Set([
   'processing', 'requires_capture', 'canceled', 'succeeded',
 ]);
 
-async function includeIntents(source, known, charges) {
+async function includeIntents(source, known, charges, unlinked) {
   const byIntent = new Map(charges.map(charge => [charge.intent_id, charge]));
-  for (const [intent, expectedCharge] of known) {
+  for (const intent of [...known.keys(), ...unlinked]) {
+    const expectedCharge = known.get(intent);
     // eslint-disable-next-line no-await-in-loop -- bound the number of simultaneous processor reads
     const row = await source.paymentIntents.retrieve(intent);
     requireFact(row.object === 'payment_intent' && row.id === intent && row.livemode === false);
@@ -91,6 +92,13 @@ async function includeIntents(source, known, charges) {
     requireFact(row.status !== 'succeeded' || received > 0);
     requireFact((row.status === 'requires_capture') === (capturable > 0));
     requireFact(row.status !== 'processing' || received === 0);
+    // The comparison can only attribute holds to a local payment. A marked
+    // authorization may have reached the bank before we saved that payment.
+    // Do not report a complete statement while money is held or in flight.
+    if (unlinked.has(intent)) {
+      requireFact(capturable === 0 && row.status !== 'processing');
+      continue;
+    }
     const state = { intent_status: row.status, capturable };
     if (charge) Object.assign(charge, state);
     else charges.push({
@@ -120,14 +128,18 @@ async function readCharges(source, payments) {
 
   const charges = [];
   const captured = new Set();
+  const unlinked = new Set();
   for await (const row of rows(source, 'charge', { expand: ['data.balance_transaction'] })) {
     const intent = row.payment_intent;
     const booking = row.metadata?.crew_day_booking_id;
     if (!known.has(intent) && !byCharge.has(row.id) && !booking && !row.metadata?.crew_day_link_id) continue;
-    if (!cents(row.amount_captured)) continue;
+    requireFact(!byCharge.has(row.id) || byCharge.get(row.id) === intent);
+    if (!cents(row.amount_captured)) {
+      if (!known.has(intent) && row.status !== 'failed') unlinked.add(id(intent));
+      continue;
+    }
     requireFact(row.status === 'succeeded' && row.amount_captured <= row.amount);
     requireFact(!known.get(intent) || known.get(intent) === row.id);
-    requireFact(!byCharge.has(row.id) || byCharge.get(row.id) === intent);
     addUnique(captured, id(intent));
     const balance = row.balance_transaction;
     if (balance !== null) requireFact(balance.currency === 'usd' && balance.source === row.id);
@@ -139,7 +151,9 @@ async function readCharges(source, payments) {
     charges.push({ ...money(row), intent_id: intent, booking_id: booking ? id(booking) : null,
       captured: row.amount_captured, fee: balance === null ? null : cents(balance.fee), refunds, disputes });
   }
-  await includeIntents(source, known, charges);
+  // A successful retry can appear on either side of an older attempt.
+  for (const intent of captured) unlinked.delete(intent);
+  await includeIntents(source, known, charges, unlinked);
   return charges;
 }
 
