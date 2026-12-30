@@ -43,14 +43,14 @@ public extension BusinessSendViewModel {
                     MoneyEndpoints.businessInvoiceQuote(businessId: businessId, body: body)
                 )
                 guard !Task.isCancelled, let self else { return }
-                guard body.bookingId == bookingId else { return }
-                if let bookingId, answer.quote.bookingId != bookingId {
-                    quote = nil
-                    quoteError = "Couldn’t confirm the booking balance. Reload the booking."
-                    return
-                }
                 quote = answer.quote
                 quoteError = nil
+                // Older servers could quote a generic link for a booking. Drop
+                // that response on the main actor before the sheet renders.
+                if body.bookingId != bookingId || answer.quote.bookingId != bookingId {
+                    quote = nil
+                    quoteError = "Couldn’t confirm the booking balance. Reload the booking."
+                }
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 // Keep the last quote's place empty rather than show figures for another draft.
