@@ -85,12 +85,11 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
       const can = reservation.offers.filter((offer) => offer.can.reserve);
       if (keep) {
         setPicked(Object.fromEntries(Object.entries(keep).filter(([id, { option }]) => can.some((offer) => offer.offer_id === id && offer.options.some((one) => one.option_id === option)))));
-        if (can.length < 2) setMode('this_crew');
+        if (!reservation.can.match) setMode('this_crew');
         return;
       }
       setHome(mine?.home_id ?? reservation.home_id ?? forHome ?? reservation.homes[0]?.home_id ?? '');
-      // While it has a reservation `can` speaks of another one: what may be changed is said by the reservation itself.
-      const matching = mine?.can.change ? mine.mode === 'match_me' && can.length > 1 : reservation.can.match && !start;
+          const matching = reservation.can.match && (mine?.can.change ? mine.mode === 'match_me' : !start);
       // Changing begins with what was agreed to; a new one with the offer it was opened from, or with every yes there is.
       const from = mine?.can.change ? mine.alternatives.filter((one) => one.state !== 'over').map((one) => one.offer_id) : start ? [start] : can.filter((offer) => offer.works?.yes).map((offer) => offer.offer_id);
       setPicked(Object.fromEntries(can.filter((offer) => from.includes(offer.offer_id)).slice(0, matching ? reservation.most : 1).map((offer) => {
@@ -111,9 +110,6 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
   const cardFor = useCallback(() => crewDays.reservationCard(requestId), [requestId]);
 
   const mine = all?.mine?.can.change ? all.mine : null;
-  const mayMatch = Boolean(all && (mine ? mine.mode === 'match_me' && all.offers.filter((offer) => offer.can.reserve).length > 1 : all.can.match));
-  // Agreed to and not on the list any more, as a day that has opened since: a change leaves it out, and that is said first.
-  const lost = mine && all ? mine.alternatives.filter((one) => one.state !== 'over' && !all.offers.some((offer) => offer.offer_id === one.offer_id && offer.can.reserve)) : [];
   const ids = Object.keys(picked);
   const choice: crewDays.CrewDayReserveChoice = { mode, home_id: home, options: ids.map((id) => ({ offer_id: id, option_id: picked[id].option, add_on_ids: picked[id].extras, ...(mode === 'match_me' && id === first ? { first: true } : {}) })) };
   const toStep = () => { window.scrollTo({ top: 0 }); requestAnimationFrame(() => title.current?.focus({ preventScroll: true })); };
@@ -202,8 +198,7 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
       {back}{heading(mine ? 'Change your reservation' : 'Reserve your visit')}
       <p className="mb-5 mt-1 text-sm font-medium leading-5 text-app-text">Nothing is held now, and nothing is charged.</p>
       <div className="space-y-6">
-        {lost.length > 0 && <StateCard tone="warn" title={lost.length === 1 ? 'One of your days can only stay as it is' : 'Some of your days can only stay as they are'} body={`${lost.map((one) => `${one.crew_name}, ${one.when_text}`).join('; ')}. If you change your reservation, ${lost.length === 1 ? 'it is' : 'they are'} no longer part of it.`} />}
-        {mayMatch && <fieldset className="space-y-2.5"><legend className="mb-2 text-lg font-bold text-app-text">How do you want to reserve?</legend>
+        {all.can.match && <fieldset className="space-y-2.5"><legend className="mb-2 text-lg font-bold text-app-text">How do you want to reserve?</legend>
           <Choice name="reserve-mode" checked={mode === 'this_crew'} onChange={() => { setProblem(''); setMode('this_crew'); setPicked(ids.length > 1 ? {} : picked); }} title="Reserve one crew" detail="One crew on one day, and no other." />
           <Choice name="reserve-mode" checked={mode === 'match_me'} onChange={() => { setProblem(''); setMode('match_me'); }} title="Let Pantopus match me" detail={`Pick every day that's fine, up to ${all.most}. You get one of them, and no other.`} /></fieldset>}
         {!mine && !all.can.match && all.why && <p className="text-sm leading-5 text-app-text-secondary">{all.why}</p>}

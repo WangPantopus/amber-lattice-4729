@@ -81,17 +81,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   const [homes, setHomes] = useState<{ home_id: string; label: string }[]>([]);
   // One read failed and nothing is known yet: the next look, or a tap, tries again.
   const [unread, setUnread] = useState(false);
-  const readMine = useCallback(() => crewDays.readReservation(id).then(async ({ reservation: read }) => {
-    let found = read.mine;
-    // Somebody with two homes here may have reserved for the other one.
-    for (const other of found ? [] : read.homes.filter((one) => one.home_id !== read.home_id)) {
-      found = (await crewDays.readReservation(id, other.home_id)).reservation.mine;
-      if (found) break;
-    }
-    setMine(found);
-    setHomes(read.homes);
-    setUnread(!found);
-  }).catch(() => setUnread(true)), [id]);
+  const readMine = useCallback(() => crewDays.readReservation(id).then(({ reservation: read }) => { setMine(read.mine); setHomes(read.homes); setUnread(!read.mine); }).catch(() => setUnread(true)), [id]);
   // Each look at the request looks at the reservation too: a crew that can't come changes it without another title.
   useEffect(() => { if (page && !isNearby(page.request) && page.request.reservation) void readMine(); else setMine(null); }, [page, readMine]);
   const [closed, setClosed] = useState('');
@@ -216,12 +206,12 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
     setBusy('');
     return left;
   };
-  const agreedTo = new Set(held ? mine?.alternatives.map((one) => one.offer_id) : []);
+  const agreedTo = new Set(held ? reservation?.offer_ids ?? mine?.alternatives.map((one) => one.offer_id) : []);
   // In a pool a day that opened comes first: there is something to do there, and only there.
   // The visit that came of a reservation stands at the top already.
   const openDays = request.pool ? offers.filter((offer) => offer.open_day && !(reservation?.booking_id && offer.open_day.booking_id === reservation.booking_id)) : [];
   // Once a crew comes, this home isn't looking any more.
-  const running = request.pool && reservation?.status !== 'visit' && (!held || mine) ? offers.filter((offer) => !offer.open_day && !agreedTo.has(offer.id)) : [];
+  const running = request.pool && reservation?.status !== 'visit' && (!held || mine || reservation?.offer_ids) ? offers.filter((offer) => !offer.open_day && !agreedTo.has(offer.id)) : [];
   const reserved = openDays.some((offer) => offer.open_day?.booking_id);
   const saidYes = running.some((offer) => offer.works);
   const facts = [request.months_text?.replace(/^./, (c) => c.toUpperCase()), fitText(request.fit)].filter(Boolean).join('. ');

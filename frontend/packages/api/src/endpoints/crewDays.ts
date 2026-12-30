@@ -186,7 +186,7 @@ export interface CrewDayRequest {
   // Below: left out by a server from before homes could compare offers.
   /** Homes within 400 meters may see that somebody wants this work: never who. */
   neighbors?: boolean; fit?: CrewDayFit; months_text?: string; /** "2+ homes"; null for one. Never an exact number. */ homes_text?: string | null; ends_text?: string | null;
-  offers?: CrewDayOffered[]; steps?: CrewDayStep[]; joined?: boolean; /** The street is one pool: each home picks for itself. */ pool?: { text: string } | null; /** This home reserved before a crew said yes: where that stands. */ reservation?: { id: string; status: string; title: string; text: string; booking_id: string | null } | null;
+  offers?: CrewDayOffered[]; steps?: CrewDayStep[]; joined?: boolean; /** The street is one pool: each home picks for itself. */ pool?: { text: string } | null; /** This home reserved before a crew said yes: where that stands. */ reservation?: { id: string; status: string; title: string; text: string; home_id?: string; booking_id: string | null; /** What still stands in it. */ offer_ids?: string[] } | null;
   can?: { ask_others?: boolean; still_right?: boolean; renew?: boolean; show_neighbors?: boolean; withdraw?: boolean; leave?: boolean };
 }
 /** What a home says about itself, so a crew can price it. null: not sure. */
@@ -355,7 +355,7 @@ export interface CrewDayReserved {
 export interface CrewDayReservation { can: { reserve: boolean; match: boolean }; why: string | null; most: number; /** The home the offers and prices are for. */ home_id?: string; homes: { home_id: string; label: string }[]; offers: CrewDayReservable[]; mine: CrewDayReserved | null }
 export type CrewDayReserveChoice = { mode: CrewDayReserveMode; home_id: string; options: { offer_id: string; option_id: string; add_on_ids: string[]; first?: boolean }[] };
 const reservation = (requestId: string) => `${request(requestId)}/reservation`;
-/** One person may have two homes on the street: the prices and the reservation are those of `homeId`. */
+/** One person may have two homes on the street: the prices and the reservation are those of `homeId`; without it, of the home that has a reservation. */
 export const readReservation = (requestId: string, homeId?: string | null) => get<{ reservation: CrewDayReservation }>(reservation(requestId), homeId ? { home_id: homeId } : undefined);
 /** The words before the yes. It writes nothing. */
 export const previewReservation = (requestId: string, data: CrewDayReserveChoice) => post<{ preview: CrewDayReservePreview }>(`${reservation(requestId)}/preview`, data);
