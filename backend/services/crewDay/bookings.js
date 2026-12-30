@@ -356,6 +356,7 @@ async function start(code, user, body = {}) {
     logger.error('crewDay.start_failed', { crewDayId: day.id, error: error.message });
     throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't send your request. Please try again.");
   }
+  require('./brought').came(day, booking, body);
   if (message) {
     await store.addEvent({ day, booking, actorUserId: user?.id || null, actorRole: 'household', kind: 'message', data: { text: message }, visibleTo: 'both' });
   }

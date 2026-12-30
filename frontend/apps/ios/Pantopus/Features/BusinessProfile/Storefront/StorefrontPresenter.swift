@@ -105,6 +105,7 @@ final class StorefrontPresenter {
         switch wanted {
         case .bag: openBagIfAny(page)
         case let .item(id): open(itemId: id, on: page, viewModel: viewModel)
+        case let .again(lines): Task { await openHanded(nil, again: lines, on: page, viewModel: viewModel) }
         case let .link(link):
             if link.suggestion != nil || !link.entries.isEmpty {
                 Task { await openHanded(link, on: page, viewModel: viewModel) }

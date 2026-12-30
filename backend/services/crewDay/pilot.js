@@ -11,6 +11,9 @@
  * The rest is written here, since no setting should widen it. Looked at anew at every step, so a crew that is taken off the list
  * takes nothing new from that minute. Drafts, questions, prices and requests stay open to everybody, and a home that reserved
  * keeps its terms and its date: a new date is only checked for its day and its hours.
+ *
+ * A day that was opened before these rules (`binds`) takes no new home and no extra, but the homes it has move by the rule it was
+ * opened with: one to three dates, on any day and at any hours. Apps in the stores send two or three, and it may have no rain date.
  */
 
 const { DateTime } = require('luxon');
@@ -39,11 +42,15 @@ function fits({ date, window_start: start, window_end: end }, { rain = false } =
   const [from, to] = [rules.hhmm(start), rules.hhmm(end)];
   return day.isValid && (rain ? RULES.rain_days : RULES.days).includes(day.weekday) && Boolean(from && to) && from >= RULES.from && from < to && to <= RULES.to;
 }
+/** Whether a day was opened under these rules. One from before carries no mark. */
+const binds = (day) => day?.pilot?.payout_rules === 1;
+const OPENED = ['open', 'in_progress'];
 const no = (code, message, field = null) => ({ code, message, field });
 
 /** The first rule a day doesn't keep, { code, message, field } in its crew's words, or null. `day`: a day, a form or an offer as one. */
 function whyNot(day) {
   if (!setting.crews().has(String(day.business_user_id || '').toLowerCase())) return no('PILOT_CREW', 'Paid Crew Days start with a few crews in Washington. You can save a draft, answer questions and send prices.');
+  if (OPENED.includes(day.status) && !binds(day)) return no('PILOT_DAY', 'This day was opened before paid Crew Days began, so it takes no new homes. The ones that reserved carry on.');
   const services = setting.services();
   if (!services.has(day.service)) {
     const [only] = [...services];
@@ -76,19 +83,19 @@ const takesPart = (businessUserId) => setting.crews().has(String(businessUserId 
 const forCrew = (paid, businessUserId) => (!paid.open || takesPart(businessUserId) ? paid : { open: false, text: whyNot({ business_user_id: businessUserId }).message });
 
 /** Refuses another date for a visit. `rain`: the date is the day's own rain date, the only one that may be a Friday. */
-function mustFit(to, { rain = false, field = 'service_date' } = {}) {
-  if (!fits(to, { rain })) throw new CrewDayError(422, 'PILOT_HOURS', rain ? 'In the pilot, a rain date is a Tuesday to Friday between 10 AM and 2 PM.' : WHEN_TEXT, { field });
+function mustFit(day, to, { rain = false, field = 'service_date' } = {}) {
+  if (binds(day) && !fits(to, { rain })) throw new CrewDayError(422, 'PILOT_HOURS', rain ? 'In the pilot, a rain date is a Tuesday to Friday between 10 AM and 2 PM.' : WHEN_TEXT, { field });
 }
 /** Refuses a day a home would like, before anybody asks the crew. */
-function mayBeOn(date, field) {
-  if (!RULES.days.includes(DateTime.fromISO(date).weekday)) throw new CrewDayError(422, 'PILOT_HOURS', `For now, visits are ${DAYS_TEXT}, ${HOURS_TEXT}. Name one of those days.`, { field });
+function mayBeOn(day, date, field) {
+  if (binds(day) && !RULES.days.includes(DateTime.fromISO(date).weekday)) throw new CrewDayError(422, 'PILOT_HOURS', `For now, visits are ${DAYS_TEXT}, ${HOURS_TEXT}. Name one of those days.`, { field });
 }
-function mustAllowExtras(reader = 'crew') {
-  if (!setting.extras()) throw new CrewDayError(409, 'PILOT_EXTRAS', reader === 'crew' ? 'Extra work isn\'t part of the pilot. Finish what was agreed, or offer another visit.' : 'Extra work can\'t be added right now. Nothing was added, and your original agreement stands.');
+function mustAllowExtras(day, reader = 'crew') {
+  if (!setting.extras() || !binds(day)) throw new CrewDayError(409, 'PILOT_EXTRAS', reader === 'crew' ? 'Extra work isn\'t part of the pilot. Finish what was agreed, or offer another visit.' : 'Extra work can\'t be added right now. Nothing was added, and your original agreement stands.');
 }
 
-/** For the crew's form and its day, so that it can say the limits before anybody taps. */
-const view = (businessUserId) => ({ on: true, takes_part: takesPart(businessUserId), services: [...setting.services()], days: RULES.days, days_text: DAYS_TEXT, from: RULES.from, to: RULES.to, hours_text: HOURS_TEXT,
+/** For the crew's form and its day, so that it can say the limits before anybody taps. `binds_day`: whether they hold for this day's dates; null without one. */
+const view = (businessUserId, day = null) => ({ on: true, binds_day: day ? !OPENED.includes(day.status) || binds(day) : null, takes_part: takesPart(businessUserId), services: [...setting.services()], days: RULES.days, days_text: DAYS_TEXT, from: RULES.from, to: RULES.to, hours_text: HOURS_TEXT,
   rain_days: RULES.rain_days, rain_text: RAIN_TEXT, max_radius_m: RULES.radius_m, extras: setting.extras() });
 /** For staff: what the founder has set, and what is missing. */
 function configured() {
@@ -96,4 +103,4 @@ function configured() {
   return { crews, services, extras: setting.extras(), missing: [...(crews.length ? [] : ['No crew is named.']), ...(services.length ? [] : ['No kind of work is named.'])] };
 }
 
-module.exports = { RULES, setting, whyNot, mustTake, within, takesPart, forCrew, mustFit, mayBeOn, mustAllowExtras, view, configured };
+module.exports = { RULES, setting, binds, whyNot, mustTake, within, takesPart, forCrew, mustFit, mayBeOn, mustAllowExtras, view, configured };
