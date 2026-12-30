@@ -656,6 +656,18 @@ async function requestQuestion(request, what) {
 // ── Pantopus ───────────────────────────────────────────────────
 
 /** The team hears in the app and by email: the city, ids and a link, never a household's name, address or words. */
+/** An alarm that wasn't sent, or that nobody has taken (./alarms.js): the kind and the case number, to everybody on staff, and nothing else about it. */
+async function alarm({ title, body, link, id, reason }) {
+  const { data, error } = await supabaseAdmin.from('User').select('id').eq('role', 'admin');
+  if (error) logger.error('crewDay.alarm_staff_unread', { error: error.message });
+  const ids = (data || []).map((u) => String(u.id));
+  const key = `crew-day-alarm:${id}:${reason}`;
+  await notify(ids, { type: visit('alarm'), title, body, link, metadata: { alarm_id: id }, push: true, key });
+  queueEmail(async () => {
+    const to = [...new Set([...(await adminAlerts.recipients() || []), ...await addressesOf(ids)].map((address) => address.toLowerCase()))];
+    for (const address of to) await email(address, { subject: `[Pantopus] ${title}`, lead: body, facts: [], button: 'Open the case', link, footer: 'You got this because you run Crew Days at Pantopus.' }); // eslint-disable-line no-await-in-loop -- one at a time
+  });
+}
 async function team(subject, day, { type, body }) {
   const { data } = await supabaseAdmin.from('User').select('id').eq('role', 'admin');
   const ids = (data || []).map((u) => String(u.id));
@@ -680,4 +692,4 @@ async function problemOpened(day, booking) {
 }
 
 module.exports = { settled, linkForGuest, linkAgain, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
-  homeJoined, walkUpJoined, walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };
+  homeJoined, walkUpJoined, walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, alarm, workLate, reportDue, charged, payoutHold, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };

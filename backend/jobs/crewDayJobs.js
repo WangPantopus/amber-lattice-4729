@@ -11,6 +11,7 @@ const season = require('../services/crewDay/season');
 const walkUp = require('../services/crewDay/walkUp');
 const payouts = require('../services/crewDay/payouts');
 const claims = require('../services/crewDay/claims');
+const alarms = require('../services/crewDay/alarms');
 
 const logged = (name, run) => async () => {
   const result = await run();
@@ -19,7 +20,13 @@ const logged = (name, run) => async () => {
 };
 
 module.exports = {
-  crewDayExtras: logged('crewDayExtras', async () => ({ ...await extras.run(), ...await walkUp.run(), ...await claims.run() })),
+  // The alarms beside the rest: nothing that takes long or fails keeps somebody from being woken.
+  crewDayExtras: logged('crewDayExtras', async () => {
+    const [alarm, rest] = await Promise.allSettled([alarms.run(), (async () => ({ ...await extras.run(), ...await walkUp.run(), ...await claims.run() }))()]);
+    if (alarm.status === 'rejected') logger.error('crewDay.alarms_not_run', { error: alarm.reason?.message });
+    if (rest.status === 'rejected') throw rest.reason;
+    return { ...rest.value, ...alarm.value };
+  }),
   crewDayHolds: logged('crewDayHolds', () => money.runHolds()),
   crewDayCharges: logged('crewDayCharges', async () => ({ ...await money.runCharges(), ...await giveBack.run(), ...await payouts.run() })),
   crewDayReminders: logged('crewDayReminders', () => schedule.runReminders()),

@@ -120,10 +120,12 @@ async function standing(now = Date.now()) {
   const found = { disputes: charges.filter((charge) => charge.dispute).map((charge) => charge.dispute), loss_cents: lossCents, reviews: seen };
   const stopped = commitment.stops(found, config, now);
   const outstanding = counted.reduce((sum, one) => sum + one.risk_cents, 0);
+  // Nobody can be woken: nothing new, whatever else is open (./alarms.js).
+  const alarm = config.on ? await require('./alarms').readiness() : { ok: true };
   const closed = !config.on || config.missing.length > 0;
-  return { config, counted, losses, found, stopped, reviews: seen, outstanding_cents: outstanding, loss_cents: lossCents, ceiling_cents: commitment.ceiling(config),
-    state: closed ? 'closed' : stopped.length || outstanding >= commitment.ceiling(config) ? 'paused' : 'open',
-    reasons: [...(config.on ? [] : ['The founder hasn\'t opened paid routes.']), ...config.missing.map((what) => `Missing: ${what}.`), ...stopped.map((one) => one.text),
+  return { config, counted, losses, found, stopped, woken: alarm.ok, reviews: seen, outstanding_cents: outstanding, loss_cents: lossCents, ceiling_cents: commitment.ceiling(config),
+    state: closed ? 'closed' : !alarm.ok || stopped.length || outstanding >= commitment.ceiling(config) ? 'paused' : 'open',
+    reasons: [...(config.on ? [] : ['The founder hasn\'t opened paid routes.']), ...config.missing.map((what) => `Missing: ${what}.`), ...(alarm.ok ? [] : [`Nobody can be woken. ${alarm.why}`]), ...stopped.map((one) => one.text),
       ...(!closed && outstanding >= commitment.ceiling(config) ? [`${outstanding > commitment.ceiling(config) ? 'More is at risk than there is room for' : 'At risk is all there is room for'}, ${rules.formatReceipt(commitment.ceiling(config))}.`] : [])] };
 }
 
@@ -153,11 +155,11 @@ async function take({ key, cents, charges = 1, reader = 'household', claim, letG
       await letGo(mark);
       throw err;
     }
-    if (now.state !== 'closed' && !now.stopped.length && roomFor(now, key, cents, charges)) return mark;
+    if (now.state !== 'closed' && now.woken && !now.stopped.length && roomFor(now, key, cents, charges)) return mark;
     await letGo(mark);
     // Somebody else is being asked this very moment: one of the two may go, or give its room back.
     const rival = now.counted.some((one) => one.claim && one.key !== key);
-    if (now.state === 'closed' || now.stopped.length || !rival || left <= 1) throw refusal(now.state, reader);
+    if (now.state === 'closed' || !now.woken || now.stopped.length || !rival || left <= 1) throw refusal(now.state, reader);
     await new Promise((resolve) => { setTimeout(resolve, 100 + Math.floor(Math.random() * 500)); });
     /* eslint-enable no-await-in-loop */
   }

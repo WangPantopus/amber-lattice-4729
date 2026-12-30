@@ -394,6 +394,7 @@ async function open(day, userId, { reviewed = false, asSent = false } = {}) {
   if (!ready.ready) throw notReady(ready);
   await paidRoutes.mustBeOpen('crew');
   pilot.mustTake('crew', day);
+  await require('./alarms').mustBeTested();
   parseForm({}, day); // still ahead, with booking open long enough
   if (!reviewed && !asSent) mustSayTax(day, 'draft');
   const now = new Date().toISOString();
@@ -439,6 +440,7 @@ async function create(userId, body = {}, { operatorId = null } = {}) {
   // While paid routes are closed, or closed for this crew, the day stays the draft it is.
   const opens = Boolean(body.open) && !operatorId && pilot.takesPart(businessUserId) && (await paidRoutes.view('crew')).open;
   if (opens) {
+    await require('./alarms').mustBeTested();
     pilot.mustTake('crew', { ...form, business_user_id: businessUserId });
     mustSayTax(form, 'day');
   }
