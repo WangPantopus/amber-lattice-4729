@@ -348,7 +348,7 @@ struct StorefrontItemSheet: View {
                 .scaledFont(16, weight: .semibold)
                 .foregroundStyle(filled ? Theme.Color.appTextInverse : Theme.Color.business)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, minHeight: 48)
+                .padding(.horizontal, Spacing.s3).padding(.vertical, Spacing.s1).frame(maxWidth: .infinity, minHeight: 48)
                 .background(
                     filled ? Theme.Color.businessSolid : Theme.Color.businessBg,
                     in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
