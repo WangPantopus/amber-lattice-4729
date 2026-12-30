@@ -292,7 +292,8 @@ export default function StorefrontProvider({ business, username, commerce: seen,
 
   // A link to one item (?item=) that isn't on this page: from further down a long catalog it opens as any other; off the menu
   // for good, or for now, the page says so instead of nothing. (Pantopus's own suggestions and a handed-over bag say theirs below.)
-  const [gone, setGone] = useState(false);
+  // Its name, where it is on the page and only can't be ordered; else true.
+  const [gone, setGone] = useState<string | boolean>(false);
   useEffect(() => {
     // Taken off the menu while its sheet was open, or since the page was drawn.
     if (!picked || !fresh || catalog.some((item) => item.id === picked.id)) return;
@@ -311,6 +312,7 @@ export default function StorefrontProvider({ business, username, commerce: seen,
       if (!items[0]) { setGone(true); return; }
       setFurther((now) => [...now, ...items]);
       if (orders && items[0].is_orderable) setChoosing(items[0]);
+      else if (orders) setGone(items[0].name);
     }).catch(() => { /* Not known to be gone; the page is there. */ });
   }, [catalog, unread, username]);
 
@@ -347,6 +349,7 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     if (catalog.length) onOrderLink();
     const item = link.itemId ? catalog.find((candidate) => candidate.id === link.itemId) : null;
     if (item?.is_orderable) setChoosing(item);
+    else if (item && link.order) setGone(item.name);
   }, [businessId, catalog, commerce, isTeam, onOrderLink, open, openHanded, unread]);
 
   const shop = useMemo<StorefrontValue | null>(() => (open && commerce ? {
@@ -368,7 +371,7 @@ export default function StorefrontProvider({ business, username, commerce: seen,
       {stopped && <ShopNotice testId="orders-stopped">{business.name} isn’t taking orders on Pantopus right now.</ShopNotice>}
       {gone && (
         <ShopNotice testId="item-gone" onClose={() => setGone(false)}>
-          That item isn’t for sale right now. {catalog.length ? `Here’s what ${business.name} has now.` : `${business.name} has nothing else for sale here at the moment.`}
+          {typeof gone === 'string' ? `${gone} can’t be ordered right now.` : 'That item isn’t for sale right now.'} {catalog.length ? `Here’s what ${business.name} has now.` : `${business.name} has nothing else for sale here at the moment.`}
         </ShopNotice>
       )}
       {children}

@@ -30,6 +30,7 @@ import { originFor } from './originMark';
 import CouponCard, { type BagCoupon } from './CouponCard';
 import { asItIs, bagScopeOf, became, callOff, finishBag, letGoOf, rememberCheckout, settleCheckout, unfinishedCheckout, type Known } from './lastCheckout';
 import Drawer from './Drawer';
+import { batchOf, batchState, pickupLine, whyNot, WHY_NOT_WORDS } from './batch';
 import PickupTime, { LOST_FOR_MS, offeredSlot, usePickupSlots, withoutLost, type LostSlot } from './PickupTime';
 import PriceLines from './PriceLines';
 import Stepper from './Stepper';
@@ -121,13 +122,17 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const tipCents = mode === 'prepaid' ? tipCentsOf(tip, base) : 0;
 
   // A pickup booked for later (Phase C1), where the business offers it: also while it is closed now, never while it is paused.
-  const canSchedule = commerce?.scheduled_pickup_enabled === true && !pausedNow(commerce);
-  const closedNow = canSchedule && commerce?.open_for_orders_now === false;
+  // A batch in the bag has a pickup window of its own: a time is chosen for it whatever the shop offers else, and "as soon as
+  // possible" only while that window lasts.
+  const batches = ready.flatMap((line) => (batchState(line.item) === 'open' ? [batchOf(line.item)!] : []));
+  const batchItems = batches.length ? [...new Set(ready.map((line) => line.itemId))].sort().join(',') : null;
+  const canSchedule = Boolean(commerce) && (commerce!.scheduled_pickup_enabled === true || batches.length > 0) && !pausedNow(commerce!);
+  const closedNow = canSchedule && (commerce?.open_for_orders_now === false || batches.some((batch) => Date.parse(batch.pickup_from) > Date.now()));
   const [later, setLater] = useState<boolean | null>(null);
   const scheduling = canSchedule && (closedNow || (later ?? pickup !== null));
   // What this bag takes to prepare, as the last preview said (below): the times listed are ones it can have.
   const [bagPrep, setBagPrep] = useState<number | null>(null);
-  const slots = usePickupSlots(businessId, scheduling, bagPrep, locationId);
+  const slots = usePickupSlots(businessId, scheduling, bagPrep, locationId, batchItems);
   const [lost, setLost] = useState<LostSlot[]>([]);
   // Another location's times are its own.
   useEffect(() => setLost([]), [locationId]);
@@ -261,7 +266,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const stockWarning = warnings.find((warning) => warning.code === 'OUT_OF_STOCK');
   const blocking = warnings.filter((warning) => warning !== pickupWarning && warning !== stockWarning && !warning.code.startsWith('SLOT_')
     // Closed now is no obstacle to a later time; until one is chosen the picker says what to do.
-    && !(scheduling && warning.code === 'STORE_CLOSED'));
+    && !(scheduling && (warning.code === 'STORE_CLOSED' || warning.code === 'PICKUP_TIME_NEEDED')));
+  // Two things in the bag are never picked up at one time: that is said, and there is no time to choose.
+  const apart = warnings.some((warning) => warning.code === 'NO_SHARED_PICKUP_TIME');
   const prepaidOk = available?.prepaid ?? commerce.prepaid_available;
   const pickupOk = available?.pay_at_pickup ?? commerce.pay_at_pickup_available;
   const capText = (available?.pay_at_pickup_cap_text ?? commerce.pay_at_pickup_cap_text).replace(/\.00$/, '');
@@ -586,7 +593,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
           ) : null}
           <div className="space-y-1.5 text-sm">
             {/* Said once: below, as why the order can't go, when it is closed or paused. */}
-            {!blocking.some((warning) => warning.code === 'STORE_PAUSED' || warning.code === 'STORE_CLOSED') && !(scheduling && open.open) && (
+            {!blocking.some((warning) => warning.code === 'STORE_PAUSED' || warning.code === 'STORE_CLOSED') && !(scheduling && (open.open || batches.length > 0)) && (
               <p className={`flex items-start gap-2 font-medium ${open.open ? 'text-green-700' : 'text-amber-700'}`}><Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> {open.text}</p>
             )}
             {places.length > 1 && location && (
@@ -624,7 +631,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
           <ul className="divide-y divide-app-border-subtle" data-testid="bag-lines">
             {lines.map((line) => {
               const left = line.problem ? undefined : shortOf.get(line.itemId);
-              const problem = line.problem === 'sold_out' || left === 0 || left === null ? 'Sold out'
+              const problem = line.problem === 'sold_out' && line.item ? WHY_NOT_WORDS[whyNot(line.item) ?? 'sold_out'] : line.problem === 'sold_out' || left === 0 || left === null ? 'Sold out'
                 : line.problem === 'gone' ? 'No longer on the menu'
                   : line.problem === 'not_here' ? `Not sold here. ${onlyAt(line.item?.sold_at_location_ids, places) ?? 'It’s sold at another location'}.`
                   : line.problem === 'options_changed' ? 'Its options changed'
@@ -634,6 +641,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
                   <div className="min-w-0">
                     <p className="break-words text-sm font-semibold text-app-text">{line.name}</p>
                     {line.optionsText && <p className="text-xs text-app-text-secondary">{line.optionsText}</p>}
+                    {batchState(line.item) === 'open' && !problem && <p className="text-xs text-app-text-secondary" data-testid="bag-line-batch">{pickupLine(batchOf(line.item)!)}</p>}
                     {line.note && <p className="text-xs italic text-app-text-secondary">“{line.note}”</p>}
                     {problem ? <p role="alert" className="mt-0.5 text-xs font-semibold text-amber-700">{problem}</p>
                       : line.cents != null && <p className="mt-0.5 text-sm tabular-nums text-app-text">{formatCents(line.cents)}</p>}
@@ -651,7 +659,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
 
           {ready.length > 0 && (
             <>
-              {canSchedule && (
+              {canSchedule && !apart && (
                 <PickupTime closedNow={closedNow} scheduling={scheduling} slots={slots} times={times} pickup={pickup} problem={slotProblem} disabled={busy}
                   onScheduling={(next) => { setLater(next); setSlotProblem(null); setMessage(null); if (!next) setPickup(businessId, null); }}
                   onPick={(next) => { setPickup(businessId, next); setSlotProblem(null); setMessage(null); }} />

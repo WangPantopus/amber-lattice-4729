@@ -6,6 +6,7 @@ import type { ShopItem } from '@pantopus/api/endpoints/storefrontOrders';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { formatCents } from '@/components/money/money';
 import { optionsOk } from './bag';
+import { batchOf, closedLine, pickupLine, whyNot } from './batch';
 import HowToGetIt from './HowToGetIt';
 import Stepper from './Stepper';
 import type { StorefrontValue } from './Storefront';
@@ -97,34 +98,49 @@ function useOptions(item: PublicCatalogItem, onAdd: Add, before?: Before): { bod
 }
 
 /**
- * On a business's page: in a sheet of its own. What has sold out says so, with the way to the rest of the shop. `preview`:
+ * On a business's page: in a sheet of its own. What has sold out, a batch whose last moment to order has passed and one that was taken back
+ * say so, by name, with the way to the rest of the shop. `preview`:
  * the business's own team sees what a customer does, and can't order. `before`: over the bag it is in, for its options to be chosen again.
  */
 export default function OptionsSheet({ item, store, before, preview = false, onClose, onAdd }: {
   item: PublicCatalogItem;
-  store: Pick<StorefrontValue, 'businessId' | 'businessName' | 'commerce' | 'places' | 'place'>;
+  store: Pick<StorefrontValue, 'businessId' | 'businessName' | 'commerce' | 'places' | 'place' | 'catalog'>;
   before?: Before;
   preview?: boolean;
   onClose: () => void;
   onAdd: Add;
 }) {
   const { body, button } = useOptions(item, onAdd, before);
-  const soldOut = item.in_stock === false;
-  const unsure = !soldOut && (item as ShopItem).stock_unsure === true;
+  const why = whyNot(item);
+  const batch = batchOf(item);
+  const others = store.catalog.some((one) => one.id !== item.id && one.is_orderable && !whyNot(one));
+  const unsure = !why && (item as ShopItem).stock_unsure === true;
   return (
     <BottomSheet open overTable={Boolean(before)} onClose={onClose} title={item.name} subhead={item.description || undefined}
-      footer={soldOut ? (
+      footer={why ? (
         <div className="space-y-2" data-testid="item-sold-out">
-          <p role="status" className="text-center text-sm font-semibold text-app-text">Sold out right now{item.price_cents != null ? <span className="font-normal text-app-text-secondary"> · {formatCents(item.price_cents)}</span> : null}</p>
-          <button type="button" onClick={onClose} className="h-12 w-full rounded-xl bg-violet-600 px-4 text-sm font-bold text-white hover:bg-violet-700">{before ? 'Back to your bag' : `See what else ${store.businessName} has`}</button>
+          <p role="status" className="text-center text-sm font-semibold text-app-text">{why === 'closed' && batch ? closedLine(batch) : why === 'off' ? `${store.businessName} isn’t offering this right now` : batch ? 'Sold out' : 'Sold out right now'}{item.price_cents != null ? <span className="font-normal text-app-text-secondary"> · {formatCents(item.price_cents)}</span> : null}</p>
+          <button type="button" onClick={onClose} className="h-12 w-full rounded-xl bg-violet-600 px-4 text-sm font-bold text-white hover:bg-violet-700">{before ? 'Back to your bag' : others ? `See what else ${store.businessName} has` : 'Close'}</button>
         </div>
       ) : preview ? (
         <p className="text-center text-sm text-app-text-secondary" data-testid="item-preview">
           This is what a customer sees, with “Add to bag{item.price_cents != null ? ` · ${formatCents(item.price_cents)}` : ''}” here. You can’t order from your own business.
         </p>
       ) : button}>
-      {soldOut ? <p className="text-sm text-app-text-secondary">{before ? 'It sold out while it was in your bag. Take it out to go on.' : `Keep the link: when ${store.businessName} has it again, it opens here.`}</p> : (
+      {why ? (
+        // A next step for what can't be had goes below this, above the way to the rest of the shop.
+        <div className="space-y-2 text-sm text-app-text-secondary" data-testid={`item-${why}`}>
+          {batch && why !== 'off' && <p>It was for {pickupLine(batch).replace(/^Pickup/, 'pickup')}.</p>}
+          <p>{before ? `${why === 'sold_out' ? 'It sold out' : 'Orders for it closed'} while it was in your bag. Take it out to go on.` : `Keep the link: when ${store.businessName} ${batch ? 'offers' : 'has'} it again, it opens here.`}</p>
+        </div>
+      ) : (
         <div className="space-y-5">
+          {batch && (
+            <div className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text" data-testid="item-batch">
+              <p className="font-semibold">{pickupLine(batch)}</p>
+              <p>{batch.order_line}</p>
+            </div>
+          )}
           {unsure && <p className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text" data-testid="item-unsure">{store.businessName} counted this a while ago, so it may have run out since.</p>}
           {preview ? <fieldset disabled className="contents">{body}</fieldset> : body}
           {/* The bag says where and when. */}

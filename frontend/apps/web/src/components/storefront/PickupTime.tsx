@@ -15,17 +15,18 @@ export const slotsKey = (businessId: string) => ['storefront', 'pickup-slots', b
 /**
  * The times this business offers, read while someone is choosing one. `prepMinutes`: what the bag takes to prepare,
  * once a preview has said; the list then leaves out the times this bag would be refused as too soon. `locationId`: whose
- * times, for a business with several places to pick up at.
+ * times, for a business with several places to pick up at. `items`: what is in the bag, where one of them is a batch with a
+ * window of its own.
  */
-export function usePickupSlots(businessId: string, enabled: boolean, prepMinutes: number | null = null, locationId: string | null = null) {
+export function usePickupSlots(businessId: string, enabled: boolean, prepMinutes: number | null = null, locationId: string | null = null, items: string | null = null) {
   return useQuery({
-    queryKey: [...slotsKey(businessId), locationId, prepMinutes],
+    queryKey: [...slotsKey(businessId), locationId, prepMinutes, items],
     queryFn: ({ signal }) => storefrontOrders.getPickupSlots(businessId, {
-      ...(prepMinutes ? { prep_minutes: prepMinutes } : {}), ...(locationId ? { location_id: locationId } : {}),
+      ...(prepMinutes ? { prep_minutes: prepMinutes } : {}), ...(locationId ? { location_id: locationId } : {}), ...(items ? { items } : {}),
     }, { signal }),
     enabled: enabled && Boolean(businessId),
     // The list for the bag as it was stays up while the one for the bag as it is now is read.
-    placeholderData: (before, query) => (query?.queryKey[slotsKey(businessId).length] === locationId ? before : undefined),
+    placeholderData: (before, query) => (query?.queryKey[slotsKey(businessId).length] === locationId && query.queryKey[slotsKey(businessId).length + 2] === items ? before : undefined),
     staleTime: 30_000,
     refetchOnWindowFocus: true,
     retry: 1,

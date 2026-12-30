@@ -1,5 +1,6 @@
 'use client';
 
+import { whyNot } from './batch';
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { formatCents } from '@/components/money/money';
 import type { BusinessLocation, PublicCatalogItem } from '@pantopus/api';
@@ -327,7 +328,7 @@ export function shownLine(line: BagLine, catalog: PublicCatalogItem[], locationI
     name: item?.name || line.name,
     optionsText: chosen.map((option) => option.name).join(', '),
     cents: each == null ? null : each * line.quantity,
-    problem: !item || item.is_orderable !== true ? 'gone' : !soldAt(item, locationId) ? 'not_here' : item.in_stock === false ? 'sold_out' : !optionsOk(item.modifiers, line.optionIds) ? 'options_changed' : null,
+    problem: !item || item.is_orderable !== true ? 'gone' : !soldAt(item, locationId) ? 'not_here' : whyNot(item) ? 'sold_out' : !optionsOk(item.modifiers, line.optionIds) ? 'options_changed' : null,
   };
 }
 
