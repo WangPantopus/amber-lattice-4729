@@ -1,8 +1,13 @@
 'use strict';
 
+const Joi = require('joi');
+const { DateTime } = require('luxon');
+const { UUID, isUuid } = require('../utils/pagingValues');
+const { fail, unavailable, validation } = require('./dispatch/errors');
+const { PAID_HELP_CATEGORIES } = require('./dispatch/trades');
+
 // A saved search or a nearby Home is not consent to an urgent request.
-// There is no short-lived urgent opt-in or funded invitation claim on
-// this path. Do not send or count urgent notices from a Task insert.
+// A Task insert has no funded invitation claim. Do not send or count urgent notices here.
 // The ordinary schedule preset "asap" alone does not request urgent help.
 function hasOrdinaryTiming(gig) {
   return gig.is_urgent === false && gig.starts_asap === false
@@ -10,4 +15,85 @@ function hasOrdinaryTiming(gig) {
     && [null, 'curated_offers', 'quotes'].includes(gig.engagement_mode);
 }
 
-module.exports = { hasOrdinaryTiming };
+const revision = Joi.number().integer().min(0).max(Number.MAX_SAFE_INTEGER - 1).required();
+const stopWindow = Joi.object({
+  enabled: Joi.valid(false).required(),
+  expected_revision: revision,
+}).unknown(false).required();
+const startWindow = Joi.object({
+  enabled: Joi.valid(true).required(),
+  expected_revision: revision,
+  home_id: Joi.string().pattern(UUID).required(),
+  until: Joi.string().pattern(/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:0\d|1[0-3]):[0-5]\d|[+-]14:00)$/).required(),
+  radius_miles: Joi.number().min(0.5).max(25).precision(1).required(),
+  categories: Joi.array().items(Joi.string().valid(...PAID_HELP_CATEGORIES)).min(1).max(8).unique().required(),
+  channels: Joi.array().ordered(Joi.valid('in_app').required(), Joi.valid('push')).min(1).max(2).required(),
+}).unknown(false).required();
+
+const denied = () => fail(403, 'URGENT_NOT_ELIGIBLE', 'You cannot set this availability right now.');
+const unconfirmed = () => unavailable('Could not confirm the change. Check your availability before trying again.');
+
+// This is Task eligibility, independent of ordinary dispatch pools. Only the
+// server can select the current grant. The database checks it again under lock.
+async function membershipForStart(userId, homeId, until) {
+  const db = require('../config/supabaseAdmin');
+  const eligibility = require('./gigEligibility');
+  const { urgentMembershipVersion } = require('./dispatch/helpers');
+  const [person, home, adult, payee] = await Promise.all([
+    db.from('User').select('id').eq('id', userId).eq('account_type', 'individual').maybeSingle(),
+    db.from('Home').select('id').eq('id', homeId).eq('home_status', 'active').maybeSingle(),
+    eligibility.adultRefusal(userId, 'take tasks'),
+    eligibility.payeeRefusal(userId),
+  ]);
+  if (person.error || home.error || adult?.status === 503 || payee?.status === 503) throw unconfirmed();
+  if (!person.data || !home.data || adult !== null || payee !== null) return null;
+  return urgentMembershipVersion({ userId, homeId, until });
+}
+
+/**
+ * Server only. Pass the verified session user separately from the exact choice.
+ * A saved revision grants no permission to contact a helper or accept a Task.
+ * Stopping never depends on continuing to qualify or having access to the Home.
+ */
+async function setUrgentWindow(input) {
+  const { user, body } = input || {};
+  if (!isUuid(user?.id) || user.accountType !== 'individual') throw denied();
+  const userId = user.id;
+  const schema = body?.enabled === true ? startWindow : stopWindow;
+  const { value, error } = schema.validate(body, { convert: false });
+  if (error) throw validation('window', 'Check the availability you selected.');
+
+  const { enabled, expected_revision: expected, home_id: homeId, until } = value;
+  let version = null;
+  if (enabled) {
+    const remaining = DateTime.fromISO(until, { setZone: true }).toMillis() - Date.now();
+    if (!Number.isFinite(remaining) || remaining <= 0 || remaining > 120 * 60_000) {
+      throw validation('until', 'Choose an end within the next two hours.');
+    }
+    try {
+      version = await membershipForStart(userId, homeId, until);
+    } catch {
+      throw unconfirmed();
+    }
+    if (version === null) throw denied();
+    if (!isUuid(version)) throw unconfirmed();
+  }
+
+  let result;
+  try {
+    result = await require('../config/supabaseAdmin').rpc('set_urgent_helper_window', {
+      p_user_id: userId, p_expected_revision: expected, p_enabled: enabled,
+      p_home_id: homeId ?? null, p_membership_version: version, p_until: until ?? null,
+      p_radius_miles: value.radius_miles ?? null, p_categories: value.categories ?? null,
+      p_channels: value.channels ?? null,
+    });
+  } catch {
+    throw unconfirmed();
+  }
+  if (result?.error !== null) throw unconfirmed();
+  if (result.data === null) throw fail(409, 'URGENT_WINDOW_CHANGED', 'Check your current availability before making a change.');
+  if (result.data !== expected + 1) throw unconfirmed();
+  return { revision: result.data };
+}
+
+module.exports = { hasOrdinaryTiming, setUrgentWindow };
