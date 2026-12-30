@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.crewday.crew
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,12 +10,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +45,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayField
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayMoneyField
+import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.smallBold
@@ -341,14 +347,28 @@ private fun OtherWork(
     if (form.busy.size < MOST_BUSY && form.serviceDate.isNotEmpty()) {
         Add("Add busy hours") { viewModel.change { it.copy(busy = it.busy + it.firstHours()) } }
     }
+    if (!ui.asksMinutes) HomeMinutes(ui, viewModel)
+}
+
+/** How long the crew counts for one home. In the pilot for every day; else only where other jobs leave less time. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HomeMinutes(
+    ui: CrewDayEditorUi,
+    viewModel: CrewDayEditorViewModel,
+) {
+    val form = ui.form
     val fits = ui.fits
+    val refused = viewModel.refusedHere(CrewDayEditorViewModel.MINUTES_FIELD)
     CrewDayField(
         label = "Minutes for one home",
+        modifier = Modifier.bringIntoViewRequester(rememberPlace(refused)),
+        error = refused?.text,
         value = form.minutesPerHome?.toString().orEmpty(),
         onValue = { typed -> viewModel.change { it.copy(minutesPerHome = typed.filter(Char::isDigit).toIntOrNull()) } },
         hint =
             when (fits) {
-                null -> null
+                null -> "Your way there included.".takeIf { ui.asksMinutes }
                 0 -> "No home fits in the time left."
                 else -> "$fits ${if (fits == 1) "home fits" else "homes fit"} in the time left."
             },
@@ -358,6 +378,24 @@ private fun OtherWork(
     )
 }
 
+/** What was refused about this very field, as long as nothing else was said since. */
+@Composable
+private fun CrewDayEditorViewModel.refusedHere(field: String): CrewDayRefusedField? {
+    val at by refusedAt.collectAsStateWithLifecycle()
+    val said by problem.collectAsStateWithLifecycle()
+    return at?.takeIf { it.field == field && it.text == said }
+}
+
+/** A place on the page that it goes to when something is refused there. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun rememberPlace(refused: CrewDayRefusedField?): BringIntoViewRequester {
+    val place = remember { BringIntoViewRequester() }
+    LaunchedEffect(refused?.press) { if (refused != null) place.bringIntoView() }
+    return place
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HowManyHomes(
     ui: CrewDayEditorUi,
@@ -376,6 +414,9 @@ private fun HowManyHomes(
             Modifier.testTag("crewDay.editor.capacity"),
             hint = "Up to $most. A full route offers a waitlist.",
         )
+        val refused = viewModel.refusedHere(CrewDayEditorViewModel.CAPACITY_FIELD)
+        Column(Modifier.bringIntoViewRequester(rememberPlace(refused))) { CrewDayProblem(refused?.text) }
+        if (ui.asksMinutes) HomeMinutes(ui, viewModel)
         // Around jobs it has anyway the crew comes whoever books, so that isn't asked.
         if (ui.can("commitment") && !viewModel.fill) {
             Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {

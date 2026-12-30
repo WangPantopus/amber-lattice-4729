@@ -289,6 +289,10 @@ private fun NetworkError.crewDayBody(): JSONObject? =
 val NetworkError.crewDayCode: String?
     get() = crewDayBody()?.optString("code")?.takeIf { it.isNotBlank() }
 
+/** What of a form was refused, by the server's own name for it: `capacity`, `minutes_per_home`… */
+val NetworkError.crewDayField: String?
+    get() = crewDayBody()?.takeUnless { it.isNull("field") }?.optString("field")?.takeIf { it.isNotBlank() }
+
 /** The step a refusal still leaves open: `new_time`, `release`; null for none. */
 val NetworkError.crewDayNext: String?
     get() = crewDayBody()?.takeUnless { it.isNull("next") }?.optString("next")?.takeIf { it.isNotBlank() }
