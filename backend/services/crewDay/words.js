@@ -240,7 +240,7 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true } =
     case 'booked':
       if (rules.stopped(b)) return state('needs_reply', 'Stopped', 'warn', stoppedLine(b, canEdit));
       if (b.missed_at) return state('needs_reply', b.cant_get_in_at ? 'Blocked' : 'Missed', 'warn', 'Offer a new time, or release this home.');
-      if (b.proposal?.letting_go?.lost) return state('waiting', 'Card is being checked', 'warn', 'We\'re asking its bank. Go on to the next home meanwhile.');
+      if (b.proposal?.letting_go?.lost) return state('waiting', 'Card is being checked', 'warn', `${again.lookedInto(b) ? 'Pantopus is looking into it.' : 'We\'re asking its bank.'} Go on to the next home meanwhile.`);
       if (b.hold_state === 'failed') return state('waiting', 'Card needs attention', 'warn', `Off the route. Fixes its card by ${at(b.hold_fix_by)}`, b.hold_fix_by);
       if (rules.extraOpen(b)) return state('ready', 'Deciding on extra', 'warn', `${b.extra.description}${money ? `, ${m(b.extra.amount_cents)}` : ''}. They have until ${rules.formatTime(rules.extraExpiresAt(b.extra), day.timezone)}.`, rules.extraExpiresAt(b.extra));
       if (rules.skipped(b)) return state('ready', 'Skipped for now', 'warn', 'At the end of today\'s route until there is a way in. The card hold stays.');
@@ -253,7 +253,7 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true } =
       return b.hold_state === 'placed' ? state('ready', b.gate_ready_at ? 'Gate is ready' : 'Ready', 'good', 'Card hold placed.') : state('reserved', 'Reserved', 'good', `Card hold is placed ${rules.holdWords(day)} before.`);
     case 'on_the_way':
       if (rules.stopped(b)) return state('needs_reply', 'Stopped', 'warn', stoppedLine(b, canEdit));
-      if (b.proposal?.letting_go?.lost) return state('waiting', 'Card is being checked', 'warn', 'We\'re asking its bank. Go on to the next home meanwhile.');
+      if (b.proposal?.letting_go?.lost) return state('waiting', 'Card is being checked', 'warn', `${again.lookedInto(b) ? 'Pantopus is looking into it.' : 'We\'re asking its bank.'} Go on to the next home meanwhile.`);
       if (b.hold_state === 'failed') return state('waiting', 'Card needs attention', 'warn', 'Off the route until it is fixed.', b.hold_fix_by);
       if (rules.extraOpen(b)) return state('ready', 'Deciding on extra', 'warn', `${b.extra.description}${money ? `, ${m(b.extra.amount_cents)}` : ''}. They have until ${rules.formatTime(rules.extraExpiresAt(b.extra), day.timezone)}.`, rules.extraExpiresAt(b.extra));
       if (b.started_at) return state('ready', 'Working', 'good', null);

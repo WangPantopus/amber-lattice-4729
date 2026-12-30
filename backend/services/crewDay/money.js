@@ -435,18 +435,45 @@ async function askAbout(booking, failure) {
   const mark = booking.proposal?.letting_go;
   const taken = failure?.taken_cents || null;
   if (!mark || (taken ? mark.taken_cents === taken : mark.told_at || Date.now() - Date.parse(mark.since) < SILENT_MS)) return booking;
-  const told = await patch(booking.id, { proposal: { ...booking.proposal, letting_go: { ...mark, told_at: nowIso(), ...(taken ? { taken_cents: taken } : {}) } } }, (q) => q.eq('updated_at', booking.updated_at));
-  if (!told) return booking;
-  await tellStaff(told, mark.invoice_id, taken);
-  return told;
+  // Staff first, then the page: it never says that somebody looks into it before somebody was told.
+  if (!await tellStaff(booking, mark.invoice_id, taken)) return booking;
+  return await patch(booking.id, { proposal: { ...booking.proposal, letting_go: { ...mark, told_at: nowIso(), ...(taken ? { taken_cents: taken } : {}) } } }, (q) => q.eq('updated_at', booking.updated_at)) || booking;
 }
-/** Once for each hold and for what is known of it. */
+// Longer than telling them takes: after that whoever began it has stopped.
+const TELLING_MS = 2 * 60 * 1000;
+/**
+ * Staff hear once for each hold and for what is known of it. Whether they were told, for sure. A server may stop between any two steps, and the next run goes on:
+ *  1. the record, under an id of its own, so that two runs never make two;
+ *  2. the message, under a key of its own, so that it never arrives twice, and looked for afterwards;
+ *  3. the record says that it went out. Only then the email, which has no such key: where the server stops right there, the message in Pantopus stands alone.
+ */
 async function tellStaff(booking, invoiceId, taken) {
-  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('booking_id', booking.id).eq('kind', 'hold_unknown');
-  if (!error && data.some((one) => one.data.invoice_id === invoiceId && one.data.taken_cents === taken)) return;
-  const day = await store.getDay(booking.crew_day_id);
-  await store.addEvent({ day, booking, actorRole: 'system', kind: 'hold_unknown', data: { taken_cents: taken, invoice_id: invoiceId }, visibleTo: 'operator' });
-  await notices.holdUnknown(day, booking, taken).catch(() => {});
+  try {
+    const key = `crew-day-hold-unknown:${booking.id}:${invoiceId || 'none'}:${taken || 'silent'}`;
+    const id = rail().uuidFrom(key);
+    const events = () => supabaseAdmin.from('CrewDayEvent');
+    const { data: before, error: unread } = await events().select('data').eq('id', id).maybeSingle();
+    if (unread) throw unread;
+    if (before?.data.told_at) return true;
+    const data = { taken_cents: taken, invoice_id: invoiceId, telling_at: nowIso() };
+    if (!before) {
+      const { error } = await events().insert({ id, crew_day_id: booking.crew_day_id, booking_id: booking.id, actor_role: 'system', kind: 'hold_unknown', visible_to: 'operator', data });
+      if (error) throw error;
+    } else {
+      // Another run is at it right now, or was and stopped.
+      if (Date.now() - Date.parse(before.data.telling_at) < TELLING_MS) return false;
+      const { data: mine, error } = await events().update({ data }).eq('id', id).eq('data->>telling_at', before.data.telling_at).select('id');
+      if (error || !mine.length) throw error || new Error('another run was first');
+    }
+    const email = await notices.holdUnknown(await store.getDay(booking.crew_day_id), booking, taken, key);
+    const { error } = await events().update({ data: { ...data, told_at: nowIso() } }).eq('id', id);
+    if (error) throw error;
+    email();
+    return true;
+  } catch (err) {
+    logger.error('crewDay.staff_not_told', { bookingId: booking.id, error: err.message });
+    return false;
+  }
 }
 /**
  * A visit that let a lost hold go (`letGo`) because it was cancelled or gets another date: only its bank still has to say that nothing stands or was taken.
@@ -862,7 +889,7 @@ async function mustBeGone(booking, invoiceId) {
   if (!invoiceId) return;
   const gone = await endedAtBank(invoiceId, booking).catch(async (err) => {
     // Money was taken already: that can't wait for the third try.
-    if (err.taken_cents) await tellStaff(booking, invoiceId, err.taken_cents).catch(() => {});
+    if (err.taken_cents) await tellStaff(booking, invoiceId, err.taken_cents);
     throw err;
   });
   if (!gone) throw new Error('the bank has not said that the earlier hold is gone');
@@ -1176,6 +1203,8 @@ const isClosed = (invoice, written) => invoice.status === 'void' && [invoice.pay
  * An invoice without a payment proves nothing by itself: the server may have stopped before it was written down, or before the invoice heard of it.
  */
 async function nothingStands(invoice, booking, written) {
+  // Paid, and no longer the visit's own: only the bank can say that all of it went back and that no second payment of it is under way.
+  if (invoice.status === 'paid') return endedAtBank(invoice.id, booking).catch((err) => { logger.warn('crewDay.hold_unknown', { bookingId: booking.id, error: err.message }); return false; });
   const payments = [...new Set([invoice.payment_id, ...written.filter((one) => one.metadata?.invoice_id === invoice.id).map((one) => one.id)].filter(Boolean))];
   // It was closed once the bank had said that nothing stands, or that the card was refused.
   if (!payments.length && invoice.status === 'void') return true;
@@ -1219,7 +1248,7 @@ async function endedAtBank(invoiceId, booking) {
     const intent = invoice.payment_id ? (await rail().readPayment(invoice.payment_id))?.stripe_payment_intent_id : null;
     const taken = (intent ? await takenAtBank(intent) : null) ?? invoice.total_cents;
     if (taken) throw Object.assign(new Error(`its invoice is paid, ${rules.formatReceipt(taken)}`), { taken_cents: taken });
-    return true;
+    // All of that went back. Another payment of it may still be under way: looked for below, like for any other.
   }
   const ids = [...new Set([invoice.payment_id, ...(await writtenFor(booking)).filter((one) => one.metadata?.invoice_id === invoice.id).map((one) => one.id)].filter(Boolean))];
   // Everything the bank has of this invoice that we never wrote down.
@@ -1239,7 +1268,8 @@ async function endedAtBank(invoiceId, booking) {
     await stripeService().cancelAuthorization(id, { askStripe: true });
     /* eslint-enable no-await-in-loop */
   }
-  return !await closeInvoice(invoice.id);
+  // Paid in the meantime isn't gone; one that was paid and given back stays as it is.
+  return !await closeInvoice(invoice.id) || invoice.status === 'paid';
 }
 /** The same for one invoice by its id: the hold a visit has now. */
 async function invoiceSettled(invoiceId, booking) {
@@ -1254,7 +1284,7 @@ async function invoiceSettled(invoiceId, booking) {
  */
 async function allKnown(booking, { cents = null, since = null, mine = null, fenced = false } = {}) {
   // All of them, page by page and by id: one that was left out would be a hold nobody asked about.
-  const invoices = await clock.everyRow(() => supabaseAdmin.from('BusinessInvoice').select(ASKED).eq('crew_day_booking_id', booking.id).neq('status', 'paid'), 'holds_known');
+  const invoices = await clock.everyRow(() => supabaseAdmin.from('BusinessInvoice').select(ASKED).eq('crew_day_booking_id', booking.id), 'holds_known');
   const written = await writtenFor(booking);
   // The visit after them, as it is now: a check on this list is finished and the visit names it, or whoever asks it still has its claim. That one is nobody's to let go.
   const now = await readBooking(booking.id);
