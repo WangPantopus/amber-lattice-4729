@@ -25,6 +25,7 @@ import app.pantopus.android.data.api.models.gigs.GigPaymentDto
 import app.pantopus.android.data.api.models.gigs.GigPaymentResponse
 import app.pantopus.android.data.api.models.gigs.GigQuestionsResponse
 import app.pantopus.android.data.api.models.gigs.GigSaveResponse
+import app.pantopus.android.data.api.models.gigs.GigStepDto
 import app.pantopus.android.data.api.models.gigs.GigStepResponse
 import app.pantopus.android.data.api.models.gigs.MarkCompletedResponse
 import app.pantopus.android.data.api.models.gigs.MyGigDto
@@ -768,13 +769,13 @@ class GigDetailSaveViewModelTest {
     @Test
     fun a_new_time_is_suggested_and_answered_where_the_server_offers_it() =
         runTest {
-            val vm = lifecycleVm(bookedWithNewTime("asked", "suggest", "withdraw"))
+            val vm = lifecycleVm(bookedWithNewTime("asked", "suggest", "withdraw"), checkoutIdentity = { "viewer-1" to "test-session" })
             assertTrue(vm.canSuggestNewTime())
             coEvery { extrasRepo.suggestNewTime("g1", "2026-07-01T16:00:00Z", "running behind") } returns
-                NetworkResult.Success(GigStepResponse())
+                NetworkResult.Success(GigStepResponse(GigStepDto("g1", "assigned", userId = "viewer-1", acceptedBy = "worker-9")))
             coEvery { extrasRepo.answerNewTime("g1", "n1", "withdraw") } returns NetworkResult.Success(GigStepResponse())
             var ok = 0
-            vm.suggestNewTime("2026-07-01T16:00:00Z", "running behind", onFailure = {}) { if (it) ok++ }
+            vm.suggestNewTime(vm.newTimeTarget(), "2026-07-01T16:00:00Z", "running behind", onFailure = {}) { if (it) ok++ }
             vm.answerNewTime("n1", "withdraw", onFailure = {}) { if (it) ok++ }
             assertEquals(2, ok)
         }
@@ -785,17 +786,17 @@ class GigDetailSaveViewModelTest {
             val unavailable = lifecycleVm(assignedGig(acceptedBy = "worker-9", ownerId = "viewer-1"))
             assertFalse(unavailable.canSuggestNewTime())
             var refused = false
-            unavailable.suggestNewTime("2026-07-01T16:00:00Z", null, onFailure = {}) { refused = !it }
+            unavailable.suggestNewTime(unavailable.newTimeTarget(), "2026-07-01T16:00:00Z", null, onFailure = {}) { refused = !it }
             assertTrue(refused)
             coVerify(exactly = 0) { extrasRepo.suggestNewTime("g1", any(), null) }
 
-            val vm = lifecycleVm(bookedWithNewTime("asked", "suggest"))
+            val vm = lifecycleVm(bookedWithNewTime("asked", "suggest"), checkoutIdentity = { "viewer-1" to "test-session" })
             assertTrue(vm.canSuggestNewTime())
             coEvery { extrasRepo.suggestNewTime("g1", any(), null) } returns
                 NetworkResult.Failure(NetworkError.ClientError(400, """{"error":"Pick a time that is still ahead."}"""))
             var ok = true
             var said: String? = null
-            vm.suggestNewTime("2026-07-01T16:00:00Z", null, onFailure = { said = it }) { ok = it }
+            vm.suggestNewTime(vm.newTimeTarget(), "2026-07-01T16:00:00Z", null, onFailure = { said = it }) { ok = it }
             assertFalse(ok)
             assertEquals("Pick a time that is still ahead.", said)
         }

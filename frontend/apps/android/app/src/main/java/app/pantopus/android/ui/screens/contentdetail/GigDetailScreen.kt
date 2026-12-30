@@ -114,7 +114,9 @@ fun GigDetailScreen(
     var deliveryTarget by remember { mutableStateOf<DeliveryProofTarget?>(null) }
     var showTipSheet by remember { mutableStateOf(false) }
     var showReportSheet by remember { mutableStateOf(false) }
-    var showRescheduleSheet by remember { mutableStateOf(false) }
+    val shownTask by viewModel.gig.collectAsStateWithLifecycle()
+    val suggestion = viewModel.newTimeTarget(shownTask)
+    var showRescheduleSheet by remember(viewModel, suggestion) { mutableStateOf(false) }
     var showSuggestSheet by remember { mutableStateOf(false) }
     var showPayoutPrompt by remember { mutableStateOf(false) }
     var toastText by remember { mutableStateOf<String?>(null) }
@@ -543,8 +545,8 @@ fun GigDetailScreen(
     }
 
     // A new time for a booked task goes to the helper as a suggestion.
-    if (showRescheduleSheet) {
-        val submit = remember { SheetSubmit() }
+    if (showRescheduleSheet && suggestion != null) {
+        val submit = remember(suggestion) { SheetSubmit() }
         ModalBottomSheet(
             modifier = Modifier.sheetKeyboardRules(),
             onDismissRequest = { showRescheduleSheet = false },
@@ -561,10 +563,9 @@ fun GigDetailScreen(
                         }.getOrNull()
                     },
                 onConfirm = { start, note ->
-                    if (!viewModel.canSuggestNewTime()) {
-                        submit.fail("Check the latest task before suggesting a new time.")
-                    } else if (submit.begin()) {
+                    if (submit.begin()) {
                         viewModel.suggestNewTime(
+                            target = suggestion,
                             startIso =
                                 start
                                     .atZone(java.time.ZoneId.systemDefault())
@@ -574,7 +575,7 @@ fun GigDetailScreen(
                             onFailure = submit::fail,
                         ) { ok ->
                             submit.end()
-                            if (ok) showRescheduleSheet = false
+                            if (ok || viewModel.newTimeTarget() != suggestion) showRescheduleSheet = false
                         }
                     }
                 },

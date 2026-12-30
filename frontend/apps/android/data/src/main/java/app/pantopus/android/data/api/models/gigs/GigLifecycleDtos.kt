@@ -161,7 +161,13 @@ data class ReportProblemBody(val message: String)
 data class GigStepResponse(val gig: GigStepDto? = null)
 
 @JsonClass(generateAdapter = true)
-data class GigStepDto(val id: String? = null, val status: String? = null)
+data class GigStepDto(
+    val id: String? = null,
+    val status: String? = null,
+    @Json(name = "user_id") val userId: String? = null,
+    @Json(name = "accepted_by") val acceptedBy: String? = null,
+    @Json(name = "accepted_at") val acceptedAt: String? = null,
+)
 
 /**
  * Body for `POST /api/gigs/:gigId/report-no-show`

@@ -242,7 +242,7 @@ fun GigLifecycleSections(
                     ?.let { "ETA: ~$it min" },
             nextAction = viewModel.nextFulfillmentAction(),
             isBusy = fulfillmentActionInFlight,
-            onAdvance = { viewModel.advanceFulfillment(it) },
+            onAdvance = { viewModel.advanceFulfillment(status, it) },
         )
     }
 
