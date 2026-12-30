@@ -1011,20 +1011,6 @@ data class CrewDayNextWordDto(
     val text: String = "",
 )
 
-/** [key]: `day` opens the invitation [code]; `months`, `neighbors` and `ask_others` change the request. Others are left out. */
-@JsonClass(generateAdapter = true)
-data class CrewDayOtherWayDto(
-    val key: String = "",
-    val title: String = "",
-    val text: String = "",
-    val code: String? = null,
-)
-
-@JsonClass(generateAdapter = true)
-data class CrewDayNextWordDto(
-    val text: String = "",
-)
-
 @JsonClass(generateAdapter = true)
 data class CrewDayPointDto(
     val latitude: Double = 0.0,

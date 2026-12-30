@@ -295,14 +295,6 @@ data class CrewDayPilotHoursDto(
     val text: String? = null,
 )
 
-/** How a day is doing, for homes: a status and never a number of homes. */
-@JsonClass(generateAdapter = true)
-data class CrewDayStandingDto(
-    val key: String = "",
-    val label: String = "",
-    val text: String? = null,
-)
-
 @JsonClass(generateAdapter = true)
 data class CrewDayHomeProblemDto(
     /** `open`, or `resolved` once it is settled. */
@@ -640,6 +632,8 @@ data class CrewDayDetailDto(
     val rain: CrewDayDatesDto? = null,
     @Json(name = "rain_date") val rainDate: CrewDayRainDateDto? = null,
     @Json(name = "rain_check") val rainCheck: CrewDayRainCheckDto? = null,
+    /** How many homes that need a day another of this crew's days could take. Nobody is moved by it. */
+    @Json(name = "could_go") val couldGo: CrewDayCouldGoDto? = null,
     /** Null from a server without the pilot's limits. */
     val pilot: CrewDayPilotDto? = null,
     /** Null from a server where nobody can join at the truck. */
@@ -669,8 +663,6 @@ data class CrewDayReachDto(
     val text: String? = null,
     /** Running late: what became of each home that waited. */
     val homes: List<CrewDayLateHomeDto> = emptyList(),
-    /** How many of these homes another of its days could take. */
-    @Json(name = "could_go") val couldGo: CrewDayCouldGoDto? = null,
 )
 
 /** One home of a late crew. [kind]: `told` the new time, `asked` whether later is fine, or `cannot` be reached today. */

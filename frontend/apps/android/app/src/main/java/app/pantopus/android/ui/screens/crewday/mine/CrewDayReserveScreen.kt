@@ -1,6 +1,7 @@
 package app.pantopus.android.ui.screens.crewday.mine
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -266,6 +267,7 @@ private fun DayToPick(
 }
 
 /** The very words that are kept, whole, and one yes to them. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ReadAndAgree(
     words: CrewDayReservePreviewDto,
