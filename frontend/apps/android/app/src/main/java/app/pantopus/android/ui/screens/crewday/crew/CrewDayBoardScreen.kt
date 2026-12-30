@@ -153,7 +153,9 @@ fun CrewDayBoardScreen(
         }
         CrewDayColumn(stands = page.state.key) {
             BoardHead(page)
-            page.couldGo?.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
+            page.couldGo?.text?.takeIf { it.isNotBlank() && page.rain == null }?.let {
+                CrewDayCard(title = "Homes that need another day") { CrewDayQuiet(it) }
+            }
             if (page.canEdit) CrewDayPaused(page.paidRoutes)
             if (sheet == null) CrewDayProblem(problem)
             OutOfReach(page, viewModel, actions)
@@ -266,6 +268,7 @@ private fun BoardFirst(
                 CrewDayChip("${rain.declined} declined")
             }
             CrewDayQuiet("Homes answer by ${rain.deadlineText.orEmpty()}. No answer releases that spot, free.")
+            day.couldGo?.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
         }
     }
 }

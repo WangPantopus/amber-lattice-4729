@@ -329,6 +329,7 @@ data class CrewDayDatesDto(
 @JsonClass(generateAdapter = true)
 data class CrewDayVisitTimeDto(
     val text: String = "",
+    val date: String? = null,
     @Json(name = "starts_at") val startsAt: String? = null,
     @Json(name = "ends_at") val endsAt: String? = null,
     /** This time no longer stands: new dates are being picked, or the visit was missed. */
@@ -431,6 +432,7 @@ data class CrewDayInsteadDto(
     @Json(name = "window_text") val windowText: String = "",
     @Json(name = "total_cents") val totalCents: Int = 0,
     @Json(name = "price_text") val priceText: String? = null,
+    val hold: String? = null,
     /** What becomes of the hold on its card. */
     @Json(name = "card_text") val cardText: String? = null,
     /** Set where the card is asked anew: it goes back with the yes as it came. */
@@ -450,6 +452,8 @@ data class CrewDayInsteadBody(
     val code: String,
     val consent: CrewDayInsteadConsentBody? = null,
     @Json(name = "card_ok") val cardOk: CrewDayInsteadCardDto? = null,
+    val hold: String? = null,
+    @Json(name = "card_text") val cardText: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

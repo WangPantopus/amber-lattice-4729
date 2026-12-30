@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayInsteadDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
@@ -33,62 +34,83 @@ private const val BESIDE =
 internal fun OtherDays(
     visit: CrewDayVisitDto,
     busy: String?,
-    problem: String?,
     viewModel: CrewDayVisitViewModel,
+    modifier: Modifier = Modifier,
 ) {
+    val said by viewModel.moving.collectAsStateWithLifecycle()
+    val hiding by viewModel.hiding.collectAsStateWithLifecycle()
     // The very day that was read: a page that looks again by itself must not change it under the yes.
     var picked by remember { mutableStateOf<CrewDayInsteadDto?>(null) }
     LaunchedEffect(Unit) { viewModel.done.collect { if (it.key == CrewDayVisitViewModel.MOVE) picked = null } }
     val stands = !visit.visit.off
-    if (visit.instead.isNotEmpty()) {
-        CrewDayCard(title = "Other days ${visit.day.crew?.name ?: "this crew"} comes", modifier = Modifier.testTag("crewDay.instead")) {
-            CrewDayQuiet(
-                when {
-                    stands -> "Your visit stays as it is unless you move it."
-                    visit.actions.any { it.key == PICK_DATE } ->
-                        BESIDE
-                    else -> "You can take one of these in place of your visit."
-                },
-            )
-            visit.instead.forEachIndexed { at, day ->
-                if (at > 0) HorizontalDivider(color = PantopusColors.appBorder)
-                CrewDayIconLine(PantopusIcon.CalendarDays, "${day.dateText}, ${day.windowText}")
-                day.text?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
-                CrewDayButton(
-                    "Move to this day",
-                    {
-                        viewModel.clearProblem()
-                        picked = day
+    val days = visit.instead.filter { it.code != hiding?.code }
+    if (days.isNotEmpty() || said != null || hiding != null) {
+        CrewDayCard(title = "Other days ${visit.day.crew?.name ?: "this crew"} comes", modifier = modifier.testTag("crewDay.instead")) {
+            CrewDayProblem(said.takeIf { picked == null })
+            if (days.isNotEmpty()) {
+                CrewDayQuiet(
+                    when {
+                        stands -> "Your visit stays as it is unless you move it."
+                        visit.actions.any { it.key == PICK_DATE } -> BESIDE
+                        else -> "You can take one of these in place of your visit."
                     },
-                    Modifier.testTag("crewDay.instead.move.${day.code}"),
-                    CrewDayButtonStyle.Secondary,
-                    enabled = busy == null,
                 )
-                CrewDayButton(
-                    "Not this one",
-                    { viewModel.hideDay(day) },
-                    Modifier.testTag("crewDay.instead.no.${day.code}"),
-                    CrewDayButtonStyle.Quiet,
-                    busy = busy == CrewDayVisitViewModel.HIDE + day.code,
-                    enabled = busy == null,
-                )
+            }
+            days.forEachIndexed { at, day ->
+                if (at > 0) HorizontalDivider(color = PantopusColors.appBorder)
+                OneDay(day, busy == null, { viewModel.hideDay(day) }) { picked = day }
+            }
+            hiding?.let {
+                CrewDayQuiet("We don't show ${it.dateText} any more.")
+                CrewDayButton("Undo", viewModel::keepShowing, Modifier.testTag("crewDay.instead.undo"), CrewDayButtonStyle.Quiet)
             }
         }
     }
-    val day = picked ?: return
-    val moving = busy == CrewDayVisitViewModel.MOVE
-    // Once it is on its way, closing the sheet wouldn't stop it.
-    CrewDaySheet("Move your visit to ${day.dateText}, ${day.windowText}?", { if (!moving) picked = null }, "crewDay.instead.sheet") {
-        val said = listOfNotNull(day.text, day.priceText?.let { "$it." }).joinToString(" ")
-        Text(said, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
+    picked?.let { MoveQuestion(it, stands, busy == CrewDayVisitViewModel.MOVE, said, viewModel) { picked = null } }
+}
+
+@Composable
+private fun OneDay(
+    day: CrewDayInsteadDto,
+    enabled: Boolean,
+    onHide: () -> Unit,
+    onMove: () -> Unit,
+) {
+    CrewDayIconLine(PantopusIcon.CalendarDays, "${day.dateText}, ${day.windowText}")
+    day.text?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
+    CrewDayButton(
+        "Move to this day",
+        onMove,
+        Modifier.testTag("crewDay.instead.move.${day.code}"),
+        CrewDayButtonStyle.Secondary,
+        enabled = enabled,
+    )
+    CrewDayButton(
+        "Not this one",
+        onHide,
+        Modifier.testTag("crewDay.instead.no.${day.code}"),
+        CrewDayButtonStyle.Quiet,
+        enabled = enabled,
+    )
+}
+
+/** For exactly the day, the hours, the total and the words about the card that stood there when it was opened. */
+@Composable
+private fun MoveQuestion(
+    day: CrewDayInsteadDto,
+    stands: Boolean,
+    moving: Boolean,
+    said: String?,
+    viewModel: CrewDayVisitViewModel,
+    onClose: () -> Unit,
+) {
+    // Once the yes is on its way, closing the sheet wouldn't stop it.
+    CrewDaySheet("Move your visit to ${day.dateText}, ${day.windowText}?", { if (!moving) onClose() }, "crewDay.instead.sheet") {
+        val terms = listOfNotNull(day.text, day.priceText?.let { "$it." }).joinToString(" ")
+        Text(terms, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
         day.cardText?.let { Text(it, style = smallBold, color = PantopusColors.appText) }
-        CrewDayProblem(problem)
+        if (moving) said?.let { CrewDayQuiet(it) }
         CrewDayButton("Yes, move it", { viewModel.moveTo(day) }, Modifier.testTag("crewDay.instead.yes"), busy = moving)
-        CrewDayButton(
-            if (stands) "Keep my day" else "Not now",
-            { picked = null },
-            style = CrewDayButtonStyle.Secondary,
-            enabled = !moving,
-        )
+        CrewDayButton(if (stands) "Keep my day" else "Not now", onClose, style = CrewDayButtonStyle.Secondary, enabled = !moving)
     }
 }

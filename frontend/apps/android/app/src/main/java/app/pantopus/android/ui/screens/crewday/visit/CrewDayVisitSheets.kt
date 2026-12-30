@@ -54,6 +54,7 @@ internal fun CrewDayVisitSheets(
     visit: CrewDayVisitDto,
     viewModel: CrewDayVisitViewModel,
     onNoDate: () -> Unit,
+    onOtherDays: () -> Unit,
     onClose: () -> Unit,
 ) {
     val busy by viewModel.busy.collectAsStateWithLifecycle()
@@ -66,7 +67,9 @@ internal fun CrewDayVisitSheets(
         CrewDayVisitSheet.Card -> CardSheet(visit, viewModel, busy, problem, onClose)
         CrewDayVisitSheet.Details -> DetailsSheet(visit, viewModel, busy, problem, onClose)
         CrewDayVisitSheet.Access -> AccessSheet(visit, viewModel, busy, problem, onClose)
-        CrewDayVisitSheet.Dates -> if (proposal != null) DatesSheet(visit, proposal, viewModel, busy, problem, onNoDate, onClose)
+        CrewDayVisitSheet.Dates -> {
+            if (proposal != null) DatesSheet(visit, proposal, viewModel, busy, problem, DatesWays(onNoDate, onOtherDays), onClose)
+        }
         CrewDayVisitSheet.NoDate -> if (proposal != null) LeaveSheet(visit, viewModel, busy, problem, onClose, fromDates = true)
         CrewDayVisitSheet.Report -> ReportSheet(visit, viewModel, busy, problem, onClose)
         CrewDayVisitSheet.Appeal -> CrewDayAppealSheet(busy == CrewDayVisitViewModel.APPEAL, problem, onClose, viewModel::appeal)
@@ -276,6 +279,12 @@ private fun AccessSheet(
     }
 }
 
+/** Neither of the crew's dates: to cancel, or to another of its days. */
+private class DatesWays(
+    val onNoDate: () -> Unit,
+    val onOtherDays: () -> Unit,
+)
+
 @Composable
 private fun DatesSheet(
     visit: CrewDayVisitDto,
@@ -283,7 +292,7 @@ private fun DatesSheet(
     viewModel: CrewDayVisitViewModel,
     busy: String?,
     problem: String?,
-    onNoDate: () -> Unit,
+    ways: DatesWays,
     onClose: () -> Unit,
 ) {
     var picked by rememberSaveable(proposal.id) { mutableStateOf(proposal.dates.firstOrNull()?.date.orEmpty()) }
@@ -302,7 +311,10 @@ private fun DatesSheet(
             busy = busy == CrewDayVisitViewModel.DATES,
             enabled = picked.isNotEmpty(),
         )
-        CrewDayButton("None of these, cancel free", onNoDate, style = CrewDayButtonStyle.Quiet)
+        if (visit.instead.isNotEmpty()) {
+            CrewDayButton("See ${visit.day.crew?.name ?: "this crew"}'s other days", ways.onOtherDays, style = CrewDayButtonStyle.Quiet)
+        }
+        CrewDayButton("None of these, cancel free", ways.onNoDate, style = CrewDayButtonStyle.Quiet)
     }
 }
 

@@ -127,6 +127,8 @@ fun CrewDayVisitScreen(
     // A card is being asked while the crew waits on the street: every few seconds count.
     if (visit?.walkUp?.state == "asking") CrewDayRefreshing(ASKING_MS) { viewModel.refresh() }
     CrewDayCardHost(viewModel)
+    val otherDays = remember { BringIntoViewRequester() }
+    val toOtherDays = rememberCoroutineScope()
     // Booked after all, here or elsewhere: what went wrong with the card before it says nothing any more.
     LaunchedEffect(visit?.agreement != null) { if (visit?.agreement != null) viewModel.clearProblem() }
     LaunchedEffect(visit?.id) {
@@ -207,7 +209,6 @@ fun CrewDayVisitScreen(
                         CrewDayDamageNoted(page.existingDamage)
                         Share(page)
                         Asks(page, busy, viewModel) { open(CrewDayVisitSheet.AskPhoto) }
-                        OtherDays(page, busy, problem, viewModel)
                         report()
                         if (page.quote != null) CrewDayPaused(page.paidRoutes)
                         ExtraWork(page, onOver = { scope.launch { viewModel.refresh() } })
@@ -222,6 +223,8 @@ fun CrewDayVisitScreen(
                             )
                         }
                         Steps(page, page.stepsFirst(), busy, onStep)
+                        // Right under the crew's own dates where the day is off; else far down the page.
+                        if (page.visit.off) OtherDays(page, busy, viewModel, Modifier.bringIntoViewRequester(otherDays))
                         CrewDayTimeline("Step by step", page.steps)
                         // A question is a conversation first: its answer is right under the buttons.
                         val talksFirst = page.status == "question"
@@ -245,6 +248,7 @@ fun CrewDayVisitScreen(
                         crew()
                         if (!talksFirst) Conversation(page, viewModel, thread)
                         Extras(page, toast)
+                        if (!page.visit.off) OtherDays(page, busy, viewModel)
                         if (page.canAskDate != null) {
                             CrewDayButton(
                                 "Ask for another day",
@@ -276,6 +280,10 @@ fun CrewDayVisitScreen(
             visit,
             viewModel,
             onNoDate = { open(CrewDayVisitSheet.NoDate) },
+            onOtherDays = {
+                open(null)
+                toOtherDays.launch { otherDays.bringIntoView() }
+            },
             onClose = { open(null) },
         )
     }

@@ -32,6 +32,8 @@ import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.CrewDayWritingState
 import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -301,29 +303,103 @@ class CrewDayVisitViewModel
             }
         }
 
+        private val _moving = MutableStateFlow<String?>(null)
+
+        /** What became of the last yes to another day, or that it is still being looked up. It goes once the visit is on another day. */
+        val moving: StateFlow<String?> = _moving.asStateFlow()
+
         /** The home's yes to another of this crew's days, for exactly what stood there. Its visit stays until that worked. */
         fun moveTo(day: CrewDayInsteadDto) {
             if (busy.value != null) return
             clearProblem()
+            _moving.value = null
             working(MOVE)
             viewModelScope.launch {
                 val consent = CrewDayInsteadConsentBody(day.date, day.windowStart, day.windowEnd, day.totalCents)
-                when (val moved = repository.moveVisit(id, CrewDayInsteadBody(day.code, consent, day.cardOk))) {
+                val yes = CrewDayInsteadBody(day.code, consent, day.cardOk, day.hold, day.cardText)
+                when (val moved = repository.moveVisit(id, yes)) {
                     is NetworkResult.Success -> {
                         moved.data.booking?.let(::show)
-                        working(null)
-                        finish(MOVE, "Your visit is on ${day.dateText} now.")
+                        onItsNewDay(day)
+                        // Said first: the visit is there already, whatever the bank still wants.
                         askBank(moved.data.approve)
                     }
-                    is NetworkResult.Failure -> {
-                        working(null)
-                        refused(moved.error)
-                    }
+                    is NetworkResult.Failure -> notMoved(day, moved.error)
                 }
             }
         }
 
-        fun hideDay(day: CrewDayInsteadDto) = step("$HIDE${day.code}") { repository.hideInstead(id, day.code) }
+        private fun onItsNewDay(day: CrewDayInsteadDto) {
+            _moving.value = null
+            working(null)
+            finish(MOVE, "Your visit is on ${day.dateText} now.")
+        }
+
+        private suspend fun notMoved(
+            day: CrewDayInsteadDto,
+            error: NetworkError,
+        ) {
+            val answered = error.code.let { it != null && it < SERVER_FAULT } || error.crewDayCode == "HOLD_UNSURE"
+            if (!answered) return lookWhetherItMoved(day)
+            _moving.value =
+                if (error.crewDayCode == "CARD_YES_NEEDED") {
+                    "${day.dateText}: the words about your card changed, so nothing moved. Look at that day again."
+                } else {
+                    "${day.dateText}. ${error.crewDayMessage}"
+                }
+            working(null)
+            finish(MOVE)
+            refresh()
+        }
+
+        /** No answer isn't a no: the first request may still be at work. */
+        private suspend fun lookWhetherItMoved(day: CrewDayInsteadDto) {
+            _moving.value = "We didn't get an answer. We're checking whether your visit moved."
+            var read = false
+            for (wait in LOOKS_AFTER) {
+                delay(wait)
+                val now = repository.visit(id)
+                if (now is NetworkResult.Success) {
+                    read = true
+                    show(now.data)
+                    if (now.data.visit.date == day.date) return onItsNewDay(day)
+                }
+            }
+            _moving.value =
+                if (read) {
+                    "We still have no answer, and your visit shows its old day. Look at this page again in a minute before you try " +
+                        "once more."
+                } else {
+                    "We don't know whether your visit moved. Check your connection and look at this page again before you try once more."
+                }
+            working(null)
+            finish(MOVE)
+        }
+
+        private val _hiding = MutableStateFlow<CrewDayInsteadDto?>(null)
+
+        /** A day that is put away, as long as that can be taken back: the server has no way back. */
+        val hiding: StateFlow<CrewDayInsteadDto?> = _hiding.asStateFlow()
+        private var putAway: Job? = null
+
+        fun hideDay(day: CrewDayInsteadDto) {
+            // Another one still waits: it is put away now.
+            _hiding.value?.let { before -> viewModelScope.launch { repository.hideInstead(id, before.code) } }
+            putAway?.cancel()
+            _hiding.value = day
+            putAway =
+                viewModelScope.launch {
+                    delay(UNDO_MS)
+                    val done = repository.hideInstead(id, day.code)
+                    if (done is NetworkResult.Success && busy.value == null) show(done.data)
+                    _hiding.value = null
+                }
+        }
+
+        fun keepShowing() {
+            putAway?.cancel()
+            _hiding.value = null
+        }
 
         private fun askBank(approve: CrewDayApproveDto?) {
             val asked = approve?.takeIf { it.clientSecret.isNotBlank() } ?: return
@@ -536,7 +612,10 @@ class CrewDayVisitViewModel
             const val REVIEW_KEY = "review"
             const val DETAILS = "details"
             const val MOVE = "instead"
-            const val HIDE = "instead_no"
+            private const val UNDO_MS = 8_000L
+
+            /** At once, then 4 and 12 seconds after the yes. */
+            private val LOOKS_AFTER = listOf(0L, 4_000L, 8_000L)
             const val CARD = "card"
             const val ACCESS = "access"
             const val DATES = "dates"
