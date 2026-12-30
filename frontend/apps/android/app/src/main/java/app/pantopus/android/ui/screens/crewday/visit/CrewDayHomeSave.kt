@@ -26,10 +26,14 @@ import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 
+private const val NO_AGE = "age"
+
 /** On a receipt: keeping the visit with the home, which nothing does by itself. */
 @Composable
 internal fun HomeSaveRow(
     viewModel: CrewDayVisitViewModel,
+    /** The person's own profile, for a missing date of birth; null: no way there. */
+    onEditProfile: (() -> Unit)?,
     onOpen: () -> Unit,
 ) {
     val save by viewModel.homeSave.collectAsStateWithLifecycle()
@@ -39,7 +43,17 @@ internal fun HomeSaveRow(
     CrewDayCard {
         when {
             now.saved -> CrewDayIconLine(PantopusIcon.CheckCircle, "Saved to your home", tint = PantopusColors.success)
-            !now.canSave -> CrewDayIconLine(PantopusIcon.Home, now.why.orEmpty(), style = PantopusTextStyle.small)
+            !now.canSave -> {
+                CrewDayIconLine(PantopusIcon.Home, now.why.orEmpty(), style = PantopusTextStyle.small)
+                if (now.whyKey == NO_AGE && onEditProfile != null) {
+                    CrewDayButton(
+                        "Open my profile",
+                        onEditProfile,
+                        Modifier.testTag("crewDay.homeSave.profile"),
+                        style = CrewDayButtonStyle.Secondary,
+                    )
+                }
+            }
             else ->
                 CrewDayLinkRow(
                     PantopusIcon.Home,
@@ -61,8 +75,9 @@ internal fun HomeSaveSheet(
     onClose: () -> Unit,
 ) {
     val save by viewModel.homeSave.collectAsStateWithLifecycle()
-    var price by rememberSaveable { mutableStateOf(false) }
     val now = save?.takeIf { it.canSave } ?: return
+    // Ticked for this price and these readers only.
+    var price by rememberSaveable(now.shown) { mutableStateOf(false) }
     CrewDaySheet("Save to my home", onClose, "crewDay.homeSave.sheet") {
         now.entry?.let { entry ->
             CrewDayRows(
@@ -82,7 +97,7 @@ internal fun HomeSaveSheet(
         Text(now.readersText.orEmpty(), style = PantopusTextStyle.body, color = PantopusColors.appTextStrong)
         CrewDayQuiet("Never the photos, the crew's note or a report.")
         CrewDayProblem(problem)
-        CrewDayButton("Save to my home", { viewModel.saveToHome(price) }, Modifier.testTag("crewDay.homeSave.button"), busy = working)
+        CrewDayButton("Save to my home", { viewModel.saveToHome(now, price) }, Modifier.testTag("crewDay.homeSave.button"), busy = working)
         CrewDayButton("Not now", onClose, style = CrewDayButtonStyle.Secondary)
     }
 }
