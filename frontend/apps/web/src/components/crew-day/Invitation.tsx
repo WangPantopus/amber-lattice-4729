@@ -77,7 +77,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
     if (again) { setStep('price'); window.history.replaceState(window.history.state, '', `${window.location.pathname}${HASH.price}`); }
     else if (window.location.hash && !(kept?.sent && window.location.hash === HASH.code)) window.history.replaceState(window.history.state, '', window.location.pathname);
     return () => window.removeEventListener('popstate', back);
-  }, [code]);
+  }, [code, begin]);
 
   const signedIn = Boolean(day.viewer);
   const { data: homesReply } = useQuery({ ...myHomesQuery(), enabled: signedIn && step === 'price' });
