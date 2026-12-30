@@ -18,6 +18,7 @@ import JourneyLink from './AdminJourney';
 import MoneyCheckLink from './AdminMoneyCheck';
 import PayoutsLink from './AdminPayouts';
 import { LinkAgainCard } from './AdminPeople';
+import PilotLink from './AdminPilot';
 import HoldProof from './AdminProof';
 import { Stopped } from './crew/Stop';
 import DayForm, { blankForm } from './crew/DayForm';
@@ -269,6 +270,7 @@ export default function AdminCrewDays() {
             <Exposure />
             <PayoutsLink />
             <LinkAgainCard />
+            <PilotLink />
             <EconomicsLink />
             <MoneyCheckLink />
             <JourneyLink />

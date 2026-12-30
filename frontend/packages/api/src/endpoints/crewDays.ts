@@ -380,7 +380,7 @@ export interface CrewDayPriceInput { id?: string; label: string; price_cents: nu
 export interface CrewDayPhone { text: string; number: string }
 /** What the first paid days keep to. Weekdays: 1 is Monday. `takes_part`: whether this crew is one of them. */
 export interface CrewDayPilot {
-  on: boolean; takes_part: boolean; services: string[]; days: number[]; days_text: string; from: string; to: string; hours_text: string; rain_days: number[]; rain_text: string; max_radius_m: number; /** Whether paid extra work can be proposed. */ extras: boolean; /** Whether these limits hold for this day's dates: false on one opened before them. */ binds_day?: boolean | null; /** Which hours count from when on: to begin with, never to refuse. */ hours?: { first: string | null; last: string | null; from: string; to: string }[];
+  on: boolean; takes_part: boolean; services: string[]; days: number[]; days_text: string; from: string; to: string; hours_text: string; rain_days: number[]; rain_text: string; max_radius_m: number; /** Whether paid extra work can be proposed. */ extras: boolean; /** Whether these limits hold for this day's dates: false on one opened before them. */ binds_day?: boolean | null; /** What the pilot's next paid day has to be, or null when nothing is asked of it. `open: false`: a day can be saved and not opened. */ next_route?: { open: boolean; text: string | null; commitment: 'guaranteed' | 'conditional' | null; capacity: number | null; min_homes: number | null } | null; /** Which hours count from when on: to begin with, never to refuse. */ hours?: { first: string | null; last: string | null; from: string; to: string }[];
 }
 export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add_ons'>, Omit<CrewDayCard, 'min_homes'> {
   business_user_id: string; crew: CrewDayCrew | null; can_edit: boolean; on_route: boolean; editable_fields: string[]; center: { latitude: number; longitude: number }; radius_m: number;
@@ -581,7 +581,19 @@ export interface AdminCrewDayCounted {
 }
 /** What staff wrote after a stop. It opens nothing by itself. */
 export interface AdminCrewDayReviewNote { cause: string; remedy: string; decision: string; next_review: string; at: string; by: string | null; loss_cents?: number; outstanding_cents?: number }
+export type AdminCrewDayCheckpoint = 'reconciled' | 'after_b' | 'after_ten';
+/** The pilot's order of routes: what the next one has to be, what is missing, every route there was, and what staff write down. Writing opens nothing. */
+export interface AdminCrewDayPilotSteps {
+  allowed: string | null; required: boolean; attempts: number; next: { number: number; trial: string; needs: string[]; text: string | null; same_crew: boolean };
+  routes: { number: number; trial: string; crew_day_id: string; title: string; date_text: string; state: 'active' | 'over'; ran: boolean; homes_paid: number; reconciled: boolean; waits_for: string | null }[];
+  can_write: Record<AdminCrewDayCheckpoint, { ok: boolean; why: string | null; crew_day_id: string | null; /** Sent back as they were shown. */ payments?: number; charged_cents?: number }>;
+  fields: Record<AdminCrewDayCheckpoint, { title: string; fields: Record<string, string> }>; written: ({ key: AdminCrewDayCheckpoint; crew_day_id: string; at: string; payments?: number; charged_cents?: number } & Record<string, unknown>)[];
+  money: { outstanding_cents: number; loss_cents: number; funding_cents: number; ceiling_cents: number; protected_cents: number | null } | null;
+}
+/** Each part of Crew Day that can be on or off. To read only: the founder sets them on the server. */
+export interface AdminCrewDaySwitch { key: string; name: string; set: boolean; on: boolean; in_pilot: boolean; text: string | null; why: string | null }
 export interface AdminCrewDayExposure {
+  /** What each crew has at risk, and the most it may. */ businesses?: { business_user_id: string; name: string | null; outstanding_cents: number; share_pct: number; limit_cents: number; own_limit: boolean; room_cents: number; charges: number }[];
   /** Empty while the founder hasn't opened paid days at all. Left out by an older server. */ gates?: AdminCrewDayGate[]; /** What was shown for the product, by its date. */ product_shown?: Record<string, string> | null;
   // From `set` to `review_fields`: left out by an older server.
   set?: string | null; /** What the server's setting names; `set` is what the checked money covers. */ named_set?: string | null;
@@ -627,6 +639,9 @@ export const adminLinksOff = (visitId: string, why: string) => post<{ /** False:
 export const adminReveal = (visitId: string, tryId: string, why: string) => post<{ who: { name: string | null; email: string | null } | null; text: string }>(`${admin}/visits/${id(visitId)}/tries/${id(tryId)}/reveal`, { why });
 /** The same answer whether a visit uses this email or not. */
 export const adminLinkAgain = (email: string) => post<{ title: string; text: string }>(`${admin}/links/again`, { email });
+export const adminPilotSteps = () => get<AdminCrewDayPilotSteps>(`${admin}/pilot-steps`);
+export const adminWriteStep = (data: { key: AdminCrewDayCheckpoint; crew_day_id: string; payments?: number; charged_cents?: number } & Record<string, unknown>) => post<AdminCrewDayPilotSteps>(`${admin}/pilot-steps`, data);
+export const adminSwitches = () => get<{ parts: AdminCrewDaySwitch[] }>(`${admin}/switches`);
 /** One line of what days leave Pantopus. `cents` can have parts of a cent: show `amount_text`. `allowance`: planned, not measured. */
 export interface AdminCrewDayLeft { key: string; cents: number; amount_text: string; source: 'real' | 'allowance'; text: string }
 /** For staff alone. No crew and no home ever reads any of it. */
