@@ -178,7 +178,7 @@ async function nextDay(booking) {
   const near = (data || []).filter((day) => rules.inArea(day, booking) && require('./bookings').isTaking(day));
   if (!near.length) return null;
   const rows = await store.bookingsByDay(near.map((day) => day.id));
-  return near.find((day) => rows.get(String(day.id)).filter((b) => rules.COMMITTED.includes(b.status) || rules.doneFree(b)).length < day.capacity) || null;
+  return near.find((day) => rows.get(String(day.id)).filter((b) => rules.COMMITTED.includes(b.status) || rules.doneFree(b)).length < (day.pilot?.places?.none ? 0 : day.capacity)) || null;
 }
 
 /** Whether a reminder is to go out at this moment: its time has come, isn't long gone, and it is daytime at that home. */
