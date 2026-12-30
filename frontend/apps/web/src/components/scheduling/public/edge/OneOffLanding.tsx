@@ -60,6 +60,10 @@ function slotMinutes(slot: BookingSlot) {
   return (Date.parse(slot.end) - Date.parse(slot.start)) / 60_000;
 }
 
+function visitKey(slot: BookingSlot, hostId: string | null) {
+  return `${hostId ?? ""}/${Date.parse(slot.start)}/${Date.parse(slot.end)}`;
+}
+
 interface CreatedState {
   slot: BookingSlot;
   manageToken: string;
@@ -142,17 +146,20 @@ export default function OneOffLanding({
   const [lengths, setLengths] = useState<number[]>([]);
   const [hosts, setHosts] = useState<PublicBookingHost[]>([]);
   const [hostId, setHostId] = useState<string | null>(null);
+  const [rejected, setRejected] = useState<{ slots: Set<string>; day: string } | null>(null);
   const fetchSlots = useMemo(
     () => async (range: { from: string; to: string; tz: string }) => {
       const res = await publicBooking.getOneOff(token, range);
       setHosts(res.hosts ?? []);
-      // The same time can be listed twice, or offered in two different lengths.
-      const slots = [...new Map((res.slots ?? []).map((s) => [s.start + "/" + s.end, s])).values()];
-      const available = hostId ? slots.filter((slot) => slot.host_ids?.includes(hostId)) : slots;
+      // An invitation can keep listing an unavailable time. Exclude only
+      // the rejected length and host, even after a second conflict.
+      const slots = (res.slots ?? []).filter((slot) =>
+        (!hostId || slot.host_ids?.includes(hostId)) && !rejected?.slots.has(visitKey(slot, hostId)));
+      const available = [...new Map(slots.map((slot) => [visitKey(slot, hostId), slot])).values()];
       setLengths([...new Set(available.map(slotMinutes).filter((minutes) => Number.isInteger(minutes) && minutes > 0))]);
       return available;
     },
-    [token, hostId],
+    [token, hostId, rejected],
   );
 
   const create = async (slot: BookingSlot) => {
@@ -215,7 +222,14 @@ export default function OneOffLanding({
           setStep("original");
           return;
         }
-        setConflict(c);
+        const slots = new Set(rejected?.slots).add(visitKey(slot, hostId));
+        setRejected({ slots, day: (slot.startLocal || slot.start).slice(0, 10) });
+        setPicked(null);
+        setLengths([]);
+        setConflict({
+          ...c,
+          alternatives: c.alternatives.filter((alt) => !slots.has(visitKey(alt, hostId))),
+        });
         setStep("conflict");
         return;
       }
@@ -454,6 +468,7 @@ export default function OneOffLanding({
           <HostChoice hosts={hosts} value={hostId} onChange={setHostId} pillar={pillar} />
           <SlotPicker
             fetchSlots={fetchSlots}
+            initialDay={rejected?.day}
             pillar={pillar}
             tz={tz}
             onTzChange={setTz}
