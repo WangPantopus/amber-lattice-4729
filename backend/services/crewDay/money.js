@@ -399,13 +399,13 @@ async function placeHold(row, day, { quiet = false, first = false, yes = false }
       hold_fix_by: booking.hold_state === 'failed' && booking.hold_fix_by ? booking.hold_fix_by : fixBy(booking, day), invoice_id: null };
     const failed = await patch(booking.id, fields, (q) => own(booking)(q.in('status', rules.ON_ROUTE)));
     // Refused: somebody else has this visit now, and what stood before is theirs to end.
-    if (failed) await closeInvoice(before);
+    if (failed && before) await letGoBefore(failed, before);
     if (failed && booking.hold_state !== 'failed' && !first) {
       await store.addEvent({ day, booking: failed, actorRole: 'system', kind: 'hold_failed', data: { fix_by: failed.hold_fix_by }, visibleTo: 'both' });
       if (!quiet) await notices.holdFailed(day, failed).catch(() => {});
       await notices.homeNeedsCard(day, failed).catch(() => {});
     }
-    return failed || readBooking(booking.id);
+    return (before ? null : failed) || readBooking(booking.id);
   }
   return keepHold(day, booking, asked, before);
 }
@@ -451,6 +451,16 @@ async function cameTooLate(booking, invoice) {
   }
   await finishLost(kept);
   return readBooking(booking.id);
+}
+
+/** What a visit's card was asked for before this one was refused, an approval as a rule: remembered first, then let go, like any other. */
+async function letGoBefore(booking, invoiceId) {
+  const { data: invoice, error } = await supabaseAdmin.from('BusinessInvoice').select('id, status, total_cents').eq('id', invoiceId).maybeSingle();
+  if (error) throw store.unavailable('hold_before', error);
+  if (!invoice || ['void', 'paid'].includes(invoice.status)) return;
+  const kept = await remember(booking.id, [invoice]);
+  // It can't be written now: it counts by its own payment, and the clock lets it go (releaseStrays).
+  if (kept) await finishLost(kept);
 }
 
 /**
