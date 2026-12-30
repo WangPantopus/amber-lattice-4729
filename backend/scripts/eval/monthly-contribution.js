@@ -21,6 +21,13 @@
  * payouts [{id, account, volume, settled}] and payoutRates {account, event, volume_bps}
  * costs [{id, kind, amount}] excluding the bank events above, plus settledMail, recoveries and fixed.
  * Mark reconciled and aiReconciled true only after matching all ledgers, including unpaid activity.
+ * Optional aiReview {requestCount, calls}: one row per logged turn, including unpaid work,
+ * failures, background checks and retries. Each {id, need?, amount, free, failed, latencyMs,
+ * inputTokens, outputTokens} uses an opaque id and its reconciled cost, null if unknown.
+ * Use a distinct id for a real retry. Reconcile the union with provider costs, not token
+ * estimates. Never include the source log, prompts, identities, or model responses.
+ * With aiReview supply each need's path (manual, event, assisted, paused, unavailable,
+ * revoked) and optional audited counts edits, badSuggestions, failedActions, duplicateEffects.
  * For a forecast instead use {projection: {baseline, payers, fixed, budget, additions: [{id, units, net}]}}.
  * Additions are mutually exclusive net changes from Core after churn. An upgrade earns the difference.
  */
@@ -106,6 +113,50 @@ function locationTotals(rows) {
 const CATEGORIES = ['processing', 'support', 'acquisition', 'incentives', 'communications', 'onboarding',
   'ai', 'losses', 'operations', 'other'];
 
+// The request log covers more than successful paid turns. Compare the entire
+// population with the independently reconciled expense total. The calls explain
+// that expense, never add it again. No per-person or per-business breakdown.
+function activity(review, byNeed, cost) {
+  const calls = once(review.calls);
+  const needs = [...byNeed.values()];
+  const paths = ['manual', 'event', 'assisted', 'paused', 'unavailable', 'revoked'];
+  const knownSum = (rows, field) => rows.some(r => r[field] == null) ? null : sum(rows, r => r[field]);
+  const attempted = new Set();
+  for (const row of calls) {
+    if (row.need != null) {
+      check(byNeed.has(row.need), 'Unknown outcome for a model call');
+      attempted.add(row.need);
+    }
+    check(typeof row.free === 'boolean' && typeof row.failed === 'boolean', 'Incomplete model call classification');
+  }
+  for (const need of needs) check(paths.includes(need.path), 'Unknown outcome path');
+  const total = knownSum(calls, 'amount');
+  const reconciled = calls.length === amount(review.requestCount) && total !== null && cost !== null && total === cost;
+  const free = calls.filter(row => row.free);
+  const unassigned = calls.filter(row => row.need == null);
+  const failed = calls.filter(row => row.failed);
+  const byPath = {};
+  for (const path of paths) {
+    const rows = needs.filter(row => row.path === path);
+    const called = rows.filter(row => attempted.has(row.id)).length;
+    byPath[path] = {
+      needs: rows.length, completed: rows.filter(row => row.outcome === 'completed').length,
+      withCalls: called, edits: knownSum(rows, 'edits'), badSuggestions: knownSum(rows, 'badSuggestions'),
+      failedActions: knownSum(rows, 'failedActions'), duplicateEffects: knownSum(rows, 'duplicateEffects'),
+    };
+  }
+  return {
+    reconciled, logged: calls.length, expected: review.requestCount, withCalls: attempted.size,
+    inputTokens: knownSum(calls, 'inputTokens'), outputTokens: knownSum(calls, 'outputTokens'),
+    latencyMs: knownSum(calls, 'latencyMs'), byPath,
+    // These subsets may overlap. Never sum them to calculate spend.
+    freeCalls: free.length, failedCalls: failed.length, unassignedCalls: unassigned.length,
+    freeCost: reconciled ? knownSum(free, 'amount') : null,
+    failedCost: reconciled ? knownSum(failed, 'amount') : null,
+    unassignedCost: reconciled ? knownSum(unassigned, 'amount') : null,
+  };
+}
+
 function monthly(statement) {
   const needs = once(statement.needs);
   const byNeed = new Map(needs.map((row) => [row.id, row]));
@@ -135,11 +186,18 @@ function monthly(statement) {
   const displaced = needs.filter((need) => need.outcome === 'displaced').length;
   const costs = Object.fromEntries(CATEGORIES.map((name) => [name, 0]));
   const unknown = new Set();
-  for (const row of once(statement.costs)) {
+  const expenses = once(statement.costs);
+  for (const row of expenses) {
     check(Object.hasOwn(costs, row.kind), 'Unknown expense category');
     if (row.amount === null) unknown.add(row.kind);
     else costs[row.kind] = amount(costs[row.kind] + amount(row.amount));
   }
+  // An absent expense line is not evidence of zero spend. A reconciled
+  // zero-call statement can explicitly establish a model-free month.
+  if (!expenses.some(row => row.kind === 'ai') && statement.aiReview?.requestCount !== 0) unknown.add('ai');
+  const aiCost = unknown.has('ai') || statement.aiReconciled !== true ? null : costs.ai;
+  const usage = statement.aiReview ? activity(statement.aiReview, byNeed, aiCost) : null;
+  if (usage && !usage.reconciled) unknown.add('ai');
   const plans = locationTotals(statement.locations);
   const payouts = payoutComparison(statement.payouts, statement.payoutRates);
   const fees = sum(charges, (row) => row.earnedFee);
@@ -147,12 +205,13 @@ function monthly(statement) {
   const expense = amount(payouts.current + sum(Object.values(costs), (v) => v));
   const complete = !unknown.size && statement.reconciled === true && statement.aiReconciled === true;
   const result = complete ? amount(revenue + amount(statement.recoveries)) - expense : null;
-  const ai = unknown.has('ai') || statement.aiReconciled !== true ? null : costs.ai;
+  const ai = unknown.has('ai') ? null : aiCost;
   return {
     introductions: introductions.size, completed: completed.length, incremental: extra, displaced, netAdditional: extra - displaced,
     payingHouseholds: payers.size, plans, payouts, fees, revenue, costs, unknownCosts: [...unknown],
     contribution: result, recoveries: amount(statement.recoveries),
     perPayer: payers.size && result !== null ? Math.round(result / payers.size) : null,
+    ...(usage ? { aiReview: usage } : {}),
     aiPerCompletion: completed.length && ai !== null ? Math.round(ai / completed.length) : null,
     operatingResult: result === null ? null : result - amount(statement.fixed),
   };
