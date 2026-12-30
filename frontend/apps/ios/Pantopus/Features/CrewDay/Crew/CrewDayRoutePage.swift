@@ -129,7 +129,8 @@ struct CrewDayRouteSections: View {
             list("Not today", off.map { (-1, $0) }).crewDaySection(.trailing, 8)
         }
         if let time = model.route?.timeLeft {
-            CrewDayRouteTime(time: time, dateText: day.routes.count > 1 ? model.route?.dateText : nil).crewDaySection(.trailing, 9)
+            CrewDayRouteTime(time: time, dateText: day.routes.count > 1 ? model.route?.dateText : nil, takesHomes: day.takesHomes)
+                .crewDaySection(.trailing, 9)
         }
         if let route = model.route, route.done < route.total {
             CrewDayIconButton(title: "Running late", icon: .clock) { model.open(.late) }

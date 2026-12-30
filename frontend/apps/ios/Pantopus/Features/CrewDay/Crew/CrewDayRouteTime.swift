@@ -14,6 +14,13 @@ extension CrewDayDetailDTO.Route {
     }
 }
 
+extension CrewDayDetailDTO {
+    /// Whether anybody can still book. The server counts the time that is left on a closed day too.
+    var takesHomes: Bool {
+        paidRoutes?.closedText == nil
+    }
+}
+
 extension CrewDayHomeDTO {
     /// "About 10:55 AM, 45 minutes": by the crew's own minutes for a home.
     var aboutWhen: String? {
@@ -26,9 +33,11 @@ struct CrewDayRouteTime: View {
     let time: CrewDayRouteTimeDTO
     /// Said when the day has routes on more than one date.
     let dateText: String?
+    let takesHomes: Bool
 
     private var rows: [CrewDayRows.Row] {
-        [.init(label: "Cards held", value: time.cardsText)] + (time.newHomesText.map { [.init(label: "New homes", value: $0)] } ?? [])
+        let more = takesHomes ? time.newHomesText : nil
+        return [.init(label: "Cards held", value: time.cardsText)] + (more.map { [.init(label: "New homes", value: $0)] } ?? [])
     }
 
     /// The bar in words, for somebody who doesn't see it.

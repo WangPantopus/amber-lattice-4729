@@ -180,9 +180,10 @@ struct CrewDayPageView: View {
             CrewDayGroupSection(group: group, chosen: opened?.homeId) { openHome($0, beside: beside) }
                 .crewDaySection(.leading, 4 + index)
         }
-        if isWaitingForHomes(day), day.paidRoutes?.closedText == nil { noHomes(day).crewDaySection(.leading, 20) }
+        if isWaitingForHomes(day), day.takesHomes { noHomes(day).crewDaySection(.leading, 20) }
         if let time = model.route?.timeLeft {
-            CrewDayRouteTime(time: time, dateText: day.routes.count > 1 ? model.route?.dateText : nil).crewDaySection(.trailing, 20)
+            CrewDayRouteTime(time: time, dateText: day.routes.count > 1 ? model.route?.dateText : nil, takesHomes: day.takesHomes)
+                .crewDaySection(.trailing, 20)
         }
         if let money = day.money { CrewDayMoneyCard(money: money, isOn: day.offer.confirmed) {
             open(.crewDay(.statement(businessId: model.businessId, dayId: day.id)))
@@ -190,7 +191,7 @@ struct CrewDayPageView: View {
         .crewDaySection(.trailing, 21)
         }
         facts(day).crewDaySection(.trailing, 22)
-        if let walkUps = day.walkUps, walkUps.canChange || (day.canEdit && walkUps.why != nil) {
+        if let walkUps = day.walkUps, day.card.state.key != "called_off", walkUps.canChange || (day.canEdit && walkUps.why != nil) {
             CrewDayWalkUps(day: day, walkUps: walkUps, model: model).crewDaySection(.trailing, 22)
         }
         CrewDayDaySteps(day: day, model: model, open: open).crewDaySection(.trailing, 23)
@@ -205,7 +206,7 @@ struct CrewDayPageView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             CrewDayWhen(text: "\(day.offer.dateText), \(day.offer.windowText)")
-            if day.can.share, !isWaitingForHomes(day) {
+            if day.can.share, !isWaitingForHomes(day), day.takesHomes {
                 CrewDayIconButton(title: "Share or print", icon: .qrCode) { model.open(.share) }
                     .accessibilityIdentifier("crewDay.day.share")
             }
@@ -223,7 +224,7 @@ struct CrewDayPageView: View {
                 }
             }
             if model.sheet == nil, model.problemKey != CrewDayWalkUps.key { CrewDayProblemNote(text: model.problem) }
-            if day.canEdit, let closed = day.paidRoutes?.closedText { CrewDayQuietLine(icon: .info, text: closed) }
+            if let closed = closedLine(day) { CrewDayQuietLine(icon: .info, text: closed) }
             if day.can.open {
                 CrewDayPanel(title: "What homes will see") {
                     CrewDayOfferPreview(offer: .init(day))
@@ -249,6 +250,13 @@ struct CrewDayPageView: View {
                 }
             }
         }
+    }
+
+    /// Why the day takes no new homes, unless the card above it or what was just refused says so already.
+    private func closedLine(_ day: CrewDayDetailDTO) -> String? {
+        guard day.canEdit, model.problem == nil, let closed = day.paidRoutes?.closedText else { return nil }
+        let title = day.card.state.title
+        return !title.isEmpty && closed.hasPrefix(title) ? nil : closed
     }
 
     /// Open and still without a home: sharing it is the page's main button then.
@@ -283,8 +291,11 @@ struct CrewDayPageView: View {
 
     private func factRows(_ day: CrewDayDetailDTO) -> [CrewDayRows.Row] {
         var rows: [CrewDayRows.Row] = [.init(label: "Spots", value: "\(day.card.committed) of \(day.capacity) filled")]
-        // A day that was called off goes nowhere.
-        if day.status != "cancelled" { rows.append(.init(label: "Goes ahead", value: goesAhead(day.offer))) }
+        // Not of a day that was called off, nor of one that isn't sure yet.
+        if day.status != "cancelled", !["called_off", "unsure"].contains(day.card.state.key) { rows.append(.init(
+            label: "Goes ahead",
+            value: goesAhead(day.offer)
+        )) }
         if let standing = day.publicStanding, !standing.label.isEmpty {
             rows.append(.init(label: "Homes read", value: standing.label, under: standing.text))
         }
