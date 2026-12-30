@@ -43,6 +43,8 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
     timeout: String(settings.accept_timeout_minutes),
     tax: settings.tax_rate_bps ? String(settings.tax_rate_bps / 100) : '',
     pickup: settings.pickup_instructions ?? '',
+    car: settings.car_side_enabled === true,
+    park: settings.car_side_instructions ?? '',
     auto: settings.auto_accept_prepaid,
     sms: settings.sms_alert_enabled,
     phone: settings.sms_alert_phone_e164 ?? '',
@@ -55,6 +57,8 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
   }));
   // Pickups booked for later (Phase C1): a server that takes none says nothing about them.
   const laterKnown = settings.scheduled_pickup_enabled !== undefined;
+  // Orders brought out to the car: an older server doesn't know of it.
+  const carKnown = settings.car_side_enabled !== undefined;
   // Requests for tables (contract 15): here once somebody has turned them off.
   const tablesKnown = settings.table_requests_off !== undefined;
   // Sent only when it was changed here: a colleague's "stop" is never undone by saving something else.
@@ -98,6 +102,7 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
       if (!Number.isInteger(days) || days < 1 || days > 14) { setProblem({ field: 'max_schedule_days', text: 'Enter 1 to 14 days.' }); return; }
       if (perSlot !== null && (!Number.isInteger(perSlot) || perSlot < 1 || perSlot > 100)) { setProblem({ field: 'max_orders_per_slot', text: 'Enter 1 to 100, or leave it empty.' }); return; }
     }
+    if (carKnown && draft.car && !draft.park.trim()) { setProblem({ field: 'car_side_instructions', text: 'Say where to park, so that you find each other.' }); return; }
     const digits = draft.phone.replace(/[^\d+]/g, '');
     const phone = digits === '' ? null : digits.startsWith('+') ? digits : `+1${digits.replace(/^1(?=\d{10}$)/, '')}`;
     const wanted: CommerceSettingsPatch = {
@@ -105,6 +110,7 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
       default_prep_minutes: prep, accept_timeout_minutes: timeout, pickup_instructions: draft.pickup.trim() || null,
       ...(money ? { prepaid_enabled: draft.prepaid_enabled, tax_rate_bps: Math.round(tax * 100), auto_accept_prepaid: draft.auto } : {}),
       ...(laterKnown ? { scheduled_pickup_enabled: draft.later } : {}),
+      ...(carKnown ? { car_side_enabled: draft.car, car_side_instructions: draft.park.trim() || null } : {}),
       ...(tablesKnown && draft.tables !== tablesBefore ? { table_requests_off: !draft.tables } : {}),
       ...(laterKnown && draft.later ? { max_schedule_days: days, min_schedule_lead_minutes: lead, slot_interval_minutes: draft.slot, max_orders_per_slot: perSlot } : {}),
       ...(settings.sms_alert_available ? { sms_alert_enabled: draft.sms, sms_alert_phone_e164: phone } : {}),
@@ -127,7 +133,7 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
     }
   };
   const wrong = (field: string) => (problem?.field === field ? <p role="alert" className="mt-1 text-xs text-red-600">{problem.text}</p> : null);
-  const own = new Set(['pay_at_pickup_cap_cents', 'default_prep_minutes', 'accept_timeout_minutes', 'tax_rate_bps', 'pickup_instructions', 'sms_alert_phone_e164',
+  const own = new Set(['pay_at_pickup_cap_cents', 'default_prep_minutes', 'accept_timeout_minutes', 'tax_rate_bps', 'pickup_instructions', 'car_side_instructions', 'sms_alert_phone_e164',
     'max_schedule_days', 'min_schedule_lead_minutes', 'max_orders_per_slot']);
 
   return (
@@ -223,6 +229,20 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
           {settings.address_private && <p className="mt-1 text-xs text-app-text-secondary">Your street is private, so customers don’t see it. Say here where to come, or send it in the chat once you accept an order. Anybody filling a bag can read this.</p>}
           {wrong('pickup_instructions')}
         </div>
+        {carKnown && (
+          <div>
+            <Switch label="Bring orders to the car" detail="People can choose it in their bag. When their order is ready they tell you they’re here, and what to look for." checked={draft.car} disabled={!edit} onChange={(on) => set({ car: on })} />
+            {draft.car && (
+              <div className="pb-4">
+                <label htmlFor={`${id}-park`} className="mb-1 block text-xs font-medium text-app-text-secondary">Where to park</label>
+                <textarea id={`${id}-park`} rows={2} maxLength={300} value={draft.park} disabled={!edit} onChange={(e) => set({ park: e.target.value })} placeholder="The two spots by the side door."
+                  className="w-full resize-none rounded-xl border border-app-border bg-app-surface px-3 py-2 text-base text-app-text disabled:opacity-60 sm:text-sm" />
+                <p className="mt-1 text-xs text-app-text-secondary">Anybody filling a bag can read this.</p>
+                {wrong('car_side_instructions')}
+              </div>
+            )}
+          </div>
+        )}
         {settings.sms_alert_available && settings.sms_alert_phone_e164 !== undefined && (
           <div>
             <Switch label="Text me when an order waits" detail="One text if nobody has answered a new order after two minutes." checked={draft.sms} disabled={!edit} onChange={(on) => set({ sms: on })} />

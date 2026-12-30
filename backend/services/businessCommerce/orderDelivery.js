@@ -39,10 +39,10 @@ const sources = {
   },
 };
 
-/** Which way a request asks for: 'pickup' or 'local_delivery'. Shipping isn't offered. */
+/** Which way a request asks for: 'pickup' (at the counter or at the car, carSide.js) or 'local_delivery'. Shipping isn't offered. */
 function asked(body) {
   const mode = body?.fulfillment_mode;
-  if (mode === undefined || mode === null || mode === 'pickup') return 'pickup';
+  if (mode === undefined || mode === null || require('./carSide').PICKUP_MODES.includes(mode)) return 'pickup';
   if (mode === MODE) return MODE;
   throw fail(400, 'VALIDATION', 'Choose how you want to get it.', { field: 'fulfillment_mode' });
 }

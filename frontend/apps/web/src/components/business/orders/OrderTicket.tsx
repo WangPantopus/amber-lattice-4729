@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { BadgeCheck, CalendarClock, Clock, MapPin } from 'lucide-react';
+import { BadgeCheck, CalendarClock, Car, Clock, MapPin } from 'lucide-react';
 import { storefrontOrders } from '@pantopus/api';
 import type { QueueOrder } from '@pantopus/api/endpoints/storefrontOrders';
 import { confirmStore } from '@/components/ui/confirm-store';
@@ -118,6 +118,18 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
             <span className="block font-bold">Pickup {order.scheduled_pickup_text}</span>
             {(order.status === 'accepted' || order.status === 'placed') && order.start_prep_at && <span className="text-xs text-app-text-secondary">Start making it at {clockTime(order.start_prep_at, new Date(now), order.pickup_timezone)}</span>}
           </span>
+        </p>
+      )}
+
+      {order.car_side && ['placed', 'accepted', 'preparing', 'ready'].includes(order.status) && (
+        <p role={order.car_side.here_at ? 'status' : undefined} className={`mt-3 flex items-start gap-2 rounded-xl border p-3 text-sm text-app-text ${order.car_side.here_at ? 'border-2 border-green-600 bg-green-50' : 'border-app-border'}`} data-testid="ticket-car" data-here={Boolean(order.car_side.here_at)}>
+          <Car className={`mt-0.5 h-4 w-4 shrink-0 ${order.car_side.here_at ? 'text-green-700' : 'text-violet-700'}`} aria-hidden />
+          {order.car_side.here_at ? (
+            <span className="min-w-0">
+              <span className="block font-bold">{order.customer.first_name || 'Your customer'} is here, in the car · {clockTime(order.car_side.here_at, new Date(now))}</span>
+              <span className="break-words">Look for: <span className="font-semibold">{order.car_side.word}</span></span>
+            </span>
+          ) : <span className="font-semibold">Bring it out to the car. They tap “I’m here” when they arrive.</span>}
         </p>
       )}
 
