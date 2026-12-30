@@ -52,6 +52,7 @@ struct CrewDayAnotherDaySheet: View {
                         label: label(of: wish),
                         date: $wish.date,
                         range: range,
+                        hint: may.otherHours(on: wish.date).map { "The crew comes \($0) that day." },
                         problem: pressed && wish.date == nil ? "Pick a day." : nil,
                         identifier: "crewDay.askDate.date"
                     )

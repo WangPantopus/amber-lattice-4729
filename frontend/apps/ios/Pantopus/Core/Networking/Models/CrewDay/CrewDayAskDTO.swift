@@ -95,8 +95,17 @@ struct CrewDayCanAskDateDTO: Decodable, Hashable {
     /// "Wednesday to Saturday" and "10 AM to 3 PM", where not every day will do.
     @KeptPart var daysText: String?
     @KeptPart var hoursText: String?
+    /// The same by date, where they change on one.
+    @KeptList var hours: [CrewDayPilotDTO.Hours]
+
+    /// "10 AM to 4 PM", only where a picked date has other hours than the sentence above it says.
+    func otherHours(on date: Date?) -> String? {
+        guard let date, let there = hours.covering(CrewDayClock.day(date)), there.text != hoursText else { return nil }
+        return there.text
+    }
 
     private enum CodingKeys: String, CodingKey {
+        case hours
         case daysText = "days_text"
         case hoursText = "hours_text"
         case untilText = "until_text"

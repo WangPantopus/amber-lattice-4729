@@ -52,7 +52,13 @@ struct CrewDayPilotDTO: Decodable, Hashable {
 
     /// The hours of a date, "2027-02-15"; the usual ones where nothing more is said.
     func hours(on date: String) -> Hours {
-        hours.first { ($0.first ?? "") <= date && date <= ($0.last ?? "9999") }
-            ?? Hours(first: nil, last: nil, from: from, to: to, text: hoursText)
+        hours.covering(date) ?? Hours(first: nil, last: nil, from: from, to: to, text: hoursText)
+    }
+}
+
+extension [CrewDayPilotDTO.Hours] {
+    /// The stretch a date lies in, "2027-02-15".
+    func covering(_ date: String) -> CrewDayPilotDTO.Hours? {
+        first { ($0.first ?? "") <= date && date <= ($0.last ?? "9999") }
     }
 }
