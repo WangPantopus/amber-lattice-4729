@@ -126,16 +126,21 @@ async function load(gig, { whole = false } = {}) {
             .order('created_at', { ascending: true })
             .then(({ data }) => data || [])
         : Promise.resolve([]),
-      // Batch: count category completions per bidder
-      gig.category
-        ? supabaseAdmin
-            .rpc('count_category_completions', {
-              p_bidder_ids: bidderIds,
-              p_category: gig.category,
-            })
-            .then(({ data }) => data)
-            .catch((err) => { logger.warn('count_category_completions RPC failed', { error: err?.message }); return null; })
-        : Promise.resolve(null),
+      // Only the shared paid-work rule can attest a count. A task status
+      // alone cannot establish payment or account for a reversal.
+      supabaseAdmin
+        .rpc('count_category_completions_v2', {
+          p_bidder_ids: bidderIds,
+          p_category: gig.category || null,
+        })
+        .then(({ data, error }) => {
+          if (error) throw error;
+          return data;
+        })
+        .catch((err) => {
+          logger.warn('Bid completion counts unavailable', { errorCode: err?.code });
+          return null;
+        }),
     ]);
 
     // Build distance map from home rows
@@ -164,32 +169,22 @@ async function load(gig, { whole = false } = {}) {
       }
     }
 
-    // Build category completions map
-    const categoryCompletionsMap = {};
-    if (categoryRows) {
+    // Zero is a result, not a fallback. An absent or ambiguous row
+    // leaves the count unknown without hiding the bid itself.
+    const categoryCompletions = new Map();
+    if (Array.isArray(categoryRows)) {
       for (const row of categoryRows) {
-        categoryCompletionsMap[row.user_id] = row.cnt;
-      }
-    } else if (gig.category) {
-      // Fallback: direct query if RPC doesn't exist yet
-      const { data: fallbackRows } = await supabaseAdmin
-        .from('Gig')
-        .select('accepted_by')
-        .in('accepted_by', bidderIds)
-        .eq('category', gig.category)
-        .eq('status', 'completed');
-
-      if (fallbackRows) {
-        for (const row of fallbackRows) {
-          categoryCompletionsMap[row.accepted_by] = (categoryCompletionsMap[row.accepted_by] || 0) + 1;
-        }
+        if (!row?.user_id) continue;
+        const count = row.cnt;
+        const valid = Number.isSafeInteger(count) && count >= 0 && !categoryCompletions.has(row.user_id);
+        categoryCompletions.set(row.user_id, valid ? count : null);
       }
     }
 
     // Merge enrichment into each bid
     for (const bid of normalizedBids) {
       bid.bidder_distance_miles = distanceMap[bid.user_id] ?? null;
-      bid.bidder_category_completions = categoryCompletionsMap[bid.user_id] ?? 0;
+      bid.bidder_category_completions = categoryCompletions.get(bid.user_id) ?? null;
       bid.bidder_avg_response_minutes = null; // Not tracked yet
     }
   }
