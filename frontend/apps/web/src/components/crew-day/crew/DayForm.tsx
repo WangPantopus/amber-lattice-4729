@@ -7,7 +7,7 @@ import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { apiError, parseDollars } from '@/components/money/money';
 import { OfferTerms } from '../Offers';
 import OfferPreview, { clock } from './OfferPreview';
-import { limitsLine, limitsOf, outside, usePilotDate } from './pilot';
+import { limitsLine, limitsOf, onlyPayouts, outside, usePilotDate } from './pilot';
 import PriceFor from './PriceFor';
 import TaxSaid, { TAX_ASK, rateOf, taxOpen } from './TaxSaid';
 import { Busy, Card, Choice, DollarInput, Field, Problem, Rows, StateCard, TextArea, TextInput, When, aboveFoot, besidePlus, crewButton, dollars, footBar, inputClass, quietButton, secondaryButton, toFirstMissing } from '../parts';
@@ -453,8 +453,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const signed = (cents: number) => (cents < 0 ? `−${dollars(-cents)}` : dollars(cents));
   const priced = form.price_options.filter((o) => o.label.trim() && !o.needs_look && o.price_cents);
   // In a pool a crew may offer before it can be paid: homes read that booking isn't open yet.
-  const onlyPayouts = Boolean(pool && list.readiness?.documents_verified && list.readiness.offer_missing?.length && list.readiness.offer_missing.every((one) => one === 'set_up_payouts'));
-  const blocked = !onlyPayouts && list.readiness && (!list.readiness.ready || (offering && !(list.readiness.can_offer ?? list.readiness.documents_verified)));
+  const blocked = !(pool && onlyPayouts(list.readiness)) && list.readiness && (!list.readiness.ready || (offering && !(list.readiness.can_offer ?? list.readiness.documents_verified)));
   const paused = !offering && list.paid_routes && !list.paid_routes.open ? list.paid_routes.text : null;
   const columns = 'flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start lg:gap-8';
   const side = 'contents lg:sticky lg:top-20 lg:block lg:space-y-5';
@@ -519,7 +518,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
             {offering && !blocked && <StateCard tone="info" title={`An offer to ${offering}`} body={pool ? "It opens nothing and doesn't block your calendar. Each home says for itself whether it works. You read when several do, and open your day when you like. Other crews never see it." : "It opens nothing and doesn't block your calendar. If a home picks it, you check your calendar and say yes or no. Other crews never see it."} />}
             {offering && <Card title="With your offer"><div className="space-y-4">
               <Field label="A note to the homes (optional)" hint="Phone numbers and email addresses are taken out.">{(p) => <TextArea {...p} rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="We're on the next street that morning." />}</Field>
-              <Field label="It lasts">{(p) => <select {...p} className={inputClass} value={pool ? days : hours} onChange={(e) => (pool ? setDays : setHours)(Number(e.target.value))}>{pool ? [...new Set([pool.usual, 10, 7, 5, pool.least])].filter((n) => n >= pool.least && n <= pool.usual).sort((a, b) => b - a).map((n) => <option key={n} value={n}>{n} days</option>) : [24, 18, 12].map((n) => <option key={n} value={n}>{n} hours</option>)}</select>}</Field></div></Card>}
+              <Field label={pool ? 'How long your offer stands' : 'It lasts'}>{(p) => <select {...p} className={inputClass} value={pool ? days : hours} onChange={(e) => (pool ? setDays : setHours)(Number(e.target.value))}>{pool ? [...new Set([pool.usual, 10, 7, 5, pool.least])].filter((n) => n >= pool.least && n <= pool.usual).sort((a, b) => b - a).map((n) => <option key={n} value={n}>{n} days</option>) : [24, 18, 12].map((n) => <option key={n} value={n}>{n} hours</option>)}</select>}</Field></div></Card>}
             {!offering && !blocked && !paused && list.readiness?.documents_verified === false && <StateCard tone="info" title="Pantopus looks at it first" body="We check a crew's first days until its documents are verified. Homes can book once we've opened it." />}
             {priced.length > 0 && feePct !== null && <Card title="Only you see this"><Rows rows={[...priced.map((o) => ({ label: `You keep, ${o.label}`, value: dollars(keep(o.price_cents ?? 0) ?? 0) })), ...(rate > 0 && rateOk ? [{ label: `Sales tax to set aside, ${priced[0].label}`, value: `−${dollars(taxIn(priced[0].price_cents ?? 0))}` }] : []), ...(cost ? [{ label: 'Your cost for each stop', value: `−${dollars(cost)}` }] : []),
               ...(homesThatFit > 0 ? [{ label: <>{homesThatFit === 1 ? 'If one home books' : `If ${homesThatFit} homes book`}<span className="block text-[0.8125rem] font-normal text-app-text-secondary">{priced[0].label}{cost ? ', after your costs' : ', before your costs'}</span></>, value: signed(homesThatFit * leaves(priced[0].price_cents ?? 0)), strong: true }] : []),

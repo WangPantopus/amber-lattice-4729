@@ -25,14 +25,7 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
   const [sheet, setSheet] = useState<'no' | 'back' | null>(null);
   const [found, setFound] = useState(false);
   const [note, setNote] = useState('');
-  // A server that leaves it out here has it in the crew's list.
-  const [listed, setListed] = useState<crewDays.CrewDayMyOffer | null>(null);
-  const load = useCallback(() => {
-    crewDays.checkOffer(offerId).then((r) => {
-      setNow(r);
-      if (r.offer.status === 'pending' && r.offer.pooled === undefined) crewDays.crewList(businessId).then((all) => setListed(all.requests.find((one) => one.my_offer?.id === offerId)?.my_offer ?? null)).catch(() => {});
-    }).catch((error) => setProblem(apiError(error).message));
-  }, [offerId, businessId]);
+  const load = useCallback(() => { crewDays.checkOffer(offerId).then((r) => { setNow(r); }).catch((error) => setProblem(apiError(error).message)); }, [offerId]);
   useEffect(() => { load(); const timer = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 30_000); return () => clearInterval(timer); }, [load]);
   const act = async (key: string, step: () => Promise<void>) => {
     if (busy) return;
@@ -44,7 +37,8 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
   const back = <Link href={businessTabHref(businessId, 'crew-days')} className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />Crew Days</Link>;
   if (!now) return <div className="mx-auto max-w-3xl px-4 py-4">{back}{problem ? <div className="py-4"><Problem>{problem}</Problem></div> : <p role="status" className="py-6 text-sm text-app-text-secondary">Opening your offer…</p>}</div>;
   const { offer } = now;
-  const pool = offer.status === 'pending' ? [offer, listed].find((one) => one?.pooled) ?? null : null;
+  // In a pool nobody chooses: homes say yes for themselves, and the crew opens its day when it likes.
+  const pool = offer.status === 'pending' && offer.pooled ? offer : null;
   const deciding = offer.can.confirm;
   const opens = Boolean(pool?.can_open) && !now.clash;
   return (
@@ -54,7 +48,7 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
       <div className="mb-5"><When>{offer.date_text}, {offer.window_text}</When></div>
       <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start lg:gap-10">
         <div className="space-y-5">
-          <StateCard tone={pool?.enough ? 'good' : TONE[offer.status] ?? 'info'} title={pool ? pool.works_text ?? 'Your offer is out' : offer.title} body={pool ? [pool.works_text ? null : FEW_YET, pool.open_text].filter(Boolean).join(' ') : offer.text} deadline={pool ? offer.expires_text : null} />
+          <StateCard tone={pool?.enough && !now.clash ? 'good' : TONE[offer.status] ?? 'info'} title={pool ? pool.works_text ?? 'Your offer is out' : offer.title} body={pool ? [pool.works_text ? null : FEW_YET, now.clash ? null : pool.open_text].filter(Boolean).join(' ') : offer.text} deadline={pool ? offer.expires_text : null} />
           {pool && now.clash && <StateCard tone="warn" title="You already have work then" body="You can't open this day over it. Offer another day, or take this one back." />}
           {(deciding || offer.status === 'pending') && <DayStrip date={offer.service_date} from={offer.window_start} to={offer.window_end} jobs={now.jobs} label="This trip" />}
           {deciding && <StateCard tone={now.clash ? 'warn' : 'info'} title={now.clash ? 'You already have work then' : now.can_confirm ? 'Is your team really free?' : 'This day can\'t open'} body={now.text} />}
@@ -69,7 +63,7 @@ export default function OfferPage({ businessId, offerId }: { businessId: string;
             <div className={`${footBar} ${besidePlus} space-y-2.5`}>
               <p className="text-sm leading-5 text-app-text-strong">Check your phone jobs too. Opening it books nobody: homes that said yes hear it now, and each one confirms the work and the total for itself.</p>
               <Problem>{problem}</Problem>
-              <button type="button" className={pool?.enough ? crewButton : secondaryButton} disabled={Boolean(busy)} onClick={() => void act('yes', async () => { const { crew_day: day } = await crewDays.confirmOffer(offerId, found); toast.success('The day is open. Nobody is booked yet.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>Open the day</Busy></button>
+              <button type="button" className={pool?.enough ? crewButton : secondaryButton} disabled={Boolean(busy)} onClick={() => void act('yes', async () => { const { crew_day: day } = await crewDays.confirmOffer(offerId, found); toast.success('The day is open. Nobody is booked yet.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${day.id}`); })}><Busy on={busy === 'yes'}>Open this day</Busy></button>
             </div>
           )}
           {deciding && (
