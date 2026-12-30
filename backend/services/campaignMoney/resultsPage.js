@@ -177,7 +177,7 @@ function read(campaign, budget, now = new Date()) {
     paper: counts.delivered >= K ? counts.delivered * shared.PAPER_COST_PER_HOME_CENTS : null,
     // The first two days: most homes haven't had their mail out yet, so nothing is judged and nothing suggested.
     early: arrived && running && age < 48,
-    ended: ['settling', 'completed', 'cancelled'].includes(status),
+    ended: ['settling', 'completed', 'cancelled'].includes(status) || takenBack({ campaign, status }),
     sales: {
       net: sales, missing,
       refunded: Number(campaign.refunded_sales_cents) || 0,
@@ -198,8 +198,11 @@ function read(campaign, budget, now = new Date()) {
 /** What is still to go back to the card. */
 const leftOver = (budget) => (budget ? budget.refund_pending_cents || budget.refundable_cents || 0 : 0);
 
-/** The bank decided for the business: it has its money back, and nothing more comes of the campaign. */
+/** The bank decided for the business: nothing more comes of the campaign, and nothing is refunded here. */
 const takenBack = ({ campaign, status }) => status === 'disputed' && campaign.close_reason === shared.DISPUTE_LOST;
+
+/** What wasn't spent should have gone back by now: a read still waits (its reader's reward, up to seven days). */
+const isLate = ({ campaign, status, now }) => status === 'settling' && Boolean(campaign.ends_at) && now.getTime() > new Date(campaign.ends_at).getTime() + shared.CLEARING_MS + 24 * HOUR;
 
 function statusOf(c) {
   const { campaign, status, note } = c;
@@ -221,8 +224,8 @@ function statusOf(c) {
 function stateOf(c) {
   const { campaign, status, budget } = c;
   const until = campaign.ends_at ? longDay(campaign, campaign.ends_at) : null;
-  if (takenBack(c)) return { title: 'Your bank gave you this payment back.', body: `The campaign is over, and no reads are charged.${c.coupon && until ? ` Coupons already clipped still work through ${until}.` : ''}` };
-  if (status === 'disputed') return { title: 'Your bank is looking into this payment.', body: 'No new reads are charged while it does. Your results stay here, and clipped coupons still work.' };
+  if (takenBack(c)) return { title: 'Your bank decided in your favor.', body: 'The campaign is over, and no more reads are charged.' };
+  if (status === 'disputed') return { title: 'Your bank is looking into this payment.', body: 'No new reads are charged while it does. Your results stay here.' + (c.coupon ? ' Homes can’t use its coupon in the app meanwhile.' : '') };
   if (budget?.refund_note) {
     return { title: budget.refund_note, body: 'We still owe it to you, and someone at Pantopus is looking at it.' };
   }
@@ -236,8 +239,7 @@ function stateOf(c) {
   }
   if (status === 'settling' && leftOver(budget) > 0) {
     const after = campaign.ends_at ? at(campaign, new Date(campaign.ends_at).getTime() + shared.CLEARING_MS).toFormat('cccc') : null;
-    const late = campaign.ends_at && c.now.getTime() > new Date(campaign.ends_at).getTime() + shared.CLEARING_MS + 24 * HOUR;
-    if (late) return { title: `${cash(leftOver(budget))} goes back to your card.`, body: 'This one is taking longer than usual. There is nothing for you to do.' };
+    if (isLate(c)) return { title: `${cash(leftOver(budget))} goes back to your card.`, body: 'This one is taking longer than usual. There is nothing for you to do.' };
     return { title: `${cash(leftOver(budget))} goes back to your card${after ? ` after ${after}` : ''}.`, body: 'We wait 48 hours so late reads are counted.' };
   }
   if (c.note || !c.arrived || !c.running) return null;
@@ -256,12 +258,13 @@ function meterOf(c) {
   const { budget, status, reads } = c;
   if (!budget) return null;
   let foot = 'What isn’t spent goes back to your card 48 hours after it ends.';
-  if (takenBack(c)) foot = 'Your bank returned what you paid, so nothing is refunded here.';
+  if (takenBack(c)) foot = 'The money comes from your bank, so nothing is refunded here.';
   else if (status === 'disputed') foot = 'Refunds wait until your bank decides.';
   else if (budget.refunded_cents > 0) foot = `${cash(budget.refunded_cents)} went back to your card.`;
   else if (budget.refund_note) foot = budget.refund_pending_cents > 0 ? `${cash(budget.refund_pending_cents)} is still owed to you.` : 'What wasn’t spent is still owed to you.';
   else if (budget.refund_pending_cents > 0) foot = `${cash(budget.refund_pending_cents)} is on its way back to your card.`;
   else if (status === 'budget_exhausted') foot = 'All of it was read.';
+  else if (isLate(c) && leftOver(budget) > 0) foot = 'What wasn’t spent goes back once the last reads are settled.';
   else if (status === 'completed' || (status === 'settling' && leftOver(budget) === 0)) foot = 'Nothing was left to send back.';
   return {
     text: `${cash(budget.spent_cents)} spent of ${cash(budget.funded_cents)}`,
@@ -729,8 +732,8 @@ function pageFor(campaign, budget, { compare = null, notes = null, around = null
   const c = { ...read(campaign, budget, now), around, endFee, margin, item: stock?.item || null };
   const head = headOf(c);
   if (!c.arrived) {
-    const expect = expectSection(c);
-    return { version: 1, head, happened: null, worth: null, next: null, sections: expect ? [expect] : [], footer: { icon: 'clock', text: 'Numbers start here the morning it arrives.' } };
+    const expect = takenBack(c) ? null : expectSection(c);
+    return { version: 1, head, happened: null, worth: null, next: null, sections: expect ? [expect] : [], footer: { icon: 'clock', text: takenBack(c) ? 'It was never delivered.' : 'Numbers start here the morning it arrives.' } };
   }
   const when = c.shown.days
     ? { key: 'when', icon: 'clock', title: 'When they opened it', summary: c.shown.days[0] ? `${plus(c.shown.days[0])} on the first day` : `${plus(c.shown.opened)} opened`, intro: null, rows: whenRows(c.shown).slice(1), callout: null, note: null }
