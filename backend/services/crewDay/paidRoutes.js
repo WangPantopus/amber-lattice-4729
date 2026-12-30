@@ -89,32 +89,47 @@ async function taken() {
   });
 }
 
-/** The holds that stand beside a visit's own. `counted`: the visit counts for itself, and a mark of a hold that isn't its own comes on top while its own holds. */
-const tooLate = (b, counted) => [...(counted && b.hold_state === 'placed' && b.proposal?.letting_go?.cents && b.proposal.letting_go.invoice_id !== b.invoice_id ? [b.proposal.letting_go] : []), ...(b.proposal?.late_holds || [])];
-
-/** Homes that reserved and haven't paid, claims that nobody has settled, and extra work, each charge for itself. */
+/**
+ * Homes that reserved and haven't paid, claims that nobody has settled, and extra work, each charge for itself. And every hold that stands beside those, or that nobody can say is gone:
+ * it counts until its bank has answered, whether its visit remembers it, still names it, or lost the write (./money.js, unsettledHolds).
+ */
 async function promised() {
   const waiting = rules.COMMITTED.filter((status) => status !== 'paid');
-  const homes = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id, status, price_cents, tax_cents, line_items, proposal, extra, hold_state, invoice_id, hold_claimed_at, day:crew_day_id(business_user_id)')
-    .or(`status.in.(${waiting.join(',')}),proposal->claim.not.is.null,proposal->walk_unsure.not.is.null,extra->claim.not.is.null,proposal->letting_go->lost.not.is.null,proposal->late_holds.not.is.null,hold_claimed_at.not.is.null`), 'exposure_promised');
-  return homes.flatMap((b) => {
+  const columns = 'id, crew_day_id, status, price_cents, tax_cents, line_items, proposal, extra, hold_state, invoice_id, hold_claimed_at, day:crew_day_id(business_user_id)';
+  const [homes, standing] = await Promise.all([clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(columns)
+    .or(`status.in.(${waiting.join(',')}),proposal->claim.not.is.null,proposal->walk_unsure.not.is.null,extra->claim.not.is.null,proposal->letting_go->lost.not.is.null,proposal->late_holds.not.is.null,hold_claimed_at.not.is.null`), 'exposure_promised'),
+  require('./money').unsettledHolds()]);
+  const known = new Set(homes.map((b) => String(b.id)));
+  const { data: rest, error } = await store.inParts([...standing.keys()].filter((id) => !known.has(id)), 100, (some) => supabaseAdmin.from('CrewDayBooking').select(columns).in('id', some));
+  if (error) throw store.unavailable('exposure_standing', error);
+  return [...homes, ...rest].flatMap((b) => {
     const of = (more) => ({ booking_id: b.id, day_id: b.crew_day_id, business_user_id: b.day?.business_user_id || null, ...more });
     const committed = waiting.includes(b.status);
     const claim = b.proposal?.claim || (b.proposal?.walk_unsure && { state: 'asking', since: b.proposal.walk_unsure.since });
     const adding = b.extra?.claim;
-    // Its card is being asked, or was, and nobody could write down what came of it (./money.js, takeUpClaims). Until that is known it counts, beside a hold that stands too.
-    const asked = b.hold_claimed_at && !claim && !adding && !['paid', 'refunded'].includes(b.status);
-    const ASKED_WHY = 'Its card was asked, and what came of it isn\'t written down yet';
+    const mark = b.proposal?.letting_go;
+    // Its card is being asked, or was, and nobody could write down what came of it (./money.js, takeUpClaims).
+    const asked = Boolean(b.hold_claimed_at) && !claim && !adding && !['paid', 'refunded'].includes(b.status);
     const open = (one, why) => ({ claim: { waits_for_bank: one.state === 'asking', since: one.since }, why: one.state === 'asking' ? 'The bank hasn\'t said yet whether it holds anything' : why });
-    return [...(committed ? [of({ key: `home:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, why: 'Reserved, not paid' })]
-      : claim ? [of({ key: `home:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, ...open(claim, 'Is reserving right now') })]
-        : b.proposal?.letting_go?.lost ? [of({ key: `home:${b.id}`, kind: 'visit', cents: b.proposal.letting_go.cents ?? rules.basePart(b).price_cents, why: 'Its hold was lost, and the bank hasn\'t said yet that nothing was taken' })]
-          : asked ? [of({ key: `home:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, why: ASKED_WHY })] : []),
-    ...(asked && committed && b.hold_state === 'placed' ? [of({ key: `asked:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, why: ASKED_WHY })] : []),
-    // Given by the bank when the visit couldn't take it any more: beside what the visit itself promises, until the bank has said that it is gone.
-    ...tooLate(b, committed || claim).map((one) => of({ key: `late:${one.invoice_id}`, kind: 'visit', cents: one.cents, why: 'A hold that came too late, and the bank hasn\'t said yet that it is gone' })),
-    ...(committed ? rules.extraHolds(b).map((hold) => of({ key: `extra:${hold.id}`, kind: 'extra', cents: hold.amount_cents, why: 'Extra work, not paid' })) : []),
-    ...(adding ? [of({ key: `extra:${b.extra.id}`, kind: 'extra', cents: b.extra.amount_cents, ...open(adding, 'Extra work is being approved right now') })] : [])];
+    const cents = rules.basePart(b).price_cents;
+    const home = committed ? { cents, why: 'Reserved, not paid' } : claim ? { cents, ...open(claim, 'Is reserving right now') }
+      : mark?.lost ? { cents: mark.cents ?? cents, why: 'Its hold was lost, and the bank hasn\'t said yet that nothing was taken' } : asked ? { cents, why: 'Its card was asked, and what came of it isn\'t written down yet' } : null;
+    const extras = committed ? rules.extraHolds(b) : [];
+    // What stands or may stand, each once: what the bank was asked for, and what the visit remembers although our payment knows nothing of it.
+    const all = new Map((standing.get(String(b.id)) || []).map((one) => [one.invoice_id, one.cents]));
+    for (const one of [...(mark?.invoice_id ? [mark] : []), ...(b.proposal?.late_holds || [])]) if (!all.has(one.invoice_id)) all.set(one.invoice_id, one.cents ?? cents);
+    for (const one of extras) all.delete(one.invoice_id);
+    // The visit's own line is for one of them: the hold it names, or the one it is about.
+    const own = [committed && b.hold_state === 'placed' ? b.invoice_id : null, mark?.invoice_id, b.invoice_id, ...[...all.keys()].sort((x, y) => all.get(y) - all.get(x))].find((id) => id && all.has(id));
+    // A visit to come counts with what it will hold; one that is over with what may still stand.
+    if (home && own) { home.cents = committed || claim ? Math.max(home.cents, all.get(own)) : all.get(own); all.delete(own); }
+    // Beside a hold that stands, another card may be asked this moment, before anything of it is written.
+    if (asked && home && committed && b.hold_state === 'placed' && !all.size) all.set(`asked-${b.id}`, cents);
+    if (adding) for (const [id, sum] of all) if (sum === b.extra.amount_cents) { all.delete(id); break; }
+    return [...(home ? [of({ key: `home:${b.id}`, kind: 'visit', ...home })] : []),
+      ...[...all].map(([id, sum]) => of({ key: `late:${id}`, kind: 'visit', cents: sum, why: 'A hold beside this visit\'s own, and the bank hasn\'t said yet that it is gone' })),
+      ...extras.map((hold) => of({ key: `extra:${hold.id}`, kind: 'extra', cents: hold.amount_cents, why: 'Extra work, not paid' })),
+      ...(adding ? [of({ key: `extra:${b.extra.id}`, kind: 'extra', cents: b.extra.amount_cents, ...open(adding, 'Extra work is being approved right now') })] : [])];
   });
 }
 
