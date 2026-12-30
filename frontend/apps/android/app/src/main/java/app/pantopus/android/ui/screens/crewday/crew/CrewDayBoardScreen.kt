@@ -174,6 +174,7 @@ fun CrewDayBoardScreen(
             // A day called off before any work has nothing to project.
             page.money?.takeUnless { page.status == "cancelled" && page.committed == 0 }?.let { Money(it, page.confirmed) }
             ThisDay(page)
+            WalkUps(page, busy, viewModel::setWalkUps)
             BoardMore(page, actions, ::open)
         }
     }

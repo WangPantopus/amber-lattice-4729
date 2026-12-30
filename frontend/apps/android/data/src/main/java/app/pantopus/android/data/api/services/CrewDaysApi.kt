@@ -60,6 +60,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayTeamBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
 import app.pantopus.android.data.api.models.crewday.CrewDayUploadResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitResponse
+import app.pantopus.android.data.api.models.crewday.CrewDayWalkUpsBody
 import app.pantopus.android.data.api.models.crewday.CrewDaysTodayResponse
 import app.pantopus.android.data.api.models.crewday.MyCrewDaysResponse
 import okhttp3.MultipartBody
@@ -490,6 +491,12 @@ interface CrewDayCrewApi {
     ): CrewDayStepResponse
 
     /** Route backend/routes/crewDays.js:148 */
+    @PUT("api/crew-days/{id}/walk-ups")
+    suspend fun setWalkUps(
+        @Path("id") dayId: String,
+        @Body body: CrewDayWalkUpsBody,
+    ): CrewDayStepResponse
+
     @GET("api/crew-days/{id}/past-customers")
     suspend fun pastCustomers(
         @Path("id") dayId: String,

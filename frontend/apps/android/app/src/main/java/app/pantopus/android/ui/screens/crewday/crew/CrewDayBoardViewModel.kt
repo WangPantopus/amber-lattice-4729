@@ -79,6 +79,11 @@ class CrewDayBoardViewModel
             date: String,
         ) = act("$LATE$minutes", { "${homes(it.moved)} told." }) { repository.runningLate(dayId, minutes, date) }
 
+        fun setWalkUps(
+            on: Boolean,
+            spareMinutes: Int,
+        ) = act(WALK_UPS, { null }) { repository.setWalkUps(dayId, on, spareMinutes) }
+
         private val _past = MutableStateFlow<CrewDayPastCustomersDto?>(null)
 
         /** Null until asked for and read. */
@@ -177,6 +182,7 @@ class CrewDayBoardViewModel
             const val MESSAGE = "message"
             const val LATE = "late"
             const val PAST = "past"
+            const val WALK_UPS = "walk_ups"
 
             // A server from before the homes' yes would write to every past customer, so nobody is offered there.
             private const val MISSING = 404
