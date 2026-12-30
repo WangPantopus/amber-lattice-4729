@@ -7,7 +7,8 @@ import { get } from '../client';
 import type { BusinessLocationPlan } from './businesses';
 
 export interface PlanMonthSums {
-  sales: number;
+  /** Payments, never finished jobs: a deposit and its final bill are two for one visit. */
+  payments: number;
   paid_cents: number; paid_text: string;
   refunded_cents: number; refunded_text: string;
   fee_cents: number; fee_text: string;
@@ -38,9 +39,9 @@ export interface PlanComparison {
   /** Two separate things, never one sum. */
   worth: Array<{ key: 'margin' | 'time' | (string & {}); label: string; text: string; missing: string[] }>;
   locations: PlanComparisonLocation[];
-  /** Sales at a location that isn't open any more. */
+  /** What was sold at a location that isn't open any more. */
   closed: PlanMonth | null;
-  /** Sales that name no location. */
+  /** Payments that name no location. */
   elsewhere: PlanMonth | null;
   total: PlanMonthSums;
 }

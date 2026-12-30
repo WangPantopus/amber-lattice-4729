@@ -56,7 +56,7 @@ function Month({ month }: { month: PlanMonth }) {
       <span className="min-w-0">
         <span className={`block text-sm text-app-text ${strong ? 'font-semibold' : ''}`}>{label}</span>
         <span className="block text-xs leading-5 text-app-text-secondary">
-          {[`${sum.sales} ${sum.sales === 1 ? 'sale' : 'sales'}`, `${sum.paid_text} paid`, sum.refunded_cents > 0 && `${sum.refunded_text} refunded`,
+          {[`${sum.payments} ${sum.payments === 1 ? 'payment' : 'payments'}`, `${sum.paid_text} paid`, sum.refunded_cents > 0 && `${sum.refunded_text} refunded`,
             `${sum.fee_text} Pantopus fees`, `${sum.card_fee_text} card fees`, sum.disputed_cents > 0 && `${sum.disputed_text} held in a dispute`].filter(Boolean).join(' · ')}
         </span>
       </span>
@@ -137,7 +137,7 @@ export default function PlanComparison({ found, monthText }: { found: Comparison
             );
           })}
           {([['closed', 'At a location that is closed now', 'Sold where the business isn’t any more.'],
-            ['elsewhere', 'Not tied to a location', 'These sales don’t say where they were made.']] as const).map(([key, title, note]) => {
+            ['elsewhere', 'Not tied to a location', 'These payments don’t say where the sale was made.']] as const).map(([key, title, note]) => {
             const month = found[key];
             return month && (
               <div key={key} className={CARD} data-testid={`plan-${key}`}>
@@ -150,7 +150,7 @@ export default function PlanComparison({ found, monthText }: { found: Comparison
         </div>
         <p className="mt-3 text-xs leading-5 text-app-text-secondary">
           {found.locations.length + (found.elsewhere ? 1 : 0) + (found.closed ? 1 : 0) > 1 ? `The whole business: ${found.total.kept_text} after refunds and fees, of ${found.total.paid_text} paid. ` : ''}
-          Sales tax and tips are in these numbers; what the goods cost isn’t taken off. Cash and anything else paid outside Pantopus isn’t in them. A gift card counts when it is bought, not when it is used.
+          These are payments, not finished jobs: a deposit and its final bill are two for one visit. Sales tax and tips are in these numbers; what the goods cost isn’t taken off. Cash and anything else paid outside Pantopus isn’t in them. A gift card counts when it is bought, not when it is used.
         </p>
       </Section>
     </div>

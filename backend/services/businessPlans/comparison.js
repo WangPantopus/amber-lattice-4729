@@ -11,6 +11,8 @@
  *    location: none is shared out by a guess.
  *  - Extra margin and time saved are two things and are never added up. Neither can be told today (WORTH), and that is what is said.
  *
+ * It counts payments, never finished jobs: a deposit and its final bill are two payments for one visit.
+ *
  * Only reads.
  */
 
@@ -23,7 +25,7 @@ const { locationPlan } = require('../businessMoney/locationPlan');
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MOST_FOUND = 20;
 const PRODUCTS = { shop: 'Shop orders', bookings: 'Bookings', crew_day: 'Crew Day', other: 'Invoices, payment links and the rest' };
-const SUMS = ['sales', 'paid_cents', 'refunded_cents', 'fee_cents', 'card_fee_cents', 'kept_cents', 'disputed_cents'];
+const SUMS = ['payments', 'paid_cents', 'refunded_cents', 'fee_cents', 'card_fee_cents', 'kept_cents', 'disputed_cents'];
 
 // What a plan would be worth. A number stands here only once a business has had that plan for a month that can be set beside one without
 // it. No plan can be had yet, so there is nothing to count.
@@ -51,35 +53,46 @@ async function find(text) {
   return found.map((one) => ({ id: one.id, name: (one.name || one.username || 'A business').trim(), username: one.username || null }));
 }
 
-/** Which product each payment is of and the location it names: payment id → { product, location_id }. `main`: the main location's id. */
-async function origins(payments, main) {
+/**
+ * Which product each payment is of and the location it names: payment id → { product, location_id }. Only the business's own orders, bookings
+ * and bills are looked at. `main`: the main location's id.
+ *
+ * A booking's final bill is an invoice (Booking.balance_invoice_id), and its payment names the invoice: as a 'booking' after a deposit, as an
+ * 'invoice' or a 'pay_link' without one. All three are the booking's.
+ */
+async function origins(businessId, payments, main) {
   const feature = new Map(payments.map((p) => [p.id, statement.featureOf(p)]));
-  const of = (...keys) => payments.filter((p) => keys.includes(feature.get(p.id)));
-  const bookingOf = (p) => p.booking_id || (p.sold_type === 'booking' ? p.sold_id : null);
-  const [orders, bookings, invoices] = await Promise.all([
-    readByIds(of('catalog_order').map((p) => p.sold_id), (ids) => supabaseAdmin.from('BusinessOrder').select('id, location_id').in('id', ids)),
-    readByIds(payments.map(bookingOf), (ids) => supabaseAdmin.from('Booking').select('id, event_type_id').in('id', ids)),
-    readByIds(of('invoice', 'pay_link').map((p) => p.sold_id || p.metadata?.invoice_id),
-      (ids) => supabaseAdmin.from('BusinessInvoice').select('id, crew_day_link_id, crew_day_booking_id').in('id', ids)),
+  const orderIds = payments.filter((p) => feature.get(p.id) === 'catalog_order').map((p) => p.sold_id);
+  const rest = payments.filter((p) => !['catalog_order', 'gift_card'].includes(feature.get(p.id)));
+  const billId = (p) => p.metadata?.invoice_id || p.sold_id;
+  const BOOKING = 'id, event_type_id, balance_invoice_id';
+  const own = (columns) => supabaseAdmin.from('Booking').select(columns).eq('owner_type', 'business').eq('owner_id', businessId);
+  const [orders, booked, billed, bills] = await Promise.all([
+    readByIds(orderIds, (ids) => supabaseAdmin.from('BusinessOrder').select('id, location_id').eq('business_user_id', businessId).in('id', ids)),
+    readByIds(rest.flatMap((p) => [p.booking_id, p.sold_id]), (ids) => own(BOOKING).in('id', ids)),
+    readByIds(rest.map(billId), (ids) => own(BOOKING).in('balance_invoice_id', ids)),
+    readByIds(rest.map(billId), (ids) => supabaseAdmin.from('BusinessInvoice').select('id, crew_day_link_id, crew_day_booking_id').eq('business_user_id', businessId).in('id', ids)),
   ]);
-  const services = await readByIds(bookings.map((b) => b.event_type_id), (ids) => supabaseAdmin.from('EventType').select('id, location_id').in('id', ids));
-  const by = (list) => new Map(list.map((one) => [one.id, one]));
-  const [order, booking, invoice, service] = [orders, bookings, invoices, services].map(by);
+  const services = await readByIds([...booked, ...billed].map((b) => b.event_type_id), (ids) => supabaseAdmin.from('EventType').select('id, location_id')
+    .eq('owner_type', 'business').eq('owner_id', businessId).in('id', ids));
+  const by = (list, key = 'id') => new Map(list.map((one) => [one[key], one]));
+  const [order, booking, ofBill, bill, service] = [by(orders), by(booked), by(billed, 'balance_invoice_id'), by(bills), by(services)];
+  const placeOf = (one) => (service.has(one?.event_type_id) ? service.get(one.event_type_id).location_id || main : null);
   return new Map(payments.map((p) => {
     const kind = feature.get(p.id);
     if (kind === 'catalog_order') return [p.id, { product: 'shop', location_id: order.get(p.sold_id)?.location_id || null }];
     if (kind === 'gift_card') return [p.id, { product: 'shop', location_id: null }];
-    const booked = booking.get(bookingOf(p));
-    if (booked || ['booking', 'package'].includes(kind)) return [p.id, { product: 'bookings', location_id: booked && service.has(booked.event_type_id) ? service.get(booked.event_type_id).location_id || main : null }];
-    const bill = invoice.get(p.sold_id || p.metadata?.invoice_id);
-    return [p.id, { product: bill?.crew_day_link_id || bill?.crew_day_booking_id ? 'crew_day' : 'other', location_id: null }];
+    const its = booking.get(p.booking_id) || booking.get(p.sold_id) || ofBill.get(billId(p));
+    if (its || ['booking', 'package'].includes(kind)) return [p.id, { product: 'bookings', location_id: placeOf(its) }];
+    const one = bill.get(billId(p));
+    return [p.id, { product: one?.crew_day_link_id || one?.crew_day_booking_id ? 'crew_day' : 'other', location_id: null }];
   }));
 }
 
 const empty = () => Object.fromEntries(SUMS.map((key) => [key, 0]));
 function add(to, p) {
   const line = statement.lineOf(p);
-  const values = { sales: 1, paid_cents: p.amount_total, refunded_cents: line.refunded, fee_cents: line.fee, card_fee_cents: line.card, kept_cents: line.share,
+  const values = { payments: 1, paid_cents: p.amount_total, refunded_cents: line.refunded, fee_cents: line.fee, card_fee_cents: line.card, kept_cents: line.share,
     disputed_cents: line.bucket === 'disputed_held' ? line.share : 0 };
   for (const key of SUMS) to[key] += values[key];
 }
@@ -134,7 +147,7 @@ async function read(businessId, month) {
   await statement.markInWallet(businessId, payments);
   const locations = all.filter((l) => l.is_active);
   const main = (all.find((l) => l.id === profile?.primary_location_id) || locations.find((l) => l.is_primary) || locations[0])?.id || null;
-  const origin = await origins(payments, main);
+  const origin = await origins(businessId, payments, main);
   const only = all.length === 1 ? all[0].id : null;
   const at = (p) => origin.get(p.id).location_id || only;
   const here = new Set(locations.map((l) => l.id));
