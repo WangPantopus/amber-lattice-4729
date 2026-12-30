@@ -425,15 +425,17 @@ function crew(one) {
 // ── A hold ─────────────────────────────────────────────────────
 
 const HELD = ['authorized', 'capture_pending'];
+// We never ask a card again by ourselves (the owner of payments, December 30).
+const YES_AGAIN = 'The home has to confirm its card again before the crew comes.';
 /** Money that was taken in the meantime isn't missing: the charge itself is compared above. */
 const TOOK = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refund_pending', 'refunded_partial', 'refunded_full', 'disputed'];
 /**
  * One hold that a visit says is placed, long before its day: whether a payment stands behind it. `one`: { booking, date_text, hold: { ref, invoice_id, cents, expires_at, closed (its invoice is void) },
- * payments (each of ours for that invoice), claimed (its card is being asked or charged this moment), bank_status, now }. Nobody has to wait for anything here, so what isn't
+ * payments (each of ours for that invoice), claimed (its card is being asked or charged this moment), bank ({ status, amount } of that payment there, or null), now }. Nobody has to wait for anything here, so what isn't
  * there is a difference at once. Only a hold that is being let go, or that ran out, has the usual time to be written down. One that was lost, whatever became of its
  * visit, is a difference until its bank has said that nothing stands or was taken (`letting_go.lost`, ./money.js).
  */
-function hold({ booking, date_text: date, hold: h, payments, claimed = false, bank_status: atBank = null, now }) {
+function hold({ booking, date_text: date, hold: h, payments, claimed = false, bank = null, now }) {
   if (claimed) return [];
   const find = finder({ payment_id: null, booking_id: booking.id, day_id: booking.crew_day_id || null, business_user_id: booking.business_user_id }, now);
   const more = { ref: h.ref, date: booking.service_date };
@@ -444,16 +446,20 @@ function hold({ booking, date_text: date, hold: h, payments, claimed = false, ba
   // Work that began goes on without it, and its card is asked again after it (./again.js).
   const over = at(h.expires_at) !== null && at(h.expires_at) <= now;
   if (letting?.lost) {
-    find.unexplained('hold_lost', h.cents, letting.since, `The visit on ${date} lost its hold of ${m(h.cents)}, and the bank hasn't said yet that nothing stands or was taken. No card is asked again before that.`, more);
+    find.unexplained('hold_lost', h.cents, letting.since, `The visit on ${date} lost its hold of ${m(h.cents)}. The bank is asked, and hasn't said yet that nothing stands or was taken. No card is asked again before that.`, { ...more, late: find.old(letting.since, DAY) });
   } else if (over) {
     if (!booking.started_at && booking.status !== 'done') find.missing('hold_ended', h.cents, h.expires_at, `${says}, and that hold ran out.`, more);
   } else if (letting) find.missing('hold_letting_go', h.cents, letting.since, `${says}. It is being let go, and the bank hasn't said that it is gone.`, more);
   else if (!standing || h.closed) {
     const last = [...payments].sort((a, b) => (at(b.created_at) || 0) - (at(a.created_at) || 0))[0];
     const why = standing ? 'its invoice was closed, so nothing can be charged by it' : !last ? 'no payment for it was ever written down' : last.payment_status === 'canceled' ? 'its payment was canceled' : 'its payment holds nothing';
-    find.unexplained('hold_missing', h.cents, last ? newest(last.updated_at, last.created_at) : null, `${says}, and ${standing ? '' : 'nothing is: '}${why}. Its card has to be asked again before the crew comes.`, more);
-  } else if (atBank && !['requires_capture', 'succeeded', 'processing'].includes(atBank)) {
-    find.unexplained('bank_hold_missing', h.cents, null, `${says}, and the bank holds nothing for it. Its card has to be asked again before the crew comes.`, more);
+    find.unexplained('hold_missing', h.cents, last ? newest(last.updated_at, last.created_at) : null, `${says}, and ${standing ? '' : 'nothing is: '}${why}. ${YES_AGAIN}`, more);
+  } else if (standing.amount_total !== h.cents) {
+    find.unexplained('hold_amount', standing.amount_total - h.cents, newest(standing.updated_at, standing.created_at), `${says}, and its payment holds ${m(standing.amount_total)}. ${YES_AGAIN}`, more);
+  } else if (bank?.status && !['requires_capture', 'succeeded', 'processing'].includes(bank.status)) {
+    find.unexplained('bank_hold_missing', h.cents, null, `${says}, and the bank holds nothing for it. ${YES_AGAIN}`, more);
+  } else if (bank?.status && Number.isFinite(bank.amount) && bank.amount !== h.cents) {
+    find.unexplained('bank_hold_amount', bank.amount - h.cents, null, `${says}, and the bank holds ${m(bank.amount)}. ${YES_AGAIN}`, more);
   }
   return find.found;
 }

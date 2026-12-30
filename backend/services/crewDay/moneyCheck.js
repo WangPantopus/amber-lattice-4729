@@ -163,7 +163,7 @@ function compare(mine, bank, now, from = taxFrom(process.env, now), firstSeen = 
     ...rules.extraHolds(booking).filter((h) => !h.paid).map((h) => ({ ref: h.id, invoice_id: h.invoice_id, cents: h.amount_cents, expires_at: h.expires_at }))]).flatMap((h) => {
     const payments = h.invoice_id ? byInvoice.get(String(h.invoice_id)) || [] : [];
     const claimed = [booking.hold_claimed_at, booking.charge_claimed_at].some((when) => Date.parse(when) > now - CLAIM_MS);
-    return reconcile.hold({ booking, date_text: rules.formatDay(booking.service_date, { long: true }), hold: { ...h, closed: Boolean(booking.closed?.has(String(h.invoice_id))) }, payments, claimed, bank_status: payments.map((p) => byIntent.get(p.stripe_payment_intent_id)?.intent_status).find(Boolean) || null, now });
+    return reconcile.hold({ booking, date_text: rules.formatDay(booking.service_date, { long: true }), hold: { ...h, closed: Boolean(booking.closed?.has(String(h.invoice_id))) }, payments, claimed, bank: payments.map((p) => byIntent.get(p.stripe_payment_intent_id)).filter((c) => c?.intent_status).map((c) => ({ status: c.intent_status, amount: c.amount }))[0] || null, now });
   }));
   const openOf = mine.payments.reduce((map, p) => map.set(String(p.payee_id), (map.get(String(p.payee_id)) || 0) + p.amount_total - (p.refunded_amount || 0)), new Map());
   const crews = payees.map((id) => reconcile.crew({ business_user_id: id, balance: balanceOf.get(id) || 0, transactions: wallets.get(id).rows, payouts: payouts.get(id) || [], account_known: accountOf.has(id), open_cents: openOf.get(id) || 0, now, first_seen: firstSeen,
