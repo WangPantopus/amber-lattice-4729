@@ -64,10 +64,20 @@ async function routes(now = Date.now()) {
     const rows = rowsOf.get(String(e.crew_day_id)) || [];
     const opened = Boolean(day) && ['open', 'in_progress', 'done', 'cancelled'].includes(day.status);
     // A home that still has its visit ahead keeps the route going, also when the day itself is done.
-    const going = opened && (['open', 'in_progress'].includes(day.status) || rows.some((b) => [...rules.ON_ROUTE, 'new_dates'].includes(b.status)));
+    // One that Pantopus called off can't run any more: only a home that has a new date still keeps it going (./duty.js).
+    const off = opened && require('./pilot').calledOff(day);
+    const going = opened && (off ? rows.some((b) => rules.ON_ROUTE.includes(b.status)) : ['open', 'in_progress'].includes(day.status) || rows.some((b) => [...rules.ON_ROUTE, 'new_dates'].includes(b.status)));
     const state = opened ? (going ? 'active' : 'over') : now - Date.parse(e.created_at) < OPENING_MS ? 'opening' : 'dead';
     return { number: e.data.number, id: e.id, at: e.created_at, trial: e.data.trial, day, rows, state, ran: rows.some((b) => rules.workDone(b) || (b.status === 'refunded' && b.done_at)), payments: rows.flatMap((b) => paid.get(String(b.id)) || []) };
   }).sort((a, b) => a.number - b.number);
+}
+/** Why a route that is over had no work done, for staff, or null. It was tried all the same. */
+function whyNotRun({ state, ran, day }) {
+  if (state !== 'over' || ran) return null;
+  if (require('./pilot').calledOff(day)) return 'Pantopus didn\'t have both people on duty.';
+  if (day.status === 'cancelled' && day.cancel_reason === 'minimum_not_met') return 'Too few homes came together.';
+  if (day.status === 'cancelled') return day.cancelled_by === 'crew' ? 'The crew called it off.' : 'Pantopus called it off.';
+  return 'No home was left on it.';
 }
 /** What staff wrote, the newest first. */
 async function written() {
@@ -204,7 +214,7 @@ async function page() {
   const money = await require('./paidRoutes').standing().catch(() => null);
   const text = where.needs.length ? null : `The next route is number ${where.number}: ${where.trial === 'routes' ? 'a day like the ones before' : where.trial === 'trial_a' ? 'Trial A, two guaranteed visits and no paid extra work' : 'Trial B, three homes that all have to come'}. It opens only while all three gates are open.`;
   return { allowed: STAGES[allowed() - 1] || null, next: { number: where.number, trial: where.trial, needs: where.needs, text, same_crew: Boolean(where.crew) }, attempts: where.attempts, required: RULES.required,
-    routes: list.filter((route) => route.state !== 'dead').map((route) => ({ number: route.number, trial: route.trial, crew_day_id: route.day.id, title: route.day.title, date_text: rules.formatDay(route.day.service_date), state: route.state === 'opening' ? 'active' : route.state, ran: route.ran,
+    routes: list.filter((route) => route.state !== 'dead').map((route) => ({ number: route.number, trial: route.trial, crew_day_id: route.day.id, title: route.day.title, date_text: rules.formatDay(route.day.service_date), state: route.state === 'opening' ? 'active' : route.state, ran: route.ran, why: whyNotRun(route),
       homes_paid: paidHomes(route), reconciled: notes.some((note) => note.key === 'reconciled' && String(note.crew_day_id) === String(route.day.id)), waits_for: route.state === 'over' ? unsettled(route) : null })),
     can_write: canWrite(list, notes), fields: Object.fromEntries(Object.entries(WRITTEN).map(([key, { title, fields }]) => [key, { title, fields }])), written: notes,
     // What the review before the third route has to look at, as it is now.
