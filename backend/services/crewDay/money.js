@@ -435,7 +435,7 @@ async function remember(bookingId, invoices, claim = {}) {
  * The bank gave a hold, and meanwhile its visit can't take it any more: missed, cancelled, moved or priced anew. It has to go, and the bank may be silent just
  * then. So the visit remembers it first (`letting_go`, with `lost`), and only then is the bank asked: until it has answered the hold counts with what is
  * promised, no other card is asked, and the clock asks again, also after a restart. When that can't be written, nothing is let go and nothing is cleared: the claim
- * under which the card was asked stays, it counts as well (./paidRoutes.js), and the clock takes the visit up from there (takeUpClaims).
+ * under which the card was asked stays, its open bill or payment counts (unsettledHolds), and the clock takes the visit up from there (takeUpClaims).
  */
 async function cameTooLate(booking, invoice) {
   const kept = await remember(booking.id, [invoice], { hold_claimed_at: booking.hold_claimed_at });

@@ -95,9 +95,9 @@ async function taken() {
  */
 async function promised() {
   const waiting = rules.COMMITTED.filter((status) => status !== 'paid');
-  const columns = 'id, crew_day_id, status, price_cents, tax_cents, line_items, proposal, extra, hold_state, invoice_id, hold_claimed_at, day:crew_day_id(business_user_id)';
+  const columns = 'id, crew_day_id, status, price_cents, tax_cents, line_items, proposal, extra, hold_state, invoice_id, day:crew_day_id(business_user_id)';
   const [homes, standing] = await Promise.all([clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(columns)
-    .or(`status.in.(${waiting.join(',')}),proposal->claim.not.is.null,proposal->walk_unsure.not.is.null,extra->claim.not.is.null,proposal->letting_go->lost.not.is.null,proposal->late_holds.not.is.null,hold_claimed_at.not.is.null`), 'exposure_promised'),
+    .or(`status.in.(${waiting.join(',')}),proposal->claim.not.is.null,proposal->walk_unsure.not.is.null,extra->claim.not.is.null,proposal->letting_go->lost.not.is.null,proposal->late_holds.not.is.null`), 'exposure_promised'),
   require('./money').unsettledHolds()]);
   const known = new Set(homes.map((b) => String(b.id)));
   const { data: rest, error } = await store.inParts([...standing.keys()].filter((id) => !known.has(id)), 100, (some) => supabaseAdmin.from('CrewDayBooking').select(columns).in('id', some));
@@ -108,14 +108,12 @@ async function promised() {
     const claim = b.proposal?.claim || (b.proposal?.walk_unsure && { state: 'asking', since: b.proposal.walk_unsure.since });
     const adding = b.extra?.claim;
     const mark = b.proposal?.letting_go;
-    // Its card is being asked, or was, and nobody could write down what came of it (./money.js, takeUpClaims).
-    const asked = Boolean(b.hold_claimed_at) && !claim && !adding && !['paid', 'refunded'].includes(b.status);
     const open = (one, why) => ({ claim: { waits_for_bank: one.state === 'asking', since: one.since }, why: one.state === 'asking' ? 'The bank hasn\'t said yet whether it holds anything' : why });
     const cents = rules.basePart(b).price_cents;
     const home = committed ? { cents, why: 'Reserved, not paid' } : claim ? { cents, ...open(claim, 'Is reserving right now') }
-      : mark?.lost ? { cents: mark.cents ?? cents, why: 'Its hold was lost, and the bank hasn\'t said yet that nothing was taken' } : asked ? { cents, why: 'Its card was asked, and what came of it isn\'t written down yet' } : null;
+      : mark?.lost ? { cents: mark.cents ?? cents, why: 'Its hold was lost, and the bank hasn\'t said yet that nothing was taken' } : null;
     const extras = committed ? rules.extraHolds(b) : [];
-    // What stands or may stand, each once: what the bank was asked for, and what the visit remembers although our payment knows nothing of it.
+    // What stands or may stand, each once: what the bank was asked for, its bill is there before that, and what the visit remembers although our payment knows nothing of it.
     const all = new Map((standing.get(String(b.id)) || []).map((one) => [one.invoice_id, one.cents]));
     for (const one of [...(mark?.invoice_id ? [mark] : []), ...(b.proposal?.late_holds || [])]) if (!all.has(one.invoice_id)) all.set(one.invoice_id, one.cents ?? cents);
     for (const one of extras) all.delete(one.invoice_id);
@@ -123,8 +121,6 @@ async function promised() {
     const own = [committed && b.hold_state === 'placed' ? b.invoice_id : null, mark?.invoice_id, b.invoice_id, ...[...all.keys()].sort((x, y) => all.get(y) - all.get(x))].find((id) => id && all.has(id));
     // A visit to come counts with what it will hold; one that is over with what may still stand.
     if (home && own) { home.cents = committed || claim ? Math.max(home.cents, all.get(own)) : all.get(own); all.delete(own); }
-    // Beside a hold that stands, another card may be asked this moment, before anything of it is written.
-    if (asked && home && committed && b.hold_state === 'placed' && !all.size) all.set(`asked-${b.id}`, cents);
     if (adding) for (const [id, sum] of all) if (sum === b.extra.amount_cents) { all.delete(id); break; }
     return [...(home ? [of({ key: `home:${b.id}`, kind: 'visit', ...home })] : []),
       ...[...all].map(([id, sum]) => of({ key: `late:${id}`, kind: 'visit', cents: sum, why: 'A hold beside this visit\'s own, and the bank hasn\'t said yet that it is gone' })),
