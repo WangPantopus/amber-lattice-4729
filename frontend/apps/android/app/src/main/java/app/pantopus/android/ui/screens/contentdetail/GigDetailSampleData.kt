@@ -114,12 +114,12 @@ object GigDetailSampleData {
 
     private val v2Bids =
         listOf(
-            bid("MK", "Marcus K.", "$55", paidTaskCount = 47, average = 5.0, reviewCount = 34, tag = "fastest reply"),
-            bid("AT", "Aaliyah T.", "$70", paidTaskCount = 28, average = 4.9, reviewCount = 19),
-            bid("BV", "Ben V.", "$75", paidTaskCount = 63, average = 4.8, reviewCount = 45, tag = "has van"),
-            bid("PC", "Priya C.", "$80", paidTaskCount = 12, average = 4.9, reviewCount = 9),
-            bid("DN", "Devon N.", "$85", paidTaskCount = 31, average = 4.7, reviewCount = 21),
-            bid("IH", "Isla H.", "$95", paidTaskCount = 8, average = 5.0, reviewCount = 5),
+            bid("MK", "Marcus K.", "$55", paidTaskCount = 47, average = "5.0", reviewCount = 34, tag = "fastest reply"),
+            bid("AT", "Aaliyah T.", "$70", paidTaskCount = 28, average = "4.9", reviewCount = 19),
+            bid("BV", "Ben V.", "$75", paidTaskCount = 63, average = "4.8", reviewCount = 45, tag = "has van"),
+            bid("PC", "Priya C.", "$80", paidTaskCount = 12, average = "4.9", reviewCount = 9),
+            bid("DN", "Devon N.", "$85", paidTaskCount = 31, average = "4.7", reviewCount = 21),
+            bid("IH", "Isla H.", "$95", paidTaskCount = 8, average = "5.0", reviewCount = 5),
         )
 
     // Shared V1 modules
@@ -145,9 +145,9 @@ object GigDetailSampleData {
 
     private val v1Bids =
         listOf(
-            bid("TG", "Tomás G.", "$20", paidTaskCount = 21, average = 4.9, reviewCount = 17),
-            bid("RN", "Rae N.", "$22", paidTaskCount = 6, average = 5.0, reviewCount = 3),
-            bid("CW", "Carla W.", "$25", paidTaskCount = 34, average = 4.8, reviewCount = 25),
+            bid("TG", "Tomás G.", "$20", paidTaskCount = 21, average = "4.9", reviewCount = 17),
+            bid("RN", "Rae N.", "$22", paidTaskCount = 6, average = "5.0", reviewCount = 3),
+            bid("CW", "Carla W.", "$25", paidTaskCount = 34, average = "4.8", reviewCount = 25),
         )
 
     private val v1AwardedBids =
@@ -313,7 +313,7 @@ object GigDetailSampleData {
         name: String,
         amount: String,
         paidTaskCount: Int,
-        average: Double,
+        average: String,
         reviewCount: Int,
         tag: String? = null,
     ): ContentDetailBidRow =
@@ -321,7 +321,7 @@ object GigDetailSampleData {
             id = "$initials-$amount",
             initials = initials,
             displayName = name,
-            ratingLine = formattedBidAverage(average, reviewCount),
+            ratingLine = average,
             amount = amount,
             verified = true,
             tag = tag,
