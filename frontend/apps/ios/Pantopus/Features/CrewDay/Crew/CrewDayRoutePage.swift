@@ -128,6 +128,9 @@ struct CrewDayRouteSections: View {
         if let off = model.route?.offRoute, !off.isEmpty {
             list("Not today", off.map { (-1, $0) }).crewDaySection(.trailing, 8)
         }
+        if let time = model.route?.timeLeft {
+            CrewDayRouteTime(time: time, dateText: day.routes.count > 1 ? model.route?.dateText : nil).crewDaySection(.trailing, 9)
+        }
         if let route = model.route, route.done < route.total {
             CrewDayIconButton(title: "Running late", icon: .clock) { model.open(.late) }
                 .accessibilityIdentifier("crewDay.day.late")

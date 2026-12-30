@@ -174,6 +174,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptPart var receipt: Receipt?
     @KeptList var receipts: [Receipt]
     @Kept var remindNextSeason: Bool
+    let reminder: CrewDayReminderAnswer
     /// Whether the household wants to hear when this crew is back; nil where that can't be asked now.
     @KeptPart var hearAgain: CrewDayHearAgainDTO?
     @KeptList var thread: [CrewDayThreadItemDTO]
@@ -188,7 +189,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, status, day, state, actions, visit, address, request, quote, agreement, extra, proposal, access, work, problem, receipt
-        case thread, calendar, receipts, steps, stop, pay
+        case thread, calendar, receipts, steps, stop, pay, reminder
         case existingDamage = "existing_damage"
         case whoSees = "who_sees"
         case extraLast = "extra_last"

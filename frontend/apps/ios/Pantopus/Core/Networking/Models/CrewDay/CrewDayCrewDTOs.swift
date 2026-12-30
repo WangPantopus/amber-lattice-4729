@@ -201,6 +201,9 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     @KeptPart var existingDamage: CrewDayDamageDTO?
     /// "About 20 minutes short for the homes left today". It blocks nothing.
     @KeptPart var timeText: String?
+    /// The crew's own minutes for this home, and "About 10:55 AM" until it is on its way there.
+    @KeptPart var minutes: Int?
+    @KeptPart var aboutText: String?
     /// What the household pays after refunds: the most a lower price can be.
     @KeptPart var paysNowCents: Int?
     @KeptList var extras: [CrewDayTakenExtraDTO]
@@ -233,7 +236,8 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, label, status, state, actions, details, note, scope, unread, address, problem, extra, stop, extras, fee
+        case id, label, status, state, actions, details, note, scope, unread, address, problem, extra, stop, extras, fee, minutes
+        case aboutText = "about_text"
         case addressShared = "address_shared"
         case seesMoney = "sees_money"
         case extraWaiting = "extra_waiting"
@@ -327,13 +331,15 @@ struct CrewDayDetailDTO: Decodable, Hashable, Identifiable {
         @KeptList var offRoute: [CrewDayHomeDTO]
         @Kept var done: Int
         @Kept var total: Int
+        /// None on a day that doesn't say how long a home takes.
+        @KeptPart var time: CrewDayRouteTimeDTO?
 
         var id: String {
             date
         }
 
         private enum CodingKeys: String, CodingKey {
-            case date, stops, done, total
+            case date, stops, done, total, time
             case dateText = "date_text"
             case offRoute = "off_route"
         }

@@ -9,21 +9,62 @@ import SwiftUI
 
 // MARK: - After a paid visit
 
+extension CrewDayVisitDTO {
+    /// A server that says there is nothing to remind of has no box; one from before it has the older switch.
+    var offersReminder: Bool {
+        status == "paid" && (reminder.now != nil || !reminder.isKnown)
+    }
+}
+
 struct CrewDayRemind: View {
     let visit: CrewDayVisitDTO
     let model: CrewDayVisitModel
+    @State private var problem: String?
+
+    private var reminder: CrewDayReminderDTO? {
+        visit.reminder.now
+    }
+
+    private var isOn: Bool {
+        reminder?.on ?? visit.remindNextSeason
+    }
 
     var body: some View {
-        CrewDayChoice(
-            title: "Remind me next season",
-            detail: "We ask first. Nothing is ever booked for you.",
-            isBox: true,
-            isOn: visit.remindNextSeason
-        ) {
-            Task { await model.run("remind", CrewDayEndpoints.remind(visit: visit.id, isOn: !visit.remindNextSeason)) }
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            CrewDayChoice(
+                title: "Remind me next season",
+                detail: reminder?.text ?? "We ask first. Nothing is ever booked for you.",
+                isBox: true,
+                isOn: isOn
+            ) { save(!isOn, reminder?.months) }
+                .accessibilityIdentifier("crewDay.remind")
+            if let reminder, reminder.on {
+                VStack(spacing: Spacing.s2) {
+                    ForEach(reminder.choices) { choice in
+                        CrewDayChoice(title: choice.label, detail: choice.text, isOn: choice.months == reminder.months) {
+                            if choice.months != reminder.months { save(true, choice.months) }
+                        }
+                        .accessibilityIdentifier("crewDay.remind.in")
+                    }
+                }
+                .padding(.leading, Spacing.s4)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("When should we remind you?")
+            }
+            CrewDayProblemNote(text: problem)
         }
         .disabled(model.busy != nil)
-        .accessibilityIdentifier("crewDay.remind")
+    }
+
+    private func save(_ isOn: Bool, _ months: Int?) {
+        problem = nil
+        let endpoint = months.map { CrewDayEndpoints.remind(visit: visit.id, isOn: isOn, months: $0) }
+            ?? CrewDayEndpoints.remind(visit: visit.id, isOn: isOn)
+        Task {
+            guard await !model.run("remind", endpoint) else { return }
+            problem = "\(isOn ? "This wasn't kept." : "The reminder isn't stopped yet.") \(model.problem ?? "")"
+            model.problem = nil
+        }
     }
 }
 
