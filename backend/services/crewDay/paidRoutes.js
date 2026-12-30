@@ -15,6 +15,7 @@
  *    (./claims.js). Time alone never gives room back, and a server that wakes up late can't commit on an old one.
  *  - The two older ways, a day asked for through a request (dispatch/crewDays.js) and a street's payment link
  *    (businessMoney/crewDayLinks.js), take nothing new at all. What is on them counts.
+ *  - Losses are added up over everything the pilot ever charged: visits, extra work, links and days asked for through a request.
  *  - A record that can't be read counts as closed.
  */
 
@@ -24,6 +25,7 @@ const clock = require('./clock');
 const rules = require('./rules');
 const store = require('./store');
 const commitment = require('./commitment');
+const lossStop = require('./lossStop');
 
 const { CrewDayError } = rules;
 const TRIES = 4;
@@ -49,10 +51,17 @@ function openCase(booking) {
   return booking.problem_status === 'open' || require('./giveBack').pending(booking) || mayAppeal(booking, 'household') || mayAppeal(booking, 'crew');
 }
 
-/** Every charge that was taken, of visits and of links, as the rules want it. */
+const PAID = 'id, payee_id, sold_id, amount_total, refunded_amount, amount_to_payee, amount_platform_fee, amount_processing_fee, payment_status, captured_at, transfer_completed_at, dispute_id, dispute_status, dispute_evidence_submitted_at, metadata';
+/** Every charge that was taken, of visits, of links and of days asked for through a request, as the rules want it. */
 async function taken() {
-  const payments = await clock.everyRow(() => supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, amount_to_payee, amount_platform_fee, amount_processing_fee, payment_status, captured_at, transfer_completed_at, dispute_id, dispute_status, dispute_evidence_submitted_at, metadata')
-    .not('captured_at', 'is', null).or('metadata->>crew_day_booking_id.not.is.null,metadata->>crew_day_link_id.not.is.null'), 'exposure_payments');
+  const [own, requested] = await Promise.all([
+    clock.everyRow(() => supabaseAdmin.from('Payment').select(PAID).not('captured_at', 'is', null).or('metadata->>crew_day_booking_id.not.is.null,metadata->>crew_day_link_id.not.is.null'), 'exposure_payments'),
+    clock.everyRow(() => supabaseAdmin.from('Dispatch').select('id').eq('route_mode', 'crew_day').gt('price_cents', 0), 'exposure_asked'),
+  ]);
+  const older = await store.inParts(requested.map((d) => d.id), 100, (some) => supabaseAdmin.from('Payment').select(PAID).not('captured_at', 'is', null).eq('sold_type', 'dispatch').in('sold_id', some));
+  if (older.error) throw store.unavailable('exposure_asked_payments', older.error);
+  const byRequest = new Set(older.data.map((p) => p.id));
+  const payments = [...own.filter((p) => !byRequest.has(p.id)), ...older.data];
   const [homes, recoveries] = await Promise.all([
     store.inParts([...new Set(payments.map((p) => p.metadata.crew_day_booking_id).filter(Boolean))], 100, (some) => supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id, status, service_date, window_end, problem_status, problem_resolved_at, proposal, day:crew_day_id(timezone)').in('id', some)),
     store.inParts(payments.filter((p) => p.refunded_amount > 0 || p.dispute_id).map((p) => p.id), 100, (some) => supabaseAdmin.from('PaymentRefundRecovery').select('payment_id, target_amount, recovered_amount, debt_amount').in('payment_id', some)),
@@ -67,10 +76,12 @@ async function taken() {
     const back = p.refunded_amount || 0;
     const sent = p.payment_status === 'transferred' || Boolean(p.transfer_completed_at);
     // What the crew has of it and hasn't given back, or will get.
-    const crew = sent ? Math.max(0, p.amount_to_payee - (recovery?.recovered_amount || 0)) : p.payment_status === 'refunded_full' ? 0 : money().keptOf(p, recovery).net;
-    return { key: `payment:${p.id}`, kind: home ? 'visit' : 'link', payment_id: p.id, booking_id: home?.id || null, day_id: home?.crew_day_id || null, cents: p.amount_total, back_cents: back, captured_at: p.captured_at,
+    const gaveBack = sent ? Math.min(p.amount_to_payee, recovery?.recovered_amount || 0) : 0;
+    const crew = sent ? p.amount_to_payee - gaveBack : p.payment_status === 'refunded_full' ? 0 : money().keptOf(p, recovery).net;
+    const request = byRequest.has(p.id);
+    return { key: request ? `dispatch:${p.sold_id}` : `payment:${p.id}`, kind: request ? 'dispatch' : home ? 'visit' : 'link', payment_id: p.id, business_user_id: p.payee_id, booking_id: home?.id || null, day_id: home?.crew_day_id || null, cents: p.amount_total, back_cents: back, captured_at: p.captured_at,
       service_ends_at: home ? rules.windowEndsAt(home.service_date, home.window_end, home.day?.timezone) : null, open_case: Boolean(home) && openCase(home), disputed,
-      dispute: p.dispute_id || null, dispute_state: p.dispute_status, contested: Boolean(p.dispute_evidence_submitted_at), sent, crew_cents: crew, card_fee_cents: p.amount_processing_fee ?? Math.round(p.amount_total * 0.029 + 30), more_cents: Number(p.metadata.dispute_excess_cents) || 0 };
+      dispute: p.dispute_id || null, dispute_state: p.dispute_status, contested: Boolean(p.dispute_evidence_submitted_at), sent, crew_cents: crew, recovered_cents: gaveBack, card_fee_cents: p.amount_processing_fee ?? Math.round(p.amount_total * 0.029 + 30), more_cents: Number(p.metadata.dispute_excess_cents) || 0 };
   });
 }
 
@@ -110,18 +121,24 @@ async function reviews() {
 async function standing(now = Date.now()) {
   const config = commitment.configured(process.env, now);
   // In this order: a home paid between the two reads is then in both, and never in neither.
-  const waiting = await promised();
+  const [waiting, past] = await Promise.all([promised(), lossStop.history()]);
   const [charges, others, seen] = await Promise.all([taken(), asked(config, now), reviews()]);
-  const counted = [...waiting, ...others, ...charges.map((charge) => ({ charge, found: commitment.counts(charge, config, now) })).filter(({ found }) => found)
+  // A request's day counts once, by its charge where that counts.
+  const counting = new Set(charges.filter((charge) => commitment.counts(charge, config, now)).map((charge) => charge.key));
+  const counted = [...waiting, ...others.filter((one) => !counting.has(one.key)), ...charges.map((charge) => ({ charge, found: commitment.counts(charge, config, now) })).filter(({ found }) => found)
     .map(({ charge, found }) => ({ key: charge.key, kind: charge.kind, booking_id: charge.booking_id, day_id: charge.day_id, cents: charge.cents, why: found.why, until: found.until, disputed: charge.disputed }))]
     .map((one) => ({ ...one, risk_cents: commitment.atRisk(one, config) }));
-  const losses = charges.map((charge) => ({ payment_id: charge.payment_id, booking_id: charge.booking_id, day_id: charge.day_id, dispute: charge.dispute, cents: charge.disputed ? 0 : commitment.lossOf({ ...charge, dispute: charge.dispute && (charge.dispute_state === 'won' ? 'won' : 'lost') }) })).filter((one) => one.cents > 0);
-  const lossCents = losses.reduce((sum, one) => sum + one.cents, 0);
-  const found = { disputes: charges.filter((charge) => charge.dispute).map((charge) => charge.dispute), loss_cents: lossCents, reviews: seen };
+  const losses = charges.map((charge) => ({ payment_id: charge.payment_id, kind: charge.kind, booking_id: charge.booking_id, day_id: charge.day_id, business_user_id: charge.business_user_id, dispute: charge.dispute,
+    ...commitment.lossesOf({ ...charge, dispute: charge.dispute && (charge.dispute_state === 'won' ? 'won' : 'lost') }) })).filter((one) => one.lost_cents > 0);
+  const total = (key) => losses.reduce((sum, one) => sum + one[key], 0);
+  const lossCents = total('loss_cents');
+  // Remembered at once, by whoever sees it first: a step that takes money, the clock or staff's page.
+  const history = await lossStop.note(past, { loss_cents: lossCents, recovered_cents: total('recovered_cents'), limit_cents: config.max_loss_cents, losses });
+  const found = { disputes: charges.filter((charge) => charge.dispute).map((charge) => charge.dispute), loss_cents: lossCents, reviews: seen, remembered: history[0] || null };
   const stopped = commitment.stops(found, config, now);
   const outstanding = counted.reduce((sum, one) => sum + one.risk_cents, 0);
   const closed = !config.on || config.missing.length > 0;
-  return { config, counted, losses, found, stopped, reviews: seen, outstanding_cents: outstanding, loss_cents: lossCents, ceiling_cents: commitment.ceiling(config),
+  return { config, counted, losses, lost_cents: total('lost_cents'), recovered_cents: total('recovered_cents'), history, found, stopped, reviews: seen, outstanding_cents: outstanding, loss_cents: lossCents, ceiling_cents: commitment.ceiling(config),
     state: closed ? 'closed' : stopped.length || outstanding >= commitment.ceiling(config) ? 'paused' : 'open',
     reasons: [...(config.on ? [] : ['The founder hasn\'t opened paid routes.']), ...config.missing.map((what) => `Missing: ${what}.`), ...stopped.map((one) => one.text),
       ...(!closed && outstanding >= commitment.ceiling(config) ? [`${outstanding > commitment.ceiling(config) ? 'More is at risk than there is room for' : 'At risk is all there is room for'}, ${rules.formatReceipt(commitment.ceiling(config))}.`] : [])] };
@@ -205,19 +222,30 @@ async function exposure() {
   const now = await standing();
   const { config } = now;
   const newest = now.reviews[0] || null;
-  // Whether the founder's date, set now, would open it: a stop from after the newest review needs a review of its own first.
-  const covers = Boolean(now.stopped.length && newest) && !commitment.stops(now.found, { ...config, reopened_at: Date.now() }).length;
+  // Whether only the founder's date is missing. Never said of a loss, which no review clears: each stop says itself what it needs.
+  const covers = now.stopped.length > 0 && now.stopped.every((stop) => stop.key === 'dispute' && stop.needs === 'founder');
   // What somebody has to see comes first, however small it is: a bank that hasn't answered, then disputes, then other claims.
   const first = (one) => (one.claim?.waits_for_bank ? 3 : one.disputed ? 2 : one.claim ? 1 : 0);
   const shown = now.counted.sort((a, b) => first(b) - first(a) || b.risk_cents - a.risk_cents).slice(0, SHOWN)
     .map(({ claim, ...one }) => ({ ...one, disputed: one.disputed === true, waits_for_bank: claim?.waits_for_bank === true, claimed_at: claim?.since || null }));
   return { state: now.state, reasons: now.reasons, set: config.set, named_set: config.named, funding: config.funding, room_cents: now.state === 'open' ? now.ceiling_cents - now.outstanding_cents : 0,
-    outstanding_cents: now.outstanding_cents, loss_cents: now.loss_cents, extra_cents: config.extra_cents, counted: shown, counted_total: now.counted.length, losses: now.losses,
+    outstanding_cents: now.outstanding_cents, loss_cents: now.loss_cents, extra_cents: config.extra_cents, counted: shown, counted_total: now.counted.length,
+    losses: now.losses.filter((one) => one.loss_cents > 0).map(({ business_user_id: _crew, ...one }) => ({ ...one, cents: one.loss_cents })),
+    // Six things that are never one: what was lost, what came back, what is left of the limit, what is at risk, what can be used, and each stop.
+    loss: { lost_cents: now.lost_cents, recovered_cents: now.recovered_cents, loss_cents: now.loss_cents, limit_cents: config.max_loss_cents, left_cents: Math.max(0, config.max_loss_cents - now.loss_cents),
+      history: now.history.map(({ id: _id, ...one }) => one) },
+    usable_cents: now.ceiling_cents,
     stops: now.stopped, review: newest, review_covers_stops: covers, review_waits_for_founder: covers, review_fields: commitment.REVIEW, next_review: newest?.next_review || null,
     limits: config.limits && { reserve_cents: config.limits.funded_cents, max_outstanding_cents: now.ceiling_cents, contingency_cents: config.limits.protected_cents, max_loss_cents: config.max_loss_cents } };
 }
 
-/** POST /exposure/review { cause, remedy, decision, next_review }: whole or not at all. It opens nothing by itself. */
+/** The clock's minute: the loss stop is written down also while nobody reserves, and while paid days are closed. */
+async function run() {
+  const before = (await lossStop.history())[0]?.state || null;
+  return { loss_stop_changes: Number(((await standing()).history[0]?.state || null) !== before) };
+}
+
+/** POST /exposure/review { cause, remedy, decision, next_review }: whole or not at all. It opens nothing by itself, and no loss at all. */
 async function review(userId, body = {}) {
   const said = Object.fromEntries(Object.keys(commitment.REVIEW).map((key) => [key, String(body[key] || '').trim().slice(0, 2000)]));
   const [missing] = commitment.missingIn(said);
@@ -226,11 +254,12 @@ async function review(userId, body = {}) {
   const now = await standing();
   const first = [...now.losses, ...now.counted].find((one) => one.day_id)?.day_id || (await supabaseAdmin.from('CrewDay').select('id').eq('kind', 'offer').order('created_at', { ascending: false }).limit(1).maybeSingle()).data?.id;
   if (!first) throw new CrewDayError(409, 'NOTHING_TO_REVIEW', 'There is no Crew Day to review yet.');
-  const all = [...new Set((await taken()).map((charge) => charge.dispute).filter(Boolean))];
+  // Exactly the disputes this reading found: one that arrives while the review is written needs its own.
+  const all = [...new Set(now.found.disputes)];
   const { error } = await supabaseAdmin.from('CrewDayEvent').insert({ crew_day_id: first, actor_user_id: userId, actor_role: 'operator', kind: REVIEWED, visible_to: 'operator',
     data: { ...said, disputes: all, loss_cents: now.loss_cents, outstanding_cents: now.outstanding_cents, funding: now.config.funding } });
   if (error) throw store.unavailable(REVIEWED, error);
   return exposure();
 }
 
-module.exports = { take, mustBeOpen, olderWay, mustNotBeStopped, mayMove, view, exposure, review };
+module.exports = { take, mustBeOpen, olderWay, mustNotBeStopped, mayMove, view, exposure, review, run };

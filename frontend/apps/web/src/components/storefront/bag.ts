@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { formatCents } from '@/components/money/money';
 import type { BusinessLocation, PublicCatalogItem } from '@pantopus/api';
 import type { BuyerOrder, ModifierGroup, OrderLineInput, OrderWayIn } from '@pantopus/api/endpoints/storefrontOrders';
 
@@ -20,6 +21,9 @@ export interface BagLine {
 /** A slot to pick it up in (Phase C1), as the server's list gives it. `end` is null for one a link asked for, not yet looked up. */
 export interface BagPickup { start: string; end: string | null }
 
+/** "Saturday harvest box is $42.00 now", and what it was: as the server says it of a suggestion. */
+export interface PriceMove { title: string; line: string | null }
+
 export interface Bag {
   lines: BagLine[];
   /** A mail coupon brought here, or picked in the bag: its delivery. */
@@ -32,6 +36,8 @@ export interface Bag {
   locationId: string | null;
   /** What Pantopus said this bag costs when it suggested it, until something in the bag changes. */
   seenCents: number | null;
+  /** What costs more or less than when it was ordered before ("Order again"), until something in the bag changes. */
+  changed: PriceMove | null;
   /** They count on a coupon here: an offer brought them, or one came off this bag. Until they take it off themselves. */
   expectsLess: boolean;
   /** What they said yes to without their coupon: that total, place and pickup time. Anything else is asked again. */
@@ -40,7 +46,9 @@ export interface Bag {
 
 const MAX_LINES = 40;
 export const MAX_QUANTITY = 99;
-const EMPTY: Bag = { lines: [], offerDeliveryId: null, wayIn: null, pickup: null, locationId: null, seenCents: null, expectsLess: false, agreedTo: null };
+const EMPTY: Bag = { lines: [], offerDeliveryId: null, wayIn: null, pickup: null, locationId: null, seenCents: null, changed: null, expectsLess: false, agreedTo: null };
+// What was said of its price is over once the bag is another one.
+const UNSAID = { seenCents: null, changed: null };
 const PREFIX = 'pantopus.bag.';
 const KEPT_FOR_MS = 14 * 24 * 60 * 60 * 1000;
 const storageKey = (businessId: string) => `${PREFIX}${businessId}`;
@@ -68,6 +76,7 @@ function parse(text: string | null): Bag {
     const pickup = start && Number.isFinite(startMs) && (end === null || startMs > Date.now()) ? { start, end } : null;
     return { lines, offerDeliveryId: typeof kept.offerDeliveryId === 'string' ? kept.offerDeliveryId : null, wayIn: kept.wayIn ?? null, pickup,
       locationId: typeof kept.locationId === 'string' ? kept.locationId : null, seenCents: Number.isInteger(kept.seenCents) ? kept.seenCents! : null,
+      changed: typeof kept.changed?.title === 'string' ? { title: kept.changed.title, line: typeof kept.changed.line === 'string' ? kept.changed.line : null } : null,
       // An offer brought them, also in a bag from before this was written down.
       expectsLess: kept.expectsLess === true || typeof kept.offerDeliveryId === 'string', agreedTo: typeof kept.agreedTo === 'string' ? kept.agreedTo : null };
   } catch {
@@ -132,14 +141,14 @@ export function addToBag(businessId: string, line: NewLine, wayIn: OrderWayIn | 
   const lines = same
     ? now.lines.map((l) => (l.key === key ? { ...l, quantity: Math.min(MAX_QUANTITY, l.quantity + line.quantity) } : l))
     : [...now.lines, { key, itemId: line.itemId, name: line.name, quantity: Math.min(MAX_QUANTITY, line.quantity), optionIds, note }];
-  save(businessId, { ...now, lines, seenCents: null, wayIn: now.lines.length ? now.wayIn ?? wayIn : wayIn });
+  save(businessId, { ...now, lines, ...UNSAID, wayIn: now.lines.length ? now.wayIn ?? wayIn : wayIn });
   return true;
 }
 
 export function setQuantity(businessId: string, key: string, quantity: number): void {
   change(businessId, (bag) => ({
     ...bag,
-    seenCents: null,
+    ...UNSAID,
     lines: quantity <= 0 ? bag.lines.filter((l) => l.key !== key) : bag.lines.map((l) => (l.key === key ? { ...l, quantity: Math.min(MAX_QUANTITY, quantity) } : l)),
   }));
 }
@@ -173,7 +182,7 @@ export function changeLine(businessId: string, key: string, to: { quantity: numb
     const next = { ...old, key: lineKey(old.itemId, to.optionIds, note), quantity: to.quantity, optionIds: to.optionIds, note };
     const twin = bag.lines.find((l) => l.key === next.key && l.key !== key);
     const quantity = Math.min(MAX_QUANTITY, to.quantity + (twin?.quantity ?? 0));
-    return { ...bag, seenCents: null, lines: bag.lines.filter((l) => l !== twin).map((l) => (l === old ? { ...next, quantity } : l)) };
+    return { ...bag, ...UNSAID, lines: bag.lines.filter((l) => l !== twin).map((l) => (l === old ? { ...next, quantity } : l)) };
   });
 }
 
@@ -183,7 +192,7 @@ export function setPickup(businessId: string, pickup: BagPickup | null): void {
 
 /** Another location has hours and pickup times of its own, so the time is chosen again. */
 export function setLocation(businessId: string, locationId: string): void {
-  change(businessId, (bag) => ({ ...bag, locationId, pickup: null, seenCents: null }));
+  change(businessId, (bag) => ({ ...bag, locationId, pickup: null, ...UNSAID }));
 }
 
 /** The bag is what Pantopus suggested, whatever opened the page when it was begun. */
@@ -194,6 +203,11 @@ export function setWayIn(businessId: string, wayIn: OrderWayIn): void {
 /** The price a suggestion was shown with, once its things are in the bag. */
 export function setSeen(businessId: string, seenCents: number | null): void {
   change(businessId, (bag) => ({ ...bag, seenCents }));
+}
+
+/** The prices that moved since these things were ordered before. */
+export function setChanged(businessId: string, changed: PriceMove | null): void {
+  change(businessId, (bag) => ({ ...bag, changed }));
 }
 
 /** Whether the bag already holds just these things. */
@@ -219,16 +233,36 @@ export function contentsOf(bag: Bag): string {
   return `${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
 }
 
-/** "Order again": the same things back in the bag. What isn't sold any more is said there. */
+/** An earlier order's things as "Order again" asks for them: by their names then, and what one of each cost. */
+export interface AgainLine extends NewLine { optionIds: string[]; note: string; each: number }
+
+const AGAIN = 'pantopus.again';
+const AGAIN_FOR_MS = 10 * 60 * 1000;
+let againHere: { businessId: string; at: number; lines: AgainLine[] } | null = null;
+
+/** "Order again": the shop's page takes it up as it opens with `?bag=1`. The bag there stays as it is until its person says so. */
 export function reorder(order: BuyerOrder): void {
-  save(order.business.id, EMPTY);
-  for (const line of order.items) {
-    if (!line.catalog_item_id) continue;
-    addToBag(order.business.id, {
-      itemId: line.catalog_item_id, name: line.name, quantity: line.quantity,
+  againHere = {
+    businessId: order.business.id, at: Date.now(),
+    // A thing that was deleted since has no id any more: it is still named.
+    lines: order.items.map((line) => ({
+      itemId: line.catalog_item_id ?? `gone-${line.id}`, name: line.name, quantity: line.quantity,
       optionIds: (line.selected_modifiers ?? []).map((option) => option.option_id), note: line.item_note ?? '',
-    }, 'reorder');
-  }
+      each: line.unit_price_cents + (line.modifiers_cents ?? 0),
+    })),
+  };
+  // Also through a sign-in or a reload on the way there.
+  try { window.sessionStorage.setItem(AGAIN, JSON.stringify(againHere)); } catch { /* This page still knows it. */ }
+}
+
+/** What "Order again" asked for at this shop, once. */
+export function takeAgain(businessId: string): AgainLine[] | null {
+  let asked = againHere;
+  try { asked = JSON.parse(window.sessionStorage.getItem(AGAIN) || 'null') ?? asked; } catch { /* What this page knows. */ }
+  if (asked?.businessId !== businessId) return null;
+  againHere = null;
+  try { window.sessionStorage.removeItem(AGAIN); } catch { /* It ends by itself. */ }
+  return Date.now() - asked.at < AGAIN_FOR_MS && Array.isArray(asked.lines) && asked.lines.length ? asked.lines : null;
 }
 
 export const linesFor = (lines: BagLine[]): OrderLineInput[] => lines.map((line) => ({
@@ -295,6 +329,17 @@ export function shownLine(line: BagLine, catalog: PublicCatalogItem[], locationI
     cents: each == null ? null : each * line.quantity,
     problem: !item || item.is_orderable !== true ? 'gone' : !soldAt(item, locationId) ? 'not_here' : item.in_stock === false ? 'sold_out' : !optionsOk(item.modifiers, line.optionIds) ? 'options_changed' : null,
   };
+}
+
+/** Which of an earlier order's things have another price by now, options included; null when none has. */
+export function priceMoves(lines: AgainLine[], catalog: PublicCatalogItem[]): PriceMove | null {
+  const moved = lines.flatMap((line) => {
+    const now = shownLine({ ...line, key: '', quantity: 1 }, catalog);
+    return !now.problem && now.cents !== null && now.cents !== line.each ? [{ name: now.name, now: formatCents(now.cents), was: formatCents(line.each) }] : [];
+  });
+  if (!moved.length) return null;
+  if (moved.length === 1) return { title: `${moved[0].name} is ${moved[0].now} now`, line: `It was ${moved[0].was} when you ordered it.` };
+  return { title: `${moved.length} prices changed since you ordered`, line: moved.map((one) => `${one.name} is ${one.now}, it was ${one.was}.`).join(' ') };
 }
 
 export function useShownLines(bag: Bag, catalog: PublicCatalogItem[], locationId: string | null): ShownLine[] {

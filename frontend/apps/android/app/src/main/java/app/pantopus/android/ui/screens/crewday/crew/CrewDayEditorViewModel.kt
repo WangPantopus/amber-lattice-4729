@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayJobDto
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOptionDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPilotDto
 import app.pantopus.android.data.api.models.crewday.CrewDayTemplateDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
@@ -245,7 +246,7 @@ class CrewDayEditorViewModel
         ) {
             val form =
                 day?.let { CrewDayForm.of(it, repeat = dayId == null) }
-                    ?: CrewDayForm.blank(list, list.requests.firstOrNull { it.id == requestId })
+                    ?: CrewDayForm.blank(list, list.requests.firstOrNull { it.id == requestId }).within(list.pilot)
             val open = dayId != null && (day?.status == "open" || day?.status == "in_progress")
             val fresh =
                 CrewDayEditorUi(
@@ -263,6 +264,13 @@ class CrewDayEditorViewModel
             _state.value = CrewDayUiState.Loaded(typed ?: fresh)
             readJobs()
         }
+
+        /** A blank form's usual hours, or those of the first paid days where the usual ones don't fit. */
+        private fun CrewDayForm.within(pilot: CrewDayPilotDto?): CrewDayForm =
+            pilot
+                ?.takeIf { it.on && it.takesPart && it.from.isNotEmpty() && it.to.isNotEmpty() && !it.holds(windowStart, windowEnd) }
+                ?.let { copy(windowStart = it.from, windowEnd = it.to) }
+                ?: this
 
         private fun line(option: CrewDayOptionDto) =
             CrewDayPriceLine(nextKey++, option.id, option.label, crewDollarsTyped(option.priceCents), option.needsLook, option.usualItemId)

@@ -317,14 +317,9 @@ struct CrewDayMoneyCard: View {
                 )
             }
             .accessibilityElement(children: .combine)
-            CrewDayRows(rows: [
-                .init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents)),
-                .init(
-                    // One percent isn't true for homes that pay different rates.
-                    label: money.feePct > 0 && !money.feeMixed ? "Pantopus fee (\(money.feePct.formatted())% before tax)" : "Pantopus fee",
-                    value: CrewDayMoney.text(-money.feeCents)
-                )
-            ])
+            CrewDayRows(rows: [.init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents))] + CrewDayFees.rows(money))
+            // Each rate in the server's words: who pays the card's fee goes with it.
+            ForEach(money.rates, id: \.self) { CrewDayWords(text: $0.text, isQuiet: true) }
             Divider().overlay(Theme.Color.appBorder)
             if real.isEmpty {
                 CrewDayWords(text: "Nothing is collected until the work is done and reviewed.", isQuiet: true)
@@ -332,6 +327,22 @@ struct CrewDayMoneyCard: View {
                 CrewDayRows(rows: real)
             }
         }
+    }
+}
+
+/// What isn't the crew's, never the card's fee under Pantopus's name.
+private enum CrewDayFees {
+    static func rows(_ money: CrewDayMoneyDTO) -> [CrewDayRows.Row] {
+        // One percent isn't true for homes that pay different rates, and before the first home nobody knows which it will be.
+        let rate = money.homes > 0 && money.feePct > 0 && !money.feeMixed ? " (\(money.feePct.formatted())% before tax)" : ""
+        if let commission = money.commissionCents, let card = money.cardFeeCents {
+            let own = CrewDayRows.Row(label: "Pantopus fee\(rate)", value: CrewDayMoney.text(-commission))
+            return card > 0 ? [own, .init(label: "Card fees", value: CrewDayMoney.text(-card))] : [own]
+        }
+        // Added up by the server. Only from homes that Pantopus brought is all of it Pantopus's, which pays for the card there.
+        let isPantopusOnly = !money.rates.isEmpty && money.rates.allSatisfy { $0.basis == "pantopus" }
+        let label = isPantopusOnly || money.feeCents == 0 ? "Pantopus fee\(rate)" : "Pantopus fee and card fees"
+        return [.init(label: label, value: CrewDayMoney.text(-money.feeCents))]
     }
 }
 
