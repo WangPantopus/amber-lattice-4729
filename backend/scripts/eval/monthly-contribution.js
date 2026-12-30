@@ -26,7 +26,13 @@
  * kind, state, charged, refunded}. Refunds are cumulative. Use settled monthly payments
  * and their settled upgrade differences. A failed attempt has zero charged and refunded.
  * Keep Home+, advertising and physical orders out of both sides of this comparison.
- * payouts [{id, account, volume, settled}] and payoutRates {account, event, volume_bps}
+ * payouts [{id, account, volume, settled, newSingleMerchant}] and payoutRates {account, event, volume_bps}
+ * Optional payoutReview [{account, events, volume, instantExtra?, direct?}] per recipient.
+ * instantExtra is the incremental monthly cost at the same cadence and seller proceeds.
+ * direct requires sameTerms (amounts, fee bearer, tax, reporting and dispute liability),
+ * sameSellerNet and incremental monthly costs for processing, onboarding, support, reporting,
+ * refunds, disputes, recovery and migration. Include residual bank costs in processing.
+ * Leave an unsupported option absent. Neither comparison changes observed expenses.
  * costs [{id, kind, amount}] excluding the bank events above, plus settledMail, recoveries and fixed.
  * Mark reconciled and aiReconciled true only after matching all ledgers, including unpaid activity.
  * Optional aiReview {requestCount, calls}: one row per logged turn, including unpaid work,
@@ -72,30 +78,74 @@ function once(rows, by = (row) => row.id) {
   return [...entries.values()];
 }
 
+// Reprice the remaining volume so rounding cannot create a saving.
+function avoidedCosts(group, { rates, byVolume, volume }) {
+  const events = sum(group, row => row.events);
+  const weekly = sum(group, row => Math.min(row.events, 4));
+  const moved = sum(group, row => row.volume);
+  const avoided = group.length * rates.account + byVolume - Math.round((volume - moved) * rates.volume_bps / 10000);
+  return {
+    accounts: group.length, events, volume: moved,
+    breakEven: avoided + events * rates.event, weeklyBreakEven: avoided + weekly * rates.event,
+  };
+}
+
+// An account with any legacy or shared payout stays on the existing route.
+// Compare each option independently. Savings from fewer bank events cannot
+// also be credited to removing those events through a direct charge.
+function alternatives(accounts, review, bank) {
+  const rows = once(review, row => row.account);
+  const costs = ['processing', 'onboarding', 'support', 'reporting', 'refunds', 'disputes', 'recovery', 'migration'];
+  const direct = [];
+  const instant = [];
+  for (const row of rows) {
+    const paid = accounts.get(row.account);
+    check(paid && paid.events === row.events && paid.volume === row.volume, 'Payout review and bank events disagree');
+    if (row.instantExtra != null) instant.push(amount(row.instantExtra));
+    const option = row.direct;
+    if (!paid.single || option?.sameTerms !== true || option.sameSellerNet !== true
+      || costs.some(field => option[field] == null)) continue;
+    direct.push({ ...paid, expense: sum(costs, field => option[field]) });
+  }
+  const ceiling = avoidedCosts(direct, bank);
+  const expense = sum(direct, row => row.expense);
+  return {
+    modeled: true, reviewedAccounts: rows.length, excludedFromDirect: accounts.size - direct.length,
+    instant: instant.length ? { accounts: instant.length, extra: sum(instant, value => value) } : null,
+    direct: direct.length ? {
+      ...ceiling, expense, savingsVsCurrent: ceiling.breakEven - expense,
+      savingsVsFourWeeks: ceiling.weeklyBreakEven - expense,
+    } : null,
+  };
+}
+
 // Count bank events independently of claims, ledger transfers and products. Weekly
 // consolidation can only remove events. It cannot remove account or volume costs.
-function payoutComparison(events, rates) {
+function payoutComparison(events, rates, review) {
   const paid = once(events);
   const accounts = new Map();
   for (const row of paid) {
     check(row.settled === true && amount(row.volume) > 0, 'Expected settled bank events');
     const account = key(row.account);
-    accounts.set(account, (accounts.get(account) || 0) + 1);
+    const entry = accounts.get(account) || { events: 0, volume: 0, single: true };
+    entry.events += 1;
+    entry.volume += row.volume;
+    if (row.newSingleMerchant !== true) entry.single = false;
+    accounts.set(account, entry);
   }
   const volume = sum(paid, (row) => row.volume);
   const byVolume = Math.round(amount(volume * amount(rates.volume_bps)) / 10000);
   const accountCost = amount(accounts.size * amount(rates.account));
   const byEvent = amount(paid.length * amount(rates.event));
-  const weeklyEvents = sum([...accounts.values()], (count) => Math.min(4, count));
+  const weeklyEvents = sum([...accounts.values()], (row) => Math.min(4, row.events));
   const current = amount(accountCost + byEvent + byVolume);
   // Compare only accounts consisting entirely of new, single-merchant sales.
   // This is a ceiling before residual costs and liability, never booked as income.
-  const excluded = new Set(paid.filter((row) => row.newSingleMerchant !== true).map((row) => row.account));
-  const eligible = paid.filter((row) => !excluded.has(row.account));
-  const volumeEligible = sum(eligible, (row) => row.volume);
-  const directCeiling = (accounts.size - excluded.size) * rates.account + eligible.length * rates.event
-    + Math.round(volumeEligible * rates.volume_bps / 10000);
+  const eligible = [...accounts.values()].filter(row => row.single);
+  const bank = { rates, byVolume, volume };
+  const directCeiling = avoidedCosts(eligible, bank).breakEven;
   return { accounts: accounts.size, events: paid.length, volume, accountCost, byVolume, byEvent,
+    ...(review === undefined ? {} : { alternatives: alternatives(accounts, review, bank) }),
     current, directCeiling, fourWeeks: current - (paid.length - weeklyEvents) * rates.event };
 }
 
@@ -281,7 +331,7 @@ function monthly(statement) {
   const usage = statement.aiReview ? activity(statement.aiReview, byNeed, aiCost) : null;
   if (usage && !usage.reconciled) unknown.add('ai');
   const plans = locationTotals(statement.locations, statement.planReview, charges);
-  const payouts = payoutComparison(statement.payouts, statement.payoutRates);
+  const payouts = payoutComparison(statement.payouts, statement.payoutRates, statement.payoutReview);
   const fees = sum(charges, (row) => row.earnedFee);
   const revenue = amount(fees + plans.collected + amount(statement.settledMail));
   const expense = amount(payouts.current + sum(Object.values(costs), (v) => v));
