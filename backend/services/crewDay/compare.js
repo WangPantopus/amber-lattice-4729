@@ -6,6 +6,8 @@
  *  - A saving is said only when all of it is true at that moment: the crew confirmed that its catalog service is the same work and
  *    whether tax is in that price, the service is published with one fixed price, both totals are what a home would pay, the day's is
  *    lower, and the day still takes homes. Otherwise a home reads no saving and not why; the crew reads why (`usualOf`).
+ *  - Where the crew's word is that sales tax comes on top of its catalog price, no total by itself is known yet (`totalKnown`): homes read no
+ *    saving, and the crew reads that. The way there stays.
  *  - It is conditional until everybody may know that the day goes ahead (./publicly.js).
  *  - By itself stays possible, whatever becomes of the day: the crew's own booking page for the service, or a message that nobody
  *    has sent yet. Neither books, holds or tells anything, and neither names a home, a street or how the day is doing.
@@ -100,6 +102,13 @@ function alone(item, tax, day) {
   return added && !paidOnline(item) ? { cents: item.price_cents + Math.round((item.price_cents * rate) / 10000), with_tax: true } : { cents: item.price_cents, with_tax: rate > 0 && !added };
 }
 
+/**
+ * Whether what a home pays by itself is known to the cent. Tax inside the price, no tax, and a price that is paid whole online are. Tax that is
+ * added isn't: nobody has shown yet that this service has the day's own rate and rounding at that home.
+ * THE ONE PLACE where a tax lookup for the home's address can say so later. What the crew answered is kept, so nobody is asked again then.
+ */
+const totalKnown = (item, tax, day) => !(day.tax_rate_bp > 0 && tax === 'added') || paidOnline(item);
+
 /** Where the comparison of one price stands: { state, item, cents, with_tax }, or null when the crew picked no catalog service. */
 function stateOf(option, day, items) {
   if (option.needs_look || !option.price_cents || !option.usual_item_id) return null;
@@ -111,6 +120,7 @@ function stateOf(option, day, items) {
   if (!require('./days').taxSaid(day)) return { state: 'tax', item };
   if (!option.same) return { state: 'confirm', item };
   if (option.same.mark !== markOf(option, day, item)) return { state: 'changed', item };
+  if (!totalKnown(item, option.same.tax, day)) return { state: 'tax_added', item, tax: option.same.tax };
   const total = alone(item, option.same.tax, day);
   return { state: total.cents > option.price_cents ? 'shown' : 'not_lower', item, tax: option.same.tax, ...total };
 }
@@ -148,7 +158,8 @@ function saving(option, day, stand) {
 /** The visit by itself for one price option, or for the work as a whole. `listed` false: a home asked for more than the listed price, and nobody knows its total. */
 function way(day, option, stand, crewName, listed = true) {
   const now = option && listed ? stand(option, day) : null;
-  const same = now && ['shown', 'not_lower'].includes(now.state) && now.cents ? now : null;
+  // The same work, and its total where that is known.
+  const same = now && (now.state === 'tax_added' || (['shown', 'not_lower'].includes(now.state) && now.cents)) ? now : null;
   const ahead = day.service_date >= rules.todayIn(day.timezone);
   const dateText = ahead ? rules.formatDay(day.service_date) : null;
   const service = (rules.SERVICES[day.service] || rules.SERVICES.other).label;
@@ -157,10 +168,10 @@ function way(day, option, stand, crewName, listed = true) {
   const path = same?.item.book_url ? `${new URL(same.item.book_url).pathname}${ahead ? `?preferredDay=${day.service_date}` : ''}` : null;
   // The booking page names the catalog price alone: said here how the two belong together.
   const plus = same && same.cents > same.item.price_cents ? `: ${m(same.item.price_cents)} and tax` : same?.with_tax ? ', tax included' : '';
-  const price = same ? `${kind}${m(same.cents)} by itself${plus}. ` : '';
+  const price = same?.cents ? `${kind}${m(same.cents)} by itself${plus}. ` : '';
   return {
     kind: path ? 'book' : 'ask', label: path ? 'Book it by itself' : 'Ask about a visit by itself',
-    text: `${price}${path ? `Pick a time with ${crewName}${dateText ? `, around ${dateText} if you like` : ''}.` : `Write to ${crewName}.`} Nothing is booked yet.`, total_cents: same ? same.cents : null, path,
+    text: `${price}${path ? `Pick a time with ${crewName}${dateText ? `, around ${dateText} if you like` : ''}.` : `Write to ${crewName}.`} Nothing is booked yet.`, total_cents: same?.cents || null, path,
     // Also beside a booking page: where that can't be opened, the question can. It travels in a link, so it has only what the day says
     // in public, the service and the date: never the kind of home, its extras or its quote. The person adds those.
     words: `Hi! Could you do this by itself, without the Crew Day? ${service}${dateText ? `, around ${dateText}` : ''}.`,
@@ -168,9 +179,9 @@ function way(day, option, stand, crewName, listed = true) {
   };
 }
 
-/** Whether this person is shown a way to the crew at all: its page is on, they aren't of the crew, and nobody blocked the other. */
-async function mayGo(day, facts, { userId = null, ofCrew = false } = {}) {
-  return Boolean(facts?.published) && !ofCrew && !(userId && await blockService.isBlocked(userId, day.business_user_id));
+/** Whether anything of the crew's own prices is said to this person: its page is on, and nobody blocked the other. */
+async function maySee(day, facts, userId = null) {
+  return Boolean(facts?.published) && !(userId && await blockService.isBlocked(userId, day.business_user_id));
 }
 
 // ── Whole pages ────────────────────────────────────────────────
@@ -187,12 +198,13 @@ async function quietly(what, day, work) {
 async function forInvitation(day, { facts, viewer = {}, taking, lowest }) {
   const none = { seen: () => ({ compare: null, by_itself: null }), by_itself: null };
   return await quietly('invitation', day, async () => {
-    const [stand, goes] = await Promise.all([read([day]), mayGo(day, facts, viewer)]);
-    const wayOf = (option) => (goes ? way(day, option, stand, facts.name) : null);
+    const [stand, goes] = await Promise.all([read([day]), maySee(day, facts, viewer.userId)]);
+    // The crew itself needs no way to itself.
+    const wayOf = (option) => (goes && !viewer.ofCrew ? way(day, option, stand, facts.name) : null);
     return {
       by_itself: wayOf(lowest),
       seen: (option) => {
-        const both = taking ? saving(option, day, stand) : null;
+        const both = taking && goes ? saving(option, day, stand) : null;
         return { compare: both, by_itself: wayOf(option), ...(both?.certain ? { usual_price_cents: both.by_itself_cents, save_cents: both.save_cents } : {}) };
       },
     };
@@ -212,11 +224,11 @@ async function forVisit(booking, day, { facts, taking }) {
   const pricing = offered && taking && listed;
   return await quietly('visit', day, async () => {
     const option = (day.price_options || []).find((o) => o.id === booking.option_id) || null;
-    const [stand, goes, rowsOf] = await Promise.all([read([day]), mayGo(day, facts, { userId: booking.household_user_id }), pricing ? store.bookingsByDay([day.id]) : null]);
+    const [stand, goes, rowsOf] = await Promise.all([read([day]), maySee(day, facts, booking.household_user_id), pricing ? store.bookingsByDay([day.id]) : null]);
     const rows = rowsOf?.get(String(day.id)) || [];
     // The price it was given may be older than the list's.
     const same = pricing && option?.price_cents === booking.price_cents && !publicly.isFull(day, rows) && publicly.forNew(day, rows).key !== 'closed';
-    return { compare: same ? saving(option, day, stand) : null, by_itself: goes ? way(day, option, stand, facts.name, listed) : null };
+    return { compare: same && goes ? saving(option, day, stand) : null, by_itself: goes ? way(day, option, stand, facts.name, listed) : null };
   }) || none;
 }
 
@@ -226,6 +238,7 @@ const TEXTS = {
   shown: (now, option) => `While the day takes homes, they see ${m(now.cents)} by itself beside your ${m(option.price_cents)}.`,
   confirm: (now) => `Is this the same work as ${now.item.name} in your catalog? Homes see no saving until you say so.`,
   changed: () => 'Something changed since you confirmed it. Homes see no saving until you look again.',
+  tax_added: () => 'Homes can\'t compare yet, because tax is added to your catalog price. We show it once tax is looked up for each home.',
   not_lower: () => 'Your catalog price isn\'t higher than this one, so there is no saving to show.',
   not_fixed: () => 'That catalog price is a range or by the hour. Only one fixed price can be compared.',
   gone: () => 'That service isn\'t in your published catalog now.',
