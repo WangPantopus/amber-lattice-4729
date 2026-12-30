@@ -86,6 +86,17 @@ internal fun StorefrontItemSheet(
     val choices = picked.toSet()
     val missing = item.missing(choices)
     val line = item.line(choices, note, quantity)
+    // On a shop's own page; over the bag and over a Moment it is said there.
+    val onItsPage = isOnItsPage(before, businessName)
+    val soldOut = item.isSoldOutHere(onItsPage)
+    val groups: @Composable () -> Unit = {
+        item.choices.filter { !it.options.isNullOrEmpty() }.forEach { group ->
+            ChoiceGroup(group, choices) { option -> picked = item.choosing(choices, group, option).toList() }
+        }
+    }
+    val watch: @Composable () -> Unit = {
+        if (onItsPage) StorefrontWatchItem(item, WatchChoice(line.optionIds, missing?.name), onClose = onDismiss, choices = groups)
+    }
     ModalBottomSheet(
         modifier = Modifier.sheetKeyboardRules(),
         onDismissRequest = onDismiss,
@@ -125,9 +136,12 @@ internal fun StorefrontItemSheet(
                 }
                 item.description?.let { Text(it, color = palette.textSecondary, fontSize = 14.sp, lineHeight = 20.sp) }
                 item.onlyAt?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
-                item.choices.filter { !it.options.isNullOrEmpty() }.forEach { group ->
-                    ChoiceGroup(group, choices) { option -> picked = item.choosing(choices, group, option).toList() }
+                if (soldOut) {
+                    watch()
+                    SoldOutHere(onDismiss)
+                    return@Column
                 }
+                groups()
                 PantopusTextField(
                     label = "Anything to add? (optional)",
                     value = note,
@@ -176,6 +190,8 @@ internal fun StorefrontItemSheet(
                     minHeight = 52.dp,
                     modifier = Modifier.fillMaxWidth().testTag("storefront.itemSheet.add"),
                 )
+                // Under the button, so that it stands where it did.
+                watch()
             }
             LocalSavedProducts.current?.notice?.let { words ->
                 Toast(
@@ -185,6 +201,31 @@ internal fun StorefrontItemSheet(
             }
         }
     }
+}
+
+private fun isOnItsPage(
+    before: BagLine?,
+    businessName: String?,
+): Boolean = before == null && businessName == null
+
+private fun StorefrontItem.isSoldOutHere(onItsPage: Boolean): Boolean = onItsPage && !inStock
+
+/** What is left to do where an item can't be ordered: the way to the rest of the shop. */
+@Composable
+private fun SoldOutHere(onDismiss: () -> Unit) {
+    Text(
+        "Sold out right now",
+        color = commercePalette.text,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.testTag("storefront.itemSheet.soldOut"),
+    )
+    CommerceButton(
+        title = shopOnThisPage()?.let { "See what else ${it.name} has" } ?: "Close",
+        onClick = onDismiss,
+        minHeight = 52.dp,
+        modifier = Modifier.fillMaxWidth().testTag("storefront.itemSheet.seeRest"),
+    )
 }
 
 @Composable

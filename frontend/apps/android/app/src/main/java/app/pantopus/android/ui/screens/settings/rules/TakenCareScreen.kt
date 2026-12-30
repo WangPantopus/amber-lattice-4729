@@ -196,7 +196,8 @@ fun TakenCareScreen(
         CareQuestion(
             AICareConfirmDto(
                 "Pause everything?",
-                "Weekly and repeating plans, pickup reminders, check-backs, plan alerts and forecast checks for your plans stop. " +
+                "Weekly and repeating plans, pickup reminders, check-backs, plan alerts, " +
+                    "forecast checks for your plans and shop watches stop. " +
                     "Your briefings stay on. What is already posted stays up.",
                 "Pause all",
                 "Not now",

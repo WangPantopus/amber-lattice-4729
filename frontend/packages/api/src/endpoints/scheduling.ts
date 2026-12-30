@@ -645,6 +645,7 @@ export function rsvpBooking(
 export function createRecurringBookings(
   data: {
     event_type_id: string;
+    client_request_id?: string;
     sessions: string[];
     invitee_name?: string;
     invitee_email?: string;
@@ -652,7 +653,11 @@ export function createRecurringBookings(
   },
   owner?: SchedulingOwnerRef,
 ) {
-  return post<{ bookings: Booking[] }>(
+  return post<{
+    recurrenceGroupId: string;
+    created: Booking[];
+    failed: { start: string; error: string; message: string }[];
+  }>(
     `${ownerBase(owner)}/bookings/recurring`,
     {
       ...ownerParams(owner),

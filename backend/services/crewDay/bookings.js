@@ -542,12 +542,14 @@ async function reserve(bookingId, who, body = {}) {
   // One of the same home that still runs is another tap: that one goes on, and this one hears so.
   await claims().mustBeSettled(booking.id, 'home');
   const letGo = (mark) => claims().giveBack(booking.id, 'home', mark);
-  const mark = await paidRoutes.take({ key: `home:${booking.id}`, cents: booking.price_cents, letGo,
+  const mark = await paidRoutes.take({ key: `home:${booking.id}`, cents: booking.price_cents, letGo, about: { day, booking },
     claim: () => claims().write(booking.id, 'home', (now) => now.status === 'price_offered' && now.quote_no === booking.quote_no) });
   try {
-    pilot.mustTake('household', day, booking);
+    // Read again: whoever was on duty may have withdrawn since this page was opened.
+    pilot.mustTake('household', await store.getDay(day.id), booking);
   } catch (err) {
     await letGo(mark);
+    if (err.gate) require('./checks').refused({ day, booking, gate: err.gate });
     throw err;
   }
   let reserved;

@@ -409,7 +409,11 @@ async function endForCoupon(order, why) {
   }
 }
 
-/** What is known of its card and coupon once it ended: never a word on money or a coupon that wasn't confirmed. */
+/**
+ * What a checkout that ended over its coupon answers. The coupon is refused only once the card and the coupon are both known to be
+ * settled: the bags drop it then. Until that (no word from the bank, a hold not let go yet) it is a payment in progress, for as often
+ * as it is asked: the coupon is still this order's, and nothing in the bag changes.
+ */
 async function couponEndedError(order) {
   const { readRedemption } = require('../coupons/offerRedemptions');
   const [payment, redemption] = await Promise.all([
@@ -418,8 +422,12 @@ async function couponEndedError(order) {
   ]);
   // No payment was ever started, or its hold is confirmed gone. One that is named and can't be found is not known.
   const status = order.payment_id ? payment?.payment_status : 'canceled';
-  const card = status === 'canceled' ? 'Nothing was charged.' : status === 'refunded_full' ? 'Your payment went back to your card.'
-    : "We're still settling your card. Open the order to see how it stands.";
+  const settled = ['canceled', 'refunded_full'].includes(status) && redemption && redemption.status !== 'reserved';
+  if (!settled) {
+    return fail(409, 'PAYMENT_IN_PROGRESS', "We're still settling your card for this order, and your coupon with it. Try again in a moment, or open the order to see how it stands.",
+      { details: { order_id: order.id } });
+  }
+  const card = status === 'canceled' ? 'Nothing was charged.' : 'Your payment went back to your card.';
   const saved = redemption?.status === 'clipped' ? ' Your coupon stays saved.' : '';
   return fail(409, 'COUPON_INVALID', `Your coupon can't be used for a later pickup time yet. ${card}${saved}`,
     { details: { reason: 'not_for_later', order_id: order.id } });
@@ -535,6 +543,11 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
       if (!views.RELEASED.includes(now.status)) return answer(now, 200);
       throw await couponEndedError(now);
     }
+    // It ended that way at an earlier try. The ended order is shown once its card and its coupon are settled, never before.
+    if (earlier.scheduled_for_at && earlier.coupon_redemption_id && views.RELEASED.includes(earlier.status)) {
+      const ended = await couponEndedError(earlier);
+      if (ended.code === 'PAYMENT_IN_PROGRESS') throw ended;
+    }
     if (mode === 'prepaid' && earlier.status === 'pending_payment' && earlier.payment_id) return pickUp(earlier, answer);
     if (!(mode === 'prepaid' && earlier.status === 'pending_payment')) return answer(earlier, 200);
     // Its payment was never started (the first try stopped in between): it is started now, for the order as it was
@@ -575,7 +588,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
     const again = await withTender(earlier, stub, viewer);
     if (again.payment_id) return pickUp(again, answer);
     if (tender.nothingDue(again)) return answer(await sendUnpaid(again, 'replay'), 200);
-    return startCard(again, { ctx, viewer, priced: { wayIn: again.way_in || 'direct', coupon }, basis: again.fee_basis || 'own', answer, status: 200 });
+    return startCard(again, { ctx, viewer, priced: { wayIn: again.way_in || 'business_page', coupon }, basis: again.fee_basis || 'own', answer, status: 200 });
   }
 
   // Gift cards are off for this buyer: one sent all the same is refused, never left out of a total in silence.
@@ -1170,9 +1183,34 @@ async function cancelPaid(order, words, actorId) {
     ended = (noted.ok && noted.order) || moved.order;
   }
   // What a gift card paid of it goes back on the gift card, and its reward to the buyer's punch card.
-  const restBack = await tender.settleClosed(ended);
-  await events.closed(ended, { by: 'business', settled: { card: 'refunded', restBack } }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
+  const { giftBack, reward } = await tender.settleClosedParts(ended);
+  await events.closed(ended, { by: 'business', settled: { card: 'refunded', giftBack, reward } }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
   return ended;
+}
+
+const ENDED_NOTICE = { declined: 'order_declined', expired: 'order_expired', cancelled: 'order_cancelled' };
+
+/**
+ * Orders of the last hour that ended by the shop or by the clock without the buyer having heard: the server stopped between the two. Told now, by
+ * the same steps, with what is known by now of their money. The notice has a key of its own, so nobody hears twice. Not a guest: their email has none.
+ * Answers how many were told.
+ */
+async function sweepUntoldEnds({ now = Date.now() } = {}) {
+  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').in('status', Object.keys(ENDED_NOTICE)).not('placed_at', 'is', null).not('customer_user_id', 'is', null)
+    .gte('closed_at', new Date(now - 60 * 60 * 1000).toISOString()).lte('closed_at', new Date(now - 2 * 60 * 1000).toISOString()).order('closed_at').limit(200);
+  if (error) throw new Error(error.message);
+  // One the buyer called off tells nobody but the shop; one that a refund ended has the refund's own notice.
+  const heard = (data || []).filter((order) => order.status !== 'cancelled' || (order.accepted_at && order.decline_reason !== 'Refunded'));
+  if (!heard.length) return 0;
+  const keyOf = (order) => `${ENDED_NOTICE[order.status]}:${order.id}`;
+  const told = new Set((await shared.readByIds(heard.map(keyOf), (some) => supabaseAdmin.from('Notification').select('idempotency_key').in('idempotency_key', some))).map((row) => row.idempotency_key));
+  const untold = heard.filter((order) => !told.has(keyOf(order)));
+  for (const order of untold) {
+    // eslint-disable-next-line no-await-in-loop -- few, and each settles its money first
+    await events.closed(order, { by: order.status === 'expired' ? 'timeout' : 'business', settled: await payments.settleEnded(order) })
+      .catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
+  }
+  return untold.length;
 }
 
 /** The buyer calls off their own order, only before the business accepts it. */
@@ -1930,6 +1968,7 @@ async function sweepUnsettled({ limit = 50, now = Date.now() } = {}) {
       .catch((err) => { logger.warn('businessOrders.unsettled_sweep_failed', { older, error: err.message }); return 0; });
   }
   // Ended orders that carried a reward or a gift card are settled again too (a step that failed is finished now).
+  await sweepUntoldEnds().catch((err) => logger.warn('businessOrders.untold_ends_failed', { error: err.message }));
   await tender.sweepClosed().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
   await tender.sweepAccepted().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
   // And a sale that never reached the buyer's punch card (no gift card on the order, so nothing above finds it).
@@ -2016,6 +2055,7 @@ async function sweepStale({ limit = 50 } = {}) {
 }
 
 module.exports = {
+  sweepUntoldEnds,
   preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, handOver, counterPayment, newPickupCode, decline, buyerCancel, expire, cancelRefunded, refund,
   quickStockToggle, listForBusiness, viewForBusiness, orderOfBusiness, listMine, orderOfBuyer, orderOfReceipt, viewForBuyer, outlineForGuest, readOrder,
   dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepCoupons, sweepScheduledPrep, sweepStale, pickupSlots, context, lowStock,
