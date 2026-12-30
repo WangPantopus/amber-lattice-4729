@@ -4,6 +4,7 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { formatCents } from '@/components/money/money';
 import type { BusinessLocation, PublicCatalogItem } from '@pantopus/api';
 import type { BuyerOrder, ModifierGroup, OrderLineInput, OrderWayIn } from '@pantopus/api/endpoints/storefrontOrders';
+import { keepShown } from './originMark';
 
 // The bag (Wave D): one for each business, kept in this browser so a reload, or coming back tomorrow, finds it as it was.
 // It holds what was chosen, never what it costs: prices come from the business's page, and the total from the server.
@@ -141,7 +142,9 @@ export function addToBag(businessId: string, line: NewLine, wayIn: OrderWayIn | 
   const lines = same
     ? now.lines.map((l) => (l.key === key ? { ...l, quantity: Math.min(MAX_QUANTITY, l.quantity + line.quantity) } : l))
     : [...now.lines, { key, itemId: line.itemId, name: line.name, quantity: Math.min(MAX_QUANTITY, line.quantity), optionIds, note }];
-  save(businessId, { ...now, lines, ...UNSAID, wayIn: now.lines.length ? now.wayIn ?? wayIn : wayIn });
+  const from = now.lines.length ? now.wayIn ?? wayIn : wayIn;
+  save(businessId, { ...now, lines, ...UNSAID, wayIn: from });
+  keepShown(businessId, from);
   return true;
 }
 

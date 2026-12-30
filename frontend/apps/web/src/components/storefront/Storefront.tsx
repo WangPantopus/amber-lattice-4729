@@ -9,6 +9,7 @@ import type { OrderWayIn, StorefrontCommerce } from '@pantopus/api/endpoints/sto
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { addToBag, bagOf, emptyBag, holdsJust, pickupPlaces, placeFor, priceMoves, setChanged, setCoupon, setLocation, setPickup, setSeen, setWayIn, soldAt, takeAgain, useBag, useShownLines, type AgainLine, type Bag, type ShownLine } from './bag';
+import { keepShown } from './originMark';
 import BagBar from './BagBar';
 import OptionsSheet from './OptionsSheet';
 import ShopNotice from './ShopNotice';
@@ -176,6 +177,8 @@ export default function StorefrontProvider({ business, username, commerce: seen,
   const suggested = useRef<{ itemId: string | null; at?: string | null } | null>(null);
   const elsewhere = useRef(false);
   const wayIn = useCallback((): OrderWayIn => (suggested.current ? 'assistant' : elsewhere.current ? 'elsewhere' : wayInOf(getSource())), [getSource]);
+  // From here on, also if this page is loaded anew (somebody signs in first): the server's word that it showed them this shop.
+  useEffect(() => keepShown(businessId, wayInOf(getSource())), [businessId, getSource]);
   const put = useCallback((item: PublicCatalogItem, quantity: number, optionIds: string[], note: string) => {
     const at = bagOf(businessId).lines.length ? null : suggested.current?.at;
     if (!addToBag(businessId, { itemId: item.id, name: item.name, quantity, optionIds, note }, wayIn())) {
