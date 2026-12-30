@@ -20,6 +20,7 @@ const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
+const { IANAZone } = require('luxon');
 const availabilityService = require('../services/scheduling/availabilityService');
 const { customerAddress, describeBookings, forTeam, serviceNameOf } = require('../services/scheduling/bookingPlace');
 const { moneyFor, moneyShown, waitingToBePaid, cancelText, canCollect, payLinkFor, collectBalance, standingBill, priceOf, cancelOutcome } = require('../services/scheduling/bookingMoney');
@@ -673,34 +674,44 @@ const blockSchema = Joi.object({
 
 // The person's own blocked time that still counts: what hasn't ended, and what repeats. Nobody else ever reads it.
 router.get('/availability/blocks', asyncHandler(async (req, res) => {
-  const { data, error } = await supabaseAdmin
-    .from('AvailabilityBlock')
-    .select('*')
+  res.set('Cache-Control', 'private, no-store');
+  const now = new Date().toISOString();
+  const blocks = await readAllRows((from, to) => supabaseAdmin.from('AvailabilityBlock')
+    .select('*', { count: 'exact' })
     .eq('user_id', req.user.id)
-    .or(`end_at.gte.${new Date().toISOString()},recurrence_rule.not.is.null`)
-    .order('start_at', { ascending: true })
-    .limit(200);
-  if (error) throw error;
-  res.json({ blocks: data || [] });
+    .or(`end_at.gte.${now},recurrence_rule.not.is.null`)
+    .order('start_at').order('id').range(from, to));
+  res.json({ blocks });
 }));
 
 router.post('/availability/blocks', validate(blockSchema), asyncHandler(async (req, res) => {
+  if (!(Date.parse(req.body.end_at) > Date.parse(req.body.start_at))) {
+    return res.status(400).json({ error: 'BAD_INTERVAL', message: 'Choose an end time after the start.' });
+  }
+  if (req.body.timezone && !IANAZone.isValidZone(req.body.timezone)) {
+    return res.status(400).json({ error: 'BAD_TIMEZONE', message: 'Choose a valid time zone.' });
+  }
   // Persist the zone the block was authored in so a RECURRING block expands at the intended
   // wall-clock time across DST (migration 167 §5). Default: the creator's default schedule's
   // timezone — the zone their working hours already live in.
   let timezone = req.body.timezone || null;
   if (!timezone) {
-    const { data: sched } = await supabaseAdmin
+    const { data: sched, error } = await supabaseAdmin
       .from('AvailabilitySchedule')
       .select('timezone')
       .eq('user_id', req.user.id)
       .eq('is_default', true)
       .maybeSingle();
+    if (error) throw error;
     timezone = (sched && sched.timezone) || 'UTC';
+  }
+  const repeat = req.body.recurrence_rule?.trim() || null;
+  if (repeat && !availabilityService.validBlockRepeat(repeat, timezone, req.body.start_at)) {
+    return res.status(400).json({ error: 'BAD_RECURRENCE', message: 'Check the repeat schedule and time zone.' });
   }
   const { data, error } = await supabaseAdmin
     .from('AvailabilityBlock')
-    .insert({ ...req.body, timezone, user_id: req.user.id })
+    .insert({ ...req.body, recurrence_rule: repeat, timezone, user_id: req.user.id })
     .select('*')
     .single();
   if (error) throw error;
@@ -708,9 +719,11 @@ router.post('/availability/blocks', validate(blockSchema), asyncHandler(async (r
 }));
 
 router.delete('/availability/blocks/:blockId', asyncHandler(async (req, res) => {
-  const { data } = await supabaseAdmin.from('AvailabilityBlock').select('user_id').eq('id', req.params.blockId).maybeSingle();
-  if (!data || data.user_id !== req.user.id) return res.status(404).json({ error: 'NOT_FOUND' });
-  await supabaseAdmin.from('AvailabilityBlock').delete().eq('id', req.params.blockId);
+  if (Joi.string().uuid().validate(req.params.blockId).error) return res.status(404).json({ error: 'NOT_FOUND' });
+  const { data, error } = await supabaseAdmin.from('AvailabilityBlock')
+    .delete().eq('user_id', req.user.id).eq('id', req.params.blockId).select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) return res.status(404).json({ error: 'NOT_FOUND' });
   res.json({ ok: true });
 }));
 

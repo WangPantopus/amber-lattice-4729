@@ -314,6 +314,7 @@ export function createBlock(
     start_at: string;
     end_at: string;
     recurrence_rule?: string;
+    timezone?: string;
   },
   owner?: SchedulingOwnerRef,
 ) {
