@@ -128,7 +128,8 @@ fun CrewDayVisitScreen(
     val toast = remember { ToastController() }
     var sheet by rememberSaveable { mutableStateOf<CrewDayVisitSheet?>(null) }
     var reviewed by rememberSaveable { mutableStateOf(!review) }
-    val unknown by viewModel.payUnknown.collectAsStateWithLifecycle()
+    val payNote by viewModel.payNote.collectAsStateWithLifecycle()
+    val unknown = payNote != null
     val visit = state.loaded?.let { if (unknown) it.withoutPaying() else it }
     val card by viewModel.cardTerms.read.collectAsStateWithLifecycle()
 
@@ -177,7 +178,7 @@ fun CrewDayVisitScreen(
     ) { read ->
         val page = if (unknown) read.withoutPaying() else read
         // Where the server offers no such tap, its own words say how the visit stands, also that the bank is being asked.
-        val doubt = unknown && read.offersPaying
+        val doubt = payNote?.known == false && read.offersPaying
         val thread = remember { BringIntoViewRequester() }
         val scope = rememberCoroutineScope()
         val onStep: (String) -> Unit = { key ->

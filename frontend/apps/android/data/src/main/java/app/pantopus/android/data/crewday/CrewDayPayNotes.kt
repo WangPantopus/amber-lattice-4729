@@ -24,6 +24,8 @@ data class CrewDayPayNote(
     val kind: String,
     /** Null where the server takes none: then nobody can ask for that very tap, and only the visit itself says how it ended. */
     val tryId: String? = null,
+    /** How it ended is known, but something of the visit is still open: until that is over too, nothing may be tapped anew. */
+    val known: Boolean = false,
 )
 
 /**
@@ -85,6 +87,18 @@ class CrewDayPayNotes
                 forget(visitId)
                 null
             }
+
+        /** That the tap in [note] is over, also for when the app is opened again. It still takes the place of a new one. */
+        suspend fun known(
+            visitId: String,
+            note: CrewDayPayNote,
+        ): CrewDayPayNote {
+            val now = note.copy(known = true)
+            disk.withLock {
+                if (of(visitId) == note) withContext(Dispatchers.IO) { prefs.edit(commit = true) { putString(visitId, adapter.toJson(now)) } }
+            }
+            return now
+        }
 
         fun forget(visitId: String) = prefs.edit(commit = true) { remove(visitId) }
 
