@@ -11,7 +11,7 @@ import HowWasIt from '@/components/reviews/HowWasIt';
 import { saveBlob } from '@/lib/saveBlob';
 import { authPageHref } from '@/lib/auth-utils';
 import { AnotherDayAsked, AskForAnotherDay, type AskTyped } from './AnotherDay';
-import { AskEnded, AskedOfHome, openAsk } from './Asks';
+import { AskEnded, AskedOfHome, openAsk, openDateAsk } from './Asks';
 import { VisitByItself } from './ByItself';
 import CardForm, { approveWithBank } from './CardForm';
 import { CaseHistory, CaseReport, OfferBody } from './Case';
@@ -121,7 +121,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   useEffect(() => { if (refusedIsOver) { setDateRefused(null); setProblem(''); } }, [refusedIsOver]);
 
   /** Runs one step, shows what the server answered, and says what went wrong where the person is looking. */
-  const run = async (key: string, step: () => Promise<{ booking: Visit }>, done?: string, pays = false) => {
+  const run = async (key: string, step: () => Promise<{ booking: Visit }>, done?: string | ((now: Visit) => string | null), pays = false) => {
     if (busy) return;
     setBusy(key);
     setProblem('');
@@ -130,7 +130,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       const { booking } = await step();
       setVisit(booking);
       setSheet(null);
-      if (done) toast.success(done);
+      const said = typeof done === 'function' ? done(booking) : done;
+      if (said) toast.success(said);
     } catch (error) {
       const gone = who ? goneLink(error) : null;
       if (gone && gone.why !== 'unknown') { onGone?.(gone); return; }
@@ -287,8 +288,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   /** Another card for the extra work alone; the first hold is never touched. */
   const extraOpen = visit.extra && visit.actions.some((action) => action.key === 'approve_extra');
 
-  // Another day this home asked for, still open or agreed to by the crew and waiting for one more yes.
-  const dateAsk = visit.asks?.find((ask) => ask.kind === 'date' && ['open', 'offered'].includes(ask.state)) ?? null;
+  // Another day this home asked for, still open, agreed to by the crew and waiting for one more yes, or waiting for the bank.
+  const dateAsk = openDateAsk(visit.asks);
   const pressDate = (action: string) => {
     if (!dateAsk) return;
     setAnsweredAsk(dateAsk.id);
@@ -300,7 +301,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
         if (apiError(error).code === 'CARD_DECLINED') setDateRefused(dateAsk.id);
         throw error;
       }
-    }, action === 'yes' ? 'Your visit moved.' : 'Your visit stays as it is.');
+    }, (now) => (action !== 'yes' ? 'Your visit stays as it is.' : openDateAsk(now.asks) ? null : 'Your visit moved.'));
   };
   // Where the words about asking the card anew stand; each goes with one tap.
   const payWaits = visit.pay?.with === 'pay' ? visit.pay : null;
@@ -442,7 +443,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
             <Card title="What's included" className="order-5"><Checks items={day.included} />
               <div className="mt-3 space-y-2">{day.excluded.length > 0 && <Term name="Extra">{day.excluded.join('. ')}.</Term>}{day.prep_note && !work && <Term name="Before the visit">{day.prep_note}</Term>}{day.rain_date && !work && <Term name="Rain date">{day.rain_date.text}</Term>}</div></Card>
           )}
-          {visit.asks?.some((ask) => !['open', 'offered'].includes(ask.state)) && <div className="order-2 empty:hidden"><AskEnded asks={visit.asks} /></div>}
+          {visit.asks?.some((ask) => !['open', 'offered', 'moving'].includes(ask.state)) && <div className="order-2 empty:hidden"><AskEnded asks={visit.asks} /></div>}
           {visit.can_share_address && !asked.some((ask) => ask.kind === 'address') && (
             <div className="order-2"><Choice type="checkbox" checked={Boolean(visit.address_shared)} disabled={Boolean(busy)} onChange={() => void run('share_address', () => crewDays.shareAddress(id, !visit.address_shared, who), visit.address_shared ? 'Your address is closed to the crew.' : 'The crew can see your address for this price.')}
               title="Let the crew see my address for this price" detail="It helps them look at your home before they answer. You can turn it off any time." /></div>
