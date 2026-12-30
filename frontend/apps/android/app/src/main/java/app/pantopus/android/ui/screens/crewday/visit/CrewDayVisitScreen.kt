@@ -220,7 +220,7 @@ fun CrewDayVisitScreen(
                 val said = problem.takeIf { showing == null && foot.isEmpty() }
                 when (stage) {
                     CrewDayVisitStage.Finished -> {
-                        FinishedWork(page, said, busy, onStep, viewModel::pay, report)
+                        FinishedWork(page, said, busy, onStep, viewModel::pay, report, unknown)
                         Conversation(page, viewModel, thread)
                         crew()
                     }

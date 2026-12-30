@@ -131,7 +131,7 @@ class CrewDayVisitViewModel
 
         private val _payChecked = MutableStateFlow(false)
 
-        /** Read since, and still unknown. */
+        /** The person had it checked, and it is still unknown. */
         val payChecked: StateFlow<Boolean> = _payChecked.asStateFlow()
 
         private val _checking = MutableStateFlow(false)
@@ -154,10 +154,7 @@ class CrewDayVisitViewModel
         ) {
             if (!_payUnknown.value || note == null || note != notes.of(id)) return
             val waits = CrewDayPayTap.entries.any { it.name == note.kind && it.waits(now) }
-            if (waits && early) {
-                _payChecked.value = true
-                return
-            }
+            if (waits && early) return
             notes.forget(id)
             _payUnknown.value = false
             if (waits) say(NOT_THROUGH) else clearProblem()
@@ -168,6 +165,7 @@ class CrewDayVisitViewModel
             _checking.value = true
             viewModelScope.launch {
                 refresh()
+                _payChecked.value = _payUnknown.value
                 _checking.value = false
             }
         }
