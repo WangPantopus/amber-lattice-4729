@@ -560,7 +560,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
             className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-center text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50">
             {busy ? 'One moment…' : button}
           </button>
-          {ready.length > 0 && <p className="mt-2 text-center text-xs text-app-text-secondary">
+          {/* Until a pickup time is chosen it isn't known until when the shop would answer. */}
+          {ready.length > 0 && !(scheduling && !slot) && <p className="mt-2 text-center text-xs text-app-text-secondary">
             {priced?.before_you_pay ? priced.before_you_pay.bag
               : mode !== 'prepaid' ? `Nothing is charged online. ${businessName} confirms your order before making it.`
               // A reward that covers the whole order leaves no card to charge.
