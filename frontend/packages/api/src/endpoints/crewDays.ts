@@ -360,7 +360,7 @@ export const withdrawRequest = (requestId: string) => post<{ withdrawn: boolean 
 
 export interface CrewDayCard {
   id: string; code: string; title: string; street_label: string; city: string; service_date: string; date_text: string; window_text: string; status: string;
-  state: { key: string; label: string; tone: Tone; title: string; body: string }; capacity: number; min_homes: number | null; committed: number; needs_reply: number; share_url: string;
+  state: { key: string; label: string; tone: Tone; title: string; body: string; /** What the bar under it counts, as its title does. Left out by an older server. */ progress?: { done: number; of: number } }; capacity: number; min_homes: number | null; committed: number; needs_reply: number; share_url: string;
 }
 /** How a route's time is used, by the crew's own minutes for a home. For the crew alone; the spans add up to `total_minutes`. */
 export interface CrewDayRouteTime {
