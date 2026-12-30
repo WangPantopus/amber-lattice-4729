@@ -151,11 +151,10 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
     queryFn: async () => (await storefrontOrders.getQueueOrder(businessId, openOrderId!)).order,
     enabled: Boolean(openOrderId),
     staleTime: 0,
+    // One that is being brought moves on without this screen; with an address open on it, that has to be seen here as on the lists.
+    refetchInterval: (query) => (query.state.data?.delivery ? (live.live ? 60_000 : 10_000) : false),
     retry: false,
   });
-
-  /** Who has a delivery now, for a sheet opened before a colleague left with it. */
-  const nowOf = (order: QueueOrder) => orders.find((row) => row.id === order.id) ?? (linked.data?.id === order.id ? linked.data : order);
 
   const ticket = (order: QueueOrder) => (
     <OrderTicket key={order.id} businessId={businessId} order={order} now={now} defaultPrep={settings?.default_prep_minutes ?? 15} addresses={addresses.current}
@@ -262,7 +261,7 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
       )}
 
       {openOrderId && (
-        <Drawer title={linked.data ? `Order ${linked.data.order_number}` : 'Order'} onClose={() => onOrderClosed?.()}>
+        <Drawer title={linked.data ? `Order ${linked.data.order_number}` : 'Order'} onClose={() => { addresses.current.delete(openOrderId); onOrderClosed?.(); }}>
           {linked.data ? ticket(linked.data)
             : linked.isError ? <p role="alert" className="text-sm text-app-text-secondary">{apiError(linked.error).status === 404 ? 'This order isn’t here any more.' : apiError(linked.error).message}</p>
               : <div className="h-56 animate-pulse rounded-2xl bg-app-surface-sunken" aria-label="Loading the order" />}
@@ -279,8 +278,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
             if (!settings.ordering_enabled && next.ordering_enabled && next.orderable_items === 0 && (next.items_to_turn_on || next.items_needing_choices) && canEditItems) setPanel('items');
           }} />
       )}
-      {declining && <DeclineSheet businessId={businessId} order={declining.delivery ? { ...declining, delivery: nowOf(declining).delivery } : declining} onClose={() => setDeclining(null)} onStale={refresh} onDone={(order) => { setDeclining(null); onChanged({ order }); }} />}
-      {refunding && <RefundSheet businessId={businessId} order={refunding.order} delivery={nowOf(refunding.order).delivery} askId={refunding.askId} onStale={refresh} onClose={() => setRefunding(null)} onDone={(order) => { setRefunding(null); onChanged({ order }); }} />}
+      {declining && <DeclineSheet businessId={businessId} order={declining} onClose={() => setDeclining(null)} onStale={refresh} onDone={(order) => { setDeclining(null); onChanged({ order }); }} />}
+      {refunding && <RefundSheet businessId={businessId} order={refunding.order} askId={refunding.askId} onStale={refresh} onClose={() => setRefunding(null)} onDone={(order) => { setRefunding(null); onChanged({ order }); }} />}
     </div>
   );
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
-import { storefrontOrders } from '@pantopus/api';
+import { authSessionMarker, storefrontOrders } from '@pantopus/api';
 import type { LeaveOut, QueueOrder } from '@pantopus/api/endpoints/storefrontOrders';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { orderProblem } from '@/components/storefront/storeWords';
@@ -10,8 +10,11 @@ import { toast } from '@/components/ui/toast-store';
 import { leftOf } from './DeliverySteps';
 
 const UNSURE = 'We couldn’t tell if that went through. Send it again: it only counts once.';
-/** Sent, and no answer came, by order: for as long as the page is open. What a closed page leaves behind, the server finishes. */
-const unsettled = new Map<string, LeaveOut>();
+/** Sent, and no answer came. `by`: the sign-in it was sent with. `text`: the amount that was shown with it. */
+interface Sent extends LeaveOut { by: string; text: string | null }
+/** By order, for as long as the page is open. What a closed page leaves behind, the server finishes. Nobody else's request is ever sent again. */
+const unsettled = new Map<string, Sent>();
+const unsettledOf = (orderId: string) => { const sent = unsettled.get(orderId); return sent && sent.by === authSessionMarker() ? sent : null; };
 
 /**
  * Something of a delivery isn't there: it is left out and its money goes back, the rest is still brought. Nothing else is put in its place. One
@@ -25,7 +28,7 @@ export default function LeaveOutSheet({ businessId, order, onDone, onClose, onSt
   onStale: () => void;
 }) {
   /** Exactly this is sent again, whatever the order says by now. */
-  const [unsure, setUnsure] = useState<LeaveOut | null>(() => unsettled.get(order.id) ?? null);
+  const [unsure, setUnsure] = useState<Sent | null>(() => unsettledOf(order.id));
   const [gone, setGone] = useState<Record<string, number>>(() => Object.fromEntries((unsure?.items ?? []).map((item) => [item.id, item.quantity])));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(unsure ? UNSURE : '');
@@ -64,11 +67,13 @@ export default function LeaveOutSheet({ businessId, order, onDone, onClose, onSt
   }, [asked, unsure, again, seen, businessId, order.id]);
 
   const send = async () => {
-    const sent = unsure ?? { items, client_request_id: request.current, seen_left_out: seen };
+    const sent: Sent = unsure ?? { items, client_request_id: request.current, seen_left_out: seen, by: authSessionMarker(), text: amount && amount.cents > 0 ? amount.text : null };
+    if (sent.by !== authSessionMarker()) return onClose();
+    const { by: _by, text: _text, ...body } = sent;
     setBusy(true);
     setProblem('');
     try {
-      const { order: next, refund } = await storefrontOrders.leaveOutOfOrder(businessId, order.id, sent);
+      const { order: next, refund } = await storefrontOrders.leaveOutOfOrder(businessId, order.id, body);
       unsettled.delete(order.id);
       onDone(next, !refund ? 'It stands on the order.' : refund.status === 'refused' ? `It stands on the order. Its money didn’t go back: ${refund.text}` : `${refund.amount_text} ${refund.status === 'pending' ? 'is being given back' : 'went back'} to ${order.customer.first_name || 'your customer'}.`);
     } catch (error) {
@@ -89,7 +94,7 @@ export default function LeaveOutSheet({ businessId, order, onDone, onClose, onSt
       footer={(
         <div className="flex gap-3">
           <button type="button" disabled={busy} onClick={onClose} className="h-11 flex-1 rounded-xl border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50">{unsure ? 'Close' : 'It’s all there'}</button>
-          <button type="button" disabled={busy || !items.length || (!unsure && !amount && !problem)} onClick={() => { if (unsure || amount) void send(); else { setProblem(''); setAgain(again + 1); } }} data-testid="leave-out-send" className="min-h-11 flex-1 basis-40 rounded-xl bg-red-600 px-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">{busy ? 'Sending…' : unsure ? 'Send it again' : amount ? (amount.cents > 0 ? `Leave out and refund ${amount.text}` : 'Leave out') : problem ? 'Try again' : 'Leave out and refund'}</button>
+          <button type="button" disabled={busy || !items.length || (!unsure && !amount && !problem)} onClick={() => { if (unsure || amount) void send(); else { setProblem(''); setAgain(again + 1); } }} data-testid="leave-out-send" className="min-h-11 flex-1 basis-40 rounded-xl bg-red-600 px-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">{busy ? 'Sending…' : unsure ? `Send it again${unsure.text ? ` · refund ${unsure.text}` : ''}` : amount ? (amount.cents > 0 ? `Leave out and refund ${amount.text}` : 'Leave out') : problem ? 'Try again' : 'Leave out and refund'}</button>
         </div>
       )}>
       <ul className="divide-y divide-app-border-subtle">

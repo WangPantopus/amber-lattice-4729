@@ -3,8 +3,10 @@
 import { useState } from 'react';
 import { storefrontOrders } from '@pantopus/api';
 import type { DeclineReason, QueueOrder } from '@pantopus/api/endpoints/storefrontOrders';
+import { formatCents } from '@/components/money/money';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { orderProblem } from '@/components/storefront/storeWords';
+import { useSheetOrder } from './useSheetOrder';
 
 const REASONS: { key: DeclineReason; label: string }[] = [
   { key: 'sold_out', label: 'Sold out' },
@@ -14,21 +16,22 @@ const REASONS: { key: DeclineReason; label: string }[] = [
 ];
 
 /** Turning an order down, or cancelling one already accepted: why, in a word the customer reads. */
-export default function DeclineSheet({ businessId, order, onClose, onDone, onStale }: {
+export default function DeclineSheet({ businessId, order: opened, onClose, onDone, onStale }: {
   businessId: string;
   order: QueueOrder;
   onClose: () => void;
   onDone: (order: QueueOrder) => void;
   onStale: () => void;
 }) {
+  const [busy, setBusy] = useState(false);
+  const order = useSheetOrder(businessId, opened, busy, onClose);
   const accepted = order.status !== 'placed';
   const items = [...new Map(order.items.filter((line) => line.catalog_item_id).map((line) => [line.catalog_item_id as string, line.name])).entries()];
   const [reason, setReason] = useState<DeclineReason>(accepted ? 'other' : 'sold_out');
   const [gone, setGone] = useState<string[]>(() => (items.length === 1 ? [items[0][0]] : []));
   const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-  const money = order.payment_mode !== 'prepaid' ? 'Nothing was charged.' : accepted ? (order.payment_state === 'partially_refunded' ? 'The rest of the money goes back to them.' : `${order.total_text} goes back to their card.`) : 'The hold on their card is released.';
+  const money = order.payment_mode !== 'prepaid' ? 'Nothing was charged.' : accepted ? (order.payment_state === 'partially_refunded' ? (order.delivery && !order.gift_card ? `The rest, ${formatCents(order.total_cents - (order.refunded_cents ?? 0))}, goes back to their card.` : 'The rest of the money goes back to them.') : `${order.total_text} goes back to their card.`) : 'The hold on their card is released.';
 
   const send = async () => {
     setBusy(true);

@@ -85,7 +85,7 @@ export default function DeliveryCard({ order, guest, onChanging }: { order: Buye
       {changing && address && (
         <AddressSheet order={order} address={address} onClose={() => setChanging(false)}
           send={(next) => asMyself(() => storefrontOrders.changeOrderAddress(order.id, next, guest?.token, guest?.proof))}
-          onDone={(next) => { queryClient.setQueryData(key, next); setChanging(false); toast.success('Your new address is saved.'); void queryClient.invalidateQueries({ queryKey: ORDERS_KEY }); }}
+          onDone={(next) => { queryClient.setQueryData(key, (was: typeof next | undefined) => (was ? next : undefined)); setChanging(false); toast.success('Your new address is saved.'); void queryClient.invalidateQueries({ queryKey: ORDERS_KEY }); }}
           onStale={() => void queryClient.invalidateQueries({ queryKey: ORDERS_KEY })} />
       )}
     </section>

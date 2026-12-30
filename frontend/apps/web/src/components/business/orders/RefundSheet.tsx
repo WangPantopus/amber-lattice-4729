@@ -8,10 +8,11 @@ import { toast } from '@/components/ui/toast-store';
 import { formatCents, parseDollars, requestId } from '@/components/money/money';
 import { orderProblem } from '@/components/storefront/storeWords';
 import { useSettling } from '@/components/takenCareOf/useSettling';
+import { useSheetOrder } from './useSheetOrder';
 import { forgetRefund, keepRefund, unsettledRefund, type SentRefund } from './unsettledRefunds';
 
 /** Giving money back on a paid order (finance.manage): all that is left, or a part. The money engine says what is possible. */
-export default function RefundSheet({ businessId, order: opened, delivery, askId, onClose, onDone, onStale }: { businessId: string; order: QueueOrder; /** Where it is by now, for one the shop brings. */ delivery?: QueueOrder['delivery']; /** The request it answers. */ askId?: string; onClose: () => void; onDone: (order: QueueOrder) => void; onStale: () => void }) {
+export default function RefundSheet({ businessId, order: opened, askId, onClose, onDone, onStale }: { businessId: string; order: QueueOrder; /** The request it answers. */ askId?: string; onClose: () => void; onDone: (order: QueueOrder) => void; onStale: () => void }) {
   /** The order as it is shown here: what somebody else refunded meanwhile comes with the refusal. */
   const [order, setOrder] = useState(opened);
   /** Sent, and its answer never came: nothing else is refunded here before it is known what became of it. */
@@ -33,6 +34,8 @@ export default function RefundSheet({ businessId, order: opened, delivery, askId
   const [said, setSaid] = useState<string | null>(null);
   /** Nothing more is done from this sheet. */
   const [over, setOver] = useState(false);
+  // Somebody else can deliver it, or leave something out, while this is open. What is sent, lost or changed already is told apart below.
+  const { delivery, status: statusNow } = useSheetOrder(businessId, opened, busy || Boolean(unsettled || gone || changed || said) || order !== opened, onClose);
   const cents = part ? parseDollars(amount) : null;
   const ok = !part || (cents !== null && cents >= 50 && cents <= order.total_cents);
   const before = (order.refunded_cents ?? 0) > 0;
@@ -165,8 +168,8 @@ export default function RefundSheet({ businessId, order: opened, delivery, askId
         </div>
         {order.gift_card && <p className="text-sm text-app-text-secondary">A gift card paid {order.gift_card.applied_text} of this. That goes back to the gift card first{order.amount_due_cents ? ', then to their card' : ''}.</p>}
         {!part && order.refund_ask?.refund_note && <p className="text-sm font-semibold text-app-text" data-testid="refund-ends-order">{order.refund_ask.refund_note}</p>}
-        {delivery && ['accepted', 'preparing', 'ready'].includes(order.status) && (!part || (cents !== null && cents >= order.total_cents - (order.refunded_cents ?? 0))) && (
-          <p className="text-sm font-semibold text-app-text" data-testid="refund-ends-delivery">This cancels the order.{delivery.state === 'out' ? ` ${delivery.by?.first_name ?? 'Whoever has it'} is told to bring it back.` : ''}</p>
+        {delivery && ['accepted', 'preparing', 'ready'].includes(statusNow) && (!part || (cents !== null && (Boolean(order.gift_card) || cents >= order.total_cents - (order.refunded_cents ?? 0)))) && (
+          <p className="text-sm font-semibold text-app-text" data-testid="refund-ends-delivery">{part && order.gift_card && cents! < order.total_cents - (order.refunded_cents ?? 0) ? 'If nothing more can go back after this, it cancels the order.' : 'This cancels the order.'}{delivery.state === 'out' ? ` ${delivery.by?.first_name ?? 'Whoever has it'} is told to bring it back.` : ''}</p>
         )}
         {part && (
           <div>
