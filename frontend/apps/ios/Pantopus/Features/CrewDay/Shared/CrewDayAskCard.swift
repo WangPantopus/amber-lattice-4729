@@ -73,7 +73,8 @@ struct CrewDayVisitAsk: View {
             ForEach(ask.actions.filter { ["yes", "no", "share", "end"].contains($0.key) }) { action in
                 CrewDayActionButton(action: action, busy: model.busy) { Task { await model.answer(ask, action.key) } }
             }
-            if ask.offers("yes"), model.askNeedsCard {
+            // The server says so; one from before it only once a yes was refused.
+            if ask.offers("yes"), ask.needsCard || model.askNeedsCard {
                 GhostButton(title: "Use another card", isEnabled: model.busy == nil) { model.open(.card) }
                     .accessibilityIdentifier("crewDay.ask.card")
             }

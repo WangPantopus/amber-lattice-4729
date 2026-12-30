@@ -53,10 +53,13 @@ struct CrewDayAskDTO: Decodable, Hashable, Identifiable {
     /// How it ended.
     @KeptPart var answerText: String?
     @KeptPart var card: Card?
+    /// The card on file couldn't be held for the day that is offered.
+    @Kept var needsCard: Bool
     @KeptList var actions: [CrewDayActionDTO]
 
     private enum CodingKeys: String, CodingKey {
         case id, kind, by, state, title, text, note, dates, card, actions
+        case needsCard = "needs_card"
         case crewNote = "crew_note"
         case endsText = "ends_text"
         case answerText = "answer_text"
