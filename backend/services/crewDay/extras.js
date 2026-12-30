@@ -66,7 +66,8 @@ async function spareMinutes(booking, day, minutes, now = Date.now()) {
   // On its way there, the crew begins when it told this home it comes.
   const told = toldAt(booking) && DateTime.fromISO(toldAt(booking), { zone: day.timezone });
   const start = told ? DateTime.max(at, told) : booking.started_at || at > opens ? at : opens;
-  const end = [booking, ...others].map((b) => rules.localInstant(booking.service_date, b.window_end, day.timezone)).reduce((a, b) => DateTime.max(a, b));
+  // A home's hours say when the crew comes. The work may go on until the day's own end, also when every home agreed to an earlier arrival.
+  const end = [booking, ...others, ...(booking.service_date === day.service_date ? [day] : [])].map((b) => rules.localInstant(booking.service_date, b.window_end, day.timezone)).reduce((a, b) => DateTime.max(a, b));
   const here = left(booking) + minutes;
   if (start >= end) return -here;
   const busy = booking.service_date === day.service_date ? day.busy || [] : [];
