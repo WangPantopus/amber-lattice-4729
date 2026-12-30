@@ -208,6 +208,9 @@ fun BusinessProfileScreen(
     bagViewModel: StorefrontBagViewModel = hiltViewModel(),
     productSaves: SavedProductsViewModel = hiltViewModel(),
 ) {
+    // "Order again" brings its order through the bag, not through the page's address.
+    @Suppress("NAME_SHADOWING")
+    val opening = remember(opening) { bagViewModel.with(opening) }
     val productSavesUi by productSaves.ui.collectAsStateWithLifecycle()
     val savedProducts = remember(productSavesUi) { SavedProducts(productSavesUi.ids, productSavesUi.notice, productSaves::toggle) }
     var marked by rememberSaveable { mutableStateOf<String?>(null) }
@@ -292,12 +295,13 @@ fun BusinessProfileScreen(
         val shown = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.takeIf { it.businessId == businessId }
         val step = shown?.storefront?.suggestedStep(opening) as? SuggestedStep.Bag
         val place = shown?.storefront?.placeOf(opening.suggested)
-        val took = step != null && bagViewModel.takeSuggested(businessId, step, place, orderWayIn, linkOwner)
+        val from = if (opening.again == null) orderWayIn else StorefrontBag.REORDER
+        val took = step != null && bagViewModel.takeSuggested(businessId, step, place, from, linkOwner)
         if (took) {
             askedPickupAt = opening.pickupAt
             linkMissing = step?.missing
         } else {
-            viewModel.showToast("That didn't go in your bag. Open the link again.")
+            viewModel.showToast("That didn't go in your bag. Please open it again.")
         }
         return took
     }
@@ -310,7 +314,7 @@ fun BusinessProfileScreen(
         linkOwner = linkOwner ?: bagViewModel.account
         if (loaded.storefront == null) {
             // One service found by name, at a business that takes no orders: its services, not the top of the page.
-            if (opening.suggested != null) {
+            if (opening.bringsOrder) {
                 opened = true
                 viewModel.showToast("${loaded.header.displayName} isn't taking orders on Pantopus right now.")
                 return@LaunchedEffect

@@ -15,6 +15,7 @@ import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { stampEntryIntent } from '@/lib/entryIntent';
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import KidsNote from '@/components/plans/KidsNote';
+import FindNearby from '@/components/storefront/FindNearby';
 
 // Plans for the holidays, H1: the plan's page for a guest without an account (docs/product/plans-holidays/
 // 06-screens.md, W1 to W3). W1 is the invitation and its form; W2 the wait after "I'm in" (for the host's yes, or for
@@ -361,6 +362,8 @@ export function BringList({ planId, initial, hostFirst, onChanged, isHost }: { p
               ) : item.note ? (
                 <span className="text-[13px] leading-[18px] text-app-text-secondary">{item.note}</span>
               ) : null}
+              {/* Signed in, on the plan's own page: what nobody else is bringing can be looked for. */}
+              {onChanged && (!item.claim || item.claim.mine) ? <FindNearby words={item.label} /> : null}
             </div>
             {item.claim?.mine ? (
               <button

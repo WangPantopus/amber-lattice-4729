@@ -6,8 +6,10 @@ import type { CommerceSettings, CommerceSettingsPatch } from '@pantopus/api/endp
 import Drawer from '@/components/storefront/Drawer';
 import { toast } from '@/components/ui/toast-store';
 import { parseDollars } from '@/components/money/money';
-import { orderProblem } from '@/components/storefront/storeWords';
+import { noticeText, orderProblem } from '@/components/storefront/storeWords';
 
+/** How long before a pickup time people have to order, in minutes: up to four days. */
+const NOTICES = [15, 30, 60, 120, 240, 720, 1440, 2880, 4320, 5760];
 const FIELD = 'h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text disabled:opacity-60 sm:text-sm';
 
 function Switch({ label, detail, checked, disabled, onChange }: { label: string; detail?: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
@@ -44,7 +46,7 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
     later: settings.scheduled_pickup_enabled === true,
     tables: settings.table_requests_off !== true,
     days: String(settings.max_schedule_days ?? 7),
-    lead: String(settings.min_schedule_lead_minutes ?? 60),
+    lead: settings.min_schedule_lead_minutes ?? 60,
     slot: settings.slot_interval_minutes ?? 15,
     perSlot: settings.max_orders_per_slot == null ? '' : String(settings.max_orders_per_slot),
   }));
@@ -78,11 +80,10 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
     if (!Number.isInteger(timeout) || timeout < 5 || timeout > 60) { setProblem({ field: 'accept_timeout_minutes', text: 'Enter 5 to 60 minutes.' }); return; }
     if (!Number.isFinite(tax) || tax < 0 || tax > 20) { setProblem({ field: 'tax_rate_bps', text: 'Enter a rate from 0 to 20, like 8.5.' }); return; }
     const days = Number(draft.days);
-    const lead = Number(draft.lead);
+    const { lead } = draft;
     const perSlot = draft.perSlot.trim() === '' ? null : Number(draft.perSlot);
     if (laterKnown && draft.later) {
       if (!Number.isInteger(days) || days < 1 || days > 14) { setProblem({ field: 'max_schedule_days', text: 'Enter 1 to 14 days.' }); return; }
-      if (!Number.isInteger(lead) || lead < 15 || lead > 1440) { setProblem({ field: 'min_schedule_lead_minutes', text: 'Enter 15 to 1440 minutes.' }); return; }
       if (perSlot !== null && (!Number.isInteger(perSlot) || perSlot < 1 || perSlot > 100)) { setProblem({ field: 'max_orders_per_slot', text: 'Enter 1 to 100, or leave it empty.' }); return; }
     }
     const digits = draft.phone.replace(/[^\d+]/g, '');
@@ -155,8 +156,11 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
                   {wrong('max_schedule_days')}
                 </div>
                 <div>
-                  <label htmlFor={`${id}-lead`} className="mb-1 block text-xs font-medium text-app-text-secondary">Least notice (min)</label>
-                  <input id={`${id}-lead`} inputMode="numeric" value={draft.lead} disabled={!edit} onChange={(e) => set({ lead: e.target.value })} className={FIELD} />
+                  <label htmlFor={`${id}-lead`} className="mb-1 block text-xs font-medium text-app-text-secondary">Least notice</label>
+                  <select id={`${id}-lead`} value={draft.lead} disabled={!edit} onChange={(e) => set({ lead: Number(e.target.value) })} className={FIELD}>
+                    {/* What is set elsewhere stays a choice here. */}
+                    {[...new Set([...NOTICES, draft.lead])].sort((a, b) => a - b).map((minutes) => <option key={minutes} value={minutes}>{noticeText(minutes)}</option>)}
+                  </select>
                   {wrong('min_schedule_lead_minutes')}
                 </div>
                 <div>
