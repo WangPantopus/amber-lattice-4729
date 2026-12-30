@@ -28,7 +28,7 @@ class CrewDayCardTerms(
 
     private val _waits = MutableStateFlow(false)
 
-    /** The earlier hold is being let go: there is nothing to press until the page says more. */
+    /** The earlier hold is being let go, or it stays: there is nothing to press until the page says more. */
     val waits: StateFlow<Boolean> = _waits.asStateFlow()
 
     private val _chosen = MutableStateFlow(kept.get<String>(CHOSEN))
@@ -79,7 +79,7 @@ class CrewDayCardTerms(
     fun refused(code: String?) {
         refused = true
         refusals += 1
-        _waits.value = code == HOLD_CHANGING
+        _waits.value = code in NOTHING_TO_PRESS
     }
 
     /** Before a read begins; its answer comes to [follow] with this. */
@@ -111,7 +111,8 @@ class CrewDayCardTerms(
             ?.let { CrewDayCardRead(it, pays = kept.get<Boolean>(PAYS) == true) }
 
     private companion object {
-        const val HOLD_CHANGING = "HOLD_CHANGING"
+        /** The earlier hold is being let go, or stays because the crew is on its way. */
+        val NOTHING_TO_PRESS = setOf("HOLD_CHANGING", "HOLD_STAYS")
         const val SHOWN = "crewDay.card.yes.shown"
         const val TOTAL = "crewDay.card.yes.total"
         const val TEXT = "crewDay.card.yes.text"
