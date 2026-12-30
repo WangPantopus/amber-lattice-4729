@@ -1,36 +1,42 @@
 package app.pantopus.android.data.crewday
 
 import android.content.Context
-import androidx.core.content.edit
 import app.pantopus.android.data.auth.AuthRepository
-import com.squareup.moshi.JsonClass
-import com.squareup.moshi.Moshi
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** That a tap that takes money went out: whose, of which [kind], and its number, which the server knows it by. Never a card or a sum. */
-@JsonClass(generateAdapter = true)
+/** That a tap that takes money went out: whose, of which [kind], and its number. Never a card or a sum. */
 data class CrewDayPayNote(
     val accountId: String,
     val kind: String,
-    /** Null where the server takes none: then nobody can ask for that very tap, and only the visit itself says how it ended. */
-    val tryId: String? = null,
+    /** This very tap, and no other one of the same visit. */
+    val id: String,
+    /** The server knows it by [id]. Else nobody can ask for that very tap: it had no number, or what stands here can't be read. */
+    val numbered: Boolean = false,
     /** How it ended is known, but something of the visit is still open: until that is over too, nothing may be tapped anew. */
     val known: Boolean = false,
-)
+) {
+    val tryId: String? get() = id.takeIf { numbered }
+
+    /** The same tap of the same person, whatever is known of it by now. */
+    fun isSame(other: CrewDayPayNote?): Boolean = other != null && other.id == id && other.accountId == accountId
+}
 
 /**
  * Taps on a visit that take money and that no answer has come to yet, also when the app is closed or the phone starts anew. Written down
  * before the request goes out, and gone once the server says what became of that very tap. Time alone never says it.
+ *
+ * A file for each visit: one that can't be read is still there, and never counts as none.
  */
 @Singleton
 class CrewDayPayNotes
@@ -38,16 +44,17 @@ class CrewDayPayNotes
     constructor(
         @ApplicationContext private val context: Context,
         private val auth: AuthRepository,
-        moshi: Moshi,
     ) {
-        private val prefs by lazy { context.getSharedPreferences(FILE, Context.MODE_PRIVATE) }
-        private val adapter = moshi.adapter(CrewDayPayNote::class.java)
+        private val root = File(context.noBackupFilesDir, "crew-day-pay")
 
         /** The session whose sign-out has begun: nothing more is noted, and so nothing sent, for it. */
         @Volatile private var leaving: AuthRepository.State? = null
 
-        /** The disk, one at a time: a note under way is on it, or refused, before a sign-out clears it. */
-        private val disk = Mutex()
+        /**
+         * One at a time: what stands there is read, compared and changed in one step, so a late answer to one tap never touches the note of
+         * another. A note under way is on the disk, or refused, before a sign-out clears it.
+         */
+        private val disk = Any()
 
         init {
             // Signed out, or another person on this phone: what the last one's taps were is nobody's business.
@@ -55,8 +62,7 @@ class CrewDayPayNotes
                 auth.state.collect { state ->
                     when (state) {
                         AuthRepository.State.SignedOut -> clear()
-                        is AuthRepository.State.SignedIn ->
-                            prefs.all.keys.filter { read(it)?.accountId != state.user.id }.forEach(::forget)
+                        is AuthRepository.State.SignedIn -> clearOthers(state.user.id)
                         else -> Unit
                     }
                 }
@@ -65,43 +71,91 @@ class CrewDayPayNotes
 
         private fun account(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.takeIf { it !== leaving }?.user?.id
 
-        private fun read(visitId: String): CrewDayPayNote? =
-            prefs.getString(visitId, null)?.let { runCatching { adapter.fromJson(it) }.getOrNull() }
+        private fun fileOf(visitId: String) = File(root, visitId.filter { it.isLetterOrDigit() || it == '-' })
 
-        fun of(visitId: String): CrewDayPayNote? = read(visitId)?.takeIf { it.accountId == account() }
+        /** Null only where no file is. One whose person can't be read has none: it counts for whoever is signed in. */
+        private fun read(file: File): CrewDayPayNote? {
+            if (!file.exists()) return null
+            val bytes = runCatching { file.readBytes() }.getOrDefault(ByteArray(0))
+            val said = runCatching { JSONObject(String(bytes)) }.getOrDefault(JSONObject())
+            val local = "local-" + UUID.nameUUIDFromBytes(bytes)
+            // The number stood under another name before; what isn't one is damage, and never sent to the server.
+            val number = said.text("tryId") ?: said.text("id").takeIf { said.optBoolean("numbered") }
+            val sound = said.optBoolean("numbered") == false || number != null
+            if (!sound || (number != null && !NUMBER.matches(number))) return CrewDayPayNote(said.text("accountId").orEmpty(), "", local)
+            return CrewDayPayNote(
+                accountId = said.text("accountId").orEmpty(),
+                kind = said.text("kind").orEmpty(),
+                id = number ?: said.text("id") ?: local,
+                numbered = number != null,
+                known = number != null && said.optBoolean("known"),
+            )
+        }
+
+        private fun JSONObject.text(name: String): String? = if (isNull(name)) null else optString(name).takeIf(String::isNotBlank)
+
+        fun of(visitId: String): CrewDayPayNote? {
+            val me = account() ?: return null
+            val note = read(fileOf(visitId)) ?: return null
+            return if (note.accountId.isEmpty()) note.copy(accountId = me) else note.takeIf { it.accountId == me }
+        }
+
+        private fun write(
+            visitId: String,
+            note: CrewDayPayNote,
+        ): Boolean =
+            runCatching {
+                root.mkdirs()
+                val text =
+                    JSONObject()
+                        .put("accountId", note.accountId)
+                        .put("kind", note.kind)
+                        .put("id", note.id)
+                        .put("numbered", note.numbered)
+                        .put("known", note.known)
+                val fresh = File(root, "${fileOf(visitId).name}$FRESH")
+                FileOutputStream(fresh).use {
+                    it.write(text.toString().toByteArray())
+                    it.fd.sync()
+                }
+                fresh.renameTo(fileOf(visitId))
+            }.getOrDefault(false)
 
         /**
-         * The note of a new tap, on the disk before this returns, and so before the request goes out; with a number of its own where the
-         * server takes one ([numbered]). Null: it isn't there, or the person is signing out. Then nothing may be sent.
+         * The note of a new tap, on the disk before this returns, and so before the request goes out; known to the server by its number where
+         * that takes one ([numbered]). Null: it isn't there, the person is signing out, or something is noted already, by another page of the
+         * same visit or in a form that can't be read. Then nothing may be sent.
          */
         suspend fun keep(
             visitId: String,
             kind: String,
             numbered: Boolean,
         ): CrewDayPayNote? =
-            disk.withLock {
-                val me = account() ?: return null
-                val note = CrewDayPayNote(me, kind, if (numbered) UUID.randomUUID().toString() else null)
-                val written = withContext(Dispatchers.IO) { prefs.edit().putString(visitId, adapter.toJson(note)).commit() }
-                if (written && account() == me) return note
-                forget(visitId)
-                null
+            withContext(Dispatchers.IO) {
+                synchronized(disk) {
+                    val me = account()
+                    if (me == null || of(visitId) != null) return@synchronized null
+                    val note = CrewDayPayNote(me, kind, UUID.randomUUID().toString(), numbered)
+                    val written = write(visitId, note)
+                    if (written && account() == me) return@synchronized note
+                    if (written) fileOf(visitId).delete()
+                    null
+                }
             }
 
         /** That the tap in [note] is over, also for when the app is opened again. It still takes the place of a new one. */
         suspend fun known(
             visitId: String,
             note: CrewDayPayNote,
-        ): CrewDayPayNote {
-            val now = note.copy(known = true)
-            disk.withLock {
-                if (of(visitId) != note) return now
-                withContext(Dispatchers.IO) { prefs.edit(commit = true) { putString(visitId, adapter.toJson(now)) } }
-            }
-            return now
+        ) = withContext(Dispatchers.IO) {
+            synchronized(disk) { if (note.isSame(of(visitId))) write(visitId, note.copy(known = true)) }
         }
 
-        fun forget(visitId: String) = prefs.edit(commit = true) { remove(visitId) }
+        /** The very tap in [note] is done with. One noted since, or by another person, stays. */
+        fun forget(
+            visitId: String,
+            note: CrewDayPayNote,
+        ) = synchronized(disk) { if (note.isSame(of(visitId))) fileOf(visitId).delete() }
 
         /** Sign-out: nothing of this person's stays on the phone, and nothing is noted for them after this. */
         suspend fun leave() {
@@ -109,9 +163,16 @@ class CrewDayPayNotes
             clear()
         }
 
-        private suspend fun clear() = disk.withLock { withContext(Dispatchers.IO) { prefs.edit(commit = true) { clear() } } }
+        private suspend fun clear() = withContext(Dispatchers.IO) { synchronized(disk) { root.deleteRecursively() } }
+
+        /** What can't be read stays: it may be this person's. */
+        private fun clearOthers(accountId: String) =
+            synchronized(disk) {
+                root.listFiles().orEmpty().filter { read(it)?.accountId.orEmpty() !in setOf("", accountId) }.forEach { it.delete() }
+            }
 
         companion object {
-            private const val FILE = "crew_day_pay_notes"
+            private const val FRESH = ".new"
+            private val NUMBER = Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
         }
     }

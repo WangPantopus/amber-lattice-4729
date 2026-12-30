@@ -207,7 +207,10 @@ open class CrewDaysRepository
             code: String,
         ): NetworkResult<CrewDayVisitDto> = visitOf { api.hideInstead(id, CrewDayInsteadBody(code)) }
 
-        open suspend fun checkCard(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.checkCard(id) }
+        open suspend fun checkCard(
+            id: String,
+            tryId: String? = null,
+        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.checkCard(id, CrewDayPayBody(tryId = tryId)) }
 
         open suspend fun leave(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.leave(id) }
 

@@ -730,6 +730,8 @@ data class CrewDayVisitDto(
     val yes: CrewDayYesWaysDto? = null,
     /** The taps that take a number, each by the last part of its address (`pay`, `looks-good`…); null from an older server. */
     val tries: List<String>? = null,
+    /** The numbers of taps that have arrived and whose end isn't known; null where the server doesn't say. */
+    @Json(name = "open_tries") val openTries: List<String>? = null,
 )
 
 /** The ways that ask for such a yes. [card]: another card for this visit, or the same one confirmed. */
