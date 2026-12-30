@@ -29,6 +29,9 @@ const DEFAULTS = Object.freeze({
   accept_timeout_minutes: 15,
   tax_rate_bps: 0,
   pickup_instructions: null,
+  // The shop brings orders out to the car, and where to park (carSide.js).
+  car_side_enabled: false,
+  car_side_instructions: null,
   pause_orders_until: null,
   auto_accept_prepaid: false,
   sms_alert_enabled: false,
@@ -64,6 +67,7 @@ function resolve(raw) {
   const tablesOff = typeof stored.table_requests_off === 'boolean' ? stored.table_requests_off : null;
   const until = stored.pause_orders_until && !Number.isNaN(Date.parse(stored.pause_orders_until))
     ? new Date(stored.pause_orders_until).toISOString() : null;
+  const words = (key) => (typeof stored[key] === 'string' && stored[key].trim() ? stored[key].trim().slice(0, 300) : null);
   return {
     table_requests_off: tablesOff,
     ordering_enabled: bool('ordering_enabled'),
@@ -73,8 +77,9 @@ function resolve(raw) {
     default_prep_minutes: whole('default_prep_minutes', 1, 240),
     accept_timeout_minutes: whole('accept_timeout_minutes', 5, 60),
     tax_rate_bps: whole('tax_rate_bps', 0, 2000),
-    pickup_instructions: typeof stored.pickup_instructions === 'string' && stored.pickup_instructions.trim()
-      ? stored.pickup_instructions.trim().slice(0, 300) : null,
+    pickup_instructions: words('pickup_instructions'),
+    car_side_enabled: bool('car_side_enabled') && words('car_side_instructions') !== null,
+    car_side_instructions: words('car_side_instructions'),
     pause_orders_until: until,
     auto_accept_prepaid: bool('auto_accept_prepaid'),
     sms_alert_enabled: bool('sms_alert_enabled'),
@@ -134,6 +139,8 @@ function teamView(settings, { payoutReady, perms = {} }) {
     accept_timeout_minutes: settings.accept_timeout_minutes,
     tax_rate_bps: settings.tax_rate_bps,
     pickup_instructions: settings.pickup_instructions,
+    car_side_enabled: settings.car_side_enabled,
+    car_side_instructions: settings.car_side_instructions,
     pause_orders_until: pausedUntil(settings),
     paused: Boolean(pausedUntil(settings)),
     auto_accept_prepaid: settings.auto_accept_prepaid,
@@ -175,6 +182,8 @@ function publicView(settings, { payoutReady, openNow = true }) {
     default_prep_minutes: settings.default_prep_minutes,
     tax_rate_bps: settings.tax_rate_bps,
     pickup_instructions: settings.pickup_instructions,
+    // Where to park, only while the shop brings orders out.
+    car_side_instructions: require('./carSide').whereToPark(settings),
     // Until when an order can be called off is something to know before ordering.
     accepts_at_once: prepaid && settings.auto_accept_prepaid,
     ...scheduleView(settings),
@@ -193,6 +202,8 @@ const CHECKS = {
   accept_timeout_minutes: (v) => wholeIn(v, 5, 60) || 'The time to accept can be 5 to 60 minutes.',
   tax_rate_bps: (v) => wholeIn(v, 0, 2000) || 'Sales tax can be 0% to 20%.',
   pickup_instructions: (v) => v === null || (typeof v === 'string' && v.length <= 300) || 'Pickup instructions can be up to 300 characters.',
+  car_side_enabled: (v) => typeof v === 'boolean' || 'Choose on or off.',
+  car_side_instructions: (v) => v === null || (typeof v === 'string' && v.length <= 300) || 'Where to park can be up to 300 characters.',
   sms_alert_phone_e164: (v) => v === null || (typeof v === 'string' && PHONE.test(v)) || 'Enter the phone number with its country code, like +13605550123.',
   scheduled_pickup_enabled: (v) => typeof v === 'boolean' || 'Choose on or off.',
   max_schedule_days: (v) => wholeIn(v, 1, SCHEDULE_DAYS_MAX) || `People can order 1 to ${SCHEDULE_DAYS_MAX} days ahead.`,
@@ -258,7 +269,7 @@ async function patch(businessUserId, body, perms) {
   const next = { ...before };
   for (const key of keys) {
     if (key === 'pause_minutes' || key === 'delivery') continue;
-    next[key] = key === 'pickup_instructions' && typeof body[key] === 'string' ? (body[key].trim() || null) : body[key];
+    next[key] = ['pickup_instructions', 'car_side_instructions'].includes(key) && typeof body[key] === 'string' ? (body[key].trim() || null) : body[key];
   }
   if (keys.includes('pause_minutes')) {
     next.pause_orders_until = pauseEnd(body.pause_minutes, await shared.businessTimeZone(businessUserId));
@@ -275,6 +286,9 @@ async function patch(businessUserId, body, perms) {
     const field = keys.find((key) => ['ordering_enabled', 'pay_at_pickup_enabled', 'prepaid_enabled'].includes(key)) || 'ordering_enabled';
     throw invalid(field, payoutReady ? 'Keep card payments or pay at pickup on to take orders.'
       : 'Keep pay at pickup on to take orders, or finish setting up payouts for card payments.');
+  }
+  if (next.car_side_enabled && !next.car_side_instructions && keys.some((key) => key.startsWith('car_side_'))) {
+    throw invalid('car_side_instructions', 'Say where to park first, so that you find each other.');
   }
   // With more notice than people may order ahead there would be no pickup time left to choose, and no word of why.
   if (next.scheduled_pickup_enabled && ['scheduled_pickup_enabled', 'max_schedule_days', 'min_schedule_lead_minutes'].some((key) => keys.includes(key))

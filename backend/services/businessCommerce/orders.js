@@ -41,6 +41,7 @@ const { nothingToChoose } = require('./storefront');
 const pricing = require('./pricing');
 const payments = require('./orderPayments');
 const pickupCode = require('./pickupCode');
+const carSide = require('./carSide');
 const views = require('./orderViews');
 const events = require('./orderEvents');
 const endNotice = require('./endNotice');
@@ -49,6 +50,7 @@ const batches = require('./batch');
 const storefront = require('./storefront');
 const { locationZone } = require('../scheduling/businessHours');
 const tender = require('./orderTender');
+const steps = require('./deliverySteps');
 const { payWords } = require('./payWords');
 const delivery = require('./orderDelivery');
 const orderAddress = require('./orderAddress');
@@ -270,6 +272,7 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     }),
   ]);
   const warnings = [...store, ...buyer];
+  if (carSide.asked(body) && !carSide.whereToPark(ctx.settings)) warnings.push(carSide.NOT_OFFERED);
   if (priced.outOfStock.length) {
     warnings.push({ status: 409, code: 'OUT_OF_STOCK', message: soldOutWords(priced.outOfStock), details: { items: priced.outOfStock } });
   }
@@ -441,6 +444,7 @@ async function close(order, to, { from, patch = {}, by }) {
   if (!moved.ok) throw moved.error === 'ORDER_NOT_FOUND' ? notFound() : moved.error === 'COUNTER_PAID' ? counterPaid(moved.order) : closedError(moved.current_status);
   if (moved.changed) {
     const settled = await payments.settleEnded(moved.order);
+    await events.calledOffOnTheWay(moved.order);
     await events.closed(moved.order, { by, settled }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
   }
   return moved.order;
@@ -545,9 +549,9 @@ async function earlierRequest(ctx, body, viewer, mode, want = null, token = null
   // The pickup window whole, as place_scheduled_business_order compares it: its end too, where the request sent one.
   const sameTime = (order.scheduled_for_at ? Date.parse(order.scheduled_for_at) : null) === (want ? want.startMs : null)
     && (!want || want.endMs === null || (order.pickup_window_end_at ? Date.parse(order.pickup_window_end_at) : null) === want.endMs);
-  // Brought or picked up, and to the same door. A cleared or unopened address never passes for another one's.
-  const way = delivery.asked(body);
-  if (order.fulfillment_mode !== way || (way !== 'pickup' && !orderAddress.same(order, body.address))) throw another();
+  // Brought or picked up, at the counter or at the car, and to the same door. A cleared or unopened address never passes for another one's.
+  const brought = delivery.asked(body) !== 'pickup';
+  if ((order.fulfillment_mode === delivery.MODE) !== brought || carSide.isCarSide(order) !== carSide.asked(body) || (brought && !orderAddress.same(order, body.address))) throw another();
   if (order.payment_mode !== mode || !sameTotal || !sameTip || !sameTime || !sameWords || place !== (order.location_id || null) || JSON.stringify(sent) !== JSON.stringify(kept)) throw another();
   // The same coupon, reward and gift card, too: any of them would make it another order.
   if (!(await sameCoupon(order, body, { businessUserId, buyerId: viewer.id }))) throw another();
@@ -659,6 +663,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   const refusals = [...await storeRefusals(ctx, location, { scheduled: Boolean(want) }), ...await buyerRefusals(ctx, viewer)];
   if (refusals.length) throw refusalError(refusals[0]);
   const bring = bringing(ctx, body, location, viewer, { addressNeeded: true });
+  if (carSide.asked(body) && !carSide.whereToPark(ctx.settings)) throw refusalError(carSide.NOT_OFFERED);
 
   const priced = await pricing.price({ businessUserId, settings: ctx.settings, body, viewer, paymentMode: mode, network, locationId: location?.id || null,
     cardOrders: settingsOf.takesCardOrders(ctx), ...(bring ? { bring: bring.pricer } : {}) });
@@ -712,7 +717,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
       business_user_id: businessUserId,
       client_request_id: String(body.client_request_id).toLowerCase(),
       payment_mode: mode,
-      ...(bring ? delivery.orderKeys(priced.bring) : { fulfillment_mode: 'pickup' }),
+      ...(bring ? delivery.orderKeys(priced.bring) : { fulfillment_mode: carSide.asked(body) ? carSide.MODE : 'pickup' }),
       ...(viewer.id ? { customer_user_id: viewer.id } : { guest_email: guest.email, guest_name: guest.name, guest_token_hash: receipt.hash }),
       ...(location ? { location_id: location.id } : {}),
       // Order numbers start again with the business's own day, not the UTC day (which turns over mid-afternoon here).
@@ -1115,6 +1120,8 @@ async function afterAccepted(order, actorId, { auto = false } = {}) {
 async function updateStatus(order, to, { actorId = null } = {}) {
   if (!['preparing', 'ready', 'completed', 'no_show'].includes(to)) throw invalid('status', 'Choose the next step.');
   if (order.status === to) return order;
+  // "Picked up" isn't "delivered": one that is brought or sent ends by its own step alone (deliverySteps.js), and the database holds to that.
+  if (['completed', 'no_show'].includes(to) && steps.isSent(order)) throw fail(409, 'DELIVERY_STEPS', 'Open this order in the newest version of Pantopus to say how the delivery went.');
   if (to === 'completed' && order.pickup_code_required) throw pickupCode.codeNeeded(order);
   if (to === 'no_show') {
     if (order.payment_mode !== 'pay_at_pickup' || order.status !== 'ready') throw closedError(order.status);
@@ -1162,6 +1169,21 @@ async function counterPayment(order, paid, { actorId }) {
   const done = await pickupCode.counterPayment(order, paid, actorId);
   if (done.changed) await events.helpChanged(done.order).catch(() => null);
   return done.order;
+}
+
+const businessCardOf = async (order) => (await views.businessCards([order])).get(order.id) || null;
+
+/** "I'm here", at the car (carSide.js): the shop's screens show it at once, and its team is told the first time. */
+async function sayHere(order, word) {
+  const { order: now, first } = await carSide.arrive(order, word, await businessCardOf(order));
+  await events.atTheCar(now, { first }).catch((err) => logger.warn('businessOrders.at_the_car_skipped', { orderId: order.id, error: err.message }));
+  return now;
+}
+
+async function takeBackHere(order) {
+  const now = await carSide.leave(order);
+  await events.atTheCar(now, { first: false, left: true }).catch(() => null);
+  return now;
 }
 
 /** A new pickup code for the buyer; the one before stops working. */
@@ -1241,10 +1263,13 @@ async function cancelPaid(order, words, actorId) {
     const { count: failed, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id', { count: 'exact', head: true })
       .eq('payment_id', payment.id).in('status', ['failed', 'canceled']);
     if (error) throw unavailable();
-    await require('../businessMoney/refunds').refundBusinessPayment({
+    // A payment that can't be refunded at all calls nobody back: the refund says why.
+    const goes = require('../businessMoney/refunds').refundableOf(payment).can_refund || payment.payment_status === 'refund_pending';
+    const ended = (refund) => (goes ? steps.whileCalledOff(order, actorId, refund) : refund());
+    await ended(() => require('../businessMoney/refunds').refundBusinessPayment({
       businessId: order.business_user_id, paymentId: payment.id, amountCents: null, reason: 'other',
       note: `Order ${order.order_number} cancelled`, clientRequestId: `order-cancel:${order.id}:${failed || 0}`, actorId,
-    });
+    }));
   }
   // The refund's own follow-up may have cancelled the order already (orderPayments.onRefundRecorded); either way it
   // is cancelled now, with the reason the business gave.
@@ -1253,7 +1278,7 @@ async function cancelPaid(order, words, actorId) {
     if (moved.error === 'ORDER_NOT_FOUND') throw notFound();
     // A colleague said "picked up" (or "didn't come") while the refund was on its way. Its own code: under ORDER_ALREADY_CLOSED the apps say only that
     // the order moved on, and whoever called it off has to know that its money is with the customer again.
-    const said = { completed: 'picked up', no_show: 'not picked up' }[moved.current_status];
+    const said = { completed: steps.isSent(order) ? 'delivered' : 'picked up', no_show: 'not picked up' }[moved.current_status];
     throw fail(409, 'ORDER_CLOSED_AND_REFUNDED', `${said ? `Somebody marked this order as ${said} at the same moment.` : 'This order moved on at the same moment.'} The card payment has already gone back to your customer.`,
       { details: { current_status: moved.current_status } });
   }
@@ -1265,6 +1290,7 @@ async function cancelPaid(order, words, actorId) {
   }
   // What a gift card paid of it goes back on the gift card, and its reward to the buyer's punch card.
   const { giftBack, reward } = await tender.settleClosedParts(ended);
+  await events.calledOffOnTheWay(ended);
   await events.closed(ended, { by: 'business', settled: { card: 'refunded', giftBack, reward } }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
   return ended;
 }
@@ -1336,6 +1362,7 @@ async function expire(order, { source = 'sweeper' } = {}) {
 async function cancelRefunded(order) {
   const moved = await transition(order.id, ['accepted', 'preparing', 'ready'], 'cancelled', { decline_reason: 'Refunded' });
   if (moved.ok && moved.order?.status === 'cancelled') await tender.settleClosed(moved.order);
+  if (moved.ok && moved.changed) await events.calledOffOnTheWay(moved.order);
   if (moved.ok && moved.changed) await events.moved(moved.order, { quiet: true }).catch(() => null);
   return moved.order || order;
 }
@@ -1421,6 +1448,11 @@ function hearOfReward(given, wentBack, again) {
   if (given === 'later') throw fail(503, 'refund_pending', "The money went back, but we couldn't give the reward back yet. Try again in a moment; it won't be refunded twice.");
 }
 
+/** One refund. All that is left of a delivery on its way to the customer ends it: then it is called off first (deliverySteps.whileCalledOff). */
+async function refundOnce(order, asked) {
+  return await steps.endsIt(order, asked) ? steps.whileCalledOff(order, asked.actorId, () => refundIt(order, asked)) : refundIt(order, asked);
+}
+
 /**
  * What became of the reward after a refund that took the buyer's card along and is through: by the choice that refund was made with, never by
  * the tick of a later try. When that can't be read, only who ticked it hears so (`ticked`). Its own follow-up has asked already (orderPayments.onRefundRecorded); asking again changes nothing.
@@ -1432,7 +1464,7 @@ async function rewardAfterCard(order, payment, ticked) {
   return chosen ? tender.giveRewardBack(order) : 'stays';
 }
 
-async function refundOnce(order, { amountCents = null, reason = null, note = null, clientRequestId, actorId, giftCards = false, expectedRefundedCents = null, giveRewardBack = false }) {
+async function refundIt(order, { amountCents = null, reason = null, note = null, clientRequestId, actorId, giftCards = false, expectedRefundedCents = null, giveRewardBack = false }) {
   // A tick that doesn't fit this order is no error: the reward stays used.
   const rewardBack = giveRewardBack === true && tender.rewardMayComeBack(order);
   // Paid in part or in full with a gift card, and accepted (until then the gift card's money is only held).
@@ -1570,7 +1602,7 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
           : `${shared.money(since)} of this order went back a moment ago, by somebody else on your team. Look at the order again before you refund more.`, { partly: false });
       }
       throw fail(409, 'NOT_REFUNDABLE', credited.reason === 'card_voided' ? "The gift card this order was paid with is no longer active, so its part can't go back to it."
-        : "We couldn't put the refund back on the gift card. Please try again.");
+        : "We couldn't put the refund back on the gift card. Please try again.", { again: credited.reason !== 'card_voided' });
     }
     // The card's part has its own notice (businessMoney/refunds.tellPayer).
     if (!rewardHere) await tellGift();
@@ -1908,7 +1940,7 @@ async function pickupsWaiting(businessUserId, now = Date.now()) {
   const open = [];
   for (let last = null; ;) {
     let asked = supabaseAdmin.from('BusinessOrder').select('id, location_id, scheduled_for_at, pickup_window_end_at, ready_at, ready_by_at')
-      .eq('business_user_id', businessUserId).eq('fulfillment_mode', 'pickup').in('status', ['accepted', 'preparing', 'ready'])
+      .eq('business_user_id', businessUserId).in('fulfillment_mode', carSide.PICKUP_MODES).in('status', ['accepted', 'preparing', 'ready'])
       // No day anywhere ends later than 25 hours from now.
       .or(`scheduled_for_at.is.null,scheduled_for_at.lte."${new Date(now + 25 * 60 * 60 * 1000).toISOString()}"`);
     if (last) asked = asked.gt('id', last);
@@ -2206,11 +2238,12 @@ async function sweepCoupons({ size = 200, page = 500, now = Date.now() } = {}) {
  * Orders accepted a day ago that nobody closed (the bag was handed over and "Picked up" never tapped): marked picked
  * up, quietly. Left open they would count against the buyer for good: towards the two they may have to pay for at
  * pickup, and against closing their account. An order placed for a later pickup time is often accepted days before it:
- * its day starts when its pickup window ends. Answers how many were closed.
+ * its day starts when its pickup window ends. Never one that is brought or sent: a clock doesn't know that it arrived (deliverySteps.sweep). Answers
+ * how many were closed.
  */
 async function sweepStale({ limit = 50 } = {}) {
   const dayAgo = new Date(Date.now() - STALE_OPEN_MS).toISOString();
-  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').in('status', ['accepted', 'preparing', 'ready'])
+  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').in('status', ['accepted', 'preparing', 'ready']).is('fulfillment_terms', null)
     .lte('accepted_at', dayAgo).or(`pickup_window_end_at.is.null,pickup_window_end_at.lte."${dayAgo}"`).order('accepted_at').limit(limit);
   if (error) throw new Error(error.message);
   let ended = 0;
@@ -2232,8 +2265,8 @@ async function sweepStale({ limit = 50 } = {}) {
 
 module.exports = {
   sweepUntoldEnds,
-  preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, handOver, counterPayment, newPickupCode, decline, buyerCancel, expire, cancelRefunded, refund,
+  preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, handOver, counterPayment, newPickupCode, sayHere, takeBackHere, decline, buyerCancel, expire, cancelRefunded, refund,
   quickStockToggle, listForBusiness, viewForBusiness, orderOfBusiness, listMine, orderOfBuyer, orderOfReceipt, viewForBuyer, outlineForGuest, readOrder,
   dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepCoupons, sweepScheduledPrep, sweepStale, pickupSlots, context, lowStock,
-  pickupReason, DECLINE_WORDS, refundedSince,
+  pickupReason, DECLINE_WORDS, refundedSince, countVisitAgain, refundIt,
 };

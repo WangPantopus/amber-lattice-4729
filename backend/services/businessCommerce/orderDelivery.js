@@ -39,10 +39,10 @@ const sources = {
   },
 };
 
-/** Which way a request asks for: 'pickup' or 'local_delivery'. Shipping isn't offered. */
+/** Which way a request asks for: 'pickup' (at the counter or at the car, carSide.js) or 'local_delivery'. Shipping isn't offered. */
 function asked(body) {
   const mode = body?.fulfillment_mode;
-  if (mode === undefined || mode === null || mode === 'pickup') return 'pickup';
+  if (mode === undefined || mode === null || require('./carSide').PICKUP_MODES.includes(mode)) return 'pickup';
   if (mode === MODE) return MODE;
   throw fail(400, 'VALIDATION', 'Choose how you want to get it.', { field: 'fulfillment_mode' });
 }
@@ -153,7 +153,7 @@ function pricer({ ctx, way, location, address, day, userId = null }) {
  * for the same place, collected by the same side and divided the same way. Both are asked again for exactly this order. Not known is no.
  * Nothing on the order changes: its terms are those it was placed with.
  */
-async function stillFits(orderId, address) {
+async function stillFits({ id: orderId }, address) {
   const supabaseAdmin = require('../../config/supabaseAdmin');
   const [{ data: order, error }, { data: lines, error: linesError }] = await Promise.all([
     supabaseAdmin.from('BusinessOrder').select('id, business_user_id, customer_user_id, location_id, order_day, payment_mode, fulfillment_mode, subtotal_cents, discount_cents, '
