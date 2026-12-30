@@ -50,9 +50,12 @@ async function bucket() {
   return supabaseAdmin.storage.from(name);
 }
 
+/** A field of the form as a number, or NaN: only what is written as one. Empty, blank, sent twice or anything else is none. */
+const numberOf = (value) => (/^[+-]?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : '') ? Number(value) : NaN);
+
 /** The place a phone sent with a photo, or null: { latitude, longitude, accuracy_m }. Anything odd counts as not shared. */
 function placeFrom(body) {
-  const [latitude, longitude, accuracy] = [body?.latitude, body?.longitude, body?.accuracy_m].map((v) => (v === undefined || v === null || v === '' ? NaN : Number(v)));
+  const [latitude, longitude, accuracy] = [body?.latitude, body?.longitude, body?.accuracy_m].map(numberOf);
   if (!(Math.abs(latitude) <= 90) || !(Math.abs(longitude) <= 180) || (latitude === 0 && longitude === 0)) return null;
   return { latitude: Math.round(latitude * 1e6) / 1e6, longitude: Math.round(longitude * 1e6) / 1e6, accuracy_m: accuracy >= 0 && accuracy < 100000 ? Math.ceil(accuracy) : null };
 }
