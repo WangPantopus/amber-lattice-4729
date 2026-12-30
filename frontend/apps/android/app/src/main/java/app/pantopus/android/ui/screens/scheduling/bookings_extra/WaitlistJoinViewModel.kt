@@ -41,6 +41,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.UUID
 import javax.inject.Inject
 
 /** Only a public service can collect a waitlist request. There is no worker filter on this API. */
@@ -83,6 +84,7 @@ data class WaitlistJoinUiState(
     val stopped: Boolean = false,
     val unconfirmed: Boolean = false,
     val error: String? = null,
+    val clientRequestId: String? = null,
 ) {
     val editable: Boolean get() = !joining && !didJoin && !unconfirmed && !stopped
 
@@ -119,6 +121,7 @@ data class WaitlistJoinUiState(
             name = name.trim().ifBlank { null },
             desiredFrom = from.toString(),
             desiredTo = to.toString(),
+            clientRequestId = clientRequestId ?: UUID.randomUUID().toString(),
         )
     }
 }
@@ -193,7 +196,15 @@ class WaitlistJoinViewModel
 
         private fun edit(change: (WaitlistJoinUiState) -> WaitlistJoinUiState) {
             if (opening == null || opening != account()) return stop()
-            _state.update { if (it.editable) change(it.copy(error = null, consent = false)) else it }
+            _state.update { current ->
+                if (!current.editable) return@update current
+                val edited = change(current.copy(error = null, consent = false))
+                // Rechecking consent for the same request keeps its key. Changed terms need a fresh one.
+                val unchanged =
+                    edited.start == current.start && edited.finish == current.finish &&
+                        edited.email.trim() == current.email.trim() && edited.name.trim() == current.name.trim()
+                if (unchanged) edited else edited.copy(clientRequestId = null)
+            }
         }
 
         fun setName(value: String) = edit { it.copy(name = value) }
@@ -216,7 +227,8 @@ class WaitlistJoinViewModel
                 _state.compareAndSet(current, current.copy(consent = false))
                 return
             }
-            val sending = current.copy(joining = true, error = null)
+            val attempt = current.copy(clientRequestId = body.clientRequestId, error = null)
+            val sending = attempt.copy(joining = true)
             if (!_state.compareAndSet(current, sending)) return
             viewModelScope.launch {
                 // A dispatch guard checks every authenticated attempt, including a preflight refresh.
@@ -244,18 +256,19 @@ class WaitlistJoinViewModel
                     when (result) {
                         is NetworkResult.Success ->
                             if (result.data.waitlist.id.isNotBlank() && result.data.waitlist.status == "waiting") {
-                                current.copy(didJoin = true, consent = false, name = "", email = "")
+                                attempt.copy(didJoin = true, consent = false, name = "", email = "")
                             } else {
-                                current.uncertain()
+                                attempt.uncertain()
                             }
-                        is NetworkResult.Failure -> current.failure(result.error)
+                        is NetworkResult.Failure -> attempt.failure(result.error)
                     }
                 if (next.didJoin || next.unconfirmed) receipts[args] = next
                 _state.value = next
             }
         }
 
-        private fun WaitlistJoinUiState.uncertain() = copy(unconfirmed = true, consent = false, name = "", email = "", error = UNCONFIRMED)
+        private fun WaitlistJoinUiState.uncertain(message: String = UNCONFIRMED) =
+            copy(unconfirmed = true, consent = false, name = "", email = "", error = message)
 
         private fun WaitlistJoinUiState.failure(reason: NetworkError): WaitlistJoinUiState {
             val code = (errors.decode(reason) as? SchedulingError.Generic)?.code
@@ -264,6 +277,14 @@ class WaitlistJoinViewModel
                     copy(error = "We couldn't check your sign-in. Your request wasn't saved. Please try again in a moment.")
                 reason.code == HTTP_UNAUTHORIZED || (reason.code == HTTP_CONFLICT && code == "WAITLIST_ACCOUNT_CHANGED") ->
                     WaitlistJoinUiState(args = args, stopped = true, error = ACCOUNT_CHANGED)
+                reason.code == HTTP_CONFLICT && code == "WAITLIST_REQUEST_CHANGED" ->
+                    uncertain(
+                        if (signedIn) {
+                            "This waitlist request changed. Check My bookings before sending another request."
+                        } else {
+                            "This waitlist request changed. Check with the business before sending another request."
+                        },
+                    )
                 reason.code == HTTP_BAD_REQUEST -> copy(error = "Check your email and times before trying again.")
                 reason.code == HTTP_FORBIDDEN || reason.code == HTTP_NOT_FOUND -> copy(error = "This waitlist is unavailable.")
                 reason.code == HTTP_UNPROCESSABLE_ENTITY -> copy(error = "Check your times. The waitlist may be paused.")

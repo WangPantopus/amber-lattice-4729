@@ -695,7 +695,7 @@ open class SchedulingRepository
                 api.joinWaitlist(slug, eventTypeSlug, waitlistBody(body.copy(accountOnly = true), current), guard)
             }
 
-        /** No server deduplication key. OkHttp must not replay a join after an uncertain write. */
+        /** Older servers ignore the request ID. Keep every join one-shot, even with a key. */
         private fun waitlistBody(
             request: PublicWaitlistJoinRequest,
             current: () -> Boolean,
