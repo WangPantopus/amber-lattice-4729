@@ -31,6 +31,24 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let refundAsk: OrderRefundAskDTO?
     /// "The bank sent back $3.00 of Maya's refund. Pantopus is repaying it, so don't refund it again."
     public let returnedNote: String?
+    /// The punch-card reward the customer used on it, for a member who may refund. Not on a socket event's order.
+    public let rewardBack: RewardBack?
+
+    /// "Give their $5 reward back too", and what that means: for a refund of all that can still go back.
+    public struct RewardBack: Decodable, Sendable, Hashable {
+        public let title: String
+        public let text: String
+        /// False once the reward has run out.
+        public let canGive: Bool
+        /// A refund of less leaves something paid, and the line out.
+        public let allBackCents: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case title, text
+            case canGive = "can_give"
+            case allBackCents = "all_back_cents"
+        }
+    }
 
     public enum Action: String, Sendable, Hashable {
         case accept, decline, preparing, ready, completed, cancel, refund
@@ -95,6 +113,7 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         case isHeldForLater = "scheduled_hold"
         case refundAsk = "refund_ask"
         case returnedNote = "returned_note"
+        case rewardBack = "reward_back"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -110,6 +129,7 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         isHeldForLater = c.lenient(Bool.self, forKey: .isHeldForLater) ?? false
         refundAsk = c.lenient(OrderRefundAskDTO.self, forKey: .refundAsk)
         returnedNote = c.lenient(String.self, forKey: .returnedNote)
+        rewardBack = c.lenient(RewardBack.self, forKey: .rewardBack)
     }
 }
 
@@ -285,9 +305,12 @@ public struct BusinessOrderRefundBody: Encodable, Sendable, Hashable {
     public let askId: String?
     /// The order's `refunded_cents` as the page showed it: nothing goes back when somebody refunded meanwhile.
     public let expectedRefundedCents: Int?
+    /// Whether the reward the customer used comes back too; nil where nobody was asked.
+    public let giveRewardBack: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case note
+        case giveRewardBack = "give_reward_back"
         case askId = "ask_id"
         case expectedRefundedCents = "expected_refunded_cents"
         case amountCents = "amount_cents"

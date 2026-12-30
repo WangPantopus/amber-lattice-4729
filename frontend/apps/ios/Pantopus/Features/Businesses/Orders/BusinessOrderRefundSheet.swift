@@ -16,6 +16,8 @@ struct BusinessOrderRefundSheet: View {
     @State private var isPart = false
     @State private var amount = ""
     @State private var note = ""
+    /// Whether the punch-card reward they used comes back too.
+    @State private var givesReward = true
     @State private var error: String?
     @State private var isSending = false
     /// A refund whose answer never came: it is finished before anything else goes back.
@@ -70,6 +72,11 @@ struct BusinessOrderRefundSheet: View {
 
     private var cents: Int? {
         BusinessMoneyFormat.cents(fromDollars: amount)
+    }
+
+    /// Asked only of a refund that brings back all there is.
+    private var reward: BusinessOrderDTO.RewardBack? {
+        order.rewardBack.flatMap { !isPart || (cents ?? 0) >= $0.allBackCents ? $0 : nil }
     }
 
     private var canSend: Bool {
@@ -140,7 +147,7 @@ struct BusinessOrderRefundSheet: View {
             // What was typed goes with the form. A tap meant for the refund button doesn't start again.
             guard let since else { return }
             openedAt = Date()
-            (amount, note, isPart, error) = ("", "", false, nil)
+            (amount, note, isPart, givesReward, error) = ("", "", false, true, nil)
             confirming = nil
             UIAccessibility.post(notification: .announcement, argument: reason ?? Self.changedWords(since))
         }
@@ -205,7 +212,8 @@ struct BusinessOrderRefundSheet: View {
             note: words.isEmpty ? nil : words,
             askId: ask?.refund?.askId,
             amount: BusinessMoneyFormat.money(isPart ? cents ?? 0 : left),
-            refundedBefore: order.refundedCentsSaid ?? newest.refundedCentsSaid
+            refundedBefore: order.refundedCentsSaid ?? newest.refundedCentsSaid,
+            givesRewardBack: reward?.canGive == true ? givesReward : nil
         )
     }
 
@@ -270,6 +278,7 @@ struct BusinessOrderRefundSheet: View {
                 leadingText: "$"
             )
         }
+        if let reward { rewardLine(reward) }
         PantopusTextField(
             "Why? (optional)",
             text: $note,
@@ -282,6 +291,22 @@ struct BusinessOrderRefundSheet: View {
                 .foregroundStyle(Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("businessOrders.refund.endsOrder")
+        }
+    }
+
+    private func rewardLine(_ reward: BusinessOrderDTO.RewardBack) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            PantopusCheckbox(
+                isChecked: reward.canGive ? $givesReward : .constant(false),
+                label: reward.title,
+                isEnabled: reward.canGive,
+                accessibilityIdentifier: "businessOrders.refund.reward"
+            )
+            Text(reward.text)
+                .scaledFont(13)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 22 + Spacing.s2)
         }
     }
 
