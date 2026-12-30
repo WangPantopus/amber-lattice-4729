@@ -124,3 +124,6 @@ class CrewDayCardTerms(
 
 /** What another card would be asked for now; null while no other card is offered, and from an older server. */
 internal val CrewDayVisitDto.cardTerms: CrewDayYesTermsDto? get() = yes?.card?.takeIf { it.isWhole }
+
+/** Whether another card can be given now. A server that knows the yes says so with its terms; an older one only with its buttons. */
+internal val CrewDayVisitDto.takesCard: Boolean get() = yes == null || cardTerms != null

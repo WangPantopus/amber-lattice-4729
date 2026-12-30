@@ -72,7 +72,7 @@ internal fun Asks(
             // The card's sentence stands beside the yes that holds it.
             if (ask.actions.any { it.key == "yes" }) {
                 ask.card?.let { Text(it.text, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
-                if (otherCard || ask.needsCard) {
+                if (visit.takesCard && (otherCard || ask.needsCard)) {
                     CrewDayButton(
                         "Use another card",
                         onCard,
