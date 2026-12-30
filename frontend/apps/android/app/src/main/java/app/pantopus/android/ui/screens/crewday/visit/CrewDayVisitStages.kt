@@ -52,7 +52,7 @@ internal fun CrewDayVisitDto.stage(): CrewDayVisitStage =
 internal fun CrewDayVisitDto.pageTitle(): String =
     if (stop != null && stage() == CrewDayVisitStage.Finished) "Work stopped" else stage().title
 
-private val CrewDayVisitDto.crewName: String get() = day.crew?.name ?: "the crew"
+internal val CrewDayVisitDto.crewName: String get() = day.crew?.name ?: "the crew"
 
 /** The photos and the note beside what was agreed, so both can be compared before anything is paid. */
 @Composable
