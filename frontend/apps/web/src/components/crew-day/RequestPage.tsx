@@ -9,6 +9,7 @@ import { apiError } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import HomeFit, { Answers, fitText } from './HomeFit';
 import Months from './Months';
+import PoolOffers from './PoolOffers';
 import Offers, { OfferTerms } from './Offers';
 import { Busy, Card, Choice, CrewLine, Fact, Problem, StateCard, Steps, When, besideRound, primaryButton, quietButton, secondaryButton } from './parts';
 
@@ -168,13 +169,14 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
           {request.next_word && <p className="flex items-start gap-2 px-1 text-sm leading-5 text-app-text-strong"><Clock className="mt-0.5 h-4 w-4 flex-none text-app-text-muted" aria-hidden />{request.next_word.text}</p>}
           {offers.length > 0 && (
             <section className="space-y-3" aria-labelledby="crew-day-offers">
-              <h2 id="crew-day-offers" className="text-lg font-bold text-app-text">{live.length > 1 ? 'Compare the offers' : live.length ? 'The offer' : 'Offers that ended'}</h2>
-              {live.length > 0 && !checking && <p className="text-sm leading-5 text-app-text-secondary">{!live.some((offer) => offer.can.choose) && live.some((offer) => offer.can.recommend) ? 'Recommend the one you like. The home that asked chooses first, and nothing is booked by that.' : <>Asking a crew to confirm doesn&apos;t book your visit or anyone else&apos;s.{live.length > 1 ? ' The other offers stay until they end.' : ''}</>}</p>}
-              {paused && <StateCard tone="neutral" title="Paid Crew Days aren't open right now" body={paused} />}
-              <Offers offers={offers} waiting={Boolean(checking)} closed={Boolean(paused)} busy={busy} onChoose={(offer) => { setPicked(offer); setProblem(''); setSheet('choose'); }}
+              <h2 id="crew-day-offers" className="text-lg font-bold text-app-text">{request.pool ? 'Which days work for you?' : live.length > 1 ? 'Compare the offers' : live.length ? 'The offer' : 'Offers that ended'}</h2>
+              {request.pool && <p className="text-sm leading-5 text-app-text-secondary">Say yes to as many as you like. {request.pool.text} A yes books nothing, holds nothing on a card and costs nothing. When a crew opens its day, you confirm the day, the work and the total yourself.</p>}
+              {live.length > 0 && !checking && !request.pool && <p className="text-sm leading-5 text-app-text-secondary">{!live.some((offer) => offer.can.choose) && live.some((offer) => offer.can.recommend) ? 'Recommend the one you like. The home that asked chooses first, and nothing is booked by that.' : <>Asking a crew to confirm doesn&apos;t book your visit or anyone else&apos;s.{live.length > 1 ? ' The other offers stay until they end.' : ''}</>}</p>}
+              {paused && !request.pool && <StateCard tone="neutral" title="Paid Crew Days aren't open right now" body={paused} />}
+              {request.pool ? <PoolOffers offers={offers} busy={busy} onWorks={(offer) => void run(`works${offer.id}`, () => crewDays.offerWorks(offer.id, { on: !offer.works }), offer.works ? 'Taken back.' : 'Noted. Nothing is booked.')} onFirst={(offer) => void run(`first${offer.id}`, () => crewDays.offerWorks(offer.id, { first: !offer.works?.first }))} /> : <Offers offers={offers} waiting={Boolean(checking)} closed={Boolean(paused)} busy={busy} onChoose={(offer) => { setPicked(offer); setProblem(''); setSheet('choose'); }}
                 onChangeMind={(offer) => void run(`change${offer.id}`, () => crewDays.unchooseOffer(offer.id), 'Changed. The offers are open to choose again.')}
                 onRecommend={(offer) => void run(`recommend${offer.id}`, () => crewDays.recommendOffer(offer.id, !offer.recommended_by_me))}
-                onAskAgain={(offer) => void run(`again${offer.id}`, () => crewDays.askOfferAgain(offer.id), 'Asked. A fresh offer would show here.')} />
+                onAskAgain={(offer) => void run(`again${offer.id}`, () => crewDays.askOfferAgain(offer.id), 'Asked. A fresh offer would show here.')} />}
             </section>
           )}
         </div>
