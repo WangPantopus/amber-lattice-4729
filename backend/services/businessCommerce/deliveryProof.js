@@ -30,7 +30,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MILE_M = 1609.344;
 /** A phone's place is seldom better than this, and a house is as wide. */
 const AT_M = 60;
-/** A phone that may be off by more than a short block says nothing about a door. */
+/** A phone that may be off by more than a short block, or doesn't say by how much, says nothing about a door. */
 const ROUGH_M = 100;
 const LATE_MS = 24 * 60 * 60 * 1000;
 let checkedBucket = null;
@@ -54,19 +54,19 @@ async function bucket() {
 function placeFrom(body) {
   const [latitude, longitude, accuracy] = [body?.latitude, body?.longitude, body?.accuracy_m].map((v) => (v === undefined || v === null || v === '' ? NaN : Number(v)));
   if (!(Math.abs(latitude) <= 90) || !(Math.abs(longitude) <= 180) || (latitude === 0 && longitude === 0)) return null;
-  return { latitude: Math.round(latitude * 1e6) / 1e6, longitude: Math.round(longitude * 1e6) / 1e6, accuracy_m: accuracy >= 0 && accuracy < 100000 ? Math.round(accuracy) : null };
+  return { latitude: Math.round(latitude * 1e6) / 1e6, longitude: Math.round(longitude * 1e6) / 1e6, accuracy_m: accuracy >= 0 && accuracy < 100000 ? Math.ceil(accuracy) : null };
 }
 
 /** Whether a photo was taken at the order's address: { at: true }, { miles } off, or null where either isn't known well enough. */
 async function nearOf(order, place) {
-  if (!place || place.accuracy_m > ROUGH_M) return null;
+  if (!place || place.accuracy_m === null || place.accuracy_m > ROUGH_M) return null;
   try {
     const { address } = await require('./orderAddress').forBuyer(order.id, { mine: true });
     const door = address ? await require('./addressPoint').ofOwnHome(order.customer_user_id, address) : null;
     if (!door) return null;
     const metres = haversineMeters(door.latitude, door.longitude, place.latitude, place.longitude);
     // What the phone says it may be off by counts for whoever brought it.
-    if (metres <= AT_M + (place.accuracy_m || 0)) return { at: true };
+    if (metres <= AT_M + place.accuracy_m) return { at: true };
     return { miles: Math.max(0.1, Math.round((metres / MILE_M) * 10) / 10) };
   } catch (err) {
     logger.warn('deliveryProof.near_unknown', { orderId: order.id, code: err.code });
