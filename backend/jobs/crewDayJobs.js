@@ -6,6 +6,12 @@ const logger = require('../utils/logger');
 const money = require('../services/crewDay/money');
 const schedule = require('../services/crewDay/schedule');
 const extras = require('../services/crewDay/extras');
+const giveBack = require('../services/crewDay/giveBack');
+const season = require('../services/crewDay/season');
+const walkUp = require('../services/crewDay/walkUp');
+const payouts = require('../services/crewDay/payouts');
+const claims = require('../services/crewDay/claims');
+const paidRoutes = require('../services/crewDay/paidRoutes');
 
 const logged = (name, run) => async () => {
   const result = await run();
@@ -13,13 +19,12 @@ const logged = (name, run) => async () => {
   return result;
 };
 
-// Extra work is answered within minutes: every one of these runs looks at it too, for what a restart of the server lost.
-const withExtras = (run) => async () => ({ ...await run(), ...await extras.run() });
-
 module.exports = {
-  crewDayExtras: logged('crewDayExtras', () => extras.run()),
-  crewDayHolds: logged('crewDayHolds', withExtras(() => money.runHolds())),
-  crewDayCharges: logged('crewDayCharges', withExtras(() => money.runCharges())),
-  crewDayReminders: logged('crewDayReminders', withExtras(() => schedule.runReminders())),
-  crewDayDeadlines: logged('crewDayDeadlines', withExtras(() => schedule.runDeadlines())),
+  crewDayExtras: logged('crewDayExtras', async () => ({ ...await extras.run(), ...await walkUp.run(), ...await claims.run(), ...await paidRoutes.run() })),
+  crewDayHolds: logged('crewDayHolds', () => money.runHolds()),
+  crewDayCharges: logged('crewDayCharges', async () => ({ ...await money.runCharges(), ...await giveBack.run(), ...await payouts.run() })),
+  crewDayReminders: logged('crewDayReminders', () => schedule.runReminders()),
+  // Once an hour. Does nothing until CREW_DAY_SEASON_REMINDERS is on.
+  crewDaySeasons: logged('crewDaySeasons', () => season.run()),
+  crewDayDeadlines: logged('crewDayDeadlines', () => schedule.runDeadlines()),
 };

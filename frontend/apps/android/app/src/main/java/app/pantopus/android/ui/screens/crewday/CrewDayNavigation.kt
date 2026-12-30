@@ -10,11 +10,14 @@ import androidx.navigation.navArgument
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardActions
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardViewModel
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayCalendarScreen
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayCalendarViewModel
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayEditorScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayEditorViewModel
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayHomeScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayHomeViewModel
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayPreviewScreen
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayReportScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTab
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTabActions
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTabViewModel
@@ -23,6 +26,8 @@ import app.pantopus.android.ui.screens.crewday.invite.CrewDayInvitationScreen
 import app.pantopus.android.ui.screens.crewday.invite.CrewDayInvitationViewModel
 import app.pantopus.android.ui.screens.crewday.mine.AskForCrewDayScreen
 import app.pantopus.android.ui.screens.crewday.mine.AskForCrewDayViewModel
+import app.pantopus.android.ui.screens.crewday.mine.CrewDayRequestScreen
+import app.pantopus.android.ui.screens.crewday.mine.CrewDayRequestViewModel
 import app.pantopus.android.ui.screens.crewday.mine.MyCrewDaysActions
 import app.pantopus.android.ui.screens.crewday.mine.MyCrewDaysScreen
 import app.pantopus.android.ui.screens.crewday.visit.CrewDayVisitActions
@@ -30,6 +35,7 @@ import app.pantopus.android.ui.screens.crewday.visit.CrewDayVisitScreen
 import app.pantopus.android.ui.screens.crewday.visit.CrewDayVisitViewModel
 
 /** Crew Day's pages (docs/product/crew-day/README.md), a household's and the crew's. Kept out of `RootTabScreen`, as Plans' are. */
+@Suppress("TooManyFunctions")
 object CrewDayRoutes {
     private const val CODE = CrewDayInvitationViewModel.CODE_KEY
     private const val BOOKING = CrewDayVisitViewModel.BOOKING_ID_KEY
@@ -43,6 +49,7 @@ object CrewDayRoutes {
     private const val REPEAT = CrewDayEditorViewModel.REPEAT_KEY
     private const val REQUEST = CrewDayEditorViewModel.REQUEST_KEY
     private const val FILL = CrewDayEditorViewModel.FILL_KEY
+    private const val OFFER = CrewDayEditorViewModel.OFFER_KEY
 
     /** An invitation, by its share code. */
     const val INVITATION = "crew-day/{$CODE}"
@@ -52,6 +59,9 @@ object CrewDayRoutes {
 
     /** Your Crew Days. */
     const val MINE = "crew-days/mine"
+
+    /** One request for a day, with the crews' offers. */
+    const val REQUEST_PAGE = "crew-days/requests/{${CrewDayRequestViewModel.REQUEST_ID_KEY}}"
 
     /** Ask one crew, or any, for a day. */
     const val ASK = "crew-days/ask?$CREW={$CREW}&$CREW_NAME={$CREW_NAME}"
@@ -68,8 +78,16 @@ object CrewDayRoutes {
     /** One home of a day; `step` opens one of its steps. */
     const val CREW_HOME = "businesses/{$BUSINESS}/crew-days/homes/{$HOME}?$STEP={$STEP}"
 
+    /** The report of one home's finished work. */
+    const val CREW_REPORT = "businesses/{$BUSINESS}/crew-days/homes/{$HOME}/report"
+
     /** A new day (blank, a repeat, for a street that asked, or what is left of a day), or a saved one to change. */
-    const val EDITOR = "businesses/{$BUSINESS}/crew-days/edit?$DAY={$DAY}&$REPEAT={$REPEAT}&$REQUEST={$REQUEST}&$FILL={$FILL}"
+    const val EDITOR =
+        "businesses/{$BUSINESS}/crew-days/edit?$DAY={$DAY}&$REPEAT={$REPEAT}&$REQUEST={$REQUEST}&$FILL={$FILL}" +
+            "&$OFFER={$OFFER}"
+
+    /** The homes chose this crew: it checks its calendar before anything opens. */
+    const val CALENDAR = "businesses/{$BUSINESS}/crew-days/offers/{${CrewDayCalendarViewModel.OFFER_ID_KEY}}"
 
     fun invitation(code: String): String = "crew-day/${Uri.encode(code)}"
 
@@ -77,6 +95,8 @@ object CrewDayRoutes {
         bookingId: String,
         review: Boolean = false,
     ): String = "crew-days/visits/${Uri.encode(bookingId)}?$REVIEW=$review"
+
+    fun requestPage(requestId: String): String = "crew-days/requests/${Uri.encode(requestId)}"
 
     fun ask(
         crewId: String? = null,
@@ -101,15 +121,26 @@ object CrewDayRoutes {
         step: String? = null,
     ): String = "businesses/${Uri.encode(businessId)}/crew-days/homes/${Uri.encode(homeId)}?$STEP=${Uri.encode(step.orEmpty())}"
 
+    fun crewReport(
+        businessId: String,
+        homeId: String,
+    ): String = "businesses/${Uri.encode(businessId)}/crew-days/homes/${Uri.encode(homeId)}/report"
+
     fun editor(
         businessId: String,
         dayId: String? = null,
         repeat: String? = null,
         request: String? = null,
         fill: Boolean = false,
+        offer: Boolean = false,
     ): String =
         "businesses/${Uri.encode(businessId)}/crew-days/edit?$DAY=${Uri.encode(dayId.orEmpty())}&$REPEAT=${Uri.encode(repeat.orEmpty())}" +
-            "&$REQUEST=${Uri.encode(request.orEmpty())}&$FILL=$fill"
+            "&$REQUEST=${Uri.encode(request.orEmpty())}&$FILL=$fill&$OFFER=$offer"
+
+    fun calendar(
+        businessId: String,
+        offerId: String,
+    ): String = "businesses/${Uri.encode(businessId)}/crew-days/offers/${Uri.encode(offerId)}"
 
     internal fun words(vararg keys: String) =
         keys.map { key ->
@@ -199,7 +230,15 @@ fun crewDaysTabActions(
     onCreate = { businessId, request, fill -> nav.navigate(CrewDayRoutes.editor(businessId, request = request, fill = fill)) },
     onPublish = external.openPublish,
     onPayouts = external.openPayouts,
+    onReport = nav::openCrewDayReport,
+    onOffer = { businessId, request -> nav.navigate(CrewDayRoutes.editor(businessId, request = request, offer = true)) },
+    onCalendar = { businessId, offer -> nav.navigate(CrewDayRoutes.calendar(businessId, offer)) },
 )
+
+private fun NavHostController.openCrewDayReport(
+    businessId: String,
+    homeId: String,
+) = navigate(CrewDayRoutes.crewReport(businessId, homeId)) { launchSingleTop = true }
 
 /** Registers every Crew Day page. Call inside the root `NavHost`. */
 fun NavGraphBuilder.crewDayRoutes(
@@ -241,8 +280,13 @@ private fun NavGraphBuilder.householdPages(
                 onOpenVisit = { nav.navigate(CrewDayRoutes.visit(it)) },
                 onOpenInvitation = { nav.navigate(CrewDayRoutes.invitation(it)) },
                 onAsk = { nav.navigate(CrewDayRoutes.ask()) },
+                onOpenRequest = { nav.navigate(CrewDayRoutes.requestPage(it)) },
+                onReport = nav::openCrewDayReport,
             ),
         )
+    }
+    composable(CrewDayRoutes.REQUEST_PAGE, CrewDayRoutes.words(CrewDayRequestViewModel.REQUEST_ID_KEY)) {
+        CrewDayRequestScreen(onBack = back, onOpenInvitation = { nav.navigate(CrewDayRoutes.invitation(it)) })
     }
     composable(CrewDayRoutes.ASK, CrewDayRoutes.words(AskForCrewDayViewModel.CREW_ID_KEY, AskForCrewDayViewModel.CREW_NAME_KEY)) {
         AskForCrewDayScreen(
@@ -274,6 +318,7 @@ private fun NavGraphBuilder.crewPages(
             CrewDayBoardActions(
                 onBack = back,
                 onOpenHome = { homeId, step -> nav.navigate(CrewDayRoutes.crewHome(businessId, homeId, step)) },
+                onReport = nav::openCrewDayReport,
                 onEdit = { nav.navigate(CrewDayRoutes.editor(businessId, dayId = dayId)) },
                 onRepeat = { nav.navigate(CrewDayRoutes.editor(businessId, repeat = dayId)) },
                 onPreview = { nav.navigate(CrewDayRoutes.preview(businessId, dayId)) },
@@ -303,12 +348,32 @@ private fun NavGraphBuilder.crewPages(
         CrewDayRoutes.CREW_HOME,
         CrewDayRoutes.words(business, CrewDayHomeViewModel.HOME_ID_KEY, CrewDayHomeViewModel.STEP_KEY),
     ) { entry ->
-        CrewDayHomeScreen(onBack = back, step = entry.arguments?.getString(CrewDayHomeViewModel.STEP_KEY)?.takeIf { it.isNotBlank() })
+        CrewDayHomeScreen(
+            onBack = back,
+            step = entry.arguments?.getString(CrewDayHomeViewModel.STEP_KEY)?.takeIf { it.isNotBlank() },
+            onReport = nav::openCrewDayReport,
+        )
+    }
+    composable(CrewDayRoutes.CREW_REPORT, CrewDayRoutes.words(business, CrewDayHomeViewModel.HOME_ID_KEY)) {
+        CrewDayReportScreen(
+            onBack = back,
+            onRoute = { if (!nav.popBackStack(CrewDayRoutes.BOARD, inclusive = false)) nav.popBackStack() },
+        )
+    }
+    composable(CrewDayRoutes.CALENDAR, CrewDayRoutes.words(business, CrewDayCalendarViewModel.OFFER_ID_KEY)) { entry ->
+        val businessId = entry.arguments?.getString(business).orEmpty()
+        CrewDayCalendarScreen(
+            onBack = back,
+            onOpened = { dayId ->
+                nav.popBackStack()
+                nav.navigate(CrewDayRoutes.board(businessId, dayId))
+            },
+        )
     }
     composable(
         CrewDayRoutes.EDITOR,
         CrewDayRoutes.words(business, day, CrewDayEditorViewModel.REPEAT_KEY, CrewDayEditorViewModel.REQUEST_KEY) +
-            CrewDayRoutes.flag(CrewDayEditorViewModel.FILL_KEY),
+            CrewDayRoutes.flag(CrewDayEditorViewModel.FILL_KEY) + CrewDayRoutes.flag(CrewDayEditorViewModel.OFFER_KEY),
     ) { entry ->
         val businessId = entry.arguments?.getString(business).orEmpty()
         CrewDayEditorScreen(
@@ -316,6 +381,7 @@ private fun NavGraphBuilder.crewPages(
             onSaved = { dayId, preview ->
                 if (preview) nav.navigate(CrewDayRoutes.preview(businessId, dayId)) else nav.openBoard(businessId, dayId)
             },
+            onOffered = back,
         )
     }
 }

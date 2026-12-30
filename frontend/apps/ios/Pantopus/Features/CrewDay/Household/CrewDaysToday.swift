@@ -14,6 +14,8 @@ final class CrewDaysTodayModel {
     private(set) var today: CrewDaysTodayDTO?
 
     func load() async {
+        // Today is where the app opens: a crew's report that waited for a connection goes from here too.
+        CrewDayReports.shared.sendWaiting()
         if let read: CrewDaysTodayDTO = try? await APIClient.shared.request(CrewDayEndpoints.today()) { today = read }
     }
 

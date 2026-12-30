@@ -9,16 +9,20 @@
 import SwiftUI
 
 struct CrewDayPageView: View {
-    /// A home open beside the day; `reports` opens "Report done" on it.
+    /// A home open beside the day, and what it was opened for.
     private struct Opened: Hashable {
         let homeId: String
-        var reports = false
+        var opens: CrewDayHomeOpening?
         /// Asked again for the same home, after its report was closed: it opens again.
         var turn = 0
     }
 
+    static let top = "crewDay.day.top"
+
     @State private var model: CrewDayPageModel
     @State private var opened: Opened?
+    /// Stop, where the route can't be read.
+    @State private var isStopping = false
     private let onBack: @MainActor () -> Void
     private let open: CrewDayOpen
 
@@ -37,7 +41,7 @@ struct CrewDayPageView: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            ContentDetailTopBar(title: "Crew Day", onBack: onBack, action: edit, scalesType: true)
+            ContentDetailTopBar(title: works ? "My route" : "Crew Day", onBack: onBack, action: edit, scalesType: true)
             if let day = model.day {
                 ListBesideDetail(
                     opened: $opened,
@@ -45,10 +49,16 @@ struct CrewDayPageView: View {
                     isNew: !day.groups.contains { !$0.homes.isEmpty },
                     onItemChanged: reload,
                     list: { beside in
-                        CrewDayColumns(onRefresh: model.load) { sections(day, beside: beside) }
+                        ScrollViewReader { proxy in
+                            CrewDayColumns(onRefresh: model.load) { sections(day, beside: beside) }
+                                // What a stop became stands at the top, wherever the page was.
+                                .onChange(of: unsent) { was, now in
+                                    if now > was { withAnimation { proxy.scrollTo(Self.top, anchor: UnitPoint(x: 0.5, y: 0.05)) } }
+                                }
+                        }
                     },
                     detail: { home in
-                        CrewDayHomeView(homeId: home.homeId, reports: home.reports) { opened = nil }
+                        CrewDayHomeView(homeId: home.homeId, opens: home.opens, hidesMoney: works) { opened = nil }
                     },
                     placeholder: {
                         BesideListNote(icon: .home, title: "Homes", line: "Pick a home to see it here.", counts: [
@@ -58,7 +68,11 @@ struct CrewDayPageView: View {
                     }
                 )
             } else {
-                CrewDayPhaseNote(phase: model.phase, gone: "This Crew Day isn't available") { await model.load() }
+                CrewDayUnreadPage(dayId: model.dayId, phase: model.phase, gone: "This Crew Day isn't available") {
+                    model.writing = CrewDayWriting(work: $0)
+                } onStop: {
+                    isStopping = true
+                } retry: { await model.load() }
             }
         }
         .readsAgain(every: .seconds(30)) { if model.sheet == nil { await model.load() } }
@@ -70,8 +84,24 @@ struct CrewDayPageView: View {
                     .environment(\.mainButtonKind, .business)
             }
         }
+        .sheet(item: $model.problemHome) { home in
+            CrewDayProblemSheet(home: home, dayId: model.dayId, onClose: { model.problemHome = nil }, onPick: { picked in
+                model.problemHome = nil
+                openHome(home, beside: opened != nil || WideLayout.isBigScreen, opens: picked)
+            })
+        }
+        // Straight from the route, which knows all a report needs: the stop's own page can't be read without signal.
+        .sheet(item: $model.writing) { writing in
+            CrewDayFinishSheet(work: writing.work, onUnfinished: unfinished(writing.home)) { model.writing = nil }
+        }
+        .crewDayStopping($isStopping, dayId: model.dayId)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.day")
+    }
+
+    /// The reader works the route and doesn't run the day.
+    private var works: Bool {
+        model.day.map { !$0.canEdit } ?? false
     }
 
     private var edit: ContentDetailTopBarAction? {
@@ -81,15 +111,35 @@ struct CrewDayPageView: View {
         }
     }
 
+    /// Something is left at the stop: its conversation, instead of a report.
+    private func unfinished(_ home: CrewDayHomeDTO?) -> (@MainActor () -> Void)? {
+        guard let home else { return nil }
+        return {
+            model.writing = nil
+            openHome(home, beside: opened != nil || WideLayout.isBigScreen, opens: .messages)
+        }
+    }
+
+    /// Stops of this day that the server doesn't have yet.
+    private var unsent: Int {
+        CrewDayReports.shared.stops.mine.filter { $0.dayId == model.dayId && $0.isWaiting }.count
+    }
+
     private func reload() {
         Task { @MainActor in await model.load() }
     }
 
-    private func openHome(_ home: CrewDayHomeDTO, beside: Bool, reports: Bool = false) {
-        if beside {
-            opened = Opened(homeId: home.id, reports: reports, turn: (opened?.turn ?? 0) + (reports ? 1 : 0))
+    private func openHome(_ home: CrewDayHomeDTO, beside: Bool, opens: CrewDayHomeOpening? = nil) {
+        if opens == .report {
+            let asked = model.day?.offer.included ?? []
+            model.writing = CrewDayWriting(
+                work: .init(homeId: home.id, dayId: model.dayId, place: home.shownName, asked: asked),
+                home: home
+            )
+        } else if beside {
+            opened = Opened(homeId: home.id, opens: opens, turn: (opened?.turn ?? 0) + (opens == nil ? 0 : 1))
         } else {
-            open(.crewDay(.crewHome(homeId: home.id, reports: reports)))
+            open(.crewDay(.crewHome(homeId: home.id, opens: opens, hidesMoney: works)))
         }
     }
 
@@ -97,9 +147,26 @@ struct CrewDayPageView: View {
 
     @ViewBuilder
     private func sections(_ day: CrewDayDetailDTO, beside: Bool) -> some View {
-        header(day).crewDaySection(.leading, 0)
+        if works {
+            CrewDayRouteSections(day: day, model: model, chosen: opened?.homeId) { openHome($0, beside: beside, opens: $1) }
+        } else {
+            runs(day, beside: beside)
+        }
+    }
+
+    /// The day for those who run it.
+    @ViewBuilder
+    private func runs(_ day: CrewDayDetailDTO, beside: Bool) -> some View {
+        header(day).id(Self.top).crewDaySection(.leading, 0)
+        let homes = day.routes.flatMap(\.stops)
+        if CrewDayKeptReports.any(dayId: day.id, homes: homes) {
+            CrewDayKeptReports(dayId: day.id, homes: homes).crewDaySection(.leading, 0)
+        }
+        ForEach(model.stopped) { home in
+            CrewDayStoppedStop(home: home, model: model) { openHome(home, beside: beside, opens: $0) }.crewDaySection(.leading, 0)
+        }
         if let next = model.nextStop {
-            CrewDayNextStop(home: next, model: model) { reports in openHome(next, beside: beside, reports: reports) }
+            CrewDayNextStop(home: next, model: model) { openHome(next, beside: beside, opens: $0) }
                 .id("\(next.id) \(next.state.label)")
                 .crewDaySection(.leading, 1)
         }
@@ -112,7 +179,7 @@ struct CrewDayPageView: View {
             CrewDayGroupSection(group: group, chosen: opened?.homeId) { openHome($0, beside: beside) }
                 .crewDaySection(.leading, 4 + index)
         }
-        if day.status == "open", !day.groups.contains(where: { !$0.homes.isEmpty }) { noHomes(day).crewDaySection(.leading, 20) }
+        if isWaitingForHomes(day) { noHomes(day).crewDaySection(.leading, 20) }
         if let money = day.money { CrewDayMoneyCard(money: money, isOn: day.offer.confirmed).crewDaySection(.trailing, 21) }
         facts(day).crewDaySection(.trailing, 22)
         CrewDayDaySteps(day: day, model: model, open: open).crewDaySection(.trailing, 23)
@@ -127,7 +194,7 @@ struct CrewDayPageView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             CrewDayWhen(text: "\(day.offer.dateText), \(day.offer.windowText)")
-            if day.can.share {
+            if day.can.share, !isWaitingForHomes(day) {
                 CrewDayIconButton(title: "Share or print", icon: .qrCode) { model.open(.share) }
                     .accessibilityIdentifier("crewDay.day.share")
             }
@@ -145,17 +212,15 @@ struct CrewDayPageView: View {
                 }
             }
             if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
+            if day.canEdit, let closed = day.paidRoutes?.closedText { CrewDayQuietLine(icon: .info, text: closed) }
             if day.can.open {
                 CrewDayPanel(title: "What homes will see") {
                     CrewDayOfferPreview(offer: .init(day))
                 }
-                PrimaryButton(
-                    title: day.status == "awaiting_crew" ? "Approve and open" : "Open for booking",
-                    isLoading: model.busy == "open"
-                ) {
-                    await model.run("open", CrewDayCrewEndpoints.open(day: day.id)) { _ in "Your Crew Day is open. Share the link." }
+                if CrewDayOfferPreview.Offer(day).feePct != nil {
+                    CrewDayPanel(title: "Only you see this") { CrewDayKeeps(offer: .init(day)) }
                 }
-                .accessibilityIdentifier("crewDay.day.open")
+                CrewDayOpening(day: day, model: model)
             }
             if day.can.confirmEarly {
                 PrimaryButton(title: "Confirm with \(CrewDayCount.homes(day.card.committed))") { model.open(.confirm) }
@@ -172,6 +237,11 @@ struct CrewDayPageView: View {
                 }
             }
         }
+    }
+
+    /// Open and still without a home: sharing it is the page's main button then.
+    private func isWaitingForHomes(_ day: CrewDayDetailDTO) -> Bool {
+        day.status == "open" && !day.groups.contains { !$0.homes.isEmpty }
     }
 
     private func noHomes(_ day: CrewDayDetailDTO) -> some View {
@@ -193,7 +263,10 @@ struct CrewDayPageView: View {
     }
 
     private func facts(_ day: CrewDayDetailDTO) -> some View {
-        CrewDayPanel(title: "This day") { CrewDayRows(rows: factRows(day)) }
+        CrewDayPanel(title: "This day") {
+            CrewDayRows(rows: factRows(day))
+            if day.canEdit, !day.can.open, let tax = day.form.taxText { CrewDayWords(text: tax, isQuiet: true) }
+        }
     }
 
     private func factRows(_ day: CrewDayDetailDTO) -> [CrewDayRows.Row] {
@@ -201,9 +274,57 @@ struct CrewDayPageView: View {
         // A day that was called off goes nowhere.
         if day.status != "cancelled" { rows.append(.init(label: "Goes ahead", value: goesAhead(day.offer))) }
         rows.append(.init(label: "Booking closes", value: day.offer.bookingClosesText))
+        if let rain = day.offer.rainDate {
+            rows.append(.init(label: "Rain date", value: "\(rain.dateText), \(rain.windowText)", under: day.rainCheck?.text))
+        }
         rows.append(.init(label: "Found by", value: day.discoverable ? "Link and people nearby" : "Link only"))
         rows.append(.init(label: "Invitation opened", value: CrewDayCount.times(day.invitationsOpened)))
         return rows
+    }
+}
+
+/// Opening a day for booking. One that somebody else prepared can still be without a word about its tax: the crew says it here.
+private struct CrewDayOpening: View {
+    let day: CrewDayDetailDTO
+    let model: CrewDayPageModel
+    @State private var isNotTaxed = false
+    @State private var pressed = false
+
+    /// Only a server that asks for it sends the word at all.
+    private var asks: Bool {
+        day.form.notTaxed == false && day.form.taxRateBp == 0
+    }
+
+    var body: some View {
+        VStack(spacing: Spacing.s3) {
+            if asks {
+                CrewDayChoice(
+                    title: "This work isn't taxed",
+                    detail: day.form.taxText,
+                    isBox: true,
+                    isMissing: pressed && !isNotTaxed,
+                    isOn: isNotTaxed
+                ) { isNotTaxed.toggle() }
+                    .accessibilityIdentifier("crewDay.day.notTaxed")
+                if pressed, !isNotTaxed {
+                    CrewDayProblemNote(text: "Tick that this work isn't taxed, or edit the day to enter the sales tax inside your prices.")
+                }
+            } else if let tax = day.form.taxText {
+                CrewDayWords(text: tax, isQuiet: true)
+            }
+            PrimaryButton(
+                title: day.status == "awaiting_crew" ? "Approve and open" : "Open for booking",
+                isLoading: model.busy == "open"
+            ) {
+                pressed = true
+                guard !asks || isNotTaxed else { return }
+                await model.run("open", CrewDayCrewEndpoints.open(day: day.id, notTaxed: asks)) { _ in
+                    "Your Crew Day is open. Share the link."
+                }
+            }
+            .accessibilityIdentifier("crewDay.day.open")
+        }
+        .environment(\.mainButtonKind, .business)
     }
 }
 

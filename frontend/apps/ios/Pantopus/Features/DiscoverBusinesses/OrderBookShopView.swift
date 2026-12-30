@@ -65,6 +65,7 @@ struct OrderBookShopView: View {
             async let first: Void = model.search()
             _ = await (shortcuts, first)
         }
+        .modifier(TakesShopDraft(model: model) { fieldFocused = true })
         .onChange(of: model.intent) { _, _ in Task { await model.search() } }
         .onChange(of: model.query) { _, words in
             model.scheduleSearch()
@@ -101,6 +102,7 @@ struct OrderBookShopView: View {
                 if model.intent == .quote, DispatchFlags.shared.isOn {
                     dispatchCard.modifier(OrderBookShopLine())
                 }
+                areaLine
                 results
             }
             .wideColumnsMargins(Spacing.s4)
@@ -148,7 +150,7 @@ struct OrderBookShopView: View {
                     .focused($fieldFocused)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
-                    .onSubmit { Task { await model.search() } }
+                    .onSubmit { Task { await model.submit() } }
                     .font(.system(size: 15))
                     .accessibilityIdentifier("orderBookShop.field")
                 if !model.query.isEmpty {
@@ -325,9 +327,10 @@ struct OrderBookShopView: View {
                 cta: EmptyState.CTA(title: "Try again") { await model.search() }
             )
             .centeredClearOfFold(minHeight: noteHeight)
-        } else if WideLayout.isBigScreen, hasNothing {
+        } else if WideLayout.isBigScreen, hasNothing, !model.showsFewFound {
             nothing
         } else {
+            itemsRetry
             if !model.shownItems.isEmpty {
                 heading("Items")
                 resultGrid { ForEach(model.shownItems) { item in itemRow(item).listKeyHighlight(item.id) } }
@@ -342,6 +345,9 @@ struct OrderBookShopView: View {
             }
             if model.noneFit, let intent = model.intent, !model.loading {
                 noneFit(intent)
+            }
+            if model.showsFewFound {
+                FewFoundSection(words: model.searched, around: model.here, openMap: actions.openMap)
             }
             places
             if model.isEmpty, !model.loading {
@@ -360,15 +366,6 @@ struct OrderBookShopView: View {
         link(icon: .search, "Search people, homes and more", identifier: "orderBookShop.globalSearch") {
             actions.openSearch(model.query.trimmingCharacters(in: .whitespacesAndNewlines))
         }
-    }
-
-    func heading(_ text: String) -> some View {
-        Text(text.uppercased())
-            .font(.system(size: 11, weight: .bold))
-            .kerning(0.9)
-            .foregroundStyle(Theme.Color.appTextMuted)
-            .padding(.top, Spacing.s2)
-            .accessibilityAddTraits(.isHeader)
     }
 }
 

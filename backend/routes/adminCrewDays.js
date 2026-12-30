@@ -12,26 +12,53 @@ const admin = require('../services/crewDay/admin');
 const days = require('../services/crewDay/days');
 const changes = require('../services/crewDay/changes');
 const problems = require('../services/crewDay/problems');
+const caseFile = require('../services/crewDay/caseFile');
 const requests = require('../services/crewDay/requests');
+const matching = require('../services/crewDay/matching');
 const store = require('../services/crewDay/store');
 const paidRoutes = require('../services/crewDay/paidRoutes');
+const payouts = require('../services/crewDay/payouts');
+const { CrewDayError } = require('../services/crewDay/rules');
+const pilot = require('../services/crewDay/pilot');
+const proof = require('../services/crewDay/proof');
+const economics = require('../services/crewDay/economics');
 
 const router = express.Router();
 router.use(verifyToken, requireAdmin);
+const crewId = (req) => { if (!/^[0-9a-f-]{36}$/i.test(req.params.businessId)) throw new CrewDayError(404, 'NOT_FOUND', 'We couldn\'t find that crew.'); return req.params.businessId.toLowerCase(); };
 
-router.get('/', answer('admin_list', (req) => admin.list(String(req.query.tab || 'waiting'))));
+router.get('/', answer('admin_list', (req) => admin.list(String(req.query.tab || 'waiting'), { userId: req.user.id, find: typeof req.query.find === 'string' && req.query.find.trim() ? req.query.find : null })));
 router.post('/', answer('admin_prepare', async (req) => ({ id: (await admin.prepare(req.user.id, req.body)).id }), 201));
 // Money at risk, and whether anything new is taken. Before '/:id', which would read it as a day.
-router.get('/exposure', answer('admin_exposure', () => paidRoutes.exposure()));
+router.get('/exposure', answer('admin_exposure', async () => ({ ...await paidRoutes.exposure(), pilot: pilot.configured() })));
+// What Crew Days leave Pantopus, each part apart. For staff alone.
+router.get('/economics', answer('admin_economics', (req) => economics.ofStretch(req.query)));
+router.get('/:id/economics', answer('admin_economics_day', (req) => economics.ofDay(req.params.id)));
+router.get('/visits/:id/minutes', answer('admin_minutes', async (req) => ({ minutes: await economics.minutesPage(req.params.id) })));
+router.post('/visits/:id/minutes', answer('admin_minutes_add', async (req) => ({ minutes: await economics.addMinutes(req.params.id, req.user.id, req.body || {}) })));
+// When each crew is paid out: its routes and why each counts or doesn't, and what a person decided.
+router.get('/payouts', answer('admin_payouts', () => payouts.list()));
+router.get('/payouts/:businessId', answer('admin_payouts_crew', async (req) => ({ crew: await payouts.pageOf(crewId(req)) })));
+router.post('/payouts/:businessId/review', answer('admin_payouts_review', async (req) => ({ crew: await payouts.review(crewId(req), req.user.id, req.body || {}) })));
+router.post('/payouts/:businessId/hold', answer('admin_payouts_hold', async (req) => ({ crew: await payouts.hold(crewId(req), req.user.id, req.body || {}) })));
+router.post('/exposure/review', answer('admin_exposure_review', (req) => paidRoutes.review(req.user.id, req.body || {})));
+// One street's request: its homes as A, B, C and the crews that could be asked.
+router.get('/requests/:id', answer('admin_request_read', async (req) => ({ request: await matching.page(req.params.id) })));
 router.post('/requests/:id', answer('admin_request', async (req) => {
+  const staff = { ask_crews: matching.askCrews, tell_homes: matching.tellHomes }[req.body?.action];
+  if (staff) return { request: await staff(req.params.id, req.user.id, req.body) };
   await requests.answer(req.params.id, req.user.id, req.body || {});
   return { answered: true };
 }));
 router.post('/visits/:id/problem', answer('admin_problem', async (req) => {
   const booking = await problems.operatorAction(req.params.id, req.user.id, req.body || {});
   const people = await admin.households([booking]);
-  return { visit: admin.visit(booking, await store.getDay(booking.crew_day_id), people.get(String(booking.household_user_id))) };
+  return { visit: await admin.whole(booking, await store.getDay(booking.crew_day_id), people.get(String(booking.household_user_id)), { userId: req.user.id, staff: await caseFile.staff() }) };
 }));
+// Whether a card's hold still covers this visit. Nothing here charges anything.
+router.get('/visits/:id/proof', answer('admin_proof', async (req) => ({ proof: await proof.page(req.params.id) })));
+router.post('/visits/:id/proof/tell', answer('admin_proof_tell', (req) => proof.tell(req.params.id, req.user.id)));
+router.post('/visits/:id/proof/reached', answer('admin_proof_reached', (req) => proof.reached(req.params.id, req.user.id, req.body || {})));
 router.get('/:id', answer('admin_day', (req) => admin.detail(req.params.id, req.user.id)));
 router.post('/:id/review', answer('admin_review', async (req) => {
   await days.review(req.params.id, req.user.id, { approve: req.body?.approve === true, note: req.body?.note });

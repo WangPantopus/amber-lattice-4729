@@ -37,6 +37,7 @@ interface PublicSlotPickerProps {
   pillar: Pillar;
   /** The clock at the business or home it is booked with. */
   placeTimezone?: string | null;
+  requestedHost?: string | null;
 }
 
 /** Two zones whose clocks read the same now (Los Angeles and Vancouver). */
@@ -57,6 +58,7 @@ export default function PublicSlotPicker({
   hostName,
   pillar,
   placeTimezone,
+  requestedHost = null,
 }: PublicSlotPickerProps) {
   const router = useRouter();
   const tk = pillarTokens(pillar);
@@ -123,14 +125,17 @@ export default function PublicSlotPicker({
   }, []);
 
   // Who does it, where the customer may choose: the times are then the ones that person is free.
-  const [hosts, setHosts] = useState<PublicBookingHost[]>([]);
-  const [hostId, setHostId] = useState<string | null>(null);
+  const [hosts, setHosts] = useState<PublicBookingHost[] | null>(null);
+  const [hostId, setHostId] = useState(requestedHost);
+  const hostMissing = hostId && hosts && !hosts.some((host) => host.id === hostId);
+  const latestRead = useRef(0);
   const opened = useRef(false);
   const fetchSlots = useCallback(async (range: { from: string; to: string; tz: string }) => {
+    const read = ++latestRead.current;
     const asked = opened.current ? undefined : "page";
     opened.current = true;
     const res = await publicBooking.getPublicSlots(slug, eventTypeSlug, { ...range, ...(asked ? { asked } : {}) });
-    setHosts(res.hosts ?? []);
+    if (read === latestRead.current) setHosts(res.hosts ?? []);
     const slots = res.slots ?? [];
     return hostId ? slots.filter((slot) => slot.host_ids?.includes(hostId)) : slots;
   }, [slug, eventTypeSlug, hostId]);
@@ -155,7 +160,19 @@ export default function PublicSlotPicker({
     };
   }, []);
 
+  const changeHost = (id: string | null) => {
+    // Ignore any pending link lookup once the customer has made a choice by hand.
+    chosen.current = "manual";
+    setHostId(id);
+    setPicked(null);
+    const here = new URL(window.location.href);
+    if (id) here.searchParams.set("host", id);
+    else here.searchParams.delete("host");
+    window.history.replaceState(window.history.state, "", here);
+  };
+
   const handlePick = (slot: BookingSlot) => {
+    if (hostId && !slot.host_ids?.includes(hostId)) return;
     chosen.current = slot.start;
     setPicked(slot.start);
     // Hand off to W6 (confirm). The route 404s until W6 merges — expected
@@ -253,7 +270,20 @@ export default function PublicSlotPicker({
         </div>
       </div>
 
-      <HostChoice hosts={hosts} value={hostId} onChange={(id) => { setHostId(id); setPicked(null); }} pillar={pillar} />
+      {hostMissing ? (
+        <div className="space-y-2 rounded-xl border border-app-border bg-app-surface p-3">
+          <p className="text-sm text-app-text" role="status">We couldn’t confirm times with the person you chose.</p>
+          <button
+            type="button"
+            onClick={() => changeHost(null)}
+            className={clsx("min-h-11 text-sm font-semibold hover:underline", tk.text)}
+          >
+            See times with anyone
+          </button>
+        </div>
+      ) : (
+        <HostChoice hosts={hosts ?? []} value={hostId} onChange={changeHost} pillar={pillar} />
+      )}
 
       {elsewhere && (
         <p className="px-4 pt-3 text-xs text-app-text-secondary">
@@ -261,6 +291,7 @@ export default function PublicSlotPicker({
         </p>
       )}
 
+      {/* The service waitlist cannot restrict an opening to a named person. */}
       <SlotPicker
         fetchSlots={fetchSlots}
         pillar={pillar}
@@ -268,7 +299,7 @@ export default function PublicSlotPicker({
         onTzChange={setTz}
         onPick={handlePick}
         selected={picked}
-        onNotifyMe={() => setWaitlistOpen(true)}
+        onNotifyMe={hostId ? undefined : () => setWaitlistOpen(true)}
         onAskDay={askDay}
       />
 

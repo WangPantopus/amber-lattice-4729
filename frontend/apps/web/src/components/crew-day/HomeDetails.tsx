@@ -20,7 +20,9 @@ const PICK = 'Pick your address from the list so we can check the street.';
 /** What a request sends of these details. */
 export const detailsOf = (draft: HomeDraft) => ({
   ...(draft.kept ? {} : draft.homeId ? { home_id: draft.homeId } : { address: draft.address ? { ...draft.address, ...(draft.unit.trim() ? { unit: draft.unit.trim() } : {}) } : undefined }),
-  option_id: draft.optionId, add_on_ids: draft.addOnIds, ...(draft.note.trim() ? { note: draft.note.trim() } : {}), ...(draft.share ? { share_address: true } : {}),
+  option_id: draft.optionId, add_on_ids: draft.addOnIds, ...(draft.note.trim() ? { note: draft.note.trim() } : {}), 
+  // Said both ways: left out, the server keeps an address shared earlier.
+  share_address: draft.share,
 });
 
 /** The price as it stands for the home on the screen: each thing asked for, and the total. */

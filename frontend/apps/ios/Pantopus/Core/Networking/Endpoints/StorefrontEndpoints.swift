@@ -23,13 +23,17 @@ public enum StorefrontEndpoints {
         Endpoint(method: .post, path: "/api/businesses/\(businessId)/orders", body: body, timeout: 40)
     }
 
-    /// `GET /api/businesses/:businessId/pickup-slots?location_id=` — the times an order for later can be picked up, as
-    /// many days ahead as the business takes them. Route `backend/routes/businessOrders.js` (businessRouter).
-    public static func pickupSlots(businessId: String, locationId: String?) -> Endpoint {
-        Endpoint(
+    /// `GET /api/businesses/:businessId/pickup-slots?location_id=&prep_minutes=` — the times an order for later can be
+    /// picked up, as many days ahead as the business takes them; with `prepMinutes`, only those that leave so long to make it.
+    /// Route `backend/routes/businessOrders.js` (businessRouter).
+    public static func pickupSlots(businessId: String, locationId: String?, prepMinutes: Int? = nil) -> Endpoint {
+        var query: [String: String] = [:]
+        if let locationId { query["location_id"] = locationId }
+        if let prepMinutes { query["prep_minutes"] = String(prepMinutes) }
+        return Endpoint(
             method: .get,
             path: "/api/businesses/\(businessId)/pickup-slots",
-            query: locationId.map { ["location_id": $0] } ?? [:],
+            query: query,
             cachePolicy: .reloadIgnoringLocalCacheData
         )
     }
@@ -159,15 +163,16 @@ public enum StorefrontEndpoints {
 
     // MARK: - Finding items
 
-    /// `GET /api/businesses/items/search?q=&lat=&lon=&radius_miles=&page=&page_size=` (at most 50 a page). Route
-    /// `backend/routes/businessItemSearch.js`.
+    /// `GET /api/businesses/items/search?q=&lat=&lon=&radius_miles=&page=&page_size=&shops=` (at most 50 a page). With
+    /// `shops`, where little is found, also a few shops of the business map. Route `backend/routes/businessItemSearch.js`.
     public static func searchItems(
         q: String,
         latitude: Double?,
         longitude: Double?,
         radiusMiles: Double?,
         page: Int = 1,
-        pageSize: Int = 20
+        pageSize: Int = 20,
+        shops: Bool = false
     ) -> Endpoint {
         var query = ["q": q, "page": String(page), "page_size": String(pageSize)]
         if let latitude, let longitude {
@@ -175,6 +180,13 @@ public enum StorefrontEndpoints {
             query["lon"] = String(format: "%.5f", longitude)
         }
         if let radiusMiles { query["radius_miles"] = String(format: "%.1f", min(max(radiusMiles, 0.5), 30)) }
+        if shops { query["shops"] = "1" }
         return Endpoint(method: .get, path: "/api/businesses/items/search", query: query)
+    }
+
+    /// `GET /api/marketplace/saved-searches?shops=1` — "Watch for this": the person's watches for what shops sell, which the
+    /// list of saved item searches leaves out. Route `backend/routes/marketplace.js`.
+    public static func itemWatches() -> Endpoint {
+        Endpoint(method: .get, path: "/api/marketplace/saved-searches", query: ["shops": "1"])
     }
 }

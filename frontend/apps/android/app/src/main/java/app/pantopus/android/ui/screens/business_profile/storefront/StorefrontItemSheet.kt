@@ -74,11 +74,15 @@ internal fun StorefrontItemSheet(
     businessName: String? = null,
     /** Pantopus suggested it: every choice is left to the person. */
     suggested: Boolean = false,
+    /** The line it is in the bag already: what was chosen and is still there stays, and the button changes that line. */
+    before: BagLine? = null,
 ) {
     val palette = commercePalette
-    var picked by rememberSaveable(item.id) { mutableStateOf((if (suggested) item.onlyChoices else item.startingChoices).toList()) }
-    var note by rememberSaveable(item.id) { mutableStateOf("") }
-    var quantity by rememberSaveable(item.id) { mutableIntStateOf(1) }
+    var picked by rememberSaveable(item.id) {
+        mutableStateOf(item.startsWith(before, suggested).toList())
+    }
+    var note by rememberSaveable(item.id) { mutableStateOf(before?.note.orEmpty()) }
+    var quantity by rememberSaveable(item.id) { mutableIntStateOf(before?.quantity ?: 1) }
     val choices = picked.toSet()
     val missing = item.missing(choices)
     val line = item.line(choices, note, quantity)
@@ -147,6 +151,7 @@ internal fun StorefrontItemSheet(
                         removes = false,
                     )
                 }
+                HowToGetHere(item, overBag = before != null, overMoment = businessName != null)
                 val total = MoneyText.money(line.totalCents)
                 if (onBuyNow != null) {
                     CommerceButton(
@@ -162,6 +167,7 @@ internal fun StorefrontItemSheet(
                         when {
                             !item.canAdd -> "Sold out"
                             missing != null -> "Choose ${missing.name.lowercase()}"
+                            before != null -> "Update bag · $total"
                             else -> "Add to bag · $total"
                         },
                     onClick = { onAdd(line) },

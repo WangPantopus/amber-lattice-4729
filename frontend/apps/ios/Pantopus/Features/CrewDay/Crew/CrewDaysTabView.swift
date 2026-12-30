@@ -13,6 +13,8 @@ final class CrewDaysTabModel {
     let businessId: String
     private(set) var phase = CrewDayPhase<CrewDayListDTO>.loading
     private(set) var isDeclining = false
+    /// The offer being taken back.
+    private(set) var withdrawing: String?
     var problem: String?
     var toast: ToastMessage?
 
@@ -28,6 +30,19 @@ final class CrewDaysTabModel {
         } catch {
             phase = .after(error, showing: phase)
         }
+    }
+
+    func withdraw(_ offer: CrewDayProposalDTO) async {
+        guard withdrawing == nil else { return }
+        withdrawing = offer.id
+        defer { withdrawing = nil }
+        do {
+            _ = try await APIClient.shared.request(CrewDayCrewEndpoints.withdraw(offer: offer.id), as: CrewDayProposalAnswer.self)
+            toast = ToastMessage(text: "Taken back.", kind: .success)
+        } catch {
+            toast = ToastMessage(text: CrewDayErrors.message(error), kind: .error)
+        }
+        await load()
     }
 
     func decline(_ street: CrewDayListDTO.Street, note: String) async -> Bool {
@@ -51,6 +66,10 @@ final class CrewDaysTabModel {
 struct CrewDaysTabView: View {
     @State private var model: CrewDaysTabModel
     @State private var declining: CrewDayListDTO.Street?
+    /// A report written where the route can't be read.
+    @State private var writing: CrewDayWork?
+    /// Stop, where the route can't be read.
+    @State private var isStopping = false
     private let open: CrewDayOpen
 
     init(businessId: String, open: @escaping CrewDayOpen) {
@@ -63,7 +82,11 @@ struct CrewDaysTabView: View {
             if let list = model.phase.value {
                 CrewDayColumns(onRefresh: model.load) { sections(list) }
             } else {
-                CrewDayPhaseNote(phase: model.phase, gone: "Crew Days aren't available here") { await model.load() }
+                CrewDayUnreadPage(phase: model.phase, gone: "Crew Days aren't available here") {
+                    writing = $0
+                } onStop: {
+                    isStopping = true
+                } retry: { await model.load() }
             }
         }
         .readsAgain(every: .seconds(45)) { await model.load() }
@@ -72,6 +95,10 @@ struct CrewDaysTabView: View {
         .sheet(item: $declining) { street in
             CrewDayDeclineStreetSheet(street: street, model: model) { declining = nil }
         }
+        .sheet(item: $writing) { work in
+            CrewDayFinishSheet(work: work) { writing = nil }
+        }
+        .crewDayStopping($isStopping)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.crewList")
@@ -87,30 +114,44 @@ struct CrewDaysTabView: View {
     private func sections(_ list: CrewDayListDTO) -> some View {
         let isEmpty = list.needsYou.isEmpty && list.active.isEmpty && list.drafts.isEmpty && list.past.isEmpty
         let canMake = list.canEdit && list.readiness.ready
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            CrewDayWords(
-                text: "Serve several homes on one trip. Pantopus keeps \(list.feePct.formatted())% of each price before tax, "
-                    + "card processing included.",
-                isQuiet: true
-            )
-            if canMake, !isEmpty {
-                PrimaryButton(title: "Create a Crew Day") { new(.blank) }.accessibilityIdentifier("crewDay.create")
-                CrewDayIconButton(title: "Fill my remaining schedule", icon: .clock) { new(.remaining) }
-                    .accessibilityIdentifier("crewDay.fill")
-            }
+        if CrewDayKeptReports.any() { CrewDayKeptReports().crewDaySection(.leading, -1) }
+        if let closed = list.paidRoutes?.closedText {
+            CrewDayStateCard(tone: "info", title: "New paid bookings are closed", words: closed)
+                .accessibilityIdentifier("crewDay.paidRoutes")
+                .crewDaySection(.leading, 1)
         }
-        .crewDaySection(.leading, 0)
         if !list.readiness.ready, list.canEdit { notReady(list.readiness).crewDaySection(.leading, 1) }
+        // What the crew has comes first, then homes looking for one, then making another day.
         if !list.requests.isEmpty {
-            group("Streets that want a crew") { ForEach(list.requests) { street($0, canMake: canMake) } }.crewDaySection(.leading, 2)
+            // An offer needs checked documents; a server that doesn't say so decides by itself.
+            let isChecked = list.readiness.documentsVerified != false
+            group("Streets that want a crew") { ForEach(list.requests) { street($0, canMake: canMake, isChecked: isChecked) } }
+                .crewDaySection(.trailing, 5)
         } else if let note = list.requestsNote, !note.isEmpty {
-            CrewDayPanel(identifier: "crewDay.streets.none") { CrewDayWords(text: note, isQuiet: true) }.crewDaySection(.leading, 2)
+            CrewDayPanel(identifier: "crewDay.streets.none") { CrewDayWords(text: note, isQuiet: true) }.crewDaySection(.trailing, 5)
         }
         if !list.needsYou.isEmpty { days("Needs you", list.needsYou).crewDaySection(.leading, 3) }
         if !list.active.isEmpty { days("Open", list.active).crewDaySection(.leading, 4) }
-        if !list.drafts.isEmpty { days("Drafts", list.drafts).crewDaySection(.trailing, 5) }
-        if !list.past.isEmpty { days("Past", list.past).crewDaySection(.trailing, 6) }
+        if !list.drafts.isEmpty { days("Drafts", list.drafts).crewDaySection(.leading, 4) }
+        // A first day has its own two cards instead of the buttons.
+        if list.canEdit { making(list, canMake: canMake && !isEmpty).crewDaySection(.trailing, 6) }
+        if !list.past.isEmpty { days("Past", list.past).crewDaySection(.trailing, 7) }
         if isEmpty, canMake { firstTime }
+    }
+
+    private func making(_ list: CrewDayListDTO, canMake: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            if canMake {
+                CrewDayIconButton(title: "Create a Crew Day", icon: .plus) { new(.blank) }.accessibilityIdentifier("crewDay.create")
+                CrewDayIconButton(title: "Fill my remaining schedule", icon: .clock) { new(.remaining) }
+                    .accessibilityIdentifier("crewDay.fill")
+            }
+            CrewDayWords(
+                text: "Serve several homes on one trip. For a customer new to you, Pantopus keeps \(list.feePct.formatted())% of the "
+                    + "price before tax, card processing included. One who paid you before has another rate.",
+                isQuiet: true
+            )
+        }
     }
 
     private func group(_ title: String, @ViewBuilder _ rows: () -> some View) -> some View {
@@ -144,7 +185,7 @@ struct CrewDaysTabView: View {
         }
     }
 
-    private func street(_ street: CrewDayListDTO.Street, canMake: Bool) -> some View {
+    private func street(_ street: CrewDayListDTO.Street, canMake: Bool, isChecked: Bool) -> some View {
         CrewDayPanel(identifier: "crewDay.street") {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(street.serviceLabel) on \(street.streetLabel), \(street.city)")
@@ -154,14 +195,46 @@ struct CrewDaysTabView: View {
                 CrewDayWords(text: "\(Self.months(street.months)). \(street.detail ?? "")", isQuiet: true)
             }
             if let note = street.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
-            if canMake {
+            if let offer = street.myOffer { mine(offer, askedAgain: street.askedAgain) }
+            if canMake, street.canOffer, isChecked {
+                PrimaryButton(title: street.myOffer == nil ? "Make an offer" : "Send a new offer") { new(.offer(requestId: street.id)) }
+                    .accessibilityIdentifier("crewDay.street.offer")
+                GhostButton(title: "Open a day right away") { new(.request(id: street.id)) }.accessibilityIdentifier("crewDay.street.setUp")
+            } else if canMake, street.myOffer == nil {
+                if street.canOffer {
+                    CrewDayQuietLine(icon: .info, text: "You can send an offer once Pantopus has checked your documents.")
+                }
                 PrimaryButton(title: "Set up a day") { new(.request(id: street.id)) }.accessibilityIdentifier("crewDay.street.setUp")
             }
-            CrewDayQuietButton(title: street.anyCrew ? "Not for us" : "Can't make it") {
-                model.problem = nil
-                declining = street
+            // While an offer waits it is taken back or answered on its own card.
+            if !["pending", "chosen"].contains(street.myOffer?.status ?? "") {
+                CrewDayQuietButton(title: street.anyCrew ? "Not for us" : "Can't make it") {
+                    model.problem = nil
+                    declining = street
+                }
+                .accessibilityIdentifier("crewDay.street.decline")
             }
-            .accessibilityIdentifier("crewDay.street.decline")
+        }
+    }
+
+    /// This crew's offer to the street, and what it can still do about it.
+    private func mine(_ offer: CrewDayProposalDTO, askedAgain: Bool) -> some View {
+        CrewDayStateCard(
+            tone: offer.status == "chosen" ? "warn" : offer.status == "pending" ? "info" : "neutral",
+            title: askedAgain ? "They ask if you're still free" : offer.title ?? "Your offer",
+            words: askedAgain ? "Your offer ended. A new one says yes." : offer.text ?? ""
+        ) {
+            CrewDayWords(text: "\(offer.dateText), \(offer.windowText)", isQuiet: true)
+            if offer.can?.confirm == true {
+                PrimaryButton(title: "Check your calendar") {
+                    open(.crewDay(.calendarCheck(businessId: model.businessId, offerId: offer.id)))
+                }
+                .accessibilityIdentifier("crewDay.street.check")
+            }
+            if offer.can?.withdraw == true {
+                CrewDayQuietButton(title: "Take it back", isBusy: model.withdrawing == offer.id) { Task { await model.withdraw(offer) } }
+                    .accessibilityIdentifier("crewDay.street.withdraw")
+            }
         }
     }
 
@@ -181,7 +254,7 @@ struct CrewDaysTabView: View {
             CrewDayWords(text: "Pick a street and a date, set your prices, then share one link or a card with a QR code.", isQuiet: true)
             PrimaryButton(title: "Create a Crew Day") { new(.blank) }.accessibilityIdentifier("crewDay.create")
         }
-        .crewDaySection(.leading, 7)
+        .crewDaySection(.leading, 8)
         CrewDayPanel {
             Icon(.clock, size: 24, color: Theme.Color.business).accessibilityHidden(true)
             CrewDayHeading(text: "Fill my remaining schedule")
@@ -191,7 +264,7 @@ struct CrewDaysTabView: View {
             )
             GhostButton(title: "Fill a day") { new(.remaining) }.accessibilityIdentifier("crewDay.fill")
         }
-        .crewDaySection(.trailing, 8)
+        .crewDaySection(.trailing, 9)
     }
 }
 

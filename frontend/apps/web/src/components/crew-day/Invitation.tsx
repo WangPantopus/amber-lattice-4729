@@ -13,8 +13,8 @@ import HomeDetails, { PriceCard, detailsOf, emptyDraft, type HomeDraft } from '.
 import PublicFrame from './PublicFrame';
 import ShareSheet from './ShareSheet';
 import StreetPicture from './StreetPicture';
-import { Busy, Card, Checks, Chip, CrewLine, Fact, Field, Problem, Progress, Rows, StateCard, Term, TextArea, TextInput, When, aboveFoot, dollars, footBar, primaryButton, quietButton, secondaryButton, toFirstMissing } from './parts';
-import { dropDraft, keepDraft, readDraft } from './visitExtras';
+import { Busy, Card, Checks, Chip, CrewLine, Fact, Field, Problem, Rows, StateCard, Term, TextArea, TextInput, When, aboveFoot, dollars, footBar, primaryButton, quietButton, secondaryButton, toFirstMissing } from './parts';
+import { dropDraft, keepDraft, readDraft, rememberVia, viaOf } from './visitExtras';
 
 type Step = 'offer' | 'price' | 'contact' | 'ask' | 'code';
 const HASH: Record<Step, string> = { offer: '', price: '#price', contact: '#contact', ask: '#ask', code: '#code' };
@@ -37,6 +37,8 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [sharing, setSharing] = useState(false);
+  // Somebody who has a visit here already, asking for a second home of theirs.
+  const [another, setAnother] = useState(false);
   // Somebody pressed on while something was missing: each field then says so.
   const [pressed, setPressed] = useState(false);
   const form = useRef<HTMLFormElement>(null);
@@ -44,7 +46,18 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   const attempt = useRef<{ key: string; id: string } | null>(null);
   const { code } = day;
 
+  // Whether a visit still fits today changes by the minute: read again while somebody looks at it.
+  const onTheDay = Boolean(day.today);
   useEffect(() => {
+    if (!onTheDay || step !== 'offer') return;
+    const look = () => { if (document.visibilityState === 'visible') crewDays.invitation(code).then(setDay).catch(() => {}); };
+    const timer = setInterval(look, 60_000);
+    document.addEventListener('visibilitychange', look);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', look); };
+  }, [code, onTheDay, step]);
+
+  useEffect(() => {
+    rememberVia(code);
     void crewDays.opened(code).catch(() => {});
     // Read again as whoever is signed in: their own visit, or their own crew's day.
     if (getAuthToken() !== null) crewDays.invitation(code).then(setDay).catch(() => {});
@@ -92,7 +105,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
     const key = JSON.stringify([what, who]);
     if (attempt.current?.key !== key) attempt.current = { key, id: requestId() };
     try {
-      const result = await crewDays.start(code, { client_request_id: attempt.current.id, ...what, ...who });
+      const result = await crewDays.start(code, { client_request_id: attempt.current.id, ...what, ...who, via: viaOf(code) });
       if (result.booking) { router.push(`/app/crew-days/bookings/${result.booking.id}#reserve`); return; }
       setSent(result.code_sent);
       keepDraft(code, { draft, person, message, sent: result.code_sent });
@@ -101,12 +114,27 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
       setProblem(apiError(error).message);
       const now = apiError(error).code;
       if (now === 'BOOKING_CLOSED') crewDays.invitation(code).then(setDay).catch(() => {});
+      // The last opening went while they were typing: the invitation says so, and what they can do.
+      if (now === 'NO_TIME_TODAY') {
+        const fresh = await crewDays.invitation(code).catch(() => null);
+        if (fresh && !fresh.today?.open) { setDay(fresh); setStep('offer'); window.history.replaceState(window.history.state, '', window.location.pathname); window.scrollTo({ top: 0 }); }
+      }
     }
     setBusy(false);
   };
 
-  const isOpen = day.availability === 'open';
-  const canPrice = isOpen || day.availability === 'full';
+  // The crew is on the street today and takes homes as they come: a price now, and a visit as soon as the card is held.
+  // While nothing paid is taken nobody can join, whatever time is left.
+  const today = day.paid_routes?.open === false ? null : day.today ?? null;
+  const joins = Boolean(today?.open);
+  const isOpen = joins || day.availability === 'open';
+  const canPrice = isOpen || (day.availability === 'full' && !today);
+  // Nobody outside the crew reads how many homes have joined. A server from before that rule still sends it.
+  const counted = day.card.progress?.needed;
+  const card: Pick<crewDays.CrewDayInvitation['card'], 'tone' | 'title' | 'body'> = today ? { tone: joins ? 'good' : 'warn', title: today.title, body: today.text } : counted ? { ...day.card, title: `Goes ahead with ${counted} homes`, body: `If it falls short${day.decide_by_text ? ` by ${day.decide_by_text}` : ''}, you pay nothing.` } : day.card;
+  const options = joins ? day.price_options.filter((one) => today?.option_ids.includes(one.id)) : day.price_options;
+  // Nobody can come and look first today.
+  const addOns = joins ? day.add_ons.filter((one) => !one.needs_look) : day.add_ons;
   const crewName = day.crew?.name ?? 'the crew';
   const mine = day.viewer?.role === 'household' && day.viewer.booking_id ? `/app/crew-days/bookings/${day.viewer.booking_id}` : null;
   const crewSide = day.viewer?.role === 'crew' && day.crew ? `/app/businesses/${day.crew.business_user_id}/crew-days/d/${day.id}` : null;
@@ -131,18 +159,19 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   const withTax = day.tax_included ? 'including tax' : '';
   // A card that only reassures is one line beside the price; one that counts homes or says the day is over stands out.
   const calledOff = ['cancelled', 'fell_through'].includes(day.availability);
-  const plain = isOpen && day.card.tone === 'good' && !day.card.progress;
+  const plain = isOpen && !today && day.card.tone === 'good' && !counted;
   const paused = day.paid_routes && !day.paid_routes.open ? day.paid_routes.text : null;
   const actions = (
     <Card className="space-y-3">
       {crewSide ? <Link href={crewSide} className={primaryButton}>Open your Crew Day</Link>
-        : mine ? <Link href={mine} className={primaryButton}>Open my visit</Link>
-          : canPrice ? <button type="button" className={primaryButton} onClick={() => go('price')}>{isOpen ? 'Check my price' : 'Join the waitlist'}</button> : <Link href={signedIn ? '/app/crew-days' : '/crew-day'} className={calledOff ? primaryButton : secondaryButton}>{signedIn ? 'Your Crew Days' : 'How Crew Days work'}</Link>}
+        : mine && !another ? <><Link href={mine} className={primaryButton}>Open my visit</Link>{canPrice && day.viewer?.booking_ids && <button type="button" className={secondaryButton} onClick={() => { setAnother(true); go('price'); }}>Check another home</button>}</>
+          : canPrice ? <button type="button" className={primaryButton} onClick={() => go('price')}>{isOpen ? 'Check my price' : 'Join the waitlist'}</button> : <Link href={signedIn ? (today ? '/app/crew-days/ask' : '/app/crew-days') : '/crew-day'} className={calledOff || (today && signedIn) ? primaryButton : secondaryButton}>{!signedIn ? 'How Crew Days work' : today ? 'Ask for another day' : 'Your Crew Days'}</Link>}
       {canPrice && !crewSide && !mine && <p className="text-center text-sm leading-6 text-app-text-secondary">{signedIn ? '' : 'No account needed. '}No card needed to {isOpen ? 'check' : 'join'}.{day.book_by_line && <strong className="block font-semibold text-app-text">{day.book_by_line}</strong>}</p>}
       <div className="flex flex-wrap gap-2.5 empty:hidden">
         {!crewSide && !mine && !calledOff && <button type="button" className={`${secondaryButton} !w-auto min-w-[min(9rem,100%)] flex-1`} onClick={() => go('ask')}><MessageCircle className="h-4 w-4" aria-hidden />Ask the crew</button>}
         {canPrice && <button type="button" className={`${secondaryButton} !w-auto min-w-[min(7rem,100%)] flex-1`} onClick={() => setSharing(true)}><Share2 className="h-4 w-4" aria-hidden />Share</button>}
       </div>
+      {!signedIn && !crewSide && !mine && <p className="text-center text-sm leading-5 text-app-text-secondary">Already booked? <Link href="/crew-day/visit/find" className="inline-flex min-h-11 items-center font-semibold text-app-link hover:underline">Get back to your visit</Link></p>}
     </Card>
   );
 
@@ -162,6 +191,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
               <div className="space-y-1.5">
                 <h1 ref={title} tabIndex={-1} className="text-[1.75rem] font-bold leading-tight tracking-tight outline-none sm:text-3xl">{day.service_label}</h1>
                 <When>{day.date_text}, {day.window_text}</When>
+                {today && <p className="text-[0.9375rem] font-medium leading-6 text-app-text-strong">{today.until_text}</p>}
               </div>
               <div className="space-y-1.5">
                 {!calledOff && price?.price_cents ? (
@@ -169,10 +199,11 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
                     {withTax && <span className="text-base text-app-text-secondary">{withTax}</span>}
                     {price.usual_price_cents && price.save_cents ? <><s className="text-base text-app-text-secondary"><span className="sr-only">Usually </span>{dollars(price.usual_price_cents)}</s><Chip tone="good">Save {dollars(price.save_cents)}</Chip></> : null}</p>
                 ) : isOpen && <p className="text-xl font-bold leading-8">The crew prices each home</p>}
-                {plain && <p className="text-[0.9375rem] font-medium leading-6">{day.card.title}. {day.card.body}</p>}
+                {plain && <p className="text-[0.9375rem] font-medium leading-6">{card.title}. {card.body}</p>}
               </div>
-              {!plain && <StateCard tone={day.card.tone} title={day.card.title} body={day.card.body}>{day.card.progress && <Progress {...day.card.progress} />}</StateCard>}
-              {paused && <StateCard tone="neutral" title="Reserving is paused" body={paused} />}
+              {/* Whether one more fits is nothing to somebody who has a visit or a price already: their own page says how it stands. */}
+              {!plain && !(today && mine) && <StateCard tone={card.tone} title={card.title} body={card.body} />}
+              {paused && <StateCard tone="neutral" title="Reserving isn't open right now" body={paused} />}
               {day.crew && <CrewLine crew={day.crew} href={day.crew.username ? `/b/${day.crew.username}` : null} />}
             </div>
             {!calledOff && <Card title="What's included" className="order-4">
@@ -191,11 +222,11 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
                 <Rows rows={[...day.price_options.map((o) => ({ label: o.label, value: o.price_cents === null ? 'Private quote' : dollars(o.price_cents) })), ...day.add_ons.map((o) => ({ label: o.label, value: o.price_cents === null ? 'Private quote' : `+${dollars(o.price_cents)}` }))]} />
               </Card>
             )}
-            {canPrice && <Card title="Rain, canceling and paying" className="order-5">
+            {canPrice && <Card title={joins ? 'Canceling and paying' : 'Rain, canceling and paying'} className="order-5">
               <div className="space-y-2.5">
-                {day.rain_date ? <Term name="Rain date">{day.rain_date.text}</Term> : <Term name="Rain">The crew offers new dates. You pick one, or cancel free.</Term>}
+                {joins ? null : day.rain_date ? <Term name="Rain date">{day.rain_date.text}</Term> : <Term name="Rain">The crew offers new dates. You pick one, or cancel free.</Term>}
                 <Term name="Canceling">Free until the crew starts. If a neighbor cancels, your price stays the same.</Term>
-                <Term name="Paying">Your card is held 24 to 48 hours before the visit, or right away if you book closer to the day. It&apos;s charged after the work, once you&apos;ve had time to look.</Term>
+                <Term name="Paying">{joins ? 'Your card is held as you book.' : 'Your card is held 24 to 48 hours before the visit, or right away if you book closer to the day.'} It&apos;s charged after the work, once you&apos;ve had time to look.</Term>
               </div>
             </Card>}
             {!calledOff && <p className="order-6"><Link href="/crew-day" className="inline-flex min-h-11 items-center text-sm font-semibold text-app-text-secondary hover:text-app-text hover:underline">What&apos;s a Crew Day?</Link></p>}
@@ -208,7 +239,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
           <p className="mb-5 mt-1 text-sm leading-5 text-app-text-secondary">{day.service_label} on {day.street_label}, {day.date_text}</p>
           {step === 'price' && (
             <form ref={form} noValidate className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_25rem] lg:gap-10" onSubmit={(e) => { e.preventDefault(); next(); }}>
-              <HomeDetails code={code} options={day.price_options} addOns={day.add_ons} homes={homes} draft={draft} onDraft={(changed) => { setDraft(changed); setProblem(''); }} onReady={onReady} disabled={busy} showPrice={false} pressed={pressed} />
+              <HomeDetails code={code} options={options} addOns={addOns} homes={homes} draft={draft} onDraft={(changed) => { setDraft(changed); setProblem(''); }} onReady={onReady} disabled={busy} showPrice={false} pressed={pressed} />
               <div className="contents lg:block"><div className="contents lg:sticky lg:top-6 lg:block lg:space-y-4">
                 {ready.answer && <PriceCard answer={ready.answer} />}
                 <div className={`${footBar} space-y-2`}>
@@ -228,7 +259,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
               <div className="contents lg:block lg:space-y-4">
                 <Card title="Who sees your address">
                   <ul className="space-y-2.5">
-                    <Fact icon={MapPin}>{draft.share ? <>{crewName} while they work out your price, because you share it, and again shortly before your visit.</> : <>{crewName}, only once your visit is booked and near. Pantopus uses it to check the street.</>}</Fact>
+                    <Fact icon={MapPin}>{draft.share ? <>{crewName} while they work out your price, because you share it, and again shortly before your visit.</> : joins ? <>{crewName}, once your card is held and the visit is yours. Pantopus uses it to check the street.</> : <>{crewName}, only once your visit is booked and near. Pantopus uses it to check the street.</>}</Fact>
                     <Fact icon={KeyRound}>Gate codes wait until after you book. Only the people working the route see them.</Fact>
                     <Fact icon={EyeOff}>Neighbors never see your address, your price or that you booked.</Fact>
                   </ul>
