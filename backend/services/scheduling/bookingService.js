@@ -650,20 +650,18 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
   const { token, hash } = generateToken();
   await supabaseAdmin.from('BookingToken').insert(manageTokenRow(booking.id, hash, startMs));
 
-  // Payment (priced only). Roll back the booking on any failure so a doomed booking never leaves
-  // a phantom hold on the slot.
   let clientSecret = null;
   if (priced) {
     let pay;
     try {
       pay = await payments.createPaymentForBooking({ booking, eventType, coupon, guest });
     } catch (payErr) {
-      await supabaseAdmin.from('Booking').delete().eq('id', booking.id);
-      logger.error('[bookingService] payment setup threw; booking rolled back', { bookingId: booking.id, error: payErr.message });
+      await rollbackCheckout(booking);
+      logger.error('[bookingService] payment setup failed', { bookingId: booking.id, error: payErr.message });
       throw new BookingError('Payment could not be started.', 400, 'PAYMENT_FAILED');
     }
     if (!pay.success) {
-      await supabaseAdmin.from('Booking').delete().eq('id', booking.id);
+      await rollbackCheckout(booking, pay.rollback);
       throw new BookingError(pay.message || 'Payment could not be started.', pay.status || 400, pay.error || 'PAYMENT_FAILED');
     }
     clientSecret = pay.clientSecret;
@@ -685,6 +683,15 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
   }
 
   return { booking, manageToken: token, clientSecret, ...(credit ? { credit: { id: creditId, remaining: credit.remaining } } : {}) };
+}
+
+// A delayed setup failure must not delete a released, replaced or newly paid booking.
+// A linked checkout may be rolled back only after its own cancellation is confirmed.
+async function rollbackCheckout(booking, cancelled = null) {
+  const remove = supabaseAdmin.from('Booking').delete().eq('id', booking.id)
+    .eq('updated_at', cancelled?.updated_at || booking.updated_at)
+    .eq('status', 'pending').is('package_credit_id', null);
+  return cancelled ? remove.eq('payment_id', cancelled.payment_id) : remove.is('payment_id', null);
 }
 
 /** Throws what the customer is told when a session of their package can't pay for this. Nothing is written. */

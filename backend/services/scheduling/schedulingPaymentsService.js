@@ -70,6 +70,20 @@ function bookingWayIn(booking) {
 /** Whether Pantopus brought this guest, as it is for an order or a quote that came the same way (the fee's basis). */
 const bookingDiscovered = (booking) => ['directory', 'mcp_agent'].includes(bookingWayIn(booking));
 
+// The intent starts unconfirmed. Only hand it to the customer if this exact hold wins
+// against expiry. A payment can be inserted between the timeout's read and its write.
+async function linkCheckout(booking, paymentId) {
+  const payment = await supabaseAdmin.from('Payment').update({ booking_id: booking.id })
+    .eq('id', paymentId).eq('payment_type', 'booking_payment')
+    .eq('sold_type', 'booking').eq('sold_id', booking.id).is('booking_id', null)
+    .select('id').maybeSingle();
+  if (payment.error || !payment.data) return { data: null, error: payment.error };
+  return supabaseAdmin.from('Booking').update({ payment_id: paymentId })
+    .eq('id', booking.id).eq('updated_at', booking.updated_at).eq('status', 'pending')
+    .is('payment_id', null).is('package_credit_id', null)
+    .select('payment_id, updated_at').maybeSingle();
+}
+
 /**
  * Create a manual-capture PaymentIntent for a priced booking and link it to the Payment row.
  * Paid by its signed-in invitee, or for a business's service by a guest without an account (`guest`, guestCheckout).
@@ -139,27 +153,20 @@ async function createPaymentForBooking({ booking, eventType, coupon = null, gues
     return { success: false, error: 'PAYMENT_INTENT_FAILED', message: (res && res.error) || 'Could not start payment.' };
   }
 
-  // Tag the Payment as a booking payment and link both directions. Surface (don't swallow) link
-  // failures: the PaymentIntent already exists, so an unlinked Payment must be visible for repair.
-  const { error: pErr } = await supabaseAdmin
-    .from('Payment')
-    .update({ booking_id: booking.id })
-    .eq('id', res.paymentId);
-  const { error: bErr } = await supabaseAdmin.from('Booking').update({ payment_id: res.paymentId }).eq('id', booking.id);
-  if (pErr || bErr) {
-    logger.error('[schedulingPaymentsService] failed to link payment<->booking (PaymentIntent created)', {
-      paymentId: res.paymentId,
-      bookingId: booking.id,
-      paymentErr: pErr && pErr.message,
-      bookingErr: bErr && bErr.message,
-    });
-    // A business's booking that doesn't know its payment would never be confirmed by it: nobody is asked to pay it.
-    if (businessId) {
+  const linked = await linkCheckout(booking, res.paymentId);
+  if (linked.error || linked.data?.payment_id !== res.paymentId) {
+    // Do not cancel a payment recovered from an earlier attempt. An uncertain link
+    // stays available for repair, never for another customer to pay.
+    if (!res.reused) {
       await stripeService.cancelAuthorization(res.paymentId).catch((err) => {
         logger.error('[schedulingPaymentsService] unlinked payment not let go', { paymentId: res.paymentId, error: err.message });
       });
-      return { success: false, error: 'PAYMENT_FAILED', message: 'Payment could not be started. Please try again.' };
     }
+    if (linked.error) {
+      logger.error('[schedulingPaymentsService] checkout link failed', { code: linked.error.code });
+      return { success: false, status: 503, error: 'PAYMENT_FAILED', message: 'Payment could not be started. Please try again.' };
+    }
+    return { success: false, status: 409, error: 'BOOKING_CHANGED', message: 'This booking changed. Check the time again.' };
   }
 
   // The coupon is held for this checkout for as long as the booking waits to be paid. Another checkout has it: this
@@ -169,12 +176,13 @@ async function createPaymentForBooking({ booking, eventType, coupon = null, gues
       redemptionId: coupon.redemption.id, paymentIntentId: res.paymentIntentId, attach: { booking_id: booking.id }, holdMinutes: COUPON_HOLD_MINUTES,
     });
     if (!kept.ok) {
-      await stripeService.cancelAuthorization(res.paymentId).catch((err) => {
+      const cancelled = await stripeService.cancelAuthorization(res.paymentId).catch((err) => {
         logger.error('[schedulingPaymentsService] payment without its coupon not let go', { paymentId: res.paymentId, error: err.message });
       });
-      if (kept.error === 'redeemed') return { success: false, status: 409, error: 'ALREADY_REDEEMED', message: 'This coupon has already been used.' };
-      if (kept.error === 'unavailable') return { success: false, status: 503, error: 'COUPON_UNAVAILABLE', message: "We couldn't check your coupon. Please try again." };
-      return { success: false, status: 409, error: 'COUPON_IN_USE', message: 'This coupon is being used in another checkout right now.' };
+      const rollback = cancelled?.success ? linked.data : null;
+      if (kept.error === 'redeemed') return { success: false, rollback, status: 409, error: 'ALREADY_REDEEMED', message: 'This coupon has already been used.' };
+      if (kept.error === 'unavailable') return { success: false, rollback, status: 503, error: 'COUPON_UNAVAILABLE', message: "We couldn't check your coupon. Please try again." };
+      return { success: false, rollback, status: 409, error: 'COUPON_IN_USE', message: 'This coupon is being used in another checkout right now.' };
     }
   }
 
