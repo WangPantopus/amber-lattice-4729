@@ -520,7 +520,13 @@ export const uploadWorkPhoto = (homeId: string, file: File, purpose: 'done' | 'e
 // ---- Pantopus ----
 
 const admin = '/api/admin/street-days';
+/** Whether a card's hold outlasts what still has to come, in the server's own sum, and whether the home knows that the work is done. */
+export interface AdminCrewDayProof {
+  case_no?: string; sum: { ends_at: string; ends_text: string; parts: { key: string; hours: number; text: string }[]; left_hours: number; verdict: 'covers' | 'check' | 'not_enough'; text: string } | null;
+  /** `text` is null for what hasn't happened. */ steps: { key: string; label: string; at: string | null; text: string | null }[]; untold: boolean; reached: { at: string; note: string | null; text: string } | null; can: { tell: boolean; reached: boolean };
+}
 export interface AdminCrewDayVisit {
+  /** In the list of payments, where a person has to look. */ proof?: AdminCrewDayProof | null;
   /** Who brought this home, written with its first invoice. */ brought_by?: { text: string; unsure?: boolean } | null;
   case_no?: string | null;
   /** At an open case that isn't paid: when the hold ends, and whether that comes before our own time. */ hold_ends?: { at: string; text: string; ended: boolean; before_due: boolean } | null;
@@ -620,6 +626,23 @@ export const adminPayoutHold = (businessId: string, data: { on: boolean; why: st
 export const adminPilotSteps = () => get<AdminCrewDayPilotSteps>(`${admin}/pilot-steps`);
 export const adminWriteStep = (data: { key: AdminCrewDayCheckpoint; crew_day_id: string; payments?: number; charged_cents?: number } & Record<string, unknown>) => post<AdminCrewDayPilotSteps>(`${admin}/pilot-steps`, data);
 export const adminSwitches = () => get<{ parts: AdminCrewDaySwitch[] }>(`${admin}/switches`);
+/** One line of what days leave Pantopus. `cents` can have parts of a cent: show `amount_text`. `allowance`: planned, not measured. */
+export interface AdminCrewDayLeft { key: string; cents: number; amount_text: string; source: 'real' | 'allowance'; text: string }
+/** For staff alone. No crew and no home ever reads any of it. */
+export interface AdminCrewDayEconomics {
+  from: string; to: string; days: number; visits: number; introduced: number; own: number; routes: number; failed_routes: number;
+  /** What came in, down to the commission, where `costs` begin. */ money: AdminCrewDayLeft[]; costs: AdminCrewDayLeft[]; trips: AdminCrewDayLeft[]; stops_leave_cents: number; stops_each_cents: number | null; leaves_cents: number; each_cents: number | null; text: string;
+  at_risk: { cents: number; charges: number; text: string }; minutes: { total: number; visits: number; text: string }; compared: { visits: number; cents: number; without_record: number; text: string } | null;
+}
+export const adminEconomics = (from: string, to: string) => get<AdminCrewDayEconomics>(`${admin}/economics`, { from, to });
+export const adminDayEconomics = (dayId: string) => get<AdminCrewDayEconomics>(`${admin}/${id(dayId)}/economics`);
+export interface AdminCrewDayMinutes { total: number; entries: { minutes: number; note: string | null; at: string; at_text: string; who: string }[] }
+export const adminMinutes = (visitId: string) => get<{ minutes: AdminCrewDayMinutes }>(`${admin}/visits/${id(visitId)}/minutes`);
+export const adminAddMinutes = (visitId: string, minutes: number, note: string) => post<{ minutes: AdminCrewDayMinutes }>(`${admin}/visits/${id(visitId)}/minutes`, { minutes, ...(note ? { note } : {}) });
+export const adminProof = (visitId: string) => get<{ proof: AdminCrewDayProof }>(`${admin}/visits/${id(visitId)}/proof`);
+/** The same notice once more. The home's 24 hours begin only when it arrives. */
+export const adminTellAgain = (visitId: string) => post<{ told: boolean; text: string; proof: AdminCrewDayProof }>(`${admin}/visits/${id(visitId)}/proof/tell`, {});
+export const adminReached = (visitId: string, note: string) => post<{ proof: AdminCrewDayProof }>(`${admin}/visits/${id(visitId)}/proof/reached`, { note });
 export const adminExposure = () => get<AdminCrewDayExposure>(`${admin}/exposure`);
 export const adminExposureReview = (data: Record<string, string>) => post<AdminCrewDayExposure>(`${admin}/exposure/review`, data);
 export const adminDay = (dayId: string) => get<AdminCrewDayDetail>(`${admin}/${id(dayId)}`);
