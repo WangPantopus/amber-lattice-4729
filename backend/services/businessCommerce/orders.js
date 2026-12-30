@@ -1195,7 +1195,7 @@ async function cancelPaid(order, words, actorId) {
     if (moved.error === 'ORDER_NOT_FOUND') throw notFound();
     // A colleague said "picked up" (or "didn't come") while the refund was on its way. Its own code: under ORDER_ALREADY_CLOSED the apps say only that
     // the order moved on, and whoever called it off has to know that its money is with the customer again.
-    const said = { completed: 'picked up', no_show: 'not picked up' }[moved.current_status];
+    const said = { completed: delivery.isSent(order) ? 'delivered' : 'picked up', no_show: 'not picked up' }[moved.current_status];
     throw fail(409, 'ORDER_CLOSED_AND_REFUNDED', `${said ? `Somebody marked this order as ${said} at the same moment.` : 'This order moved on at the same moment.'} The card payment has already gone back to your customer.`,
       { details: { current_status: moved.current_status } });
   }

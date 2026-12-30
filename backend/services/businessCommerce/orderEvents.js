@@ -319,7 +319,7 @@ async function moved(order, { quiet = false } = {}) {
 }
 
 const BACK = {
-  nobody_there: ['Nobody was there. Message them about another time, or ask for your money back.', 'Nobody was there. Reply to the shop about another time, or ask them for your money back.'],
+  nobody_there: ['Nobody was there. Message them about another time, or ask for your money back.', 'Nobody was there. Ask the shop about another time, or for your money back.'],
   wrong_address: ["They couldn't find the address. Check it on your order.", "They couldn't find the address. Open your order to check it."],
 };
 const NOT_BROUGHT = ['Message them about another time, or ask for your money back.', 'Ask the shop about another time, or for your money back.'];
