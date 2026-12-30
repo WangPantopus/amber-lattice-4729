@@ -498,7 +498,7 @@ private fun BoardMore(
         }
         if (can.move) {
             CrewDayButton(
-                day.rainDate?.let { "Move to ${it.dateText}" } ?: "Move for rain",
+                day.onlyRainDate?.let { "Move to ${it.dateText}" } ?: "Move for rain",
                 { onSheet(CrewDayBoardSheet.Move) },
                 Modifier.testTag("crewDay.move"),
                 second,
