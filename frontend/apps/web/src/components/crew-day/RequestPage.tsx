@@ -115,7 +115,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
     setBusy(key);
     try { setPage(await crewDays.offerWorks(offer.id, data)); toast.success(done); } catch (error) {
       toast.error(apiError(error).message);
-      if (apiError(error).status === 409) crewDays.readRequest(id).then(setPage).catch(() => {});
+      if ([404, 409].includes(apiError(error).status ?? 0)) crewDays.readRequest(id).then(setPage).catch((again) => { if (apiError(again).status === 404) over(); });
     }
     setBusy('');
   };
