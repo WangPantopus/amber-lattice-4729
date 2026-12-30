@@ -576,11 +576,12 @@ async function season(booking, { crew: by, day, stopToken }) {
     : [`${name} has no Crew Day near you right now. ${guest ? '' : 'You can ask for one. '}Nothing is booked for you.`, guest ? 'How a Crew Day works' : 'Ask for a Crew Day', guest ? '/crew-day' : '/app/crew-days/ask'];
   const letter = { subject: title, lead: body, fact: `${rules.SERVICES[booking.day.service]?.label || 'Crew Day'}, last done ${rules.formatDay(booking.service_date, { long: true })}`, button, link, why: 'You asked us to remind you.',
     stop: { label: 'Stop reminders', path: `/crew-day/visit/stop/${stopToken}`, post: `/api/crew-days/hear-again/stop/${stopToken}` } };
-  if (guest) return Boolean(await queueEmail(() => stopMail.send(booking.contact_email, letter)));
+  // Only a clear yes counts: what the queue answers for a letter that failed is none.
+  if (guest) return await queueEmail(() => stopMail.send(booking.contact_email, letter)) === true;
   const told = await notify([booking.household_user_id], { type: 'crew_day_season', title, body, link, metadata: { booking_id: booking.id }, key: `crew-day-season:${booking.id}` });
   // One of the two is enough: a notice that couldn't be made doesn't keep the email back.
   const mailed = await queueEmail(async () => { let sent = false; for (const to of await addressesOf([booking.household_user_id])) sent = await stopMail.send(to, letter) || sent; return sent; }); // eslint-disable-line no-await-in-loop
-  return told.length > 0 || Boolean(mailed);
+  return told.length > 0 || mailed === true;
 }
 
 /** To a past customer who asked to hear when this crew is back (./hearAgain.js), an account or a guest. */
