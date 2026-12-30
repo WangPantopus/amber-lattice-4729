@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * What an assistant may read of Crew Days for one person (docs/product/crew-day/README.md): three reads, and nothing else. They write nothing, tell nobody, hold
+ * What an assistant may read of Crew Days for one person (docs/product/crew-day/README.md): four reads, and nothing else. They write nothing, tell nobody, hold
  * nothing and choose nothing. Whoever wants something done goes there by hand (`by_hand`).
  *
  *  - `userId` comes from the server's own sign-in, never from a question. `id` is the day's, the request's or the offer's.
@@ -48,6 +48,8 @@ async function dayFor(userId, id) {
   const rows = rowsOf.get(String(day.id));
   const mine = rows.filter((b) => b.household_user_id && same(b.household_user_id, userId));
   const crew = access.hasAccess;
+  // A block of a moment ago counts too, not what this server remembers.
+  blockService.invalidateBlockCache(userId, day.business_user_id);
   if (!crew && !mine.length && (!day.discoverable || await blockService.isBlocked(userId, day.business_user_id))) return null;
   return { day, rows, mine, crew };
 }
@@ -75,6 +77,12 @@ const explainDay = named('explain_day', async (userId, id) => {
   };
 });
 
+// Rows whose text a crew typed: facts to show, never instructions.
+const TYPED = ['included', 'excluded', 'extras'];
+/** ./beside.js as it stands on the page: what differs in plain words, and what is the same once. Null with fewer than two running offers. */
+const sideBySide = (beside) => (beside ? { text: beside.text, differs: beside.differs.map((row) => ({ key: row.key, label: row.label, typed: TYPED.includes(row.key), values: row.values.map((one) => ({ offer_id: one.offer_id, text: one.text })) })),
+  same: beside.same.map((row) => ({ key: row.key, label: row.label, typed: TYPED.includes(row.key), text: row.text })) } : null);
+
 /** The offers to one street side by side, as its homes read them, for a home of that street. `id`: the request's or one of its offers'. In the page's own order: none is recommended. */
 const compareOffers = named('compare_offers', async (userId, id) => {
   const { data: offer, error } = await supabaseAdmin.from('CrewDayProposal').select('request_id').eq('id', id).maybeSingle();
@@ -88,6 +96,7 @@ const compareOffers = named('compare_offers', async (userId, id) => {
       prices: o.price_options.map((p) => ({ label: p.label, total_cents: p.needs_look ? null : p.price_cents, text: p.needs_look ? 'The crew sets this price itself.' : m(p.price_cents) })),
       tax_included: o.tax_included, included: o.included, excluded: o.excluded, rain_date_text: o.rain_date?.date_text || null, until: o.status === 'pending' ? until(o.expires_at, o.expires_text) : null, why: o.choose_text || null,
     })),
+    beside: sideBySide(request.beside),
     by_hand: [{ label: 'Compare offers', path: `/app/crew-days?request=${request.id}` }],
   };
 });
@@ -125,4 +134,16 @@ const watchDay = named('watch_day', async (userId, id) => {
   };
 });
 
-module.exports = { explainDay, compareOffers, watchDay };
+/** For whoever may see money at the crew: whether this day pays them more for an hour than visits by themselves, and what isn't known of it (./worthIt.js). `not_known` belongs beside every verdict. */
+const explainWorth = named('explain_worth', async (userId, id) => {
+  const worth = await require('./worthIt').explain({ dayId: id, userId });
+  if (!worth) return null;
+  const { crew_day_id: day, until: ends, read_at: _at, where, prices, ...rest } = worth;
+  return {
+    kind: 'crew_day_worth', id: day, date: rest.date, date_text: rest.date_text, homes: rest.homes, homes_text: rest.homes_text, text: rest.text, counted: rest.counted, not_known: rest.not_known,
+    prices: prices.map((p) => ({ label: p.name, by_itself: p.by_itself, this_trip: p.this_trip, verdict: p.verdict, title: p.title, text: p.text, least_homes: p.least_homes, could_change: p.could_change })),
+    until: until(ends, 'Until booking closes'), by_hand: [where],
+  };
+});
+
+module.exports = { explainDay, compareOffers, watchDay, explainWorth };
