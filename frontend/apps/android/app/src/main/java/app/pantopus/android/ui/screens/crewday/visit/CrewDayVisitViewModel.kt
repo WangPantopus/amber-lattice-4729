@@ -220,6 +220,7 @@ class CrewDayVisitViewModel
             viewModelScope.launch {
                 val note = notes.of(id)
                 val answer = note?.tryId?.let { repository.settleTry(id, it) }
+                if (note != null && answer == null) setAside(note)
                 if (note == null || answer == null || !settled(note, answer)) refresh()
                 _payChecked.value = _payNote.value?.known == false
                 _checking.value = false
@@ -227,6 +228,21 @@ class CrewDayVisitViewModel
                 val again = note != null && answer != null && note.neverChecked(answer)
                 if (again && _payNote.value == null && visit?.offersPaying == true) approved(noted(CrewDayPayTap.Check))
             }
+        }
+
+        /**
+         * A tap without a number, or a note that can't be read: nobody can ask for that very one. So every open number of the visit is
+         * settled, and only where the visit, read after that, has none left, the note goes. On the person's tap, never by itself.
+         */
+        private suspend fun setAside(note: CrewDayPayNote) {
+            fun NetworkResult<CrewDayVisitDto>.loaded() = (this as? NetworkResult.Success)?.data
+            repository.visit(id).loaded()?.openTries?.forEach { repository.settleTry(id, it) } ?: return
+            val now = repository.visit(id).loaded() ?: return
+            if (now.openTries?.isEmpty() != true || !note.isSame(notes.of(id))) return
+            notes.forget(id, note)
+            _payNote.value = notes.of(id)
+            show(now)
+            clearProblem()
         }
 
         /** True: the answer had the visit in it, or nothing is left to ask. */
