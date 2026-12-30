@@ -143,6 +143,20 @@ data class ComposerForm(
             else -> this
         }
 
+    /** Without its item again: what choosing [id] brought goes with it ([ours]: the headlines items start with), their own words stay. */
+    fun withoutItem(
+        id: String,
+        ours: List<String>,
+    ): ComposerForm {
+        val brought = ctaUrl.contains(id)
+        return copy(
+            headline = if (headline in ours) "" else headline,
+            orderTarget = orderTarget?.takeUnless { it.type == "catalog_item" && it.id == id },
+            ctaLabel = if (brought) "" else ctaLabel,
+            ctaUrl = if (brought) "" else ctaUrl,
+        )
+    }
+
     /** The ways the chosen discount can be used. */
     val redemptionChoices: List<RedemptionMode>
         get() = if (discountType.inStoreOnly) listOf(RedemptionMode.InStore) else RedemptionMode.entries
@@ -511,8 +525,10 @@ class MailCampaignComposerViewModel
                 changed.format == CampaignFormat.Coupon && before.format != CampaignFormat.Coupon &&
                     _state.value.help?.notices.orEmpty().any { it.headline == changed.headline && it.body == changed.body }
             val worded = if (fromNotice) changed.copy(headline = "", body = "", ctaLabel = "", ctaUrl = "") else changed
-            val item = _state.value.help?.remaining?.items.orEmpty().firstOrNull { it.id == worded.sellItemId }
-            val after = if (before.format != worded.format) worded.openingItem(item) else worded
+            val left = _state.value.help?.remaining?.items.orEmpty()
+            val opening = if (before.format != worded.format) worded.openingItem(left.firstOrNull { it.id == worded.sellItemId }) else worded
+            val takenOut = before.sellItemId?.takeIf { opening.sellItemId == null }
+            val after = takenOut?.let { id -> opening.withoutItem(id, left.map { it.headline.take(HEADLINE_MAX) }) } ?: opening
             _state.update { it.copy(form = after, error = null) }
             val audienceMoved =
                 before.radiusMiles != after.radiusMiles || before.byZip != after.byZip || before.zipcodes != after.zipcodes ||

@@ -37,9 +37,25 @@ extension MailCampaignComposerViewModel {
         if isNote, !isEditingDraft { selectFormat("coupon") }
     }
 
+    /// The mailer without its item again: what choosing it brought goes with it, words of their own stay.
     func clearSellItem() {
         isChoosingItem = false
+        guard let id = sellItemId else { return }
         sellItemId = nil
+        if remaining?.items.contains(where: { $0.headline == headline }) == true { headline = "" }
+        if orderTargetKey == "catalog_item:\(id)" {
+            orderTargetKey = nil
+            savedOrderTarget = nil
+        }
+        if ctaURL.contains(id) {
+            ctaLabel = ""
+            ctaURL = ""
+        }
+    }
+
+    /// A draft's item that sold out or left the storefront since.
+    var isSellItemGone: Bool {
+        help != nil && sellItemId != nil && sellItem == nil
     }
 
     /// The mailer as it starts for one item: its words unless they wrote their own, and what it opens.
@@ -71,6 +87,27 @@ struct MailComposerRemainingItems: View {
     let viewModel: MailCampaignComposerViewModel
 
     var body: some View {
+        if viewModel.isSellItemGone {
+            MailOffersCard(identifier: "mailOffers.composer.itemGone") {
+                Text(
+                    viewModel.remaining == nil
+                        ? "The item you chose may be sold out or off sale."
+                        : "The item you chose isn\u{2019}t in this list now. It may be sold out or off sale. Choose another one, or go on without it."
+                )
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.warning)
+                .fixedSize(horizontal: false, vertical: true)
+                Button { viewModel.toggleSellRemaining() } label: {
+                    Text("Go on without an item")
+                        .scaledFont(14, weight: .semibold)
+                        .foregroundStyle(Theme.Color.business)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("mailOffers.composer.itemGone.goOn")
+            }
+        }
         if viewModel.isSellingRemaining, let remaining = viewModel.remaining {
             MailOffersCard(title: remaining.question, identifier: "mailOffers.composer.remaining") {
                 VStack(spacing: Spacing.s0) {

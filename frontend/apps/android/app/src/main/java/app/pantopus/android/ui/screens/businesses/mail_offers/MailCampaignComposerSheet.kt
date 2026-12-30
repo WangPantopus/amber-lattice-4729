@@ -278,6 +278,8 @@ private fun GoalPicker(
     ChipRow(goals + listOfNotNull(selling), picked, { it.label }, { "mailComposer.goal.${it.key}" }) { goal ->
         if (goal == selling) viewModel.toggleSelling() else viewModel.chooseGoal(goal)
     }
+    val chosen = state.form.sellItemId
+    if (chosen != null && remaining?.items.orEmpty().none { it.id == chosen }) ItemGone(remaining != null, viewModel::toggleSelling)
     if (remaining != null && state.form.isSelling) {
         Overline(remaining.question)
         RemainingItems(remaining, state.form.sellItemId, viewModel::sell)

@@ -4,10 +4,13 @@ package app.pantopus.android.ui.screens.businesses.mail_offers
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -65,6 +68,32 @@ internal fun RemainingItems(
         fontSize = 12.sp,
         lineHeight = 16.sp,
     )
+}
+
+/** A draft's item that sold out or left the storefront since. */
+@Composable
+internal fun ItemGone(
+    canChoose: Boolean,
+    onGoOn: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth().testTag("mailComposer.itemGone")) {
+        Text(
+            if (canChoose) {
+                "The item you chose isn’t in this list now. It may be sold out or off sale. Choose another one, or go on without it."
+            } else {
+                "The item you chose may be sold out or off sale."
+            },
+            color = PantopusColors.warning,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+        )
+        Box(
+            contentAlignment = Alignment.CenterStart,
+            modifier = Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onGoOn).testTag("mailComposer.itemGone.goOn"),
+        ) {
+            Text("Go on without an item", color = PantopusColors.business, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
 }
 
 @Composable
