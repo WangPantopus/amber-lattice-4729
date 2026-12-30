@@ -3,7 +3,7 @@
 /**
  * A home moves to another open day of the same crew (docs/product/crew-day/README.md). It stays the same visit all the time: counted once, with one hold at most.
  *
- *  - Only with the home's own yes, to the exact day, hours and total it was shown. The crew names nothing and moves nobody.
+ *  - Only with the home's own yes, to the exact day, hours and total it was shown, and to what happens with its card. The crew names nothing and moves nobody.
  *  - Only for the same work at the same total. The database moves a visit with the price it has (crew_day_booking_move), so a day where this work costs
  *    something else isn't offered.
  *  - The order: the bank's side has to be known; the yes is written down; the visit moves, or nothing does; only then the old hold is let go, and only once it
@@ -100,10 +100,12 @@ function holdOn(b, there, now = Date.now()) {
   }
   return there.confirmed_at && soon(there) ? 'now' : 'later';
 }
+/** Whether moving asks the bank for a hold right away. */
+const asksNow = (there, hold) => hold === 'now' || (hold === 'again' && Boolean(there.confirmed_at) && soon(there));
 function cardText(b, there, hold) {
   const [sum, card] = [m(b.price_cents), cards.label(b)];
   if (hold === 'kept') return `The hold of ${sum} on ${card} stays. Nothing is charged before the work is done.`;
-  if (hold === 'again') return `We let the hold of ${sum} go and hold it on ${card} again ${there.confirmed_at && soon(there) ? 'now' : 'before the new day'}. Your bank may show both for a few days.`;
+  if (hold === 'again') return `We let the hold of ${sum} go and hold it on ${card} again ${asksNow(there, hold) ? 'now' : 'before the new day'}. Your bank may show both for a few days.`;
   return `We'll hold ${sum} on ${card} ${hold === 'now' ? 'now' : 'before the new day'}. Nothing is charged before the work is done.`;
 }
 
@@ -128,6 +130,12 @@ async function kept(dayId) {
 /** Whether that day has a place that isn't kept for a group. */
 const hasRoom = async (there, rows) => rows.filter((one) => rules.COMMITTED.includes(one.status)).length + await kept(there.id) < there.capacity;
 
+/** Whether that day goes ahead, and what it means for this home if it doesn't: it would give up a visit for it. */
+function certainText(there) {
+  if (there.confirmed_at) return 'This day goes ahead.';
+  if (!there.min_homes || !there.decide_by) return 'This day isn\'t certain yet. If it doesn\'t go ahead, you pay nothing, but you have no visit.';
+  return `This day isn't certain yet. It needs ${there.min_homes} ${there.min_homes === 1 ? 'home' : 'homes'} by ${rules.formatDeadline(there.decide_by, there.timezone)}. If it falls short, you pay nothing, but you have no visit.`;
+}
 /** What the home reads and agrees to: exactly this comes back with its yes. */
 function view(b, there) {
   const hold = holdOn(b, there);
@@ -136,7 +144,7 @@ function view(b, there) {
     window_text: rules.formatWindow(there.window_start, there.window_end), total_cents: b.price_cents, price_text: `The same ${m(b.price_cents)}`, same_price: true, hold, card_text: cardText(b, there, hold),
     // A yes of its own, for this sum on this card: a new hold in the place of one that stands.
     card_ok: asks ? { total_cents: b.price_cents, card_last4: b.card_last4 } : null,
-    text: `${there.confirmed_at ? 'This day goes ahead.' : 'This day isn\'t certain yet.'} Same work, same total.` };
+    text: `${certainText(there)} Same work, same total.` };
 }
 
 /** What the household's page shows: at most three days, [] when there is none or this visit can't move. */
@@ -199,14 +207,17 @@ async function bankIsKnown(b) {
   return b.hold_state === 'placed' ? open.length === 1 && open[0].payment_status === 'authorized' && open[0].invoice === String(b.invoice_id) : open.length === 0;
 }
 
-/** What came with the home's tap against what is true now. */
+/** What came with the home's tap against what is true now. An app that doesn't say what it showed about the card has only said yes to a hold later on. */
 function mustAgree(b, there, consent, cardOk) {
   const shown = view(b, there);
   const same = consent && consent.date === shown.date && consent.window_start === shown.window_start && consent.window_end === shown.window_end && consent.total_cents === shown.total_cents;
-  if (!same) throw GONE('QUOTE_CHANGED', 'The day, the hours or the total changed. Look at them again.');
+  if (!same) throw GONE('QUOTE_CHANGED', 'The day, the hours or the total changed, so nothing moved. Look at them again.');
+  const cardChanged = () => GONE('QUOTE_CHANGED', 'What happens with your card changed, so nothing moved. Look at that day again.');
+  if (consent.hold && consent.hold !== shown.hold) throw cardChanged();
   if (shown.card_ok && (cardOk?.total_cents !== shown.card_ok.total_cents || String(cardOk?.card_last4 ?? '') !== String(shown.card_ok.card_last4 ?? ''))) {
-    throw new CrewDayError(409, 'CARD_YES_NEEDED', shown.card_text);
+    throw new CrewDayError(409, 'CARD_YES_NEEDED', `Nothing moved, and your visit stays as it is. To move it we need your yes for the card: ${shown.card_text}`);
   }
+  if (consent.card_text ? consent.card_text !== shown.card_text : asksNow(there, shown.hold) && consent.hold !== 'now') throw cardChanged();
   return shown;
 }
 
@@ -278,6 +289,8 @@ async function move({ booking, day, to, consent, card_ok: cardOk = null, who }) 
   await paidRoutes().mustNotBeStopped('household');
   const rows = (await store.bookingsByDay([there.id])).get(String(there.id)) || [];
   const why = whyNot(booking, day, there, rows);
+  // The same tap a moment earlier may have moved it: then it is this very visit that has the place there.
+  if (why && rows.some((one) => one.id === booking.id)) return { booking: await money.readBooking(booking.id), day: there, hold: 'later', approve: null, moved: false };
   if (why === 'full') throw GONE('DAY_FULL', 'That day filled up. Your visit stays as it is.');
   if (why) throw GONE('DAY_CLOSED', 'That day doesn\'t take this visit any more. Your visit stays as it is.');
   const shown = mustAgree(booking, there, consent, cardOk);
