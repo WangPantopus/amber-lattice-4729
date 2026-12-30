@@ -6,7 +6,11 @@
 --  * Every other end starts a clock: 30 days after a completed order, 7 after one that was called off and so never left the shop.
 --  * An open return or card dispute stops the clock (address_holds). Every hold has to be gone, and 30 days start again.
 --  * What was cleared never comes back: not by a late worker, an old app or a repeated request.
--- Additive. The guard looks only at rows that have or had an address, so no other order is touched or slowed.
+--    Only a known end of the return or the dispute lifts a hold, never its age.
+--
+-- Backwards compatible: yes. Five new columns that no deployed code reads or writes, one check that every present row passes, two
+-- functions for service_role alone that nothing calls yet, and a guard that fires only on rows that have or had an address, so no other
+-- order is touched or slowed. No existing row changes.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -100,8 +104,8 @@ BEGIN
 END $function$;
 
 -- Clears what is due, a few at a time; several workers never take the same row. Under the row's lock it looks again: at its holds, and at
--- the payment itself. A dispute or a refund that isn't known to be over keeps the address, whatever the holds say. A return holds it for
--- 90 days after the order's end at most. Answers how many went, how many are kept and how many are more than a day late.
+-- the payment itself. A dispute or a refund that isn't known to be over keeps the address, whatever the holds say. Answers how many went,
+-- how many are kept and how many are more than a day late.
 CREATE OR REPLACE FUNCTION public.clear_order_addresses(p_limit integer DEFAULT 200)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -111,9 +115,8 @@ AS $function$
 DECLARE r record; v_now timestamptz := clock_timestamp(); v_gone integer := 0; v_kept integer := 0; v_late integer;
 BEGIN
   FOR r IN
-    SELECT b.id, b.payment_id, b.address_holds, b.closed_at, b.address_clear_after FROM "BusinessOrder" b
-     WHERE b.address_sealed IS NOT NULL AND b.address_clear_after <= v_now
-       AND (b.address_holds = '{}' OR (b.address_holds = ARRAY['return'] AND b.closed_at < v_now - interval '90 days'))
+    SELECT b.id, b.payment_id FROM "BusinessOrder" b
+     WHERE b.address_sealed IS NOT NULL AND b.address_clear_after <= v_now AND b.address_holds = '{}'
      ORDER BY b.address_clear_after, b.id LIMIT greatest(1, least(coalesce(p_limit, 200), 1000)) FOR UPDATE SKIP LOCKED
   LOOP
     IF r.payment_id IS NOT NULL AND NOT EXISTS (
@@ -127,8 +130,7 @@ BEGIN
       v_gone := v_gone + 1;
     END IF;
   END LOOP;
-  SELECT count(*) INTO v_late FROM "BusinessOrder" b WHERE b.address_sealed IS NOT NULL AND b.address_clear_after < v_now - interval '1 day'
-     AND (b.address_holds = '{}' OR (b.address_holds = ARRAY['return'] AND b.closed_at < v_now - interval '91 days'));
+  SELECT count(*) INTO v_late FROM "BusinessOrder" b WHERE b.address_sealed IS NOT NULL AND b.address_clear_after < v_now - interval '1 day' AND b.address_holds = '{}';
   RETURN jsonb_build_object('cleared', v_gone, 'kept', v_kept, 'late', v_late);
 END $function$;
 

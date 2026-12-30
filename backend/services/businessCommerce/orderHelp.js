@@ -722,19 +722,25 @@ async function follow({ request, order, m, state }, now) {
   return null;
 }
 
-/** Lifts the hold of a return that is over: answered, taken back, or never saved. */
-async function letAddressesGo() {
-  const held = await read('Held addresses', supabaseAdmin.from('BusinessOrder').select('id, address_sealed, address_holds')
-    .not('address_sealed', 'is', null).contains('address_holds', ['return']).order('id').limit(500));
-  if (!held.length) return;
-  const open = new Set();
-  for (let i = 0; i < held.length; i += 100) {
-    // eslint-disable-next-line no-await-in-loop -- a hundred ids at a time fit an address line
-    const rows = await read('Their requests', supabaseAdmin.from('AgentRequest').select('id, updated_at, status').in('id', held.slice(i, i + 100).map((order) => idOf(order.id))));
+/**
+ * Lifts the hold of a return that is over: answered, taken back, or never saved. One asked again in the same moment is safe: lifting gives
+ * the address 30 more days, and the next run holds it again.
+ */
+async function letAddressesGo({ size = 200, now = Date.now() } = {}) {
+  for (let after = null; ;) {
+    let query = supabaseAdmin.from('BusinessOrder').select('id, address_sealed, address_holds').not('address_sealed', 'is', null).contains('address_holds', ['return']);
+    if (after) query = query.gt('id', after);
+    /* eslint-disable no-await-in-loop -- one page after another */
+    const held = await read('Held addresses', query.order('id').limit(size));
+    if (!held.length) return;
+    const rows = await shared.readByIds(held.map((order) => idOf(order.id)), (some) => supabaseAdmin.from('AgentRequest').select('id, updated_at, status').in('id', some));
     // One changed this minute may be on its way back to waiting (follow).
-    for (const row of rows) if (row.status === 'waiting' || Date.parse(row.updated_at) > Date.now() - PAYING_MS) open.add(row.id);
+    const open = new Set(rows.filter((row) => row.status === 'waiting' || Date.parse(row.updated_at) > now - PAYING_MS).map((row) => row.id));
+    for (const order of held) if (!open.has(idOf(order.id))) await holdAddress(order, false);
+    /* eslint-enable no-await-in-loop */
+    if (held.length < size) return;
+    after = held[held.length - 1].id;
   }
-  for (const order of held) if (!open.has(idOf(order.id))) await holdAddress(order, false); // eslint-disable-line no-await-in-loop -- a few
 }
 
 /** Ends what nobody answered in time and reminds the shop a day before. It runs whatever the switch says. */
