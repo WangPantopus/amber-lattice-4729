@@ -41,6 +41,7 @@ import app.pantopus.android.data.location.ViewingLocationRepository
 import app.pantopus.android.data.saved_places.SavedPlacesRepository
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.guidance.GuidanceTarget
 import app.pantopus.android.ui.guidance.guidanceAnchor
 import app.pantopus.android.ui.theme.PantopusColors
@@ -436,8 +437,11 @@ fun FeedLocationSwitcherSheet(
     onUseMyLocation: () -> Unit = {},
     notice: String? = null,
     isLocating: Boolean = false,
+    /** A place search over the list, for a page that has one ("Order, book & shop"). */
+    top: @Composable () -> Unit = {},
 ) {
     ModalBottomSheet(
+        modifier = Modifier.sheetKeyboardRules(),
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = PantopusColors.appBg,
@@ -470,6 +474,7 @@ fun FeedLocationSwitcherSheet(
                             .testTag("pulseLocationSwitcherNotice"),
                 )
             }
+            top()
             when (state) {
                 FeedLocationSwitcherUiState.Loading ->
                     Column(
