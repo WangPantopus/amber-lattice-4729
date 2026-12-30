@@ -305,9 +305,10 @@ function isPrivateRequest(url?: string): boolean {
   // Regular and one-off bookings include private appointment details. The
   // management link itself is private, even when there is no request body.
   // Ideas: the request can carry where the person is (docs/product/autopilot-v2/11-finding-things-contract.md, section 5).
+  // Mail: what is written in it, and whom and where it is for.
   // Where an order goes, its steps to the door, and the photos of it with their links, seal and place: for the shop and for whoever ordered it.
   // Deals, offers for discussion and take-home pay: a limit, a minimum and what an offer comes to are their owner's alone.
-  try { return /^\/api\/(?:(?:homes|ideas|public\/book(?:ing)?|ai\/(?:deals|rules))|gigs\/[^/]+\/(?:talks|bid-preview)|(?:businesses\/[^/]+\/)?orders\/[^/]+\/(?:address|delivery(?:-(?:photo|seal))?))(?:\/|$)/.test(new URL(url || '', 'http://localhost').pathname); }
+  try { return /^\/api\/(?:(?:homes|ideas|mailbox|public\/book(?:ing)?|ai\/(?:deals|rules))|gigs\/[^/]+\/(?:talks|bid-preview)|(?:businesses\/[^/]+\/)?orders\/[^/]+\/(?:address|delivery(?:-(?:photo|seal))?))(?:\/|$)/.test(new URL(url || '', 'http://localhost').pathname); }
   catch { return true; }
 }
 
