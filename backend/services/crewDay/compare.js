@@ -145,14 +145,13 @@ function saving(option, day, stand) {
 
 // ── By itself ──────────────────────────────────────────────────
 
-/** The visit by itself for one price option, or for the work as a whole. `more`: what a home asked for beyond the listed price: then nobody knows its total. */
-function way(day, option, stand, crewName, more = null) {
-  const now = option && !more ? stand(option, day) : null;
+/** The visit by itself for one price option, or for the work as a whole. `listed` false: a home asked for more than the listed price, and nobody knows its total. */
+function way(day, option, stand, crewName, listed = true) {
+  const now = option && listed ? stand(option, day) : null;
   const same = now && ['shown', 'not_lower'].includes(now.state) && now.cents ? now : null;
   const ahead = day.service_date >= rules.todayIn(day.timezone);
   const dateText = ahead ? rules.formatDay(day.service_date) : null;
   const service = (rules.SERVICES[day.service] || rules.SERVICES.other).label;
-  const what = [service, option?.label, ...(more || [])].filter(Boolean).join(', ');
   // Which kind of home a price is for, where the day has several.
   const kind = option && (day.price_options || []).length > 1 ? `${option.label}: ` : '';
   const path = same?.item.book_url ? `${new URL(same.item.book_url).pathname}${ahead ? `?preferredDay=${day.service_date}` : ''}` : null;
@@ -162,8 +161,9 @@ function way(day, option, stand, crewName, more = null) {
   return {
     kind: path ? 'book' : 'ask', label: path ? 'Book it by itself' : 'Ask about a visit by itself',
     text: `${price}${path ? `Pick a time with ${crewName}${dateText ? `, around ${dateText} if you like` : ''}.` : `Write to ${crewName}.`} Nothing is booked yet.`, total_cents: same ? same.cents : null, path,
-    // Also beside a booking page: where that can't be opened, the question can.
-    words: `Hi! Could you do this by itself, without the Crew Day? ${what}${dateText ? `, around ${dateText}` : ''}.`,
+    // Also beside a booking page: where that can't be opened, the question can. It travels in a link, so it has only what the day says
+    // in public, the service and the date: never the kind of home, its extras or its quote. The person adds those.
+    words: `Hi! Could you do this by itself, without the Crew Day? ${service}${dateText ? `, around ${dateText}` : ''}.`,
     business_user_id: day.business_user_id, item_id: same?.item.id || null, date: ahead ? day.service_date : null, date_text: dateText,
   };
 }
@@ -216,8 +216,7 @@ async function forVisit(booking, day, { facts, taking }) {
     const rows = rowsOf?.get(String(day.id)) || [];
     // The price it was given may be older than the list's.
     const same = pricing && option?.price_cents === booking.price_cents && !publicly.isFull(day, rows) && publicly.forNew(day, rows).key !== 'closed';
-    const more = listed ? null : (day.add_ons || []).filter((one) => (booking.add_on_ids || []).includes(one.id)).map((one) => one.label);
-    return { compare: same ? saving(option, day, stand) : null, by_itself: goes ? way(day, option, stand, facts.name, more) : null };
+    return { compare: same ? saving(option, day, stand) : null, by_itself: goes ? way(day, option, stand, facts.name, listed) : null };
   }) || none;
 }
 
