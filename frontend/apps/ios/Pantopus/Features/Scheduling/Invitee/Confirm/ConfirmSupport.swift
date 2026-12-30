@@ -47,6 +47,12 @@ enum ConfirmFormat {
             return formatter(tz, format: "h:mm a").string(from: start)
         }
         let cal = calendar(tz)
+        let sameDay = cal.isDate(start, inSameDayAs: end)
+        if !sameDay || cal.timeZone.secondsFromGMT(for: start) != cal.timeZone.secondsFromGMT(for: end) {
+            let from = formatter(tz, format: "h:mm a z").string(from: start)
+            let until = formatter(tz, format: sameDay ? "h:mm a z" : "EEE, MMM d h:mm a z").string(from: end)
+            return "\(from) – \(until)"
+        }
         let sameMeridiem = (cal.component(.hour, from: start) < 12) == (cal.component(.hour, from: end) < 12)
         let startStr = formatter(tz, format: sameMeridiem ? "h:mm" : "h:mm a").string(from: start)
         let endStr = formatter(tz, format: "h:mm a").string(from: end)
@@ -194,28 +200,47 @@ final class InviteeBookingDraftStore {
     private var contexts: [String: InviteeReviewContext] = [:]
     /// Each service's own questions, as they came with its times.
     private var questions: [String: [EventTypeQuestionDTO]] = [:]
-    /// What a one-off link books, as it came with its times: no page lists it.
-    private var oneOffs: [String: PublicEventTypeView] = [:]
 
     private init() {}
 
-    /// Who the customer picked to do each service; none for anyone.
-    private var hosts: [String: BookingHostDTO] = [:]
+    /// A provider and an offered length belong to the same service and start.
+    struct SlotChoice {
+        let eventID: String
+        let host: BookingHostDTO?
+        let minutes: Int?
+        var invitation: PublicEventTypeView?
 
-    func pick(_ host: BookingHostDTO?, slug: String, eventTypeSlug: String) {
-        hosts["\(slug)|\(eventTypeSlug)"] = host
+        func matches(_ event: PublicEventTypeView) -> Bool {
+            eventID == event.id && (minutes.map { event.offers(minutes: $0) } ?? true)
+        }
     }
 
-    func host(slug: String, eventTypeSlug: String) -> BookingHostDTO? {
-        hosts["\(slug)|\(eventTypeSlug)"]
+    private var picks: [String: SlotChoice] = [:]
+
+    private var attempts: [String: InviteeBookingAttempt] = [:]
+
+    func pick(_ choice: SlotChoice, slug: String, eventTypeSlug: String, start: String) -> InviteeBookingAttempt {
+        let key = Self.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
+        attempts[key]?.superseded = true
+        contexts[key] = nil
+        picks[key] = choice
+        let attempt = InviteeBookingAttempt()
+        // An unresolved sign-in is not an explicit guest review.
+        attempt.superseded = attempt.expectedActorId == nil
+        attempts[key] = attempt
+        return attempt
     }
 
-    func keep(_ eventType: PublicEventTypeView, slug: String, eventTypeSlug: String) {
-        oneOffs["\(slug)|\(eventTypeSlug)"] = eventType
+    func attempt(slug: String, eventTypeSlug: String, start: String) -> InviteeBookingAttempt {
+        let key = Self.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
+        if let attempt = attempts[key] { return attempt }
+        let attempt = InviteeBookingAttempt()
+        attempts[key] = attempt
+        return attempt
     }
 
-    func oneOff(slug: String, eventTypeSlug: String) -> PublicEventTypeView? {
-        slug == OneOffBooking.slug ? oneOffs["\(slug)|\(eventTypeSlug)"] : nil
+    func pick(slug: String, eventTypeSlug: String, start: String) -> SlotChoice? {
+        picks[Self.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start)]
     }
 
     func keep(_ questions: [EventTypeQuestionDTO]?, slug: String, eventTypeSlug: String) {
@@ -239,53 +264,45 @@ final class InviteeBookingDraftStore {
     }
 
     func clear(slug: String, eventTypeSlug: String, start: String) {
-        contexts[Self.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start)] = nil
+        let key = Self.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
+        contexts[key] = nil
+        picks[key] = nil
+        attempts[key] = nil
     }
 }
 
-/// One-shot in-session relay for the D2 → C6 "Pick another time" hand-off.
-///
-/// The frozen router hands screens only `push`, so D2 cannot rewind the
-/// navigation path itself. Instead D2 signals here and dismisses; D1 sees the
-/// pending entry on re-appear and continues the unwind; the C6 slot picker
-/// consumes the entry and marks the conflicted slot as just-taken (Frame 6
-/// WARN toast + taken-row treatment) so the booker lands on the picker, not a
-/// dead-ended D1 whose route still carries the lost start time.
+/// Only the picker that started this attempt receives its conflict on Back.
+/// A fresh selection at the same start invalidates the earlier draft.
+@Observable
 @MainActor
-final class SlotTakenRelay {
-    static let shared = SlotTakenRelay()
-
-    struct Entry {
-        let slug: String
-        let eventTypeSlug: String
-        let start: String
+final class InviteeBookingAttempt {
+    enum Reason {
+        case taken(String)
+        case refresh
     }
 
-    private var pending: Entry?
+    let signedIn = BookingPlace.isSignedIn
+    let expectedActorId = InviteeBookingAttempt.reviewer
+    private let session = AuthManager.shared.requestSessionGeneration
+    var superseded = false
+    var returning: Reason?
 
-    private init() {}
-
-    /// Record the conflicted slot for this booking flow (D2, on 409).
-    func signal(slug: String, eventTypeSlug: String, start: String) {
-        pending = Entry(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
+    private static var reviewer: JSONValue? {
+        switch AuthManager.shared.state {
+        case let .signedIn(user):
+            UUID(uuidString: user.id).map { .string($0.uuidString.lowercased()) }
+        case .signedOut: .null
+        case .unknown, .resumable: nil
+        }
     }
 
-    /// Whether an unwind is pending for this flow (D1, without consuming —
-    /// the picker below still needs the entry).
-    func hasPending(slug: String, eventTypeSlug: String) -> Bool {
-        matches(slug: slug, eventTypeSlug: eventTypeSlug)
+    var current: Bool {
+        !superseded && session == AuthManager.shared.requestSessionGeneration &&
+            signedIn == BookingPlace.isSignedIn && expectedActorId == Self.reviewer
     }
 
-    /// Consume the pending entry for this flow (C6), returning the taken start.
-    func consume(slug: String, eventTypeSlug: String) -> String? {
-        guard matches(slug: slug, eventTypeSlug: eventTypeSlug), let entry = pending else { return nil }
-        pending = nil
-        return entry.start
-    }
-
-    private func matches(slug: String, eventTypeSlug: String) -> Bool {
-        guard let pending else { return false }
-        return pending.slug == slug && pending.eventTypeSlug == eventTypeSlug
+    func checkDispatch() throws {
+        guard current, !signedIn || AuthManager.shared.accessToken?.isEmpty == false else { throw CancellationError() }
     }
 }
 
@@ -729,9 +746,18 @@ extension PublicEventTypeView {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    /// The booking duration in minutes (default → first listed → 30).
+    var chargesAtBooking: Bool {
+        (payNowCents ?? priceCents ?? 0) > 0
+    }
+
+    func offers(minutes: Int) -> Bool {
+        if let durations, !durations.isEmpty { return durations.contains(minutes) }
+        return defaultDuration == minutes
+    }
+
+    /// An opening's checked length takes precedence over the normal service duration.
     var bookingDuration: Int {
-        defaultDuration ?? durations?.first ?? 30
+        selectedDuration ?? defaultDuration ?? durations?.first ?? 30
     }
 
     /// "30 min · with Maria Kessler" style sub-line for the D1 header.

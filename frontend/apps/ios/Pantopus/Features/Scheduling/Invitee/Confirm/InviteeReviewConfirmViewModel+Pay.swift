@@ -29,6 +29,7 @@ extension InviteeReviewConfirmViewModel {
     /// Takes the payment for the booking that was just made (`clientSecret`), or asks the server again what one that
     /// is still unpaid is paid with.
     func pay(manageToken: String, clientSecret: String? = nil) async {
+        guard attempt.current else { return }
         state = .confirming
         let payment = BookingPayment(manageToken: manageToken, client: client)
         let outcome = if let clientSecret {
@@ -36,6 +37,7 @@ extension InviteeReviewConfirmViewModel {
         } else {
             await payment.finish()
         }
+        guard attempt.current else { return }
         switch outcome {
         case .paid:
             finish(manageToken: manageToken)
@@ -55,8 +57,9 @@ extension InviteeReviewConfirmViewModel {
     }
 
     func finish(manageToken: String) {
+        guard attempt.current else { return }
         unpaidToken = nil
-        InviteeBookingDraftStore.shared.clear(slug: slug, eventTypeSlug: eventTypeSlug, start: bookingStart)
+        InviteeBookingDraftStore.shared.clear(slug: slug, eventTypeSlug: eventTypeSlug, start: draftStart)
         // Ready before D3 is pushed: its Done pops back onto this screen, which would otherwise stay in its shimmer.
         state = .ready
         push(.inviteeConfirmed(manageToken: manageToken))
