@@ -561,6 +561,19 @@ export const adminPayouts = () => get<{ crews: AdminCrewDayPayouts[] }>(`${admin
 export const adminCrewPayouts = (businessId: string) => get<{ crew: AdminCrewDayPayouts }>(payoutsOf(businessId));
 export const adminPayoutReview = (businessId: string, data: { decision: string; why: string; next_review: string }) => post<{ crew: AdminCrewDayPayouts }>(`${payoutsOf(businessId)}/review`, data);
 export const adminPayoutHold = (businessId: string, data: { on: boolean; why: string; next_review?: string }) => post<{ crew: AdminCrewDayPayouts }>(`${payoutsOf(businessId)}/hold`, data);
+/** One line of what days leave Pantopus. `cents` can have parts of a cent: show `amount_text`. `allowance`: planned, not measured. */
+export interface AdminCrewDayLeft { key: string; cents: number; amount_text: string; source: 'real' | 'allowance'; text: string }
+/** For staff alone. No crew and no home ever reads any of it. */
+export interface AdminCrewDayEconomics {
+  from: string; to: string; days: number; visits: number; introduced: number; own: number; routes: number; failed_routes: number;
+  /** What came in, down to the commission, where `costs` begin. */ money: AdminCrewDayLeft[]; costs: AdminCrewDayLeft[]; trips: AdminCrewDayLeft[]; stops_leave_cents: number; stops_each_cents: number | null; leaves_cents: number; each_cents: number | null; text: string;
+  at_risk: { cents: number; charges: number; text: string }; minutes: { total: number; visits: number; text: string }; compared: { visits: number; cents: number; without_record: number; text: string } | null;
+}
+export const adminEconomics = (from: string, to: string) => get<AdminCrewDayEconomics>(`${admin}/economics`, { from, to });
+export const adminDayEconomics = (dayId: string) => get<AdminCrewDayEconomics>(`${admin}/${id(dayId)}/economics`);
+export interface AdminCrewDayMinutes { total: number; entries: { minutes: number; note: string | null; at: string; at_text: string; who: string }[] }
+export const adminMinutes = (visitId: string) => get<{ minutes: AdminCrewDayMinutes }>(`${admin}/visits/${id(visitId)}/minutes`);
+export const adminAddMinutes = (visitId: string, minutes: number, note: string) => post<{ minutes: AdminCrewDayMinutes }>(`${admin}/visits/${id(visitId)}/minutes`, { minutes, ...(note ? { note } : {}) });
 export const adminExposure = () => get<AdminCrewDayExposure>(`${admin}/exposure`);
 export const adminExposureReview = (data: Record<string, string>) => post<AdminCrewDayExposure>(`${admin}/exposure/review`, data);
 export const adminDay = (dayId: string) => get<AdminCrewDayDetail>(`${admin}/${id(dayId)}`);
