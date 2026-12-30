@@ -10,6 +10,7 @@ import { toast } from '@/components/ui/toast-store';
 import HomeFit, { Answers, fitText } from './HomeFit';
 import Months from './Months';
 import Offers, { OfferTerms } from './Offers';
+import { useShown } from './newest';
 import { Busy, Card, Choice, CrewLine, Fact, Problem, StateCard, Steps, When, besideRound, primaryButton, quietButton, secondaryButton } from './parts';
 
 type Page = crewDays.CrewDayRequestPage;
@@ -55,7 +56,7 @@ const CHANGES: Record<string, { label: string; data: Parameters<typeof crewDays.
 
 /** One request, as its home, a neighbor who joined or one who could sees it: where it stands, the offers, and what they may do. */
 export default function RequestPage({ id, onBack }: { id: string; onBack: () => void }) {
-  const [page, setPage] = useState<Page | null>(null);
+  const [page, setPage, begin] = useShown<Page | null>(null);
   const [gone, setGone] = useState('');
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState('');
@@ -67,13 +68,19 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   // The day a crew opened for this request, to say who comes and when before anyone leaves for its page.
   const [opened, setOpened] = useState<crewDays.CrewDayInvitation | null>(null);
   const code = page && !isNearby(page.request) ? page.request.offer?.code ?? null : null;
-  useEffect(() => { setOpened(null); if (code) crewDays.invitation(code).then(setOpened).catch(() => {}); }, [code]);
+  useEffect(() => {
+    let live = true;
+    setOpened(null);
+    if (code) crewDays.invitation(code).then((r) => { if (live) setOpened(r); }).catch(() => {});
+    return () => { live = false; };
+  }, [code]);
   const working = useRef(false);
   working.current = Boolean(busy) || sheet !== null;
   const read = useCallback(() => {
     if (working.current) return;
-    crewDays.readRequest(id).then((now) => { if (!working.current) setPage(now); }).catch((error) => { if (apiError(error).status === 404) { setPage(null); setGone("This request isn't open to you any more. It may have ended, or been taken back."); } else setGone((was) => was || apiError(error).message); });
-  }, [id]);
+    const turn = begin();
+    crewDays.readRequest(id).then((now) => { if (!working.current) turn.show(now); }).catch((error) => { if (!turn.wanted()) return; if (apiError(error).status === 404) { setPage(null); setGone("This request isn't open to you any more. It may have ended, or been taken back."); } else setGone((was) => was || apiError(error).message); });
+  }, [id, begin]);
   useEffect(() => {
     window.scrollTo({ top: 0 });
     read();
