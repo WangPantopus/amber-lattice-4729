@@ -67,7 +67,10 @@ final class CrewDayVisitModel {
         do {
             let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.read(visit: id))
             // A step taken meanwhile knows better.
-            if !isWorking, asked == turn { show(answer.booking) }
+            if !isWorking, asked == turn {
+                show(answer.booking)
+                await settleEnded { isWorking }
+            }
         } catch is CancellationError {
             return
         } catch {
@@ -269,8 +272,10 @@ final class CrewDayVisitModel {
     @discardableResult
     func readAgain() async -> Bool {
         let answer: CrewDayVisitAnswer? = try? await APIClient.shared.request(CrewDayEndpoints.read(visit: id))
-        if let answer { show(answer.booking) }
-        return answer != nil
+        guard let answer else { return false }
+        show(answer.booking)
+        await settleEnded()
+        return true
     }
 
     func took(_ visit: CrewDayVisitDTO, done: String?) {

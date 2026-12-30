@@ -19,9 +19,8 @@ struct CrewDayUnsure: Codable, Equatable {
     let account: String
     /// The server took its number. Else the visit's own page decides what became of it.
     var isNumbered: Bool
-    /// How it ended is certain, and no other tap is allowed: it went through, or something else of the visit is still being asked.
+    /// How it ended is certain, but something of the visit is still being asked: no other tap until the server allows one.
     var isOver = false
-    var wentThrough = false
 
     /// By the last part of the address each one goes to.
     static let taps = [
@@ -45,7 +44,8 @@ struct CrewDayUnsure: Codable, Equatable {
     }
 
     var words: String {
-        switch key {
+        if isOver { return "Something about this visit is still being checked. \(please)" }
+        return switch key {
         case "approve_extra":
             "We didn't hear back, so we can't say yet whether you approved the extra work. \(please)"
         case "hold":
@@ -194,8 +194,8 @@ extension CrewDayVisitModel {
         CrewDayUnsure.forget(id)
     }
 
-    /// Its end is certain. The note goes only where the server allows another tap. Else it stays on the device and says so,
-    /// until a visit read after that end asks for this tap no more, is paid, or "Check again" allows another one.
+    /// Its end is certain. The note goes only where the server allows another tap. Else it stays on the device until the visit
+    /// is paid or the server allows one: it is asked again whenever the visit is read (`settleEnded`).
     func ended(_ attempt: CrewDayTryDTO?) {
         // Nothing went out: an older note stays as it was.
         guard let noted else { return }
@@ -205,7 +205,7 @@ extension CrewDayVisitModel {
 
     private func isOver(_ mark: CrewDayUnsure, _ attempt: CrewDayTryDTO?) {
         var mark = mark
-        (mark.isOver, mark.wentThrough) = (true, attempt?.wentThrough == true)
+        mark.isOver = true
         // Where that can't be written, the note stays as it was: open.
         _ = mark.keep(for: id)
         (noted, pending, pendingWords) = (nil, mark, attempt?.text)
@@ -237,12 +237,24 @@ extension CrewDayVisitModel {
         stepped += 1
     }
 
-    /// The visit as the server just said it. Paid is paid. What went through, and a tap without a number, is over once the page
-    /// doesn't ask for that tap any more. One that ended without money waits until nothing here asks for any.
+    /// The visit as the server just said it. Paid is paid. A tap without a number is over once the page doesn't ask for it any
+    /// more; one with a number only when the server says so.
     func clearUnsure(_ visit: CrewDayVisitDTO) {
         guard let mark = pending else { return }
-        let isGone = mark.wentThrough || !mark.isNumbered ? !mark.isOffered(by: visit) : mark.isOver && !CrewDayUnsure.asks(visit)
-        if isGone || ["paid", "refunded"].contains(visit.status) { answered() }
+        if ["paid", "refunded"].contains(visit.status) || (!mark.isNumbered && !mark.isOffered(by: visit)) { answered() }
+    }
+
+    /// A tap that has ended waits for the server to allow another one. Asked once for each read of the visit, without a word:
+    /// nobody has to tap "Check again" for what ended long ago. Without an answer the note stays for the next read.
+    func settleEnded(unless isBusy: () -> Bool = { false }) async {
+        guard let mark = pending, mark.isOver, mark.isNumbered else { return }
+        let asked = turn
+        let endpoint = CrewDayEndpoints.settle(visit: id, number: mark.id)
+        guard let answer: CrewDayVisitAnswer = try? await APIClient.shared.request(endpoint) else { return }
+        // A step taken meanwhile knows better.
+        guard asked == turn, pending == mark, !isBusy(), let attempt = answer.attempt, attempt.isOf(mark.id), attempt.known else { return }
+        if attempt.again { answered() } else { pendingWords = attempt.text }
+        show(answer.booking)
     }
 
     /// "Check again": what became of that very tap.
@@ -263,7 +275,7 @@ extension CrewDayVisitModel {
             } catch {
                 // An older server knows of no numbers: the visit's own page decides.
                 if mark.isNumbered, CrewDayErrors.isGone(error) {
-                    await readAgain()
+                    if await readAgain(), let visit, !mark.isOffered(by: visit) { return answered() }
                     pendingWords = "We still don't know. \(mark.please) Check again in a few minutes."
                 } else {
                     toast = ToastMessage(text: CrewDayErrors.message(error), kind: .error)
@@ -303,7 +315,9 @@ extension CrewDayVisitModel {
             if attempt?.again == true { problem = attempt?.text }
             stepped += 1
         } else {
-            pendingWords = attempt?.text ?? "We still don't know. \(mark.please) Check again in a few minutes."
+            // One that has ended says so itself (`CrewDayUnsure.words`).
+            let unknown = attempt?.known == true ? nil : "We still don't know. \(mark.please) Check again in a few minutes."
+            pendingWords = attempt?.text ?? unknown
         }
     }
 }

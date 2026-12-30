@@ -12,7 +12,8 @@ struct CrewDayTryDTO: Decodable, Hashable {
     @Kept var id: String
     /// Its end is certain. Until then nothing may be tapped again.
     let known: Bool
-    /// A new tap may be offered now, with the terms read anew and a number of its own.
+    /// Nothing of the visit is being asked any more: the page in the same answer says what there is to tap, with a new number.
+    /// It turns true for every tap that has ended, however it did.
     let again: Bool
     /// `paid`, `held`, `done`, `declined`, `refused`, `needs_bank`, `void` or `asked`; any other one is no fault.
     @KeptPart var outcome: String?
@@ -29,11 +30,6 @@ struct CrewDayTryDTO: Decodable, Hashable {
             }
         }
         return MoneyErrorBody.rawBody(of: error).flatMap { try? JSONDecoder().decode(Body.self, from: Data($0.utf8)) }?.attempt
-    }
-
-    /// It went through. No other tap is allowed for it then, however long one waits.
-    var wentThrough: Bool {
-        ["paid", "held", "done"].contains(outcome ?? "")
     }
 
     func isOf(_ number: UUID) -> Bool {
