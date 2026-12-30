@@ -495,7 +495,6 @@ interface CrewDayCrewApi {
         @Body body: CrewDayTextBody,
     ): CrewDayStepResponse
 
-    /** Route backend/routes/crewDays.js:148 */
     /** Finished days, the newest first; [before]: `next_before` of the last answer, for earlier ones. */
     @GET("api/crew-days/business/{businessId}/results")
     suspend fun results(
@@ -526,12 +525,14 @@ interface CrewDayCrewApi {
         @Path("id") dayId: String,
     ): ResponseBody
 
+    /** Whether homes may join on the day itself. */
     @PUT("api/crew-days/{id}/walk-ups")
     suspend fun setWalkUps(
         @Path("id") dayId: String,
         @Body body: CrewDayWalkUpsBody,
     ): CrewDayStepResponse
 
+    /** Past customers with a yes who may still hear about this day. */
     @GET("api/crew-days/{id}/past-customers")
     suspend fun pastCustomers(
         @Path("id") dayId: String,
