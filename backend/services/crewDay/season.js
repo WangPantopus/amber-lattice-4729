@@ -231,6 +231,9 @@ async function wanted(id, at) {
   return { booking, crew };
 }
 
+/** One that said nothing for too long, until it does: every letter after it would wait behind it, and be lost as not known. */
+let hanging = null;
+
 /** `clock`: what time it is now, for each step. Answers skipped, failed (nothing went out, the next run tries again), reminded, or unknown (never tried again). */
 async function remind(id, clock) {
   const before = await wanted(id, clock());
@@ -250,13 +253,17 @@ async function remind(id, clock) {
   }
   const { booking, crew } = now;
   let timer;
-  const silence = new Promise((resolve) => { timer = setTimeout(resolve, RULES.no_answer_ms, false); });
-  const told = await Promise.race([require('./notices').season(booking, { crew, day, stopToken: guests.tokenOf(PURPOSE, booking) }), silence]).catch((err) => {
+  const silence = new Promise((resolve) => { timer = setTimeout(resolve, RULES.no_answer_ms, 'silent'); });
+  const sending = require('./notices').season(booking, { crew, day, stopToken: guests.tokenOf(PURPOSE, booking) }).catch((err) => {
     logger.warn('crewDay.season_failed', { error: err.message });
     return false;
   });
+  const said = await Promise.race([sending, silence]);
   clearTimeout(timer);
+  const told = said === true;
   await settle(booking, told ? 'sent' : 'unknown');
+  // A late yes is still a yes.
+  if (said === 'silent') hanging = sending.then((late) => (late === true ? settle(booking, 'sent') : null)).finally(() => { hanging = null; });
   if (!told) logger.error('crewDay.season_unknown', { bookingId: booking.id });
   return told ? 'reminded' : 'unknown';
 }
@@ -264,7 +271,7 @@ async function remind(id, clock) {
 /** { reminded, failed, unknown }. `unknown`: nobody can say whether it arrived; staff finds each by its mark, and none is sent again. */
 async function run({ now = DateTime.now() } = {}) {
   const result = { reminded: 0, failed: 0, unknown: 0 };
-  if (!isOn()) return result;
+  if (!isOn() || hanging) return result;
   const began = Date.now();
   const clock = () => now.plus({ milliseconds: Date.now() - began });
   const visits = await asked(now);
@@ -276,7 +283,7 @@ async function run({ now = DateTime.now() } = {}) {
   // Without mail a guest can't be told at all: that is known before, so nothing is begun.
   const mail = (await require('../emailService').checkDeliveryAvailability()).available;
   for (const { b } of due) {
-    if (result.reminded >= AT_ONCE || result.failed + result.unknown >= FAILS_AT_ONCE) break;
+    if (hanging || result.reminded >= AT_ONCE || result.failed + result.unknown >= FAILS_AT_ONCE) break;
     const became = !mail && !b.household_user_id ? 'failed' : await remind(b.id, clock).catch((err) => { // eslint-disable-line no-await-in-loop -- few, and no faster than mail goes
       logger.warn('crewDay.season_failed', { error: err.message });
       return 'failed';
