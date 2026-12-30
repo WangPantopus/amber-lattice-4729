@@ -209,16 +209,33 @@ extension OrderBookShopView {
         }
     }
 
+    func heading(_ text: String) -> some View {
+        Text(text.uppercased())
+            .font(.system(size: 11, weight: .bold))
+            .kerning(0.9)
+            .foregroundStyle(Theme.Color.appTextMuted)
+            .padding(.top, Spacing.s2)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Where it looks, for a person with no home.
+    @ViewBuilder var areaLine: some View {
+        if let area = model.area, !model.needsPlace {
+            ShopAreaLine(name: area.name) { Task { await model.areaChanged() } }.modifier(OrderBookShopLine())
+        }
+    }
+
     /// A person with no home whose phone doesn't share where it is: there is nowhere to look around yet.
     var needsPlace: some View {
         VStack(spacing: Spacing.s1) {
             EmptyState(
                 icon: .mapPin,
                 headline: "Where should we look?",
-                subcopy: model.noFix ? "We couldn\u{2019}t find where you are. Try again, or add your home."
-                    : "Use your location, or add your home, to see shops and services near you.",
+                subcopy: model.noFix ? "We couldn\u{2019}t find where you are. Try again, choose an area, or add your home."
+                    : "Use your location, choose an area, or add your home, to see shops and services near you.",
                 cta: EmptyState.CTA(title: "Use my location") { await model.useMyLocation() }
             )
+            ShopAreaButton(title: "Choose an area") { Task { await model.areaChanged() } }
             link(icon: .home, "Add your home", identifier: "orderBookShop.addHome") { actions.addHome() }
             marketplace
         }

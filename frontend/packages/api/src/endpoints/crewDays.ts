@@ -367,7 +367,7 @@ export interface CrewDayPriceInput { id?: string; label: string; price_cents: nu
 export interface CrewDayPhone { text: string; number: string }
 /** What the first paid days keep to. Weekdays: 1 is Monday. `takes_part`: whether this crew is one of them. */
 export interface CrewDayPilot {
-  on: boolean; takes_part: boolean; services: string[]; days: number[]; days_text: string; from: string; to: string; hours_text: string; rain_days: number[]; rain_text: string; max_radius_m: number; /** Whether paid extra work can be proposed. */ extras: boolean;
+  on: boolean; takes_part: boolean; services: string[]; days: number[]; days_text: string; from: string; to: string; hours_text: string; rain_days: number[]; rain_text: string; max_radius_m: number; /** Whether paid extra work can be proposed. */ extras: boolean; /** Whether these limits hold for this day's dates: false on one opened before them. */ binds_day?: boolean | null;
 }
 export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add_ons'>, Omit<CrewDayCard, 'min_homes'> {
   business_user_id: string; crew: CrewDayCrew | null; can_edit: boolean; on_route: boolean; editable_fields: string[]; center: { latitude: number; longitude: number }; radius_m: number;
@@ -536,9 +536,12 @@ export interface AdminCrewDayExposure {
   // From `set` to `review_fields`: left out by an older server.
   set?: string | null; /** What the server's setting names; `set` is what the checked money covers. */ named_set?: string | null;
   /** `cents`: what counts today, 0 without a check that is young enough. */ funding?: { cents: number; said_cents: number | null; verified_on: string | null; good_until: string | null; good: boolean };
-  room_cents?: number; counted?: AdminCrewDayCounted[]; losses?: { payment_id: string; booking_id?: string | null; day_id?: string | null; dispute?: string | null; cents: number }[];
+  room_cents?: number; counted?: AdminCrewDayCounted[]; losses?: { payment_id: string; booking_id?: string | null; day_id?: string | null; dispute?: string | null; cents: number; kind?: AdminCrewDayCounted['kind']; lost_cents?: number; recovered_cents?: number }[];
+  /** Over the whole pilot, from its first day: only money that came back makes it smaller. Left out by an older server. */
+  loss?: { lost_cents: number; recovered_cents: number; loss_cents: number; limit_cents: number | null; left_cents: number | null; history?: { state: 'reached' | 'under'; at: string; loss_cents: number; recovered_cents: number; limit_cents: number }[] } | null;
+  /** The most that may be at risk with the money that was checked. */ usable_cents?: number;
   /** What each charge counts beyond itself. */ extra_cents?: number; /** `counted` may be cut: what waits for a bank and what is in dispute always comes first. */ counted_total?: number;
-  stops?: { key: 'dispute' | 'loss'; text: string }[]; review?: AdminCrewDayReviewNote | null; /** The newest review is about everything that stopped it: only the founder's own date is missing. */ review_covers_stops?: boolean;
+  /** Each by itself. `needs`: what has to come next; a review never clears a loss. */ stops?: { key: 'dispute' | 'loss'; text: string; needs?: 'recovery' | 'review' | 'founder' }[]; review?: AdminCrewDayReviewNote | null; /** The newest review is about everything that stopped it: only the founder's own date is missing. */ review_covers_stops?: boolean;
   /** What a review has to answer, by field, in the order it is asked. */ review_fields?: Record<string, string>;
   limits: { reserve_cents: number | null; max_outstanding_cents: number | null; contingency_cents: number | null; max_loss_cents: number | null } | null;
   outstanding_cents: number; loss_cents: number; state: 'open' | 'closed' | 'paused'; reasons: string[]; next_review: string | null;

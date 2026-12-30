@@ -34,7 +34,8 @@ struct CrewDayOfferPreview: View {
 
     let offer: Offer
 
-    /// What the crew keeps of a total, as the server takes its fee: a percent of the price before tax, rounded down.
+    /// What the crew keeps of a total from a customer Pantopus brought, as the server takes its fee: a percent of the price
+    /// before tax, rounded down. One the crew had before costs another rate and the card's fee, which only the server knows.
     static func keeps(_ total: Int, taxBp: Int, feePct: Double) -> Int {
         let net = taxBp > 0 ? (Double(total) * 10000 / Double(10000 + taxBp)).rounded() : Double(total)
         return total - Int((net * feePct / 100).rounded(.down))
@@ -85,7 +86,7 @@ struct CrewDayKeeps: View {
                     .init(
                         label: price.label,
                         value: "You keep \(CrewDayMoney.text(CrewDayOfferPreview.keeps(cents, taxBp: offer.taxRateBp, feePct: feePct)))",
-                        under: "of \(CrewDayMoney.text(cents))"
+                        under: "of \(CrewDayMoney.text(cents)), from a customer new to you"
                     )
                 }
             })
