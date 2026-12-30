@@ -12,7 +12,7 @@ const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
 const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
 const { businessTimeZone, money, payerShortName, readByIds } = require('../businessMoney/shared');
-const { MIN_CARD_CENTS, DECLINED, backText, cancelRefundCents, cancellationPayment, missedRefundCents, payoutAfter, supportUrl } = require('./schedulingPaymentsService');
+const { chargeNowCents, MIN_CARD_CENTS, DECLINED, backText, cancelRefundCents, cancellationPayment, missedRefundCents, payoutAfter, supportUrl } = require('./schedulingPaymentsService');
 const { heldForDeposit, schedulingOn } = require('./schedulingShared');
 
 const invoicePayments = () => require('../businessMoney/invoicePayments');
@@ -131,10 +131,18 @@ function describe(booking, payment, invoice, viewer, viewerId = null, returned =
   };
 }
 
+// Both creation and payment of the balance need the same current deposit receipt.
+// Read refund attempts with the payment. A request may already exist before its status changes.
+const DEPOSIT_FIELDS = 'id, amount_total, refunded_amount, payment_status, fee_basis, currency, '
+  + 'booking_id, sold_type, sold_id, payment_type, payer_id, is_guest, payee_id, dispute_id, dispute_status, '
+  + 'requests:PaymentRefundRequest!payment_id(status), refunds:Refund!payment_id(refund_status)';
+const DEPOSIT_PAID = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred']);
+const NOT_REFUNDED = new Set(['failed', 'canceled']);
+
 function moneyRows(rows, includeBasis = false) {
   const fields = 'id, amount_total, refunded_amount, payment_status';
   return Promise.all([
-    readByIds(rows.map((b) => b.payment_id), (ids) => supabaseAdmin.from('Payment').select(includeBasis ? fields + ', fee_basis' : fields).in('id', ids)),
+    readByIds(rows.map((b) => b.payment_id), (ids) => supabaseAdmin.from('Payment').select(includeBasis ? DEPOSIT_FIELDS : fields).in('id', ids)),
     readByIds(rows.map((b) => b.balance_invoice_id), (ids) => supabaseAdmin.from('BusinessInvoice')
       .select('id, status, total_cents, pay_link_token, recipient_user_id, payment:payment_id(id, payment_status, amount_total, refunded_amount)').in('id', ids)),
   ]);
@@ -242,13 +250,23 @@ async function standingBill(booking) {
 
 /** Puts the bill on its booking, in place of none or a cancelled one, while it stands and no session of a package pays
  * for it. Answers the id of the bill it has. */
-async function linkBill(booking, invoiceId) {
-  const before = booking.balance_invoice_id ? `,balance_invoice_id.eq.${booking.balance_invoice_id}` : '';
-  const { data, error } = await supabaseAdmin.from('Booking').update({ balance_invoice_id: invoiceId })
-    .eq('id', booking.id).in('status', ['confirmed', 'completed']).is('package_credit_id', null)
-    .or(`balance_invoice_id.is.null,balance_invoice_id.eq.${invoiceId}${before}`).select('id');
-  if (error) throw error;
-  return data.length ? invoiceId : null;
+async function linkBill(booking, invoiceId, expected) {
+  // The invoice can take time to save. Recheck its deposit immediately before
+  // attaching it, and condition the write on the same booking and payment.
+  const latest = await billTerms(booking);
+  if (latest.basis !== expected.basis || latest.paid !== expected.paid) throw paymentCheckFailed();
+  let query = supabaseAdmin.from('Booking').update({ balance_invoice_id: invoiceId })
+    .eq('id', booking.id).eq('owner_type', 'business').eq('owner_id', booking.owner_id)
+    .in('status', ['confirmed', 'completed']).is('package_credit_id', null);
+  for (const field of ['payment_id', 'invitee_user_id']) {
+    query = booking[field] == null ? query.is(field, null) : query.eq(field, booking[field]);
+  }
+  // A second tap that found the same bill can still use its receipt.
+  const before = booking.balance_invoice_id ? 'balance_invoice_id.eq.' + booking.balance_invoice_id : 'balance_invoice_id.is.null';
+  const unchanged = booking.updated_at ? `and(${before},updated_at.eq.${booking.updated_at})` : before;
+  const { data, error } = await query.or(`balance_invoice_id.eq.${invoiceId},${unchanged}`).select('id');
+  if (error) throw paymentCheckFailed();
+  return data?.length === 1 ? invoiceId : null;
 }
 
 /** A tip is offered where the business takes them: what the sender chose, or as at its counter. */
@@ -263,8 +281,30 @@ const paymentCheckFailed = () => fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't 
 
 // Only a booking without a deposit can use a new invoice's terms.
 function depositBasis(booking, payment) {
-  if (!booking.payment_id) return null;
-  if (!['own', 'pantopus'].includes(payment?.fee_basis)) throw paymentCheckFailed();
+  const policy = booking.policy_snapshot || {};
+  const deposit = policy.deposit_cents;
+  if (!booking.payment_id) {
+    if (deposit > 0 && policy.price_cents > 0) throw paymentCheckFailed();
+    return null;
+  }
+  const amount = payment?.amount_total;
+  const matches = payment?.id === booking.payment_id && payment.payment_type === 'booking_payment'
+    // Claiming a guest booking sets both account IDs and retains its guest origin.
+    && payment.payer_id === booking.invitee_user_id && (booking.invitee_user_id || payment.is_guest)
+    && payment.payee_id === (booking.owner_user_id || booking.host_user_id)
+    && (payment.booking_id === booking.id || payment.sold_id === booking.id)
+    && (!payment.booking_id || payment.booking_id === booking.id)
+    && (!payment.sold_id || payment.sold_id === booking.id)
+    && (!payment.sold_type || payment.sold_type === 'booking');
+  if (!matches || !['own', 'pantopus'].includes(payment.fee_basis)
+    || payment.currency?.toUpperCase() !== 'USD' || String(policy.currency || 'USD').toUpperCase() !== 'USD'
+    || !Number.isSafeInteger(amount) || amount <= 0 || !Number.isSafeInteger(priceOf(booking)) || amount > priceOf(booking)
+    || (deposit != null && chargeNowCents({ ...policy, owner_type: 'business' }) !== amount)) throw paymentCheckFailed();
+
+  if (!DEPOSIT_PAID.has(payment.payment_status) || payment.refunded_amount !== 0
+    || ((payment.dispute_id || payment.dispute_status) && payment.dispute_status !== 'won')
+    || !payment.requests?.every(r => NOT_REFUNDED.has(r.status))
+    || !payment.refunds?.every(r => NOT_REFUNDED.has(r.refund_status))) throw paymentCheckFailed();
   return payment.fee_basis;
 }
 
@@ -274,10 +314,7 @@ async function billTerms(booking) {
   const [[payment], [invoice]] = await moneyRows([booking], true).catch(() => { throw paymentCheckFailed(); });
   if (booking.balance_invoice_id && invoice?.id !== booking.balance_invoice_id) throw paymentCheckFailed();
   const basis = depositBasis(booking, payment);
-  if (basis && (payment.id !== booking.payment_id || !Number.isSafeInteger(payment.amount_total) || payment.amount_total < 0)) {
-    throw paymentCheckFailed();
-  }
-  return { described: describe(booking, payment, invoice, 'business'), basis };
+  return { described: describe(booking, payment, invoice, 'business'), basis, paid: payment?.amount_total ?? 0 };
 }
 
 /**
@@ -287,7 +324,8 @@ async function billTerms(booking) {
  */
 async function collectBalance({ booking, actorId, body = {} }) {
   if (booking.policy_snapshot?.quote_id) throw fail(409, 'BILL_FROM_QUOTE', 'This visit came from a quote. Send its final bill from the quote.');
-  const { described, basis } = await billTerms(booking);
+  const terms = await billTerms(booking);
+  const { described, basis } = terms;
   if (described?.balance_state === 'billed') return { invoiceId: described.balance_invoice_id, made: false };
   if (!booking.invitee_user_id && described?.balance_state === 'not_billed') {
     throw fail(422, 'NO_ACCOUNT', "This guest isn't on Pantopus. Send them a pay-link instead.");
@@ -300,7 +338,7 @@ async function collectBalance({ booking, actorId, body = {} }) {
   ]);
   const service = eventType?.name || 'your visit';
   const { id, standing } = await billIdFor(booking);
-  if (standing) return resumeBill(booking, standing);
+  if (standing) return resumeBill(booking, standing, terms);
   try {
     const { invoice } = await require('../businessMoney/invoices').sendInvoice({
       businessId: booking.owner_id,
@@ -323,7 +361,7 @@ async function collectBalance({ booking, actorId, body = {} }) {
       columns: { id },
       // Before anyone hears of it. A booking cancelled meanwhile isn't billed.
       onMade: async (saved) => {
-        if ((await linkBill(booking, saved.id)) !== saved.id) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
+        if ((await linkBill(booking, saved.id, terms)) !== saved.id) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
       },
     });
     return { invoiceId: invoice.id, made: true };
@@ -331,7 +369,7 @@ async function collectBalance({ booking, actorId, body = {} }) {
     if (err.code !== 'INSERT_FAILED') throw err;
     const { data: other, error } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', id).neq('status', 'void').maybeSingle();
     if (error || !other) throw err;
-    return resumeBill(booking, other);
+    return resumeBill(booking, other, terms);
   }
 }
 
@@ -352,8 +390,8 @@ async function billIdFor(booking) {
 }
 
 /** A bill another tap made, or a try that was cut short: on its booking, in the chat and in Mail, each once. */
-async function resumeBill(booking, invoice) {
-  if ((await linkBill(booking, invoice.id)) !== invoice.id) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
+async function resumeBill(booking, invoice, terms) {
+  if ((await linkBill(booking, invoice.id, terms)) !== invoice.id) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
   void require('../invoiceBills').deliverBillSafe(invoice);
   void require('../moneyCards').writeCard(invoice);
   return { invoiceId: invoice.id, made: false };
@@ -411,12 +449,13 @@ async function billPreview({ businessId, bookingId, recipientUserId, payLink, li
 async function payLinkBill({ businessId, bookingId, lineItems }) {
   const booking = await billingBooking(businessId, bookingId);
   if (booking.invitee_user_id) throw fail(409, 'HAS_ACCOUNT', 'This guest is on Pantopus. Collect from the booking instead.');
-  const { described, basis } = await billTerms(booking);
+  const terms = await billTerms(booking);
+  const { described, basis } = terms;
   const billed = described?.balance_state === 'billed';
   if (!billed && !isOwing(booking, described)) throw fail(409, 'NOTHING_TO_COLLECT', 'There is nothing left to collect for this booking.');
 
   const onMade = async (invoice) => {
-    if ((await linkBill(booking, invoice.id)) !== invoice.id) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
+    if ((await linkBill(booking, invoice.id, terms)) !== invoice.id) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
   };
   const { id, standing } = await billIdFor(booking);
   if (!standing) {
@@ -775,9 +814,10 @@ const isAhead = (booking) => ['pending', 'confirmed'].includes(booking.status) &
  * @returns {Promise<{ soldType?: string, basis?: string, payoutAfter: string|null }|null>}
  */
 async function saleOfBill(invoiceId) {
-  if (!schedulingOn()) return null;
+  // The launch switch gates new bookings, not the terms of an existing balance.
   const read = async () => {
-    const { data, error } = await supabaseAdmin.from('Booking').select('id, status, start_at, end_at, payment_id, payment:payment_id(fee_basis)')
+    const { data, error } = await supabaseAdmin.from('Booking')
+      .select('id, status, start_at, end_at, owner_user_id, host_user_id, invitee_user_id, policy_snapshot, payment_id, payment:payment_id(' + DEPOSIT_FIELDS + ')')
       .eq('balance_invoice_id', invoiceId).maybeSingle();
     if (error || data === undefined) throw paymentCheckFailed();
     return data;
