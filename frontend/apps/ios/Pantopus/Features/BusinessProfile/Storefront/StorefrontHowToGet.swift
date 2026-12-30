@@ -130,9 +130,10 @@ struct StorefrontHowToGet: View {
         next = "\(day.label), \(slot.label)\(zone)"
     }
 
-    /// "1 hour", "90 min", "24 hours".
+    /// "1 hour", "90 min", "24 hours", "2 days".
     static func words(_ minutes: Int) -> String {
         if minutes % 60 != 0 { return "\(minutes) min" }
+        if minutes > 1440, minutes % 1440 == 0 { return "\(minutes / 1440) days" }
         return minutes == 60 ? "1 hour" : "\(minutes / 60) hours"
     }
 }
