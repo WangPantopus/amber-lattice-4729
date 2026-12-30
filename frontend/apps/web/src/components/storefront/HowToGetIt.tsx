@@ -5,10 +5,11 @@ import type { PublicCatalogItem } from '@pantopus/api';
 import type { ShopItem } from '@pantopus/api/endpoints/storefrontOrders';
 import { streetLine } from '@/components/business/shared/streetLine';
 import { soldAt } from './bag';
-import { batchOf } from './batch';
+import { batchOf, whyNot } from './batch';
 import { usePickupSlots } from './PickupTime';
-import { commerceAt, isAhead, noticeText, otherZone, pausedNow, pausedText } from './storeWords';
+import { commerceAt, noticeText, otherZone, pausedNow, pausedText } from './storeWords';
 import type { StorefrontValue } from './Storefront';
+import { useStillAhead } from './useStillAhead';
 
 /**
  * "How you can get it", in an item's sheet: where and when it can be picked up, how far ahead it has to be ordered, and until
@@ -19,6 +20,10 @@ export default function HowToGetIt({ item, store }: { item: PublicCatalogItem; s
   const place = store.place && soldAt(item, store.place.id) ? store.place : store.places.find((one) => soldAt(item, one.id)) ?? null;
   const commerce = commerceAt(store.commerce, place);
   const paused = pausedNow(commerce);
+  // Only there while the shop really brings it: nothing of it while it takes no orders, or while this can't be had.
+  const delivery = paused || whyNot(item) ? undefined : (item as ShopItem).delivery;
+  // A first time goes the moment it can't be ordered for any more, also while this is open.
+  const inTime = useStillAhead(delivery?.next.order_by);
   // A batch is picked up in its own window, which stands above this.
   const batch = batchOf(item);
   const later = commerce.scheduled_pickup_enabled === true && !paused && !batch;
@@ -38,11 +43,9 @@ export default function HowToGetIt({ item, store }: { item: PublicCatalogItem; s
   const cancel = commerce.accepts_at_once ? `${store.businessName} accepts card orders right away, so you can’t cancel after you pay.`
     : `Cancel free until ${store.businessName} accepts.`;
   // A delivery has a notice of its own.
-  const ahead = later && commerce.min_schedule_lead_minutes ? `To choose a ${(item as ShopItem).delivery ? 'pickup ' : ''}time, order at least ${noticeText(commerce.min_schedule_lead_minutes)} before it` : null;
+  const ahead = later && commerce.min_schedule_lead_minutes ? `To choose a ${delivery ? 'pickup ' : ''}time, order at least ${noticeText(commerce.min_schedule_lead_minutes)} before it` : null;
 
-  // Only there while the shop really brings it. A first time whose last moment to order has passed since isn't said any more.
-  const delivery = (item as ShopItem).delivery;
-  const comes = delivery && !paused && isAhead(delivery.next.order_by) ? delivery.next : null;
+  const comes = delivery && inTime ? delivery.next : null;
   const comesZone = comes && otherZone(comes.timezone, comes.scheduled_for_at);
   const brought = delivery && [
     comes && `${comes.text}${comesZone ? ` (${comesZone})` : ''}`,

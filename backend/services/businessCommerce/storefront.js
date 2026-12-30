@@ -115,7 +115,7 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
         prep_minutes: _p, available_at_location_ids: _l, external_provider: _e, updated_at: _u, details: _d, ...row } = item;
       const at = soldAt(item);
       const batch = batches.publicView(item);
-      const delivery = brought(item, at);
+      const delivery = inStock(item) ? brought(item, at) : null;
       return {
         ...row,
         category_id: item.category_id || null,

@@ -3,13 +3,14 @@
 /**
  * Delivery under "How you can get it" on an item's page: what it costs, from when it is free, the smallest order and the first time it can come
  * (docs/product/buying-journey). Only for an item the shop brings, and only while the shop really delivers: its own settings stand
- * (delivery.delivers) and a bag could be ordered that way this minute (orderDelivery.isOpen). Otherwise an item says nothing of it, and nobody
- * learns that a shop is setting it up.
+ * (delivery.delivers) and a bag could be ordered that way this minute (orderDelivery.isOpen, and no pause). Otherwise an item says nothing of it,
+ * and nobody learns that a shop is setting it up. Whether the item itself can be had, sold out or not, is storefront.js's to ask.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const shared = require('../businessMoney/shared');
 const batches = require('./batch');
+const settingsOf = require('./settings');
 
 const text = (cents) => (cents === null ? null : shared.money(cents));
 
@@ -21,7 +22,7 @@ async function forItems({ businessUserId, read }) {
   const none = () => null;
   const orderDelivery = require('./orderDelivery');
   const ctx = { profile: read.profile, settings: read.settings, payoutReady: read.payoutReady };
-  if (!orderDelivery.isOpen(ctx) || !(await require('./delivery').delivers(businessUserId, read.profile.commerce_settings))) return none;
+  if (settingsOf.pausedUntil(read.settings) || !orderDelivery.isOpen(ctx) || !(await require('./delivery').delivers(businessUserId, read.profile.commerce_settings))) return none;
   const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id, is_primary, timezone').eq('business_user_id', businessUserId).eq('is_active', true).limit(50);
   if (error) throw new Error(error.message);
   const main = (one) => (one.id === read.profile.primary_location_id ? 0 : one.is_primary ? 1 : 2);
