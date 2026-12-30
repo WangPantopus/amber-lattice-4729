@@ -79,6 +79,7 @@ internal fun Asks(
                         Modifier.testTag("crewDay.ask.card"),
                         CrewDayButtonStyle.Secondary,
                         busy = busy == CrewDayVisitViewModel.CARD,
+                        enabled = busy == null || busy == CrewDayVisitViewModel.CARD,
                     )
                 }
             }
