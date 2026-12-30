@@ -23,7 +23,8 @@
  * location bills against business software payments across channels. One allocation
  * per payment for this service month only. Use the payment id, not a product, device,
  * restoration or webhook id. Each row is {id, month, location, channel, contract, tier,
- * kind, state, charged, refunded}. Refunds are cumulative. Use settled monthly payments
+ * kind, state, charged, refunded}. A contract is one independently billed line on its
+ * channel, not a whole invoice or customer. Refunds are cumulative. Use settled monthly payments
  * and their settled upgrade differences. A failed attempt has zero charged and refunded.
  * Keep Home+, advertising and physical orders out of both sides of this comparison.
  * payouts [{id, account, volume, settled, newSingleMerchant}] and payoutRates {account, event, volume_bps}
@@ -178,10 +179,18 @@ function reconcilePlans(review, bills, sales) {
     entry[payment.kind] = payment.tier;
     entry.net = amount(entry.net + net);
   }
-  for (const { bill, monthly, upgrade, net } of locations.values()) {
+  const paidLines = new Set();
+  for (const { bill, monthly, upgrade, net, contract } of locations.values()) {
     check(!upgrade || (monthly === 'growth' && upgrade === 'pro'), 'Unmatched upgrade');
     check(!monthly || (upgrade || monthly) === bill.tier, 'Plan and payment disagree');
     check(net === bill.collected, 'Unreconciled location bill');
+    // After a transfer the old bill may be fully reversed. Two positive
+    // allocations of one line need reconciliation, even with different charge IDs.
+    if (net > 0) {
+      const line = JSON.stringify([bill.channel, contract]);
+      check(!paidLines.has(line), 'Plan line counted at multiple locations');
+      paidLines.add(line);
+    }
   }
   check(amount(review.collected) === sum(bills, (bill) => bill.collected), 'Plan collections disagree');
   return { payments: payments.length - failed, failed };
