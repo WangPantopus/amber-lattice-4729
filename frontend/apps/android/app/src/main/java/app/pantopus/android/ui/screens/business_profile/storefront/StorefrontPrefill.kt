@@ -50,7 +50,7 @@ object StorefrontPrefill {
 
     /** Every option is one of the item's, each group that needs a choice has one, and none has more than it allows. */
     private fun StorefrontItem.accepts(options: Set<String>): Boolean {
-        val offered = choices.flatMap { group -> group.options.orEmpty().map { it.id } }.toSet()
+        val offered = choices.flatMap { group -> group.options.orEmpty().filter { it.isLeft }.map { it.id } }.toSet()
         return offered.containsAll(options) &&
             missing(options) == null &&
             choices.all { group -> group.options.orEmpty().count { it.id in options } <= (group.maxSelect ?: 1).coerceAtLeast(1) }

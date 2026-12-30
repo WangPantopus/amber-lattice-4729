@@ -75,6 +75,11 @@ data class CrewDayPilotDto(
     @Json(name = "next_route") val nextRoute: CrewDayNextRouteDto? = null,
 )
 
+@JsonClass(generateAdapter = true)
+data class CrewDayPlacesDto(
+    val text: String = "",
+)
+
 /** Only what isn't null is asked for. Not [open]: such a day can be saved, and not opened yet. */
 @JsonClass(generateAdapter = true)
 data class CrewDayNextRouteDto(
@@ -576,6 +581,8 @@ data class CrewDayDetailDto(
     val rain: CrewDayDatesDto? = null,
     @Json(name = "rain_date") val rainDate: CrewDayRainDateDto? = null,
     @Json(name = "rain_check") val rainCheck: CrewDayRainCheckDto? = null,
+    /** Another job took places of this day away. Null: every place the crew set still fits. */
+    val places: CrewDayPlacesDto? = null,
     /** Null from a server without the pilot's limits. */
     val pilot: CrewDayPilotDto? = null,
     /** Null from a server where nobody can join at the truck. */

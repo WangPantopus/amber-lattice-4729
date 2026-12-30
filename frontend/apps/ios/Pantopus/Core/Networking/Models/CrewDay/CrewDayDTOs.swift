@@ -191,11 +191,14 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
         @KeptPart var bookingId: String?
         /// Every visit of this person on the day; empty from a server that allows one.
         @Kept var bookingIds: [String]
+        /// Ask Pantopus can read this day for this person: not one only for people with the link.
+        @Kept var mayAsk: Bool
 
         private enum CodingKeys: String, CodingKey {
             case role
             case bookingId = "booking_id"
             case bookingIds = "booking_ids"
+            case mayAsk = "may_ask"
         }
     }
 

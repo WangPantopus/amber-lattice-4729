@@ -71,26 +71,37 @@ function label(booking) {
 // What a yes to another date does to the card, in the words of the owner of payments (December 30). A visit whose own words lack it is asked anew for every date
 // (./paymentYes.js, stillCovers). Change it only together with TERMS there.
 const MOVES = 'If I agree to a new date, Pantopus will cancel this hold before requesting the same amount on this card for that date. My bank may still show the old hold for a while.';
+/**
+ * When a card that isn't asked yet will be held, for the end of "Hold $217.60 ...". Of a trip that needs enough homes every moment it can come: from its hours before the visit on, but not
+ * before enough homes are in, however late the last one joins.
+ */
+const holdFrom = (day) => (rules.byHeldCards(day) && !day.confirmed_at ? `from ${rules.holdWords(day)} before the visit, once enough homes are in,` : `${rules.holdWords(day)} before the visit`);
+
 /** The words the household agrees to when it reserves; kept on the booking as they were shown. */
 function consentText(day, totalCents, timezone = day.timezone, visit = day) {
   const total = rules.formatMoney(totalCents);
-  const near = rules.hoursUntil(visit.service_date, visit.window_start, timezone) <= rules.HOLD_WITHIN_HOURS;
-  return `Save this card for this visit only. ${near ? `Hold ${total} now` : `Hold ${total} 24 to 48 hours before the visit`}, and charge it `
+  const near = rules.hoursUntil(visit.service_date, visit.window_start, timezone) <= rules.holdHours(day);
+  const forming = rules.byHeldCards(day) && !day.confirmed_at;
+  const when = near ? `${forming ? 'as soon as enough homes are in, which can be now' : 'now'},` : `${holdFrom(day)}${forming ? '' : ','}`;
+  return `Save this card for this visit only. Hold ${total} ${when} and charge it `
     + `when I say the work looks good, or 24 hours after the crew reports it done unless I report a problem. ${MOVES}`;
 }
 
+// When a hold is charged, in the words every yes uses.
+const WHEN = 'when you say it looks good or 24 hours after the crew reports it done unless you report a problem.';
 /** What approving extra work does to the card: shown beside the button, and kept as the new consent. */
 function extraConsent(booking, extra, card = null) {
   const m = rules.formatMoney;
   return `We'll hold ${m(extra.amount_cents)} more on ${label(card || booking)}. Your ${m(booking.price_cents)} hold stays as it is, and the new total is ${m(extra.total_cents)}. Both are charged after the work, `
-    + 'when you say it looks good or 24 hours after the crew reports it done unless you report a problem.';
+    + WHEN;
 }
 
 /** How paying works, said beside the total before a household reserves. */
 function payText(day, booking) {
   const total = rules.formatMoney(booking.price_cents);
-  const near = day.confirmed_at && rules.hoursUntil(booking.service_date, booking.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS;
-  return near ? `We hold ${total} on your card now and charge it after the work.` : `Nothing today. We hold ${total} 24 to 48 hours before the visit and charge it after the work.`;
+  const near = rules.holdsCards(day) && rules.hoursUntil(booking.service_date, booking.window_start, day.timezone) <= rules.holdHours(day);
+  if (near && !day.confirmed_at) return `We hold ${total} on your card as soon as enough homes are in, which can be now, and charge it after the work.`;
+  return near ? `We hold ${total} on your card now and charge it after the work.` : `Nothing right now. We hold ${total} ${holdFrom(day)} and charge it after the work.`;
 }
 
 /**
@@ -112,4 +123,4 @@ async function check(booking, card) {
   if (intent?.status !== 'succeeded') throw new CrewDayError(409, 'CARD_NEEDS_BANK', `Your bank wants to ask you about ${label(card)} first. Add it once more as a new card. Until then ${label(booking)} still holds your spot.`);
 }
 
-module.exports = { MOVES, check, paysAsGuest, setup, chosen, label, consentText, extraConsent, payText };
+module.exports = { MOVES, WHEN, check, paysAsGuest, setup, chosen, label, consentText, extraConsent, payText };
