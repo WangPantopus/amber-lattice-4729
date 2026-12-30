@@ -959,6 +959,11 @@ const waitlistSchema = Joi.object({
   desired_to: Joi.string().isoDate().allow(null),
 });
 router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optionalAuth, bookingWriteLimiter, validate(waitlistSchema), asyncHandler(async (req, res) => {
+  // A temporary sign-in outage must not turn an account's request into
+  // an email-only entry the customer cannot manage from My bookings.
+  if (req.authUnavailable) {
+    return res.status(503).json({ error: 'AUTH_UNAVAILABLE', message: "We couldn't check your sign-in. Please try again in a moment." });
+  }
   const { page, eventType } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
   if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND' });
   try {
