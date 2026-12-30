@@ -92,7 +92,7 @@ struct BusinessOrderHandOver: View {
             title("Pickup code from \(order.customer.firstName)")
             // Above the box: the keypad opens again after a wrong code and covers what stands under it.
             if let problem {
-                Text("\(problem) Nothing was handed over.")
+                Text(problem)
                     .scaledFont(14)
                     .foregroundStyle(Theme.Color.error)
                     .fixedSize(horizontal: false, vertical: true)
@@ -101,6 +101,7 @@ struct BusinessOrderHandOver: View {
             TextField("4 digits", text: $code)
                 .keyboardType(.numberPad)
                 .focused($isTyping)
+                .onSubmit { Task { await send() } }
                 .scaledFont(20, weight: .bold)
                 .monospacedDigit()
                 .foregroundStyle(Theme.Color.appText)
