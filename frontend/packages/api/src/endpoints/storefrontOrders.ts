@@ -920,14 +920,14 @@ const sendPhoto = (url: string, photo: File, fields: Record<string, string>) => 
 export const sendDeliveryPhoto = (businessId: string, orderId: string, photo: File, data: { client_request_id: string; seen: number }) =>
   sendPhoto(act(businessId, orderId, 'delivery-photo'), photo, { client_request_id: data.client_request_id, seen: String(data.seen), source: 'upload' });
 /** Seals an order that is still at the shop. 409 DELIVERY_MOVED_ON where somebody was faster, 400 VALIDATION with the `field`. */
-export const sendDeliverySeal = (businessId: string, orderId: string, photo: File, data: { client_request_id: string; seen: number; seen_left_out: number; number: string }) =>
-  sendPhoto(act(businessId, orderId, 'delivery-seal'), photo, { client_request_id: data.client_request_id, seen: String(data.seen), seen_left_out: String(data.seen_left_out), number: data.number });
+export const sendDeliverySeal = (businessId: string, orderId: string, photo: File, data: { client_request_id: string; seen: number; seen_left_out: number; /** The `at` of the seal this screen showed: another one is somebody's who was faster. */ seen_seal: string | null; number: string }) =>
+  sendPhoto(act(businessId, orderId, 'delivery-seal'), photo, { client_request_id: data.client_request_id, seen: String(data.seen), seen_left_out: String(data.seen_left_out), seen_seal: data.seen_seal ?? '', number: data.number });
 /** The photos themselves: a link that ends after ten minutes, asked for anew each time and never kept. `place`: where it was taken, for the buyer alone. */
 export type DeliveryPhoto = DeliveryProof & { photo_url: string; place?: { latitude: number; longitude: number } | null };
 export type DeliverySealPhoto = DeliverySeal & {
   photo_url: string | null;
   sealed_by?: string | null;
-  /** What the customer reported missing. */
+  /** What the customer reported missing. `words`: what they added; without items, all they said. */
   report?: { items: { line_id: string; name: string; quantity: number }[]; words: string | null; at: string; asks_money: boolean } | null;
   /** How often, for whoever may manage the shop's money. Shown as it comes. */
   counts?: { by: { text: string } | null; customer: { text: string } | null; note: string } | null;

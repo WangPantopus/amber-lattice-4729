@@ -113,8 +113,7 @@ export function SealRow({ seal, stands = true, zone, load, door, waits = false, 
               {photo.report && (
                 <section className="rounded-xl border border-app-border p-3 text-sm text-app-text" data-testid="missing-report">
                   <h3 className="font-bold">Reported missing{clockTime(photo.report.at, new Date(), zone) && ` at ${clockTime(photo.report.at, new Date(), zone)}`}</h3>
-                  {/* Their words begin with the items. */}
-                  {!photo.report.words && <ul>{photo.report.items.map((item) => <li key={item.line_id}>{item.quantity} × {item.name}</li>)}</ul>}
+                  {photo.report.items.length > 0 && <ul>{photo.report.items.map((item) => <li key={item.line_id}>{item.quantity} × {item.name}</li>)}</ul>}
                   {photo.report.words && <p className="mt-1 break-words text-app-text-secondary">“{photo.report.words}”</p>}
                   <p className="mt-1 text-app-text-secondary">{!photo.report.asks_money ? 'They told you, and asked for nothing.' : waits ? 'They ask for the money back. You answer that on the order.' : 'They asked for the money back.'}</p>
                   {photo.counts && <div className="mt-2 space-y-1 border-t border-app-border-subtle pt-2 text-app-text-secondary" data-testid="missing-counts">{[photo.counts.by?.text, photo.counts.customer?.text, photo.counts.note].filter(Boolean).map((text) => <p key={text}>{text}</p>)}</div>}

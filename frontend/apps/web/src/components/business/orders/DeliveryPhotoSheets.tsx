@@ -143,7 +143,7 @@ export function SealSheet({ businessId, order, rev, onLook, onDone, onRefused, o
     setBusy(true);
     setProblem('');
     try {
-      onDone((await storefrontOrders.sendDeliverySeal(businessId, order.id, file, { client_request_id: request.current, seen: rev, seen_left_out: seenLeftOut, number })).order);
+      onDone((await storefrontOrders.sendDeliverySeal(businessId, order.id, file, { client_request_id: request.current, seen: rev, seen_left_out: seenLeftOut, seen_seal: seenSeal ?? null, number })).order);
     } catch (error) {
       const now = orderProblem(error);
       if ((error as { data?: { code?: string } } | null)?.data?.code === 'DELIVERY_MOVED_ON') { onRefused(now.text); return; }
