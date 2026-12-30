@@ -282,10 +282,12 @@ class SchedulingHubViewModel
                 SchedulingHubUiState.Loaded(
                     pillar = pillar,
                     canEdit = canEdit,
+                    isLive = loadedPage.isLive,
+                    pageRoute = SchedulingRoutes.bookingPageManage(owner.routeKind, owner.ownerRouteId),
                     isPaused = loadedPage.isPaused,
                     handle = bookingHandle(loadedPage),
                     shareUrl = shareUrl(loadedPage),
-                    displayName = displayName(loadedPage, pillar),
+                    displayName = hubDisplayName(loadedPage, pillar),
                     displayRole = displayRole(loadedPage, pillar, eventTypes),
                     isComposed = !isPersonal,
                     summary = summaryUi,
@@ -294,7 +296,7 @@ class SchedulingHubViewModel
                     manageRows = buildManageRows(isPersonal, eventTypes, availability, calendars, pending),
                     memberInitials = data.memberNames.values.sorted().take(2).map(::initials),
                 )
-            refreshPreviewTimes(loadedPage, eventTypes, zone)
+            if (loadedPage.isLive) refreshPreviewTimes(loadedPage, eventTypes, zone)
         }
 
         /**
@@ -386,8 +388,8 @@ class SchedulingHubViewModel
         }
 
         fun setPaused(paused: Boolean) {
-            if (!canEdit) return
             val current = _state.value as? SchedulingHubUiState.Loaded ?: return
+            if (!canEdit || !current.isLive) return
             val requestOwner = owner
             val requestPillar = _pillar.value
             val requestGeneration = ownerGeneration
@@ -402,6 +404,10 @@ class SchedulingHubViewModel
                     }
                     when (r) {
                         is NetworkResult.Success -> {
+                            if (!r.data.page.isLive) {
+                                load()
+                                return@launch
+                            }
                             page = r.data.page
                             val live = _state.value as? SchedulingHubUiState.Loaded ?: return@launch
                             _state.value = live.copy(isPaused = r.data.page.isPaused)
@@ -435,7 +441,7 @@ class SchedulingHubViewModel
 
         fun shareLink() {
             val live = _state.value as? SchedulingHubUiState.Loaded ?: return
-            if (live.shareUrl.isNotEmpty()) _shareRequest.value = live.shareUrl
+            if (live.canEdit && live.shareUrl.isNotEmpty()) _shareRequest.value = live.shareUrl
         }
 
         fun shareRequestConsumed() {
@@ -448,21 +454,6 @@ class SchedulingHubViewModel
         }
 
         // ─── Derived display strings ──────────────────────────────────────────
-
-        private fun bookingHandle(p: BookingPageDto): String =
-            if (p.slug.isNullOrBlank()) "pantopus.com/book/…" else "pantopus.com/book/${p.slug}"
-
-        private fun shareUrl(p: BookingPageDto): String = if (p.slug.isNullOrBlank()) "" else "https://pantopus.com/book/${p.slug}"
-
-        private fun displayName(
-            p: BookingPageDto,
-            pillar: SchedulingPillar,
-        ): String =
-            p.title?.takeIf { it.isNotBlank() } ?: when (pillar) {
-                SchedulingPillar.Personal -> "Your booking page"
-                SchedulingPillar.Home -> "Household"
-                SchedulingPillar.Business -> "Your business"
-            }
 
         private fun displayRole(
             p: BookingPageDto,
@@ -659,7 +650,7 @@ class SchedulingHubViewModel
             }
             (owner as? SchedulingOwner.Business)?.takeIf { canEdit }?.let { rows += businessRows(it) }
             if (canEdit) {
-                rows += oneOffLinkRow(owner)
+                rows += bookingLinkRows(owner, eventTypes)
                 rows +=
                     HubManageItem(
                         id = "settings",
@@ -832,3 +823,22 @@ private data class HubFetchData(
     /** Member user-id → display name for cross-owner host attribution (empty on personal hubs). */
     val memberNames: Map<String, String>,
 )
+
+private fun bookingLinkRows(
+    owner: SchedulingOwner,
+    eventTypes: List<EventTypeDto>,
+): List<HubManageItem> =
+    buildList {
+        if (owner is SchedulingOwner.Personal && eventTypes.any { it.isActive == true && (it.defaultDuration ?: 0) > 0 }) {
+            add(
+                HubManageItem(
+                    id = "recurringSetup",
+                    icon = PantopusIcon.ArrowsRepeat,
+                    label = "Plan repeat visits",
+                    value = null,
+                    route = SchedulingRoutes.RECURRING_SETUP,
+                ),
+            )
+        }
+        add(oneOffLinkRow(owner))
+    }

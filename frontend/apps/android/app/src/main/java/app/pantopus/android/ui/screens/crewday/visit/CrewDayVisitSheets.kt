@@ -14,11 +14,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesDto
 import app.pantopus.android.data.api.models.crewday.CrewDayTermsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
+import app.pantopus.android.data.api.models.crewday.CrewDayYesTermsDto
 import app.pantopus.android.ui.screens.crewday.CrewDayAppealSheet
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
@@ -29,6 +34,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayDetailsFoot
 import app.pantopus.android.ui.screens.crewday.CrewDayField
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayHomeDetailsForm
+import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayNamed
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoPicker
 import app.pantopus.android.ui.screens.crewday.CrewDayPill
@@ -44,6 +50,7 @@ import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.sentences
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 
@@ -191,21 +198,12 @@ private fun CardSheet(
     problem: String?,
     onClose: () -> Unit,
 ) {
+    val terms by viewModel.cardTerms.read.collectAsStateWithLifecycle()
+    terms?.let { return CardYesSheet(visit, it, viewModel, busy == CrewDayVisitViewModel.CARD, problem, onClose) }
     val total = (visit.pay?.totalCents ?: visit.agreement?.totalCents ?: visit.walkUp?.totalCents)?.let(::crewDollars).orEmpty()
     val owed = visit.status == "payment_failed"
     val button = if (owed) "Pay $total" else "Use this card"
-    CrewDaySheet(
-        title =
-            when {
-                owed -> "Pay with another card"
-                visit.extra != null -> "Use another card"
-                // As on the button that opened it: "Confirm my card", when the same one is fine.
-                else -> visit.actions.firstOrNull { it.key == "fix_card" }?.label?.takeIf(String::isNotBlank) ?: "Update your card"
-            },
-        onDismiss = onClose,
-        tag = "crewDay.card",
-        subhead = visit.agreement?.cardChangeText,
-    ) {
+    CrewDaySheet(title = visit.cardTitle(), onDismiss = onClose, tag = "crewDay.card", subhead = visit.agreement?.cardChangeText) {
         CrewDayProblem(problem)
         CrewDayButton(
             if (owed) button else "Add a card",
@@ -215,6 +213,73 @@ private fun CardSheet(
         )
     }
 }
+
+private fun CrewDayVisitDto.cardTitle(): String =
+    when {
+        status == "payment_failed" -> "Pay with another card"
+        extra != null -> "Use another card"
+        // As on the button that opened it: "Confirm my card", when the same one is fine.
+        else -> actions.firstOrNull { it.key == "fix_card" }?.label?.takeIf(String::isNotBlank) ?: "Update your card"
+    }
+
+/**
+ * The same where the visit says what a tap agrees to: the card first, then a tap of its own with [terms] right beside it. Only that one
+ * asks the bank.
+ */
+@Composable
+private fun CardYesSheet(
+    visit: CrewDayVisitDto,
+    terms: CrewDayYesTermsDto,
+    viewModel: CrewDayVisitViewModel,
+    asking: Boolean,
+    problem: String?,
+    onClose: () -> Unit,
+) {
+    val waits by viewModel.cardTerms.waits.collectAsStateWithLifecycle()
+    val saved by viewModel.cardSaved.collectAsStateWithLifecycle()
+    val button = if (visit.status == "payment_failed") "Pay ${crewDollars(terms.totalCents)}" else "Use this card"
+    CrewDaySheet(
+        title = visit.cardTitle(),
+        onDismiss = onClose,
+        tag = "crewDay.card",
+        foot = {
+            CrewDayProblem(problem)
+            if (!waits) {
+                CardYesText(terms.text)
+                CrewDayButton(
+                    if (saved) button else "Add a card",
+                    { viewModel.useCard(null, button) },
+                    Modifier.testTag(if (saved) "crewDay.card.yes" else "crewDay.card.button"),
+                    busy = asking,
+                )
+            }
+        },
+    ) {
+        if (saved && !waits) {
+            CrewDayIconLine(PantopusIcon.CreditCard, "Your new card is ready.", Modifier.testTag("crewDay.card.saved"))
+            CrewDayButton(
+                "Take a different card",
+                viewModel::typeAnother,
+                Modifier.testTag("crewDay.card.different"),
+                CrewDayButtonStyle.Quiet,
+                enabled = !asking,
+            )
+        } else if (!waits) {
+            CrewDayQuiet("Add the card first. Nothing is held or paid before you agree here.")
+        }
+    }
+}
+
+/** What the button under it agrees to, read out again when it changes. */
+@Composable
+private fun CardYesText(text: String) =
+    Text(
+        text,
+        style = PantopusTextStyle.small.copy(fontWeight = FontWeight.Medium),
+        color = PantopusColors.appText,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("crewDay.card.terms"),
+    )
 
 @Composable
 private fun DetailsSheet(

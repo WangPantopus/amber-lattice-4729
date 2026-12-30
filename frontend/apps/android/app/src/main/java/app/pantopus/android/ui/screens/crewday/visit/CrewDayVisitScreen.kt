@@ -97,7 +97,7 @@ enum class CrewDayVisitSheet { Reserve, Card, Details, Access, Dates, NoDate, Re
 private fun CrewDayVisitSheet.fits(visit: CrewDayVisitDto): Boolean =
     when (this) {
         CrewDayVisitSheet.Reserve -> visit.canReserve()
-        CrewDayVisitSheet.Card -> visit.actions.any { it.key == "fix_card" }
+        CrewDayVisitSheet.Card -> visit.cardTerms != null || visit.actions.any { it.key == "fix_card" }
         CrewDayVisitSheet.Dates, CrewDayVisitSheet.NoDate -> visit.proposal != null
         CrewDayVisitSheet.AskPhoto -> visit.photoAsk() != null
         CrewDayVisitSheet.AskDate -> visit.canAskDate != null
@@ -127,7 +127,8 @@ fun CrewDayVisitScreen(
         viewModel.clearProblem()
         if (next == CrewDayVisitSheet.Details) viewModel.beginDetails()
         if (next == CrewDayVisitSheet.Report) viewModel.reportPhotos.clear()
-        if (next == CrewDayVisitSheet.Reserve || next == CrewDayVisitSheet.Card) viewModel.forgetCard()
+        if (next == CrewDayVisitSheet.Reserve) viewModel.forgetCard()
+        if (next == CrewDayVisitSheet.Card) viewModel.beginCard()
         sheet = next
     }
     // What a sheet asks can go away under it (the last spot went, so there is no quote): it closes, and the page says why.
@@ -220,7 +221,14 @@ fun CrewDayVisitScreen(
                         page.stop?.holdText?.let { CrewDayQuiet(it) }
                         CrewDayDamageNoted(page.existingDamage)
                         Share(page)
-                        Asks(page, busy, viewModel) { open(CrewDayVisitSheet.AskPhoto) }
+                        Asks(page, busy, viewModel, { open(CrewDayVisitSheet.AskPhoto) }) {
+                            if (page.cardTerms != null) {
+                                open(CrewDayVisitSheet.Card)
+                            } else {
+                                viewModel.beginCard()
+                                viewModel.useCard(null, "Use this card")
+                            }
+                        }
                         report()
                         if (page.quote != null) CrewDayPaused(page.paidRoutes)
                         ExtraWork(page, onOver = { scope.launch { viewModel.refresh() } })

@@ -63,6 +63,7 @@ internal fun Asks(
     busy: String?,
     viewModel: CrewDayVisitViewModel,
     onPhoto: () -> Unit,
+    onCard: () -> Unit,
 ) {
     val otherCard by viewModel.askCard.collectAsStateWithLifecycle()
     visit.asks.forEach { ask ->
@@ -74,7 +75,7 @@ internal fun Asks(
                 if (otherCard || ask.needsCard) {
                     CrewDayButton(
                         "Use another card",
-                        { viewModel.useCard(null, "Use this card") },
+                        onCard,
                         Modifier.testTag("crewDay.ask.card"),
                         CrewDayButtonStyle.Secondary,
                         busy = busy == CrewDayVisitViewModel.CARD,

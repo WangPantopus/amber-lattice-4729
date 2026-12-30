@@ -722,7 +722,28 @@ data class CrewDayVisitDto(
     @Json(name = "can_ask_date") val canAskDate: CrewDayCanAskDateDto? = null,
     /** Other days this crew has open that would take this very visit; none where that is off. */
     val instead: List<CrewDayInsteadDto> = emptyList(),
+    /** What a tap agrees to at the bank, for each way that is offered now; null from an older server. */
+    val yes: CrewDayYesWaysDto? = null,
 )
+
+/** The ways that ask for such a yes. [card]: another card for this visit, or the same one confirmed. */
+@JsonClass(generateAdapter = true)
+data class CrewDayYesWaysDto(
+    val card: CrewDayYesTermsDto? = null,
+)
+
+/** What one tap agrees to at the bank, as the server says it now. [shown] never goes back without [text] beside the button. */
+@JsonClass(generateAdapter = true)
+data class CrewDayYesTermsDto(
+    val shown: String = "",
+    @Json(name = "total_cents") val totalCents: Int = 0,
+    val currency: String = "usd",
+    val text: String = "",
+) {
+    val isWhole: Boolean get() = shown.isNotBlank() && text.isNotBlank()
+
+    fun yes() = CrewDayYesBody(shown, totalCents)
+}
 
 /** A day a home names, and the part of it: `morning`, `afternoon` or `any`. */
 @JsonClass(generateAdapter = true)
@@ -1185,6 +1206,15 @@ data class CrewDayCardBody(
     @Json(name = "total_cents") val totalCents: Int? = null,
     val consent: Boolean? = null,
     @Json(name = "may_arrange") val mayArrange: Boolean? = null,
+    /** With another card: left out only where the visit has no terms, as from an older server. */
+    val yes: CrewDayYesBody? = null,
+)
+
+/** The yes itself, to exactly the terms that stood beside the button. */
+@JsonClass(generateAdapter = true)
+data class CrewDayYesBody(
+    val shown: String,
+    @Json(name = "total_cents") val totalCents: Int,
 )
 
 @JsonClass(generateAdapter = true)
