@@ -76,7 +76,8 @@ AS $function$
   RETURNING true;
 $function$;
 
--- Makes a stored photo and a number the seal of this order, under its lock. The photo before it is due to be deleted.
+-- Makes a stored photo and a number the seal of this order, under its lock. The photo before it is due to be deleted, so whoever seals it anew
+-- says which seal they saw (`over`, its time): a screen that didn't know of it would replace the photo of the open order with one of a closed bag.
 CREATE OR REPLACE FUNCTION public.keep_delivery_seal(p_order_id uuid, p_seen integer, p_seal jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -97,9 +98,10 @@ BEGIN
     OR o.address_cleared_at IS NOT NULL OR p_seen IS DISTINCT FROM coalesce((o.delivery->>'rev')::integer, 0)
     OR (p_seal->>'left_out')::integer IS DISTINCT FROM jsonb_array_length(coalesce(o.delivery->'left_out', '[]'::jsonb)) THEN
     RETURN jsonb_build_object('ok', false, 'error', 'DELIVERY_MOVED_ON'); END IF;
+  IF v_now IS NOT NULL AND p_seal->>'over' IS DISTINCT FROM v_now->>'at' THEN RETURN jsonb_build_object('ok', false, 'error', 'SEALED_ALREADY'); END IF;
   v_past := CASE WHEN v_now ? 'request' THEN coalesce(v_now->'past', '[]'::jsonb) || jsonb_build_array(v_now->>'request') ELSE '[]'::jsonb END;
   IF jsonb_array_length(v_past) > 30 THEN RETURN jsonb_build_object('ok', false, 'error', 'TOO_MANY_PHOTOS'); END IF;
-  UPDATE "BusinessOrder" SET delivery_seal = (p_seal - 'said' - 'trip') || jsonb_build_object('past', v_past),
+  UPDATE "BusinessOrder" SET delivery_seal = (p_seal - 'said' - 'trip' - 'over') || jsonb_build_object('past', v_past),
     delivery_photos_due = nullif((coalesce(o.delivery_photos_due, '{}'::jsonb) - (p_seal->>'path'))
       || CASE WHEN v_now ? 'path' THEN jsonb_build_object(v_now->>'path', to_jsonb('epoch'::timestamptz)) ELSE '{}'::jsonb END, '{}'::jsonb)
    WHERE id = o.id RETURNING * INTO o;
