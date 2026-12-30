@@ -571,6 +571,10 @@ function GigDetailV2Content() {
     socket.emit('gig:join', { gigId });
 
     const refresh = () => { loadGig(); loadPayment(); loadOffers(); };
+    const onWorkerAck = (event: { gigId?: string }) => {
+      if (event?.gigId === gigId) void loadGig();
+    };
+    socket.on('gig:worker-ack', onWorkerAck);
     socket.on('gig:status-change', refresh);
     const bidsChanged = () => { loadGig(); loadOffers(); };
     const paymentChanged = () => { loadPayment(); };
@@ -583,6 +587,7 @@ function GigDetailV2Content() {
 
     return () => {
       socket.emit('gig:leave', { gigId });
+      socket.off('gig:worker-ack', onWorkerAck);
       socket.off('gig:status-change', refresh);
       socket.off('gig:bid-update', bidsChanged);
       socket.off('gig:bid-accepted', refresh);

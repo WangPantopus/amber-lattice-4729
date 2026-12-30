@@ -344,6 +344,10 @@ export default function GigDetailsPage() {
     const onCompletionUpdate = () => void loadGigDetails();
     const onQaUpdate = () => void loadGigDetails();
 
+    const onWorkerAck = (event: { gigId?: string }) => {
+      if (event?.gigId === gigId) void loadGigDetails();
+    };
+    socket.on('gig:worker-ack', onWorkerAck);
     socket.on('gig:status-change', onStatusChange);
     socket.on('gig:bid-update', onBidUpdate);
     socket.on('gig:bid-accepted', onBidAccepted);
@@ -353,6 +357,7 @@ export default function GigDetailsPage() {
 
     return () => {
       socket.emit('gig:leave', { gigId });
+      socket.off('gig:worker-ack', onWorkerAck);
       socket.off('gig:status-change', onStatusChange);
       socket.off('gig:bid-update', onBidUpdate);
       socket.off('gig:bid-accepted', onBidAccepted);
