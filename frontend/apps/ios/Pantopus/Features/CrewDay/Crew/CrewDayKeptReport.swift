@@ -13,6 +13,7 @@ struct CrewDayKeptReports: View {
     /// One day's or one stop's; all of them on the list of days.
     var dayId: String?
     var homeId: String?
+    var homes: [CrewDayHomeDTO] = []
     @State private var opened: CrewDayReport?
 
     private static func kept(_ dayId: String?, _ homeId: String?) -> [CrewDayReport] {
@@ -20,14 +21,16 @@ struct CrewDayKeptReports: View {
     }
 
     /// Also while one is being read: it may go meanwhile, and its sheet then says so.
-    static func any(dayId: String? = nil) -> Bool {
-        !kept(dayId, nil).isEmpty || CrewDayReports.shared.reading != nil
+    static func any(dayId: String? = nil, homes: [CrewDayHomeDTO] = []) -> Bool {
+        !kept(dayId, nil).isEmpty || CrewDayReports.shared.reading != nil || CrewDayKeptStops.any(dayId: dayId, homes: homes)
     }
 
     var body: some View {
         let kept = Self.kept(dayId, homeId)
-        if !kept.isEmpty || opened != nil {
-            VStack(spacing: Spacing.s2) {
+        if !kept.isEmpty || opened != nil || CrewDayKeptStops.any(dayId: dayId, homeId: homeId, homes: homes) {
+            VStack(spacing: Spacing.s3) {
+                // Stopped work comes before finished work.
+                CrewDayKeptStops(dayId: dayId, homeId: homeId, homes: homes)
                 ForEach(kept) { report in
                     let state = CrewDayReportWords(report)
                     CrewDayRowButton(icon: state.icon, identifier: "crewDay.keptReport", onOpen: { opened = report }, content: {
