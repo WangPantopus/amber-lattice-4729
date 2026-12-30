@@ -725,6 +725,8 @@ async function run(now = Date.now()) {
         // Its place is kept for it, so a full day is no reason: the database counts it in.
         if (await noteVisit(one)) continue; // eslint-disable-line no-continue
         if (offer?.status === 'opened' && day && bookings().isTaking(day)) await takeAll(offer, day);
+        // Its crew has said yes and the day is being opened this very moment. Should that fail, the offer goes back to its crew (./offers.js, run).
+        else if (offer?.status === 'opened' && (!day || ['draft', 'pending_review'].includes(day.status))) continue; // eslint-disable-line no-continue
         else if (!offer || !['pending', 'chosen'].includes(offers().standing(offer))) await release(one, { from: ['assigned'], text: 'That day can\'t take place.' });
       }
     } catch (err) {
