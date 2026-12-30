@@ -491,7 +491,13 @@ const rewardMayComeBack = (order) => order.loyalty_reward_applied === true && or
 async function giveRewardBack(order) {
   if (!rewardMayComeBack(order)) return 'stays';
   const card = { businessUserId: order.business_user_id, userId: order.customer_user_id, orderId: order.id };
-  const takeStamp = () => loyalty.reverse({ businessUserId: card.businessUserId, userId: card.userId, sourceRef: `order:${order.id}` });
+  // Where the bank took part of the money in a dispute, the sale still counts for that part. (Not on the card yet is no reason to wait here.)
+  let byDispute = false;
+  const takeStamp = async () => {
+    if (!byDispute) return loyalty.reverse({ businessUserId: card.businessUserId, userId: card.userId, sourceRef: `order:${order.id}` });
+    await afterSomeRefund(order);
+    return true;
+  };
   // Back, once a stamp that could still come is kept off too.
   const isBack = async (known) => (known.stamped ? !known.open || await takeStamp() : !stampMayCome(order) || (known.first && known.full) || await takeStamp());
   // What an earlier try here did: gave it back (`given`), or may have (`lost`).
@@ -500,6 +506,7 @@ async function giveRewardBack(order) {
   const notThere = () => (given ? 'back' : lost ? 'unsure' : 'unknown');
   for (let tries = 0; tries < 3; tries += 1) {
     try {
+      byDispute = await lostInDispute(order);
       const reward = await loyalty.rewardOfOrder(card);
       if (!reward) return notThere();
       if (reward.state === 'ran_out') {
@@ -534,6 +541,9 @@ async function giveRewardBack(order) {
   return 'later';
 }
 
+/** Whether the bank took money of this order in a dispute the shop lost. Throws when it can't be read. */
+const lostInDispute = async (order) => Boolean(order.payment_id) && (await require('./orderPayments').readPayment(order.payment_id))?.dispute_status === 'lost';
+
 /** Whether a sale could still reach the punch card by itself: sweepStamps credits an order for a day after its accept. */
 const stampMayCome = (order) => Date.parse(order.accepted_at) > Date.now() - 2 * DAY_MS;
 
@@ -544,6 +554,7 @@ const stampMayCome = (order) => Date.parse(order.accepted_at) > Date.now() - 2 *
 async function takeKnownStamp(order, { orCome = true, payment = null } = {}) {
   if (!order.customer_user_id) return true;
   try {
+    if (!payment && await lostInDispute(order)) return await afterSomeRefund(order);
     if ((orCome && stampMayCome(order)) || await loyalty.isNoted({ businessUserId: order.business_user_id, userId: order.customer_user_id, refs: [`order:${order.id}`] })) return await afterFullRefund(order, payment);
     return true;
   } catch (err) {
