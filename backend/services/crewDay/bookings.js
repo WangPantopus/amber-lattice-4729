@@ -237,12 +237,13 @@ async function offeredFromLine(askingIds) {
 }
 
 /** Where a home that has said what it needs goes next: the waitlist, its price, or the crew. */
-async function placeFor(day, booking, { spotOpened = false, hasPlace = false } = {}) {
+async function placeFor(given, booking, { spotOpened = false, hasPlace = false } = {}) {
+  const day = await require('./places').keep(given);
   if (!booking.option_id) return { status: 'question' };
   const walking = !isTaking(day) && !spotOpened && walkUp().applies(day) && await walkUp().mustTake(day, { exceptId: booking.id, optionId: booking.option_id });
   // Homes already waiting come first: a newcomer gets a price only when a spot is free beyond them.
   const taken = await committedCount(day.id) + (spotOpened || hasPlace ? 0 : await inLine(day.id, booking.id));
-  if (taken >= day.capacity && !walking) return { status: 'waitlisted', price_cents: null, tax_cents: 0, reply_due_at: null, quote_expires_at: null };
+  if (!require('./places').leftOf(day, taken) && !walking) return { status: 'waitlisted', price_cents: null, tax_cents: 0, reply_due_at: null, quote_expires_at: null };
   const price = priceFor(day, booking.option_id, booking.add_on_ids);
   if (price.needs_look) {
     return { status: 'price_pending', price_cents: null, tax_cents: 0, line_items: price.line_items, quote_expires_at: null, quote_scope: null,
@@ -566,6 +567,8 @@ async function reserve(bookingId, who, body = {}) {
   }
   let reserved;
   try {
+    // Another job may have come onto the crew's calendar since the price was given.
+    if (!walking && !require('./places').leftOf(await require('./places').keep(await store.getDay(day.id)), await committedCount(day.id))) throw new CrewDayError(409, 'DAY_FULL', 'This Crew Day filled up while you were reserving.');
     reserved = await transition(booking, ['price_offered'], { ...card, status: 'booked', proposal: walking ? walkUp().asked(booking) : booking.proposal?.walk_unsure ? { walk_unsure: booking.proposal.walk_unsure } : null, consent_at: nowIso(),
       consent_text: walking ? walkUp().consentText(booking) : cards.consentText(day, booking.price_cents, day.timezone, booking), quote_accepted_at: nowIso() }, (q) => claims().stands('home', mark)(q.eq('quote_no', booking.quote_no)));
   } catch (err) {
@@ -674,7 +677,7 @@ async function offerSpots(dayId) {
   let offered = 0;
   /* eslint-disable no-await-in-loop -- each step stands on what the one before left */
   for (let left = 3 * rules.CAPACITY.max; left > 0; left -= 1) {
-    const day = await store.getDay(dayId);
+    const day = await require('./places').keep(await store.getDay(dayId));
     if (!day || !isTaking(day)) return offered;
     const { data: waiting, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', day.id).eq('status', 'waitlisted')
       .order('created_at').order('id').limit(rules.CAPACITY.max + passed.size);
@@ -684,7 +687,7 @@ async function offerSpots(dayId) {
     const { data: asking, error: askingError } = await supabaseAdmin.from('CrewDayBooking').select('id').eq('crew_day_id', day.id).in('status', rules.ASKING);
     if (askingError) throw store.unavailable('waitlist_asking', askingError);
     const asked = await offeredFromLine(asking.map((b) => b.id));
-    if (day.capacity - asked - await committedCount(day.id) <= 0) return offered;
+    if (!require('./places').leftOf(day, asked + await committedCount(day.id))) return offered;
     try {
       const placed = await transition(next, ['waitlisted'], await placeFor(day, next, { spotOpened: true }));
       offered += placed.status === 'waitlisted' ? 0 : 1;
