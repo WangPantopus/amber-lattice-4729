@@ -953,6 +953,7 @@ router.post('/booking/:token/unsubscribe', bookingWriteLimiter, asyncHandler(asy
 
 // ---------- waitlist join (public) ----------
 const waitlistSchema = Joi.object({
+  expected_event_type_id: Joi.string().uuid(),
   name: Joi.string().trim().max(200).allow('', null),
   email: Joi.string().email().max(320).required(),
   account_only: Joi.boolean().strict(),
@@ -981,6 +982,13 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
   } catch (err) {
     if (!err.statusCode) throw err;
     return res.status(err.statusCode).json({ error: err.code, message: err.message });
+  }
+  // Either slug can be reassigned while the customer is deciding. Never give
+  // their contact details to a different service or an unlisted quote visit.
+  const expected = req.body.expected_event_type_id;
+  if (eventType.visibility !== 'public' || eventType.owner_type !== page.owner_type
+    || eventType.owner_id !== page.owner_id || (expected && expected.toLowerCase() !== eventType.id)) {
+    return res.status(409).json({ error: 'WAITLIST_SERVICE_CHANGED', message: 'Refresh the page and check the service before joining.' });
   }
   // Older clients took any opening and sent neither bound. A finish-by is
   // inclusive of the whole service, even when the customer is already free.
