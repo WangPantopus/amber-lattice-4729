@@ -704,7 +704,8 @@ private fun PlaceButton(
     val total = ui.dueText
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         // Before the button it is about: until when they can cancel.
-        ui.preview?.cancelLine?.takeIf { ui.bag.wayIn == StorefrontBag.SUGGESTED }?.let {
+        val words = ui.preview?.beforeYouPay?.bag
+        ui.preview?.cancelLine?.takeIf { words == null && ui.bag.wayIn == StorefrontBag.SUGGESTED }?.let {
             Text(
                 it,
                 color = commercePalette.text,
@@ -723,8 +724,10 @@ private fun PlaceButton(
                     ui.notHere.isNotEmpty() -> "Fix what's marked above to go on"
                     ui.pickup.owesTime -> "Choose a pickup time"
                     total == null -> "Place order"
-                    ui.isPrepaid -> "Place order · $total"
-                    else -> "Place pickup order · pay $total at the counter"
+                    ui.nothingDue -> "Place order · $total due"
+                    // With a card to pay by, the order is placed on the next sheet.
+                    ui.isPrepaid -> "Continue to payment · $total"
+                    else -> "Place order · Pay $total at pickup"
                 },
             onClick = viewModel::place,
             enabled = ui.canPlace || ui.placing,
@@ -733,13 +736,7 @@ private fun PlaceButton(
             modifier = Modifier.fillMaxWidth().testTag("checkout.place"),
         )
         Text(
-            if (ui.nothingDue) {
-                "Nothing is charged to a card. ${ui.businessName} confirms your order before making it."
-            } else if (ui.isPrepaid) {
-                "Your card is authorized now and charged only when ${ui.businessName} accepts. If they can't, the hold is let go."
-            } else {
-                "Nothing is paid online. ${ui.businessName} confirms your order before making it."
-            },
+            words ?: payNote(ui),
             color = commercePalette.textSecondary,
             fontSize = 12.5.sp,
             lineHeight = 17.sp,
@@ -748,6 +745,14 @@ private fun PlaceButton(
         )
     }
 }
+
+/** What an older server leaves to the app to say beside the button. */
+private fun payNote(ui: StorefrontCheckoutUi): String =
+    when {
+        ui.nothingDue -> "Nothing is charged to a card. ${ui.businessName} confirms your order before making it."
+        ui.isPrepaid -> "Your card is authorized now and charged only when ${ui.businessName} accepts. If they can't, the hold is let go."
+        else -> "Nothing is paid online. ${ui.businessName} confirms your order before making it."
+    }
 
 /** The card went through and the server hasn't said so: nothing is paid twice while it finds out. */
 @Composable

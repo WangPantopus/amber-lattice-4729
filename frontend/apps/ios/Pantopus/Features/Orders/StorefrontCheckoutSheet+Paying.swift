@@ -118,15 +118,21 @@ extension StorefrontCheckoutSheet {
                     .disabled(model.isPlacing)
                     .accessibilityIdentifier("checkout.mode")
                 }
-                Text(paymentWords(modes))
-                    .scaledFont(13)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if let words = paymentWords(modes) {
+                    Text(words)
+                        .scaledFont(13)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
 
-    func paymentWords(_ modes: StorefrontPreviewDTO.Modes) -> String {
+    func paymentWords(_ modes: StorefrontPreviewDTO.Modes) -> String? {
+        // What happens with the money stands beside the button.
+        if model.preview?.beforeYouPay != nil {
+            return model.mode == .payAtPickup ? modes.capText.map { "Up to \($0)." } : nil
+        }
         guard model.mode == .payAtPickup else {
             if let preview = model.preview, !preview.needsCard {
                 return preview.giftCard?.applied == true
@@ -399,6 +405,16 @@ extension StorefrontCheckoutSheet {
             .disabled(!model.canPlace && !asksTime)
             .accessibilityLabel(placeTitle)
             .accessibilityIdentifier("checkout.place")
+            if let words = model.preview?.beforeYouPay?.bag {
+                Text(words)
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // As above: it never takes the bag's room.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .accessibilityIdentifier("checkout.beforeYouPay")
+            }
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
@@ -418,8 +434,9 @@ extension StorefrontCheckoutSheet {
         if !model.linesNotHere.isEmpty { return "Fix what\u{2019}s marked above to go on" }
         if model.needsTime { return "Choose a pickup time" }
         guard let preview = model.preview else { return "Place order" }
-        if model.mode == .prepaid, !preview.needsCard { return "Place order" }
-        let total = model.mode == .prepaid ? preview.amountDueText ?? preview.totalText : preview.totalText
-        return model.mode == .prepaid ? "Place order \u{00B7} \(total)" : "Place order \u{00B7} pay \(total) at pickup"
+        guard model.mode == .prepaid else { return "Place order \u{00B7} Pay \(preview.totalText) at pickup" }
+        let due = preview.amountDueText ?? preview.totalText
+        // With a card to pay by, the order is placed on the next sheet.
+        return preview.needsCard ? "Continue to payment \u{00B7} \(due)" : "Place order \u{00B7} \(due) due"
     }
 }
