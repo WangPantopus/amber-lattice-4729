@@ -39,12 +39,14 @@ const newest = (...values) => { const known = values.flat().map(at).filter((ms) 
 /** Where a dispute stands: open, won or lost. */
 const outcome = (status) => (status === 'lost' ? 'lost' : WON.includes(status) ? 'won' : 'open');
 
-/** The price before tax and the tax inside `left`, of a sale that was `base` and `tax` at first. With a rate, exactly as the tax was worked out. */
+/** The price before tax and the tax inside `left`, exactly as the tax was worked out at the agreed rate. Null where no price gives that sum. */
 function splitTax(left, { base, tax, rate_bp: rate }) {
   if (!tax || !left) return { base: left, tax: 0 };
+  // Nothing went back: as it was agreed.
+  if (left === base + tax) return { base, tax };
   const near = Math.round((left * base) / (base + tax));
   const exact = rate ? [near, near - 1, near + 1].find((one) => one + Math.floor((one * rate + 5000) / 10000) === left) : undefined;
-  return { base: exact ?? near, tax: left - (exact ?? near) };
+  return exact === undefined ? null : { base: exact, tax: left - exact };
 }
 
 /**
@@ -75,14 +77,18 @@ function termsOf({ payment, invoice }) {
     tip_card: meta.card_fee_by !== 'business' && meta.tip_card_fee_by === 'business' && tip > 0 };
 }
 
-/** How `terms` divide once `back` of it went back: { left, tax, tax_all, commission, card, crew }. `tax` and `card` are what is taken off the crew's part, `tax_all` is the tax in it. */
+/** How `terms` divide once `back` of it went back: { left, tax, tax_all, commission, card, crew }. `tax` and `card` are what is taken off the crew's part, `tax_all` is the tax in it.
+ * Null where nobody can say: what is left can't bear the card's fee, or can't be told apart into price and tax. Then nothing payable is made up (the owner of payments, December 29). */
 function share(terms, back = 0) {
   const left = terms.total - back;
   if (left <= 0) return { left: 0, tax: 0, tax_all: 0, commission: 0, card: 0, crew: 0 };
   if (terms.collector) {
     const now = splitTax(left - Math.min(terms.tip, left), terms);
+    if (!now) return null;
     const commission = percent(now.base, terms.pct);
-    const card = terms.card_by === 'crew' ? Math.min(terms.card, now.base + terms.tip - commission) : 0;
+    const card = terms.card_by === 'crew' ? terms.card : 0;
+    // Never out of the tax, and never as a debt.
+    if (now.base < commission + card) return null;
     const withheld = terms.collector === 'pantopus' ? now.tax : 0;
     return { left, tax: withheld, tax_all: now.tax, commission, card, crew: left - withheld - commission - card };
   }
@@ -92,10 +98,13 @@ function share(terms, back = 0) {
   return { left, tax: 0, tax_all: Math.min(terms.tax, left), commission, card, crew: left - commission - card };
 }
 
-/** What a crew has to give back of a share it was sent, once `back` went back in all. `before`: what had gone back when the share was worked out. */
+/** What a crew has to give back of a share it was sent, once `back` went back in all, or null where nobody can say. `before`: what had gone back when the share was worked out. */
 function owedBack(terms, credited, back, before) {
   if (back <= before) return 0;
-  if (terms.collector) return Math.max(0, credited - share(terms, back).crew);
+  if (terms.collector) {
+    const now = share(terms, back);
+    return now && Math.max(0, credited - now.crew);
+  }
   return Math.floor(((back - before) * credited) / (terms.total - before));
 }
 
@@ -178,14 +187,15 @@ function crewsPart(one, terms, shareCents, find) {
   if (!sent && !disputed && !full) find.waits('transfer_mark', Number(credit.amount), credit.created_at, USUAL.job, 'The crew has its credit, and the payment doesn\'t say so yet.');
   if (Number(credit.amount) !== shareCents) find.unexplained('credit', Number(credit.amount) - shareCents, credit.created_at, `The crew was credited ${m(Number(credit.amount))} and its share is ${m(shareCents)}.`);
   const before = Number(credit.metadata?.refunded_cents) || 0;
-  const due = (gone) => Math.max(owedBack(terms, Number(credit.amount), gone, before), 0);
+  const due = (gone) => owedBack(terms, Number(credit.amount), gone, before);
   const target = due(back);
   const backAt = newest((one.receipts || []).map((r) => r.provider_created_at), payment.dispute_status === 'lost' ? payment.updated_at : null, credit.created_at);
   const [asked, got, owes] = [recovery?.target_amount || 0, recovery?.recovered_amount || 0, recovery?.debt_amount || 0];
-  const underWay = recovery && asked < target ? settling(one, back, (gone) => asked === due(gone), find) : null;
+  // Null: nobody can say, and that is said once for the whole payment.
+  const underWay = recovery && target !== null && asked < target ? settling(one, back, (gone) => asked === due(gone), find) : null;
   if (target && !recovery) find.missing('recovery_missing', target, backAt, `${m(target)} has to come back from the crew, and nothing asks for it.`);
   else if (underWay) find.waits('recovery', target - asked, underWay, USUAL.job, `${m(target - asked)} more has to come back from the crew, and it isn't asked for yet.`);
-  else if (asked !== target) find.unexplained('recovery', asked - target, recovery.updated_at, `${m(target)} has to come back from the crew, and ${m(asked)} is asked for.`);
+  else if (target !== null && asked !== target) find.unexplained('recovery', asked - target, recovery.updated_at, `${m(target)} has to come back from the crew, and ${m(asked)} is asked for.`);
   if (got + owes !== asked) find.unexplained('recovery_parts', got + owes - asked, recovery.updated_at, 'What came back from the crew and what it owes don\'t add up.');
   const debited = sum(debits, (tx) => tx.amount);
   if (debited !== got && recovery?.kind !== 'stripe_transfer') find.unexplained('taken_back', debited - got, newest(debits.map((tx) => tx.created_at), recovery?.updated_at), `${m(got)} is said to have come back from the crew, and its wallet shows ${m(debited)}.`);
@@ -266,11 +276,13 @@ function transaction(one) {
   const agreed = share(terms, 0);
   const bearsCard = terms.card_by === 'crew' || terms.tip_card;
   const feeWaits = bearsCard && !meta.card_fee_reported_at;
+  const now = share(terms, back);
+  if (!unclear && terms.pct !== null && !(now && should && agreed)) find.uncompared('no_share', whole, newest(payment.captured_at, back ? payment.updated_at : null), 'What is left can\'t bear the card\'s fee, or can\'t be told apart into price and tax. Nobody can say what the crew gets of it.');
   if (feeWaits && !full) find.waits('card_fee', terms.card || estimate(payment.amount_total), payment.captured_at, USUAL.card_fee, 'The bank hasn\'t said what the card cost. The crew\'s share waits for it.');
   let shareCents = payment.amount_to_payee;
   if (!full || payment.transfer_completed_at) {
     if (terms.pct === null) find.uncompared('no_rate', whole, payment.captured_at, 'The payment doesn\'t say at which rate it was agreed.');
-    else if (!unclear) {
+    else if (!unclear && should) {
       const card = bearsCard ? Number(meta.business_card_fee_cents ?? should.card) : 0;
       const ours = { crew: payment.amount_to_payee, commission: payment.amount_platform_fee, card };
       const parts = { ...ours, tax: terms.total - priced - ours.crew - ours.commission - ours.card };
@@ -283,14 +295,15 @@ function transaction(one) {
   }
   const taken = refundsOf(one, find);
   const crew = crewsPart(one, terms, shareCents, find);
-  const repriceWaits = back > 0 && !full && !crew.credited && String(meta.repriced_refunded_amount ?? '') !== String(back);
+  const repriceWaits = Boolean(now) && back > 0 && !full && !crew.credited && String(meta.repriced_refunded_amount ?? '') !== String(back);
   if (repriceWaits) find.waits('share', back, newest((one.receipts || []).map((r) => r.provider_created_at), payment.captured_at), USUAL.job, 'The crew\'s share isn\'t worked out anew yet for what went back.');
   if (one.bank !== undefined) withBank(one, taken, find);
-  const now = share(terms, back);
-  const crewNow = repriceWaits ? now.crew : crew.crew;
+  // What nobody can divide stands by itself, and in none of the parts.
+  const parts = now || { left: whole, tax: 0, tax_all: 0, card: 0 };
+  const crewNow = !now ? 0 : repriceWaits ? now.crew : crew.crew;
   return {
-    ...ids, collector: terms.collector, card_by: terms.card_by, basis: payment.fee_basis || null, agreed: { ...agreed, total: terms.total, tax_all: terms.tax, card_whole: terms.card },
-    now: { charged: payment.amount_total, back, dispute: taken, beyond: payment.dispute_status === 'lost' ? Number(meta.dispute_excess_cents) || 0 : 0, left: now.left, tax: now.tax, tax_all: now.tax_all, card: now.card, card_whole: terms.card, crew: crewNow, commission: now.left - now.tax - now.card - crewNow, credited: crew.credited, taken_back: crew.taken_back, crew_owes: crew.owes }, found: find.found,
+    ...ids, collector: terms.collector, card_by: terms.card_by, basis: payment.fee_basis || null, agreed: { ...(agreed || {}), total: terms.total, tax_all: terms.tax, card_whole: terms.card },
+    now: { charged: payment.amount_total, back, dispute: taken, beyond: payment.dispute_status === 'lost' ? Number(meta.dispute_excess_cents) || 0 : 0, left: parts.left, tax: parts.tax, tax_all: parts.tax_all, card: parts.card, card_whole: terms.card, crew: crewNow, commission: now ? now.left - now.tax - now.card - crewNow : 0, unknown: now ? 0 : whole, credited: crew.credited, taken_back: crew.taken_back, crew_owes: crew.owes }, found: find.found,
   };
 }
 
@@ -299,7 +312,7 @@ function unreadable({ payment, now }) {
   const ids = { payment_id: payment.id, booking_id: payment.metadata?.crew_day_booking_id || null, day_id: null, business_user_id: payment.payee_id || null };
   const find = finder(ids, now);
   find.uncompared('unreadable', Number(payment.amount_total) || 1, payment.captured_at, 'The record of this payment can\'t be read.');
-  return { ...ids, collector: null, card_by: 'pantopus', basis: null, agreed: null, now: Object.fromEntries(['charged', 'back', 'dispute', 'beyond', 'left', 'tax', 'tax_all', 'card', 'card_whole', 'crew', 'commission', 'credited', 'taken_back', 'crew_owes'].map((key) => [key, 0])), found: find.found };
+  return { ...ids, collector: null, card_by: 'pantopus', basis: null, agreed: null, now: Object.fromEntries(['charged', 'back', 'dispute', 'beyond', 'left', 'tax', 'tax_all', 'card', 'card_whole', 'crew', 'commission', 'unknown', 'credited', 'taken_back', 'crew_owes'].map((key) => [key, 0])), found: find.found };
 }
 const readable = (payment) => ['amount_total', 'amount_platform_fee', 'amount_to_payee'].every((key) => Number.isSafeInteger(payment[key]) && payment[key] >= 0) && payment.amount_total > 0;
 /** The same as `transaction`, and never an error: one record that is broken doesn't hide the others. */
@@ -408,8 +421,8 @@ const byState = (found, state) => found.filter((one) => one.state === state).sor
 function together({ charges, visits = [], crews = [], unknown = [], unpaid = [], now }) {
   const add = (of) => sum(charges, of);
   const sums = { charged: add((c) => c.now.charged), back: add((c) => c.now.back), lost_to_banks: add((c) => c.now.dispute), back_beyond: add((c) => c.now.beyond), tax_pantopus: add((c) => c.now.tax), tax_crew: add((c) => (c.collector === 'pantopus' ? 0 : c.now.tax_all)), commission: add((c) => c.now.commission),
-    card_pantopus: add((c) => (c.card_by === 'crew' ? 0 : c.now.card_whole)), card_crew: add((c) => c.now.card), crew: add((c) => c.now.crew), credited: add((c) => c.now.credited), taken_back: add((c) => c.now.taken_back), crew_owes: add((c) => c.now.crew_owes), sent: sum(crews, (c) => c.sent), paid_out: sum(crews, (c) => c.paid_out) };
-  if (sums.charged - sums.back !== sums.tax_pantopus + sums.commission + sums.card_crew + sums.crew) throw new Error('the sums of the money check do not add up');
+    card_pantopus: add((c) => (c.card_by === 'crew' ? 0 : c.now.card_whole)), card_crew: add((c) => c.now.card), crew: add((c) => c.now.crew), unknown: add((c) => c.now.unknown), credited: add((c) => c.now.credited), taken_back: add((c) => c.now.taken_back), crew_owes: add((c) => c.now.crew_owes), sent: sum(crews, (c) => c.sent), paid_out: sum(crews, (c) => c.paid_out) };
+  if (sums.charged - sums.back !== sums.tax_pantopus + sums.commission + sums.card_crew + sums.crew + sums.unknown) throw new Error('the sums of the money check do not add up');
   const find = finder({ payment_id: null, booking_id: null, day_id: null, business_user_id: null }, now);
   for (const c of unknown) {
     const cents = c.captured - sum((c.refunds || []).filter((r) => r.status === 'succeeded'), (r) => r.amount);
