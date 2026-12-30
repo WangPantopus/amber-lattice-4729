@@ -88,7 +88,7 @@ async function answerCover(booking, day, operatorId, body = {}) {
   if (!body.on_duty && !note) throw invalid('Say when somebody is there, so that the crew can offer that.', 'note');
   if (rules.localInstant(offer.date, offer.window_end, day.timezone) <= DateTime.now()) throw refuse('OFFER_CLOSED', 'That time is over. The crew can offer another one.');
   const pilot = require('./pilot');
-  if (body.on_duty && pilot.binds(day) && pilot.isDay(offer.date) && !pilot.somebodyThere(day, offer.date)) throw refuse('NEEDS_DUTY', 'Name who is on duty that day first. Once they have accepted it, say yes here.');
+  if (body.on_duty && pilot.binds(day) && pilot.isDay(offer.date) && !pilot.dutyStands(day, offer.date)) throw refuse('NEEDS_DUTY', 'Name who is on duty that day first, and a backup. Once both have accepted, say yes here.');
   const sure = (q) => q.eq('proposal->case->offer->>id', offer.id).eq('proposal->case->offer->>status', 'checking').eq('problem_status', 'open');
   const answered = await bookings.transition(booking, [booking.status], { proposal: withCase(booking, { offer: { ...offer, status: body.on_duty ? 'open' : 'no_cover', cover: { by: operatorId, at: nowIso() }, ...(body.on_duty ? { sent_at: nowIso() } : {}) } }) }, sure);
   await store.addEvent({ day, booking: answered, actorUserId: operatorId, actorRole: 'operator', kind: 'return_cover', data: { offer_id: offer.id, on_duty: body.on_duty, ...(note ? { note } : {}) }, visibleTo: 'crew' });
@@ -193,7 +193,7 @@ async function answer(bookingId, who, body = {}) {
   }
   if (offer.kind === 'finish') {
     const pilot = require('./pilot');
-    if (pilot.binds(day) && !pilot.somebodyThere(day, offer.date)) throw refuse('NEEDS_DUTY', pilot.dutyText('home', offer.date));
+    if (pilot.binds(day) && !pilot.dutyStands(day, offer.date)) throw refuse('NEEDS_DUTY', pilot.dutyText('home', offer.date));
     const agreed = await bookings.transition(booking, [booking.status], { proposal: withCase(booking, { offer: { ...offer, status: 'accepted', answered_at: nowIso() },
       return: { status: 'booked', date: offer.date, window_start: offer.window_start, window_end: offer.window_end } }) }, sameOffer(offer));
     return heard(day, agreed, who, 'problem_offer_accepted', offer, `Come back ${visitText(offer)}`, 'The household agreed. Payment waits until you report it finished and they say it\'s right.');
