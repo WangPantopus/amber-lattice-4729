@@ -14,8 +14,15 @@ import type { StorefrontValue } from './Storefront';
 
 const TERMS = [30, 60, 90];
 const START = 'start';
-/** The day here, as a date field has it. */
-const dateIn = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toLocaleDateString('en-CA');
+/** A day at the shop, by its own clock, as a date field has it: near midnight it may be another one than here. */
+function dateIn(days: number, timeZone?: string) {
+  const at = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+  try {
+    return at.toLocaleDateString('en-CA', { timeZone });
+  } catch {
+    return at.toLocaleDateString('en-CA');
+  }
+}
 /** "$7", "7.5" and "7.50" in cents; null for what is no price. */
 function centsOf(typed: string): number | null {
   const plain = typed.replace(/[$,\s]/g, '');
@@ -97,8 +104,8 @@ export default function WatchItem({ item, store, soldOut, optionIds, ready, choi
     ) },
     ...(later ? [{ key: 'pickup' as const, words: soldOut ? 'It’s back, with a pickup time on a day I choose' : 'A pickup time opens on a day I choose', more: (
       <div>
-        <label htmlFor={`${id}-day`} className="mb-1 block text-xs text-app-text-secondary">The day you’d pick it up. The watch ends with it.</label>
-        <input id={`${id}-day`} type="date" value={day} min={dateIn(0)} max={dateIn(89)} onChange={(e) => setDay(e.target.value)} className="h-11 rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm" />
+        <label htmlFor={`${id}-day`} className="mb-1 block text-xs text-app-text-secondary">The day you’d pick it up, at the shop. The watch ends with it.</label>
+        <input id={`${id}-day`} type="date" value={day} min={dateIn(0, place?.timezone)} max={dateIn(89, place?.timezone)} onChange={(e) => setDay(e.target.value)} className="h-11 rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm" />
       </div>
     ) }] : []),
   ];
