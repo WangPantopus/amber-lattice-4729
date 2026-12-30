@@ -33,3 +33,10 @@ struct CrewDayPastDTO: Decodable, Hashable {
         case emptyText = "empty_text"
     }
 }
+
+/// The household's side of it: its yes to this crew alone, which it can take back any time.
+struct CrewDayHearAgainDTO: Decodable, Hashable {
+    @Kept var on: Bool
+    @Kept var title: String
+    @Kept var text: String
+}
