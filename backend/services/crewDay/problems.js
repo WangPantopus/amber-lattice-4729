@@ -144,6 +144,7 @@ async function operatorAction(bookingId, operatorId, body = {}) {
   if (open && accepting?.kind === 'lower_price' && accepting.status === 'accepted' && Date.parse(accepting.answered_at) > Date.now() - ACCEPTING_MS) {
     throw new CrewDayError(409, 'CHANGED', 'The household just accepted the crew\'s offer. Refresh to see how it settled.');
   }
+  if (body.action === 'cover') return require('./cases').answerCover(booking, day, operatorId, body);
   if (body.action === 'clear') {
     if (!note) throw invalid('Write a note for the crew.', 'note');
     return require('./stops').clear(booking, day, operatorId, note);

@@ -214,6 +214,12 @@ async function reminder(day, booking) {
 async function onTheWay(day, booking) {
   await household(day, booking, { type: visit('on_the_way'), title: `${await crewName(day)} is on the way`, body: `Expected ${rules.formatInstantWindow(booking.eta_start, booking.eta_end, day.timezone)}. Tell them when the gate is ready.`, mail: false });
 }
+/** The crew is late, and this home's hours stay what it agreed to: { minutes } late within them, or null when it can't come in them. */
+async function runningLate(day, booking, minutes) {
+  const hours = rules.formatWindow(booking.window_start, booking.window_end);
+  await household(day, booking, { type: visit('eta_changed'), title: minutes ? 'Your crew is running late' : 'Your crew may not make it today', mail: !minutes,
+    body: minutes ? `${await crewName(day)} is about ${minutes} minutes behind and still comes within ${hours}.` : `${await crewName(day)} is running late and can't come within ${hours}. They'll offer you another day. Your visit moves only if you say yes, and nothing is charged for a visit that wasn't made.` });
+}
 async function etaChanged(day, booking) {
   const when = booking.eta_start ? rules.formatInstantWindow(booking.eta_start, booking.eta_end, day.timezone) : rules.formatWindow(booking.window_start, booking.window_end);
   await household(day, booking, { type: visit('eta_changed'), title: 'New arrival time', body: `${await crewName(day)} now expects ${when}.`, mail: false });
@@ -679,5 +685,5 @@ async function problemOpened(day, booking) {
   await team('Crew Day problem to answer', day, { type: visit('problem_opened'), body: `${require('./problems').KINDS[booking.problem_kind]} on ${day.title}. Payment is paused for that home. Answer by ${by(booking.problem_due_at, day)}.` });
 }
 
-module.exports = { settled, linkForGuest, linkAgain, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
+module.exports = { settled, linkForGuest, linkAgain, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, runningLate, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
   homeJoined, walkUpJoined, walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };
