@@ -1,0 +1,157 @@
+'use strict';
+
+/**
+ * An order the shop brings itself (M44; the founder, December 28 and 30, 2026): whether it can be had, when, what it costs with its sales
+ * tax, and what is stored with the order. fulfillmentPrice.js adds up, orderAddress.js keeps the address, shared.orderTaxTerms checks the
+ * tax; this puts them together for orders.js and decides nothing they decide.
+ *
+ * Closed, and closed twice. Two answers have no source yet: how much tax and who collects it (taxDecision), and how far an address is
+ * from the shop (milesTo). Until both are given, and while no key keeps an address, no such order can be placed. Nothing here takes a
+ * missing answer for a yes, for zero, or for near enough.
+ *
+ * The shop's settings are `delivery` in commerce_settings: { enabled, fee_cents, free_from_cents, min_order_cents, max_miles,
+ * days: [{ weekday: 1 (Monday) to 7, from: '11:00', to: '13:00' }], notice_minutes }.
+ */
+
+const crypto = require('crypto');
+const { DateTime } = require('luxon');
+const shared = require('../businessMoney/shared');
+const fulfillment = require('./fulfillmentPrice');
+const orderAddress = require('./orderAddress');
+
+const MINUTE = 60 * 1000;
+const DAYS_AHEAD = 14;
+const TERMS_VERSION = 1;
+const MODE = 'local_delivery';
+const fail = (status, code, message, extra = {}) => Object.assign(new Error(message), { statusCode: status, code, ...extra });
+
+/**
+ * The two answers that come from elsewhere. Each gets what it needs and answers null for "not known".
+ *  taxDecision({ order, lines, destination }) - the shared contract's decision for exactly this order, with its tax_cents and total_cents.
+ *  milesTo({ location, address }) - the way from the shop's own place, in miles.
+ */
+const sources = { taxDecision: async () => null, milesTo: async () => null };
+
+/** Which way a request asks for: 'pickup' or 'local_delivery'. Shipping isn't offered. */
+function asked(body) {
+  const mode = body?.fulfillment_mode;
+  if (mode === undefined || mode === null || mode === 'pickup') return 'pickup';
+  if (mode === MODE) return MODE;
+  throw fail(400, 'VALIDATION', 'Choose how you want to get it.', { field: 'fulfillment_mode' });
+}
+
+const CLOSED = { status: 409, code: 'DELIVERY_UNAVAILABLE', message: "This shop isn't delivering right now. You can pick it up instead.", details: { reason: 'closed' } };
+const REFUSALS = {
+  closed: () => CLOSED,
+  item_not_deliverable: (way, names) => ({ ...CLOSED, message: `${names.join(', ')} can't be delivered. Pick it up instead, or take it out of your bag.` }),
+  below_minimum: (way) => ({ ...CLOSED, message: `Delivery starts at ${shared.money(way.minOrderCents)}. Add ${shared.money(way.missing)} more, or pick it up instead.` }),
+  too_far: (way) => ({ ...CLOSED, message: `That address is outside the ${way.miles} miles this shop delivers to. You can pick it up instead.` }),
+  distance_unknown: () => ({ ...CLOSED, message: "We couldn't tell whether this shop delivers to that address. Check it, or pick it up instead." }),
+  tax_undecided: () => ({ ...CLOSED, message: "We can't work out the sales tax for that address yet, so it can't be delivered. You can pick it up instead." }),
+  time: () => ({ status: 409, code: 'SLOT_UNAVAILABLE', message: 'That delivery time is no longer available. Choose another time.' }),
+};
+const refusal = (reason, ...given) => ({ ...REFUSALS[reason](...given), details: { reason } });
+const refused = (one) => fail(one.status, one.code, one.message, { details: one.details });
+
+const whole = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/**
+ * What the shop set for bringing orders, or null while it doesn't bring any: any part of it that can't be read means it doesn't.
+ * { feeCents, freeFromCents, minOrderCents, miles, days, noticeMinutes }
+ */
+function wayOf(ctx) {
+  const raw = ctx.profile?.commerce_settings?.delivery;
+  const price = fulfillment.waysOf({ delivery: raw }).local_delivery;
+  if (!price || !ctx.settings.ordering_enabled || !whole(raw.max_miles, 1, 50)) return null;
+  const days = Array.isArray(raw.days) ? raw.days : [];
+  if (!days.length || days.length > 21 || !days.every((d) => whole(d?.weekday, 1, 7) && CLOCK.test(d.from) && CLOCK.test(d.to) && d.from < d.to)) return null;
+  const notice = raw.notice_minutes === undefined || raw.notice_minutes === null ? 24 * 60 : raw.notice_minutes;
+  if (!whole(notice, 60, 7 * 24 * 60)) return null;
+  return { ...price, miles: raw.max_miles, days, noticeMinutes: notice };
+}
+
+/** Whether this shop brings orders at this moment. */
+const isOpen = (ctx) => Boolean(wayOf(ctx) && orderAddress.configured() && ctx.settings.prepaid_enabled && ctx.payoutReady);
+
+// ── When ─────────────────────────────────────────────────────
+
+const text = (start, end) => {
+  const half = start.toFormat('a') === end.toFormat('a') ? 'h:mm' : 'h:mm a';
+  return `${start.toFormat('ccc, LLL d')} · ${start.toFormat(half)}–${end.toFormat('h:mm a')}`;
+};
+
+/**
+ * The times somebody can choose now, soonest first: [{ scheduled_for_at, pickup_window_end_at, order_by, text, order_by_text }]. Until its
+ * notice, and never so late that the shop couldn't answer and prepare it anymore. Days are the shop's own, where it is.
+ */
+function times({ way, settings, location, prepMinutes, nowMs = Date.now() }) {
+  if (!location?.timezone) return [];
+  const ahead = Math.max(way.noticeMinutes, settings.accept_timeout_minutes + prepMinutes) * MINUTE;
+  const today = DateTime.fromMillis(nowMs, { zone: location.timezone, locale: 'en-US' }).startOf('day');
+  if (!today.isValid) return [];
+  const out = [];
+  for (let i = 0; i <= DAYS_AHEAD; i += 1) {
+    const day = today.plus({ days: i });
+    for (const one of way.days.filter((d) => d.weekday === day.weekday)) {
+      const [start, end] = [one.from, one.to].map((clock) => day.set({ hour: Number(clock.slice(0, 2)), minute: Number(clock.slice(3)) }));
+      const by = start.minus({ milliseconds: ahead });
+      if (by.toMillis() <= nowMs || end <= start) continue;
+      out.push({ scheduled_for_at: start.toUTC().toISO(), pickup_window_end_at: end.toUTC().toISO(), timezone: location.timezone, text: text(start, end),
+        order_by: by.toUTC().toISO(), order_by_text: by.toFormat("ccc, LLL d 'at' h:mm a") });
+    }
+  }
+  return out.sort((a, b) => (a.scheduled_for_at < b.scheduled_for_at ? -1 : 1));
+}
+
+/** The time a request asks for, if it can be had: { slot } or { refusal }. */
+function check({ want, ...rest }) {
+  const slot = want && times(rest).find((t) => Date.parse(t.scheduled_for_at) === want.startMs && (want.endMs === null || Date.parse(t.pickup_window_end_at) === want.endMs));
+  return slot ? { slot } : { refusal: refusal('time') };
+}
+
+// ── What it costs ────────────────────────────────────────────
+
+/**
+ * What pricing.price() asks for a bag that is brought: { feeCents, chargesCents, taxCents, taxKnown, terms, taxTerms, price, refusal }.
+ * `address`: checked, or null while nobody has given one. Without a decision about the tax there is none (taxKnown false), never zero.
+ */
+function pricer({ ctx, way, location, address, day }) {
+  return async ({ lines, subtotalCents, discountCents, saleCents, tipCents }) => {
+    const price = fulfillment.priceWay({ mode: MODE, way, lines, saleCents, taxCents: 0, tipCents });
+    const out = { feeCents: price.fee_cents, chargesCents: price.big_items_cents, taxCents: 0, taxKnown: false, taxTerms: null, price, refusal: null,
+      terms: { version: TERMS_VERSION, mode: MODE, fee_cents: way.feeCents, free_from_cents: way.freeFromCents, eligible_cents: price.eligible_cents } };
+    if (!price.available) {
+      out.refusal = price.reason === 'below_minimum' ? refusal('below_minimum', { ...way, missing: price.to_minimum_cents })
+        : refusal('item_not_deliverable', way, [...new Set(lines.filter((l) => price.blocked_item_ids.includes(l.catalog_item_id)).map((l) => l.name))]);
+    }
+    if (!address) return out;
+    const miles = await sources.milesTo({ location, address }).catch(() => null);
+    if (!Number.isFinite(miles) || miles < 0) { out.refusal = out.refusal || refusal('distance_unknown'); return out; }
+    if (miles > way.miles) { out.refusal = out.refusal || refusal('too_far', way); return out; }
+    // A new number for every decision: another bag, discount, tip or address never meets an earlier one.
+    const order = { quote_id: crypto.randomUUID(), business_user_id: ctx.business.id, location_id: location.id, order_day: day, payment_mode: 'prepaid', fulfillment_mode: MODE,
+      subtotal_cents: subtotalCents, discount_cents: discountCents, fulfillment_fee_cents: out.feeCents, item_charges_cents: out.chargesCents, tip_cents: tipCents };
+    const decision = await sources.taxDecision({ order: { ...order }, lines, destination: address }).catch(() => null);
+    const tax = decision?.tax_cents;
+    const terms = whole(tax, 0, 100000000) ? shared.orderTaxTerms({ ...order, tax_cents: tax,
+      total_cents: subtotalCents - discountCents + out.feeCents + out.chargesCents + tipCents + tax }, decision) : null;
+    if (!terms) { out.refusal = out.refusal || refusal('tax_undecided'); return out; }
+    return { ...out, taxCents: tax, taxKnown: true, taxTerms: terms };
+  };
+}
+
+/** What an order for this bag stores beside its amounts. Only for a priced one that nothing stands in the way of. */
+function orderKeys(bring) {
+  return { fulfillment_mode: MODE, fulfillment_fee_cents: bring.feeCents, item_charges_cents: bring.chargesCents, fulfillment_terms: bring.terms, tax_terms: bring.taxTerms };
+}
+
+/** What a bag shows of it. No amount that isn't known, and never the address. */
+function view(bring, slots) {
+  const { price } = bring;
+  return { mode: MODE, available: bring.refusal === null, reason: bring.refusal?.details.reason || null, fee_cents: price.fee_cents, fee_text: price.fee_text, is_free: price.is_free,
+    free_from_cents: price.free_from_cents, eligible_cents: price.eligible_cents, remaining_cents: price.remaining_cents, remaining_text: price.remaining_text,
+    to_minimum_cents: price.to_minimum_cents, blocked_item_ids: price.blocked_item_ids, tax_known: bring.taxKnown, times: slots };
+}
+
+module.exports = { MODE, sources, asked, wayOf, isOpen, times, check, pricer, orderKeys, view, refusal, refused };

@@ -56,18 +56,46 @@ function checked(body) {
   return Object.fromEntries(Object.entries(out).filter(([, value]) => value));
 }
 
-/** Keeps this address with an order that is still on its way to the shop. The order's own one is replaced; a cleared one never is. */
-async function keep(order, body) {
+/** Keeps this address with an order that is still on its way to the shop. The order's own one is replaced; a cleared one never is. `only`: not where it has one (false then). */
+async function keep(order, body, { only = false } = {}) {
   const address = checked(body);
   const text = configured() ? sealed().seal(JSON.stringify(address), order.id) : null;
   if (!text) throw fail(503, 'ADDRESS_UNAVAILABLE', "We can't keep an address safely right now. Choose pickup, or try again later.");
-  const { data, error } = await supabaseAdmin.from('BusinessOrder').update({ address_sealed: text, address_state: address.state })
-    .eq('id', order.id).in('status', ['pending_payment', 'placed']).is('address_cleared_at', null).select('id').maybeSingle();
+  let write = supabaseAdmin.from('BusinessOrder').update({ address_sealed: text, address_state: address.state })
+    .eq('id', order.id).in('status', ['pending_payment', 'placed']).is('address_cleared_at', null);
+  if (only) write = write.is('address_sealed', null);
+  const { data, error } = await write.select('id').maybeSingle();
   if (error) {
     logger.warn('orderAddress.not_kept', { orderId: order.id, code: error.code });
     throw fail(503, 'ADDRESS_UNAVAILABLE', "We couldn't keep the address. Please try again in a moment.");
   }
+  if (!data && only) return false;
   if (!data) throw fail(409, 'ORDER_MOVED_ON', 'This order has already moved on.');
+  return true;
+}
+
+/**
+ * Whether a repeated request names the address its order was placed for. One that was cleared, or never kept because the first try stopped
+ * in between, can't be told apart any more: the state is all that is left to compare. Throws when it can't be opened: never a guess.
+ */
+function same(row, body) {
+  const address = checked(body);
+  if (!row.address_sealed) return !row.address_state || row.address_state === address.state;
+  const kept = opened(row);
+  const text = (one) => JSON.stringify(Object.keys(one).sort().map((key) => [key, String(one[key]).toLowerCase()]));
+  return text(kept) === text(address);
+}
+
+/**
+ * keep() for an order that has none yet, where two copies of one request may be at it at once: the first one's stands. Answers false when
+ * the order already goes somewhere else.
+ */
+async function keepFirst(order, body) {
+  const row = await fresh(order.id);
+  if (!row) throw fail(404, 'NOT_FOUND', 'Not found');
+  if (row.address_sealed) return same(row, body);
+  if (await keep(order, body, { only: true })) return true;
+  return same(await fresh(order.id), body);
 }
 
 // ── Who sees it ──────────────────────────────────────────────
@@ -174,4 +202,4 @@ async function forget(userId) {
   return (data || []).length;
 }
 
-module.exports = { COLUMNS, configured, checked, keep, without, outline, forBuyer, forShop, forSupport, hold, sweep, forget };
+module.exports = { COLUMNS, configured, checked, keep, keepFirst, same, without, outline, forBuyer, forShop, forSupport, hold, sweep, forget };
