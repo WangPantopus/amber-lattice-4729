@@ -31,7 +31,7 @@ const homesText = (n) => `${n} ${n === 1 ? 'home' : 'homes'}`;
 
 // ── What this crew's own days show ─────────────────────────────
 
-/** Pure: from finished days [{ day, rows, events }]: { days, minutes_at, minutes_between, failed, back }. What can't be told is null. */
+/** Pure: from finished days [{ day, rows, events }]: { days, minutes_at, minutes_between, least_minutes_at (its quickest day), failed, back }, and which days with how many homes, from which date on. What can't be told is null. */
 function learnedFrom(days) {
   const sum = (list) => list.reduce((total, one) => total + one, 0);
   const at = days.map(({ day, rows }) => ({ minutes: worth.atHomes(rows, day), homes: worth.worked(rows).length })).filter((one) => one.minutes !== null);
@@ -41,7 +41,8 @@ function learnedFrom(days) {
   const paid = days.flatMap(({ rows }) => rows.filter((b) => b.paid_at));
   const off = (b) => (b.line_items || []).filter((item) => item.kind === 'credit').reduce((total, item) => total - item.price_cents, 0);
   const asked = sum(paid.map((b) => b.price_cents + off(b)));
-  return { days: days.length, minutes_at: at.length >= LEARN.least ? sum(at.map((one) => one.minutes)) / sum(at.map((one) => one.homes)) : null, minutes_between: ways.length >= LEARN.least ? sum(ways.map((one) => one.minutes)) / sum(ways.map((one) => one.ways)) : null,
+  return { days: days.length, since: days.map(({ day }) => day.service_date).sort()[0], day_ids: days.map(({ day }) => day.id), homes_of: Object.fromEntries(days.map(({ day, rows }) => [day.id, worth.worked(rows).length])),
+    least_minutes_at: at.length >= LEARN.least ? Math.min(...at.map((one) => one.minutes / one.homes)) : null, minutes_at: at.length >= LEARN.least ? sum(at.map((one) => one.minutes)) / sum(at.map((one) => one.homes)) : null, minutes_between: ways.length >= LEARN.least ? sum(ways.map((one) => one.minutes)) / sum(ways.map((one) => one.ways)) : null,
     failed: done + failed ? failed / (done + failed) : 0, back: asked ? sum(paid.map((b) => off(b) + (b.refunded_cents || 0))) / asked : null };
 }
 
@@ -122,14 +123,14 @@ async function wanting(day, room) {
 async function dayOf(day, rows, reader, learnedOf) {
   const reads = require('./reads');
   const card = reads.dayCard(day, rows.filter((b) => !rules.asking(b)));
-  const places = Math.max(0, day.capacity - card.committed);
+  const places = require('./places').leftOf(day, card.committed);
   const { free, longest } = reads.freeOn(day, rows);
   const enough = day.minutes_per_home ? longest >= day.minutes_per_home : null;
   const fits = places > 0 && enough !== false;
   const waiting = rows.filter((b) => b.status === 'waitlisted').length;
   const quietly = (what, promise, otherwise) => promise.catch((err) => { logger.warn('crewDay.grow_unread', { crewDayId: day.id, what, error: err.message }); return otherwise; });
   const [wanted, invitable, knows] = await Promise.all([quietly('interest', wanting(day, require('./fits').roomFor(places, day.minutes_per_home ? free : null, day.minutes_per_home)), { text: null }), reader.canEdit ? require('./hearAgain').count(day) : 0, reader.seesMoney && fits ? quietly('learned', learnedOf(day.service), null) : null]);
-  const canAdd = Boolean(reader.canEdit && waiting && !places && enough && day.capacity < rules.CAPACITY.max);
+  const canAdd = Boolean(reader.canEdit && waiting && !places && enough && !day.pilot?.places?.wanted && day.capacity < rules.CAPACITY.max);
   // On a full day free minutes only say something to who could add a place.
   const time = day.minutes_per_home && (places || canAdd);
   return {
@@ -168,4 +169,4 @@ async function page(businessId, userId) {
   return { days, paid_routes: paid, more_text: all.length > DAYS_SHOWN ? `These are your next ${DAYS_SHOWN} days.` : null, empty_text: days.length ? null : 'None of your coming days takes more homes right now. When you open one, what you can still do for it shows here.' };
 }
 
-module.exports = { page, learnedFrom };
+module.exports = { page, learned, learnedFrom };

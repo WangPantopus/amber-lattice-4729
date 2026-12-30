@@ -41,6 +41,9 @@ const waits = (b) => ON_ROUTE.includes(b.status) && !b.started_at && !b.missed_a
 /** Asked, and it can still answer. */
 const live = (b, now = Date.now()) => askOf(b)?.state === 'offered' && waits(b) && Date.parse(askOf(b).due_at) > now;
 const local = (at, day) => at.setZone(day.timezone);
+/** The question can be about an earlier time too: said by the offer itself. */
+const laterOr = (asked) => (asked.offer?.early ? 'earlier' : 'later');
+const lateOr = (asked) => (asked.offer?.early ? 'They could come earlier.' : 'They\'re running late.');
 const hoursOf = (offer) => rules.formatWindow(offer.window_start, offer.window_end);
 const agreedText = (b) => rules.formatWindow(b.window_start, b.window_end);
 const count = (n) => (n === 1 ? '1 home' : `${n} homes`);
@@ -201,7 +204,22 @@ function preview(day, rows, now = Date.now()) {
   }) };
 }
 
+/** Why a home can't be asked about an earlier time now, for the crew. */
+function whyNotEarlier(b, day, start, end, now) {
+  if (!pilot.withinHours(local(start, day), local(end, day))) return `For now, visits are ${pilot.hoursText(b.service_date)}.`;
+  if (require('./askDate').waiting(b) || rules.extraOpen(b) || rules.stopped(b)) return 'It has something else to answer first.';
+  if (local(start, day).minus({ minutes: BEFORE_MINUTES }).toMillis() - now < LEAST_MINUTES * 60000) return 'There isn\'t enough time left to ask it about coming earlier.';
+  return 'It was asked about other times today already.';
+}
+
 /** "On our way" with an arrival outside the hours a home agreed to: it is asked or told, and the crew reads which (409). */
+async function earlyOnTheWay(b, day, userId, start, end) {
+  const asked = mayAsk(b, day, start, end, Date.now());
+  const from = rules.formatTime(rules.localInstant(b.service_date, b.window_start, day.timezone).toISO(), day.timezone);
+  if (!asked) throw new CrewDayError(409, 'OUTSIDE_WINDOW', `This home agreed to ${agreedText(b)}, so it expects you from ${from}. ${whyNotEarlier(b, day, start, end, Date.now())}`, { field: 'eta_start', kind: 'early', asked_until_text: null, next: null });
+  if (!asked.same) await ask(b, day, userId, { ...asked, offer: { ...asked.offer, early: true } });
+  throw new CrewDayError(409, 'HOME_ASKED', `This home agreed to ${agreedText(b)}. We asked whether ${hoursOf(asked.offer)} is fine. Until it says yes, it expects you from ${from}.`, { field: 'eta_start', kind: 'asked', asked_until_text: rules.formatTime(asked.due_at, day.timezone), next: null });
+}
 async function outsideOnTheWay(b, day, userId, start, end) {
   const now = Date.now();
   const asked = mayAsk(b, day, start, end, now);
@@ -253,12 +271,12 @@ function view(b, day, side, { crewName = 'The crew' } = {}) {
   const base = { id: asked.id, kind: 'date', by: 'crew', state, note: null, crew_note: null, dates: [], offer: state === 'offered' ? { ...asked.offer, text: `Today, ${later}` } : null, card: null, answer_text: null, ends_text: null, text: null, actions: [] };
   if (state === 'offered') {
     const until = rules.formatTime(asked.due_at, day.timezone);
-    return home ? { ...base, title: `Can ${crewName} come ${later} today?`, text: `They're running late. Nothing changes unless you say yes: without an answer your visit stays ${first}.`, ends_text: `Answer by ${until}.`,
+    return home ? { ...base, title: `Can ${crewName} come ${later} today?`, text: `${lateOr(asked)} Nothing changes unless you say yes: without an answer your visit stays ${first}.`, ends_text: `Answer by ${until}.`,
       actions: [{ key: 'yes', label: `Come ${later}`, style: 'primary' }, { key: 'no', label: `Keep ${first}`, style: 'secondary' }] }
       : { ...base, title: `Asked whether ${later} is fine`, text: `Until it says yes, its visit stays ${first}.`, ends_text: `It answers by ${until}.` };
   }
   const answers = { answered: home ? `The crew comes ${later}.` : `It said yes: ${later}.`, refused: home ? `You kept ${first}.` : `It keeps ${first}. If you can't make it, offer another day.`, ended: home ? `Your visit stays ${first}.` : `No answer. Its visit stays ${first}. If you can't make it, offer another day.` };
-  return { ...base, title: home ? 'Your crew asked to come later' : 'You asked to come later', answer_text: answers[state] };
+  return { ...base, title: home ? `Your crew asked to come ${laterOr(asked)}` : `You asked to come ${laterOr(asked)}`, answer_text: answers[state] };
 }
 
-module.exports = { CHOICES, askOf, live, kindOf, runningLate, preview, outsideOnTheWay, answerHome, endUnanswered, view, inTime };
+module.exports = { earlyOnTheWay, laterOr, lateOr, CHOICES, askOf, live, kindOf, runningLate, preview, outsideOnTheWay, answerHome, endUnanswered, view, inTime };

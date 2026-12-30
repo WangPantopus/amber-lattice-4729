@@ -30,6 +30,7 @@ const late = require('../services/crewDay/late');
 const statement = require('../services/crewDay/statement');
 const results = require('../services/crewDay/results');
 const grow = require('../services/crewDay/grow');
+const worthIt = require('../services/crewDay/worthIt');
 const messages = require('../services/crewDay/messages');
 const problems = require('../services/crewDay/problems');
 const cases = require('../services/crewDay/cases');
@@ -46,6 +47,7 @@ const paidRoutes = require('../services/crewDay/paidRoutes');
 const requests = require('../services/crewDay/requests');
 
 const router = express.Router();
+router.use(require('../services/crewDay/photoGone').refuseGone);
 
 const limiter = (name, windowMs, limit) => rateLimit({ windowMs, limit, standardHeaders: 'draft-7', legacyHeaders: false, keyGenerator: (req) => `crew-day-${name}:${clientIpKey(req)}`,
   message: { error: 'Too many tries from here. Please wait a few minutes and try again.', code: 'TOO_MANY_REQUESTS' } });
@@ -66,7 +68,7 @@ router.get('/public/:code', previewLimiter, optionalAuth, answer('invitation', (
 router.post('/public/:code/opened', previewLimiter, answer('opened', async (req) => { await reads.countOpening(req.params.code); return { ok: true }; }));
 router.post('/public/:code/quote', previewLimiter, optionalAuth, answer('quote', (req) => bookings.quote(req.params.code, req.body, req.user)));
 // The open days a crew chose to be found by, on its page.
-router.get('/public/business/:businessId', previewLimiter, optionalAuth, answer('business_days', async (req) => ({ days: await reads.forBusiness(req.params.businessId, req.user?.id) })));
+router.get('/public/business/:businessId', previewLimiter, optionalAuth, answer('business_days', async (req, res) => { res.set('Cache-Control', 'no-store'); return { days: await reads.forBusiness(req.params.businessId, req.user?.id) }; }));
 
 /** What a household gets back: its page; a guest's comes with its private link's token. */
 async function page(booking, { withToken = false } = {}) {
@@ -157,7 +159,7 @@ router.post('/visits/:id/problem', visit('problem', (id, who, body) => problems.
 router.post('/visits/:id/problem-answer', visit('problem_answer', (id, who, body) => cases.answer(id, who, body)));
 router.post('/visits/:id/problem-withdraw', visit('problem_withdraw', (id, who) => cases.withdraw(id, who)));
 router.post('/visits/:id/problem-appeal', visit('problem_appeal', (id, who, body) => cases.appealByHousehold(id, who, body)));
-router.put('/visits/:id/photos', visit('photos', (id, who, body) => bookings.requestPhotos(id, who, body.photo_paths)));
+router.put('/visits/:id/photos', visit('photos', (id, who, body) => bookings.requestPhotos(id, who, body.photo_paths, body.covered === true)));
 router.post('/visits/:id/hear-again', visit('hear_again', async (id, who, body) => { const { booking, day } = await own(id, who); return hearAgain.set(booking, day, body); }));
 router.post('/visits/:id/reminder', visit('reminder', async (id, who, body) => { const { booking, day } = await own(id, who); return season.set(booking, day, body); }));
 router.patch('/visits/:id', visit('remind', async (id, who, body) => { const { booking, day } = await own(id, who); return season.set(booking, day, { on: Boolean(body.remind_next_season) }); }));
@@ -175,6 +177,7 @@ const onePhoto = (req, res, next) => photoUpload.single('photo')(req, res, (err)
 });
 router.post('/visits/:id/uploads', onePhoto, answer('visit_upload', (req) => dayOf.upload(req.params.id, { who: req.who,
   purpose: req.body?.purpose === 'problem' ? 'problem' : 'request', buffer: req.file?.buffer }), 201));
+router.post('/visits/:id/uploads/left-out', answer('visit_photo_left_out', (req) => dayOf.leaveOut(req.params.id, { who: req.who, path: req.body?.path })));
 // A guest signs in with the same email address and keeps the visit in the account.
 router.post('/claim', verifyToken, answer('claim', async (req) => {
   const token = String(req.headers['x-crew-day-token'] || '');
@@ -217,6 +220,8 @@ router.post('/:id/dismiss', verifyToken, answer('dismiss', (req) => bookings.dis
 
 router.get('/business/:businessId', verifyToken, answer('crew_list', (req) => reads.crewList(req.params.businessId, req.user.id)));
 router.get('/business/:businessId/grow', verifyToken, answer('crew_grow', (req) => grow.page(req.params.businessId, req.user.id)));
+// Whether the discount is worth it to the crew: for the form as it stands, or a day that exists. Keeps nothing.
+router.post('/business/:businessId/worth', verifyToken, answer('crew_worth_form', (req) => worthIt.ofForm(req.params.businessId, req.user.id, req.body || {})));
 router.get('/business/:businessId/results/seasons', verifyToken, answer('crew_seasons', (req) => results.seasons(req.params.businessId, req.user.id)));
 router.get('/business/:businessId/results', verifyToken, answer('crew_results', (req) => results.list(req.params.businessId, req.user.id, req.query.before)));
 router.get('/business/:businessId/jobs', verifyToken, answer('crew_jobs', (req) => days.jobsOn(req.params.businessId, req.user.id, req.query.date, req.query)));
@@ -234,6 +239,7 @@ router.get('/:id/past-customers', verifyToken, answer('past_customers', (req) =>
 router.get('/:id/crew', verifyToken, answer('crew_day', (req) => reads.crewDay(req.params.id, req.user.id)));
 // Every dollar of the day by home, for whoever may see money there, and the same as a file.
 // How a day went, with what it cost the crew: its own word, for the crew alone.
+router.get('/:id/worth', verifyToken, answer('crew_worth', (req) => worthIt.ofDay(req.params.id, req.user.id)));
 router.get('/:id/result', verifyToken, answer('crew_result', (req) => results.ofDay(req.params.id, req.user.id)));
 router.put('/:id/own-costs', verifyToken, answer('own_costs', async (req) => results.ofDay(await results.setCosts(req.params.id, req.user.id, req.body || {}), req.user.id)));
 router.get('/:id/statement', verifyToken, answer('crew_statement', async (req) => ({ statement: (await statement.read(req.params.id, req.user.id)).statement })));
@@ -280,6 +286,8 @@ router.post('/homes/:id/start', verifyToken, home('start', (id, userId) => dayOf
 router.post('/homes/:id/cant-get-in', verifyToken, home('cant_get_in', (id, userId, body) => dayOf.cantGetIn(id, userId, body)));
 router.post('/homes/:id/stop', verifyToken, answer('home_stop', async (req) => {
   const { booking, sent } = await stops.stop(req.params.id, req.user.id, req.body || {});
+  // A stop never waits for its photos. Without some of them it says so, in the words both phones show.
+  if (req.photosLeftOut && sent.taken !== 'again') sent.text = `${sent.text} ${require('../services/crewDay/photoGone').leftOutText(req.photosLeftOut, Boolean(booking?.started_at))}`;
   // Whoever is off the route by now reads the answer to the stop, not the home.
   return { home: booking ? await reads.crewHomePage(req.params.id, req.user.id) : null, stop_sent: sent };
 }));
@@ -290,6 +298,7 @@ router.post('/homes/:id/done', verifyToken, home('done', (id, userId, body) => d
 router.post('/homes/:id/problem-answer', verifyToken, home('problem_answer', (id, userId, body) => cases.propose(id, userId, body)));
 router.post('/homes/:id/problem-done', verifyToken, home('problem_done', (id, userId, body) => cases.returned(id, userId, body)));
 router.post('/homes/:id/problem-appeal', verifyToken, home('problem_appeal', (id, userId, body) => cases.appealByCrew(id, userId, body)));
+router.post('/homes/:id/uploads/left-out', verifyToken, answer('home_photo_left_out', (req) => dayOf.leaveOut(req.params.id, { crewUserId: req.user.id, path: req.body?.path })));
 router.post('/homes/:id/uploads', verifyToken, onePhoto, answer('home_upload', (req) => dayOf.upload(req.params.id, { crewUserId: req.user.id, purpose: ['extra', 'answer'].includes(req.body?.purpose) ? req.body.purpose : 'done', buffer: req.file?.buffer }), 201));
 
 module.exports = router;
