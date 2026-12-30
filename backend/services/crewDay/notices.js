@@ -224,7 +224,12 @@ async function dayConfirmed(day, booking) {
   await household(day, booking, { type: visit('confirmed'), title: `It's happening: ${day.title}`, body: `${await crewName(day)} confirmed the day at your ${m(booking.price_cents)} price. It stays the same if anyone else cancels.`, button: 'See your visit' });
 }
 async function holdFailed(day, booking) {
-  await household(day, booking, { type: visit('card_problem'), title: 'Your card needs attention', body: `${booking.hold_failure === again.WHY.ended ? `Your bank ended the hold of ${m(booking.price_cents)} on ${cards.label(booking)} before the visit.` : `We couldn't hold ${m(booking.price_cents)} on ${cards.label(booking)}.`} Update your card by ${by(booking.hold_fix_by, day)} to keep your spot. Nothing was charged.`, button: 'Update your card' });
+  if (booking.hold_failure === again.LOST) {
+    await household(day, booking, { type: visit('card_problem'), title: 'Please confirm your card again', button: 'Confirm your card',
+      body: `We couldn't keep the hold of ${m(booking.price_cents)} on ${cards.label(booking)}. Nothing was charged. Please confirm your card again by ${by(booking.hold_fix_by, day)} to keep your spot.` });
+    return;
+  }
+  await household(day, booking, { type: visit('card_problem'), title: 'Your card needs attention', body: `We couldn't hold ${m(booking.price_cents)} on ${cards.label(booking)}. Update your card by ${by(booking.hold_fix_by, day)} to keep your spot. Nothing was charged.`, button: 'Update your card' });
 }
 async function reminder(day, booking) {
   const when = booking.service_date === rules.todayIn(day.timezone) ? 'today' : 'tomorrow';
@@ -589,11 +594,12 @@ async function season(booking, { crew: by, day, stopToken }) {
     : [`${name} has no Crew Day near you right now. ${guest ? '' : 'You can ask for one. '}Nothing is booked for you.`, guest ? 'How a Crew Day works' : 'Ask for a Crew Day', guest ? '/crew-day' : '/app/crew-days/ask'];
   const letter = { subject: title, lead: body, fact: `${rules.SERVICES[booking.day.service]?.label || 'Crew Day'}, last done ${rules.formatDay(booking.service_date, { long: true })}`, button, link, why: 'You asked us to remind you.',
     stop: { label: 'Stop reminders', path: `/crew-day/visit/stop/${stopToken}`, post: `/api/crew-days/hear-again/stop/${stopToken}` } };
-  if (guest) return Boolean(await queueEmail(() => stopMail.send(booking.contact_email, letter)));
+  // Only a clear yes counts: what the queue answers for a letter that failed is none.
+  if (guest) return await queueEmail(() => stopMail.send(booking.contact_email, letter)) === true;
   const told = await notify([booking.household_user_id], { type: 'crew_day_season', title, body, link, metadata: { booking_id: booking.id }, key: `crew-day-season:${booking.id}` });
   // One of the two is enough: a notice that couldn't be made doesn't keep the email back.
   const mailed = await queueEmail(async () => { let sent = false; for (const to of await addressesOf([booking.household_user_id])) sent = await stopMail.send(to, letter) || sent; return sent; }); // eslint-disable-line no-await-in-loop
-  return told.length > 0 || Boolean(mailed);
+  return told.length > 0 || mailed === true;
 }
 
 /** To a past customer who asked to hear when this crew is back (./hearAgain.js), an account or a guest. */
@@ -777,6 +783,13 @@ async function reviewNeeded(day, { businessName }) {
 async function requestNew(request, told) {
   await team(told ? 'A street asked for a Crew Day' : 'A street needs a crew', request, { type: visit('request_new'), body: `${request.title}, ${monthsText(request.request_months)}. ${told ? `${told} local ${told === 1 ? 'crew was' : 'crews were'} told.` : 'No local crew on Pantopus does this yet, so nobody was told. It needs one found.'}` });
 }
+/** A hold that was lost, whose bank says that it took the money (`taken` cents), or says nothing. For whoever runs Crew Days: the home reads it on its page. */
+async function holdUnknown(day, booking, taken) {
+  const where = `The visit on ${onDate(booking.service_date)}, ${day.title}, for ${rules.formatReceipt(booking.price_cents)} (visit ${booking.id})`;
+  await team(taken ? 'A Crew Day card was charged, and our record says it wasn\'t' : 'A bank doesn\'t answer about a Crew Day hold', day, { type: visit('charge_stuck'),
+    body: taken ? `${where}: the bank has taken ${rules.formatReceipt(taken)}. Our own record says that the hold ended. Nothing goes back by itself, and no other card is asked. Look at the payment and decide.`
+      : `${where}: its hold is lost, and for half an hour the bank hasn't said whether anything of it stands. No crew sets off to it. It is asked again every ten minutes.` });
+}
 async function chargeStuck(day, booking, why) {
   await team('Crew Day charge stuck', day, { type: visit('charge_stuck'), body: `A finished home on ${day.title} couldn't be charged after three tries, and not because of its card (${String(why).slice(0, 160)}). It is tried again every six hours.` });
 }
@@ -785,7 +798,7 @@ async function problemOpened(day, booking) {
 }
 
 module.exports = {
-  dateWaits, settled, addressNote, linkForGuest, linkAgain, linkRenewed, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn,
+  holdUnknown, dateWaits, settled, addressNote, linkForGuest, linkAgain, linkRenewed, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn,
   extraProposed, extraReminder, extraEnded, extraNoted, alarm, dutyWanted, dutyAsked, dutyStands, dutyOff, dutyCalledOff, dutyGone, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, homeJoined, walkUpJoined,
   walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding,
   refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered,

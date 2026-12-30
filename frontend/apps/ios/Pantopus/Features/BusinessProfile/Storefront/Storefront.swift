@@ -70,6 +70,8 @@ struct Storefront: Hashable {
         let id: String
         let name: String
         let address: String?
+        /// Where its clock is, when it says so.
+        var timezone: String?
     }
 
     let commerce: StorefrontCommerceDTO

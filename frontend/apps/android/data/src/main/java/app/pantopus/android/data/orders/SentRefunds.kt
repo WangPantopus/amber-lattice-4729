@@ -18,6 +18,8 @@ data class SentRefund(
     val askId: String? = null,
     /** What was refunded already, as it was on the screen; null where the order didn't say. */
     val expectedCents: Int? = null,
+    /** What the shop chose about the reward the customer used; null where the sheet didn't ask. */
+    val giveRewardBack: Boolean? = null,
     val at: Long = 0,
 )
 

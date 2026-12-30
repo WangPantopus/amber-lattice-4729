@@ -89,7 +89,7 @@ async function settle(bookingId, kind, { mine = null } = {}) {
   const mark = crypto.randomUUID();
   const fenced = await under(bookingId, kind, claim.mark, (was) => ({ ...was, mark, marks: marksOf(was), moved_at: nowIso() }));
   if (!fenced) return 'busy';
-  if (await money.allKnown(fenced, kind === 'extra' ? { cents: fenced.extra.amount_cents, since: claim.since } : {})) return await giveBack(bookingId, kind, mark) ? 'free' : 'busy';
+  if (await money.allKnown(fenced, kind === 'extra' ? { cents: fenced.extra.amount_cents, since: claim.since, fenced: true } : {})) return await giveBack(bookingId, kind, mark) ? 'free' : 'busy';
   await under(bookingId, kind, mark, (was) => ({ ...was, moved_at: null }));
   return 'unknown';
 }

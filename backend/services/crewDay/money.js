@@ -247,6 +247,9 @@ const staleBefore = () => new Date(Date.now() - CLAIM_STALE_MS).toISOString();
 /** Nobody is asking this home's card, or charging it, right now. */
 const unclaimed = (column) => (q) => q.or(`${column}.is.null,${column}.lt.${staleBefore()}`);
 const claimLive = (at) => Boolean(at) && Date.parse(at) >= Date.parse(staleBefore());
+/** No other card while nobody knows whether the earlier hold stands or was even taken: never two for one visit. */
+const asksBank = (b) => new CrewDayError(409, 'HOLD_CHANGING', again.lookedInto(b) ? 'Pantopus is looking into the earlier hold on your card, so we didn\'t ask another one. You don\'t have to do anything. This page says when it\'s settled.'
+  : 'We\'re still asking your bank about the earlier hold on your card, so we didn\'t ask another one. Please try again in a few minutes.');
 const busyNow = () => new CrewDayError(409, 'CHANGED', 'Your card is being checked right now. Refresh in a moment to see where it stands.');
 
 /**
@@ -328,17 +331,32 @@ function fixBy(booking, day, now = new Date()) {
   return DateTime.max(at, DateTime.fromJSDate(now).plus({ hours: 1 })).toUTC().toISO();
 }
 
+/** Only while this very claim stands. Whoever lets go of something takes the claim first, so a server that hung meanwhile can't write what it once asked for. */
+const own = (booking) => (q) => q.eq('hold_claimed_at', booking.hold_claimed_at);
+const unclaim = (booking) => patch(booking.id, { hold_claimed_at: null }, own(booking));
+/** The claim to let go of something of this visit, whatever its status: the visit as it is now, or null while somebody asks one of its cards. */
+const claimToLetGo = (bookingId) => quietPatch(bookingId, { hold_claimed_at: nowIso() }, (q) => unclaimed('charge_claimed_at')(unclaimed('hold_claimed_at')(q)));
+/** Such a claim changes nothing of the visit, so its time stamp stays: whoever read it before may still write what it was about to. */
+async function quietPatch(bookingId, fields, guard) {
+  const { data, error } = await guard(supabaseAdmin.from('CrewDayBooking').update(fields).eq('id', bookingId)).select('*').maybeSingle();
+  if (error) throw store.unavailable('money_claim', error);
+  return data || null;
+}
+const unclaimQuietly = (booking) => quietPatch(booking.id, { hold_claimed_at: null }, own(booking));
 async function claimHold(booking) {
   return patch(booking.id, { hold_claimed_at: nowIso(), hold_attempts: (booking.hold_attempts || 0) + 1 },
     (q) => unclaimed('hold_claimed_at')(q.in('status', rules.ON_ROUTE).eq('hold_attempts', booking.hold_attempts || 0)));
 }
 
+const stillGood = (b) => b.hold_state === 'placed' && (Boolean(b.started_at) || Date.parse(b.hold_expires_at) > Date.now());
 /**
  * Holds a home's total for its visit. Answers the booking as it stands after: held, or marked as needing its card fixed.
  * `quiet`: the caller tells the household itself (it is waiting for the answer on its screen). `first`: it is only just
  * reserving, so a refusal is told to nobody else and leaves nothing on its timeline.
  */
-async function placeHold(row, day, { quiet = false, first = false } = {}) {
+async function placeHold(row, day, { quiet = false, first = false, yes = false } = {}) {
+  // A card that was refused, or whose hold is gone, is never asked again by itself: only once its household gave or confirmed one (`yes`).
+  if (row.hold_state === 'failed' && !yes) return row;
   // Its hold is being let go, and the bank hasn't said that it is gone.
   if (row.proposal?.letting_go) return row;
   if (covers(row, day)) return row;
@@ -346,25 +364,30 @@ async function placeHold(row, day, { quiet = false, first = false } = {}) {
   if (!row.started_at && require('./pilot').unsure(day, row.service_date)) return row;
   // One that stands is kept, however long it lasts, and one that ended isn't replaced by itself: its household gives a card again.
   // Once the work began its card is never in the way: it is reported, and only the payment waits (./again.js).
-  if (row.hold_state === 'placed' && (row.started_at || Date.parse(row.hold_expires_at) > Date.now())) return row;
+  if (stillGood(row)) return row;
+  if (row.hold_state === 'placed') return endLost(row);
   // Never two holds for one visit: one that was let go, for a new date or a missed visit, may still stand while the bank hasn't said that it is gone.
   // Then nothing is asked now, and the clock comes back to it.
-  if (!first && !row.hold_state && !(await allKnown(row))) return row;
+  // Claimed before anything is looked at: whoever read the visit a moment earlier would take a hold that is being asked right now for one that was left behind.
   const booking = await claimHold(row);
   if (!booking) return readBooking(row.id);
+  // Its hold came meanwhile, or is being let go.
+  if (booking.hold_state === 'placed' || booking.proposal?.letting_go || (booking.hold_state === 'failed' && !yes)) return await unclaim(booking) || readBooking(booking.id);
+  if (!first && !booking.hold_state && !(await allKnown(booking, { mine: booking.hold_claimed_at }).catch(async (err) => { await unclaim(booking); throw err; }))) return await unclaim(booking) || readBooking(booking.id);
   const before = booking.invoice_id;
   let asked;
   try {
-    asked = booking.hold_state === 'placed' ? { failure: again.WHY.ended } : await authorize(day, booking);
+    asked = await authorize(day, booking);
   } catch (err) {
-    await patch(booking.id, { hold_claimed_at: null });
+    await unclaim(booking);
     throw err;
   }
   if (asked.failure) {
     const fields = { hold_state: 'failed', hold_failure: asked.failure, hold_expires_at: null, hold_claimed_at: null,
       hold_fix_by: booking.hold_state === 'failed' && booking.hold_fix_by ? booking.hold_fix_by : fixBy(booking, day), invoice_id: null };
-    const failed = await patch(booking.id, fields, (q) => q.in('status', rules.ON_ROUTE));
-    await closeInvoice(before);
+    const failed = await patch(booking.id, fields, (q) => own(booking)(q.in('status', rules.ON_ROUTE)));
+    // Refused: somebody else has this visit now, and what stood before is theirs to end.
+    if (failed) await closeInvoice(before);
     if (failed && booking.hold_state !== 'failed' && !first) {
       await store.addEvent({ day, booking: failed, actorRole: 'system', kind: 'hold_failed', data: { fix_by: failed.hold_fix_by }, visibleTo: 'both' });
       if (!quiet) await notices.holdFailed(day, failed).catch(() => {});
@@ -382,11 +405,11 @@ async function placeHold(row, day, { quiet = false, first = false } = {}) {
 async function keepHold(day, booking, { invoice, payment }, before, fields = {}) {
   const right = invoice.total_cents === rules.basePart(booking).price_cents;
   const held = right && await patch(booking.id, { ...fields, invoice_id: invoice.id, hold_state: 'placed', hold_expires_at: payment.authorization_expires_at,
-    hold_failure: null, hold_fix_by: null, hold_claimed_at: null }, (q) => (fields.service_date ? q.eq('status', 'booked').is('started_at', null).eq('updated_at', booking.updated_at) : q.in('status', rules.ON_ROUTE)).eq('price_cents', booking.price_cents));
+    hold_failure: null, hold_fix_by: null, hold_claimed_at: null }, (q) => (fields.service_date ? q.eq('status', 'booked').is('started_at', null).eq('updated_at', booking.updated_at) : q.in('status', rules.ON_ROUTE)).eq('price_cents', booking.price_cents).eq('hold_claimed_at', booking.hold_claimed_at));
   if (!held) {
     // Cancelled, moved or priced anew while the card was being asked: this hold is nobody's.
     await closeInvoice(invoice.id);
-    await patch(booking.id, { hold_claimed_at: null, ...(booking.invoice_id === invoice.id ? { invoice_id: null } : {}) });
+    await patch(booking.id, { hold_claimed_at: null, ...(booking.invoice_id === invoice.id ? { invoice_id: null } : {}) }, own(booking));
     return readBooking(booking.id);
   }
   if (before && before !== invoice.id) await closeInvoice(before);
@@ -395,26 +418,80 @@ async function keepHold(day, booking, { invoice, payment }, before, fields = {})
 }
 
 /**
+ * A hold that is lost, because it ran out or for any other reason: the one way for all of them. The bank is asked first whether really nothing stands or was
+ * taken; until it has answered the visit waits (`letting_go`, with `lost`), nobody sets off to it, and the clock asks again. Then its household confirms
+ * its card: no card is ever asked anew by itself.
+ */
+async function endLost(booking) {
+  return (await letGoForSure(booking, { lost: true }))?.booking || readBooking(booking.id);
+}
+// Three runs of the clock without an answer: that isn't a slow bank any more.
+const SILENT_MS = 30 * 60 * 1000;
+/**
+ * Somebody at Pantopus hears of a hold whose bank has taken the money, at once, or hasn't answered for half an hour: once each, with the visit and the sum.
+ * Nothing goes back by itself. The visit goes on waiting, and ends by itself once the bank says that nothing is left of it, also after all of it went back.
+ */
+async function askAbout(booking, failure) {
+  const mark = booking.proposal?.letting_go;
+  const taken = failure?.taken_cents || null;
+  if (!mark || (taken ? mark.taken_cents === taken : mark.told_at || Date.now() - Date.parse(mark.since) < SILENT_MS)) return booking;
+  const told = await patch(booking.id, { proposal: { ...booking.proposal, letting_go: { ...mark, told_at: nowIso(), ...(taken ? { taken_cents: taken } : {}) } } }, (q) => q.eq('updated_at', booking.updated_at));
+  if (!told) return booking;
+  await tellStaff(told, mark.invoice_id, taken);
+  return told;
+}
+/** Once for each hold and for what is known of it. */
+async function tellStaff(booking, invoiceId, taken) {
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('booking_id', booking.id).eq('kind', 'hold_unknown');
+  if (!error && data.some((one) => one.data.invoice_id === invoiceId && one.data.taken_cents === taken)) return;
+  const day = await store.getDay(booking.crew_day_id);
+  await store.addEvent({ day, booking, actorRole: 'system', kind: 'hold_unknown', data: { taken_cents: taken, invoice_id: invoiceId }, visibleTo: 'operator' });
+  await notices.holdUnknown(day, booking, taken).catch(() => {});
+}
+/**
+ * A visit that let a lost hold go (`letGo`) because it was cancelled or gets another date: only its bank still has to say that nothing stands or was taken.
+ * { booking, gone }, or null when the visit changed meanwhile.
+ */
+async function finishLost(booking) {
+  const { letting_go: mark, ...proposal } = booking.proposal;
+  let failure = null;
+  const gone = await endedAtBank(mark.invoice_id, booking).catch((err) => { failure = err; logger.warn('crewDay.hold_letting_go', { bookingId: booking.id, error: err.message }); return false; });
+  if (!gone) return { booking: await askAbout(booking, failure), gone };
+  const free = await patch(booking.id, { proposal: Object.keys(proposal).length ? proposal : null }, (q) => q.eq('updated_at', booking.updated_at));
+  return free && { booking: free, gone };
+}
+/**
  * Lets a visit's hold go and waits for the bank to say so: { booking, gone }, or null when the visit changed meanwhile. Until it is gone the hold stays on record
  * with `proposal.letting_go`, so that nobody asks for a second one; the clock asks again (./askDate.js, finishMoves).
  */
-async function letGoForSure(booking) {
-  if (booking.hold_state !== 'placed' || !booking.invoice_id) return { booking, gone: await allKnown(booking) };
+async function letGoForSure(booking, { lost = false } = {}) {
+  if (booking.hold_state !== 'placed' && booking.proposal?.letting_go?.lost) return finishLost(booking);
+  if (booking.hold_state !== 'placed' || (!booking.invoice_id && !lost && !booking.proposal?.letting_go?.lost)) return { booking, gone: await allKnown(booking) };
   const invoice = booking.invoice_id;
   let now = booking;
-  if (now.proposal?.letting_go?.invoice_id !== invoice) {
-    now = await patch(booking.id, { proposal: { ...(booking.proposal || {}), letting_go: { invoice_id: invoice, since: nowIso() } } }, (q) => unclaimed('charge_claimed_at')(unclaimed('hold_claimed_at')(q.eq('status', 'booked').is('started_at', null).eq('updated_at', booking.updated_at))));
+  if (!now.proposal?.letting_go || now.proposal.letting_go.invoice_id !== invoice) {
+    now = await patch(booking.id, { proposal: { ...(booking.proposal || {}), letting_go: { invoice_id: invoice, since: nowIso(), ...(lost ? { lost } : {}) } } }, (q) => unclaimed('charge_claimed_at')(unclaimed('hold_claimed_at')((lost ? q.in('status', rules.ON_ROUTE) : q.eq('status', 'booked')).is('started_at', null).eq('updated_at', booking.updated_at))));
     if (!now) return null;
   }
-  let gone = false;
+  let [gone, failure] = [false, null];
   try {
-    gone = await invoiceSettled(invoice, now);
+    // Where our own record says already that it ended, only the bank can tell whether that is so.
+    gone = now.proposal.letting_go.lost || (await endedInvoices([invoice])).has(invoice) ? await endedAtBank(invoice, now) : await invoiceSettled(invoice, now);
   } catch (err) {
+    failure = err;
     logger.warn('crewDay.hold_letting_go', { bookingId: booking.id, error: err.message });
   }
-  if (!gone || !await allKnown(now)) return { booking: now, gone: false };
-  const { letting_go: _gone, ...proposal } = now.proposal;
-  const free = await patch(now.id, { invoice_id: null, hold_state: null, hold_expires_at: null, hold_failure: null, hold_fix_by: null, proposal: Object.keys(proposal).length ? proposal : null }, (q) => q.eq('updated_at', now.updated_at).eq('invoice_id', invoice));
+  if (!gone || !await allKnown(now)) return { booking: await askAbout(now, failure), gone: false };
+  const { letting_go: { lost: wasLost }, ...proposal } = now.proposal;
+  const day = wasLost ? await store.getDay(now.crew_day_id) : null;
+  // One that was let go leaves its place to the next. One that was lost leads to its household, which confirms its card again.
+  const then = wasLost ? { hold_state: 'failed', hold_failure: again.LOST, hold_fix_by: fixBy(now, day) } : { hold_state: null, hold_failure: null, hold_fix_by: null };
+  const free = await patch(now.id, { invoice_id: null, hold_expires_at: null, ...then, proposal: Object.keys(proposal).length ? proposal : null }, (q) => (invoice ? q.eq('invoice_id', invoice) : q.is('invoice_id', null)).eq('updated_at', now.updated_at));
+  if (free && wasLost) {
+    await store.addEvent({ day, booking: free, actorRole: 'system', kind: 'hold_failed', data: { fix_by: free.hold_fix_by, lost: true }, visibleTo: 'both' });
+    await notices.holdFailed(day, free).catch(() => {});
+    await notices.homeNeedsCard(day, free).catch(() => {});
+  }
   return free ? { booking: free, gone: true } : null;
 }
 
@@ -439,7 +516,7 @@ async function moveVisit(booking, day, fields) {
     if (!moved) return { failure: 'busy' };
     if (!keeps && moved.hold_state) await letGo(moved);
     const now = keeps ? moved : await readBooking(moved.id);
-    return { booking: apart && soon ? (await placeHold(now, day).catch(() => null)) || now : now };
+    return { booking: apart && soon ? (await placeHold(now, day, { yes: true }).catch(() => null)) || now : now };
   }
   // Never two holds: the one that stands goes first, and nothing moves before the bank has said that it is gone.
   const free = await letGoForSure(booking);
@@ -457,11 +534,11 @@ async function moveVisit(booking, day, fields) {
   try {
     asked = await authorize(day, { ...claimed, ...fields });
   } catch (err) {
-    await patch(booking.id, { hold_claimed_at: null });
+    await unclaim(claimed);
     throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't check the card just now, so nothing changed. Please try again in a few minutes.");
   }
   if (asked.failure) {
-    await patch(booking.id, { hold_claimed_at: null });
+    await unclaim(claimed);
     return { failure: asked.failure };
   }
   const held = await keepHold(day, claimed, asked, booking.invoice_id, fields);
@@ -486,15 +563,34 @@ async function letGo(booking) {
       await patchExtra(booking.id, (extra) => ({ ...extra, holds: (extra.holds || []).filter((h) => !apart.some((gone) => gone.invoice_id === h.invoice_id)) }));
     }
     if (booking.invoice_id && !['paid', 'refunded'].includes(booking.status)) {
+      // The visit first, then the bank: it never says that its card holds once that isn't so. What the bank doesn't answer is found again (allKnown, releaseStrays).
+      const free = { invoice_id: null, hold_state: null, hold_expires_at: null, hold_failure: null, hold_fix_by: null };
+      const lost = booking.hold_state === 'placed' && (booking.proposal?.letting_go?.lost || (await endedInvoices([booking.invoice_id])).has(booking.invoice_id));
+      if (lost && await dropLost(booking, free)) return;
+      await patch(booking.id, free, (q) => q.eq('invoice_id', booking.invoice_id));
       await closeInvoice(booking.invoice_id);
-      await patch(booking.id, { invoice_id: null, hold_state: null, hold_expires_at: null, hold_failure: null, hold_fix_by: null },
-        (q) => q.eq('invoice_id', booking.invoice_id));
     } else if (booking.hold_state) {
       await patch(booking.id, { hold_state: null, hold_expires_at: null, hold_failure: null, hold_fix_by: null });
     }
   } catch (err) {
     logger.warn('crewDay.hold_left_for_sweep', { bookingId: booking.id, error: err.message });
   }
+}
+
+/**
+ * The same for a hold that was lost: our own record says already that it ended, so nothing would find it again. The visit remembers it, whatever becomes of
+ * the visit, until its bank has answered (finishLost; the clock asks again). False when the visit points at another hold by now.
+ */
+async function dropLost(booking, free) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    /* eslint-disable no-await-in-loop -- the next try only when this one lost a race */
+    const now = await readBooking(booking.id);
+    if (now?.invoice_id !== booking.invoice_id) return false;
+    const kept = await patch(now.id, { ...free, proposal: { ...(now.proposal || {}), letting_go: { invoice_id: booking.invoice_id, since: nowIso(), lost: true } } }, (q) => q.eq('updated_at', now.updated_at));
+    if (kept) { await finishLost(kept); return true; }
+    /* eslint-enable no-await-in-loop */
+  }
+  throw store.unavailable('hold_lost', new Error('it kept changing'));
 }
 
 /** Changes a home's `extra` from what it is now, again when something else changed it in between. `change` answers null to leave it. */
@@ -527,22 +623,22 @@ async function holdExtra(booking, day, { hold, card, fields, guard }) {
   try {
     asked = await authorize(day, extraPart(claimed, wanted), { part: true });
   } catch (err) {
-    await patch(booking.id, { hold_claimed_at: null });
+    await unclaim(claimed);
     throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't check your card just now, so nothing changed. Please try again.");
   }
   if (asked.failure) {
-    await patch(booking.id, { hold_claimed_at: null });
+    await unclaim(claimed);
     throw new CrewDayError(402, 'EXTRA_CARD_FAILED',
       `${cards.label(card || booking)} didn't cover the extra ${rules.formatMoney(hold.amount_cents)}. Nothing was added, and your ${rules.formatMoney(booking.price_cents)} agreement stands. Try another card, or keep the original work.`);
   }
   const holds = [...rules.extraHolds(claimed), { ...wanted, invoice_id: asked.invoice.id, expires_at: asked.payment.authorization_expires_at }];
-  const held = await patch(booking.id, { ...fields, extra: { ...fields.extra, holds }, hold_claimed_at: null }, (q) => guard(q.in('status', rules.ON_ROUTE).eq('price_cents', booking.price_cents)));
+  const held = await patch(booking.id, { ...fields, extra: { ...fields.extra, holds }, hold_claimed_at: null }, (q) => own(claimed)(guard(q.in('status', rules.ON_ROUTE).eq('price_cents', booking.price_cents))));
   if (held) {
     await store.addEvent({ day, booking: held, actorRole: 'system', kind: 'extra_held', data: { id: hold.id, amount_cents: hold.amount_cents }, visibleTo: 'both' });
     return held;
   }
   await closeInvoice(asked.invoice.id);
-  await patch(booking.id, { hold_claimed_at: null });
+  await unclaim(claimed);
   return null;
 }
 
@@ -550,9 +646,22 @@ async function holdExtra(booking, day, { hold, card, fields, guard }) {
  * The household saved another card, or approved one with its bank. Tries what the card is needed for now: the hold, or the
  * charge that failed. Answers { booking, approve }: `approve` opens the bank's own approval when it asks for one.
  */
-async function useCard(booking, day, card) {
+async function useCard(given, day, card) {
+  let booking = given;
   if (claimLive(booking.hold_claimed_at) || claimLive(booking.charge_claimed_at)) throw busyNow();
-  if (rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'placed') return { booking: await swapCard(booking, day, card), approve: null };
+  // Lost, and nobody has seen it yet: found now, so that this card can take its place at once.
+  if (rules.ON_ROUTE.includes(booking.status) && (await heldByNothing([booking])).length) booking = await correctHold(booking);
+  // An earlier hold was lost, and its bank hasn't said that nothing stands or was taken: it is asked once more, and before that no other card is.
+  if (booking.proposal?.letting_go?.lost) {
+    const free = await letGoForSure(booking);
+    if (!free?.gone) throw asksBank(free?.booking || booking);
+    ({ booking } = free);
+  }
+  if (rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'placed') {
+    const swapped = await swapCard(booking, day, card);
+    if (!swapped.settled) return { booking: swapped, approve: null };
+    booking = swapped.settled;
+  }
   // Finished work: this card, given now, is the yes to be charged what is due. It stays on record until the bank has answered.
   const yes = booking.status === 'payment_failed' ? { proposal: again.withPay(booking, { approved: { total_cents: rules.dueCents(booking), payment_method_id: card.payment_method_id, at: nowIso() } }) } : {};
   let current = await patch(booking.id, { ...card, ...yes }, (q) => unclaimed('charge_claimed_at')(unclaimed('hold_claimed_at')(q.eq('status', booking.status))));
@@ -561,7 +670,7 @@ async function useCard(booking, day, card) {
   const needsHold = rules.ON_ROUTE.includes(current.status) && current.hold_state === 'failed';
   if (!needsCharge && !needsHold) return { booking: current, approve: null };
   if (needsCharge) return afterCharge(await charge(current, { reason: 'new_card', quiet: true }), day);
-  current = await placeHold(current, day, { quiet: true });
+  current = await placeHold(current, day, { quiet: true, yes: true });
   if (current.hold_state !== 'failed') return { booking: current, approve: null };
   if (claimLive(current.hold_claimed_at) || claimLive(current.charge_claimed_at)) throw busyNow();
   if (current.hold_failure !== 'authentication_required') {
@@ -575,15 +684,24 @@ async function swapCard(booking, day, card) {
   if (card.payment_method_id === booking.payment_method_id) return booking;
   const claimed = await claimHold(booking);
   if (!claimed) throw busyNow();
+  // Its hold is being let go, or is lost and nobody has seen it yet: then the bank is asked first (endLost), whatever our own record says.
+  const lost = !claimed.proposal?.letting_go && (!claimed.invoice_id || (await endedInvoices([claimed.invoice_id]).catch(async (err) => { await unclaim(claimed); throw err; })).has(claimed.invoice_id));
+  if (lost || claimed.proposal?.letting_go) {
+    const free = await unclaim(claimed);
+    const after = free && lost ? await endLost(free) : null;
+    // The bank has answered at once: this card, given now, is the yes for a new hold.
+    if (after?.hold_state === 'failed') return { settled: after };
+    throw asksBank(after || claimed);
+  }
   let asked;
   try {
     asked = await authorize(day, { ...claimed, ...card });
   } catch (err) {
-    await patch(booking.id, { hold_claimed_at: null });
+    await unclaim(claimed);
     throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't check your card just now, so nothing changed. Please try again.");
   }
   if (asked.failure) {
-    await patch(booking.id, { hold_claimed_at: null });
+    await unclaim(claimed);
     throw new CrewDayError(402, 'CARD_DECLINED', `${cards.label(card)} didn't go through, so ${cards.label(booking)} still holds your spot. Try another card.`);
   }
   const held = await keepHold(day, claimed, asked, booking.invoice_id, card);
@@ -598,13 +716,21 @@ async function swapCard(booking, day, card) {
  */
 async function approval(current, day) {
   if (claimLive(current.charge_claimed_at)) throw busyNow();
-  const { sheet, invoice } = await authorize(day, current, { onSession: true });
-  const waiting = await patch(current.id, { invoice_id: invoice.id }, (q) => {
-    const same = unclaimed('charge_claimed_at')(q.eq('status', current.status).eq('price_cents', current.price_cents));
+  const claimed = await claimToLetGo(current.id);
+  if (!claimed) throw busyNow();
+  // As it is now: paid or cancelled meanwhile, there is nothing to approve.
+  if (claimed.status !== current.status || ![...rules.ON_ROUTE, 'payment_failed'].includes(claimed.status)) {
+    await unclaimQuietly(claimed);
+    throw busyNow();
+  }
+  const { sheet, invoice } = await authorize(day, current, { onSession: true }).catch(async (err) => { await unclaimQuietly(claimed); throw err; });
+  const waiting = await patch(current.id, { invoice_id: invoice.id, hold_claimed_at: null }, (q) => {
+    const same = own(claimed)(unclaimed('charge_claimed_at')(q).eq('status', current.status).eq('price_cents', current.price_cents));
     return current.invoice_id ? same.eq('invoice_id', current.invoice_id) : same.is('invoice_id', null);
   });
   if (!waiting) {
     await closeInvoice(invoice.id);
+    await unclaimQuietly(claimed);
     throw busyNow();
   }
   const paid = current.invoice_id && current.invoice_id !== invoice.id ? await closeInvoice(current.invoice_id) : null;
@@ -624,7 +750,14 @@ async function checkCard(bookingId) {
   const payment = await rail().readPayment(invoice.payment_id);
   if (payment.payment_status !== 'authorized') return booking;
   const day = await store.getDay(booking.crew_day_id);
-  if (rules.ON_ROUTE.includes(booking.status) && booking.hold_state !== 'placed') return keepHold(day, booking, { invoice, payment }, null);
+  if (rules.ON_ROUTE.includes(booking.status) && booking.hold_state !== 'placed') {
+    // Written down under a claim like every other hold, and only while the visit still points at this very payment.
+    const claimed = await claimToLetGo(booking.id);
+    if (!claimed) return readBooking(booking.id);
+    const still = claimed.invoice_id === invoice.id && rules.ON_ROUTE.includes(claimed.status) && claimed.hold_state !== 'placed'
+      && (await rail().readPayment(payment.id).catch(async (err) => { await unclaimQuietly(claimed); throw err; }))?.payment_status === 'authorized';
+    return still ? keepHold(day, claimed, { invoice, payment }, null) : await unclaimQuietly(claimed) || readBooking(booking.id);
+  }
   if (booking.status === 'payment_failed') return charge(booking, { reason: 'approved' });
   return booking;
 }
@@ -648,9 +781,10 @@ async function mayCapture(invoice) {
 /** The household said yes, or had its 24 hours. */
 const reviewed = (booking) => Boolean(booking.household_confirmed_at) || Date.parse(booking.charge_due_at) <= Date.now();
 
+/** Never beside a card check of the same visit: while the bank's approval is being opened, or something is let go, a charge waits for its next turn. Nor before the bank has answered about a hold that was lost. */
 async function claimCharge(booking) {
   return patch(booking.id, { charge_claimed_at: nowIso(), charge_attempts: (booking.charge_attempts || 0) + 1 },
-    (q) => unclaimed('charge_claimed_at')(q.in('status', ['done', 'payment_failed']).eq('charge_attempts', booking.charge_attempts || 0)));
+    (q) => unclaimed('hold_claimed_at')(unclaimed('charge_claimed_at')(q.in('status', ['done', 'payment_failed']).is('proposal->letting_go->lost', null).eq('charge_attempts', booking.charge_attempts || 0))));
 }
 
 // Their own tap, on a card given or approved this moment.
@@ -683,6 +817,7 @@ async function charge(row, { reason = 'due', quiet = false } = {}) {
       if (refused) {
         // What is left to pay becomes one charge, for the next card: this extra joins the visit's own part again.
         await closeInvoice(booking.invoice_id);
+        await mustBeGone(booking, booking.invoice_id);
         await patchExtra(booking.id, (extra) => ({ ...extra, holds: extra.holds.filter((h) => h.id !== hold.id) }));
         if (refused === again.WHY.ended) return await waitForYes(day, booking, held);
         return await chargeFailed(day, booking, refused, { reason, quiet });
@@ -700,10 +835,14 @@ async function charge(row, { reason = 'due', quiet = false } = {}) {
       // No hold to take (it ran out, or was never placed): the old payment is closed, and only then the card is asked, or its household.
       const paid = await closeInvoice(booking.invoice_id);
       if (paid) return (await onInvoicePaid(paid)) || readBooking(booking.id);
+      await mustBeGone(booking, booking.invoice_id);
       if (!mayAsk) return await waitForYes(day, booking, held);
       const asked = await authorize(day, booking);
       if (asked.failure) return await chargeFailed(day, booking, asked.failure, { reason, quiet });
-      await patch(booking.id, { invoice_id: asked.invoice.id, hold_state: 'placed', hold_expires_at: asked.payment.authorization_expires_at });
+      if (!await patch(booking.id, { invoice_id: asked.invoice.id, hold_state: 'placed', hold_expires_at: asked.payment.authorization_expires_at }, (q) => q.eq('charge_claimed_at', booking.charge_claimed_at))) {
+        await closeInvoice(asked.invoice.id);
+        return readBooking(booking.id);
+      }
       result = await rail().finalize(asked.invoice.id, { source: 'crew_day' });
     }
     if (result.outcome === 'paid') return (await onInvoicePaid(result.invoice)) || readBooking(booking.id);
@@ -715,6 +854,19 @@ async function charge(row, { reason = 'due', quiet = false } = {}) {
 }
 
 /** Takes one extra's own hold, or asks its card again when that is gone. Answers why the card refused, or null once paid. */
+/**
+ * After the work, before a card is asked anew or its household for a yes: the bank itself says that the earlier hold is gone and wasn't taken, whatever our
+ * own record says. Throws otherwise; then the charge is tried again later, and staff hear of it (stuck). Never paid twice.
+ */
+async function mustBeGone(booking, invoiceId) {
+  if (!invoiceId) return;
+  const gone = await endedAtBank(invoiceId, booking).catch(async (err) => {
+    // Money was taken already: that can't wait for the third try.
+    if (err.taken_cents) await tellStaff(booking, invoiceId, err.taken_cents).catch(() => {});
+    throw err;
+  });
+  if (!gone) throw new Error('the bank has not said that the earlier hold is gone');
+}
 async function chargeExtra(day, booking, hold, mayAsk) {
   const invoice = await rail().readInvoice(hold.invoice_id);
   const live = invoice && (invoice.status === 'paid' || Date.parse(hold.expires_at) > Date.now() || await beingTaken(invoice));
@@ -722,6 +874,7 @@ async function chargeExtra(day, booking, hold, mayAsk) {
   if (result.outcome === 'not_paid' && ['authorized', 'capture_pending'].includes(result.paymentStatus)) throw new Error(`extra ${result.paymentStatus}`);
   if (result.outcome !== 'paid') {
     const paid = await closeInvoice(hold.invoice_id);
+    if (!paid) await mustBeGone(booking, hold.invoice_id);
     if (paid) result = { outcome: 'paid', invoice: paid };
     else if (!mayAsk) return again.WHY.ended;
     else {
@@ -964,11 +1117,33 @@ async function holdDay(day, { now = new Date() } = {}) {
   await Promise.all(rows.map((booking) => placeHold(booking, day).catch((err) => logger.warn('crewDay.hold_next_run', { bookingId: booking.id, error: err.message }))));
 }
 
+/**
+ * Those of these visits that say their card holds while the payment behind it has ended: [booking]. One read, and no bank is asked. Only before the
+ * work; a home at the truck is looked after by ./walkUp.js.
+ */
+async function heldByNothing(rows) {
+  const placed = rows.filter((b) => b.hold_state === 'placed' && !b.started_at && !rules.asking(b) && !b.proposal?.letting_go && !claimLive(b.hold_claimed_at) && !claimLive(b.charge_claimed_at));
+  if (!placed.length) return [];
+  const gone = await endedInvoices(placed.map((b) => b.invoice_id).filter(Boolean));
+  return placed.filter((b) => !b.invoice_id || gone.has(b.invoice_id));
+}
+/** Those of these invoices that hold nothing any more, by our own record: a Set of ids. */
+async function endedInvoices(ids) {
+  const { data, error } = await store.inParts(ids, 100, (some) => supabaseAdmin.from('BusinessInvoice').select('id, status, payment:payment_id(payment_status)').in('id', some));
+  if (error) throw store.unavailable('held_by_nothing', error);
+  return new Set(data.filter((i) => i.status !== 'paid' && (i.status === 'void' || !i.payment || OVER.includes(i.payment.payment_status))).map((i) => i.id));
+}
+async function correctHold(booking) {
+  logger.error('crewDay.placed_without_hold', { bookingId: booking.id, invoiceId: booking.invoice_id });
+  return endLost(booking);
+}
+
 /** Every ten minutes: homes whose visit is near enough (rules.holdHours) have their card held, on days that go ahead or are decided by it. The soonest first. */
 async function runHolds({ now = new Date() } = {}) {
   const at = DateTime.fromJSDate(now);
   const rows = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('*').in('status', rules.ON_ROUTE).is('missed_at', null).or('hold_state.is.null,hold_state.eq.placed')
     .gte('service_date', at.toUTC().minus({ days: 1 }).toISODate()).lte('service_date', at.plus({ hours: rules.HOLD_WITHIN_HOURS + 24 }).toISODate()), 'holds_due');
+  for (const booking of await heldByNothing(rows)) rows[rows.indexOf(booking)] = await correctHold(booking); // eslint-disable-line no-await-in-loop -- none, as a rule
   const days = await store.daysById(rows.map((b) => b.crew_day_id));
   const asks = new Map(await Promise.all([...days].map(async ([id, day]) => [id, await enoughHomes(day).catch(() => false)])));
   // A home at the truck is asked where it stands, and looked after by ./walkUp.js: never by this run.
@@ -992,7 +1167,10 @@ async function runHolds({ now = new Date() } = {}) {
 /** Whether a home still points at this hold. */
 const ASKED = 'id, status, payment_id, total_cents, created_at, recipient_user_id';
 /** Every payment that is written down for a visit, whether its invoice heard of it or not. */
-const writtenFor = (booking) => clock.everyRow(() => supabaseAdmin.from('Payment').select('id, metadata').eq('metadata->>crew_day_booking_id', booking.id), 'holds_written');
+const writtenFor = (booking) => clock.everyRow(() => supabaseAdmin.from('Payment').select('id, metadata, payment_status').eq('metadata->>crew_day_booking_id', booking.id), 'holds_written');
+/** Closed here, and every payment of it ended: there is nothing left to ask the bank. */
+const isClosed = (invoice, written) => invoice.status === 'void' && [invoice.payment_id, ...written.filter((one) => one.metadata?.invoice_id === invoice.id).map((one) => one.id)].filter(Boolean)
+  .every((id) => OVER.includes(written.find((one) => one.id === id)?.payment_status));
 /**
  * Whether nothing of one card check stands with the bank any more, as the bank itself says. What still does is let go on the way. `written`: writtenFor().
  * An invoice without a payment proves nothing by itself: the server may have stopped before it was written down, or before the invoice heard of it.
@@ -1019,6 +1197,50 @@ async function nothingStands(invoice, booking, written) {
     return false;
   }
 }
+/** What the bank has taken of this payment and not given back, in cents; null when it took nothing. */
+async function takenAtBank(intentId) {
+  const intent = await stripeService().retrievePaymentIntent(intentId);
+  if (intent?.status !== 'succeeded') return null;
+  const id = intent.latest_charge?.id || intent.latest_charge;
+  const one = id ? await require('../../stripe/getStripeClient').getStripeClient().charges.retrieve(id) : null;
+  return Math.max(0, (intent.amount_received || intent.amount) - (one?.amount_refunded || 0));
+}
+/**
+ * Whether the bank itself says that nothing stands or was taken of a hold that we lost, whatever our own record says: each payment is looked up there, ended if it
+ * still stands, and confirmed. False when it was taken, or when nobody answers.
+ */
+async function endedAtBank(invoiceId, booking) {
+  if (!invoiceId) return true;
+  const { data: invoice, error } = await supabaseAdmin.from('BusinessInvoice').select(ASKED).eq('id', invoiceId).maybeSingle();
+  if (error) throw store.unavailable('hold_ended', error);
+  if (!invoice) throw new Error('its invoice is not there');
+  if (invoice.status === 'paid') {
+    // Paid, and the visit doesn't know: that is money taken, unless all of it went back.
+    const intent = invoice.payment_id ? (await rail().readPayment(invoice.payment_id))?.stripe_payment_intent_id : null;
+    const taken = (intent ? await takenAtBank(intent) : null) ?? invoice.total_cents;
+    if (taken) throw Object.assign(new Error(`its invoice is paid, ${rules.formatReceipt(taken)}`), { taken_cents: taken });
+    return true;
+  }
+  const ids = [...new Set([invoice.payment_id, ...(await writtenFor(booking)).filter((one) => one.metadata?.invoice_id === invoice.id).map((one) => one.id)].filter(Boolean))];
+  // Everything the bank has of this invoice that we never wrote down.
+  await releaseUnrecorded(invoice, booking);
+  for (const id of ids) {
+    /* eslint-disable no-await-in-loop -- one, as a rule */
+    const payment = await rail().readPayment(id);
+    // Given back in full, or refused before the bank had anything to name: nothing of it stands.
+    if (payment?.payment_status === 'refunded_full' || (payment && !payment.stripe_payment_intent_id && OVER.includes(payment.payment_status))) continue; // eslint-disable-line no-continue
+    // Taken: only once all of it went back is nothing left of it. Somebody at Pantopus decides about that (askAbout).
+    if (payment.stripe_payment_intent_id) {
+      const taken = await takenAtBank(payment.stripe_payment_intent_id);
+      if (taken === 0) continue; // eslint-disable-line no-continue
+      if (taken) throw Object.assign(new Error(`the bank has taken ${rules.formatReceipt(taken)}`), { taken_cents: taken });
+    }
+    // Throws when the bank doesn't say that it is gone.
+    await stripeService().cancelAuthorization(id, { askStripe: true });
+    /* eslint-enable no-await-in-loop */
+  }
+  return !await closeInvoice(invoice.id);
+}
 /** The same for one invoice by its id: the hold a visit has now. */
 async function invoiceSettled(invoiceId, booking) {
   const { data: invoice, error } = await supabaseAdmin.from('BusinessInvoice').select(ASKED).eq('id', invoiceId).maybeSingle();
@@ -1027,18 +1249,30 @@ async function invoiceSettled(invoiceId, booking) {
 }
 /**
  * Whether the bank has said what became of every card this visit asked before, but for the hold it has now. What isn't needed is
- * let go on the way. False while the bank doesn't answer for one of them: until then nobody knows whether a hold exists.
+ * let go on the way. False while the bank doesn't answer for one of them: until then nobody knows whether a hold exists. Also while somebody else asks a card
+ * of this visit. `mine`: the claim of whoever calls. `fenced`: whoever asked can't commit any more (./claims.js), so its check may be let go under its claim.
  */
-async function allKnown(booking, { cents = null, since = null } = {}) {
+async function allKnown(booking, { cents = null, since = null, mine = null, fenced = false } = {}) {
   // All of them, page by page and by id: one that was left out would be a hold nobody asked about.
   const invoices = await clock.everyRow(() => supabaseAdmin.from('BusinessInvoice').select(ASKED).eq('crew_day_booking_id', booking.id).neq('status', 'paid'), 'holds_known');
   const written = await writtenFor(booking);
+  // The visit after them, as it is now: a check on this list is finished and the visit names it, or whoever asks it still has its claim. That one is nobody's to let go.
+  const now = await readBooking(booking.id);
+  if (!now) return false;
+  if (!fenced && ((claimLive(now.hold_claimed_at) && now.hold_claimed_at !== mine) || claimLive(now.charge_claimed_at))) return false;
   // Of extra work only its own: another card check of this home may be under way. A minute for clocks that differ.
   const about = (one) => cents === null || (one.total_cents === cents && Date.parse(one.created_at) >= Date.parse(since) - 60 * 1000);
-  for (const invoice of invoices.filter((one) => !invoicesOf(booking).includes(one.id) && about(one))) {
-    if (!await nothingStands(invoice, booking, written)) return false; // eslint-disable-line no-await-in-loop -- a few
+  const open = (visit) => invoices.filter((one) => ![...invoicesOf(booking), ...invoicesOf(visit)].includes(one.id) && about(one) && !isClosed(one, written));
+  if (!open(now).length) return true;
+  // There is something to let go. Under a claim, so that a server that hung while it asked can't write it down any more.
+  const claimed = mine || fenced ? now : await claimToLetGo(booking.id);
+  if (!claimed) return false;
+  try {
+    for (const invoice of open(claimed)) if (!await nothingStands(invoice, booking, written)) return false; // eslint-disable-line no-await-in-loop -- a few
+    return true;
+  } finally {
+    if (!mine && !fenced) await unclaimQuietly(claimed);
   }
-  return true;
 }
 const OVER = ['canceled', 'authorization_failed', 'refunded_full'];
 const stands = (payment, booking) => Boolean(booking) && invoicesOf(booking).includes(payment.metadata.invoice_id) && !rules.ENDED.includes(booking.status);
@@ -1056,10 +1290,16 @@ async function releaseStrays(now = new Date()) {
     const homeOf = new Map(homes.data.map((b) => [String(b.id), b]));
     const strays = held.filter((payment) => !stands(payment, homeOf.get(String(payment.metadata.crew_day_booking_id)))).sort(by((payment) => Date.parse(payment.updated_at)));
     await clock.through('strays', strays, async (payment) => {
-      // Read once more: a home may point at it since.
-      if (stands(payment, await readBooking(payment.metadata.crew_day_booking_id))) return;
-      await closeInvoice(payment.metadata.invoice_id);
-      await rail().undoPayment(payment.id, 'void');
+      // Under the visit's claim, and read with it: from here on nobody can make a home point at it any more.
+      const home = await claimToLetGo(payment.metadata.crew_day_booking_id);
+      if (!home && await readBooking(payment.metadata.crew_day_booking_id)) throw new Error('its visit is being asked right now');
+      try {
+        if (stands(payment, home)) return;
+        await closeInvoice(payment.metadata.invoice_id);
+        await rail().undoPayment(payment.id, 'void');
+      } finally {
+        if (home) await unclaimQuietly(home);
+      }
       // A bank that doesn't answer is only written to the log there: such a hold still stands, and waits behind the rest.
       const { data: now, error } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', payment.id).maybeSingle();
       if (error || now?.payment_status === 'authorized') throw error || new Error('the hold still stands');
@@ -1078,9 +1318,14 @@ async function releaseUnfinished(before) {
     const open = await clock.everyRow(() => supabaseAdmin.from('BusinessInvoice').select('id, crew_day_booking_id, created_at, recipient_user_id').not('crew_day_booking_id', 'is', null).is('payment_id', null)
       .in('status', ['sent', 'viewed']).lte('created_at', before), 'unfinished');
     await clock.through('unfinished', open.sort(by((invoice) => Date.parse(invoice.created_at))), async (invoice) => {
-      const booking = await readBooking(invoice.crew_day_booking_id);
-      if (booking) await releaseUnrecorded(invoice, booking);
-      await closeInvoice(invoice.id);
+      const booking = await claimToLetGo(invoice.crew_day_booking_id);
+      if (!booking && await readBooking(invoice.crew_day_booking_id)) throw new Error('its visit is being asked right now');
+      try {
+        if (booking) await releaseUnrecorded(invoice, booking);
+        await closeInvoice(invoice.id);
+      } finally {
+        if (booking) await unclaimQuietly(booking);
+      }
       released += 1;
     }, { ms: STRAYS_MS, later: later.unfinished });
   } catch (err) {
@@ -1115,6 +1360,6 @@ async function runCharges({ now = new Date() } = {}) {
 }
 
 module.exports = {
-  letGoForSure, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
+  heldByNothing, correctHold, letGoForSure, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
   approval, checkCard, mayCapture, charge, onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges, enoughHomes, holdDay,
 };
