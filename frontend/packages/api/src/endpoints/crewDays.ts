@@ -667,7 +667,7 @@ export interface CrewDayByItself {
   business_user_id: string; item_id: string | null; date: string | null; date_text: string | null;
 }
 /** For whoever sees money at the crew: where the comparison of one price stands, in the server's words. */
-export interface CrewDayUsual { state: 'shown' | 'confirm' | 'changed' | 'not_lower' | 'not_fixed' | 'gone' | 'tax' | 'look'; text: string; name: string | null; price_cents: number | null; total_cents: number | null; tax: 'inside' | 'added' | 'none' | null; item_id: string }
+export interface CrewDayUsual { state: 'shown' | 'tax_added' | 'confirm' | 'changed' | 'not_lower' | 'not_fixed' | 'gone' | 'tax' | 'look'; text: string; name: string | null; price_cents: number | null; total_cents: number | null; tax: 'inside' | 'added' | 'none' | null; item_id: string }
 export interface CrewDayOption { compare?: CrewDayCompare | null; by_itself?: CrewDayByItself | null }
 export interface CrewDayInvitation { by_itself?: CrewDayByItself | null }
 export interface CrewDayVisit { by_itself?: CrewDayByItself | null }
