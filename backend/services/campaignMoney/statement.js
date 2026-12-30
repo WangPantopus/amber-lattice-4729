@@ -45,7 +45,7 @@ async function fileStatement(campaign) {
         `${reads}: ${money(budget.spent_cents)}`,
         ...(budget.cancellation_fee_cents ? [`Kept, ended within an hour of funding: ${money(budget.cancellation_fee_cents)}`] : []),
         `Refunded to your card: ${money(refunded)}`, '',
-        ...funnel.map((step) => `${step.label}: ${step.suppressed ? 'kept private' : step.count.toLocaleString('en-US')}`),
+        ...funnel.map((step) => `${step.label}: ${step.suppressed ? 'kept private' : step.count.toLocaleString('en-US')}${step.at_least ? '+' : ''}`),
         ...(sales.attributed_text ? [`Sales from this mail: ${sales.uses_without_amount > 0 ? 'at least ' : ''}${sales.attributed_text}`] : []),
         ...(sales.note ? [sales.note] : []), '',
         privacyNote, '',

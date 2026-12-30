@@ -383,7 +383,7 @@ final class DeepLinkRouter {
         /// `/claim-receipt?t=`: saves what was paid without an account to this one.
         case claimReceipt(token: String)
         /// `/crew-day/:code`: a street's Crew Day invitation. A guest's `/crew-day/visit/:token` stays the web's.
-        case crewDayInvitation(code: String)
+        case crewDayInvitation(code: String, via: CrewDayVia? = nil)
         /// `/app/crew-days/bookings/:id`: a household's own visit, from its notices.
         case crewDayVisit(id: String)
         /// `/app/crew-days`: Your Crew Days; `/app/crew-days/ask`: asking for a day, `?crew=` of one crew.
@@ -1020,7 +1020,7 @@ final class DeepLinkRouter {
         case "pay", "book", "booking":
             return checkoutDestination(segments, comps: comps) ?? .unknown(url)
         case "crew-day", "crew-days":
-            return crewDayDestination(segments, crew: idValue("crew", in: comps)) ?? .unknown(url)
+            return crewDayDestination(segments, crew: idValue("crew", in: comps), via: .inLink(comps?.queryItems)) ?? .unknown(url)
         case "connections":
             return .connections(tab: tabQuery)
         case "beacons", "beacon-updates", "beacon_updates":
@@ -1383,11 +1383,11 @@ final class DeepLinkRouter {
 
     /// Crew Day's own addresses. A share code is eight characters with no look-alikes (`crewDay/rules.js`), so
     /// `/crew-day/visit/<token>`, a guest's private page, never opens here.
-    private func crewDayDestination(_ segments: [String], crew: String?) -> Destination? {
+    private func crewDayDestination(_ segments: [String], crew: String?, via: CrewDayVia?) -> Destination? {
         let rest = Array(segments.dropFirst())
         if segments.first == "crew-day" {
             guard rest.count == 1, rest[0].range(of: "^[a-hjkmnp-z2-9]{8}$", options: .regularExpression) != nil else { return nil }
-            return .crewDayInvitation(code: rest[0])
+            return .crewDayInvitation(code: rest[0], via: via)
         }
         if rest.isEmpty { return .crewDays }
         if rest == ["ask"] { return .crewDayAsk(businessId: crew.flatMap { UUID(uuidString: $0) == nil ? nil : $0.lowercased() }) }
