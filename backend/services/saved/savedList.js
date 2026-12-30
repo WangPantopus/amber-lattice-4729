@@ -423,16 +423,21 @@ const searchLink = (path, words) => {
   return params ? `${path}?${params}` : path;
 };
 
-const watchLine = (row, ends, off, resting) => (watchIsOver(row) ? 'Not watching any more' : row.notify_new_matches
-  ? resting ? 'Paused with everything else' : `Watching until ${ends.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles' })}` : off);
+/** `resting`: whether "Pause all" is on, null when that couldn't be read: then the date alone, and no word that it is watching. */
+function watchLine(row, ends, off, resting) {
+  if (watchIsOver(row)) return 'Not watching any more';
+  if (!row.notify_new_matches) return off;
+  if (resting) return 'Paused with everything else';
+  return `${resting === null ? 'Set' : 'Watching'} until ${ends.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles' })}`;
+}
 
 const searchRows = async (keys) => {
   const watched = keys.filter((key) => key.kind === 'item_watch').map((key) => key.row.filters.exact.shop);
   const names = new Map((await readByIds(watched, (ids) => supabaseAdmin.from('User').select('id, username').in('id', ids))).map((shop) => [shop.id, shop.username]));
   // "Pause all" rests every shop watch; ordinary searches don't know it (marketplace/watchDesk.js).
   const owner = keys.find((key) => watchEnds(key.row))?.row.user_id;
-  // Only words: when it can't be read, the list still opens.
-  const resting = owner ? await isPaused(owner).catch(() => false) : false;
+  // Only words: when it can't be read, the list still opens, and says neither.
+  const resting = owner ? await isPaused(owner).catch(() => null) : false;
   return (key) => searchRow(key, names, resting);
 };
 
