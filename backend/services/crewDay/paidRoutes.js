@@ -115,23 +115,25 @@ async function promised() {
     const extras = committed ? rules.extraHolds(b) : [];
     // What stands or may stand, each once: the bank was asked for it, its bill is there before that, and it is here until its bank has said that it is gone. Besides that only the hold
     // that is being let go: its money may have been taken, and then somebody at Pantopus decides. Others that the visit still remembers beside it are settled when they aren't here.
-    const all = new Map((standing.get(String(b.id)) || []).map((one) => [one.invoice_id, one.cents]));
-    if (mark?.invoice_id && !all.has(mark.invoice_id)) all.set(mark.invoice_id, mark.cents ?? cents);
-    for (const one of extras) all.delete(one.invoice_id);
+    const all = [...(standing.get(String(b.id)) || [])];
+    if (mark?.invoice_id && !all.some((one) => one.invoice_id === mark.invoice_id)) all.push({ id: mark.invoice_id, invoice_id: mark.invoice_id, cents: mark.cents ?? cents });
+    // The line of something stands for one of its bill's payments, the largest. Another one on the same bill counts beside it.
+    const lineFor = (invoice) => { const [first] = all.filter((one) => one.invoice_id === invoice).sort((x, y) => y.cents - x.cents); if (first) all.splice(all.indexOf(first), 1); return first; };
+    for (const one of extras) lineFor(one.invoice_id);
     // The visit's own line is for one of them, and only where something says so: its name on the visit, the mark that lets its hold go, or the bill's own id (money.billOf). Never its sum.
     // What nothing says counts beside it. Too much for a moment is right here; too little never is.
     const bill = (what, mark) => require('./money').billOf(b, what, mark);
     const said = committed && b.hold_state === 'placed' ? [b.invoice_id, bill('charge')] : committed ? [mark?.invoice_id, b.invoice_id, bill('hold'), bill('charge')] : claim ? [] : [mark?.invoice_id];
     // Money that was taken for one is no hold any more: a visit to come counts beside it, until somebody has decided.
     const taken = committed && mark?.taken_cents ? mark.invoice_id : null;
-    const own = said.find((id) => id && id !== taken && all.has(id));
+    const own = said.find((id) => id && id !== taken && all.some((one) => one.invoice_id === id));
     // A visit to come counts with what it will hold; one that is over with what may still stand.
-    if (home && own) { home.cents = committed ? Math.max(home.cents, all.get(own)) : all.get(own); all.delete(own); }
+    if (home && own) { const line = lineFor(own); home.cents = committed ? Math.max(home.cents, line.cents) : line.cents; }
     // Extra work that is being approved has a line of its own: only the bill that was written for this very extra, under its claim, is the same.
-    const extraBill = adding ? [adding.mark, ...(adding.marks || [])].map((one) => bill('extra', one)).find((id) => id && all.has(id)) : null;
-    if (extraBill) all.delete(extraBill);
+    const extraBill = adding ? [adding.mark, ...(adding.marks || [])].map((one) => bill('extra', one)).find((id) => id && all.some((one) => one.invoice_id === id)) : null;
+    if (extraBill) lineFor(extraBill);
     return [...(home ? [of({ key: `home:${b.id}`, kind: 'visit', ...home })] : []),
-      ...[...all].map(([id, sum]) => of({ key: `late:${id}`, kind: 'visit', cents: sum, why: 'A hold beside this visit\'s own, and the bank hasn\'t said yet that it is gone' })),
+      ...all.map((one) => of({ key: `late:${one.id}`, kind: 'visit', cents: one.cents, why: 'A hold beside this visit\'s own, and the bank hasn\'t said yet that it is gone' })),
       ...extras.map((hold) => of({ key: `extra:${hold.id}`, kind: 'extra', cents: hold.amount_cents, why: 'Extra work, not paid' })),
       ...(adding ? [of({ key: `extra:${b.extra.id}`, kind: 'extra', cents: b.extra.amount_cents, ...open(adding, 'Extra work is being approved right now') })] : [])];
   });
