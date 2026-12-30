@@ -15,7 +15,7 @@ type Offered = crewDays.CrewDayOffered;
  * The offers to a street that is one pool. Each home says for itself which ones work, as many as suit, and may star one.
  * A yes books nothing: when a crew opens its day, the home confirms the day, the work and the total there itself.
  */
-export default function PoolOffers({ offers, busy, onWorks, onFirst, onReserve }: { /** Where this home may reserve before the crew's yes. */ onReserve?: (offer: Offered) => void; offers: Offered[]; busy: string; onWorks: (offer: Offered) => void; onFirst: (offer: Offered) => void }) {
+export default function PoolOffers({ offers, busy, onWorks, onFirst, onReserve, held = null }: { /** This home has a reservation: it waits, or a crew is checking it. */ held?: 'open' | 'assigned' | null; /** Where this home may reserve before the crew's yes. */ onReserve?: (offer: Offered) => void; offers: Offered[]; busy: string; onWorks: (offer: Offered) => void; onFirst: (offer: Offered) => void }) {
   return (
     <ul className="grid gap-4 md:grid-cols-2">
       {offers.map((offer) => {
@@ -42,11 +42,12 @@ export default function PoolOffers({ offers, busy, onWorks, onFirst, onReserve }
             {offer.note && <p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">“{offer.note}”</p>}
             {!offer.fits_my_home && <StateCard tone="neutral" title="Your home is outside this day" body="Its area or day doesn't fit what you said about your home." />}
             <div className="mt-auto space-y-2 pt-1">
-              {open?.booking_id ? <Link href={`/app/crew-days/bookings/${open.booking_id}`} className={primaryButton}>Open my visit</Link> : open ? <><p className="text-sm leading-5 text-app-text-strong">You confirm the day, the work and the total there, if you like.</p><Link href={`/crew-day/${open.code}?via=request`} className={primaryButton}>Check and reserve</Link></> : (
+              {open?.booking_id ? <Link href={`/app/crew-days/bookings/${open.booking_id}`} className={primaryButton}>Open my visit</Link> : open ? <><p className="text-sm leading-5 text-app-text-strong">{held === 'assigned' ? 'This day is open already. A crew is checking your reservation, so to book this one you leave that first.' : held ? 'This day is open already. If you book it, your reservation ends.' : 'You confirm the day, the work and the total there, if you like.'}</p>{held !== 'assigned' && <Link href={`/crew-day/${open.code}?via=request`} className={held ? secondaryButton : primaryButton}>Check and reserve</Link>}</> : (
                 <><p className="text-sm font-medium leading-5 text-app-text">{offer.status === 'chosen' ? `${offer.crew?.name ?? 'The crew'} is checking its calendar now.${onReserve && offer.can.reserve ? " There's still a place: reserve, and you're on the day if the crew says yes." : ''}` : offer.expires_text}</p>
                   {offer.booking_open === false && offer.booking_text && <p className="text-sm leading-5 text-app-text-secondary">{offer.booking_text}</p>}
-                  {works && <p className="text-sm leading-5 text-app-text-strong">{works.text}{works.price_state === 'asked' ? ' It counts for the crew once there is a price for you.' : ''}</p>}
                   {offer.can.works && <button type="button" aria-pressed={Boolean(works)} aria-label={`Works for me: ${which}`} className={works ? saidButton : secondaryButton} disabled={Boolean(busy)} onClick={() => onWorks(offer)}><Busy on={busy === `works${offer.id}`}>{works && <Check className="h-4 w-4 flex-none text-primary-600" aria-hidden />}Works for me</Busy></button>}
+                  {/* Below its button: nothing moves under the finger that just pressed it. */}
+                  {works && <p className="text-sm leading-5 text-app-text-strong">{works.text}{works.price_state === 'asked' ? ' It counts for the crew once there is a price for you.' : ''}</p>}
                   {offer.can.works && works && <button type="button" aria-pressed={works.first} aria-label={`My first choice: ${which}`} className={`${quietButton} w-full`} disabled={Boolean(busy)} onClick={() => onFirst(offer)}><Busy on={busy === `first${offer.id}`}><Star className={`h-4 w-4 flex-none ${works.first ? 'fill-current text-app-link' : ''}`} aria-hidden />My first choice</Busy></button>}
                   {onReserve && offer.can.reserve && <button type="button" aria-label={`Reserve: ${which}`} className={primaryButton} disabled={Boolean(busy)} onClick={() => onReserve(offer)}>Reserve</button>}</>)}
             </div>

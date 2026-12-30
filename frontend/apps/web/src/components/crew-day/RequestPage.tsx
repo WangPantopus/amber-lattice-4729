@@ -242,7 +242,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
               return <li key={`${one.key}${one.code ?? ''}`}>{one.key === 'day' ? <Link href={`/crew-day/${one.code}?via=request`} className={look}>{inside}</Link> : <button type="button" className={look} disabled={Boolean(busy)} onClick={() => void run(one.key, () => crewDays.changeRequest(id, CHANGES[one.key].data), CHANGES[one.key].done)}>{inside}</button>}</li>; })}</ul></Card>
           )}
           {request.next_word && <p className="flex items-start gap-2 px-1 text-sm leading-5 text-app-text-strong"><Clock className="mt-0.5 h-4 w-4 flex-none text-app-text-muted" aria-hidden />{request.next_word.text}</p>}
-          {openDays.length > 0 && <section className="space-y-3" aria-labelledby="crew-day-open"><h2 id="crew-day-open" className="text-lg font-bold text-app-text">{openDays.length === 1 ? 'A day is open' : 'Days that are open'}</h2><PoolOffers offers={openDays} busy={busy} onWorks={works} onFirst={first} /></section>}
+          {openDays.length > 0 && <section className="space-y-3" aria-labelledby="crew-day-open"><h2 id="crew-day-open" className="text-lg font-bold text-app-text">{openDays.length === 1 ? 'A day is open' : 'Days that are open'}</h2><PoolOffers offers={openDays} busy={busy} onWorks={works} onFirst={first} held={held ? (reservation?.status === 'assigned' ? 'assigned' : 'open') : null} /></section>}
           {running.length > 0 && (
             <section className="space-y-3" aria-labelledby="crew-day-pool">
               <h2 id="crew-day-pool" className="text-lg font-bold text-app-text">{held ? 'Other offers on your street' : openDays.length ? 'Other days on your street' : 'Which days work for you?'}</h2>
