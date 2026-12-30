@@ -68,11 +68,19 @@ function label(booking) {
   return `${String(booking.card_brand || 'card').replace(/^\w/, (c) => c.toUpperCase())} ending ${booking.card_last4}`;
 }
 
+/**
+ * When a card that isn't asked yet will be held, for the end of "Hold $217.60 ...". Of a trip that needs enough homes every moment it can come: from its hours before the visit on, but not
+ * before enough homes are in, however late the last one joins.
+ */
+const holdFrom = (day) => (rules.byHeldCards(day) && !day.confirmed_at ? `from ${rules.holdWords(day)} before the visit, once enough homes are in,` : `${rules.holdWords(day)} before the visit`);
+
 /** The words the household agrees to when it reserves; kept on the booking as they were shown. */
 function consentText(day, totalCents, timezone = day.timezone, visit = day) {
   const total = rules.formatMoney(totalCents);
-  const near = rules.hoursUntil(visit.service_date, visit.window_start, timezone) <= rules.HOLD_WITHIN_HOURS;
-  return `Save this card for this visit only. ${near ? `Hold ${total} now` : `Hold ${total} 24 to 48 hours before the visit`}, and charge it `
+  const near = rules.hoursUntil(visit.service_date, visit.window_start, timezone) <= rules.holdHours(day);
+  const forming = rules.byHeldCards(day) && !day.confirmed_at;
+  const when = near ? `${forming ? 'as soon as enough homes are in, which can be now' : 'now'},` : `${holdFrom(day)}${forming ? '' : ','}`;
+  return `Save this card for this visit only. Hold ${total} ${when} and charge it `
     + 'when I say the work looks good, or 24 hours after the crew reports it done unless I report a problem.';
 }
 
@@ -83,11 +91,28 @@ function extraConsent(booking, extra, card = null) {
     + 'when you say it looks good or 24 hours after the crew reports it done unless you report a problem.';
 }
 
+/**
+ * When cards are held on this day, for an invitation and for the crew's form. Only by how the day was opened: whether a trip is decided is told in public at fixed times (./publicly.js),
+ * and this has to be true before and after.
+ */
+function heldWhen(day) {
+  // One that hasn't opened yet gets its rule when it does.
+  const carries = ['draft', 'declined', 'pending_review', 'awaiting_crew'].includes(day.status) ? { ...day, pilot: rules.holdRule(day.commitment) } : day;
+  const hours = carries.pilot?.hold_hours;
+  if (rules.byHeldCards(carries)) return `Your card is held ${hours} hours before the visit at the earliest, and not before the trip can go ahead.`;
+  return `Your card is held ${hours ? `${hours} hours` : '24 to 48 hours'} before the visit, or right away if you book later.`;
+}
+
+/** The same for a crew that sets up a day, by how it lets it go ahead. */
+const heldWhenTexts = () => ({ guaranteed: `Homes' cards are held ${rules.holdRule('guaranteed').hold_hours} hours before the visit, or right away if they book later.`,
+  conditional: `Homes' cards are held ${rules.holdRule('conditional').hold_hours} hours before the visit at the earliest, and not before enough homes are in. ${rules.DECIDE_HELD_HOURS} hours before, the trip is decided by cards that hold.` });
+
 /** How paying works, said beside the total before a household reserves. */
 function payText(day, booking) {
   const total = rules.formatMoney(booking.price_cents);
-  const near = day.confirmed_at && rules.hoursUntil(booking.service_date, booking.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS;
-  return near ? `We hold ${total} on your card now and charge it after the work.` : `Nothing today. We hold ${total} 24 to 48 hours before the visit and charge it after the work.`;
+  const near = rules.holdsCards(day) && rules.hoursUntil(booking.service_date, booking.window_start, day.timezone) <= rules.holdHours(day);
+  if (near && !day.confirmed_at) return `We hold ${total} on your card as soon as enough homes are in, which can be now, and charge it after the work.`;
+  return near ? `We hold ${total} on your card now and charge it after the work.` : `Nothing right now. We hold ${total} ${holdFrom(day)} and charge it after the work.`;
 }
 
-module.exports = { paysAsGuest, setup, chosen, label, consentText, extraConsent, payText };
+module.exports = { paysAsGuest, setup, chosen, label, consentText, extraConsent, payText, heldWhen, heldWhenTexts };

@@ -74,3 +74,9 @@ struct CrewDayOfferBody: Encodable {
         try container.encodeIfPresent(note, forKey: .note)
     }
 }
+
+/// When homes' cards are held, said to the crew: on a day that goes ahead in any case, and on one that needs enough homes.
+struct CrewDayHoldTexts: Decodable, Hashable {
+    @KeptPart var guaranteed: String?
+    @KeptPart var conditional: String?
+}
