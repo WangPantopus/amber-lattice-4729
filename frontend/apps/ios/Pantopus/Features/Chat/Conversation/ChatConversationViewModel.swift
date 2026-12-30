@@ -82,6 +82,11 @@ public struct AIChatStreamRequest: Encodable, Sendable {
     /// assistant sends the person to that screen, where the app asks.
     public static let identityCard = "identity"
 
+    /// Recheck for every send and history read. A previous turn never proves identity for this one.
+    static func cardsForRequest(identityChecked: Bool) -> [String] {
+        identityChecked ? supportedCards + [identityCard] : supportedCards
+    }
+
     public let message: String
     public let conversationId: String?
     public let images: [String]?
@@ -100,7 +105,7 @@ public struct AIChatStreamRequest: Encodable, Sendable {
         self.message = message
         self.conversationId = conversationId
         self.images = images
-        cards = identityChecked ? Self.supportedCards + [Self.identityCard] : Self.supportedCards
+        cards = Self.cardsForRequest(identityChecked: identityChecked)
         self.context = context
     }
 }
@@ -1456,8 +1461,9 @@ public final class ChatConversationViewModel {
     private func loadAIHistory(conversationId: String) async -> AIHistoryLoad {
         guard messages.isEmpty else { return .read }
         do {
+            let cards = AIChatStreamRequest.cardsForRequest(identityChecked: AppLockManager.shared.passesSensitiveCheckNow)
             let history: AIConversationMessagesResponse = try await api.request(
-                AIEndpoints.conversationMessages(id: conversationId, cards: AIChatStreamRequest.supportedCards)
+                AIEndpoints.conversationMessages(id: conversationId, cards: cards)
             )
             // A message sent (or "New chat") while this loaded wins.
             guard messages.isEmpty, aiConversationId == conversationId else { return .read }
