@@ -291,7 +291,8 @@ export const answerAsk = (bookingId: string, data: { id: string; answer: 'photo'
 /** Another day for a reserved visit, one to three to choose from. `card_ok` only with the card's sentence shown; the visit stays until both said yes. */
 export const askDate = (bookingId: string, data: { dates: { date: string; part: string }[]; note?: string; card_ok?: CrewDayChargeOk }, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/ask-date`, data, as(who));
 export const endOwnAsk = (bookingId: string, askId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/ask-end`, { id: askId }, as(who));
-export const setPhotos = (bookingId: string, paths: string[], who: CrewDayHousehold = null) => put<Page>(`${visit(bookingId)}/photos`, { photo_paths: paths }, as(who));
+/** `covered`: a new one only takes the place of the same photo, so a crew that asked for one more isn't answered by it. */
+export const setPhotos = (bookingId: string, paths: string[], who: CrewDayHousehold = null, covered = false) => put<Page>(`${visit(bookingId)}/photos`, { photo_paths: paths, ...(covered ? { covered } : {}) }, as(who));
 /** One reminder for a paid visit, in half a year or a year. Each choice says around when. */
 export interface CrewDayReminder { on: boolean; months: number; choices: { months: number; label: string; text: string }[]; text: string }
 export const setReminder = (bookingId: string, data: { on: boolean; months?: number }, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/reminder`, data, as(who));

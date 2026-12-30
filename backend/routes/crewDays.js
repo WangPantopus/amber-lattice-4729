@@ -158,7 +158,7 @@ router.post('/visits/:id/problem', visit('problem', (id, who, body) => problems.
 router.post('/visits/:id/problem-answer', visit('problem_answer', (id, who, body) => cases.answer(id, who, body)));
 router.post('/visits/:id/problem-withdraw', visit('problem_withdraw', (id, who) => cases.withdraw(id, who)));
 router.post('/visits/:id/problem-appeal', visit('problem_appeal', (id, who, body) => cases.appealByHousehold(id, who, body)));
-router.put('/visits/:id/photos', visit('photos', (id, who, body) => bookings.requestPhotos(id, who, body.photo_paths)));
+router.put('/visits/:id/photos', visit('photos', (id, who, body) => bookings.requestPhotos(id, who, body.photo_paths, body.covered === true)));
 router.post('/visits/:id/hear-again', visit('hear_again', async (id, who, body) => { const { booking, day } = await own(id, who); return hearAgain.set(booking, day, body); }));
 router.post('/visits/:id/reminder', visit('reminder', async (id, who, body) => { const { booking, day } = await own(id, who); return season.set(booking, day, body); }));
 router.patch('/visits/:id', visit('remind', async (id, who, body) => { const { booking, day } = await own(id, who); return season.set(booking, day, { on: Boolean(body.remind_next_season) }); }));
