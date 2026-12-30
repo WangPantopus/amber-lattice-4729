@@ -22,6 +22,7 @@ const tender = require('./orderTender');
 
 const views = () => require('./orderViews');
 const events = () => require('./orderEvents');
+const msOf = (at) => require('./pickupSlots').msOf(at);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const OPEN = ['accepted', 'preparing', 'ready'];
@@ -50,7 +51,7 @@ const isOut = (order) => isBrought(order) && OPEN.includes(order.status) && stat
 /** Until when it was promised (ms): the end of the time it was ordered for, else a day after the shop accepted it. Null before that. */
 function dueMs(order) {
   if (!order.accepted_at) return null;
-  return order.pickup_window_end_at ? Date.parse(order.pickup_window_end_at) : Date.parse(order.accepted_at) + DAY_MS;
+  return order.pickup_window_end_at ? msOf(order.pickup_window_end_at) : msOf(order.accepted_at) + DAY_MS;
 }
 const isLate = (order, now = Date.now()) => isBrought(order) && OPEN.includes(order.status) && now > dueMs(order);
 
