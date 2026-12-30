@@ -94,10 +94,14 @@ data class CrewDayVisitActions(
 enum class CrewDayVisitSheet { Reserve, Card, Details, Access, Dates, NoDate, Report, Appeal, HomeSave, Leave, AskPhoto, AskDate }
 
 /** Whether the visit still has what this sheet is about. */
-private fun CrewDayVisitSheet.fits(visit: CrewDayVisitDto): Boolean =
+private fun CrewDayVisitSheet.fits(
+    visit: CrewDayVisitDto,
+    /** The terms of another card that are being read: they stay open until the server refuses them, and then the page says why. */
+    card: CrewDayCardRead?,
+): Boolean =
     when (this) {
         CrewDayVisitSheet.Reserve -> visit.canReserve()
-        CrewDayVisitSheet.Card -> visit.cardTerms != null || visit.actions.any { it.key == "fix_card" }
+        CrewDayVisitSheet.Card -> card != null || visit.actions.any { it.key == "fix_card" }
         CrewDayVisitSheet.Dates, CrewDayVisitSheet.NoDate -> visit.proposal != null
         CrewDayVisitSheet.AskPhoto -> visit.photoAsk() != null
         CrewDayVisitSheet.AskDate -> visit.canAskDate != null
@@ -122,17 +126,19 @@ fun CrewDayVisitScreen(
     var sheet by rememberSaveable { mutableStateOf<CrewDayVisitSheet?>(null) }
     var reviewed by rememberSaveable { mutableStateOf(!review) }
     val visit = state.loaded
+    val card by viewModel.cardTerms.read.collectAsStateWithLifecycle()
 
     fun open(next: CrewDayVisitSheet?) {
         viewModel.clearProblem()
         if (next == CrewDayVisitSheet.Details) viewModel.beginDetails()
         if (next == CrewDayVisitSheet.Report) viewModel.reportPhotos.clear()
-        if (next == CrewDayVisitSheet.Reserve) viewModel.forgetCard()
-        if (next == CrewDayVisitSheet.Card) viewModel.beginCard()
+        if (next == CrewDayVisitSheet.Reserve || next == CrewDayVisitSheet.Card) viewModel.forgetCard()
+        if (next == CrewDayVisitSheet.Card) viewModel.cardTerms.begin(visit)
+        if (sheet == CrewDayVisitSheet.Card) viewModel.leaveCard()
         sheet = next
     }
     // What a sheet asks can go away under it (the last spot went, so there is no quote): it closes, and the page says why.
-    val showing = sheet?.takeIf { visit != null && it.fits(visit) }
+    val showing = sheet?.takeIf { visit != null && it.fits(visit, card) }
     LaunchedEffect(sheet, showing, visit == null) {
         if (visit != null && showing == null) sheet = null
     }
@@ -225,7 +231,6 @@ fun CrewDayVisitScreen(
                             if (page.cardTerms != null) {
                                 open(CrewDayVisitSheet.Card)
                             } else {
-                                viewModel.beginCard()
                                 viewModel.useCard(null, "Use this card")
                             }
                         }

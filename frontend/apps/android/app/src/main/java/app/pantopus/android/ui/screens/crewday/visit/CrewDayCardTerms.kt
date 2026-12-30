@@ -7,66 +7,117 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** What stands beside the button; [pays]: work that is done is paid with it, now. */
+data class CrewDayCardRead(
+    val terms: CrewDayYesTermsDto,
+    val pays: Boolean,
+)
+
 /**
- * What stands beside "Use this card", and what a tap on it says yes to. It stays as it was read while the page behind reads itself again:
- * other terms take its place only after the server refused these. [kept] while the app is away. Null where the visit has none, as from an
- * older server; then the card is sent as before.
+ * Another card for a visit where the server says what a tap agrees to: the terms as they were read, and the card that was typed for them.
+ * They stay while the page behind reads itself again. Other terms take their place only once, from a read that began after the server
+ * refused these. [kept] while the app is away.
  */
 class CrewDayCardTerms(
     private val kept: SavedStateHandle,
 ) {
     private val _read = MutableStateFlow(restored())
-    val read: StateFlow<CrewDayYesTermsDto?> = _read.asStateFlow()
+
+    /** Null where the visit has no terms, as from an older server, or none any more. */
+    val read: StateFlow<CrewDayCardRead?> = _read.asStateFlow()
 
     private val _waits = MutableStateFlow(false)
 
     /** The earlier hold is being let go: there is nothing to press until the page says more. */
     val waits: StateFlow<Boolean> = _waits.asStateFlow()
 
-    /** The server refused what was read: the next ones it has are shown. */
+    private val _chosen = MutableStateFlow(kept.get<String>(CHOSEN))
+
+    /** The card Stripe has saved for this, by its setup. Nothing was asked of it yet. */
+    val chosen: StateFlow<String?> = _chosen.asStateFlow()
+
+    /** Stripe's form is open for this, and not for a reservation or for extra work. */
+    val formOpen: Boolean get() = kept.get<String>(FORM) != null
+
     private var refused = false
+    private var refusals = 0
 
     fun begin(visit: CrewDayVisitDto?) {
         refused = false
-        _waits.value = false
-        put(visit?.cardTerms)
+        formLeft()
+        drop()
+        put(visit)
+    }
+
+    // ── The card ──
+
+    fun formOpened(setupId: String) {
+        kept[FORM] = setupId
+    }
+
+    /** Closed without another card: one chosen before stays. */
+    fun formLeft() {
+        kept[FORM] = null
+    }
+
+    fun taken() = choose(kept.get<String>(FORM)).also { formLeft() }
+
+    fun drop() = choose(null)
+
+    private fun choose(setupId: String?) {
+        kept[CHOSEN] = setupId
+        _chosen.value = setupId
+    }
+
+    // ── The terms ──
+
+    /** A yes to what stands here is on its way: nothing takes its place meanwhile. */
+    fun sending() {
+        refused = false
     }
 
     fun refused(code: String?) {
         refused = true
+        refusals += 1
         _waits.value = code == HOLD_CHANGING
     }
 
-    /** The visit as it is now. */
-    fun follow(visit: CrewDayVisitDto) {
-        val now = visit.cardTerms ?: return
-        if (!refused || now.shown == _read.value?.shown) return
+    /** Before a read begins; its answer comes to [follow] with this. */
+    fun reading(): Int = refusals
+
+    /** The visit from a read. One that began before the refusal may be as old as the terms that were refused. */
+    fun follow(
+        visit: CrewDayVisitDto,
+        began: Int,
+    ) {
+        if (!refused || began != refusals) return
         refused = false
-        put(now)
+        put(visit)
     }
 
-    private fun put(terms: CrewDayYesTermsDto?) {
-        _read.value = terms
+    private fun put(visit: CrewDayVisitDto?) {
+        val terms = visit?.cardTerms
+        if (terms != null) _waits.value = false
+        _read.value = terms?.let { CrewDayCardRead(it, pays = visit.status == "payment_failed") }
         kept[SHOWN] = terms?.shown
         kept[TOTAL] = terms?.totalCents
         kept[TEXT] = terms?.text
+        kept[PAYS] = _read.value?.pays
     }
 
-    private fun restored(): CrewDayYesTermsDto? =
+    private fun restored(): CrewDayCardRead? =
         CrewDayYesTermsDto(kept.get<String>(SHOWN).orEmpty(), kept.get<Int>(TOTAL) ?: 0, text = kept.get<String>(TEXT).orEmpty())
             .takeIf { it.isWhole }
+            ?.let { CrewDayCardRead(it, pays = kept.get<Boolean>(PAYS) == true) }
 
-    companion object {
+    private companion object {
         const val HOLD_CHANGING = "HOLD_CHANGING"
-        private const val REVIEW_PAYMENT = "REVIEW_PAYMENT"
-        private const val QUOTE_CHANGED = "QUOTE_CHANGED"
-
-        /** Nothing was asked of the card: the same one can be used once the new terms are read. */
-        val NOTHING_ASKED = setOf(QUOTE_CHANGED, REVIEW_PAYMENT, HOLD_CHANGING)
-
-        private const val SHOWN = "crewDay.card.yes.shown"
-        private const val TOTAL = "crewDay.card.yes.total"
-        private const val TEXT = "crewDay.card.yes.text"
+        const val SHOWN = "crewDay.card.yes.shown"
+        const val TOTAL = "crewDay.card.yes.total"
+        const val TEXT = "crewDay.card.yes.text"
+        const val PAYS = "crewDay.card.yes.pays"
+        const val FORM = "crewDay.card.yes.form"
+        const val CHOSEN = "crewDay.card.yes.chosen"
     }
 }
 

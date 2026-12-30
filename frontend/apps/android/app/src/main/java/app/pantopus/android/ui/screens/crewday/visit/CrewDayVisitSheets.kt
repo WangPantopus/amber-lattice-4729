@@ -23,7 +23,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesDto
 import app.pantopus.android.data.api.models.crewday.CrewDayTermsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
-import app.pantopus.android.data.api.models.crewday.CrewDayYesTermsDto
 import app.pantopus.android.ui.screens.crewday.CrewDayAppealSheet
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
@@ -198,12 +197,12 @@ private fun CardSheet(
     problem: String?,
     onClose: () -> Unit,
 ) {
-    val terms by viewModel.cardTerms.read.collectAsStateWithLifecycle()
-    terms?.let { return CardYesSheet(visit, it, viewModel, busy == CrewDayVisitViewModel.CARD, problem, onClose) }
+    val read by viewModel.cardTerms.read.collectAsStateWithLifecycle()
+    read?.let { return CardYesSheet(visit, it, viewModel, busy == CrewDayVisitViewModel.CARD, problem, onClose) }
     val total = (visit.pay?.totalCents ?: visit.agreement?.totalCents ?: visit.walkUp?.totalCents)?.let(::crewDollars).orEmpty()
     val owed = visit.status == "payment_failed"
     val button = if (owed) "Pay $total" else "Use this card"
-    CrewDaySheet(title = visit.cardTitle(), onDismiss = onClose, tag = "crewDay.card", subhead = visit.agreement?.cardChangeText) {
+    CrewDaySheet(title = visit.cardTitle(owed), onDismiss = onClose, tag = "crewDay.card", subhead = visit.agreement?.cardChangeText) {
         CrewDayProblem(problem)
         CrewDayButton(
             if (owed) button else "Add a card",
@@ -214,48 +213,51 @@ private fun CardSheet(
     }
 }
 
-private fun CrewDayVisitDto.cardTitle(): String =
+private fun CrewDayVisitDto.cardTitle(owed: Boolean): String =
     when {
-        status == "payment_failed" -> "Pay with another card"
+        owed -> "Pay with another card"
         extra != null -> "Use another card"
         // As on the button that opened it: "Confirm my card", when the same one is fine.
         else -> actions.firstOrNull { it.key == "fix_card" }?.label?.takeIf(String::isNotBlank) ?: "Update your card"
     }
 
 /**
- * The same where the visit says what a tap agrees to: the card first, then a tap of its own with [terms] right beside it. Only that one
- * asks the bank.
+ * The same where the visit says what a tap agrees to: the card first, then a tap of its own with the terms right beside it. Only that one
+ * asks the bank. [read] stays as it was opened, its button too.
  */
 @Composable
 private fun CardYesSheet(
     visit: CrewDayVisitDto,
-    terms: CrewDayYesTermsDto,
+    read: CrewDayCardRead,
     viewModel: CrewDayVisitViewModel,
     asking: Boolean,
     problem: String?,
     onClose: () -> Unit,
 ) {
     val waits by viewModel.cardTerms.waits.collectAsStateWithLifecycle()
-    val saved by viewModel.cardSaved.collectAsStateWithLifecycle()
-    val button = if (visit.status == "payment_failed") "Pay ${crewDollars(terms.totalCents)}" else "Use this card"
+    val chosen by viewModel.cardTerms.chosen.collectAsStateWithLifecycle()
     CrewDaySheet(
-        title = visit.cardTitle(),
+        title = visit.cardTitle(read.pays),
         onDismiss = onClose,
         tag = "crewDay.card",
         foot = {
             CrewDayProblem(problem)
             if (!waits) {
-                CardYesText(terms.text)
-                CrewDayButton(
-                    if (saved) button else "Add a card",
-                    { viewModel.useCard(null, button) },
-                    Modifier.testTag(if (saved) "crewDay.card.yes" else "crewDay.card.button"),
-                    busy = asking,
-                )
+                CardYesText(read.terms.text)
+                if (chosen == null) {
+                    CrewDayButton("Add a card", viewModel::takeCard, Modifier.testTag("crewDay.card.button"), busy = asking)
+                } else {
+                    CrewDayButton(
+                        if (read.pays) "Pay ${crewDollars(read.terms.totalCents)}" else "Use this card",
+                        { viewModel.sayYes(read.terms) },
+                        Modifier.testTag("crewDay.card.yes"),
+                        busy = asking,
+                    )
+                }
             }
         },
     ) {
-        if (saved && !waits) {
+        if (chosen != null && !waits) {
             CrewDayIconLine(
                 PantopusIcon.CreditCard,
                 "Your new card is ready. It's saved for this visit only.",
@@ -263,7 +265,7 @@ private fun CardYesSheet(
             )
             CrewDayButton(
                 "Choose another card",
-                viewModel::typeAnother,
+                viewModel::takeCard,
                 Modifier.testTag("crewDay.card.different"),
                 CrewDayButtonStyle.Quiet,
                 enabled = !asking,
