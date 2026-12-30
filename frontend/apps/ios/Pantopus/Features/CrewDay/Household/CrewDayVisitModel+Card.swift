@@ -46,8 +46,11 @@ extension CrewDayVisitModel {
             visitId: visitId,
             isWanted: { self.sheet == .card },
             send: { setupId in
-                if pays { CrewDayUnsure.keep(.init(key: "card"), for: visitId) }
-                return try await APIClient.shared.request(CrewDayEndpoints.card(visit: visitId, .init(setupIntentId: setupId, yes: yes)))
+                if pays { self.note("card") }
+                let body = CrewDayCardBody(setupIntentId: setupId, yes: yes)
+                let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.card(visit: visitId, body))
+                self.noteBank(answer)
+                return answer
             }
         )
         if pays, card.isUnsure || (card.bankSaidYes && booking?.status == "payment_failed") {
@@ -57,7 +60,7 @@ extension CrewDayVisitModel {
             sheet = nil
             return
         }
-        if pays { CrewDayUnsure.keep(nil, for: visitId) }
+        if pays { answered() }
         if let booking {
             took(booking, done: nil)
             problem = card.problem

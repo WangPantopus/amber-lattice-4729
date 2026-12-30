@@ -34,6 +34,7 @@ final class CrewDayVisitModel {
     let card = CrewDayCardFlow()
     /// A tap that takes money without a clear answer. Nothing pays meanwhile.
     var unsure: CrewDayUnsure?
+    @ObservationIgnored var noted: CrewDayUnsure?
     /// The server's own sentence for it, or what the last look brought.
     var unsureWords: String?
     /// What the card sheet asks for: the terms as they were when it opened, and others only after the server refused these.
@@ -58,10 +59,11 @@ final class CrewDayVisitModel {
 
     func load() async {
         guard !isWorking else { return }
+        let began = Date()
         do {
             let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.read(visit: id))
             // A step taken meanwhile knows better.
-            if !isWorking { show(answer.booking) }
+            if !isWorking { show(answer.booking, readFrom: began) }
         } catch is CancellationError {
             return
         } catch {
@@ -73,9 +75,10 @@ final class CrewDayVisitModel {
         }
     }
 
-    func show(_ visit: CrewDayVisitDTO) {
+    /// `began`: when it was asked for, where it was only read.
+    func show(_ visit: CrewDayVisitDTO, readFrom began: Date? = nil) {
         phase = .loaded(visit)
-        clearUnsure(visit)
+        clearUnsure(visit, readFrom: began)
     }
 
     /// A look at the visit that the person asked for: nothing else is pressed meanwhile.
@@ -126,11 +129,11 @@ final class CrewDayVisitModel {
         failedAsk = nil
         askNeedsCard = false
         wantsWordsFirst = false
-        if pays { CrewDayUnsure.keep(.init(key: key), for: id) }
+        if pays { note(key) }
         defer { busy = nil }
         do {
             let answer: CrewDayVisitAnswer = try await APIClient.shared.request(endpoint)
-            if pays { CrewDayUnsure.keep(nil, for: id) }
+            if pays { answered() }
             // A question that was just asked or answered stands at the top too.
             if answer.booking.state != visit?.state || answer.booking.asks != visit?.asks { stepped += 1 }
             took(answer.booking, done: done)
@@ -140,7 +143,7 @@ final class CrewDayVisitModel {
                 await lost(key, error)
                 return false
             }
-            if pays { CrewDayUnsure.keep(nil, for: id) }
+            if pays { answered() }
             problem = CrewDayErrors.message(error)
             if case .clientError(status: 422, _) = error as? APIError { wantsWordsFirst = true }
             let code = CrewDayErrors.code(error) ?? ""
@@ -209,22 +212,23 @@ final class CrewDayVisitModel {
         busy = "pay"
         problem = nil
         card.problem = nil
-        CrewDayUnsure.keep(.init(key: "pay"), for: id)
+        note("pay")
         var asksBank = false
         defer { busy = nil }
         do {
             let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.pay(visit: id, shown: shown))
             asksBank = answer.approve != nil
+            noteBank(answer)
             let booking = try await card.finish(answer, visitId: id)
             if card.bankSaidYes, booking.status == "payment_failed" { return await lost("pay", nil, asksBank: true) }
-            CrewDayUnsure.keep(nil, for: id)
+            answered()
             stepped += 1
             took(booking, done: nil)
             // The bank's own approval may have failed: its words stand over what the visit says now.
             problem = card.problem
         } catch {
             if CrewDayErrors.leavesOpen(error) { return await lost("pay", error, asksBank: asksBank) }
-            CrewDayUnsure.keep(nil, for: id)
+            answered()
             problem = CrewDayErrors.message(error)
             await readAgain()
             if visit?.status == "paid" { problem = nil }
@@ -242,13 +246,15 @@ final class CrewDayVisitModel {
         let visitId = id
         problem = nil
         let booking = await card.run(visitId: visitId) { setupId in
-            CrewDayUnsure.keep(.init(key: "approve_extra"), for: visitId)
-            return try await APIClient.shared.request(
+            self.note("approve_extra")
+            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(
                 CrewDayEndpoints.answerExtra(visit: visitId, extra: extra, approve: true, setupIntentId: setupId)
             )
+            self.noteBank(answer)
+            return answer
         }
         if card.isUnsure { return await lost("approve_extra", card.lastError, asksBank: card.askedBank) }
-        CrewDayUnsure.keep(nil, for: visitId)
+        answered()
         if let booking {
             extraNeedsCard = false
             stepped += 1
@@ -262,8 +268,9 @@ final class CrewDayVisitModel {
     /// False when nothing came: the page is as old as before.
     @discardableResult
     func readAgain() async -> Bool {
+        let began = Date()
         let answer: CrewDayVisitAnswer? = try? await APIClient.shared.request(CrewDayEndpoints.read(visit: id))
-        if let answer { show(answer.booking) }
+        if let answer { show(answer.booking, readFrom: began) }
         return answer != nil
     }
 
