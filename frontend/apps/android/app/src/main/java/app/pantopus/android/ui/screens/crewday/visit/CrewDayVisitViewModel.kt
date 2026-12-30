@@ -463,7 +463,8 @@ class CrewDayVisitViewModel
             say(error.crewDayMessage)
             refresh()
             // It waited for a card and doesn't any more: this one went through before the answer was lost, now or at the tap before this one.
-            if ((lost || error.crewDayCode == NOT_NEEDED) && waited && visit?.waitsForCard() == false) {
+            val unknown = lost || error.crewDayCode == NOT_NEEDED
+            if (unknown && waited && visit?.waitsForCard() == false) {
                 cardTerms.drop()
                 clearProblem()
                 finish(CARD)
