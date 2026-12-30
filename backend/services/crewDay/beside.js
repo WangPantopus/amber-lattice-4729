@@ -7,6 +7,8 @@
  *  - It only puts the offers' own terms beside each other, in the order ./offers.js gives them. No best one, no difference in dollars,
  *    nothing to bargain with, and nobody's choice or recommendation.
  *  - The price is the listed one for a home with this home's answers (./fits.js). Where none is, it says so and guesses none.
+ *  - Where every home says for itself which days work, its price is the one its own yes or that offer names, an offer whose day is open
+ *    stands elsewhere, and the first line speaks of that yes.
  *  - What a crew includes stands in its own words. Only the very same words are called the same; others may still mean the same work.
  *  - Pure: it works on the offers as ./offers.js shows them to this home, and on what the crews sent.
  */
@@ -20,8 +22,16 @@ const NOT_SAID = 'Not said';
 const plain = (words) => String(words || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const taxText = (offer) => (offer.tax_included ? ' with tax' : offer.not_taxed ? ', not taxed' : ', tax not said');
 
+/** Whether each home says for itself what works, instead of one asking a crew to confirm. */
+const eachForItself = (offer) => 'price_for_me' in offer;
+/** What such an offer costs this home, as the offer below says it: the price of its own yes first. */
+function ownPrice(offer) {
+  const cents = offer.works ? offer.works.price_cents : offer.price_for_me?.cents;
+  return cents ? `${m(cents)}${taxText(offer)}` : 'Private quote';
+}
 /** The listed price for this home, in words. `raw`: the offer as the crew sent it, with the homes each price is for. */
 function priceText(offer, raw, fit, service) {
+  if (eachForItself(offer)) return ownPrice(offer);
   const mine = raw.price_options.filter((option) => fits.priced(fit, [option], service)).map((option) => option.price_cents);
   if (!mine.length) {
     // A home that didn't say what the price goes by reads where the list begins; one no listed price is for gets its own.
@@ -46,7 +56,7 @@ function lists(offers, key) {
 
 /** `shown`: ./offers.js forHomes's answer, in its order. `offers`: the rows behind it. `fit`: what this home said of itself, or null. */
 function of(request, shown, offers, fit) {
-  const running = shown.filter((offer) => LIVE.includes(offer.status));
+  const running = shown.filter((offer) => LIVE.includes(offer.status) && !offer.open_day);
   if (running.length < 2) return null;
   const rawOf = new Map(offers.map((offer) => [String(offer.id), offer]));
   const each = (read) => running.map(read);
@@ -69,7 +79,7 @@ function of(request, shown, offers, fit) {
     else differs.push({ key, label, values: running.map((offer, i) => ({ offer_id: offer.id, text: values[i] ?? otherwise })) });
   }
   return {
-    text: `${{ 2: 'Both', 3: 'All three' }[running.length] || 'These'} offers are for this street. Asking a crew to confirm books nothing.`,
+    text: `${{ 2: 'Both', 3: 'All three' }[running.length] || 'These'} offers are for this street. ${running.some(eachForItself) ? 'Saying that one works for you books nothing.' : 'Asking a crew to confirm books nothing.'}`,
     offers: running.map((offer) => ({ id: offer.id, name: offer.crew?.name || 'This crew' })), differs, same,
     words_text: [...differs, ...same].some((row) => ['included', 'excluded'].includes(row.key)) ? 'Included and not included are each crew\'s own words. Ask the crew if something isn\'t clear.' : null,
   };
