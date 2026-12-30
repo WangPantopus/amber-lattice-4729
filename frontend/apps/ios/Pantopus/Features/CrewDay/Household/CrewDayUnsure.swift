@@ -97,6 +97,12 @@ struct CrewDayUnsure: Codable, Equatable {
         }
     }
 
+    /// The server's sentence, where there is one. How a tap ended doesn't say why there is no button yet: that comes after it.
+    func saying(_ text: String?) -> String {
+        guard let text else { return words }
+        return isOver ? "\(text) \(words)" : text
+    }
+
     var please: String {
         switch key {
         case "approve_extra": "Please don't approve it again yet."

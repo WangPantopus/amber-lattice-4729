@@ -160,7 +160,8 @@ extension CrewDayVisitModel {
     /// The visit as the server just said it. Paid is paid. A tap without a number is over once the page doesn't ask for it any
     /// more; one with a number only when the server says so.
     func clearUnsure(_ visit: CrewDayVisitDTO) {
-        guard let mark = pending, !mark.isUnreadable else { return }
+        // One that another page has just sent keeps its note until its own answer.
+        guard let mark = pending, !mark.isUnreadable, !mark.isUnderWay else { return }
         let isPaid = ["paid", "refunded"].contains(visit.status)
         if mark.waitsForPage || isPaid || (!mark.isNumbered && !mark.isOffered(by: visit)) { answered(mark) }
     }

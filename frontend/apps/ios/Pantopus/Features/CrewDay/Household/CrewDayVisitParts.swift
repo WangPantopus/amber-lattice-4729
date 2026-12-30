@@ -140,7 +140,7 @@ struct CrewDayUnsurePanel: View {
             CrewDayStateCard(
                 tone: "warn",
                 title: unsure.title,
-                words: model.pendingWords ?? unsure.words
+                words: unsure.saying(model.pendingWords)
             ) {
                 GhostButton(title: "Check again", isLoading: model.busy == "check", isEnabled: model.isFree) { await model.checkPayment() }
                     .accessibilityIdentifier("crewDay.unsure.check")
