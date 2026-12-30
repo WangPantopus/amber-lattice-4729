@@ -258,7 +258,7 @@ async function endWaiting(booking, day) {
 }
 /**
  * The clock's, before any card is held: visits whose hold is being let go. One that both agreed to move does so once the bank has answered; any other
- * gets a hold for the day it has. Answers { moves_finished, moves_waiting, moves_ended }.
+ * is free for a hold for the day it has. Answers { moves_finished, moves_waiting, moves_ended }.
  */
 async function finishMoves() {
   const result = { moves_finished: 0, moves_waiting: 0, moves_ended: 0 };
@@ -269,10 +269,9 @@ async function finishMoves() {
     const day = days.get(String(booking.crew_day_id));
     try {
       if (!moving(booking)) {
+        // Only that the old hold is gone. Whether and when the day it has needs a new one, money.runHolds knows, right after this.
         const free = await money.letGoForSure(booking);
-        if (!free?.gone) { result.moves_waiting += 1; continue; } // eslint-disable-line no-continue
-        await money.placeHold(free.booking, day);
-        result.moves_finished += 1;
+        if (free?.gone) result.moves_finished += 1; else result.moves_waiting += 1;
         continue; // eslint-disable-line no-continue
       }
       const { offer: to, agreed_by: side, crew_note: note, due_at: until } = askOf(booking);
@@ -283,7 +282,15 @@ async function finishMoves() {
         continue; // eslint-disable-line no-continue
       }
       const { failure } = await move(booking, day, to, side, note);
-      if (failure) result.moves_waiting += 1; else result.moves_finished += 1;
+      if (!failure) result.moves_finished += 1;
+      else if (['bank', 'busy'].includes(failure)) result.moves_waiting += 1;
+      else {
+        // Its card was refused for the new time. It is asked once, not at every run: the home gives another card, or keeps its visit as it is.
+        const now = await bookings().loadBooking(booking.id);
+        if (moving(now) && DateTime.now() < lastMoment(now, day)) await offer(now, day, to, { why: 'card', note });
+        else if (moving(now)) await endWaiting(now, day);
+        result.moves_ended += 1;
+      }
     } catch (err) {
       result.moves_waiting += 1;
       logger.warn('crewDay.move_later', { bookingId: booking.id, error: err.message });
