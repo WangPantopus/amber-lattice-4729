@@ -286,6 +286,8 @@ data class PublicWaitlistJoinRequest(
     val name: String? = null,
     @Json(name = "desired_from") val desiredFrom: String? = null,
     @Json(name = "desired_to") val desiredTo: String? = null,
+    /** Signed-in requests must never become guest requests if the session ends in transit. */
+    @Json(name = "account_only") val accountOnly: Boolean? = null,
 )
 
 /** The waitlist row returned by a public join. */

@@ -95,7 +95,15 @@ internal fun WaitlistJoinSheet(
         containerColor = PantopusColors.appSurface,
         modifier = Modifier.sheetKeyboardRules().testTag(WAITLIST_JOIN_TAG),
     ) {
-        if (state.didJoin) {
+        if (state.stopped || state.unconfirmed) {
+            Column(modifier = Modifier.fillMaxWidth().padding(Spacing.s4), verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+                state.error?.let { ExtrasInlineError(message = it) }
+                if (!state.unconfirmed) {
+                    Text("Reopen the booking page to start again.", style = ExtrasType.body13, color = PantopusColors.appText)
+                }
+                GhostButton(title = "Done", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+            }
+        } else if (state.didJoin) {
             JoinedConfirmation(args, state, onDismiss)
         } else {
             Column(
@@ -129,15 +137,19 @@ internal fun WaitlistJoinSheet(
                         accent = accent,
                     )
                 }
-                LabeledField("Email") {
-                    ExtrasInputField(
-                        value = state.email,
-                        onValueChange = viewModel::setEmail,
-                        placeholder = "For a notice if a time opens",
-                        leadingIcon = PantopusIcon.Mail,
-                        accent = accent,
-                        keyboardType = KeyboardType.Email,
-                    )
+                LabeledField(if (state.signedIn) "Account email" else "Email") {
+                    if (state.signedIn) {
+                        Text(state.email, style = PantopusTextStyle.body, color = PantopusColors.appText)
+                    } else {
+                        ExtrasInputField(
+                            value = state.email,
+                            onValueChange = viewModel::setEmail,
+                            placeholder = "For a notice if a time opens",
+                            leadingIcon = PantopusIcon.Mail,
+                            accent = accent,
+                            keyboardType = KeyboardType.Email,
+                        )
+                    }
                     state.contactError?.let { ExtrasInlineError(message = it) }
                 }
                 Text(
@@ -164,17 +176,13 @@ internal fun WaitlistJoinSheet(
                     )
                 }
                 state.error?.let { ExtrasInlineError(message = it) }
-                if (state.unconfirmed) {
-                    GhostButton(title = "Done", onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.s4))
-                } else {
-                    PrimaryButton(
-                        title = "Join the waitlist",
-                        onClick = { viewModel.join(args) },
-                        modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.s4),
-                        isLoading = state.joining,
-                        isEnabled = state.canJoin,
-                    )
-                }
+                PrimaryButton(
+                    title = "Join the waitlist",
+                    onClick = { viewModel.join(args) },
+                    modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.s4),
+                    isLoading = state.joining,
+                    isEnabled = state.canJoin,
+                )
             }
         }
     }
@@ -274,7 +282,7 @@ private fun JoinedConfirmation(
             PantopusIconImage(icon = PantopusIcon.Check, contentDescription = null, size = 34.dp, tint = PantopusColors.success)
         }
         Text(
-            text = "You're on the waitlist",
+            text = "Waitlist request received",
             style = ExtrasType.header.copy(fontSize = 17.5.sp),
             color = PantopusColors.appText,
             textAlign = TextAlign.Center,
@@ -289,7 +297,7 @@ private fun JoinedConfirmation(
             textAlign = TextAlign.Center,
         )
         Text(
-            text = "You don't have an appointment yet. A notice is only an invitation to book. Keep other plans open.",
+            text = "You asked for a notice if a time opens. This request didn't book or hold a time.",
             style = ExtrasType.body13,
             color = PantopusColors.appTextSecondary,
             textAlign = TextAlign.Center,

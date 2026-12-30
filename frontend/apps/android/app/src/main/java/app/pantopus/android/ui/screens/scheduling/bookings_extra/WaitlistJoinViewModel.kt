@@ -13,18 +13,29 @@ package app.pantopus.android.ui.screens.scheduling.bookings_extra
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.PublicWaitlistJoinRequest
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
+import app.pantopus.android.data.auth.TokenStorage
+import app.pantopus.android.data.scheduling.SchedulingError
+import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.net.HttpURLConnection.HTTP_BAD_REQUEST
+import java.net.HttpURLConnection.HTTP_CONFLICT
 import java.net.HttpURLConnection.HTTP_FORBIDDEN
 import java.net.HttpURLConnection.HTTP_NOT_FOUND
 import java.net.HttpURLConnection.HTTP_UNAUTHORIZED
+import java.net.HttpURLConnection.HTTP_UNAVAILABLE
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -56,6 +67,7 @@ private const val EMAIL_LIMIT = 320
 private const val NAME_LIMIT = 200
 private const val HTTP_UNPROCESSABLE_ENTITY = 422
 private const val HTTP_TOO_MANY_REQUESTS = 429
+private const val ACCOUNT_CHANGED = "Check your sign-in and use the email on your account."
 private const val UNCONFIRMED = "We couldn't confirm your request. It may have gone through. Please don't send it again."
 
 data class WaitlistJoinUiState(
@@ -67,10 +79,12 @@ data class WaitlistJoinUiState(
     val consent: Boolean = false,
     val joining: Boolean = false,
     val didJoin: Boolean = false,
+    val signedIn: Boolean = false,
+    val stopped: Boolean = false,
     val unconfirmed: Boolean = false,
     val error: String? = null,
 ) {
-    val editable: Boolean get() = !joining && !didJoin && !unconfirmed
+    val editable: Boolean get() = !joining && !didJoin && !unconfirmed && !stopped
 
     val windowError: String?
         get() {
@@ -109,26 +123,82 @@ data class WaitlistJoinUiState(
     }
 }
 
+// Null means the session cannot be established. Only a known sign-out is a guest.
+private data class JoinAccount(
+    val userId: String?,
+    val email: String,
+    val marker: String?,
+)
+
 @HiltViewModel
 class WaitlistJoinViewModel
     @Inject
     constructor(
         private val repo: SchedulingRepository,
+        private val auth: AuthRepository,
+        private val tokens: TokenStorage,
+        private val errors: SchedulingErrorDecoder,
     ) : ViewModel() {
         private val _state = MutableStateFlow(WaitlistJoinUiState())
         val state: StateFlow<WaitlistJoinUiState> = _state.asStateFlow()
+        private val opening = account()
+        private val receipts = mutableMapOf<WaitlistJoinArgs, WaitlistJoinUiState>()
+
+        init {
+            viewModelScope.launch {
+                combine(auth.state, auth.sessionEndReason, tokens.accessTokenFlow) { _, _, _ -> account() }
+                    .collect { if (it != opening) stop() }
+            }
+        }
+
+        private fun account(): JoinAccount? {
+            val marker = tokens.sessionMarker()
+            return when (val session = auth.state.value) {
+                AuthRepository.State.SignedOut ->
+                    if (marker == null && auth.sessionEndReason.value == null) JoinAccount(null, "", null) else null
+                is AuthRepository.State.SignedIn -> {
+                    val user = session.user
+                    if (marker == null || user.id.isBlank() || user.email.isBlank()) {
+                        null
+                    } else {
+                        JoinAccount(user.id, user.email.trim(), marker)
+                    }
+                }
+                else -> null
+            }
+        }
+
+        /** Never transfer contact details, consent or a pending response to another session. */
+        private fun stop(
+            args: WaitlistJoinArgs? = _state.value.args,
+            pending: Boolean = _state.value.joining || _state.value.unconfirmed,
+        ) {
+            receipts.clear()
+            _state.value =
+                WaitlistJoinUiState(
+                    args = args,
+                    stopped = true,
+                    unconfirmed = pending,
+                    error = if (pending) UNCONFIRMED else ACCOUNT_CHANGED,
+                )
+        }
 
         fun start(args: WaitlistJoinArgs) {
-            if (_state.value.args != args) _state.value = WaitlistJoinUiState(args = args)
+            if (opening == null || opening != account() || _state.value.stopped) return stop(args)
+            if (_state.value.args == args) return
+            if (_state.value.joining) return stop(args)
+            _state.value =
+                receipts[args] ?: WaitlistJoinUiState(args = args, signedIn = opening.userId != null, email = opening.email)
         }
 
         private fun edit(change: (WaitlistJoinUiState) -> WaitlistJoinUiState) {
+            if (opening == null || opening != account()) return stop()
             _state.update { if (it.editable) change(it.copy(error = null, consent = false)) else it }
         }
 
         fun setName(value: String) = edit { it.copy(name = value) }
 
-        fun setEmail(value: String) = edit { it.copy(email = value) }
+        fun setEmail(value: String) = edit { if (it.signedIn) it else it.copy(email = value) }
 
         fun setStart(value: LocalTime) = edit { it.copy(start = value) }
 
@@ -139,6 +209,8 @@ class WaitlistJoinViewModel
         fun join(args: WaitlistJoinArgs) {
             val current = _state.value
             if (current.args != args || !current.editable) return
+            val actor = opening?.takeIf { it.userId == null || it.email == current.email }
+            if (actor == null || actor != account()) return stop()
             val body = current.request()
             if (body == null) {
                 _state.compareAndSet(current, current.copy(consent = false))
@@ -147,25 +219,56 @@ class WaitlistJoinViewModel
             val sending = current.copy(joining = true, error = null)
             if (!_state.compareAndSet(current, sending)) return
             viewModelScope.launch {
-                val uncertain = current.copy(unconfirmed = true, error = UNCONFIRMED)
-                val result =
-                    when (val r = repo.publicJoinWaitlist(args.slug, args.eventTypeSlug, body)) {
-                        is NetworkResult.Success ->
-                            if (r.data.waitlist.id.isNotBlank() && r.data.waitlist.status == "waiting") {
-                                current.copy(didJoin = true)
-                            } else {
-                                uncertain
-                            }
-                        is NetworkResult.Failure ->
-                            when (r.error.code) {
-                                HTTP_BAD_REQUEST -> current.copy(error = "Check your email and times before trying again.")
-                                HTTP_UNAUTHORIZED, HTTP_FORBIDDEN, HTTP_NOT_FOUND -> current.copy(error = "This waitlist is unavailable.")
-                                HTTP_UNPROCESSABLE_ENTITY -> current.copy(error = "Check your times. The waitlist may be paused.")
-                                HTTP_TOO_MANY_REQUESTS -> current.copy(error = "Too many requests. Please try later.")
-                                else -> uncertain
-                            }
+                // A dispatch guard checks every authenticated attempt, including a preflight refresh.
+                val live = { isActive && _state.value === sending && account() == actor }
+                val identity =
+                    runCatching { tokens.sessionIdentity() }.getOrElse {
+                        ensureActive()
+                        return@launch stop(pending = false)
                     }
-                _state.compareAndSet(sending, result)
+                if (!live() || identity?.first != actor.userId) return@launch stop(pending = false)
+                val result =
+                    if (actor.userId == null) {
+                        repo.publicJoinWaitlist(args.slug, args.eventTypeSlug, body, live)
+                    } else {
+                        val guard =
+                            AuthenticatedDispatchGuard { selected ->
+                                check(live() && selected != null && selected.userId == actor.userId)
+                                check(selected.sessionId == identity?.second)
+                            }
+                        repo.joinWaitlistSignedIn(args.slug, args.eventTypeSlug, body, guard, live)
+                    }
+                ensureActive()
+                if (!live()) return@launch stop()
+                val next =
+                    when (result) {
+                        is NetworkResult.Success ->
+                            if (result.data.waitlist.id.isNotBlank() && result.data.waitlist.status == "waiting") {
+                                current.copy(didJoin = true, consent = false, name = "", email = "")
+                            } else {
+                                current.uncertain()
+                            }
+                        is NetworkResult.Failure -> current.failure(result.error)
+                    }
+                if (next.didJoin || next.unconfirmed) receipts[args] = next
+                _state.value = next
+            }
+        }
+
+        private fun WaitlistJoinUiState.uncertain() = copy(unconfirmed = true, consent = false, name = "", email = "", error = UNCONFIRMED)
+
+        private fun WaitlistJoinUiState.failure(reason: NetworkError): WaitlistJoinUiState {
+            val code = (errors.decode(reason) as? SchedulingError.Generic)?.code
+            return when {
+                reason.code == HTTP_UNAVAILABLE && code == "AUTH_UNAVAILABLE" ->
+                    copy(error = "We couldn't check your sign-in. Your request wasn't saved. Please try again in a moment.")
+                reason.code == HTTP_UNAUTHORIZED || (reason.code == HTTP_CONFLICT && code == "WAITLIST_ACCOUNT_CHANGED") ->
+                    WaitlistJoinUiState(args = args, stopped = true, error = ACCOUNT_CHANGED)
+                reason.code == HTTP_BAD_REQUEST -> copy(error = "Check your email and times before trying again.")
+                reason.code == HTTP_FORBIDDEN || reason.code == HTTP_NOT_FOUND -> copy(error = "This waitlist is unavailable.")
+                reason.code == HTTP_UNPROCESSABLE_ENTITY -> copy(error = "Check your times. The waitlist may be paused.")
+                reason.code == HTTP_TOO_MANY_REQUESTS -> copy(error = "Too many requests. Please try later.")
+                else -> uncertain()
             }
         }
     }
