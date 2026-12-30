@@ -96,7 +96,11 @@ async function committedCount(dayId) {
 }
 
 /** Moves a booking from one of `from` to new fields. CHANGED when it moved meanwhile; the database's own refusals by code. */
-async function transition(booking, from, fields, guard = (q) => q) {
+async function transition(booking, from, given, also = (q) => q) {
+  // Whoever writes `proposal` anew takes along what its bank is still asked about, and never writes over a hold that got lost since the visit was read.
+  const marks = given.proposal === undefined ? {} : money.marksOf(booking);
+  const fields = Object.keys(marks).length ? { ...given, proposal: { ...marks, ...given.proposal } } : given;
+  const guard = given.proposal === undefined || marks.letting_go ? also : (q) => also(q).is('proposal->letting_go', null);
   const { data, error } = await guard(supabaseAdmin.from('CrewDayBooking').update({ ...fields, updated_at: nowIso() }).eq('id', booking.id).in('status', from))
     .select('*').maybeSingle();
   if (error) {
@@ -597,7 +601,7 @@ async function reserve(bookingId, who, body = {}) {
   const today = await store.getDay(day.id);
   if (walking) return walkUp().finish(reserved, today, who);
   let approve = null;
-  if (today.confirmed_at && rules.hoursUntil(reserved.service_date, reserved.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS) {
+  if (await money.enoughHomes(today) && rules.hoursUntil(reserved.service_date, reserved.window_start, day.timezone) <= rules.holdHours(today)) {
     const held = await money.placeHold(reserved, today, { quiet: true, first: true }).catch((err) => ({ ...reserved, hold_state: null, unread: err }));
     if (held.hold_state === 'failed' && held.hold_failure === 'authentication_required') {
       ({ booking: reserved, approve } = await money.approval(held, today));
@@ -612,6 +616,8 @@ async function reserve(bookingId, who, body = {}) {
   await notices.reserved(today, reserved).catch(() => {});
   await notices.homeReserved(today, reserved, await committedCount(day.id)).catch(() => {});
   if (today.confirmed_by === 'minimum') await require('./days').announceConfirmed(today, { except: reserved.id });
+  // With this home the trip has enough: the others' cards are asked now too. Whatever is lost here, the next run finds.
+  if (rules.byHeldCards(today) && !today.confirmed_at) money.holdDay(today).catch((err) => logger.warn('crewDay.holds_next_run', { crewDayId: day.id, error: err.message }));
   return { booking: reserved, approve };
 }
 
