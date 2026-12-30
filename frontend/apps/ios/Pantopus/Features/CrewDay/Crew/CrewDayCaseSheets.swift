@@ -62,6 +62,8 @@ struct CrewDayCaseSheet: View {
     @State private var date: Date?
     @State private var from: Date
     @State private var until: Date
+    /// The hours the form filled in last: as long as they stand, nobody chose any.
+    @State private var given: [String]
     @State private var tray: CrewDayPhotoTray
     @State private var pressed = false
 
@@ -69,8 +71,11 @@ struct CrewDayCaseSheet: View {
         self.step = step
         self.page = page
         self.model = model
-        _from = State(initialValue: CrewDayClock.time(page.day.windowStart))
-        _until = State(initialValue: CrewDayClock.time(page.day.windowEnd))
+        let days = page.home.problem?.returnDays
+        _from = State(initialValue: CrewDayClock.time(days?.windowStart ?? page.day.windowStart))
+        _until = State(initialValue: CrewDayClock.time(days?.windowEnd ?? page.day.windowEnd))
+        _given = State(initialValue: [days?.windowStart ?? page.day.windowStart, days?.windowEnd ?? page.day.windowEnd]
+            .map { String($0.prefix(5)) })
         _tray = State(initialValue: CrewDayPhotoTray(place: .answer(homeId: page.id), most: step == .returned ? 8 : 4))
     }
 
@@ -149,18 +154,41 @@ struct CrewDayCaseSheet: View {
         .environment(\.mainButtonKind, .business)
     }
 
+    /// The days to come back on: the server's, else three weeks from today.
+    private var range: ClosedRange<Date> {
+        guard let days = page.home.problem?.returnDays, let first = CrewDayClock.date(days.first), let last = CrewDayClock.date(days.until),
+              first <= last else { return CrewDayClock.fromToday(0)...CrewDayClock.fromToday(21) }
+        return first...last
+    }
+
+    /// What the server says about the day that was picked.
+    private var picked: CrewDayProblemDTO.ReturnDays.Day? {
+        date.map(CrewDayClock.day(_:)).flatMap { day in page.home.problem?.returnDays?.dates.first { $0.date == day } }
+    }
+
+    /// Hours nobody chose follow the day.
+    private func keepToDay() {
+        guard let picked, [CrewDayClock.hour(from), CrewDayClock.hour(until)] == given else { return }
+        from = CrewDayClock.time(picked.windowStart)
+        until = CrewDayClock.time(picked.windowEnd)
+        given = [CrewDayClock.hour(from), CrewDayClock.hour(until)]
+    }
+
     @ViewBuilder private var when: some View {
         CrewDayDateBox(
             label: "When can you come?",
             date: $date,
-            range: CrewDayClock.fromToday(0)...CrewDayClock.fromToday(21),
+            range: range,
+            hint: picked.map { $0.atOnce ? $0.hoursText : "\($0.hoursText). Pantopus is asked first." },
             problem: pressed && date == nil ? "Pick when you can come." : nil,
             identifier: "crewDay.case.date"
         )
+        .onChange(of: date) { _, _ in keepToDay() }
         CrewDayBeside(spacing: Spacing.s3, alignment: .top) {
             CrewDayTimeBox(label: "From", time: $from)
             CrewDayTimeBox(label: "Until", time: $until)
         }
+        if let text = page.home.problem?.returnDays?.text { CrewDayQuietLine(icon: .calendar, text: text) }
         CrewDayQuietLine(icon: .info, text: "No extra pay. They get new photos and time to look again.")
     }
 
@@ -206,6 +234,10 @@ struct CrewDayCaseSheet: View {
             body.windowEnd = CrewDayClock.hour(until)
         }
         if step == .lowerPrice { body.totalCents = cents }
-        await model.run(key, CrewDayCrewEndpoints.answerProblem(home: page.id, body), done: "Sent. The household decides.")
+        await model.run(key, CrewDayCrewEndpoints.answerProblem(home: page.id, body)) { answer in
+            answer.home.problem?.offer?.status == "checking"
+                ? "Sent. Pantopus makes sure somebody is on duty then, and only then the household is asked."
+                : "Sent. The household decides."
+        }
     }
 }
