@@ -86,6 +86,9 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       if (lateState(b, day, crewName, state)) return lateState(b, day, crewName, state);
       if (pilot.unsure(day, b.service_date)) return state('unsure', 'warn', pilot.unsureTitle(b.service_date), `You hear by ${pilot.noonBefore(b.service_date)}. Your visit stays yours until then, and nothing is charged.`, null);
       if (waiting) return state('reserved', 'info', 'Your spot is reserved', `The day goes ahead with ${minimum}. We'll tell you either way. No charge or hold today.`, null);
+      if (b.hold_state === 'placed' && b.proposal?.letting_go && b.proposal.new_card) {
+        return state('ready', 'good', 'We\'re changing your card', `Your bank hasn't confirmed yet that the hold of ${m(b.price_cents)} on ${cards.label(b)} is gone. Then we hold it on ${cards.label(b.proposal.new_card)}, never on both. Nothing has been charged, and you don't have to do anything.`, null);
+      }
       if (b.hold_state === 'placed') return state('ready', 'good', 'Ready for your visit', `${cards.label(b)} is holding ${m(b.price_cents)}. Nothing has been charged.`, null);
       return state('confirmed', 'good', 'Your visit is confirmed', `${crewName} is coming. We'll hold ${m(b.price_cents)} on ${cards.label(b)} 24 to 48 hours before, and charge it after the work.`, null);
     case 'on_the_way':
