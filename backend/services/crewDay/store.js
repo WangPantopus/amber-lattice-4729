@@ -31,11 +31,22 @@ async function getDayByCode(code) {
   return data || null;
 }
 
+// The database answers with at most so many rows and doesn't say when it left some out (max_rows in supabase/config.toml).
+const MOST_ROWS = 1000;
+/** All rows of these ids. An answer that came back full may be cut off: it is read again in halves, and for one id alone it counts as unread. */
+async function wholePart(ids, read) {
+  const answer = await read(ids);
+  if (answer.error || (answer.data || []).length < MOST_ROWS) return answer;
+  if (ids.length < 2) return { data: null, error: { message: 'More rows than one answer holds' } };
+  const half = Math.ceil(ids.length / 2);
+  const [first, second] = await Promise.all([wholePart(ids.slice(0, half), read), wholePart(ids.slice(half), read)]);
+  return { data: [...(first.data || []), ...(second.data || [])], error: first.error || second.error || null };
+}
 /** A long list of ids is asked for in parts: they travel in the address of the request, which has a limit. */
 async function inParts(ids, size, read) {
   const parts = [];
   for (let i = 0; i < ids.length; i += size) parts.push(ids.slice(i, i + size));
-  const answers = await Promise.all(parts.map(read));
+  const answers = await Promise.all(parts.map((part) => wholePart(part, read)));
   const failed = answers.find((one) => one.error);
   return { data: answers.flatMap((one) => one.data || []), error: failed ? failed.error : null };
 }
@@ -110,11 +121,11 @@ async function crewFacts(businessUserIds) {
   const facts = new Map();
   if (ids.length === 0) return facts;
   const [users, profiles, accounts] = await Promise.all([
-    supabaseAdmin.from('User').select('id, name, username, profile_picture_url, average_rating, review_count').in('id', ids),
-    supabaseAdmin.from('BusinessProfile')
+    inParts(ids, 100, (some) => supabaseAdmin.from('User').select('id, name, username, profile_picture_url, average_rating, review_count').in('id', some)),
+    inParts(ids, 100, (some) => supabaseAdmin.from('BusinessProfile')
       .select('business_user_id, is_published, verification_status, founding_badge, founding_benefit_expires_at')
-      .in('business_user_id', ids),
-    supabaseAdmin.from('StripeAccount').select('user_id, payouts_enabled, charges_enabled').in('user_id', ids),
+      .in('business_user_id', some)),
+    inParts(ids, 100, (some) => supabaseAdmin.from('StripeAccount').select('user_id, payouts_enabled, charges_enabled').in('user_id', some)),
   ]);
   for (const result of [users, profiles, accounts]) if (result.error) throw unavailable('crew_facts', result.error);
   const profileOf = new Map((profiles.data || []).map((p) => [String(p.business_user_id), p]));
