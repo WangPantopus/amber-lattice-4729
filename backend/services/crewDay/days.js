@@ -569,6 +569,11 @@ async function decide(day) {
   // A home that completed the minimum a moment ago: the others' cards are asked before anything is decided.
   await require('./money').holdDay(day);
   const { data: outcome, error } = await supabaseAdmin.rpc('crew_day_decide_held', { p_day_id: day.id, p_review_hours: rules.CHARGE_DELAY_HOURS });
+  // One of its homes is being changed this very moment: nothing was decided, and the next run asks again.
+  if (error?.code === '55P03') {
+    logger.info('crewDay.decision_later', { crewDayId: day.id });
+    return false;
+  }
   if (error) throw store.unavailable('decide', error);
   if (outcome === 'confirmed') await announceConfirmed(await store.getDay(day.id));
   else if (outcome === 'short') await fellThrough(await store.getDay(day.id));

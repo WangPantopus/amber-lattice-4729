@@ -47,7 +47,9 @@ $$;
 --
 -- Locks, always in this order and by id within each: the day, its homes, their invoices, those invoices' payments. The shared
 -- payment functions lock an invoice before its payment and a payment before its refund requests, so neither can wait for the
--- other in a circle. A change that was under way is waited for and counted as it ended.
+-- other in a circle. A change to an invoice or a payment that was under way is waited for and counted as it ended.
+-- A visit that is being changed right now is not waited for: whoever changes it may need one that is locked here already. Then the
+-- whole call ends with 55P03 and nothing of it is written, and the caller asks again later. It never decides on a part of the homes.
 CREATE FUNCTION public.crew_day_decide_held(p_day_id uuid, p_review_hours integer)
 RETURNS text
 LANGUAGE plpgsql
@@ -70,7 +72,8 @@ BEGIN
   IF now() < day.decide_by - interval '20 minutes' THEN
     RETURN 'early';
   END IF;
-  PERFORM 1 FROM public."CrewDayBooking" WHERE crew_day_id = p_day_id AND status = 'booked' ORDER BY id FOR UPDATE;
+  -- NO KEY: every change and removal still counts as busy, but not a new row that only points at the visit, such as the invoice of a card being asked.
+  PERFORM 1 FROM public."CrewDayBooking" WHERE crew_day_id = p_day_id AND status = 'booked' ORDER BY id FOR NO KEY UPDATE NOWAIT;
   PERFORM 1 FROM public."BusinessInvoice" WHERE id IN (
       SELECT invoice_id FROM public."CrewDayBooking" WHERE crew_day_id = p_day_id AND status = 'booked' AND invoice_id IS NOT NULL)
     ORDER BY id FOR SHARE;
