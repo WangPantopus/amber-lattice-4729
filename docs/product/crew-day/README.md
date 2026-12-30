@@ -81,6 +81,10 @@ There is no switch: once merged and released it is available, and it does nothin
 17. **Silence ends.** A crew asked by name is reminded after 2 days and the request ends after 10, with "ask any local crew
     instead". An open request ends when its months have passed, or after 60 days. Until then, crews that join or change what
     their page says are told once a day.
+18. **An answer that got lost is never guessed.** Each tap that takes money carries a number of the app's own (`try_id`). The
+   same number is done once, however often it comes. "Check again" asks what became of that very number
+   (`POST /visits/:id/tries/:try_id/settle`), and one that never arrived is closed by the question. The button comes back only
+   when that tap is over and nothing else is being asked: not after a time, not from silence (`services/crewDay/tries.js`).
 
 ## What every app must do
 
