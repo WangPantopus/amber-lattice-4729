@@ -191,6 +191,9 @@ function ticketCategory(row, businessUserId) {
     if (booked === null || updated === null || updated > booked) return 'unverified_history';
   }
   const name = category.name?.trim().toLowerCase();
+  // A generic cleaning label could mean a car, a storefront or a clinical visit.
+  // This is a booked ticket category, never evidence of a paid first visit or a return.
+  if (['residential cleaning', 'house cleaning', 'housecleaning', 'home cleaning'].includes(name)) return 'cleaning';
   if (['detailing', 'auto detailing', 'car detailing'].includes(name)) return 'detailing';
   if (['yard', 'yard work', 'yard care', 'lawn', 'lawn care', 'lawn and yard care'].includes(name)) return 'yard';
   if (['exterior', 'exterior cleaning', 'pressure washing', 'window washing', 'gutter cleaning'].includes(name)) return 'exterior';
