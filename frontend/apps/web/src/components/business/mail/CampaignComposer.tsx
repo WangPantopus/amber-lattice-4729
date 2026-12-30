@@ -355,8 +355,10 @@ export default function CampaignComposer({ businessId, business, verified, locat
     const id = f.sellItemId;
     if (!id) return f;
     const brought = f.ctaUrl.includes(id);
+    // One that sold out isn't in the list any more: its headline is known by its ending.
+    const itsWords = left?.items.some((item) => item.headline === f.headline) || (!left?.items.some((item) => item.id === id) && f.headline.endsWith(', while it lasts'));
     return {
-      ...f, sellItemId: null, headline: left?.items.some((item) => item.headline === f.headline) ? '' : f.headline,
+      ...f, sellItemId: null, headline: itsWords ? '' : f.headline,
       orderTarget: f.orderTarget.type === 'catalog_item' && f.orderTarget.id === id ? COUNTER : f.orderTarget,
       ...(brought ? { ctaLabel: '', ctaUrl: '' } : {}),
     };
