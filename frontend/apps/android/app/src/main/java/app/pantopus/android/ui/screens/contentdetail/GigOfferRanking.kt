@@ -56,23 +56,20 @@ private fun GigBidDto.paidHistory(): String? {
     return if (count == 0) "New here" else "$count completed ${if (count == 1) "job" else "jobs"}"
 }
 
-/** Ratings and their denominators come from one source. The compact bid row draws its own star. */
-internal fun GigBidDto.offerHistory(
-    ranking: GigOfferRanking? = null,
-    rowDrawsStar: Boolean = false,
-): String? {
+internal fun formattedBidAverage(
+    average: Double?,
+    reviewCount: Int?,
+): String? =
+    average?.takeIf { reviewCount != null && reviewCount > 0 && it in 1.0..MAX_RATING }?.let { String.format(Locale.US, "%.1f", it) }
+
+/** Ratings and their denominators come from one source. */
+internal fun GigBidDto.offerHistory(ranking: GigOfferRanking? = null): String? {
     val person = bidderIdentity()
     val count = (person?.reviewCount ?: ranking?.reviewCount)?.takeIf { it > 0 }
     val average = if (person?.reviewCount != null) person.averageRating else ranking?.averageRating
-    val score = average?.takeIf { count != null && it in 1.0..MAX_RATING }?.let { String.format(Locale.US, "%.1f", it) }
+    val score = formattedBidAverage(average, count)
     val reviews = count?.let { "$it review${if (it == 1) "" else "s"}" }
-    val pieces =
-        if (rowDrawsStar) {
-            if (score == null) return null
-            listOfNotNull(score, reviews, paidHistory())
-        } else {
-            listOfNotNull(paidHistory(), score?.let { "★ $it" }, reviews)
-        }
+    val pieces = listOfNotNull(paidHistory(), score?.let { "★ $it" }, reviews)
     return pieces.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }
 

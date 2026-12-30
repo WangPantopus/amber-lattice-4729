@@ -3344,7 +3344,9 @@ class GigDetailViewModel
                 bid: GigBidDto,
                 acceptedBy: String? = null,
             ): ContentDetailBidRow {
-                val name = bid.bidderIdentity()?.resolvedDisplayName() ?: "Bidder"
+                val bidder = bid.bidderIdentity()
+                val name = bidder?.resolvedDisplayName() ?: "Bidder"
+                val reviewCount = bidder?.reviewCount?.takeIf { it >= 0 }
                 val initials =
                     name.split(" ").take(2).mapNotNull { it.firstOrNull()?.toString() }.joinToString("").uppercase()
                 val amount = bid.bidAmount ?: bid.amount ?: 0.0
@@ -3355,17 +3357,16 @@ class GigDetailViewModel
                     id = bid.id,
                     initials = initials.ifEmpty { "?" },
                     displayName = name,
-                    ratingLine = bidderTrustLine(bid),
+                    ratingLine = formattedBidAverage(bidder?.averageRating, reviewCount),
                     amount = amountLabel,
                     verified = bid.hasVerifiedHome(),
                     won = won,
                     dimmed = dimmed,
                     userId = bid.userId?.takeIf { it.isNotEmpty() },
+                    paidTaskCount = bid.bidder?.verifiedPaidCount(bid.bidderIsNew),
+                    reviewCount = reviewCount,
                 )
             }
-
-            /** The compact row already shows its verified badge and prefixes every rating line with a star. */
-            internal fun bidderTrustLine(bid: GigBidDto): String? = bid.offerHistory(rowDrawsStar = true)
 
             private fun priceLabel(
                 price: Double,
