@@ -425,7 +425,8 @@ extension StorefrontCheckoutSheet {
                 )
                 .pointerLift()
             }
-            .buttonStyle(.plain)
+            // The plain style would pale the words once more while it waits.
+            .buttonStyle(WordsStayReadable())
             .disabled(!model.canPlace && !asksTime && !asksDeliveryTime)
             .accessibilityLabel(placeTitle)
             .accessibilityIdentifier("checkout.place")

@@ -306,3 +306,12 @@ private struct WhyNotDelivered: View {
         .accessibilityIdentifier("checkout.delivery.not.\(id)")
     }
 }
+
+/// A button drawn as its label says, also while it can't be tapped.
+struct WordsStayReadable: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .contentShape(Rectangle())
+    }
+}
