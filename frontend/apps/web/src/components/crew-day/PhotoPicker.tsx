@@ -35,7 +35,7 @@ function LookAtPhoto({ photos, at, adding, said, onAgain, onAt, onLeaveOut, onCo
   }, [open, covers]);
   const arrow = 'grid h-12 w-12 flex-none place-items-center rounded-xl border border-app-border-strong bg-app-surface text-app-text hover:bg-app-hover';
   return (
-    <BottomSheet open={open} onClose={() => { setCovering(''); onClose(); }} title={covers ? 'Cover a part' : 'Check this photo'} overTable tall>
+    <BottomSheet open={open} onClose={() => { if (covers && adding) return; setCovering(''); onClose(); }} title={covers ? 'Cover a part' : 'Check this photo'} overTable tall>
       {photo && covers && <CoverPhoto key={photo.path} url={photo.url} onBack={() => setCovering('')} onUse={async (file) => { await onCover(photo.path, file); setCovering(''); }} />}
       {photo && !covers && (
         <div ref={box} className="space-y-4">
@@ -60,7 +60,7 @@ function LookAtPhoto({ photos, at, adding, said, onAgain, onAt, onLeaveOut, onCo
 }
 
 /** Photos sent one at a time as they are picked. */
-export default function PhotoPicker({ photos, onPhotos, max, send, forget, label, disabled, onBusy }: { /** Has a photo that isn't wanted any more deleted. */ forget: (path: string) => Promise<{ deleting: boolean }>;
+export default function PhotoPicker({ photos, onPhotos, max, send, forget, label, disabled, onBusy }: { /** Has a photo that isn't wanted any more deleted. */ forget: (path: string) => Promise<{ deleting: boolean; in_use?: boolean }>;
   photos: PickedPhoto[]; onPhotos: (photos: PickedPhoto[]) => void; max: number; send: (file: File) => Promise<{ path: string }>; label: string; disabled?: boolean; /** While photos are on their way up. */ onBusy?: (busy: boolean) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -79,9 +79,9 @@ export default function PhotoPicker({ photos, onPhotos, max, send, forget, label
   const drop = (path: string) => { onPhotos(photos.filter((photo) => photo.path !== path)); void forget(path).catch(() => {}); };
   /** The first one of a covered photo. Said as it is: without a clear yes nobody is told that it is gone. */
   const deleteFirst = async (path: string) => {
-    const deleting = await forget(path).then((r) => r.deleting, () => null);
+    const { deleting, in_use: used = false } = await forget(path).catch(() => ({ deleting: null, in_use: false }));
     setKeptFirst(deleting === null ? path : '');
-    setSaid(deleting ? 'Covered. The first photo is deleted within minutes.' : deleting === null ? "The covered photo is in. The first one couldn't be deleted yet."
+    setSaid(deleting ? (used ? 'Covered. The first photo is deleted once this visit no longer uses it.' : 'Covered. The first photo is deleted within an hour.') : deleting === null ? "The covered photo is in. The first one couldn't be deleted yet."
       : "The covered photo is in. The first one can't be deleted from here: it was sent some time ago, or by somebody else.");
   };
   const cover = async (old: string, file: File) => {

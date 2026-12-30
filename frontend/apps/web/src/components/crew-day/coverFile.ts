@@ -20,12 +20,15 @@ export const changed = (box: Box, by: { x?: number; y?: number; w?: number; h?: 
   return { w, h, x: between(box.x + (by.x ?? 0), 0, 1 - w), y: between(box.y + (by.y ?? 0), 0, 1 - h) };
 };
 
+/** The photo as it is seen, turned the way the camera held it. Throws when this browser can't open it, or can't turn it: then a box could miss. */
+export const opened = (photo: Blob) => createImageBitmap(photo, { imageOrientation: 'from-image' });
+
 /**
  * A new picture from what is seen: the photo with solid boxes, drawn and written anew. Nothing of the first file goes along, so what is
  * under a box isn't in it, nor in a small preview or any other data the camera wrote. Throws when the browser can't open the photo.
  */
 export async function covered(photo: Blob, boxes: Box[], name = 'photo.jpg'): Promise<File> {
-  const picture = await createImageBitmap(photo, { imageOrientation: 'from-image' });
+  const picture = await opened(photo);
   const scale = Math.min(1, LONGEST / Math.max(picture.width, picture.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(picture.width * scale));

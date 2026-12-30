@@ -17,7 +17,7 @@ export function AskEnded({ asks }: { asks: Ask[] | null | undefined }) {
 }
 
 /** What the crew asked for while it works out a price: one more photo, or the address. Every answer is the household's own tap. */
-export function AskedOfHome({ ask, had, busy, problem, onAnswer, onTakeOut, upload, forget }: { ask: Ask; /** The photos the crew has already. */ had: PickedPhoto[]; busy: string; problem: string; onAnswer: (action: string, photos?: string[]) => void; /** A photo the crew had is gone at once, whatever is answered after: what it still has. */ onTakeOut: (left: string[]) => void; forget: (path: string) => Promise<{ deleting: boolean }>; upload: (file: File) => Promise<{ path: string }> }) {
+export function AskedOfHome({ ask, had, busy, problem, onAnswer, onTakeOut, upload, forget }: { ask: Ask; /** The photos the crew has already. */ had: PickedPhoto[]; busy: string; problem: string; onAnswer: (action: string, photos?: string[]) => void; /** A photo the crew had is gone at once, whatever is answered after: what it still has. */ onTakeOut: (left: string[], covered: boolean) => void; forget: (path: string) => Promise<{ deleting: boolean; in_use?: boolean }>; upload: (file: File) => Promise<{ path: string }> }) {
   const [photos, setPhotos] = useState<PickedPhoto[]>(had);
   const [missing, setMissing] = useState('');
   const [adding, setAdding] = useState(false);
@@ -37,8 +37,11 @@ export function AskedOfHome({ ask, had, busy, problem, onAnswer, onTakeOut, uplo
       {ask.kind === 'photo' && ask.actions.length > 0 && <PhotoPicker label="Add a photo" max={3} photos={photos} onBusy={setAdding} send={upload} forget={forget} onPhotos={(next) => {
         setMissing('');
         setPhotos(next);
-        const left = had.filter((one) => next.some((photo) => photo.path === one.path));
-        if (left.length < had.length) onTakeOut(left.map((photo) => photo.path));
+        const theirs = (photo?: PickedPhoto) => had.some((one) => one.path === photo?.path);
+        // A covered one takes the place of the photo the crew had, at once: nobody has to send it, and the crew isn't left without.
+        const covered = next.length === photos.length;
+        const left = next.filter((photo, i) => theirs(photo) || (covered && theirs(photos[i])));
+        if (had.some((one) => !next.some((photo) => photo.path === one.path))) onTakeOut(left.map((photo) => photo.path), covered);
       }} />}
       {ask.ends_text && <p className="text-[0.8125rem] leading-5 text-app-text-secondary">{ask.ends_text}</p>}
       <Problem>{missing || problem}</Problem>

@@ -46,8 +46,8 @@ function prefixFor(booking, purpose) {
 const signsOf = (id, sender) => require('./guests').photoSigns(id, sender);
 /** Whether this path is one of this booking's, for one of these purposes, and was sent by `sender`. By its name alone. */
 function sentBy(booking, purposes, path, sender) {
-  const [, id, sign] = /-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})_([0-9a-f]{24})\.(?:jpg|png)$/.exec(path) || [];
-  return Boolean(id) && purposes.some((purpose) => path.startsWith(`${prefixFor(booking, purpose)}${id}_`)) && signsOf(id, sender).some((one) => crypto.timingSafeEqual(Buffer.from(sign), Buffer.from(one)));
+  const [, id, sign, extension] = (typeof path === 'string' && /-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})_([0-9a-f]{24})\.(jpg|png)$/.exec(path)) || [];
+  return Boolean(id) && purposes.some((purpose) => path === `${prefixFor(booking, purpose)}${id}_${sign}.${extension}`) && signsOf(id, sender).some((one) => crypto.timingSafeEqual(Buffer.from(sign), Buffer.from(one)));
 }
 /** Takes one photo out of the storage. One that isn't there is as good as deleted. */
 async function remove(path) {

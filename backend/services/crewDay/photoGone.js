@@ -5,9 +5,12 @@
  *
  *  - Only whoever sent a photo can have it deleted. Its name has a sign that only their identity gives again (`signOf`), so nothing is kept
  *    about who sent what. A photo from before has none and stays where it is.
- *  - Leaving out notes it, and the clock deletes it some minutes later, if by then nothing of the visit names it: not its lists, not a case
- *    or an extra, not any record. So a list that is saved a moment later, or an answer still on its way, never loses its photo.
- *  - The answer says only what the name tells: the same whether the photo is there, was deleted before, or never was.
+ *  - Leaving out notes it. The clock looks some minutes later whether anything of the visit names it: its lists, a case or an extra, any
+ *    record. While something does, it stays, and the clock looks again later. If nothing does, it is marked to go, and from then on no list
+ *    may name it any more (`refuseGone`). Only the next time, after one more look, it is deleted. So a list that is saved about then either
+ *    keeps its photo or is told that it is gone, and never holds one that isn't there.
+ *  - The answer says what the name tells, and whether this visit still uses the photo: the same whether it is there, was deleted before, or
+ *    never was.
  */
 
 const crypto = require('crypto');
@@ -19,19 +22,43 @@ const photos = require('./photos');
 
 const KIND = 'photo_left_out';
 const WAIT_MINUTES = 10;
+// Longer than any request takes.
+const MARKED_MINUTES = 5;
 const AT_ONCE = 50;
+// One that stays in use is looked for ever more seldom, and no more after this long.
+const [SELDOM_HOURS, GIVE_UP_DAYS] = [24, 180];
+const inMinutes = (now, minutes) => new Date(now + minutes * 60000).toISOString();
 
 /** One note for each photo, however often it is left out. */
 const noteId = (path) => { const h = crypto.createHash('sha256').update(`${KIND}|${path}`).digest('hex'); return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`; };
 /** Whoever is sending: an account, or a guest by its visit's private link. */
 const senderOf = (booking, { userId = null } = {}) => (userId ? String(userId) : `guest:${booking.id}`);
 
-/** `booking`: read with this person's own right to it. Answers { deleting }: whether this photo is theirs to delete. */
+/** `booking`: read with this person's own right to it. Answers { deleting, in_use }: whether this photo is theirs to delete, and whether the visit still uses it. */
 async function leaveOut(day, booking, sender, path, purposes) {
-  if (!photos.sentBy(booking, purposes, String(path || ''), sender)) return { deleting: false };
-  const { error } = await supabaseAdmin.from('CrewDayEvent').upsert([{ id: noteId(path), crew_day_id: day.id, booking_id: booking.id, actor_role: 'system', kind: KIND, visible_to: 'operator', data: { path } }], { onConflict: 'id', ignoreDuplicates: true });
-  if (error) throw store.unavailable(KIND, error);
-  return { deleting: true };
+  if (!photos.sentBy(booking, purposes, path, sender)) return { deleting: false, in_use: false };
+  const id = noteId(path);
+  const { data: before, error: unread } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('id', id).maybeSingle();
+  if (unread) throw store.unavailable(KIND, unread);
+  // One that is marked or deleted goes its way.
+  if (!before || before.data.look_at) {
+    const { error } = await supabaseAdmin.from('CrewDayEvent').upsert([{ id, crew_day_id: day.id, booking_id: booking.id, actor_role: 'system', kind: KIND, visible_to: 'operator', data: { path, look_at: inMinutes(Date.now(), WAIT_MINUTES) } }], { onConflict: 'id' });
+    if (error) throw store.unavailable(KIND, error);
+  }
+  return { deleting: true, in_use: await named(booking.id, path) };
+}
+
+/** Before any list of photos is saved (routes/crewDays.js): one that is going or gone can't be named any more. Stopping work never waits for a photo: it goes through without it. */
+async function refuseGone(req, res, next) {
+  const paths = Array.isArray(req.body?.photo_paths) ? [...new Set(req.body.photo_paths.map(String))].slice(0, 20) : [];
+  if (!paths.length) return next();
+  const stopping = /\/stop\/?$/.test(req.path);
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').in('id', paths.map(noteId)).eq('kind', KIND);
+  if (error) return stopping ? next() : res.status(503).json({ error: "We couldn't check your photos just now, so nothing was sent. Please try again.", code: 'UNAVAILABLE' });
+  const gone = data.filter((note) => !note.data.look_at).map((note) => note.data.path);
+  if (gone.length && !stopping) return res.status(409).json({ error: 'One of these photos was left out before and is deleted. Take it off, add it again, and send this once more.', code: 'PHOTO_GONE' });
+  if (gone.length) req.body.photo_paths = paths.filter((path) => !gone.includes(path));
+  return next();
 }
 
 /** Whether anything of the visit names this photo, read now: its row whole, and every record of it. */
@@ -41,20 +68,32 @@ async function named(bookingId, path) {
   return JSON.stringify([row.data, events.data]).includes(JSON.stringify(path).slice(1, -1));
 }
 
-/** The clock: { photos_deleted, photos_kept }. What can't be read or deleted now waits for the next time. */
+const keep = async (note, data) => { const { error } = await supabaseAdmin.from('CrewDayEvent').update({ data }).eq('id', note.id); if (error) throw new Error(error.message); };
+/** One photo's turn: 'deleted', 'marked' or 'kept'. */
+async function turn(note, now) {
+  const { path, going } = note.data;
+  if (await named(note.booking_id, path)) {
+    const age = now - Date.parse(note.created_at);
+    // It is somebody's photo in a record for good by now: nothing to look for any more, and it may be named.
+    if (age > GIVE_UP_DAYS * 86400000) { const { error } = await supabaseAdmin.from('CrewDayEvent').delete().eq('id', note.id); if (error) throw new Error(error.message); return 'kept'; }
+    await keep(note, { path, look_at: inMinutes(now, Math.min(SELDOM_HOURS * 60, Math.max(WAIT_MINUTES, age / 60000))) });
+    return 'kept';
+  }
+  // The mark first, the deletion the next time: whoever was saving a list right now is through by then, and is found.
+  if (!going) { await keep(note, { path, going: inMinutes(now, 0) }); return 'marked'; }
+  await photos.remove(path);
+  await keep(note, { path, gone: inMinutes(now, 0) });
+  return 'deleted';
+}
+/** The clock: { photos_deleted, photos_marked, photos_kept }. What can't be read or deleted now waits for the next time. */
 async function run(now = Date.now()) {
-  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('id, booking_id, data').eq('kind', KIND).lte('created_at', new Date(now - WAIT_MINUTES * 60000).toISOString()).order('created_at').limit(AT_ONCE);
-  if (error) throw store.unavailable(KIND, error);
-  const done = { photos_deleted: 0, photos_kept: 0 };
-  for (const note of data || []) {
+  const notes = () => supabaseAdmin.from('CrewDayEvent').select('id, booking_id, data, created_at').eq('kind', KIND).limit(AT_ONCE);
+  const [marked, due] = await Promise.all([notes().lte('data->>going', inMinutes(now, -MARKED_MINUTES)).order('data->>going'), notes().lte('data->>look_at', inMinutes(now, 0)).order('data->>look_at')]);
+  for (const result of [marked, due]) if (result.error) throw store.unavailable(KIND, result.error);
+  const done = { photos_deleted: 0, photos_marked: 0, photos_kept: 0 };
+  for (const note of [...marked.data, ...due.data]) {
     try {
-      /* eslint-disable no-await-in-loop -- one after the other: each is looked for right before */
-      const stays = await named(note.booking_id, note.data.path);
-      if (!stays) await photos.remove(note.data.path);
-      const { error: left } = await supabaseAdmin.from('CrewDayEvent').delete().eq('id', note.id);
-      /* eslint-enable no-await-in-loop */
-      if (left) throw new Error(left.message);
-      done[stays ? 'photos_kept' : 'photos_deleted'] += 1;
+      done[`photos_${await turn(note, now)}`] += 1; // eslint-disable-line no-await-in-loop -- one after the other: each is looked for right before
     } catch (err) {
       logger.warn('crewDay.photo_not_deleted', { bookingId: note.booking_id, error: err.message });
     }
@@ -62,4 +101,4 @@ async function run(now = Date.now()) {
   return done;
 }
 
-module.exports = { KIND, WAIT_MINUTES, senderOf, leaveOut, run };
+module.exports = { KIND, WAIT_MINUTES, MARKED_MINUTES, senderOf, leaveOut, refuseGone, run };
