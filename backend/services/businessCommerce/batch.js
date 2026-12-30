@@ -11,8 +11,8 @@
  *
  * `count` (how many were offered), `round` and `before` (the earlier ones, the newest first) are the shop's alone: never on a public answer.
  * `prompted`: whether the shop offered it by itself (`none`) or because Pantopus asked (`pantopus`), as the screen it came from says, else `unknown`.
- * Two limits, told to the shop: the last moment is asked when an order arrives, not under the database's lock; and a card checkout begun before it has
- * its usual 15 minutes. While a batch is open, its item is always counted: one whose count was switched off can't be ordered.
+ * Two limits, told to the shop: the last moment is asked when an order arrives, not under the database's lock (nor whether the batch was taken back or
+ * moved in that same moment); and a card checkout begun before it has its usual 15 minutes. While a batch is open, its item is always counted: one whose count was switched off can't be ordered.
  *
  * `details.batch_past` keeps the earlier rounds of an item that went back to ordinary sale.
  */
@@ -157,6 +157,8 @@ const bodySchema = Joi.object({
   // For a batch that is open: how many were left when the shop looked, so that what was ordered since isn't given back.
   left_was: Joi.number().integer().min(0).max(100000).optional().allow(null),
   location_id: Joi.string().uuid().optional().allow(null),
+  // The same for a tap that is sent again, so a lost answer can't add the same pieces twice.
+  request_id: Joi.string().uuid().optional(),
   prompted: Joi.string().valid('none', 'pantopus', 'unknown').default('unknown'),
   // Looks only: what customers would see, and what stands in the way.
   preview: Joi.boolean().default(false),
@@ -245,12 +247,15 @@ const counted = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const checkoutEnds = (when, zone) => at(when, zone).plus({ minutes: CHECKOUT_MINUTES }).toFormat('h:mm a');
 
 /** What the shop should know of a batch that is open: no error, only what is so. `sold`: ordersOf()'s; `moved`: its times were just changed. */
-function notesFor({ batch, sold, days, hours, settings, profile, moved }) {
+function notesFor({ item, batch, sold, days, hours, settings, profile, moved }) {
   const zone = zoneOf(batch);
   const paused = settingsOf().pausedUntil(settings);
   const can = settings.ordering_enabled && !paused;
   return [
     ...(!profile.is_published ? [{ code: 'unpublished', text: "Your page isn't published yet, so nobody can open this." }] : []),
+    ...(item.status !== 'active' || item.is_orderable !== true ? [{ code: 'hidden', text: "This item isn't on your page or can't be ordered right now. Change that in the item." }]
+      : isUncounted(item) ? [{ code: 'uncounted', text: "Its count is switched off, so nobody can order it. Enter how many are left." }]
+        : item.in_stock === false && item.stock_quantity > 0 ? [{ code: 'stopped', text: `You marked it sold out, with ${item.stock_quantity} left. Nobody can order it until you mark it in stock again.` }] : []),
     ...(!settings.ordering_enabled ? [{ code: 'ordering_off', text: "You aren't taking orders right now, so people can look but not order." }] : []),
     ...(paused ? [{ code: 'paused', text: ms(paused) < ms(batch.order_until) ? `Orders are paused until ${moment(paused, zone)}. Nobody can order this before then.`
       : 'Orders are paused until after the last moment to order this, so nobody can order it.' }] : []),
@@ -280,7 +285,7 @@ async function answerFor(item, { nowMs = Date.now(), moved = false } = {}) {
     // The times customers can choose, as they read them.
     pickup_times: days.flatMap((day) => day.slots.map((slot) => ({ start_at: slot.start_at, end_at: slot.end_at, day: day.label, label: slot.label }))),
     customers_see: { ...publicView(item, nowMs), name: item.name, price_cents: item.price_cents, in_stock: storefront().inStock(item), low_stock: storefront().lowStock(item) },
-    notes: window ? notesFor({ batch, sold, days, hours: hours?.location_id === batch.place_id ? hours : null, settings, profile: profile || {}, moved })
+    notes: window ? notesFor({ item, batch, sold, days, hours: hours?.location_id === batch.place_id ? hours : null, settings, profile: profile || {}, moved })
       : batch?.closed_at && nowMs - ms(batch.closed_at) < CHECKOUT_MINUTES * MINUTE_MS
         ? [{ code: 'taken_back', text: `Nobody can start an order any more. One that was already being paid may still come in until ${checkoutEnds(batch.closed_at, zoneOf(batch))}.` }] : [],
   };
@@ -315,12 +320,19 @@ async function offer(businessUserId, itemId, sent, { actorId = null, nowMs = Dat
     const times = timesOf(body, place.timezone, nowMs);
     const now = batchOf(item);
     const goesOn = stateOf(item, nowMs) === 'open';
+    if (!body.preview && body.request_id && now?.request_id === body.request_id) return answerSaved(item, { nowMs });
+    // It changed an open batch, and that one is over by now: what was ordered since isn't given back as a new one.
+    if (!goesOn && Number.isSafeInteger(body.left_was)) throw fail(409, 'BATCH_OVER', 'Orders for this batch closed while you were at it. Look at it again, then offer it again.');
     if (!goesOn && !body.count) throw invalid('count', 'Enter how many you have.');
     // Of an open batch only what the shop added or took away counts: orders may have come in since it looked.
-    if (goesOn && body.count !== undefined && !Number.isSafeInteger(body.left_was)) throw invalid('count', 'Look at how many are left again, then change it.');
+    // One whose count was switched off has no number to have looked at: it starts from what is entered.
+    const uncounted = isUncounted(item, nowMs);
+    if (goesOn && !uncounted && body.count !== undefined && !Number.isSafeInteger(body.left_was)) throw invalid('count', 'Look at how many are left again, then change it.');
     const had = Number.isSafeInteger(item.stock_quantity) ? item.stock_quantity : 0;
     const added = goesOn && body.count !== undefined ? body.count - body.left_was : 0;
-    const left = goesOn ? Math.max(0, had + added) : body.count;
+    const left = !goesOn || (uncounted && body.count !== undefined) ? body.count : Math.max(0, had + added);
+    // Changing only its times doesn't put back on sale what the shop had stopped.
+    const offers = !goesOn || (body.count !== undefined && (uncounted || added !== 0));
     const past = now ? [forPast(now, nowMs), ...(now.before || [])] : item.details?.batch_past || [];
     const { batch_past: _past, ...details } = item.details || {};
     const batch = {
@@ -329,10 +341,12 @@ async function offer(businessUserId, itemId, sent, { actorId = null, nowMs = Dat
       opened_at: goesOn ? now.opened_at : new Date(nowMs).toISOString(), closed_at: null,
       // Where it was sold before, for when it goes back to ordinary sale.
       sold_at_before: now ? now.sold_at_before || [] : item.available_at_location_ids || [],
+      ...(body.request_id ? { request_id: body.request_id } : {}),
       before: goesOn ? now.before || [] : past.slice(0, MOST_BEFORE),
     };
     const change = {
-      details: { ...details, batch }, status: 'active', is_orderable: true, track_inventory: true, stock_quantity: left, in_stock: left > 0,
+      details: { ...details, batch },
+      ...(offers ? { status: 'active', is_orderable: true, track_inventory: true, stock_quantity: left, in_stock: left > 0 } : {}),
       // Sold where it is picked up, also when the shop opens another place later.
       available_at_location_ids: [place.id],
     };

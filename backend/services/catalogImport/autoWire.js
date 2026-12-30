@@ -118,8 +118,9 @@ async function attachLate(businessId, rows, results) {
   for (const row of rows) {
     const image = results.get(row.id);
     if (!image?.url) continue;
-    // Its batch as it is by now (services/businessCommerce/batch.js).
-    const [own] = await keepOwn(businessId, [row]);
+    // Its batch as it is by now (services/businessCommerce/batch.js). One that can't be read leaves the other photos be.
+    const [own] = await keepOwn(businessId, [row]).catch(() => []);
+    if (!own) { logger.warn('Catalog photo not attached', { businessId, itemId: row.id, error: 'item unread' }); continue; }
     let query = supabaseAdmin.from('BusinessCatalogItem')
       .update({ image_url: image.url, image_file_id: null, details: { ...own.details, external_image_hash: image.hash }, updated_at: new Date().toISOString() })
       .eq('id', row.id).eq('business_user_id', businessId);

@@ -1820,6 +1820,7 @@ const REMIND_AFTER_MS = 2 * 60 * 1000;
  * Orders two minutes old that nobody answered: the team is told once more (and texted, where the business asked).
  * An order for a later pickup time may have been placed while the shop was closed, with until its next opening to be
  * answered: its reminder waits until the shop has been able to answer for two minutes, never the middle of the night.
+ * One that has to be answered before the shop opens (a batch of a shop closed until its pickup) is reminded of in its last hour.
  */
 async function sweepReminders({ limit = 50 } = {}) {
   const now = Date.now();
@@ -1837,7 +1838,7 @@ async function sweepReminders({ limit = 50 } = {}) {
       if (order.scheduled_for_at) {
         // Hours that couldn't be read just now are asked again on the next run: nobody is woken on a guess.
         const from = await slots.answerableFrom(order);
-        if (from !== null && now < from + REMIND_AFTER_MS) continue;
+        if (from !== null && now < from + REMIND_AFTER_MS && from + REMIND_AFTER_MS < Date.parse(order.accept_deadline_at)) continue;
       }
       // Marked first, by one conditional write, so two runs never remind twice.
       const { data: mine, error: markError } = await supabaseAdmin.from('BusinessOrder').update({ sms_reminder_sent_at: new Date().toISOString() })
