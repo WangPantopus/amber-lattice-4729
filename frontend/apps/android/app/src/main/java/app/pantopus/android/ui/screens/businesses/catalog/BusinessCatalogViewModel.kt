@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessCatalogManagedIte
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.data.api.models.businesses.CatalogItemPhotoDto
 import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
+import app.pantopus.android.data.api.models.orders.ItemOptionRef
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessCatalogRepository
@@ -223,15 +224,16 @@ class BusinessCatalogViewModel
             }
         }
 
-        /** One tap: sold out, or back in stock, on the page, the map and the live Moments. */
+        /** One tap: sold out, or back in stock, on the page, the map and the live Moments; with [option], only that size or extra. */
         fun setInStock(
             itemId: String,
             inStock: Boolean,
+            option: ItemOptionRef? = null,
         ) {
             if (itemId in _stockWorking.value) return
             _stockWorking.update { it + itemId }
             viewModelScope.launch {
-                when (val result = orders.setInStock(businessId, itemId, inStock)) {
+                when (val result = orders.setInStock(businessId, itemId, inStock, option)) {
                     is NetworkResult.Success -> {
                         val loaded = _state.value as? BusinessCatalogUiState.Loaded
                         loaded?.let {
@@ -242,7 +244,8 @@ class BusinessCatalogViewModel
                                         row
                                     } else {
                                         row.copy(
-                                            inStock = now.inStock ?: inStock,
+                                            inStock = now.inStock ?: row.inStock,
+                                            options = now.modifiers ?: row.options,
                                             stockLeft = now.stockQuantity.takeIf { now.trackInventory == true },
                                         )
                                     }

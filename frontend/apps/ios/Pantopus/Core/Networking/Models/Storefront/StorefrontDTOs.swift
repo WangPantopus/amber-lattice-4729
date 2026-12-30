@@ -108,16 +108,25 @@ public struct StorefrontModifierGroupDTO: Codable, Sendable, Hashable, Identifia
         public let id: String
         public let name: String
         public let priceDeltaCents: Int
+        /// This one is sold out, the rest of the item isn't. Nil when it can be had, and never sent with an item's form: the server
+        /// keeps the mark where the form doesn't say.
+        public var soldOut: Bool?
+
+        public var isSoldOut: Bool {
+            soldOut == true
+        }
 
         private enum CodingKeys: String, CodingKey {
             case id, name
             case priceDeltaCents = "price_delta_cents"
+            case soldOut = "sold_out"
         }
 
-        public init(id: String, name: String, priceDeltaCents: Int = 0) {
+        public init(id: String, name: String, priceDeltaCents: Int = 0, soldOut: Bool? = nil) {
             self.id = id
             self.name = name
             self.priceDeltaCents = priceDeltaCents
+            self.soldOut = soldOut
         }
 
         public init(from decoder: any Decoder) throws {
@@ -125,7 +134,13 @@ public struct StorefrontModifierGroupDTO: Codable, Sendable, Hashable, Identifia
             id = try c.decode(String.self, forKey: .id)
             name = try c.decode(String.self, forKey: .name)
             priceDeltaCents = c.lenient(Int.self, forKey: .priceDeltaCents) ?? 0
+            soldOut = c.lenient(Bool.self, forKey: .soldOut)
         }
+    }
+
+    /// What can be chosen now.
+    public var left: [Option] {
+        options.filter { !$0.isSoldOut }
     }
 
     private enum CodingKeys: String, CodingKey {

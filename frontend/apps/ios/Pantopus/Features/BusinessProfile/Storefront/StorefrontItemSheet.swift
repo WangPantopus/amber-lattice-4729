@@ -50,13 +50,13 @@ struct StorefrontItemSheet: View {
         self.onBuyNow = onBuyNow
         // A needed choice starts on its first option when that costs nothing more.
         let usual = item.options.compactMap { group -> (String, [String])? in
-            guard group.required, let first = group.options.first, first.priceDeltaCents == 0 else { return nil }
+            guard group.required, let first = group.left.first, first.priceDeltaCents == 0 else { return nil }
             return (group.id, [first.id])
         }
         // What was chosen before and is still there stays; nothing else is chosen for them.
         let kept = before.map { line in
             item.options.map { group -> (String, [String]) in
-                let still = group.options.map(\.id).filter { id in line.options.contains { $0.id == id } }
+                let still = group.left.map(\.id).filter { id in line.options.contains { $0.id == id } }
                 return (group.id, Array(still.prefix(max(1, group.maxSelect))))
             }
         }

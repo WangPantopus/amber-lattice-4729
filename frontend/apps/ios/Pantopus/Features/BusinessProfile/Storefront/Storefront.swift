@@ -21,7 +21,7 @@ struct StorefrontItem: Hashable, Identifiable {
     /// Counted by hand a while ago: it may have run out since.
     var stockUnsure = false
     var prepMinutes: Int?
-    let options: [StorefrontModifierGroupDTO]
+    private(set) var options: [StorefrontModifierGroupDTO]
     /// The locations it is sold at; nil is every one.
     var soldAt: [String]?
     /// "Only at Downtown, Camas".
@@ -37,6 +37,26 @@ struct StorefrontItem: Hashable, Identifiable {
 
     func matches(_ words: SearchWords) -> Bool {
         words.match(name, service.detail, category)
+    }
+
+    /// With this option sold out: the server just said so, and the page it was read from may be a few minutes old.
+    func soldOut(_ optionId: String?) -> Self {
+        guard let optionId else { return self }
+        var item = self
+        item.options = options.map { group in
+            StorefrontModifierGroupDTO(
+                id: group.id,
+                name: group.name,
+                required: group.required,
+                maxSelect: group.maxSelect,
+                options: group.options.map { option in
+                    var option = option
+                    if option.id == optionId { option.soldOut = true }
+                    return option
+                }
+            )
+        }
+        return item
     }
 }
 

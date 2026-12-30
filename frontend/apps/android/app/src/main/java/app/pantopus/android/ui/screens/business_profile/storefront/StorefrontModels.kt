@@ -66,12 +66,16 @@ data class StorefrontItem(
         get() =
             choices
                 .filter { it.required == true }
-                .mapNotNull { group -> group.options?.firstOrNull()?.takeIf { (it.priceDeltaCents ?: 0) <= 0 }?.id }
+                .mapNotNull { group -> group.options?.firstOrNull { it.isLeft }?.takeIf { (it.priceDeltaCents ?: 0) <= 0 }?.id }
                 .toSet()
 
     /** Only what leaves nothing to choose: Pantopus suggested the thing, and never chooses for them (contract 14, rule 6). */
     val onlyChoices: Set<String>
-        get() = choices.filter { it.required == true }.mapNotNull { it.options?.singleOrNull()?.id }.toSet()
+        get() =
+            choices
+                .filter { it.required == true }
+                .mapNotNull { group -> group.options?.filter { it.isLeft }?.singleOrNull()?.id }
+                .toSet()
 
     /** What is picked when its sheet opens: over a bag ([before]), what was chosen and is still there. */
     fun startsWith(
@@ -88,7 +92,8 @@ data class StorefrontItem(
     private fun stillThere(optionIds: List<String>): Set<String> =
         choices
             .flatMap { group ->
-                group.options.orEmpty().map { it.id }.filter { it in optionIds }.take((group.maxSelect ?: 1).coerceAtLeast(1))
+                val still = group.options.orEmpty().filter { it.isLeft && it.id in optionIds }
+                still.map { it.id }.take((group.maxSelect ?: 1).coerceAtLeast(1))
             }.toSet()
 
     /** The first group still owed a choice, or null when the item can go in the bag. */

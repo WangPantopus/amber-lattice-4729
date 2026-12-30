@@ -74,7 +74,11 @@ data class CatalogModifierOptionDto(
     val id: String,
     val name: String = "",
     @Json(name = "price_delta_cents") val priceDeltaCents: Int? = null,
-)
+    /** This one is sold out, the rest of the item isn't. Never sent with an item's form: the server keeps the mark. */
+    @Json(name = "sold_out") val soldOut: Boolean? = null,
+) {
+    val isLeft: Boolean get() = soldOut != true
+}
 
 /** One line of a bag, as `orders/preview` and `orders` take it. */
 @JsonClass(generateAdapter = true)

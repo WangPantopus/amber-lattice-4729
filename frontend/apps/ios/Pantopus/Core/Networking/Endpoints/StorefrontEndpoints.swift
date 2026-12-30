@@ -149,12 +149,17 @@ public enum StorefrontEndpoints {
     }
 
     /// `PATCH /api/businesses/:businessId/catalog/items/:itemId/stock` (`orders.manage` or `catalog.edit`) — sold out,
-    /// or back in stock. Route `backend/routes/businessOrders.js` (businessRouter).
-    public static func setInStock(businessId: String, itemId: String, inStock: Bool) -> Endpoint {
+    /// or back in stock; with `option`, only that size or extra. Route `backend/routes/businessOrders.js` (businessRouter).
+    public static func setInStock(
+        businessId: String,
+        itemId: String,
+        inStock: Bool,
+        option: CatalogItemStockBody.Option? = nil
+    ) -> Endpoint {
         Endpoint(
             method: .patch,
             path: "/api/businesses/\(businessId)/catalog/items/\(itemId)/stock",
-            body: CatalogItemStockBody(inStock: inStock)
+            body: CatalogItemStockBody(inStock: inStock, option: option)
         )
     }
 

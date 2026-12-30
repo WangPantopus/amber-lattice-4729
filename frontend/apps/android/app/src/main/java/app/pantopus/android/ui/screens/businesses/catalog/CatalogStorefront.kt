@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.businesses.PosProviderDto
+import app.pantopus.android.data.api.models.orders.ItemOptionRef
 import app.pantopus.android.data.orders.clockWords
 import app.pantopus.android.ui.screens.businesses.catalog.importer.CatalogImportCard
 import app.pantopus.android.ui.screens.businesses.catalog.importer.CatalogImportRow
@@ -40,7 +41,8 @@ internal data class CatalogStorefrontActions(
     val onImportChoices: () -> Unit,
     val connected: List<PosProviderDto>,
     val stockWorking: Set<String>,
-    val onSetInStock: (itemId: String, inStock: Boolean) -> Unit,
+    /** With an option, only that size or extra. */
+    val onSetInStock: (itemId: String, inStock: Boolean, option: ItemOptionRef?) -> Unit,
 )
 
 /** Above the items: the importer in one line, and how each connected POS stands. */
@@ -124,8 +126,13 @@ internal fun CatalogItemStock(
                 inStock = row.inStock,
                 working = row.id in actions.stockWorking,
                 tag = "businessCatalog.stock.${row.id}",
-                onToggle = { actions.onSetInStock(row.id, !row.inStock) },
+                onToggle = { actions.onSetInStock(row.id, !row.inStock, null) },
             )
+        }
+    }
+    if (row.orderable == true) {
+        OptionStockMenu(row.id, row.name, row.options, working = row.id in actions.stockWorking) { inStock, option ->
+            actions.onSetInStock(row.id, inStock, option)
         }
     }
 }

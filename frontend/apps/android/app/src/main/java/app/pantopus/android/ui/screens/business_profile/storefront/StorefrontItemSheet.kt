@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -60,6 +61,7 @@ import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
 private const val MAX_ITEM_NOTE = 200
+private const val SOLD_OUT_ALPHA = 0.55f
 
 /** One item: its choices, a note for the kitchen, how many, and the button that puts it in the bag. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -255,7 +257,8 @@ private fun ChoiceGroup(
                         .clip(shape)
                         .background(if (on) palette.accentBg else palette.surface)
                         .border(1.dp, if (on) palette.accent else palette.border, shape)
-                        .clickable(role = if (most == 1) Role.RadioButton else Role.Checkbox) { onPick(option) }
+                        .clickable(enabled = option.isLeft, role = if (most == 1) Role.RadioButton else Role.Checkbox) { onPick(option) }
+                        .alpha(if (option.isLeft) 1f else SOLD_OUT_ALPHA)
                         .semantics { selected = on }
                         .padding(horizontal = Spacing.s3, vertical = 10.dp)
                         .testTag("storefront.choice.${option.id}"),
@@ -278,7 +281,11 @@ private fun ChoiceGroup(
                 )
                 val more = option.priceDeltaCents ?: 0
                 Text(
-                    if (more > 0) "+${MoneyText.money(more)}" else "Included",
+                    when {
+                        !option.isLeft -> "Sold out"
+                        more > 0 -> "+${MoneyText.money(more)}"
+                        else -> "Included"
+                    },
                     color = palette.textSecondary,
                     fontSize = 13.sp,
                 )
