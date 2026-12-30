@@ -89,7 +89,8 @@ const idOf = (bookingId, way, shown, card) => require('../businessMoney/invoiceP
 /** Whether this very yes, with this card, has done its work already: the tap that came twice, also after its answer got lost and the visit is paid by now. */
 async function doneBefore(booking, way, shown, card) {
   if (typeof shown !== 'string' || booking.payment_method_id !== card.payment_method_id) return false;
-  const saved = [...rules.ON_ROUTE, 'new_dates'].includes(booking.status) && !booking.hold_state;
+  // While its card is being asked nobody can say yet what came of it.
+  const saved = [...rules.ON_ROUTE, 'new_dates'].includes(booking.status) && !booking.hold_state && !require('./money').claimLive(booking.hold_claimed_at);
   if (!(booking.hold_state === 'placed' || booking.status === 'paid' || saved)) return false;
   const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('id').eq('id', idOf(booking.id, way, shown, card)).eq('booking_id', booking.id).maybeSingle();
   if (error) throw store.unavailable('card_yes', error);
@@ -117,11 +118,15 @@ async function take(way, { booking, day, who, card, body }) {
     const own = yeses.find((one) => one.id === id);
     const others = yeses.filter((one) => one.id !== id);
     const offered = offer(way, now, day, others.length);
-    if (offered?.shown !== said.shown || offered.total_cents !== said.total_cents) {
-      if (await doneBefore(now, way, said.shown, card)) return { repeated: true, booking: now };
+    const same = offered?.shown === said.shown && offered.total_cents === said.total_cents;
+    // A card is being asked or charged this moment: nothing is written in between.
+    const busy = require('./money').claimLive(now.hold_claimed_at) || require('./money').claimLive(now.charge_claimed_at);
+    if (busy || !same) {
+      if (!same && await doneBefore(now, way, said.shown, card)) return { repeated: true, booking: now };
       // Another card was given from the very page this tap was made on, or after this one had its turn.
       const late = others.some((one) => one.shown === said.shown || (own && Date.parse(one.created_at) > Date.parse(own.created_at)));
-      if (late) throw refused(now, 'Your card for this visit has changed since. Look at it and choose again if you want another one.');
+      if (!same && late) throw refused(now, 'Your card for this visit has changed since. Look at it and choose again if you want another one.');
+      if (busy) throw Object.assign(require('./money').busyNow(), { now });
       if (asksBank(now)) throw Object.assign(require('./money').asksBank(now), { now });
       throw refused(now, 'The amount or this visit changed. Check both and try again.');
     }
