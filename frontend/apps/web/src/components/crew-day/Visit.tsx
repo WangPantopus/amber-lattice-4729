@@ -295,7 +295,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
         // It ended without the page itself showing how: the server's sentence for that.
         if (heard.try?.text && heard.booking.status !== 'paid') setProblem(heard.try.text);
         showStanding();
-      } else if (asked && !heard.try?.text) setDoubt({ tap: doubt.current.tap, text: `We still don't know. Please don't ${tap.about === 'extra' ? 'answer' : tap.about === 'hold' ? 'try another card' : 'pay'} again yet. Check again in a few minutes.` });
+      } else if (asked && !heard.try?.text && !doubt.current.tap.ended) setDoubt({ tap: doubt.current.tap, text: `We still don't know. Please don't ${tap.about === 'extra' ? 'answer' : tap.about === 'hold' ? 'try another card' : 'pay'} again yet. Check again in a few minutes.` });
     } catch (error) {
       const gone = who ? goneLink(error) : null;
       if (gone && gone.why !== 'unknown') onGone?.(gone); else if (asked) toast.error(apiError(error).message);
