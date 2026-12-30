@@ -87,7 +87,8 @@ function etaInstant(value, field) {
 
 /** POST /bookings/:id/on-the-way { eta_start, eta_end }: tells the household; a later call moves the time. */
 async function onTheWay(bookingId, userId, body = {}) {
-  const { booking, day } = await onItsDay(bookingId, userId);
+  const { booking: read, day } = await onItsDay(bookingId, userId);
+  let booking = read;
   const start = etaInstant(body.eta_start, 'eta_start');
   const end = etaInstant(body.eta_end, 'eta_end');
   if (end <= start || end.diff(start, 'hours').hours > 4) throw invalid('Give a window of up to four hours.', 'eta_end');
@@ -97,6 +98,8 @@ async function onTheWay(bookingId, userId, body = {}) {
   if (bound && start >= rules.localInstant(booking.service_date, booking.window_end, day.timezone)) return require('./late').outsideOnTheWay(booking, day, userId, start, end);
   const moved = booking.status === 'on_the_way';
   if (!moved) mustHaveCover(booking, day);
+  if (!moved) booking = await require('./holdCheck').mustStand(booking);
+  if (!moved && booking.started_at) return booking;
   const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', eta_start: start.toISO(), eta_end: end.toISO(), eta_updated_at: nowIso(),
     ...(bound && (booking.proposal?.cant_reach || booking.proposal?.late_ask) ? { proposal: require('./late').inTime(booking) } : {}) }, holdStays);
   await startDay(day);
@@ -167,11 +170,19 @@ function mustHaveCover(booking, day) {
   throw new CrewDayError(409, 'NEEDS_DUTY', 'Nobody at Pantopus is on duty right now, so this visit can\'t start yet. We are looking for somebody. Finish what you have begun.');
 }
 async function startWork(bookingId, userId) {
-  const { booking, day } = await onItsDay(bookingId, userId);
+  const { booking: read, day } = await onItsDay(bookingId, userId);
+  if (read.started_at) return read;
+  mustHaveCover(read, day);
+  if (rules.skipped(read)) throw new CrewDayError(409, 'ACCESS_NEEDED', 'You skipped this home. Say that there is a way in first.');
+  const booking = await require('./holdCheck').mustStand(read);
   if (booking.started_at) return booking;
-  mustHaveCover(booking, day);
-  if (rules.skipped(booking)) throw new CrewDayError(409, 'ACCESS_NEEDED', 'You skipped this home. Say that there is a way in first.');
-  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', started_at: nowIso(), cant_get_in_at: null }, (q) => holdStays(notStopped(q)));
+  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', started_at: nowIso(), cant_get_in_at: null }, (q) => holdStays(notStopped(q)).is('started_at', null)).catch(async (err) => {
+    const now = err.code === 'CHANGED' ? await bookings.loadBooking(bookingId) : null;
+    if (now?.started_at) return null;
+    throw err;
+  });
+  // Another tap was first: begun once, told once.
+  if (!updated) return bookings.loadBooking(bookingId);
   await startDay(day);
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_started', visibleTo: 'both' });
   return updated;
