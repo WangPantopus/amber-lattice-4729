@@ -25,7 +25,10 @@ public enum CrewDayRoute: Hashable, Sendable {
     /// A crew's list, outside Business Mode.
     case crewList(businessId: String)
     /// One day for its crew; `homeId` opens beside it on a big screen.
-    case crewDay(businessId: String, dayId: String, homeId: String? = nil)
+    /// `opens` is what it was opened for.
+    case crewDay(businessId: String, dayId: String, homeId: String? = nil, opens: CrewDayDayOpening? = nil)
+    /// The coming days that still take homes, and how to fill them.
+    case grow(businessId: String)
     /// One home, where a list and a home don't stand side by side. `opens` is what it was opened for; `hidesMoney` for somebody
     /// who works the route and doesn't run it.
     case crewHome(homeId: String, opens: CrewDayHomeOpening? = nil, hidesMoney: Bool = false)
@@ -36,6 +39,11 @@ public enum CrewDayRoute: Hashable, Sendable {
     case statement(businessId: String, dayId: String)
     /// A street chose this crew: is it really free?
     case calendarCheck(businessId: String, offerId: String)
+}
+
+/// What a day's page is opened for: the sheet comes up with it, where it still applies.
+public enum CrewDayDayOpening: Hashable, Sendable {
+    case share, invite
 }
 
 /// How a household came to an invitation. It goes along with its first request, and no page says anything about it.
@@ -164,8 +172,8 @@ struct CrewDayScreen: View {
                 CrewDaysTabView(businessId: businessId, open: open)
             }
             .environment(\.mainButtonKind, .business)
-        case let .crewDay(businessId, dayId, homeId):
-            CrewDayPageView(businessId: businessId, dayId: dayId, homeId: homeId, onBack: onBack, open: open)
+        case let .crewDay(businessId, dayId, homeId, opens):
+            CrewDayPageView(businessId: businessId, dayId: dayId, homeId: homeId, opens: opens, onBack: onBack, open: open)
                 .environment(\.mainButtonKind, .business)
         case let .crewHome(homeId, opens, hidesMoney):
             CrewDayHomeView(homeId: homeId, opens: opens, hidesMoney: hidesMoney, onBack: onBack)
@@ -175,6 +183,9 @@ struct CrewDayScreen: View {
                 .environment(\.mainButtonKind, .business)
         case let .editDay(businessId, dayId):
             CrewDayFormView(businessId: businessId, editing: dayId, onBack: onBack, open: open)
+                .environment(\.mainButtonKind, .business)
+        case let .grow(businessId):
+            CrewDayGrowView(businessId: businessId, onBack: onBack, open: open)
                 .environment(\.mainButtonKind, .business)
         case let .results(businessId, dayId):
             CrewDayResultsView(businessId: businessId, dayId: dayId, onBack: onBack, open: open)

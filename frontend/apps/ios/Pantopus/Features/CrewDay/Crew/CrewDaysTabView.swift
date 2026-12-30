@@ -15,6 +15,9 @@ final class CrewDaysTabModel {
     private(set) var isDeclining = false
     /// The offer being taken back.
     private(set) var withdrawing: String?
+    /// This server has the page that helps to fill the coming days.
+    private(set) var canGrow = false
+    private var askedToGrow = false
     var problem: String?
     var toast: ToastMessage?
 
@@ -30,6 +33,14 @@ final class CrewDaysTabModel {
         } catch {
             phase = .after(error, showing: phase)
         }
+    }
+
+    /// Asked once: an older server doesn't know the page, and then there is no button for it.
+    func lookForGrowing() async {
+        guard !askedToGrow, let list = phase.value, !list.active.isEmpty else { return }
+        askedToGrow = true
+        let now: CrewDayGrowDTO? = try? await APIClient.shared.request(CrewDayCrewEndpoints.grow(businessId: businessId))
+        canGrow = now != nil
     }
 
     func withdraw(_ offer: CrewDayProposalDTO) async {
@@ -89,7 +100,10 @@ struct CrewDaysTabView: View {
                 } retry: { await model.load() }
             }
         }
-        .readsAgain(every: .seconds(45)) { await model.load() }
+        .readsAgain(every: .seconds(45)) {
+            await model.load()
+            await model.lookForGrowing()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .crewDayToast($model.toast)
         .sheet(item: $declining) { street in
@@ -131,7 +145,14 @@ struct CrewDaysTabView: View {
             CrewDayPanel(identifier: "crewDay.streets.none") { CrewDayWords(text: note, isQuiet: true) }.crewDaySection(.trailing, 5)
         }
         if !list.needsYou.isEmpty { days("Needs you", list.needsYou).crewDaySection(.leading, 3) }
-        if !list.active.isEmpty { days("Open", list.active).crewDaySection(.leading, 4) }
+        if !list.active.isEmpty {
+            days("Open", list.active).crewDaySection(.leading, 4)
+            if model.canGrow {
+                CrewDayIconButton(title: "Grow my Crew Day", icon: .trendingUp) { open(.crewDay(.grow(businessId: model.businessId))) }
+                    .accessibilityIdentifier("crewDay.grow.enter")
+                    .crewDaySection(.leading, 4)
+            }
+        }
         if !list.drafts.isEmpty { days("Drafts", list.drafts).crewDaySection(.leading, 4) }
         // A first day has its own two cards instead of the buttons.
         if list.canEdit { making(list, canMake: canMake && !isEmpty).crewDaySection(.trailing, 6) }
