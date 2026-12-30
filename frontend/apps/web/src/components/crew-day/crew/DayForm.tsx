@@ -237,11 +237,13 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
     let live = true;
     crewDays.crewJobs(businessId, date).then((r) => {
       if (!live) return;
-      setJobs(r.jobs);
-      if (useTime) setForm((now) => (now.busy.length ? now : { ...now, busy: r.jobs.map(({ start: from, end }) => ({ start: from, end })), minutes_per_home: now.minutes_per_home ?? usualMinutes }));
+      // An open day stands on the calendar itself: it isn't another job.
+      const others = r.jobs.filter((job) => job.id !== dayId);
+      setJobs(others);
+      if (useTime) setForm((now) => (now.busy.length ? now : { ...now, busy: others.map(({ start: from, end }) => ({ start: from, end })), minutes_per_home: now.minutes_per_home ?? usualMinutes }));
     }).catch(() => { if (live) setJobs([]); });
     return () => { live = false; };
-  }, [businessId, date, useTime, asksMinutes, pantopus, usualMinutes]);
+  }, [businessId, dayId, date, useTime, asksMinutes, pantopus, usualMinutes]);
 
   // What else takes that day's time. A pilot crew is one team, so its calendar counts also where it lists nothing here.
   const taken = useMemo(() => [...(useTime ? form.busy : []), ...(asksMinutes ? jobs ?? [] : [])], [useTime, asksMinutes, form.busy, jobs]);
