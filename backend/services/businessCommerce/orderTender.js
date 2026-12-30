@@ -413,9 +413,14 @@ async function afterAccepted(order, { captureAnyway = false } = {}) {
   if (credited || captureAnyway) await capture(order);
 }
 
-/** All of an order's money went back (its card's part in full, and its gift card's): the stamp it earned is taken back. Answers false when it has to be asked again. Never throws. */
-async function afterFullRefund(order) {
+/**
+ * All of an order's money went back (its card's part in full, and its gift card's): the stamp it earned is taken back. `payment`: the
+ * card's, as it is now. Answers false when it has to be asked again. Never throws.
+ */
+async function afterFullRefund(order, payment = null) {
   if (!order?.customer_user_id) return true;
+  // The bank took the rest: only the refunds that were made count.
+  if (payment?.dispute_status === 'lost') return afterSomeRefund(order);
   return loyalty.reverse({ businessUserId: order.business_user_id, userId: order.customer_user_id, sourceRef: `order:${order.id}` });
 }
 
@@ -627,9 +632,10 @@ let partsLongLookAt = 0;
  * were asked.
  */
 async function sweepRefundedSales({ now = Date.now() } = {}) {
+  // Asked before anything else, so the start is kept from the first server on, also while this look is stopped.
+  const from = await loyalty.refundsCountFrom();
   if (process.env.PUNCH_CARD_REFUND_SWEEP === 'off') return 0;
   const long = now - partsLongLookAt >= 60 * 60 * 1000;
-  const from = await loyalty.refundsCountFrom();
   const since = new Date(Math.max(now - (long ? LONG_LOOK_MS : DAY_MS), Date.parse(from))).toISOString();
   // Before it is read: should that fail, the short look of the next minutes still runs, and the long one comes again in an hour.
   if (long) partsLongLookAt = now;

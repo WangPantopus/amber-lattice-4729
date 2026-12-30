@@ -413,7 +413,7 @@ async function onRefundRecorded(payment) {
     // All of the order's money is back once its gift card's part is too: the stamp it earned is taken back.
     const giftPaid = order.gift_card_id ? order.gift_card_applied_cents || 0 : 0;
     const giftBack = giftPaid > 0 ? (await tender().refundedOf([order])).get(order.id) || 0 : 0;
-    if (giftBack >= giftPaid) await tender().afterFullRefund(order);
+    if (giftBack >= giftPaid) await tender().afterFullRefund(order, payment);
     else await tender().afterSomeRefund(order);
     // The shop chose, with this very refund, to give the punch-card reward back too. A refund nobody chose for (a dispute, the
     // bank, an app that doesn't ask) leaves it used.

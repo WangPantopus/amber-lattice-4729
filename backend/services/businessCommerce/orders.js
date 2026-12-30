@@ -1417,7 +1417,7 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
     // All of it went back: an order not yet picked up is cancelled, and the stamp it earned is taken back (a card
     // refund's own follow-up, orderPayments.onRefundRecorded, may have done both already; each is once).
     if (['accepted', 'preparing', 'ready'].includes(now.status)) now = await cancelRefunded(now);
-    await tender.afterFullRefund(now);
+    await tender.afterFullRefund(now, after);
   } else if (giftPart > 0) await tender.afterSomeRefund(now);
   if (rewardHere) {
     const given = await tender.giveRewardBack(now);
