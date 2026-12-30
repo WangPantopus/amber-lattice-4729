@@ -13,7 +13,7 @@
 const logger = require('../../utils/logger');
 const { CrewDayError } = require('./rules');
 
-const FILES = { moneyCheck: () => require('./moneyCheck'), moneySettled: () => require('./moneySettled'), journey: () => require('./journey'), riskPreview: () => require('./riskPreview') }; // eslint-disable-line global-require
+const FILES = { moneyCheck: () => require('./moneyCheck'), moneySettled: () => require('./moneySettled'), journey: () => require('./journey'), riskPreview: () => require('./riskPreview'), whatIf: () => require('./whatIf') }; // eslint-disable-line global-require
 /** The file, or null while it isn't there. Any other fault in it is a fault. */
 function file(name) {
   try {
@@ -64,4 +64,4 @@ async function daily() {
 }
 
 module.exports = { money, settledLosses, refused, daily,
-  moneyPage: () => ask('moneyCheck', 'page'), moneyCause: (userId, body) => ask('moneySettled', 'write', userId, body), moneyConfirm: (userId, body) => ask('moneySettled', 'confirm', userId, body), journey: (range) => ask('journey', 'read', range), addCost: (userId, body) => ask('journey', 'addCost', userId, body), risk: () => ask('riskPreview', 'preview') };
+  whatIf: (body) => ask('whatIf', 'page', body), moneyPage: () => ask('moneyCheck', 'page'), moneyCause: (userId, body) => ask('moneySettled', 'write', userId, body), moneyConfirm: (userId, body) => ask('moneySettled', 'confirm', userId, body), journey: (range) => ask('journey', 'read', range), addCost: (userId, body) => ask('journey', 'addCost', userId, body), risk: () => ask('riskPreview', 'preview') };
