@@ -1,51 +1,92 @@
-import { AUTH_SESSION_CHANGE_KEY, onTokenChange, type crewDays } from '@pantopus/api';
+import { AUTH_SESSION_CHANGE_KEY, getAuthToken, onTokenChange, type crewDays } from '@pantopus/api';
 
 /**
- * A tap that takes money, written down in this tab before it goes out: its answer can get lost, and then nobody may pay again until it is known what became of it.
- * Only which visit, what kind of tap, when, and how the visit stood. No card and no sum.
+ * A tap that takes money, or holds it, written down in this tab before it goes out: its answer can get lost, and then nobody may tap again until the server has said
+ * what became of this very one. Nothing else ends it: no clock, no silence, no other tap.
+ * Only its number, which tap it was and how the visit stood. No card and no sum.
  */
-export interface SentTap { way: 'pay' | 'card' | 'looks_good' | 'offer' | 'extra'; /** The household approved it with its bank. */ bank: boolean; at: number; was: string; session: string }
+export interface SentTap {
+  /** The number the server knows it by, where the visit says that this tap takes one. */ id: string; numbered: boolean;
+  way: crewDays.CrewDayTapWay; /** What the page speaks of: a payment, a hold on another card, or extra work. */ about: 'pay' | 'hold' | 'extra';
+  /** The server knows how it ended, and says that nothing new may be tapped yet. */ ended: boolean;
+  was: string; session: string;
+}
 
 const KEY = 'pantopus.crew-day-tap.';
-/** A request can still be on its way for a while, and the server knows nothing of it yet. */
-const ON_ITS_WAY_MS = 3 * 60_000;
-// Where the browser keeps nothing for a tab, it is known at least as long as the page stands.
-const kept = new Map<string, SentTap>();
+/** A private link and an account can both open the same visit in one tab: each has a place of its own. */
+const place = (visitId: string, session: string) => `${KEY}${session === 'link' ? 'link' : 'account'}.${visitId}`;
 
-/** Changes whenever somebody signs in or out in this browser. A private link belongs to nobody signed in. */
-const sessionOf = (who: crewDays.CrewDayHousehold) => { if (who) return 'link'; try { return window.localStorage.getItem(AUTH_SESSION_CHANGE_KEY) ?? ''; } catch { return ''; } };
+/** This browser couldn't write the tap down, so it never went out. */
+export class NotStarted extends Error { constructor() { super("This couldn't start, because your browser couldn't save it first. Nothing was sent."); } }
+/** The tap went out and nobody knows its end: the page says so itself, and there is nothing to add. */
+export class NotKnown extends Error {}
+
+/** Whose tap it is. The mark changes whenever somebody signs in or out in this browser. A private link belongs to nobody signed in. Throws where the browser keeps nothing. */
+const sessionOf = (who: crewDays.CrewDayHousehold) => (who ? 'link' : `account:${window.localStorage.getItem(AUTH_SESSION_CHANGE_KEY) ?? ''}`);
 /** How the visit stands about its money, in the server's own terms. */
 const standing = (visit: crewDays.CrewDayVisit) => [visit.status, visit.state.title, ...visit.actions.map((action) => action.key).filter((key) => ['looks_good', 'fix_card', 'approve_extra'].includes(key))].join('|');
 
-export function dropTap(id: string) {
-  kept.delete(id);
-  try { window.sessionStorage.removeItem(KEY + id); } catch { /* Nothing was kept. */ }
+const forget = (at: string) => { try { window.sessionStorage.removeItem(at); } catch { /* Nothing was kept. */ } };
+/** The note as it stands there now, whoever's it is. */
+const stored = (at: string): SentTap | null => { try { const tap = JSON.parse(window.sessionStorage.getItem(at) || 'null') as SentTap | null; return tap && typeof tap.id === 'string' ? tap : null; } catch { return null; } };
+/** Whether the note that stands there is still this very tap's, and this person's. A late answer to an earlier tap never touches a newer one. */
+const stands = (visitId: string, tap: SentTap) => { const now = stored(place(visitId, tap.session)); return now?.id === tap.id && now.session === tap.session; };
+/** Written, and read back as it was written, for the same person. */
+function write(visitId: string, who: crewDays.CrewDayHousehold, tap: SentTap) {
+  const text = JSON.stringify(tap);
+  const at = place(visitId, tap.session);
+  try {
+    window.sessionStorage.setItem(at, text);
+    if (window.sessionStorage.getItem(at) === text && sessionOf(who) === tap.session) return true;
+  } catch { /* Blocked or full. */ }
+  return false;
 }
-export function noteTap(visit: crewDays.CrewDayVisit, who: crewDays.CrewDayHousehold, way: SentTap['way'], bank = false) {
-  const tap = { way, bank, at: Date.now(), was: standing(visit), session: sessionOf(who) };
-  kept.set(visit.id, tap);
-  try { window.sessionStorage.setItem(KEY + visit.id, JSON.stringify(tap)); } catch { /* It is known on this page. */ }
-}
-/** The tap nobody has an answer to, also after a reload. Somebody else's, or one from before a sign-out, is thrown away. */
-export function lostTap(id: string, who: crewDays.CrewDayHousehold): SentTap | null {
-  if (typeof window === 'undefined') return null;
-  let tap = kept.get(id) ?? null;
-  try { tap ??= JSON.parse(window.sessionStorage.getItem(KEY + id) || 'null') as SentTap | null; } catch { /* Nothing was kept. */ }
-  if (!tap) return null;
-  if (typeof tap.at !== 'number' || tap.session !== sessionOf(who)) { dropTap(id); return null; }
-  kept.set(id, tap);
-  return tap;
-}
-/**
- * Whether this reading of the visit, begun at `began`, says what became of the tap. It does when the visit stands otherwise by now: paid, refused, or with its bank.
- * That it still waits as before says so only in a reading that began long enough after the tap.
- */
-export const tellsOf = (tap: SentTap, visit: crewDays.CrewDayVisit, began: number) => standing(visit) !== tap.was || began - tap.at >= ON_ITS_WAY_MS;
 
-// Signing out, or somebody else signing in, takes the notes along.
+/** Written down before anything is sent. Null where this browser can't keep it, or nobody is signed in any more: then nothing may go out. */
+export function noteTap(visit: crewDays.CrewDayVisit, who: crewDays.CrewDayHousehold, way: SentTap['way'], about: SentTap['about']): SentTap | null {
+  try {
+    if (!who && getAuthToken() === null) return null;
+    const tap: SentTap = { id: crypto.randomUUID(), numbered: Boolean(visit.tries?.includes(way)), way, about, ended: false, was: standing(visit), session: sessionOf(who) };
+    if (write(visit.id, who, tap)) return tap;
+    dropTap(visit.id, tap);
+  } catch { /* This browser keeps nothing. */ }
+  return null;
+}
+/** The tap that isn't over, also after a reload. Somebody else's, or one from before a sign-out, is thrown away. */
+export function lostTap(visitId: string, who: crewDays.CrewDayHousehold): SentTap | null {
+  if (typeof window === 'undefined') return null;
+  const at = place(visitId, who ? 'link' : 'account');
+  const tap = stored(at);
+  if (!tap) return null;
+  try { if (tap.session === sessionOf(who)) return tap; } catch { return null; }
+  forget(at);
+  return null;
+}
+/** Over. Another tap's note stays, and another person's. */
+export function dropTap(visitId: string, tap: SentTap) { if (stands(visitId, tap)) forget(place(visitId, tap.session)); }
+
+/**
+ * What the server says of a tap: `over`, a new one may be offered; `ended`, its end is known and nothing may be tapped yet; `open`, nobody knows.
+ * `became`: about its number. Without one (`byPage`: a tap without a number, or a server that doesn't know numbers) the visit's own page decides, once it stands otherwise.
+ */
+export function endOf(tap: SentTap, visit: crewDays.CrewDayVisit, became: crewDays.CrewDayTry | null, byPage: boolean): 'over' | 'ended' | 'open' {
+  if (['paid', 'refunded'].includes(visit.status) && !/^(paid|refunded)\|/.test(tap.was)) return 'over';
+  if (became?.id === tap.id) return !became.known ? 'open' : became.again ? 'over' : 'ended';
+  // A tap without a number that was refused waits only for the page to be read.
+  return byPage && ((tap.ended && !tap.numbered) || standing(visit) !== tap.was) ? 'over' : 'open';
+}
+/** The end is known and the note stays, so that a reload brings no button back. A note that went meanwhile isn't written anew. */
+export function endedTap(visitId: string, who: crewDays.CrewDayHousehold, tap: SentTap): SentTap {
+  const ended = { ...tap, ended: true };
+  if (stands(visitId, tap)) write(visitId, who, ended);
+  return ended;
+}
+/** What the server says of a tap's number, also in a refusal. */
+export const tryOf = (answer: unknown) => (answer as { try?: crewDays.CrewDayTry; data?: { try?: crewDays.CrewDayTry } } | null)?.try ?? (answer as { data?: { try?: crewDays.CrewDayTry } } | null)?.data?.try ?? null;
+
+// Signing out, or somebody else signing in, takes the notes along, in this tab and in every other one.
 if (typeof window !== 'undefined') {
-  onTokenChange(() => {
-    for (const [id, tap] of [...kept]) if (tap.session !== 'link') dropTap(id);
-    try { for (const key of Object.keys(window.sessionStorage)) if (key.startsWith(KEY) && !window.sessionStorage.getItem(key)?.includes('"session":"link"')) window.sessionStorage.removeItem(key); } catch { /* Nothing was kept. */ }
-  });
+  const forgetAll = () => { try { for (const key of Object.keys(window.sessionStorage)) if (key.startsWith(`${KEY}account.`)) window.sessionStorage.removeItem(key); } catch { /* Nothing was kept. */ } };
+  onTokenChange(forgetAll);
+  window.addEventListener('storage', (event) => { if (event.key === AUTH_SESSION_CHANGE_KEY || event.key === null) forgetAll(); });
 }

@@ -162,6 +162,7 @@ export interface CrewDayVisit {
   agreement: { total_cents: number; tax_cents: number; items: CrewDayLine[]; scope: string | null; accepted_at: string | null; consent_text: string | null; card_text: string; card_status: string; card_change_text: string;
     /** The first hold and each extra's own. */ holds?: { label: string; amount_cents: number; state_text: string }[] } | null;
   extra: (CrewDayExtra & { hold_text: string }) | null; extra_last?: CrewDayExtraLast | null;
+  /** The taps that take a number of the app's own. Left out by an older server, and until numbers are switched on. */ tries?: string[];
   /** For each way that is offered now. Left out by an older server. */ yes?: Partial<Record<CrewDayYesWay, CrewDayYesTerms>> | null;
   /** What was asked as a step of its own, open ones first. */ asks?: CrewDayAsk[] | null; can_ask_date?: CrewDayCanAskDate | null;
   proposal: (CrewDayDates & { /** What picking a date does to the card. */ card_text?: string | null }) | null;
@@ -244,7 +245,12 @@ export type CrewDayHousehold = string | null;
 const as = (token: CrewDayHousehold) => (token ? { headers: { 'X-Crew-Day-Token': token }, stayOnUnauthorized: true } : {});
 const PUBLIC_PAGE = { stayOnUnauthorized: true };
 const visit = (bookingId: string) => `${base}/visits/${id(bookingId)}`;
-type Page = { booking: CrewDayVisit };
+/** The taps that take money or hold it, each the last part of its address. */
+export type CrewDayTapWay = 'pay' | 'looks-good' | 'problem-answer' | 'extra-answer' | 'card' | 'card-check';
+/** What became of a tap, by the number it was sent with. Go by `known` and `again`: `outcome` is only for words, and one you don't know is no error. */
+export interface CrewDayTry { id: string; outcome: string; /** How it ended is known. */ known: boolean; /** A new tap may be offered now, with the terms read anew and a new number. */ again: boolean; /** For the home, as it is; null where the page says it all. */ text: string | null }
+type Page = { booking: CrewDayVisit; /** Only for a tap with a number. */ try?: CrewDayTry };
+const numbered = (tryId?: string) => (tryId ? { try_id: tryId } : {});
 
 // ---- The invitation, with no account ----
 
@@ -284,22 +290,24 @@ export type CrewDayYes = Pick<CrewDayYesTerms, 'shown' | 'total_cents'>;
 const BANK_MS = 60_000;
 type CardResult = Page & { approve?: CrewDayApprove | null };
 export const reserve = (bookingId: string, data: { quote_no: number; total_cents: number; consent: boolean; may_arrange?: boolean } & CardChoice, who: CrewDayHousehold = null) => post<CardResult>(`${visit(bookingId)}/reserve`, data, { ...as(who), timeout: BANK_MS });
-export const changeCard = (bookingId: string, data: CardChoice & { /** Left out only where the visit has none: an older server. */ yes?: CrewDayYes }, who: CrewDayHousehold = null) => post<CardResult>(`${visit(bookingId)}/card`, data, { ...as(who), timeout: BANK_MS });
-export const checkCard = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/card-check`, {}, { ...as(who), timeout: BANK_MS });
+export const changeCard = (bookingId: string, data: CardChoice & { /** Left out only where the visit has none: an older server. */ yes?: CrewDayYes }, who: CrewDayHousehold = null, tryId?: string) => post<CardResult>(`${visit(bookingId)}/card`, { ...data, ...numbered(tryId) }, { ...as(who), timeout: BANK_MS });
+export const checkCard = (bookingId: string, who: CrewDayHousehold = null, tryId?: string) => post<Page>(`${visit(bookingId)}/card-check`, numbered(tryId), { ...as(who), timeout: BANK_MS });
 export const leave = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/leave`, {}, as(who));
 export const setAccess = (bookingId: string, note: string, who: CrewDayHousehold = null) => put<Page>(`${visit(bookingId)}/access`, { note }, as(who));
 export const gateReady = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/gate-ready`, {}, as(who));
 export const pickDate = (bookingId: string, proposalId: string, choice: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/new-date`, { proposal_id: proposalId, choice }, as(who));
-export const answerExtra = (bookingId: string, data: { id: string; approve: boolean; total_cents: number } & Partial<{ setup_intent_id: string; payment_method_id: string }>, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/extra-answer`, data, { ...as(who), timeout: BANK_MS });
-export const looksGood = (bookingId: string, who: CrewDayHousehold = null, chargeOk?: CrewDayChargeOk) => post<Page>(`${visit(bookingId)}/looks-good`, chargeOk ? { charge_ok: chargeOk } : {}, as(who));
+export const answerExtra = (bookingId: string, data: { id: string; approve: boolean; total_cents: number } & Partial<{ setup_intent_id: string; payment_method_id: string }>, who: CrewDayHousehold = null, tryId?: string) => post<Page>(`${visit(bookingId)}/extra-answer`, { ...data, ...numbered(tryId) }, { ...as(who), timeout: BANK_MS });
+export const looksGood = (bookingId: string, who: CrewDayHousehold = null, chargeOk?: CrewDayChargeOk, tryId?: string) => post<Page>(`${visit(bookingId)}/looks-good`, { ...(chargeOk ? { charge_ok: chargeOk } : {}), ...numbered(tryId) }, as(who));
+/** What became of a tap, by its number. One that never arrived is closed in the same step, so a late request can't do anything any more. */
+export const settleTap = (bookingId: string, tryId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/tries/${id(tryId)}/settle`, {}, { ...as(who), timeout: BANK_MS });
 /** A payment that waits, approved on the card that is saved. Answers as a new card does. */
-export const payVisit = (bookingId: string, chargeOk: CrewDayChargeOk, who: CrewDayHousehold = null) => post<CardResult>(`${visit(bookingId)}/pay`, { charge_ok: chargeOk }, as(who));
+export const payVisit = (bookingId: string, chargeOk: CrewDayChargeOk, who: CrewDayHousehold = null, tryId?: string) => post<CardResult>(`${visit(bookingId)}/pay`, { charge_ok: chargeOk, ...numbered(tryId) }, as(who));
 export const reportProblem = (bookingId: string, data: { kind?: string; note: string; photo_paths: string[] }, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/problem`, data, as(who));
 /** One press: the case opens and the money waits, before anything is written. */
 export const pauseForProblem = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/problem`, {}, as(who));
 /** "It was a mistake": the money goes on as before, with the time to look given back. */
 export const withdrawProblem = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/problem-withdraw`, {}, as(who));
-export const answerProblem = (bookingId: string, data: { offer_id?: string; answer: 'accept' | 'decline' | 'help'; total_cents?: number; charge_ok?: CrewDayChargeOk }, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/problem-answer`, data, as(who));
+export const answerProblem = (bookingId: string, data: { offer_id?: string; answer: 'accept' | 'decline' | 'help'; total_cents?: number; charge_ok?: CrewDayChargeOk }, who: CrewDayHousehold = null, tryId?: string) => post<Page>(`${visit(bookingId)}/problem-answer`, { ...data, ...numbered(tryId) }, as(who));
 export const appealProblem = (bookingId: string, note: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/problem-appeal`, { note }, as(who));
 /** What the home's own record would keep of a paid visit, and who would read it. Nothing is kept until somebody says so. */
 export interface CrewDayHomeSave { /** Whose record it is, for the way there. Left out by a server that doesn't say. */ home_id?: string; can_save: boolean; why: string | null; /** What would help: `age`, the date of birth in the profile. Left out by a server from before it. */ why_key?: string | null; saved: boolean; entry: { title: string; date: string; date_text: string; scope: string | null; crew: string | null; price_cents: number | null } | null; price_cents: number | null; readers_text: string | null; /** Stands for the people and the price this was shown for. Left out by a server from before it. */ shown?: string }
@@ -367,7 +375,10 @@ export interface CrewDayReserved {
   id: string; mode: CrewDayReserveMode; status: string; /** Beside the words: `good` only for a visit that is sure and whose card is right, `warn` where its card needs the home. Left out by an older server. */ tone?: 'good' | 'info' | 'warn'; title: string; text: string; last_text?: string | null; home_id: string; card: { label: string } | null; alternatives: CrewDayAlternative[]; answer_by_text?: string | null; ends_text?: string | null; booking_id: string | null;
   can: { change: boolean; leave: boolean; /** It ends soon: a new yes to the same days keeps it. */ renew?: boolean }; leave_text?: string | null; /** Why it ended. `card`: its card failed; no other day is asked with it. */ ended_reason?: string | null;
 }
-export interface CrewDayReservation { can: { reserve: boolean; match: boolean }; why: string | null; most: number; /** The home the offers and prices are for. */ home_id?: string; homes: { home_id: string; label: string }[]; offers: CrewDayReservable[]; mine: CrewDayReserved | null }
+export interface CrewDayReservation { can: { reserve: boolean; match: boolean }; why: string | null; most: number; /** The home the offers and prices are for. */ home_id?: string; homes: { home_id: string; label: string }[]; offers: CrewDayReservable[]; mine: CrewDayReserved | null; /** The taps that take a number of the app's own. Left out by an older server, and until numbers are switched on. */ tries?: CrewDayReserveTap[] }
+/** A new yes, or another one to a reservation that waits. */
+export type CrewDayReserveTap = 'make' | 'change';
+type Reserved = { reservation: CrewDayReservation; /** Only for a tap with a number. */ try?: CrewDayTry };
 export type CrewDayReserveChoice = { mode: CrewDayReserveMode; home_id: string; options: { offer_id: string; option_id: string; add_on_ids: string[]; first?: boolean }[] };
 const reservation = (requestId: string) => `${request(requestId)}/reservation`;
 /** One person may have two homes on the street: the prices and the reservation are those of `homeId`; without it, of the home that has a reservation. */
@@ -375,9 +386,11 @@ export const readReservation = (requestId: string, homeId?: string | null) => ge
 /** The words before the yes. It writes nothing. */
 export const previewReservation = (requestId: string, data: CrewDayReserveChoice) => post<{ preview: CrewDayReservePreview }>(`${reservation(requestId)}/preview`, data);
 export const reservationCard = (requestId: string) => post<CrewDayCardSetup>(`${reservation(requestId)}/card-setup`, {});
-export const makeReservation = (requestId: string, data: CrewDayReserveChoice & { version: string; consent: true; setup_intent_id: string }) => post<{ reservation: CrewDayReservation }>(reservation(requestId), data);
+export const makeReservation = (requestId: string, data: CrewDayReserveChoice & { version: string; consent: true; setup_intent_id: string }, tryId?: string) => post<Reserved>(reservation(requestId), { ...data, ...numbered(tryId) });
 /** The card stays unless a new one is sent. */
-export const changeReservation = (requestId: string, data: CrewDayReserveChoice & { version: string; consent: true; setup_intent_id?: string }) => patch<{ reservation: CrewDayReservation }>(reservation(requestId), data);
+export const changeReservation = (requestId: string, data: CrewDayReserveChoice & { version: string; consent: true; setup_intent_id?: string }, tryId?: string) => patch<Reserved>(reservation(requestId), { ...data, ...numbered(tryId) });
+/** What became of such a yes, by its number, for one home. One that never arrived is closed in the same step. */
+export const settleReservation = (requestId: string, tryId: string, homeId: string) => post<Reserved>(`${reservation(requestId)}/tries/${id(tryId)}/settle`, { home_id: homeId });
 export const leaveReservation = (requestId: string, homeId: string) => del<{ reservation: CrewDayReservation }>(`${reservation(requestId)}?home_id=${encodeURIComponent(homeId)}`);
 /** This home's own yes, its first choice, or its yes taken back. */
 export const offerWorks = (offerId: string, data: { on?: boolean; first?: boolean }) => post<CrewDayRequestPage>(`${offer(offerId)}/works`, data);

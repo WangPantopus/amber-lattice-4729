@@ -6,7 +6,8 @@ import { crewDays } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import CardForm from './CardForm';
-import { NotSent, nobodyKnows } from './PayAgain';
+import { NotKnown, tryOf } from './lostTap';
+import { BankRefused, nobodyKnows } from './PayAgain';
 import { becameOf, dropReserveTap, lostReserveTap, noteReserveTap, type ReserveTap } from './reserveTap';
 import { Busy, Card, Checks, Choice, Problem, Rows, StateCard, Term, When, aboveFoot, besidePlus, dollars, footBar, primaryButton, quietButton, secondaryButton } from './parts';
 
@@ -139,30 +140,44 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
   const send = async (setupId: string | null) => {
     if (!preview) throw new Error('Read it first.');
     const data = { ...choice, version: preview.version, consent: true as const };
-    if (window.navigator.onLine === false) throw new NotSent("You're offline. Nothing was sent. Try again once you're connected.");
-    if (!noteReserveTap(requestId, mine ? 'change' : 'make', home, all?.mine ?? null)) throw new NotSent("We couldn't start, and nothing was sent. Reload this page and try again.");
+    if (window.navigator.onLine === false) throw new BankRefused("You're offline. Nothing was sent. Try again once you're connected.");
+    const tap = all && noteReserveTap(requestId, mine ? 'change' : 'make', home, all);
+    if (!tap) throw new BankRefused("We couldn't start, and nothing was sent. Reload this page and try again.");
+    const number = tap.numbered ? tap.id : undefined;
     setSending(true);
     try {
-      result.current = (mine ? await crewDays.changeReservation(requestId, { ...data, ...(setupId ? { setup_intent_id: setupId } : {}) }) : await crewDays.makeReservation(requestId, { ...data, setup_intent_id: setupId as string })).reservation;
+      result.current = (mine ? await crewDays.changeReservation(requestId, { ...data, ...(setupId ? { setup_intent_id: setupId } : {}) }, number) : await crewDays.makeReservation(requestId, { ...data, setup_intent_id: setupId as string }, number)).reservation;
       dropReserveTap(requestId);
     } catch (error) {
-      if (!nobodyKnows(error)) dropReserveTap(requestId);
-      if (here.current) refused(error); else toast.error(nobodyKnows(error) ? "We don't know whether you're reserved. Look at your request before you try again." : `You're not reserved. ${apiError(error).message}`, 10_000);
-      throw error;
+      // The server's word about this very number counts more than how its answer looks.
+      const became = tryOf(error);
+      const open = became?.id === tap.id ? !became.known : nobodyKnows(error);
+      if (!open) dropReserveTap(requestId);
+      if (!here.current) toast.error(open ? "We don't know whether you're reserved. Look at your request before you try again." : `You're not reserved. ${apiError(error).message}`, 10_000);
+      else if (open) setLost(tap); else refused(error);
+      throw open ? new NotKnown() : error;
     } finally { setSending(false); }
   };
   const done = () => { if (result.current) onDone(result.current); };
-  /** After a lost answer: only what the reservation itself says ends it. */
+  /** What the server says of the lost yes: by its number, or, where it knows none, by how the reservation stands. */
+  const askAbout = async (tap: ReserveTap) => {
+    if (tap.numbered) try { return await crewDays.settleReservation(requestId, tap.id, tap.home); } catch (error) { if (apiError(error).status !== 404) throw error; }
+    return { ...await crewDays.readReservation(requestId, tap.home), try: undefined };
+  };
+  /** After a lost answer: only that ends it. */
   const checkAgain = async () => {
     if (!lost || busy) return;
     setBusy(true);
     try {
-      const { reservation } = await crewDays.readReservation(requestId, lost.home);
-      const became = becameOf(lost, reservation.mine);
+      const { reservation, try: said } = await askAbout(lost);
+      const became = becameOf(lost, reservation.mine, said);
+      const stands = Boolean(reservation.mine) && reservation.mine?.status !== 'ended';
       if (became) { dropReserveTap(requestId); setLost(null); }
-      if (became === 'went') onDone(reservation);
-      else if (became === 'over') { show(null); load(); toast.info('Your reservation moved on meanwhile, so it couldn\'t be changed. This is how it stands.', 10_000); }
-      else setLookedFor('Nothing of it has arrived yet. It can still be on its way, so please don\'t reserve again. Check again in a moment. You can\'t be reserved twice, and nothing is charged now.');
+      if (became === 'went' && stands) onDone(reservation);
+      // It never got there: what was read stands here still, to be agreed to once more.
+      else if (became === 'not' && !stands) { if (said?.outcome !== 'void') { show(null); load(); } toast.info("It didn't go through, so you're not reserved. You can reserve again.", 10_000); }
+      else if (became) { show(null); load(); toast.info(became === 'over' ? 'Your reservation moved on meanwhile, so it couldn\'t be changed. This is how it stands.' : became === 'not' ? 'It didn\'t go through. This is how your reservation stands.' : 'It went through, and your reservation has ended since. This is how it stands.', 10_000); }
+      else setLookedFor(said ? 'It\'s still on its way. Check again in a moment. You can\'t be reserved twice, and nothing is charged now.' : 'Nothing of it has arrived yet. It can still be on its way, so please don\'t reserve again. Check again in a moment. You can\'t be reserved twice, and nothing is charged now.');
     } catch { setLookedFor("We couldn't look just now. Check your connection, then check again."); }
     setBusy(false);
   };
@@ -205,9 +220,9 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
           </div>
           <div className="contents lg:block lg:space-y-4"><div className="contents lg:sticky lg:top-6 lg:block lg:space-y-4">
             {label ? <SameCard key={wording} label={label} words={words} wordIds={wordIds} permission={permission} busy={busy} problem={problem} onOther={() => setNewCard(true)}
-              onSend={() => { setBusy(true); setProblem(''); send(null).then(done).catch((error) => { if (nobodyKnows(error)) setLost(lostReserveTap(requestId)); else setProblem(apiError(error).message); }).finally(() => setBusy(false)); }} />
+              onSend={() => { setBusy(true); setProblem(''); send(null).then(done).catch((error) => { if (!(error instanceof NotKnown)) setProblem(apiError(error).message); }).finally(() => setBusy(false)); }} />
               : <CardForm page bookingId="" who={null} setupFor={cardFor} consent={words} consentIds={wordIds} consentTo={wording} permission={permission} note="We save your card. Nothing is held yet." button={mine ? 'Change my reservation' : 'Reserve'}
-                send={async (setupId) => { await send(setupId); return { booking: {} as crewDays.CrewDayVisit }; }} onDone={done} onUnsure={() => setLost(lostReserveTap(requestId))} />}
+                send={async (setupId) => { await send(setupId); return { booking: {} as crewDays.CrewDayVisit }; }} onDone={done} />}
             <p className="text-center text-sm leading-5 text-app-text-secondary">{preview.cancel_text ?? 'You can leave free until the crew starts the work.'}</p>
           </div></div>
         </div>
