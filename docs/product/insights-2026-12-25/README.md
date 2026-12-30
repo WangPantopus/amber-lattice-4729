@@ -17,7 +17,9 @@ stand unless the founder changes one.
 
 1. **Locked. Paid reads and what was spent are exact** on a paid campaign, from the first read, because they are the
    business's bill. Everything else a home did stays private under 10. The footer on every results page: "Your bill, orders,
-   and coupon scans are always exact. Mailbox activity, taps, and repeat rates stay private below 10 homes."
+   and coupon scans are always exact. Mailbox activity, taps, and repeat rates stay private below 10 homes. Above that, what homes did
+   moves in steps of 10 or more." A count stays where it was last shown until ten more homes are in, so that reading the
+   page twice never shows what one home did in between (December 30).
 2. **Locked. Sales you missed comes in two steps.** 4a: orders started and not finished, and orders turned down as sold out.
    4b: times people wanted and couldn't have. Its row stays out until every app counts it, and whenever booking is off.
 3. **Coupon uses and recorded sales are exact**, even from 1 to 9. The business already made those sales.

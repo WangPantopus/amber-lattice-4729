@@ -8,6 +8,8 @@
  * `sift` decides what is withheld. The bill (paid reads) and the coupons the business took are its own records and
  * exact. What homes did is shown from ten homes up, and only when no other number shown, the exact ones included, leaves
  * a group of one to nine when one is taken from the other. Nobody at all (0) says nothing about anyone and is shown.
+ * `stepped` does the same over time: what homes did stays where it was until ten more are in, so that reading the page
+ * twice never shows what one home did in between.
  *
  * Nothing here reads the database: metrics.js hands it the campaign, its counts, its budget and what it is compared with.
  */
@@ -19,7 +21,8 @@ const C = require('../mailCampaigns/constants');
 const K = shared.K_ANON_MIN;
 const HOUR = 60 * 60 * 1000;
 const PRIVATE = 'Kept private';
-const EXACT_LINE = `Your bill, orders, and coupon scans are always exact. Mailbox activity, taps, and repeat rates stay private below ${K} homes.`;
+const STEP_LINE = `Above that, what homes did moves in steps of ${K} or more.`;
+const EXACT_LINE = `Your bill, orders, and coupon scans are always exact. Mailbox activity, taps, and repeat rates stay private below ${K} homes. ${STEP_LINE}`;
 const NOTE_LINE = 'Goes to customers and followers. “Up to” because some people don’t get notes. Totals only, never who.';
 
 const num = (n) => Number(n).toLocaleString('en-US');
@@ -72,8 +75,49 @@ function sift(counts, own = []) {
   return out;
 }
 
-/** This campaign's exact counts under the names above. */
-function countsOf(campaign, { note, coupon, budget }) {
+/** What homes did, as a business may see it over time; the bill, the coupons it took and how many pieces went out aren't in it. */
+const HOMES_DID = ORDER;
+const DAYS = ['first_day', 'days_2_3', 'day_4_on'];
+/** `last`: what was shown before. It stays until the count is ten homes away from it. */
+const stepped = (n, last) => (n >= K && last >= K && Math.abs(n - last) < K ? last : n);
+
+/**
+ * What the next reading may show, kept with the campaign (`results_counts.held`) each time it is counted (metrics.rollupCampaign):
+ * the counts as last shown, one that has moved ten homes as it is now, and the reading time over homes ten at a time.
+ * `days`: when the homes in `opened` opened it, taken as that number moves and never in between: a row that comes or goes
+ * with one home says as much as a number would.
+ */
+function heldOf(campaign, before = null) {
+  const { counts } = exactOf(campaign, { note: false, coupon: true, budget: null });
+  const held = {};
+  for (const key of HOMES_DID) {
+    const next = stepped(counts[key] || 0, before?.[key]);
+    // Below ten nothing is shown, and what was shown before that is still known to whoever saw it.
+    const kept = next >= K ? next : before?.[key];
+    if (kept) held[key] = kept;
+  }
+  if (before?.days) held.days = before.days;
+  if (held.opened && held.opened !== before?.opened) {
+    const days = DAYS.map((key) => counts[key]);
+    if (!before?.days || days.every((n, i) => safe(Math.abs(n - before.days.homes[i])))) held.days = { opened: held.opened, homes: days };
+  }
+  const reads = Number(campaign.verified_read_count) || 0;
+  const again = reads >= K && !(Math.abs(reads - (before?.read_by || 0)) < K);
+  if (again) Object.assign(held, { read_by: reads, reading_seconds: Number(campaign.results_counts?.reading_seconds) || 0 });
+  else if (before?.read_by) Object.assign(held, { read_by: before.read_by, reading_seconds: before.reading_seconds });
+  return held;
+}
+
+/** This campaign's counts under the names above: the business's own exact, what homes did in steps. */
+function countsOf(campaign, about) {
+  const out = exactOf(campaign, about);
+  const held = campaign.results_counts?.held;
+  for (const key of HOMES_DID) if (out.counts[key] !== undefined) out.counts[key] = stepped(out.counts[key], held?.[key]);
+  if (held) DAYS.forEach((key, i) => { out.counts[key] = held.days?.opened === out.counts.opened ? held.days.homes[i] : undefined; });
+  return out;
+}
+
+function exactOf(campaign, { note, coupon, budget }) {
   const c = campaign.results_counts || {};
   const n = (key, fallback = 0) => Number(c[key] ?? fallback) || 0;
   const counts = {
@@ -158,7 +202,7 @@ function read(campaign, budget, now = new Date()) {
       discountsUnknown: Number(extra.discounts_unknown) || 0,
       least: missing > 0,
     },
-    readingSeconds: Number(extra.reading_seconds) || 0,
+    readingSeconds: Number((extra.held || extra).reading_seconds) || 0,
   };
 }
 
@@ -445,9 +489,9 @@ function mailboxSection(c) {
   // With nothing beside it to measure against, Delivered is a line, not a full bar.
   const alone = rows.filter((row) => !row.private).length === 1;
   if (!alone) rows.push(RULE);
-  // Worked out from the two above, so said only when both are.
-  if (shown.shown !== undefined && shown.opened !== undefined) rows.push(cell('Shown, not opened', shown.shown - shown.opened));
-  if (shown.shown !== undefined && all !== undefined) rows.push(cell(c.ended ? 'Not seen, as far as we know' : 'Not seen yet, as far as we know', all - shown.shown));
+  // Worked out from the two above, so said only when both are, and "about": each of them may be up to nine homes behind.
+  if (shown.shown - shown.opened >= K) rows.push(line('Shown, not opened', `About ${num(shown.shown - shown.opened)}`));
+  if (all - shown.shown >= K) rows.push(line(c.ended ? 'Not seen, as far as we know' : 'Not seen yet, as far as we know', `About ${num(all - shown.shown)}`));
   rows.push(cell('Dismissed', shown.dismissed, { sub: 'Taken off the shelf without using it' }), cell('Stopped your offers', shown.stopped));
   if (shown.opened && shown.days) rows.push(RULE, ...whenRows(shown));
   const withheld = rows.some((row) => row.private);
@@ -542,8 +586,8 @@ function paidSection(c) {
   if (budget.released_reads > 0) rows.push(line('Reads credited back', num(budget.released_reads), { sub: 'They looked suspicious, so you weren’t charged' }));
   let callout = null;
   if (free) {
-    const why = shown.opened !== undefined && shown.opened >= reads
-      ? `${num(counts.delivered - shown.opened)} didn’t open it, and ${num(shown.opened - reads)} opened it without a paid read. ` : '';
+    const why = shown.opened - reads >= K && counts.delivered - shown.opened >= K
+      ? `About ${num(counts.delivered - shown.opened)} didn’t open it, and about ${num(shown.opened - reads)} opened it without a paid read. ` : '';
     callout = { title: `${plural(free, 'home')} cost you nothing`, body: `${why}Paper mail to those ${plural(free, 'home')} would have cost about ${short(Math.round((free * shared.PAPER_COST_PER_HOME_CENTS) / 100) * 100)}.` };
   }
   return {
@@ -707,4 +751,4 @@ function pageFor(campaign, budget, { compare = null, notes = null, around = null
   };
 }
 
-module.exports = { smallerDiscount, pageFor, sift, PRIVATE, K, words: { num, cash, short, plural, perDollar }, safe, apart, read, line, RULE, statusOf };
+module.exports = { smallerDiscount, pageFor, sift, countsOf, heldOf, STEP_LINE, PRIVATE, K, words: { num, cash, short, plural, perDollar }, safe, apart, read, line, RULE, statusOf };
