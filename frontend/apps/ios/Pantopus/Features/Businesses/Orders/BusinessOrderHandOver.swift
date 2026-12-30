@@ -26,6 +26,7 @@ struct BusinessOrderHandOver: View {
     @State private var problem: String?
     @State private var showsHelp = false
     @FocusState private var isTyping: Bool
+    @Environment(\.horizontalSizeClass) private var width
 
     var body: some View {
         if order.allows(.recordPayment), order.status == .ready {
@@ -123,7 +124,7 @@ struct BusinessOrderHandOver: View {
                 }
                 // The box rests while the server answers, which closes the keyboard: after a wrong code it is open for the next.
                 .onChange(of: isBusy) { _, busy in
-                    if !busy, problem != nil { isTyping = true }
+                    if !busy, problem != nil { typesAgain() }
                 }
             main("Hand over") { Task { await send() } }
                 .disabled(code.count != 4)
@@ -140,8 +141,13 @@ struct BusinessOrderHandOver: View {
         problem = await actions.onCode(said)
         code = ""
         guard let problem else { return }
-        isTyping = true
+        typesAgain()
         AccessibilityNotification.Announcement(problem).post()
+    }
+
+    /// Not where there is room for the iPad's floating keypad: it would open over the reason and the tries that are left.
+    private func typesAgain() {
+        if width != .regular { isTyping = true }
     }
 
     // MARK: - Parts
