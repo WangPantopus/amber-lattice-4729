@@ -57,7 +57,7 @@ const isLate = (order, now = Date.now()) => isBrought(order) && OPEN.includes(or
 
 // ── What both sides read ─────────────────────────────────────
 
-/** Whether it is being called off at this moment: its money is on its way back, or somebody has yet to see that it couldn't go. */
+/** Whether it is being called off at this moment: its money is being given back, or somebody has yet to see that it couldn't go. */
 const isCalledOff = (order) => Boolean(order.delivery?.called_off_at);
 
 /** The one line about where a delivery stands. `null` where the order's own word says it (accepted, being prepared). */
@@ -73,7 +73,7 @@ function statusText(order) {
 }
 
 const MONEY = {
-  back: (one) => `${shared.money(one.cents)} back`, due: (one) => `${shared.money(one.cents)} is on its way back`,
+  back: (one) => `${shared.money(one.cents)} back`, due: (one) => `${shared.money(one.cents)} is being given back`,
   part: (one) => `${shared.money(one.given)} of ${shared.money(one.cents)} back. Pantopus can help with the rest.`, none: () => 'Its money hasn’t gone back. Pantopus can help.',
 };
 
@@ -108,7 +108,7 @@ function buyerKeys(order, items, businessName, { now = Date.now() } = {}) {
   const { state } = out.delivery;
   const open = OPEN.includes(order.status) && !isCalledOff(order);
   const ask = order.customer_user_id ? `Message ${name} about another time, or ask for your money back.` : `Ask ${name} about another time, or for your money back.`;
-  const line = !open ? null
+  const line = OPEN.includes(order.status) && isCalledOff(order) ? `${name} is calling this order off and giving you your money back.` : !open ? null
     : state === 'back' ? { nobody_there: `Nobody was there. ${ask}`, wrong_address: `${name} couldn't find the address. Check it on your order.` }[order.delivery.why] || `${name} couldn't deliver it. ${ask}`
       : out.delivery.is_late ? `This is later than planned. ${ask}` : null;
   return { delivery: { ...out.delivery, line, can_change_address: (open || order.status === 'placed') && state !== 'out' && Boolean(order.address_sealed) } };
@@ -146,7 +146,7 @@ const REFUSED = {
   PERSON_NOT_ALLOWED: () => fail(422, 'VALIDATION', "They can't run this shop's orders, so they can't bring it. Choose somebody else.", { field: 'by' }),
   ORDER_ALREADY_CLOSED: ({ current_status: now, order }) => fail(409, 'ORDER_ALREADY_CLOSED', now === 'cancelled' ? `This order was called off.${order?.delivery?.state === 'out' ? ' Please bring it back to the shop.' : ''}` : now === 'completed' ? 'This order was already delivered.' : 'This order is over.', { details: { current_status: now } }),
   DELIVERY_MOVED_ON: () => fail(409, 'DELIVERY_MOVED_ON', 'Somebody on your team was faster. Look at the order again.'),
-  CALLED_OFF: ({ order }) => fail(409, 'ORDER_ALREADY_CLOSED', `This order is being called off, and its money is going back.${order?.delivery?.state === 'out' ? ' Please bring it back to the shop.' : ''}`, { details: { current_status: 'cancelled' } }),
+  CALLED_OFF: ({ order }) => fail(409, 'ORDER_ALREADY_CLOSED', `This order is being called off.${order?.delivery?.state === 'out' ? ' Please bring it back to the shop.' : ''}`, { details: { current_status: 'cancelled' } }),
   NOT_IN_IT: () => fail(409, 'DELIVERY_MOVED_ON', 'Somebody on your team left something out at the same moment. Look at the order again.'),
   WRONG_STEP: () => fail(409, 'DELIVERY_MOVED_ON', 'That doesn’t fit where this order is now. Look at it again.'),
 };
@@ -310,7 +310,8 @@ const CALL_IT_OFF = 'Call the order off instead: everything goes back, the deliv
 /**
  * Something of this order isn't there: it stands on the order first, under its lock, and then its money goes back. So nobody leaves the same
  * thing out twice, and what the refund doesn't get to, the same request again or the sweeper finishes. `body`: { items: [{ id, quantity }],
- * client_request_id }. Answers { order, refund: { status: succeeded | pending | refused, amount_cents, amount_text, text? } | null }.
+ * client_request_id, seen_left_out }. `seen_left_out`: how many entries the screen showed. Two of the team can have the same thing missing in front
+ * of them: the second one's request is refused, and they see what was done. Answers { order, refund: { status: succeeded | pending | refused, amount_cents, amount_text, text? } | null }.
  */
 async function leaveOut(order, body, { actorId, giftCards = false }) {
   if (!isBrought(order)) throw REFUSED.NOT_A_DELIVERY();
@@ -323,6 +324,10 @@ async function leaveOut(order, body, { actorId, giftCards = false }) {
     const asked = Array.isArray(body.items) ? body.items.slice(0, 50).map((one) => ({ id: String(one?.id || ''), quantity: Number(one?.quantity) })) : [];
     if (!asked.length || new Set(asked.map((one) => one.id)).size !== asked.length) throw invalid('items', 'Choose what isn’t in it.');
     if (!OPEN.includes(order.status)) throw REFUSED.ORDER_ALREADY_CLOSED({ current_status: order.status, order });
+    // The screen's own count goes on to the lock. Without one nobody knows what they were looking at.
+    const seen = body.seen_left_out;
+    if (!Number.isSafeInteger(seen) || seen < 0) throw invalid('seen_left_out', 'This could not be started. Reload and try again.');
+    if (seen !== known.length) throw REFUSED.DELIVERY_MOVED_ON();
     const { items, nothingLeft } = priceOf(order, (await views().itemsOf([order.id])).get(order.id) || [], asked);
     if (nothingLeft) throw fail(409, 'NOTHING_LEFT', `Then nothing is left to bring. ${CALL_IT_OFF}`);
     let cents = items.reduce((sum, one) => sum + one.cents, 0);
@@ -335,7 +340,7 @@ async function leaveOut(order, body, { actorId, giftCards = false }) {
     if (onCard > 0 && onCard < least) cents += least - onCard;
     // All that is left would be a refund of the whole order, and end it, with something still to bring.
     if (cents > 0 && cents > left.parts - due) throw fail(409, 'NOTHING_LEFT', `That is all the money left to give back for a part of this order. ${CALL_IT_OFF}`);
-    now = (await step(order, 'left_out', { actorId, more: { request, items, cents, known: known.length } })).order;
+    now = (await step(order, 'left_out', { actorId, more: { request, items, cents, known: seen } })).order;
     entry = now.delivery.left_out.find((one) => one.request === request);
     await events().helpChanged(now).catch(() => null);
   }
