@@ -189,7 +189,16 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
     setBusy('unreserve');
     setProblem('');
     let left = false;
-    try { setMine((await crewDays.leaveReservation(id)).reservation.mine); left = true; toast.success('You left. Nothing was held or charged.'); setPage(await crewDays.readRequest(id)); } catch (error) { if (left) read(); else setProblem(apiError(error).message); }
+    try {
+      const after = (await crewDays.leaveReservation(id)).reservation.mine;
+      left = true;
+      toast.success('You left. Nothing was held or charged.');
+      // Both at once, so that the page never says two things.
+      const next = await crewDays.readRequest(id).catch(() => null);
+      setMine(after);
+      if (next) setPage(next);
+      setTimeout(() => standing.current?.focus(), 350);
+    } catch (error) { setProblem(apiError(error).message); }
     setBusy('');
     return left;
   };
