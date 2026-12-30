@@ -153,6 +153,8 @@ struct CrewDayOfferDTO: Decodable, Hashable, Identifiable {
     @Kept var canShare: Bool
     /// In a list of a crew's days: until when it may stand there. Then it is read again.
     @KeptPart var until: String?
+    /// When a card is held for it: "Your card is held 24 hours before the visit, or right away if you book later."
+    @KeptPart var holdText: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, code, title, service, city, region, confirmed, included, excluded, crew, card, standing, until
@@ -173,6 +175,7 @@ struct CrewDayOfferDTO: Decodable, Hashable, Identifiable {
         case rainDate = "rain_date"
         case shareUrl = "share_url"
         case canShare = "can_share"
+        case holdText = "hold_text"
     }
 }
 
