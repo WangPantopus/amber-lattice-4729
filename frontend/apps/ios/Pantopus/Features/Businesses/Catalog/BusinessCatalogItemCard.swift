@@ -20,8 +20,8 @@ struct BusinessCatalogItemCard: View {
     var isChangingStock = false
     /// Where the business sells: says which of them have the item.
     var places: [Storefront.Place] = []
-    /// Sold out or back in stock, on an item people can order (Wave D).
-    var onStock: @MainActor (Bool) -> Void = { _ in }
+    /// Sold out or back in stock, on an item people can order (Wave D), or on one of its options.
+    var onStock: @MainActor (Bool, CatalogItemStockBody.Option?) -> Void = { _, _ in }
     let canMoveUp: Bool
     let canMoveDown: Bool
     let onEdit: @MainActor () -> Void
@@ -51,7 +51,12 @@ struct BusinessCatalogItemCard: View {
                 }
                 // A batch that is over isn't in stock, whatever its count says.
                 if row.isOrderable, row.batch.map({ $0.state() == .open }) ?? true {
-                    if rights.changesStock { stock } else { stockWords }
+                    if rights.changesStock {
+                        stock
+                        OptionStockMenu(itemId: row.id, name: row.name, groups: row.modifiers, isBusy: isChangingStock) { onStock($0, $1) }
+                    } else {
+                        stockWords
+                    }
                 }
             }
             if rights.edits || rights.manages || onLink != nil { more }
@@ -101,7 +106,7 @@ struct BusinessCatalogItemCard: View {
     /// One switch, and where the item comes from when a till keeps it.
     private var stock: some View {
         HStack(spacing: Spacing.s2) {
-            Toggle(isOn: Binding(get: { row.inStock }, set: { onStock($0) })) { stockWords }
+            Toggle(isOn: Binding(get: { row.inStock }, set: { onStock($0, nil) })) { stockWords }
                 .toggleStyle(.switch)
                 .controlSize(.mini)
                 .tint(Theme.Color.successSolid)

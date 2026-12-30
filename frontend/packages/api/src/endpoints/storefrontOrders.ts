@@ -14,7 +14,7 @@ import type { CatalogItem, PublicCatalogItem } from './businesses';
 import type { LoyaltyProgress, LoyaltySummary } from './loyalty';
 
 /** What the stock switch answers (team only, so a count is in it). */
-export type StockItem = Pick<CatalogItem, 'id' | 'name' | 'is_orderable' | 'in_stock' | 'track_inventory' | 'stock_quantity'> & { low_stock?: boolean; updated_at?: string };
+export type StockItem = Pick<CatalogItem, 'id' | 'name' | 'is_orderable' | 'in_stock' | 'track_inventory' | 'stock_quantity' | 'modifiers'> & { low_stock?: boolean; updated_at?: string };
 
 // ---- An item's options ----
 
@@ -23,6 +23,8 @@ export interface ModifierOption {
   name: string;
   price_delta_cents: number;
   external_id?: string | null;
+  /** This one is sold out, the rest of the item isn't. Absent when it can be had. */
+  sold_out?: boolean;
 }
 
 export interface ModifierGroup {
@@ -545,6 +547,10 @@ export interface OrderErrorDetails {
   /** The same, to the guest who made it: opens it. */
   guest_receipt_token?: string;
   reason?: string;
+  /** The line of the bag whose options have to be chosen again, and which of them is sold out, if that is why. */
+  choose_again?: { catalog_item_id: string; modifier_option_ids: string[] };
+  option_sold_out?: string;
+  sold_out_option_id?: string;
 }
 
 const PUBLIC_PAGE = { stayOnUnauthorized: true };
@@ -739,9 +745,9 @@ export const refundOrder = (businessId: string, orderId: string, data: {
 
 /**
  * "Sold out" and back (orders.manage or catalog.edit). A count starts keeping track of it, null stops; an item whose
- * count ran out stops being counted when it is simply put back in stock.
+ * count ran out stops being counted when it is simply put back in stock. With `option`, only that size or extra.
  */
-export const setItemStock = (businessId: string, itemId: string, data: { in_stock: boolean; stock_quantity?: number | null }) =>
+export const setItemStock = (businessId: string, itemId: string, data: { in_stock: boolean; stock_quantity?: number | null; option?: { group_id: string; option_id: string } }) =>
   patch<{ item: StockItem }>(`/api/businesses/${encodeURIComponent(businessId)}/catalog/items/${encodeURIComponent(itemId)}/stock`, data);
 
 // ---- One batch: so many of one thing, for one pickup window, until a last moment to order ----

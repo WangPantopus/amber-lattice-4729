@@ -20,6 +20,7 @@ const { checkBusinessPermission } = require('../../utils/businessPermissions');
 const { calculateAndStoreCompleteness } = require('../../utils/businessCompleteness');
 const { payoutAccountReady, readByIds } = require('../businessMoney/shared');
 const { hidesAddress } = require('../businessLocations');
+const { keepSoldOut } = require('../businessCommerce/storefront');
 const serviceBooking = require('../scheduling/serviceBooking');
 const { schedulingOn } = require('../scheduling/schedulingShared');
 const { keepOwn } = require('../businessCommerce/batch');
@@ -90,7 +91,7 @@ function rowOf(line, existing, { id, businessId, categoryId, sortOrder, image, o
     price_unit: price.price_unit,
     currency: price === existing ? existing.currency : 'USD',
     duration_minutes: kept('duration_minutes', line.duration_minutes),
-    modifiers: line.modifiers.length || line.cleared.has('modifiers') ? line.modifiers : existing?.modifiers || [],
+    modifiers: line.modifiers.length || line.cleared.has('modifiers') ? keepSoldOut(line.modifiers, existing?.modifiers) : existing?.modifiers || [],
     image_url: photo.url,
     image_file_id: photo.file ?? null,
     // One its owner is hiding stays hidden.

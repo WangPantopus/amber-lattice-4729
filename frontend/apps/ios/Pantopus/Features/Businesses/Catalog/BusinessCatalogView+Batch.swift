@@ -14,10 +14,10 @@ extension BusinessCatalogView {
         return { batching = OfferBatchTarget(item: row) }
     }
 
-    /// A batch is so many: back in stock, it asks how many.
-    func setStock(_ inStock: Bool, of row: BusinessCatalogItemRow) {
-        if inStock, row.batch?.state() == .open, (row.stockQuantity ?? 0) == 0, let open = batchAction(row) { return open() }
-        Task { await viewModel.setInStock(inStock, itemId: row.id) }
+    /// A batch is so many: back in stock, it asks how many. With `option`, only that size or extra.
+    func setStock(_ inStock: Bool, option: CatalogItemStockBody.Option?, of row: BusinessCatalogItemRow) {
+        if inStock, option == nil, row.batch?.state() == .open, (row.stockQuantity ?? 0) == 0, let open = batchAction(row) { return open() }
+        Task { await viewModel.setInStock(inStock, itemId: row.id, option: option) }
     }
 
     @ViewBuilder var offerBatchButton: some View {

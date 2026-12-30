@@ -222,7 +222,8 @@ struct StorefrontCheckoutSheet: View {
         cantChoose = nil
         Task {
             do throws(StorefrontCheckoutModel.CantChoose) {
-                choosing = try await ChoosingAgain(line: line, item: model.readItem(of: line))
+                let gone = model.problem?.soldOutOptionId
+                choosing = try await ChoosingAgain(line: line, item: model.readItem(of: line).soldOut(gone))
             } catch {
                 cantChoose = error.words
                 AccessibilityNotification.Announcement(error.words).post()
@@ -408,7 +409,7 @@ extension StorefrontCheckoutSheet {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("checkout.line.notHere")
                 } else if model.problem?.asksAgain(line) == true {
-                    Text("Its options changed")
+                    Text(model.problem?.optionSoldOut.map { "\($0) is sold out" } ?? "Its options changed")
                         .scaledFont(12.5, weight: .semibold)
                         .foregroundStyle(Theme.Color.error)
                     Button { chooseAgain(line) } label: {

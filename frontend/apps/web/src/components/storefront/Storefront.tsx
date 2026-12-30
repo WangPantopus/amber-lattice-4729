@@ -40,9 +40,13 @@ export interface StorefrontValue {
   openBag: () => void;
   /** What is sold, and whether it can be ordered, read again (never counted as a visit). */
   refresh: () => Promise<void>;
+  /** The server just refused this option as sold out: shown so at once, since the page may be a few minutes old. */
+  optionOut: (itemId: string, optionId: string) => void;
 }
 
 const READ_PAGE = 'read the page again';
+// A browser may keep the page's answer this long (its Cache-Control).
+const PAGE_KEPT_MS = 3 * 60_000;
 
 const StorefrontContext = createContext<StorefrontValue | null>(null);
 export const useStorefront = () => useContext(StorefrontContext);
@@ -102,11 +106,18 @@ export default function StorefrontProvider({ business, username, commerce: seen,
   const onPage = fresh ? fresh.catalog : seenCatalog;
   // What the bag holds from further down a catalog too long for its page.
   const [further, setFurther] = useState<PublicCatalogItem[]>([]);
+  // Options refused as sold out while the page still offered them.
+  const [refused, setRefused] = useState<{ itemId: string; optionId: string; at: number }[]>([]);
+  const optionOut = useCallback((itemId: string, optionId: string) => setRefused((now) => [...now.filter((one) => one.itemId !== itemId || one.optionId !== optionId), { itemId, optionId, at: Date.now() }]), []);
   const catalog = useMemo(() => {
     const there = new Set(onPage.map((item) => item.id));
     const more = further.filter((item) => !there.has(item.id));
-    return more.length ? [...onPage, ...more] : onPage;
-  }, [onPage, further]);
+    const all = more.length ? [...onPage, ...more] : onPage;
+    if (!refused.length) return all;
+    const out = (itemId: string, optionId: string) => refused.some((one) => one.itemId === itemId && one.optionId === optionId);
+    return all.map((item) => (refused.some((one) => one.itemId === item.id)
+      ? { ...item, modifiers: item.modifiers?.map((group) => ({ ...group, options: group.options.map((option) => (out(item.id, option.id) ? { ...option, sold_out: true } : option)) })) } : item));
+  }, [onPage, further, refused]);
   const locations = fresh?.locations ?? seenLocations;
   // What can be ordered couldn't be read: the web's server may keep such a page for a minute, so it is asked for again here.
   const unread = commerce?.catalog_unread === true;
@@ -141,6 +152,8 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     // What was opened with "Show more" stays: the page answers its first items only.
     const opened = (page.catalog_total ?? 0) > first.length ? seenCatalog.slice(first.length).filter((item) => !there.has(item.id)) : [];
     setFresh({ commerce: page.commerce ?? null, catalog: [...first, ...opened], locations: page.locations ?? [] });
+    // By then the page knows it itself, and whether it is back.
+    setRefused((now) => (now.length ? now.filter((one) => Date.now() - one.at < PAGE_KEPT_MS) : now));
     if (wasEmpty) onOrderLink();
   }, [username, seen, seenCatalog, onOrderLink]);
 
@@ -362,7 +375,7 @@ export default function StorefrontProvider({ business, username, commerce: seen,
 
   const shop = useMemo<StorefrontValue | null>(() => (open && commerce ? {
     businessId, businessName: business.name, username, signedIn, commerce, catalog, places, place, bag, lines, add,
-    openItem: setChoosing, openBag: () => setBagOpen(true), refresh,
+    openItem: setChoosing, openBag: () => setBagOpen(true), refresh, optionOut,
   } : null), [open, commerce, businessId, business.name, username, signedIn, catalog, places, place, bag, lines, add, refresh]);
 
   const value = isTeam ? null : shop;

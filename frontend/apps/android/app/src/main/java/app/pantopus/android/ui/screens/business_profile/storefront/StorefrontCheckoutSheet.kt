@@ -286,12 +286,12 @@ private fun BagLines(
             if (index > 0) HorizontalDivider(color = commercePalette.borderSubtle)
             val here = ui.places.isSold(line.itemId, ui.place)
             val elsewhere = onlyAtWords(ui.places.soldAt[line.itemId], ui.places.places) ?: "Another location has it"
-            val changed = here && ui.chooseAgain?.isFor(line) == true
+            val changed = ui.chooseAgain?.takeIf { here && it.isFor(line) }
             BagLineRow(
                 line = line,
                 gone = ui.soldOut.firstOrNull { it.itemId == line.itemId },
                 notHere = "Not sold here. $elsewhere.".takeUnless { here },
-                changed = changed,
+                changed = changed?.let { it.soldOut?.let { name -> "$name is sold out" } ?: "Its options changed" },
                 batchPickup =
                     ui.preview
                         ?.pickupWindow
@@ -314,8 +314,8 @@ private fun BagLineRow(
     gone: SoldOutLine?,
     /** Why it can't be picked up where the bag is; null when it can. */
     notHere: String?,
-    /** Its options aren't what they were. */
-    changed: Boolean,
+    /** Its options aren't what they were: which is gone, or that they changed. */
+    changed: String?,
     /** "Sat, Jan 2, 9:00 AM – 12:00 PM": the window it is picked up in, for a batch. */
     batchPickup: String?,
     /** The things in the bag share no time: a batch can be taken out. */
@@ -332,7 +332,7 @@ private fun BagLineRow(
             Modifier
                 .fillMaxWidth()
                 .then(
-                    if (gone != null || notHere != null || changed || takesOut) {
+                    if (gone != null || notHere != null || changed != null || takesOut) {
                         Modifier.border(1.dp, palette.down, RoundedCornerShape(Radii.md)).padding(Spacing.s2)
                     } else {
                         Modifier
@@ -359,8 +359,8 @@ private fun BagLineRow(
                     modifier = Modifier.testTag("checkout.line.notHere"),
                 )
             }
-            if (changed) {
-                Text("Its options changed", color = palette.down, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            if (changed != null) {
+                Text(changed, color = palette.down, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                 CommerceButton(
                     title = "Choose again",
                     onClick = onChooseAgain,
@@ -380,7 +380,7 @@ private fun BagLineRow(
             }
         }
         val soldOut = gone != null && (gone.available ?: 0) <= 0
-        if (notHere != null || changed || soldOut || takesOut) {
+        if (notHere != null || changed != null || soldOut || takesOut) {
             CommerceButton(
                 title = "Take out",
                 onClick = { onStep(-line.quantity) },

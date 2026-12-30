@@ -15,6 +15,7 @@ import app.pantopus.android.data.api.models.orders.DeclineRefundAskRequest
 import app.pantopus.android.data.api.models.orders.HandOverRequest
 import app.pantopus.android.data.api.models.orders.ItemBatchRequest
 import app.pantopus.android.data.api.models.orders.ItemBatchResponse
+import app.pantopus.android.data.api.models.orders.ItemOptionRef
 import app.pantopus.android.data.api.models.orders.ItemStockDto
 import app.pantopus.android.data.api.models.orders.ItemStockRequest
 import app.pantopus.android.data.api.models.orders.MakeOrderableRequest
@@ -274,12 +275,13 @@ open class StorefrontOrdersRepository
         ): OrderAnswer<BusinessOrderDto> =
             safeApiCall { api.declineRefundAsk(businessId, orderId, DeclineRefundAskRequest(note)).order }.answer(businessAdapter)
 
-        /** One tap for sold out, and one for back in stock. */
+        /** One tap for sold out, and one for back in stock; with [option], only that size or extra. */
         open suspend fun setInStock(
             businessId: String,
             itemId: String,
             inStock: Boolean,
-        ): NetworkResult<ItemStockDto> = safeApiCall { api.setStock(businessId, itemId, ItemStockRequest(inStock)).item }
+            option: ItemOptionRef? = null,
+        ): NetworkResult<ItemStockDto> = safeApiCall { api.setStock(businessId, itemId, ItemStockRequest(inStock, option = option)).item }
 
         /** How an item's batch stands. */
         open suspend fun batch(

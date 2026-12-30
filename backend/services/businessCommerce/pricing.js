@@ -72,9 +72,10 @@ function bagFrom(items) {
 
 /**
  * The options chosen for one item: each id is an option's id (or "group:option" where two groups share an id), every
- * required group has one, no group has more than its max. Answers { selected, cents } or throws 400.
+ * required group has one, no group has more than its max, none is sold out (`soldOutToo`: it may be, for somebody who waits for it).
+ * Answers { selected, cents } or throws 400.
  */
-function chosenOptions(item, optionIds) {
+function chosenOptions(item, optionIds, { soldOutToo = false } = {}) {
   const groups = Array.isArray(item.modifiers) ? item.modifiers : [];
   const picked = new Map(groups.map((g) => [String(g.id), []]));
   // Which line of the bag it is, so an app can offer to choose again right there.
@@ -92,6 +93,10 @@ function chosenOptions(item, optionIds) {
     const option = has(group, optionId);
     const list = picked.get(String(group.id));
     if (full(group) || list.some((o) => String(o.id) === optionId)) throw bad();
+    if (option.sold_out === true && !soldOutToo) {
+      throw invalid('items', `${String(option.name || 'That option')} is sold out. Choose the options for ${item.name} again.`,
+        { details: { ...line.details, option_sold_out: String(option.name || ''), sold_out_option_id: optionId } });
+    }
     list.push(option);
   }
   const selected = [];

@@ -87,14 +87,14 @@ public final class BusinessCatalogViewModel {
         }
     }
 
-    /// Sold out, or back in stock, in one tap (Wave D).
-    func setInStock(_ inStock: Bool, itemId: String) async {
+    /// Sold out, or back in stock, in one tap (Wave D); with `option`, only that size or extra.
+    func setInStock(_ inStock: Bool, itemId: String, option: CatalogItemStockBody.Option? = nil) async {
         guard !changingStock.contains(itemId) else { return }
         changingStock.insert(itemId)
         defer { changingStock.remove(itemId) }
         do {
             let _: CatalogItemStockResponse = try await StorefrontAPI.send(
-                StorefrontEndpoints.setInStock(businessId: businessId, itemId: itemId, inStock: inStock), api: client
+                StorefrontEndpoints.setInStock(businessId: businessId, itemId: itemId, inStock: inStock, option: option), api: client
             )
             await fetch()
         } catch let failure as StorefrontFailure {

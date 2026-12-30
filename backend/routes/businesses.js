@@ -3132,10 +3132,11 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       }
     }
     // Ordering for pickup (Wave D) is checked against the item as it will stand: its kind, price and stock count.
+    let before = {};
     if (storefrontPage.KEYS.some((key) => req.body[key] !== undefined) || ['kind', 'price_cents', 'price_max_cents'].some((key) => req.body[key] !== undefined)) {
       const { data: stored, error: storedError } = await supabaseAdmin
         .from('BusinessCatalogItem')
-        .select('kind, price_cents, price_max_cents, is_orderable, track_inventory, stock_quantity')
+        .select('kind, price_cents, price_max_cents, is_orderable, track_inventory, stock_quantity, modifiers')
         .eq('id', itemId)
         .eq('business_user_id', businessId)
         .maybeSingle();
@@ -3144,6 +3145,7 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       const pricesProblem = catalogItems.priceProblem(req.body, stored);
       if (pricesProblem) return res.status(400).json({ error: pricesProblem, code: 'VALIDATION', field: 'price_max_cents' });
       const orderingProblem = storefrontPage.checkItem(req.body, stored);
+      before = stored;
       if (orderingProblem) return res.status(400).json(orderingProblem);
     }
     const placesProblem = await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
@@ -3152,7 +3154,7 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
     if (req.body.details) [{ details: req.body.details }] = await itemBatch.keepOwn(businessId, [{ id: itemId, details: req.body.details }]);
     const { data: item, error } = await supabaseAdmin
       .from('BusinessCatalogItem')
-      .update({ ...req.body, ...storefrontPage.itemWrites(req.body), updated_at: new Date().toISOString() })
+      .update({ ...req.body, ...storefrontPage.itemWrites(req.body, before), updated_at: new Date().toISOString() })
       .eq('id', itemId)
       .eq('business_user_id', businessId)
       .select()

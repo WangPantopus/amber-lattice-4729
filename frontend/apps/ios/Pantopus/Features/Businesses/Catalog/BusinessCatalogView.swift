@@ -326,7 +326,7 @@ public struct BusinessCatalogView: View {
                 canReorder: filter.isWhole,
                 isChangingStock: viewModel.changingStock.contains(row.id),
                 places: viewModel.places,
-                onStock: { inStock in setStock(inStock, of: row) },
+                onStock: { inStock, option in setStock(inStock, option: option, of: row) },
                 canMoveUp: index > 0 && !viewModel.isMutating,
                 canMoveDown: index < shown.count - 1 && !viewModel.isMutating,
                 onEdit: { open(.edit(row), beside: beside) },

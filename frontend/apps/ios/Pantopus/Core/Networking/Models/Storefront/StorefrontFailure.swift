@@ -84,6 +84,9 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
     public let verifyWith: [String]
     /// The line of the bag whose options aren't what they were.
     public let chooseAgain: Line?
+    /// Which of them is sold out, where that is why: its name and its id.
+    public let optionSoldOut: String?
+    public let soldOutOptionId: String?
 
     public struct Line: Decodable, Sendable, Hashable {
         public let catalogItemId: String
@@ -120,6 +123,8 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
         case retryAfterSeconds = "retry_after_seconds"
         case verifyWith = "verify_with"
         case chooseAgain = "choose_again"
+        case optionSoldOut = "option_sold_out"
+        case soldOutOptionId = "sold_out_option_id"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -135,6 +140,8 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
         retryAfterSeconds = c.lenient(Int.self, forKey: .retryAfterSeconds)
         verifyWith = c.lenient([String].self, forKey: .verifyWith) ?? []
         chooseAgain = c.lenient(Line.self, forKey: .chooseAgain)
+        optionSoldOut = c.lenient(String.self, forKey: .optionSoldOut)
+        soldOutOptionId = c.lenient(String.self, forKey: .soldOutOptionId)
     }
 }
 

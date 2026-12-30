@@ -34,6 +34,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { clip } = require('./shared');
+const { keepSoldOut } = require('../businessCommerce/storefront');
 const { syncServiceBookings } = require('../scheduling/serviceBooking');
 const { batchOf } = require('../businessCommerce/batch');
 
@@ -394,7 +395,9 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
       if (row.price_cents !== item.price_cents) change.price_cents = item.price_cents;
       // The provider's price is one amount: a range from before it was connected goes.
       if (row.price_max_cents != null) change.price_max_cents = null;
-      if (knows.modifiers && !same(row.modifiers, item.modifiers)) change.modifiers = item.modifiers;
+      // "Sold out" on one size is the shop's own word: the register doesn't tell it, so it stays.
+      const options = knows.modifiers ? keepSoldOut(item.modifiers, row.modifiers) : null;
+      if (options && !same(row.modifiers, options)) change.modifiers = options;
       const categoryId = categoryIds.get(item.category_external_id);
       if (categoryId && row.category_id !== categoryId) change.category_id = categoryId;
       if (row.status === 'archived' && details.archived_by_sync === true) {
