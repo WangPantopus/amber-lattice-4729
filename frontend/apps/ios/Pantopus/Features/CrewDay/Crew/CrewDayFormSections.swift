@@ -26,6 +26,7 @@ struct CrewDayFormSections: View {
                     selection: Binding(get: { model.draft.service }, set: { model.pick(service: $0) }),
                     identifier: "crewDay.form.service"
                 )
+                CrewDayProblemNote(text: model.serviceOutside)
             }
         }
         if model.can("service_date") { CrewDayFormPlace(model: model, list: list) }
@@ -126,6 +127,7 @@ private struct CrewDayFormPlace: View {
 
     var body: some View {
         FormFieldGroup("Where and when") {
+            if let line = model.limitsLine { CrewDayQuietLine(icon: .info, text: line) }
             if model.offered != nil {
                 CrewDayQuietLine(icon: .mapPin, text: "\(model.draft.streetLabel), \(model.draft.city)")
             } else { CrewDayAddressField(
@@ -148,6 +150,7 @@ private struct CrewDayFormPlace: View {
                 selection: $model.draft.radius,
                 identifier: "crewDay.form.reach"
             )
+            CrewDayProblemNote(text: model.reachOutside)
             CrewDayDateBox(
                 label: "Date",
                 date: Binding(get: { model.draft.date }, set: { date in
@@ -162,10 +165,12 @@ private struct CrewDayFormPlace: View {
                 identifier: "crewDay.form.date"
             )
             .id("crewDay.form.date")
+            CrewDayProblemNote(text: model.dateOutside)
             CrewDayBeside(spacing: Spacing.s3, alignment: .top) {
                 CrewDayTimeBox(label: "From", time: $model.draft.from)
                 CrewDayTimeBox(label: "Until", time: $model.draft.until)
             }
+            CrewDayProblemNote(text: model.hoursOutside)
             if model.can("busy") { CrewDayChoice(
                 title: "I have other work that day",
                 detail: "Offer only the time that's left. Homes never see your other jobs.",
@@ -183,7 +188,8 @@ private struct CrewDayFormPlace: View {
     }
 
     private var reach: [(value: Int, words: String)] {
-        let usual = CrewDayFormModel.reach
+        let most = model.limits.map(\.maxRadiusM).flatMap { $0 > 0 ? $0 : nil } ?? .max
+        let usual = CrewDayFormModel.reach.filter { $0.value <= most }
         return usual.contains { $0.value == model.draft.radius } ? usual : usual + [(model.draft.radius, "\(model.draft.radius) meters")]
     }
 }

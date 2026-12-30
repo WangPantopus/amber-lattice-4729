@@ -7,6 +7,9 @@ const NAMES = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satu
 /** The limits, where this crew takes part in the first paid days. Anybody else only drafts and answers, and nothing is said of days and hours. */
 export const limitsOf = (pilot: Pilot | null | undefined): Pilot | null => (pilot?.on && pilot.takes_part ? pilot : null);
 
+/** The limits for one day's own dates and hours: null on a day that was opened before them. */
+export const boundBy = (pilot: Pilot | null | undefined): Pilot | null => (pilot?.on && pilot.binds_day !== false ? pilot : null);
+
 const dayFits = (days: number[], date?: string | null) => { if (!date) return true; const at = new Date(`${date}T12:00:00`).getDay(); return days.includes(at === 0 ? 7 : at); };
 const hoursFit = (pilot: Pilot, { window_start: from, window_end: to }: Hours) => (!from || from.slice(0, 5) >= pilot.from) && (!to || to.slice(0, 5) <= pilot.to);
 

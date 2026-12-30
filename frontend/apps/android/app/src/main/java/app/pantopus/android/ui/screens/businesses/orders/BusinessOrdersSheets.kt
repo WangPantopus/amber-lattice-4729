@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.businesses.orders
 
 import android.os.SystemClock
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -24,13 +27,16 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -130,9 +136,30 @@ internal fun OrdersSheetFrame(
             )
             text?.let { Text(it, color = palette.textSecondary, fontSize = 14.sp, lineHeight = 20.sp) }
             content()
-            error?.let { CommerceBanner(it, CommerceTone.Bad, modifier = Modifier.testTag("$tag.error")) }
+            error?.let { Refusal(it, Modifier.testTag("$tag.error")) }
         }
     }
+}
+
+/**
+ * Why it wasn't done, at the end of the sheet: brought into sight and read out, so a refused tap doesn't look like nothing
+ * happened. Each try takes the words away first, so the same ones come into sight again.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Refusal(
+    words: String,
+    modifier: Modifier = Modifier,
+) {
+    val place = remember { BringIntoViewRequester() }
+    val view = LocalView.current
+    LaunchedEffect(words) {
+        withFrameNanos { }
+        // A live region isn't read when it first comes up (components/Toast.kt), so the words are announced.
+        view.announceForAccessibility(words)
+        place.bringIntoView()
+    }
+    CommerceBanner(words, CommerceTone.Bad, modifier = modifier.bringIntoViewRequester(place))
 }
 
 @Composable
