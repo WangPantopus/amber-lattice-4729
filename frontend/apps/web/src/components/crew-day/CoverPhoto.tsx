@@ -143,8 +143,9 @@ export default function CoverPhoto({ url, onUse, onBack, leaving }: { url: strin
         ) : <p role="status" className="py-16 text-sm text-app-text-secondary">Opening your photo…</p>}
       </div>
       <p role="status" className="sr-only">{boxes.length === 1 ? '1 part is covered.' : `${boxes.length} parts are covered.`}{one && ` Part ${chosen + 1} starts ${hundredth(one.x)} from the left and ${hundredth(one.y)} from the top. It is ${hundredth(one.w)} wide and ${hundredth(one.h)} high.`}</p>
-      {one && (
-        <div role="group" aria-label={`Covered part ${chosen + 1}`} className="flex flex-wrap justify-center gap-1">
+      {photo && (
+        // Its place is kept: the photo mustn't move under a finger that draws.
+        <div role="group" aria-label={`Covered part ${chosen + 1}`} className={`flex flex-wrap justify-center gap-1 ${one ? '' : 'invisible'}`}>
           {MOVES.map(([name, Icon, by]) => <button key={name} type="button" aria-label={name} title={name} disabled={busy} onClick={() => alter(chosen, by)} className="grid h-11 w-11 place-items-center rounded-xl border border-app-border-strong bg-app-surface text-app-text hover:bg-app-hover"><Icon className="h-4 w-4" aria-hidden /></button>)}
           <button type="button" aria-label="Take this box off" title="Take this box off" disabled={busy} onClick={() => without(boxes.filter((_, j) => j !== chosen))} className="grid h-11 w-11 place-items-center rounded-xl border border-app-border-strong bg-app-surface text-app-text hover:bg-app-hover"><Trash2 className="h-4 w-4" aria-hidden /></button>
         </div>
