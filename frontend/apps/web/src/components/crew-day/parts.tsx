@@ -197,12 +197,13 @@ export function DollarInput({ cents, onCents, parse, ...props }: Omit<InputHTMLA
   );
 }
 
-export function Choice({ checked, onChange, title, detail, aside, type = 'radio', name, disabled, crew = false }: {
+export function Choice({ checked, onChange, title, detail, aside, type = 'radio', name, disabled, crew = false, describedBy }: {
+  /** The ids of words elsewhere on the page that this is a yes to. */ describedBy?: string;
   checked: boolean; onChange: () => void; title: ReactNode; detail?: ReactNode; aside?: ReactNode; type?: 'radio' | 'checkbox'; name?: string; disabled?: boolean; /** In the business's own colour. */ crew?: boolean;
 }) {
   return (
     <label className={`flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border p-3 ${checked ? (crew ? 'border-app-business bg-app-business-bg' : 'border-primary-600 bg-app-info-bg') : 'border-app-border-strong bg-app-surface hover:bg-app-hover'} ${disabled ? 'cursor-not-allowed opacity-60' : ''}`}>
-      <input type={type} name={name} checked={checked} onChange={onChange} disabled={disabled} className={`mt-0.5 h-5 w-5 flex-none ${crew ? 'accent-app-business' : 'accent-primary-600'}`} />
+      <input type={type} name={name} checked={checked} onChange={onChange} disabled={disabled} aria-describedby={describedBy} className={`mt-0.5 h-5 w-5 flex-none ${crew ? 'accent-app-business' : 'accent-primary-600'}`} />
       <span className="min-w-0 flex-1 text-[0.9375rem] font-medium leading-6 text-app-text">{title}{detail && <span className="block text-[0.8125rem] font-normal leading-5 text-app-text-secondary">{detail}</span>}</span>
       {aside && <span className="flex-none text-[0.9375rem] font-semibold leading-6 tabular-nums text-app-text">{aside}</span>}
     </label>

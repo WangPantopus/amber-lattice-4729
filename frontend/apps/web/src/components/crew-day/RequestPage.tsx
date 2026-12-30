@@ -49,6 +49,9 @@ export function CountMeIn({ request, open, onClose, onDone }: { request: crewDay
   );
 }
 
+/** The ended reservation whose note this browser has closed. */
+const CLOSED = 'crew-day-reservation-closed';
+
 /** A home's own answers to "nothing fits yet", each a change of its request. */
 const CHANGES: Record<string, { label: string; data: Parameters<typeof crewDays.changeRequest>[1]; done: string }> = {
   months: { label: 'Open it', data: { months: ['any'] }, done: 'Saved. Any month suits you now.' },
@@ -75,14 +78,23 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   const [reserving, setReserving] = useState<{ offer: string | null } | null>(null);
   const [mine, setMine] = useState<crewDays.CrewDayReserved | null>(null);
   const reservation = page && !isNearby(page.request) ? page.request.reservation ?? null : null;
-  const stand = reservation ? `${reservation.id}${reservation.status}${reservation.title}` : '';
-  useEffect(() => { if (!stand) { setMine(null); return; } crewDays.readReservation(id).then((r) => setMine(r.reservation.mine)).catch(() => {}); }, [id, stand]);
+  const [homes, setHomes] = useState<{ home_id: string; label: string }[]>([]);
+  // One read failed and nothing is known yet: the next look, or a tap, tries again.
+  const [unread, setUnread] = useState(false);
+  const readMine = useCallback(() => crewDays.readReservation(id).then((r) => { setMine(r.reservation.mine); setHomes(r.reservation.homes ?? []); setUnread(false); }).catch(() => setUnread(true)), [id]);
+  // Each look at the request looks at the reservation too: a crew that can't come changes it without another title.
+  useEffect(() => { if (page && !isNearby(page.request) && page.request.reservation) void readMine(); else setMine(null); }, [page, readMine]);
+  const [closed, setClosed] = useState('');
+  const endedId = reservation?.status === 'ended' ? reservation.id : '';
+  useEffect(() => { if (endedId) { try { setClosed(window.localStorage.getItem(CLOSED) ?? ''); } catch { /* it shows again */ } } }, [endedId]);
+  const closeEnded = () => { setClosed(endedId); try { window.localStorage.setItem(CLOSED, endedId); } catch { /* it shows again */ } standing.current?.focus(); };
   useEffect(() => {
     if (!reserving) return undefined;
-    const close = () => setReserving(null);
+    // Something may have been sent before the browser's Back: what stands now is read again.
+    const close = () => { setReserving(null); crewDays.readRequest(id).then(setPage).catch(() => {}); };
     window.addEventListener('popstate', close);
     return () => window.removeEventListener('popstate', close);
-  }, [reserving]);
+  }, [reserving, id]);
   const openReserve = (offer: string | null) => { window.history.pushState(window.history.state, '', `${window.location.pathname}${window.location.search}#reserve`); setReserving({ offer }); };
   const working = useRef(false);
   working.current = Boolean(busy) || sheet !== null || reserving !== null;
@@ -169,8 +181,8 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   const paused = page.paid_routes && !page.paid_routes.open ? page.paid_routes.text : null;
   const asking = request.status === 'requested';
   if (reserving) {
-    return <Reserve requestId={id} scopes={request.offers ?? []} start={reserving.offer} onBack={() => { window.history.back(); setTimeout(read, 300); }}
-      onDone={(next) => { setMine(next.mine); window.history.back(); toast.success('Reserved. Nothing is held or charged.'); setTimeout(() => { crewDays.readRequest(id).then(setPage).catch(() => {}); window.scrollTo({ top: 0 }); standing.current?.focus(); }, 300); }} />;
+    return <Reserve requestId={id} scopes={request.offers ?? []} start={reserving.offer} onBack={() => window.history.back()}
+      onDone={(next) => { setMine(next.mine); if (window.location.hash === '#reserve') window.history.back(); toast.success('Reserved. Nothing is held or charged.'); setTimeout(() => { crewDays.readRequest(id).then(setPage).catch(() => {}); window.scrollTo({ top: 0 }); standing.current?.focus(); }, 300); }} />;
   }
   const mayReserve = !reservation || reservation.status === 'ended' ? (request.offers ?? []).filter((offer) => offer.can.reserve) : [];
   const leaveReserved = async () => {
@@ -181,10 +193,14 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
     setBusy('');
     return left;
   };
+  // Its yes is given: the crew's yes makes the visit, and nothing on this page may say that it confirms again.
+  const held = reservation !== null && reservation.status !== 'visit' && reservation.status !== 'ended';
+  const settled = held || reservation?.status === 'visit';
+  const agreedTo = new Set(held ? mine?.alternatives.map((one) => one.offer_id) : []);
   // In a pool a day that opened comes first: there is something to do there, and only there.
   const openDays = request.pool ? offers.filter((offer) => offer.open_day) : [];
   // Once a crew comes, this home isn't looking any more.
-  const running = request.pool && request.reservation?.status !== 'visit' ? offers.filter((offer) => !offer.open_day) : [];
+  const running = request.pool && reservation?.status !== 'visit' && (!held || mine) ? offers.filter((offer) => !offer.open_day && !agreedTo.has(offer.id)) : [];
   const reserved = openDays.some((offer) => offer.open_day?.booking_id);
   const saidYes = running.some((offer) => offer.works);
   const facts = [request.months_text?.replace(/^./, (c) => c.toUpperCase()), fitText(request.fit)].filter(Boolean).join('. ');
@@ -192,10 +208,12 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
     <div className={`mx-auto max-w-5xl px-4 py-4 ${besideRound}`}>
       {back}
       <h1 className="mt-1 text-2xl font-bold leading-tight tracking-tight text-app-text">{request.service_label} on {request.street_label}</h1>
-      <p className="mb-5 mt-1 text-sm leading-5 text-app-text-secondary">{facts}{facts ? '. ' : ''}{request.offer || openDays.length || (reservation && reservation.status !== 'ended') ? '' : 'Interested, not booked.'}</p>
+      <p className="mb-5 mt-1 text-sm leading-5 text-app-text-secondary">{facts}{facts ? '. ' : ''}{request.offer || openDays.length || settled ? '' : 'Interested, not booked.'}</p>
       <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start lg:gap-10">
         <div className="space-y-5">
-          <div ref={standing} tabIndex={-1} className="outline-none">{mine ? <ReservedCard mine={mine} busy={busy === 'unreserve'} problem={problem} onChange={() => openReserve(null)} onLeave={leaveReserved} /> : reservation ? <StateCard tone="info" title={reservation.title} body={reservation.text} /> : <StateCard tone={request.offer ? 'good' : checking ? 'info' : live.length ? 'good' : request.status === 'no_crew' ? 'neutral' : can.ask_others || can.renew || can.still_right ? 'warn' : 'info'} title={reserved ? "You've reserved" : openDays.length ? (openDays.length === 1 ? `${openDays[0].crew?.name ?? 'A crew'} opened ${openDays[0].date_text}` : `${openDays.length} days are open`) : request.status_text} body={reserved ? 'Your visit has its own page.' : openDays.length ? 'Check the work and the total, and reserve if you like.' : running.some((offer) => offer.can.works) ? 'Say which days work for you, as many as you like.' : request.answer_note} deadline={can.renew ? request.ends_text : null} />}</div>
+          <div ref={standing} tabIndex={-1} className="space-y-4 outline-none">
+            {endedId && closed !== endedId && reservation && <div className="rounded-xl bg-app-surface-sunken p-3"><p className="text-sm font-semibold leading-5 text-app-text">{reservation.title}</p><p className="text-sm leading-5 text-app-text-strong">{reservation.text}</p><button type="button" className={`${quietButton} -mb-2 -ml-3`} onClick={closeEnded}>Close</button></div>}
+            {settled && mine ? <ReservedCard mine={mine} homeLabel={homes.find((one) => one.home_id === mine.home_id)?.label ?? null} scopes={offers} busy={busy === 'unreserve'} problem={problem} onChange={() => openReserve(null)} onLeave={leaveReserved} /> : settled && reservation ? <StateCard tone="info" title={reservation.title} body={reservation.text}>{reservation.booking_id ? <Link href={`/app/crew-days/bookings/${reservation.booking_id}`} className={primaryButton}>Open my visit</Link> : unread ? <button type="button" className={secondaryButton} onClick={() => void readMine()}>See my reservation</button> : undefined}</StateCard> : <StateCard tone={request.offer ? 'good' : checking ? 'info' : live.length ? 'good' : request.status === 'no_crew' ? 'neutral' : can.ask_others || can.renew || can.still_right ? 'warn' : 'info'} title={reserved ? "You've reserved" : openDays.length ? (openDays.length === 1 ? `${openDays[0].crew?.name ?? 'A crew'} opened ${openDays[0].date_text}` : `${openDays.length} days are open`) : request.status_text} body={reserved ? 'Your visit has its own page.' : openDays.length ? 'Check the work and the total, and reserve if you like.' : running.some((offer) => offer.can.works) ? 'Say which days work for you, as many as you like.' : request.answer_note} deadline={can.renew ? request.ends_text : null} />}</div>
           <Problem>{problem}</Problem>
           {opened && <Card>{opened.crew && <CrewLine crew={opened.crew} href={opened.crew.username ? `/b/${opened.crew.username}` : null} />}<div className={opened.crew ? 'mt-3' : ''}><When>{opened.date_text}, {opened.window_text}</When></div></Card>}
           {request.offer && <Link href={`/crew-day/${request.offer.code}?via=request`} className={primaryButton}>Check my price</Link>}
@@ -216,8 +234,8 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
           {openDays.length > 0 && <section className="space-y-3" aria-labelledby="crew-day-open"><h2 id="crew-day-open" className="text-lg font-bold text-app-text">{openDays.length === 1 ? 'A day is open' : 'Days that are open'}</h2><PoolOffers offers={openDays} busy={busy} onWorks={works} onFirst={first} /></section>}
           {running.length > 0 && (
             <section className="space-y-3" aria-labelledby="crew-day-pool">
-              <h2 id="crew-day-pool" className="text-lg font-bold text-app-text">{openDays.length ? 'Other days on your street' : 'Which days work for you?'}</h2>
-              <p className="text-sm leading-5 text-app-text-secondary">Say yes to as many as you like. {request.pool?.text} A yes books nothing, holds nothing on a card and costs nothing. When a crew opens its day, you confirm the day, the work and the total yourself.{saidYes ? ' Star the one you like best: it is a wish, not a promise.' : ''}</p>
+              <h2 id="crew-day-pool" className="text-lg font-bold text-app-text">{held ? 'Other offers on your street' : openDays.length ? 'Other days on your street' : 'Which days work for you?'}</h2>
+              {held ? <p className="text-sm leading-5 text-app-text-secondary">They aren&apos;t part of your reservation. A yes here books nothing.</p> : <p className="text-sm leading-5 text-app-text-secondary">Say yes to as many as you like. {request.pool?.text} A yes books nothing, holds nothing on a card and costs nothing. When a crew opens its day, you confirm the day, the work and the total yourself.{saidYes ? ' Star the one you like best: it is a wish, not a promise.' : ''}</p>}
               {mayReserve.length > 1 && <Card title="Don't want to wait for one crew?"><p className="text-sm leading-5 text-app-text-strong">Say which of these days are fine, and Pantopus puts you with one of them.</p><button type="button" className={`${secondaryButton} mt-3`} onClick={() => openReserve(null)}>Let Pantopus match me</button></Card>}
               <PoolOffers offers={running} busy={busy} onWorks={works} onFirst={first} onReserve={mayReserve.length ? (offer) => openReserve(offer.id) : undefined} />
             </section>
@@ -235,7 +253,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
           )}
         </div>
         <div className="space-y-5">
-          {request.steps && request.steps.length > 0 && <Card title="What happened"><Steps steps={request.steps} /></Card>}
+          {!settled && request.steps && request.steps.length > 0 && <Card title="What happened"><Steps steps={request.steps} /></Card>}
           {!request.offer && asking && page.role === 'starter' && can.show_neighbors && (
             <Card title="Nearby"><div className="space-y-3">
               {request.homes_text && <p className="text-sm leading-5 text-app-text-strong">{request.homes_text} near {request.street_label} are interested. Each decides alone.</p>}
@@ -246,7 +264,8 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
           {page.role === 'joined' && request.homes_text && <Card title="Nearby"><p className="text-sm leading-5 text-app-text-strong">{request.homes_text} near {request.street_label} are interested. You never see which, and they never see yours.</p></Card>}
           {page.role === 'starter' && request.fit && <Answers service={request.service} fit={request.fit} />}
           {page.role === 'starter' && asking && <button type="button" className={secondaryButton} onClick={() => { setFit(request.fit ?? {}); setMonths(request.months); setProblem(''); setSheet('details'); }}>Change my answers</button>}
-          {(can.withdraw || can.leave) && <button type="button" className={`${quietButton} w-full`} onClick={() => { setProblem(''); setSheet('leave'); }}>{can.leave ? "I'm not interested any more" : 'Take back my request'}</button>}
+          {held && (can.withdraw || can.leave) && <p className="px-1 text-sm leading-5 text-app-text-secondary">To take back your request, leave your reservation first.</p>}
+          {!held && (can.withdraw || can.leave) && <button type="button" className={`${quietButton} w-full`} onClick={() => { setProblem(''); setSheet('leave'); }}>{can.leave ? "I'm not interested any more" : 'Take back my request'}</button>}
         </div>
       </div>
 
@@ -272,7 +291,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
       </BottomSheet>
       <BottomSheet open={sheet === 'leave'} onClose={() => setSheet(null)} title={can.leave ? 'Leave this request?' : 'Take back your request?'}>
         <div className="space-y-4 pb-4">
-          <p className="text-sm leading-5 text-app-text-secondary">{can.leave ? 'You stop hearing about it. Nothing was booked, and nobody is told.' : request.offer ? "This ends your request only. A visit you reserved stays as it is." : 'Nothing was booked or charged. If neighbors joined, it goes on as theirs, without your note.'}</p>
+          <p className="text-sm leading-5 text-app-text-secondary">{reservation?.status === 'visit' ? 'This ends your request only. The visit you reserved stays as it is.' : can.leave ? 'You stop hearing about it. Nothing was booked, and nobody is told.' : request.offer ? "This ends your request only. A visit you reserved stays as it is." : 'Nothing was booked or charged. If neighbors joined, it goes on as theirs, without your note.'}</p>
           <Problem>{problem}</Problem>
           <button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void (can.leave ? leave(() => crewDays.leaveRequest(id), 'You left the request.') : leave(() => crewDays.withdrawRequest(id), 'Taken back.'))}><Busy on={busy === 'leave'}>{can.leave ? 'Leave it' : 'Take it back'}</Busy></button>
           <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => setSheet(null)}>Keep it</button>
