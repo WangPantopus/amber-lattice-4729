@@ -1,8 +1,6 @@
 package app.pantopus.android.data.crewday
 
 import android.content.Context
-import android.os.SystemClock
-import android.provider.Settings
 import androidx.core.content.edit
 import app.pantopus.android.data.auth.AuthRepository
 import com.squareup.moshi.JsonClass
@@ -15,23 +13,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** That a tap that takes money went out: whose, of which [kind], and when. Never a card or a sum. */
+/** That a tap that takes money went out: whose, of which [kind], and its number, which the server knows it by. Never a card or a sum. */
 @JsonClass(generateAdapter = true)
 data class CrewDayPayNote(
     val accountId: String,
     val kind: String,
-    /** The clock on the wall; another one may be set meanwhile, so within one start of the phone [sinceBoot] counts. */
-    val at: Long,
-    val sinceBoot: Long = 0,
-    val boot: Int = 0,
+    /** Null where the server takes none: then nobody can ask for that very tap, and only the visit itself says how it ended. */
+    val tryId: String? = null,
+    /** How it ended is known, but something of the visit is still open: until that is over too, nothing may be tapped anew. */
+    val known: Boolean = false,
 )
 
 /**
  * Taps on a visit that take money and that no answer has come to yet, also when the app is closed or the phone starts anew. Written down
- * before the request goes out, and gone once the server answered it or a read of the visit says what became of it.
+ * before the request goes out, and gone once the server says what became of that very tap. Time alone never says it.
  */
 @Singleton
 class CrewDayPayNotes
@@ -72,19 +71,35 @@ class CrewDayPayNotes
         fun of(visitId: String): CrewDayPayNote? = read(visitId)?.takeIf { it.accountId == account() }
 
         /**
-         * On the disk before this returns, and so before the request goes out. False: it isn't, or the person is signing out. Then nothing
-         * may be sent.
+         * The note of a new tap, on the disk before this returns, and so before the request goes out; with a number of its own where the
+         * server takes one ([numbered]). Null: it isn't there, or the person is signing out. Then nothing may be sent.
          */
         suspend fun keep(
             visitId: String,
             kind: String,
-        ): Boolean =
+            numbered: Boolean,
+        ): CrewDayPayNote? =
             disk.withLock {
-                val me = account() ?: return false
-                val note = CrewDayPayNote(me, kind, System.currentTimeMillis(), SystemClock.elapsedRealtime(), boot())
+                val me = account() ?: return null
+                val note = CrewDayPayNote(me, kind, if (numbered) UUID.randomUUID().toString() else null)
                 val written = withContext(Dispatchers.IO) { prefs.edit().putString(visitId, adapter.toJson(note)).commit() }
-                (written && account() == me).also { if (!it) forget(visitId) }
+                if (written && account() == me) return note
+                forget(visitId)
+                null
             }
+
+        /** That the tap in [note] is over, also for when the app is opened again. It still takes the place of a new one. */
+        suspend fun known(
+            visitId: String,
+            note: CrewDayPayNote,
+        ): CrewDayPayNote {
+            val now = note.copy(known = true)
+            disk.withLock {
+                if (of(visitId) != note) return now
+                withContext(Dispatchers.IO) { prefs.edit(commit = true) { putString(visitId, adapter.toJson(now)) } }
+            }
+            return now
+        }
 
         fun forget(visitId: String) = prefs.edit(commit = true) { remove(visitId) }
 
@@ -96,19 +111,7 @@ class CrewDayPayNotes
 
         private suspend fun clear() = disk.withLock { withContext(Dispatchers.IO) { prefs.edit(commit = true) { clear() } } }
 
-        /** Whether a read that begins now could still miss the tap in [note], because its request may be on its way. */
-        fun mayBeOnItsWay(note: CrewDayPayNote): Boolean {
-            val sameStart = note.boot != 0 && note.boot == boot()
-            val passed = if (sameStart) SystemClock.elapsedRealtime() - note.sinceBoot else System.currentTimeMillis() - note.at
-            // A clock that was set back would never get there: from now on it is another day's note, and no request lives that long.
-            return passed in -DAY_MS..<ON_ITS_WAY_MS
-        }
-
-        private fun boot(): Int = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
-
         companion object {
             private const val FILE = "crew_day_pay_notes"
-            private const val ON_ITS_WAY_MS = 3L * 60 * 1000
-            private const val DAY_MS = 24L * 60 * 60 * 1000
         }
     }

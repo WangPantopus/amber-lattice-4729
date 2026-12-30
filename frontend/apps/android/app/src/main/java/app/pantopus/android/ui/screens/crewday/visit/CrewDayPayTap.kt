@@ -1,23 +1,43 @@
 package app.pantopus.android.ui.screens.crewday.visit
 
+import app.pantopus.android.data.api.models.crewday.CrewDayTryDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
+import app.pantopus.android.data.api.models.crewday.CrewDayVisitResponse
+import app.pantopus.android.data.api.net.NetworkError
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.crewday.CrewDayPayNote
+import app.pantopus.android.data.crewday.tried
 
-/** The taps that take money, by the name a note of them is kept under, and whether the visit still waits for one. */
+/** The taps that take money, each with the last part of its address, by which the server says that it takes a number. */
 internal enum class CrewDayPayTap(
-    val waits: (CrewDayVisitDto) -> Boolean,
+    val address: String,
 ) {
-    Pay({ it.payBeside(CrewDayVisitViewModel.PAY) != null }),
-    LooksGood({ it.offers("looks_good") }),
+    Pay("pay"),
+    LooksGood("looks-good"),
 
     /** A yes to a lower price, or to the work put right. */
-    Settle({ it.problem?.can?.answer == true }),
-    Extra({ it.offers("approve_extra") }),
+    Settle("problem-answer"),
+    Extra("extra-answer"),
 
-    /** Another card for a payment that failed. */
-    Card({ it.waitsForCard }),
+    /** Another card, for a hold or for a payment that failed. */
+    Card("card"),
 }
 
-private fun CrewDayVisitDto.offers(step: String): Boolean = actions.any { it.key == step }
+internal fun CrewDayVisitDto.numbers(tap: CrewDayPayTap): Boolean = tries.orEmpty().contains(tap.address)
+
+/** What the server says of the very tap in this note; null where it says nothing of it. */
+internal fun CrewDayPayNote.ofMine(answer: NetworkResult<CrewDayVisitResponse>): CrewDayTryDto? = answer.tried?.takeIf { it.id == tryId }
+
+/** Whether [answer] ends the tap in this note: with a number only by what it says of that number, without one by any answer. */
+internal fun CrewDayPayNote.isOver(answer: NetworkResult<CrewDayVisitResponse>): Boolean =
+    if (tryId != null) ofMine(answer)?.known == true else answer !is NetworkResult.Failure || !answer.error.gotNoAnswer
+
+internal val NetworkError.gotNoAnswer: Boolean get() = code.let { it == null || it >= SERVER_FAULT }
+
+internal const val SERVER_FAULT = 500
 
 /** Its hold or payment failed. The quiet "Use another card" beside extra work isn't that. */
 internal val CrewDayVisitDto.waitsForCard: Boolean get() = actions.any { it.key == "fix_card" && it.style == "primary" }
+
+/** It was paid, also where the money went back since: no tap from before can take any more. */
+internal val CrewDayVisitDto.isPaid: Boolean get() = status == "paid" || status == "refunded"
