@@ -7,6 +7,9 @@ import { Choice, dollars } from '../parts';
 type Price = crewDays.CrewDayPriceInput;
 type Said = NonNullable<Price['same_work']>;
 
+/** The server's words, before it could say them. */
+const TAX_ADDED = "Homes can't compare yet, because tax is added to your catalog price. We show it once tax is looked up for each home.";
+
 /** The price or its name changed, or another service was picked: what was said of the old one goes, and the crew is asked again. */
 export const askAgain = ({ same_work: _said, usual: _stood, ...price }: Price): Price => price;
 
@@ -23,13 +26,15 @@ export default function SameWork({ item, price, untaxed, onChange }: { item: cre
   // Said of a catalog price that isn't this one any more (a form kept from before): nobody said it of this one.
   const stale = Boolean(said && said.price_cents !== item.price_cents);
   useEffect(() => { if (stale) onChange(askAgain(price)); }, [stale, onChange, price]);
-  const yes = said === undefined ? stood?.state === 'shown' : Boolean(said) && !stale;
+  // Confirmed, whether or not homes can compare yet.
+  const stands = Boolean(stood && ['shown', 'tax_added'].includes(stood.state));
+  const yes = said === undefined ? stands : Boolean(said) && !stale;
   const answer = said === undefined ? stood?.tax ?? null : said?.tax ?? null;
   const tax = untaxed ? 'none' : answer === 'none' ? null : answer;
   const amount = dollars(item.price_cents);
   const say = (now: Said['tax']) => onChange({ ...price, same_work: { price_cents: item.price_cents, tax: now } });
   const line = !yes ? (stood && !['shown', 'confirm'].includes(stood.state) ? stood.text : 'You can leave this open. Homes then see your price without a saving.')
-    : !tax ? 'Say this, or untick the box above.' : 'If a price or the work changes, we ask you again.';
+    : !tax ? 'Say this, or untick the box above.' : tax === 'added' && stood?.state !== 'shown' ? TAX_ADDED : 'If a price or the work changes, we ask you again.';
   return (
     <div className="space-y-3">
       <Choice crew type="checkbox" checked={yes} onChange={() => (yes ? onChange({ ...price, same_work: null }) : say(untaxed ? 'none' : null))} title={`This is the same work as ${item.name}, ${amount}`} detail="The same kind of home, the same tasks, nothing left out." />
