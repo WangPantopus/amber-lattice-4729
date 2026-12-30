@@ -378,7 +378,8 @@ async function placeHold(row, day, { quiet = false, first = false } = {}) {
     const fields = { hold_state: 'failed', hold_failure: asked.failure, hold_expires_at: null, hold_claimed_at: null,
       hold_fix_by: booking.hold_state === 'failed' && booking.hold_fix_by ? booking.hold_fix_by : fixBy(booking, day), invoice_id: null };
     const failed = await patch(booking.id, fields, (q) => own(booking)(q.in('status', rules.ON_ROUTE)));
-    await closeInvoice(before);
+    // Refused: somebody else has this visit now, and what stood before is theirs to end.
+    if (failed) await closeInvoice(before);
     if (failed && booking.hold_state !== 'failed' && !first) {
       await store.addEvent({ day, booking: failed, actorRole: 'system', kind: 'hold_failed', data: { fix_by: failed.hold_fix_by }, visibleTo: 'both' });
       if (!quiet) await notices.holdFailed(day, failed).catch(() => {});
@@ -615,9 +616,14 @@ async function approval(current, day) {
   if (claimLive(current.charge_claimed_at)) throw busyNow();
   const claimed = await claimToLetGo(current.id);
   if (!claimed) throw busyNow();
+  // As it is now: paid or cancelled meanwhile, there is nothing to approve.
+  if (claimed.status !== current.status || ![...rules.ON_ROUTE, 'payment_failed'].includes(claimed.status)) {
+    await unclaimQuietly(claimed);
+    throw busyNow();
+  }
   const { sheet, invoice } = await authorize(day, current, { onSession: true }).catch(async (err) => { await unclaimQuietly(claimed); throw err; });
   const waiting = await patch(current.id, { invoice_id: invoice.id, hold_claimed_at: null }, (q) => {
-    const same = own(claimed)(q.eq('status', current.status).eq('price_cents', current.price_cents));
+    const same = own(claimed)(unclaimed('charge_claimed_at')(q).eq('status', current.status).eq('price_cents', current.price_cents));
     return current.invoice_id ? same.eq('invoice_id', current.invoice_id) : same.is('invoice_id', null);
   });
   if (!waiting) {
@@ -666,9 +672,10 @@ async function mayCapture(invoice) {
 /** The household said yes, or had its 24 hours. */
 const reviewed = (booking) => Boolean(booking.household_confirmed_at) || Date.parse(booking.charge_due_at) <= Date.now();
 
+/** Never beside a card check of the same visit: while the bank's approval is being opened, or something is let go, a charge waits for its next turn. */
 async function claimCharge(booking) {
   return patch(booking.id, { charge_claimed_at: nowIso(), charge_attempts: (booking.charge_attempts || 0) + 1 },
-    (q) => unclaimed('charge_claimed_at')(q.in('status', ['done', 'payment_failed']).eq('charge_attempts', booking.charge_attempts || 0)));
+    (q) => unclaimed('hold_claimed_at')(unclaimed('charge_claimed_at')(q.in('status', ['done', 'payment_failed']).eq('charge_attempts', booking.charge_attempts || 0))));
 }
 
 // Their own tap, on a card given or approved this moment.
@@ -965,9 +972,12 @@ const STRAYS_MS = 30 * 1000;
 const later = { holds: new Set(), strays: new Set(), unfinished: new Set(), charges: new Set() };
 const by = (...keys) => (a, b) => keys.reduce((order, key) => order || (key(a) > key(b)) - (key(a) < key(b)), 0);
 
-/** Those of these visits that say their card holds while the payment behind it has ended: [booking]. One read, and no bank is asked. */
+/**
+ * Those of these visits that say their card holds while the payment behind it has ended: [booking]. One read, and no bank is asked. Only before its date
+ * and before the work: a hold that ran out isn't replaced by itself, its home gives a card again (placeHold).
+ */
 async function heldByNothing(rows) {
-  const placed = rows.filter((b) => b.hold_state === 'placed' && b.invoice_id && !b.proposal?.letting_go && !claimLive(b.hold_claimed_at) && !claimLive(b.charge_claimed_at));
+  const placed = rows.filter((b) => b.hold_state === 'placed' && b.invoice_id && !b.started_at && Date.parse(b.hold_expires_at) > Date.now() && !b.proposal?.letting_go && !claimLive(b.hold_claimed_at) && !claimLive(b.charge_claimed_at));
   if (!placed.length) return [];
   const { data, error } = await store.inParts(placed.map((b) => b.invoice_id), 100, (some) => supabaseAdmin.from('BusinessInvoice').select('id, status, payment:payment_id(payment_status)').in('id', some));
   if (error) throw store.unavailable('held_by_nothing', error);
