@@ -667,7 +667,14 @@ async function checkCard(bookingId) {
   const payment = await rail().readPayment(invoice.payment_id);
   if (payment.payment_status !== 'authorized') return booking;
   const day = await store.getDay(booking.crew_day_id);
-  if (rules.ON_ROUTE.includes(booking.status) && booking.hold_state !== 'placed') return keepHold(day, booking, { invoice, payment }, null);
+  if (rules.ON_ROUTE.includes(booking.status) && booking.hold_state !== 'placed') {
+    // Written down under a claim like every other hold, and only while the visit still points at this very payment.
+    const claimed = await claimToLetGo(booking.id);
+    if (!claimed) return readBooking(booking.id);
+    const still = claimed.invoice_id === invoice.id && rules.ON_ROUTE.includes(claimed.status) && claimed.hold_state !== 'placed'
+      && (await rail().readPayment(payment.id).catch(async (err) => { await unclaimQuietly(claimed); throw err; }))?.payment_status === 'authorized';
+    return still ? keepHold(day, claimed, { invoice, payment }, null) : await unclaimQuietly(claimed) || readBooking(booking.id);
+  }
   if (booking.status === 'payment_failed') return charge(booking, { reason: 'approved' });
   return booking;
 }
