@@ -26,6 +26,7 @@ const interest = require('./interest');
 const requests = require('./requests');
 const notices = require('./notices');
 const paidRoutes = require('./paidRoutes');
+const publicly = require('./publicly');
 const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
@@ -158,7 +159,11 @@ function terms(offer, request) {
  * person's own interest rows (none for the home that asked). `paid`: whether paid routes are open (paidRoutes.view), since
  * nobody can choose while they aren't.
  */
-function forHomes(request, offers, facts, { starter, rows = [], everyone = [], asked = new Set(), untaxed = new Set(), paid }) {
+function forHomes(request, offers, facts, { starter, rows = [], everyone = [], asked = new Set(), untaxed = new Set(), paid, starterKey = null }) {
+  const at = publicly.lastTime(request.timezone);
+  const own = new Set([starterKey, ...rows.map((row) => row.address_key)]);
+  // From two other homes on, by address, without whoever asked for the day, and only at the fixed times: one home's word is never shown.
+  const neighborsFor = (id) => new Set(everyone.filter((row) => row.recommends_id === id && !own.has(row.address_key) && publicly.before(row.updated_at, at)).map((row) => row.address_key)).size >= publicly.NEIGHBORS;
   const checking = offers.find((o) => standing(o) === 'chosen');
   const open = request.status === 'requested';
   const crews = new Set(offers.filter(isLive).map((o) => String(o.business_user_id)));
@@ -175,7 +180,7 @@ function forHomes(request, offers, facts, { starter, rows = [], everyone = [], a
       : !taken.open ? taken.text : late ? 'It is too late to open this day: homes need time to book.' : null;
     return {
       ...terms(o, request), not_taxed: untaxed.has(o.id), crew: store.publicCrew(facts.get(String(o.business_user_id))), fits_my_home: reached,
-      recommended_text: everyone.some((row) => row.recommends_id === o.id && !rows.includes(row)) ? 'A neighbor recommends this' : null, recommended_by_me: rows.some((row) => row.recommends_id === o.id),
+      recommended_text: neighborsFor(o.id) ? 'Neighbors recommend this' : null, recommended_by_me: rows.some((row) => row.recommends_id === o.id),
       can: { choose: turn && !why, recommend: open && !starter && status === 'pending' && !checking, change_mind: status === 'chosen' && (starter || rows.some((row) => String(row.user_id) === String(o.chosen_by))), ask_again: open && status === 'expired' && reached && !checking && !asked.has(o.id) },
       choose_text: why, asked_again: asked.has(o.id),
     };

@@ -112,6 +112,13 @@ struct CrewDayRainDTO: Decodable, Hashable {
     }
 }
 
+/// Where a day stands, as homes and neighbors read it: "Gathering interest", "Goes ahead with 3 homes." It moves at two fixed
+/// times a day, so nobody sees that somebody just joined or left. The words are the server's.
+struct CrewDayStandingDTO: Decodable, Hashable {
+    @Kept var label: String
+    @Kept var text: String
+}
+
 /// The day as every household reads it.
 struct CrewDayOfferDTO: Decodable, Hashable, Identifiable {
     @Kept var id: String
@@ -139,12 +146,14 @@ struct CrewDayOfferDTO: Decodable, Hashable, Identifiable {
     @KeptList var addOns: [CrewDayOptionDTO]
     @KeptPart var crew: CrewDayCrewDTO?
     @KeptPart var card: CrewDayGoingDTO?
+    /// None from a server that has no such status, and on a visit once its day is confirmed.
+    @KeptPart var standing: CrewDayStandingDTO?
     @KeptPart var rainDate: CrewDayRainDTO?
     @Kept var shareUrl: String
     @Kept var canShare: Bool
 
     private enum CodingKeys: String, CodingKey {
-        case id, code, title, service, city, region, confirmed, included, excluded, crew, card
+        case id, code, title, service, city, region, confirmed, included, excluded, crew, card, standing
         case serviceLabel = "service_label"
         case streetLabel = "street_label"
         case serviceDate = "service_date"
@@ -165,17 +174,11 @@ struct CrewDayOfferDTO: Decodable, Hashable, Identifiable {
     }
 }
 
-/// Whether the day goes ahead, in the server's words; the count only where the crew shows it.
+/// Whether the day goes ahead, in the server's words. How many homes have joined is nobody's to read here.
 struct CrewDayGoingDTO: Decodable, Hashable {
-    struct Progress: Decodable, Hashable {
-        @Kept var committed: Int
-        @Kept var needed: Int
-    }
-
     @Kept var tone: String
     @Kept var title: String
     @Kept var body: String
-    @KeptPart var progress: Progress?
 }
 
 /// `GET /public/:code`: the offer, whether it takes homes, and who is reading it.
@@ -201,9 +204,11 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
     let bookByLine: String?
     let viewer: Viewer?
     let paidRoutes: CrewDayPaidRoutesDTO?
+    /// The crew is on the street and takes homes as they come.
+    let today: CrewDayTodayDTO?
 
     private enum CodingKeys: String, CodingKey {
-        case availability, viewer
+        case availability, viewer, today
         case bookByLine = "book_by_line"
         case paidRoutes = "paid_routes"
     }
@@ -215,6 +220,8 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
         bookByLine = try? container.decodeIfPresent(String.self, forKey: .bookByLine)
         viewer = try? container.decodeIfPresent(Viewer.self, forKey: .viewer)
         paidRoutes = try? container.decodeIfPresent(CrewDayPaidRoutesDTO.self, forKey: .paidRoutes)
+        // Where nothing paid is taken nobody is told that a visit fits.
+        today = paidRoutes?.closedText == nil ? try? container.decodeIfPresent(CrewDayTodayDTO.self, forKey: .today) : nil
     }
 }
 
@@ -330,9 +337,12 @@ struct CrewDayDatesDTO: Decodable, Hashable {
     @KeptPart var note: String?
     @Kept var deadlineText: String
     @KeptList var dates: [Day]
+    /// What a pick does to the card: "We'll hold $217.60 on Visa ending 4242 again before the new date."
+    @KeptPart var cardText: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, note, dates
+        case cardText = "card_text"
         case deadlineText = "deadline_text"
     }
 }

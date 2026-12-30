@@ -17,6 +17,7 @@ const directDb = require('../../config/directDb');
 const logger = require('../../utils/logger');
 const campaigns = require('./campaigns');
 const orderTargets = require('./orderTargets');
+const remaining = require('./remaining');
 const { params, audienceWhere } = require('./audience');
 const { words } = require('../campaignMoney/resultsPage');
 const shared = require('../campaignMoney/shared');
@@ -153,12 +154,15 @@ async function forecastFor(business, campaignId) {
     radius_miles: creative.radius_miles, zipcodes: campaign.target_zipcodes || [],
   });
   const homes = Number(campaign.k_anon_reach_estimate) || 0;
-  const [rates, sale, profile, orders, overlap] = await Promise.all([
+  const [rates, sale, profile, orders, overlap, item] = await Promise.all([
     readRates(business.id), offer ? usualSale(business.id) : null,
     read(supabaseAdmin.from('BusinessProfile').select('default_margin_pct').eq('business_user_id', business.id).maybeSingle(), 'margin'),
     orderCheck(business, offer).catch((err) => { logger.warn('mailCampaigns.order_check_skipped', { error: err.message }); return null; }),
     overlapCheck(campaign, target, zone).catch((err) => { logger.warn('mailCampaigns.overlap_skipped', { error: err.message }); return null; }),
+    remaining.itemFor(business.id, creative.sell_item_id).catch((err) => { logger.warn('mailCampaigns.item_unread', { error: err.message }); return undefined; }),
   ]);
+  // Mail about one item is held against that item's own price and what is left of it.
+  const selling = Boolean(creative.sell_item_id);
   const price = Number(campaign.price_per_read_cents) || C.PRICE_PER_READ_CENTS;
   const budget = Number(campaign.budget_total_cents) || homes * price;
   const most = Math.min(homes, Math.floor(budget / price));
@@ -177,12 +181,13 @@ async function forecastFor(business, campaignId) {
       row('Paper to the same homes', `About ${short(Math.round((homes * shared.PAPER_COST_PER_HOME_CENTS) / 100) * 100)}`),
       ...(offer && campaign.ends_at ? [row('Coupon ends', DateTime.fromISO(campaign.ends_at).setZone(zone).toFormat('ccc, LLL d'))] : []),
     ],
-    cover: coverOf(kept, high * price),
-    ask: offer && !margin ? { kind: 'margin', value: null, label: 'What do you keep from a $100 sale, before ads?', sub: 'Optional. It tells you how many sales cover a mailing.' } : null,
+    cover: selling ? remaining.coverFor(item, offer, margin, high * price) : coverOf(kept, high * price),
+    ask: (offer || selling) && !margin ? { kind: 'margin', value: null, label: 'What do you keep from a $100 sale, before ads?', sub: 'Optional. It tells you how many sales cover a mailing.' } : null,
   } : null;
   const checks = [
     resting ? said : null,
     orders,
+    ...(selling && item !== undefined ? remaining.checksFor(item, creative.pause_when_sold_out === true) : []),
     homes && homes < C.ENOUGH_TO_JUDGE ? mind(`Fewer than ${C.ENOUGH_TO_JUDGE} homes`, 'You’ll see uses and sales, but few details, so no home can be told apart.') : null,
     overlap && !resting ? said : null,
   ].filter(Boolean);
@@ -191,7 +196,8 @@ async function forecastFor(business, campaignId) {
 
 // ─── What the first steps offer ────────────────────────────────
 
-// Each with the kind of mail and the homes that suit it, to start from. The keys are constants.GOALS.
+// Each with the kind of mail and the homes that suit it, to start from. The keys are constants.GOALS; `sell_remaining` is answered
+// beside them (`remaining`), with the items it is about: an app from before it can't ask which one.
 const GOALS = [
   { key: 'new_customers', label: 'Bring new customers', format: 'coupon', segment: 'non_customers' },
   { key: 'bring_back', label: 'Bring customers back', format: 'coupon', segment: 'returning_customers' },
@@ -239,12 +245,9 @@ async function holidayHours(business, zone) {
 }
 
 /** Where a button can lead: only what is open now. Order and book go to the business's own pages. */
-async function linksFor(business) {
+async function linksFor(business, targets) {
   const at = business.username ? `${webBase()}/b/${encodeURIComponent(business.username)}` : null;
-  const [profile, targets] = await Promise.all([
-    read(supabaseAdmin.from('BusinessProfile').select('website').eq('business_user_id', business.id).maybeSingle(), 'website'),
-    orderTargets.listTargets(business).catch(() => []),
-  ]);
+  const profile = await read(supabaseAdmin.from('BusinessProfile').select('website').eq('business_user_id', business.id).maybeSingle(), 'website');
   const order = targets.find((t) => t.type === 'storefront_order' && t.available);
   const book = targets.find((t) => t.booking && t.available);
   const site = /^https:\/\//i.test(profile?.website || '') ? profile.website : profile?.website ? `https://${String(profile.website).replace(/^http:\/\//i, '')}` : null;
@@ -257,7 +260,11 @@ async function linksFor(business) {
 }
 
 async function helpFor(business) {
-  const links = await linksFor(business);
+  const targets = await orderTargets.listTargets(business).catch(() => []);
+  const [links, left] = await Promise.all([
+    linksFor(business, targets),
+    remaining.listFor(business, targets).catch((err) => { logger.warn('mailCampaigns.remaining_unread', { error: err.message }); return null; }),
+  ]);
   const page = links.find((l) => l.key === 'page');
   const button = (label) => (page ? { label, url: page.url } : null);
   const hours = await holidayHours(business, 'America/Los_Angeles').catch((err) => {
@@ -266,6 +273,8 @@ async function helpFor(business) {
   });
   return {
     goals: GOALS,
+    // Null when nothing with a count can be ordered now.
+    remaining: left,
     links,
     notices: [
       { key: 'holiday_hours', label: 'Holiday hours', ...hours, cta: button('See our hours') },

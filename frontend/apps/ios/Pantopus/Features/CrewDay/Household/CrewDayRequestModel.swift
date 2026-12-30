@@ -81,13 +81,14 @@ final class CrewDayRequestModel {
     }
 
     /// One join for each home, and the page only after the last: the first answer already hides the other homes.
-    func join(_ homes: [String]) async {
+    func join(_ homes: [String], fit: (String) -> CrewDayFit) async {
         guard busy == nil, !homes.isEmpty else { return }
         busy = "join"
         problem = nil
         do {
             for home in homes {
-                _ = try await APIClient.shared.request(CrewDayEndpoints.join(request: id, homeId: home), as: CrewDayRequestPageDTO.self)
+                let step = CrewDayEndpoints.join(request: id, homeId: home, fit: fit(home))
+                _ = try await APIClient.shared.request(step, as: CrewDayRequestPageDTO.self)
             }
             toast = ToastMessage(text: "You're in. Nothing is booked.", kind: .success)
         } catch {
