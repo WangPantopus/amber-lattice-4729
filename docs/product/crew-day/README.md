@@ -36,6 +36,9 @@ There is no switch: once merged and released it is available, and it does nothin
    says that nothing of it stands or was taken; until then that visit alone waits, no other card is asked, and it counts to what
    is at risk. Then the household confirms its card again. If the bank has taken the money, staff hear of it at once; if it
    stays silent, after half an hour. Nothing goes back by itself.
+   Right before a crew sets off, or starts where it never set off, the bank is asked once whether every hold of that visit
+   stands for its sum, and again if two hours have passed by the start. Without an answer within eight seconds that visit
+   waits and the crew goes on to the next home.
 4. **A card that fails takes the stop off the route** until it is fixed by a stated time; then the spot is released and both
    sides hear.
 5. **Leaving is free until the crew starts the work.** Nobody else's price moves.
