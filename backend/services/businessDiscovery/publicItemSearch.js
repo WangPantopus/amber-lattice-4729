@@ -80,6 +80,7 @@ async function viewerExclusions(userId) {
  * @param {boolean} [args.inStockOnly=false]    leave out what is sold out
  * @param {number} [args.page=1]
  * @param {number} [args.pageSize=20]
+ * @param {number|null} [args.withinDays]  only what can be ordered and picked up from now on within so many days, whatever the words say of a time
  * @param {string[]|null} [args.itemIds]  only these items, every one of them that matches
  * @param {number} [args.most=200]  how many of the best are kept in all
  * @param {boolean} [args.withShops=false]  when the first page has little that can still be had, also name a few shops near
@@ -98,7 +99,7 @@ async function viewerExclusions(userId) {
  */
 async function searchItems({
   lat, lon, text, radiusMiles = DEFAULT_RADIUS_MILES, kinds = null, orderableOnly = false, inStockOnly = false,
-  page = 1, pageSize = DEFAULT_PAGE_SIZE, withShops = false, itemIds = null, most = MAX_RESULTS, exclude = null,
+  page = 1, pageSize = DEFAULT_PAGE_SIZE, withShops = false, withinDays = null, itemIds = null, most = MAX_RESULTS, exclude = null,
 }) {
   const [{ data: nearby, error: nearbyError }, left] = await Promise.all([
     supabaseAdmin.rpc('find_businesses_nearby', {
@@ -148,9 +149,9 @@ async function searchItems({
       || String(a.id).localeCompare(String(b.id)));
   // Wanted by a time, or on a day: only what can be ordered and be ready then, and at the place that can. A service isn't picked up:
   // it is listed for a day too, and whether it is free then is seen where it is booked.
-  const clock = time && DateTime.fromJSDate(now, { zone: timezoneFromCoordinates(lat, lon, 'America/Los_Angeles') });
-  const window = time && windowOf(time, clock);
-  const ready = time && (window ? await readyBy(fitting.filter((item) => canOrder(item) && inStock(item)), {
+  const clock = (time || withinDays) && DateTime.fromJSDate(now, { zone: timezoneFromCoordinates(lat, lon, 'America/Los_Angeles') });
+  const window = withinDays ? { from: clock, by: clock.plus({ days: withinDays }) } : time && windowOf(time, clock);
+  const ready = clock && (window ? await readyBy(fitting.filter((item) => canOrder(item) && inStock(item)), {
     ...window, now: clock, placesAt: (item) => placeOf.toPickUp(item).filter((place) => (place.meters ?? 0) <= radiusMiles * MILES_TO_METERS),
   }) : new Map());
   const done = (item) => Boolean(time?.on) && !storefrontItems.PICKED_UP.includes(item.kind);

@@ -227,12 +227,13 @@ export default function StorefrontProvider({ business, username, commerce: seen,
         return;
       }
       const item = sold.find((one) => one.id.toLowerCase() === asked[0]);
-      if (!item?.is_orderable || item.in_stock === false) {
+      if (!item?.is_orderable) {
         toast.info(`${item?.name ?? 'That'} isn’t available any more.`);
         next(null);
         return;
       }
-      next(item.id);
+      // Sold out, its own sheet says so, and what can be done.
+      next(item.in_stock === false ? null : item.id);
       setChoosing(item);
       return;
     }
@@ -246,6 +247,14 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     if (!lines.length && lost?.is_orderable && lost.in_stock !== false && lost.modifiers?.length) {
       onOrderLink();
       next(lost.id);
+      setChoosing(lost);
+      return;
+    }
+    // All they ordered was this, and it is sold out: its own sheet says so and what can be done, not a word that fades.
+    if (!lines.length && lost?.is_orderable && lost.in_stock === false) {
+      onOrderLink();
+      next(null);
+      if (offer) setCoupon(businessId, offer);
       setChoosing(lost);
       return;
     }
