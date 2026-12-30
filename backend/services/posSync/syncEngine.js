@@ -33,6 +33,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { clip } = require('./shared');
 const { syncServiceBookings } = require('../scheduling/serviceBooking');
+const { batchOf } = require('../businessCommerce/batch');
 
 const KINDS = new Set(['service', 'product', 'menu_item', 'class', 'rental', 'membership', 'event', 'other']);
 const ORDERABLE_KINDS = new Set(['product', 'menu_item']);
@@ -262,12 +263,13 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
   // New items, in the provider's order after what the catalog already holds.
   const fresh = syncCatalog ? [...incoming.values()].filter((item) => !have.has(keyOf(item.external_id, item.external_variation_id))) : [];
   // An item the business already has under the same name and with no provider behind it (typed in, imported, or kept
-  // from an earlier connection) is taken over instead of made twice. Only when exactly one such item has that name.
+  // from an earlier connection) is taken over instead of made twice. Only when exactly one such item has that name, and never one that is
+  // offered as a batch (businessCommerce/batch.js): its count is that batch's own.
   if (fresh.length) {
     const own = await readAll(() => supabaseAdmin.from('BusinessCatalogItem').select(ITEM_COLUMNS)
       .eq('business_user_id', businessUserId).is('external_provider', null).neq('status', 'archived').order('id'));
     const byName = new Map();
-    for (const row of own) {
+    for (const row of own.filter((one) => !batchOf(one))) {
       const key = String(row.name || '').trim().toLowerCase();
       byName.set(key, byName.has(key) ? null : row);
     }

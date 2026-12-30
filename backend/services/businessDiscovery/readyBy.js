@@ -9,6 +9,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const settingsOf = require('../businessCommerce/settings');
 const pickupSlots = require('../businessCommerce/pickupSlots');
+const batches = require('../businessCommerce/batch');
 const { payoutAccountReady, readByIds } = require('../businessMoney/shared');
 const { loadBusinessHours } = require('../scheduling/businessHours');
 const { dayWords, fullClock, inZone } = require('../ai/plainTimes');
@@ -31,9 +32,10 @@ function slotFor(slots, zone) {
 async function readyAt({ item, settings, cards, place, by, now, hoursOf }) {
   const prep = item.prep_minutes || settings.default_prep_minutes;
   const nowMs = now.toMillis();
+  const window = batches.sharedWindow([item], nowMs);
   const { days } = await pickupSlots.list({
     businessUserId: item.business_user_id, settings, location: { id: place.id, timezone: place.timezone },
-    days: Math.max(1, Math.ceil(by.diff(now, 'days').days)), prepMinutes: Math.max(prep, settings.default_prep_minutes), nowMs,
+    days: Math.max(1, Math.ceil(by.diff(now, 'days').days)), prepMinutes: Math.max(prep, settings.default_prep_minutes), nowMs, window,
   });
   const slot = slotFor(days.flatMap((day) => day.slots)
     .filter((one) => one.available && Date.parse(one.start_at) >= nowMs + SPARE_MS && Date.parse(one.end_at) <= by.toMillis()), now.zoneName);
@@ -41,6 +43,8 @@ async function readyAt({ item, settings, cards, place, by, now, hoursOf }) {
   const later = from && !from.hasSame(now, 'day');
   // Wanted another day, a pickup time of that day is nearer to it than one today.
   if (later) return { text: `Pickup ${dayWords(from, now)} from ${fullClock(from)}` };
+  // A batch has no other time than its own.
+  if (window) return from ? { text: `Pickup today from ${fullClock(from)}` } : null;
 
   const answer = settings.auto_accept_prepaid && cards ? 0 : settings.accept_timeout_minutes;
   const ready = now.plus({ minutes: prep + answer });
@@ -82,7 +86,7 @@ async function readyBy(items, { by, now, placesAt }) {
       for (const place of placesAt(item)) {
         // The same for everything there that takes as long.
         // eslint-disable-next-line no-await-in-loop -- the next place only when this one can't
-        const when = await once(`${place.id}:${item.prep_minutes || 0}`, () => readyAt({ item, settings: own, cards, place, by, now, hoursOf }));
+        const when = await once(`${place.id}:${item.prep_minutes || 0}:${batches.batchOf(item) ? item.id : ''}`, () => readyAt({ item, settings: own, cards, place, by, now, hoursOf }));
         if (when) { found.set(item.id, { ...when, place }); return; }
       }
     }));

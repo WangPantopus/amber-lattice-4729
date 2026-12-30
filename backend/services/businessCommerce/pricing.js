@@ -22,6 +22,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const shared = require('../businessMoney/shared');
+const batches = require('./batch');
 
 const MAX_LINES = 40;
 const MAX_QUANTITY = 99;
@@ -35,7 +36,7 @@ const DISCOVERED = new Set(['business_map', 'search', 'global_search', 'business
 // until the founder decides (docs/product/autopilot-v2/14-ordering-contract.md, question 1); so it isn't in DISCOVERED.
 const WAYS_IN = new Set([...DISCOVERED, 'business_page', 'reorder', 'direct', 'assistant']);
 const ITEM_COLUMNS = 'id, business_user_id, category_id, name, kind, status, price_cents, is_orderable, fulfillment_modes, modifiers, '
-  + 'track_inventory, stock_quantity, in_stock, prep_minutes, available_at_location_ids';
+  + 'track_inventory, stock_quantity, in_stock, prep_minutes, available_at_location_ids, details';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const fail = (status, code, error, extra = {}) => Object.assign(new Error(error), { statusCode: status, code, ...extra });
@@ -163,7 +164,8 @@ async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCe
 /**
  * Prices a bag for a business. Reads the catalog rows as they are now; throws 400 VALIDATION for a bag that can never
  * be ordered (an unknown item, one not for ordering, options that don't exist). An item that is only out of stock is
- * priced and listed in `outOfStock`, so the buyer sees which.
+ * priced and listed in `outOfStock`, so the buyer sees which. So is one whose batch is over (batch.js), with `closed`, a sentence that says so.
+ * `window`: the pickup window that the batches in the bag share (batch.sharedWindow); null for a bag without one, as nearly all are.
  *
  * @param {{ businessUserId: string, settings: object, body: object, viewer: { id: string|null, guest?: object }|null,
  *   paymentMode: 'prepaid'|'pay_at_pickup', paymentIntentId?: string|null, network?: string|null, locationId?: string|null }} input
@@ -202,10 +204,11 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
     }
     const { selected, cents } = chosenOptions(item, line.modifier_option_ids);
     const tracked = item.track_inventory === true && Number.isSafeInteger(item.stock_quantity);
-    const available = item.in_stock === false ? 0 : tracked ? item.stock_quantity : null;
+    const closed = batches.overWords(item);
+    const available = item.in_stock === false || closed ? 0 : tracked ? item.stock_quantity : null;
     const inStock = available === null || available >= wanted.get(line.catalog_item_id);
     if (!inStock && !outOfStock.some((o) => o.catalog_item_id === item.id)) {
-      outOfStock.push({ catalog_item_id: item.id, name: item.name, available: available || 0 });
+      outOfStock.push({ catalog_item_id: item.id, name: item.name, available: available || 0, ...(closed ? { closed } : {}) });
     }
     if (Number.isSafeInteger(item.prep_minutes) && item.prep_minutes > 0) prep = Math.max(prep || 0, item.prep_minutes);
     lines.push({
@@ -236,7 +239,7 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
   if (paymentMode === 'prepaid' && due !== 0 && due < MIN_CARD_CENTS) throw invalid('items', `A card order needs to be at least ${shared.money(MIN_CARD_CENTS)}.`);
   const wayIn = wayInOf(body.way_in);
   return {
-    lines, outOfStock, coupon, wayIn,
+    lines, outOfStock, coupon, wayIn, window: batches.sharedWindow([...new Set(bag.map((line) => itemOf.get(line.catalog_item_id)))]),
     loyalty: reward, giftCard, dueCents: due,
     discovered: DISCOVERED.has(wayIn),
     subtotalCents: subtotal, discountCents: discount, saleCents: sale, taxCents: tax, tipCents: tip, totalCents: total,

@@ -43,6 +43,7 @@ const pickupCode = require('./pickupCode');
 const views = require('./orderViews');
 const events = require('./orderEvents');
 const slots = require('./pickupSlots');
+const batches = require('./batch');
 const { locationZone } = require('../scheduling/businessHours');
 const tender = require('./orderTender');
 const { payWords } = require('./payWords');
@@ -266,17 +267,21 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
   ]);
   const warnings = [...store, ...buyer];
   if (priced.outOfStock.length) {
-    warnings.push({ status: 409, code: 'OUT_OF_STOCK', message: 'Some of your bag just sold out.', details: { items: priced.outOfStock } });
+    warnings.push({ status: 409, code: 'OUT_OF_STOCK', message: soldOutWords(priced.outOfStock), details: { items: priced.outOfStock } });
   }
   // A later pickup time: whether it can still be had (and is not full). The shop being closed now is no refusal then.
   let slot = null;
   let closedNow = false;
   if (want) {
-    const found = await slots.check({ businessUserId, settings: ctx.settings, location, want, prepMinutes: priced.prepMinutes });
+    const found = await slots.check({ businessUserId, settings: ctx.settings, location, want, prepMinutes: priced.prepMinutes, window: priced.window });
     slot = found.slot || null;
     if (found.refusal) warnings.push(found.refusal);
     else if (await slots.isFull({ businessUserId, settings: ctx.settings, location, slot })) warnings.push(slots.SLOT_FULL);
     closedNow = (await openNow(location)) === false;
+  } else {
+    // A batch is picked up in its own window: "as soon as possible" only while that lasts.
+    const refusal = batches.nowRefusal(priced.window, priced.prepMinutes);
+    if (refusal) warnings.push(refusal);
   }
   const prepaidOpen = ctx.settings.prepaid_enabled && ctx.payoutReady;
   if (mode === 'prepaid' && !prepaidOpen) warnings.push(CANNOT_RECEIVE);
@@ -289,6 +294,8 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     scheduled_for_at: slot ? slot.scheduled_for_at : null,
     pickup_window_end_at: slot ? slot.pickup_window_end_at : null,
     scheduled_pickup_text: slot ? slot.text : null,
+    // Only for a bag with a batch in it: when all of it can be picked up, and until when it can be ordered.
+    ...(priced.window ? { pickup_window: windowView(priced.window) } : {}),
     estimated_prep_minutes: priced.prepMinutes,
     pickup_instructions: ctx.settings.pickup_instructions,
     payment_mode: mode,
@@ -330,6 +337,12 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     warnings: warnings.map((w) => ({ code: w.code, message: w.message, ...(w.details ? { details: w.details } : {}) })),
   };
 }
+
+/** "Some of your bag just sold out.", or, where all of that is a batch that is over, what became of it. */
+const soldOutWords = (items) => (items.every((item) => item.closed) ? items.map((item) => item.closed).join(' ') : 'Some of your bag just sold out.');
+
+const windowView = (window) => ({ from: window.clash ? null : window.from, until: window.clash ? null : window.until, order_until: window.order_until, timezone: window.tz,
+  text: window.clash ? null : batches.windowText(window), items: window.items.map(({ id, name, text }) => ({ catalog_item_id: id, name, pickup_text: text })) });
 
 /**
  * For a bag that came from Pantopus's own suggestion (`way_in: "assistant"`, 14-ordering-contract.md, section 5): until when it
@@ -587,7 +600,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
 
   const priced = await pricing.price({ businessUserId, settings: ctx.settings, body, viewer, paymentMode: mode, network, locationId: location?.id || null,
     cardOrders: settingsOf.takesCardOrders(ctx) });
-  if (priced.outOfStock.length) throw fail(409, 'OUT_OF_STOCK', 'Some of your bag just sold out.', { details: { items: priced.outOfStock } });
+  if (priced.outOfStock.length) throw fail(409, 'OUT_OF_STOCK', soldOutWords(priced.outOfStock), { details: { items: priced.outOfStock } });
   if (priced.coupon && !priced.coupon.applied) {
     throw fail(409, 'COUPON_INVALID', priced.coupon.error, { details: { reason: priced.coupon.reason } });
   }
@@ -595,9 +608,12 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   // is the database's to say, as the order is placed (SLOT_FULL below).
   let slot = null;
   if (want) {
-    const found = await slots.check({ businessUserId, settings: ctx.settings, location, want, prepMinutes: priced.prepMinutes });
+    const found = await slots.check({ businessUserId, settings: ctx.settings, location, want, prepMinutes: priced.prepMinutes, window: priced.window });
     if (found.refusal) throw refusalError(found.refusal);
     slot = found.slot;
+  } else {
+    const refusal = batches.nowRefusal(priced.window, priced.prepMinutes);
+    if (refusal) throw refusalError(refusal);
   }
   try {
     // A reward or a gift card the buyer asked for that can't be used: nothing is placed.
@@ -1671,14 +1687,21 @@ async function viewForBuyer(order, { giftCards = false, viewerId = null } = {}) 
 
 /**
  * The later pickup times a published business offers (wire contract 4.2), for anyone. A business that offers none
- * (its choice, ordering off, paused, or no opening hours) answers the same object with no days.
+ * (its choice, ordering off, paused, or no opening hours) answers the same object with no days. `itemIds`: what is in the bag, for a batch
+ * among it: then only times that all of it can be picked up at.
  */
-async function pickupSlots(businessUserId, { locationId = null, days = null, prepMinutes = null } = {}) {
+async function pickupSlots(businessUserId, { locationId = null, days = null, prepMinutes = null, itemIds = [] } = {}) {
   if (locationId !== null && !UUID.test(String(locationId))) throw invalid('location_id', "That pickup location isn't available.");
   const ctx = await context(businessUserId);
   if (!ctx.profile.is_published) throw notFound();
   const location = await pickupLocation(ctx, locationId);
-  return slots.list({ businessUserId, settings: ctx.settings, location, days, prepMinutes });
+  let window = null;
+  if (itemIds.length) {
+    const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, name, details').eq('business_user_id', businessUserId).eq('status', 'active').in('id', itemIds);
+    if (error) throw unavailable();
+    window = batches.sharedWindow(data || []);
+  }
+  return slots.list({ businessUserId, settings: ctx.settings, location, days, prepMinutes, window });
 }
 
 // ── The dashboard and Insights ───────────────────────────────

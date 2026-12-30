@@ -20,7 +20,7 @@ const { askedTime } = require('./businessDiscovery/askedTime');
 
 const MIN_Q = 2;
 const MAX_Q = 80;
-const MATCH_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, price_unit, image_url, tags, is_orderable, in_stock, track_inventory, stock_quantity, sort_order, available_at_location_ids, prep_minutes, fulfillment_modes, external_provider, updated_at';
+const MATCH_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, price_unit, image_url, tags, is_orderable, in_stock, track_inventory, stock_quantity, details, sort_order, available_at_location_ids, prep_minutes, fulfillment_modes, external_provider, updated_at';
 const KINDS = ['service', 'product', 'menu_item', 'class', 'rental', 'membership', 'donation', 'event', 'other'];
 const MAX_MATCHES_A_CHUNK = 400;
 

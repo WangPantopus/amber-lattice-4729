@@ -21,6 +21,9 @@
  *   PATCH /:businessId/commerce-settings              change them (catalog.manage; see services/businessCommerce/settings.js)
  *   POST  /:businessId/catalog/items/orderable        let people order these items: { item_ids } (catalog.edit)
  *   PATCH /:businessId/catalog/items/:itemId/stock    { in_stock, stock_quantity? } (orders.manage or catalog.edit)
+ *   GET   /:businessId/catalog/items/:itemId/batch    its batch, what was ordered of it, and what customers see (catalog.edit)
+ *   POST  /:businessId/catalog/items/:itemId/batch    offers one, changes it or offers it again; { preview: true } only looks (catalog.edit)
+ *   DELETE /:businessId/catalog/items/:itemId/batch   takes it back (catalog.edit)
  *
  * buyerRouter, mounted at /api/orders:
  *   GET   /mine                                       the signed-in buyer's orders
@@ -60,6 +63,7 @@ const giftCards = require('../services/businessCommerce/giftCards');
 const { dueOf } = require('../services/businessCommerce/orderTender');
 const orderHelp = require('../services/businessCommerce/orderHelp');
 const catalogItems = require('../services/businessCatalogItems');
+const batches = require('../services/businessCommerce/batch');
 
 const businessRouter = express.Router();
 const buyerRouter = express.Router();
@@ -158,7 +162,8 @@ const slotsLimiter = rateLimit({
 
 // The same answer for everyone who asks the same thing, kept for 30 seconds (services/businessCommerce/pickupSlots.js)
 // as in the caller's cache. `prep_minutes`: what the bag takes to prepare (a preview's estimated_prep_minutes), so
-// no time is offered that the order would be refused as too soon; without it, the business's usual.
+// no time is offered that the order would be refused as too soon; without it, the business's usual. `items`: what is in the bag, ids with commas
+// between, for a bag with a batch in it (services/businessCommerce/batch.js).
 businessRouter.get('/:businessId/pickup-slots', slotsLimiter, async (req, res) => {
   try {
     const sentDays = Number(req.query.days);
@@ -166,8 +171,10 @@ businessRouter.get('/:businessId/pickup-slots', slotsLimiter, async (req, res) =
     const locationId = typeof req.query.location_id === 'string' && req.query.location_id ? req.query.location_id : null;
     const sentPrep = typeof req.query.prep_minutes === 'string' && /^\d{1,3}$/.test(req.query.prep_minutes) ? Number(req.query.prep_minutes) : 0;
     const prepMinutes = sentPrep >= 1 && sentPrep <= PREP_MINUTES_MAX ? sentPrep : null;
-    const body = await pickupSlots.keptList(req.params.businessId, `${String(locationId || '').toLowerCase()}:${days || ''}:${prepMinutes || ''}`,
-      () => orders.pickupSlots(req.params.businessId, { locationId, days, prepMinutes }));
+    const { error: badItems, value: itemIds } = catalogItems.itemIds.max(40).validate(typeof req.query.items === 'string' && req.query.items ? [...new Set(req.query.items.toLowerCase().split(','))].sort() : undefined);
+    if (badItems) return res.status(400).json({ error: 'These items could not be read.', code: 'VALIDATION', field: 'items' });
+    const body = await pickupSlots.keptList(req.params.businessId, `${String(locationId || '').toLowerCase()}:${days || ''}:${prepMinutes || ''}:${(itemIds || []).join()}`,
+      () => orders.pickupSlots(req.params.businessId, { locationId, days, prepMinutes, itemIds: itemIds || [] }));
     res.set('X-Robots-Tag', 'noindex, nofollow');
     res.set('Cache-Control', 'public, max-age=30');
     res.json(body);
@@ -416,6 +423,18 @@ businessRouter.patch('/:businessId/catalog/items/:itemId/stock', privateAnswer, 
     sendError(res, err, 'Stock toggle error');
   }
 });
+
+const batchRoute = (run, status = 200) => [privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, ['catalog.edit']))) return;
+    res.status(status).json(await run(req));
+  } catch (err) {
+    sendError(res, err, 'Batch error');
+  }
+}];
+businessRouter.get('/:businessId/catalog/items/:itemId/batch', ...batchRoute(({ params }) => batches.read(params.businessId, params.itemId)));
+businessRouter.post('/:businessId/catalog/items/:itemId/batch', ...batchRoute(({ params, body, user }) => batches.offer(params.businessId, params.itemId, body, { actorId: user.id })));
+businessRouter.delete('/:businessId/catalog/items/:itemId/batch', ...batchRoute(({ params, user }) => batches.takeBack(params.businessId, params.itemId, { actorId: user.id })));
 
 // ── Buyers, their own orders ─────────────────────────────────
 
