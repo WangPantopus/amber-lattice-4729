@@ -123,7 +123,9 @@ async function read(businessUserId, itemId, { finance = false } = {}) {
   const since = new Date(Math.min(...rounds.map((round) => round.start))).toISOString();
   const rows = await readAllRows((from, to) => supabaseAdmin.from('BusinessOrderItem').select(`id, quantity, line_total_cents, order:order_id!inner(${ORDER})`)
     .eq('catalog_item_id', item.id).eq('order.business_user_id', businessUserId).not('order.placed_at', 'is', null).gte('order.created_at', since).order('id').range(from, to));
-  const [payments, gifts, mail] = await Promise.all([
+  const [sold, payments, gifts, mail] = await Promise.all([
+    // The sheet's own count of this batch, so the two can't differ.
+    batches.ordersOf(item, batch),
     finance ? readByIds(rows.map((row) => row.order.payment_id), (ids) => supabaseAdmin.from('Payment')
       .select('id, amount_total, refunded_amount, amount_platform_fee, amount_processing_fee, tip_cents, payment_status, sold_type, dispute_id, dispute_status, metadata').in('id', ids)) : [],
     finance ? tender.refundedOf(rows.map((row) => row.order)) : new Map(),
@@ -137,7 +139,7 @@ async function read(businessUserId, itemId, { finance = false } = {}) {
     key: 'orders', title: round.round > 1 ? `This time, round ${round.round}` : 'This batch',
     rows: [
       ...(round.count === null ? [] : [line('Offered', num(round.count))]),
-      line('Ordered', num(now.ordered), { strong: true, sub: now.orders ? `In ${plural(now.orders, 'order')}` : null }),
+      line('Ordered', num(sold.ordered), { strong: true, sub: sold.orders ? `In ${plural(sold.orders, 'order')}` : null }),
       ...some('Picked up', now.picked_up), ...some('Still to be picked up', now.open),
       ...some('Closed after a day', now.nobody_said, 'Nobody marked it as picked up'), ...some('Not picked up', now.no_show),
       ...some('Cancelled or turned down', now.called_off, 'Not in “Ordered”'),
