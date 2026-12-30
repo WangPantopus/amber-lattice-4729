@@ -406,8 +406,7 @@ async function open(day, userId, { reviewed = false, asSent = false } = {}) {
   // Read again: somebody may have accepted this date, or given it up, since.
   const newest = await store.getDay(day.id);
   if (!pilot.dutyStands(newest, day.service_date)) { await giveBack(); throw new CrewDayError(409, 'NEEDS_DUTY', pilot.dutyText('open', day.service_date)); }
-  const opened = await update({ ...newest, status: day.status }, { status: 'open', pilot: { ...require('./payouts').opened(newest), ...route.pilot }, submitted_at: day.submitted_at || now, ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}),
-    price_options: await compare.withUsualPrices(day.business_user_id, day.price_options, day) }).catch(async (err) => { await giveBack(); throw err; });
+  const opened = await update({ ...newest, status: day.status }, { status: 'open', pilot: { ...require('./payouts').opened(newest), ...route.pilot }, submitted_at: day.submitted_at || now, ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}) }).catch(async (err) => { await giveBack(); throw err; });
   await store.addEvent({ day: opened, actorUserId: userId, actorRole: reviewed ? 'operator' : 'crew', kind: 'day_opened', data: day.tax_rate_bp > 0 ? {} : { not_taxed: day.pilot?.not_taxed === true }, visibleTo: 'both' });
   // Before anybody can be given a home's address.
   await notices.addressNote(opened).catch((err) => logger.warn('crewDay.address_note_untold', { crewDayId: opened.id, error: err.message }));

@@ -20,13 +20,15 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const blockService = require('../blockService');
 const serviceBooking = require('../scheduling/serviceBooking');
+const { schedulingOn } = require('../scheduling/schedulingShared');
 const rules = require('./rules');
 const store = require('./store');
 const publicly = require('./publicly');
 
 const { CrewDayError } = rules;
 const UUID = /^[0-9a-f-]{36}$/i;
-const TAXES = ['inside', 'added'];
+// `none`: the crew's word that its work isn't taxed. It holds only while the day says so too.
+const TAXES = ['inside', 'added', 'none'];
 // One amount for the visit: "per hour" or "per foot" multiplies it. The same units as a booking takes.
 const ONE_AMOUNT = /^(flat( rate| fee)?|fixed|each|total|((per )?(visit|session|service|class|job|appointment|rental)))?$/i;
 const m = rules.formatReceipt;
@@ -45,9 +47,10 @@ function kept(raw, before, field) {
   return { same_work: { price_cents: price, tax } };
 }
 
-/** Everything the crew looked at when it said "the same work". */
+/** Everything the crew looked at when it said "the same work". The database keeps an object's keys in an order of its own. */
 function markOf(option, day, item) {
-  return crypto.createHash('sha256').update(JSON.stringify([option.label, option.price_cents, day.service, day.included || [], day.excluded || [], day.outside_only !== false, day.tax_rate_bp || 0,
+  const takes = Object.entries(option.takes || {}).sort(([a], [b]) => a.localeCompare(b));
+  return crypto.createHash('sha256').update(JSON.stringify([option.label, option.price_cents, takes, day.service, day.included || [], day.excluded || [], day.outside_only !== false, day.tax_rate_bp || 0,
     item.id, item.name, item.description || '', item.price_cents, item.price_unit || '', item.currency || 'USD'])).digest('hex').slice(0, 24);
 }
 
@@ -80,7 +83,8 @@ async function withUsualPrices(businessUserId, options, day = null) {
     if (!said || !day) return option;
     const field = `price_options.${i}.same_work`;
     if (!isPublished(item, businessUserId) || !isFixed(item)) throw invalid('Only a published service with one fixed price can be compared.', field);
-    if (item.price_cents !== said.price_cents) throw invalid(`Your catalog price is ${m(item.price_cents)} now. Look at it again.`, field);
+    if (item.price_cents !== said.price_cents) throw invalid(`Your catalog price is ${m(item.price_cents)} now. Open this page again and look at it once more.`, field);
+    if (said.tax === 'none' && day.tax_rate_bp > 0) throw invalid('Say whether sales tax is in your catalog price.', field);
     return { ...option, same: { mark: markOf(option, day, item), tax: said.tax, at: new Date().toISOString() } };
   });
 }
@@ -111,11 +115,21 @@ function stateOf(option, day, items) {
   return { state: total.cents > option.price_cents ? 'shown' : 'not_lower', item, tax: option.same.tax, ...total };
 }
 
+/** Which of these services can be booked online now. Asked apart, because `attachBooking` answers none when it couldn't read. */
+async function openOnline(ids) {
+  if (!ids.length || !schedulingOn()) return new Set();
+  const { data, error } = await store.inParts(ids, 100, (some) => supabaseAdmin.from('EventType').select('catalog_item_id, is_active, visibility, page:page_id(is_live, is_paused)').in('catalog_item_id', some).eq('is_active', true));
+  if (error) throw store.unavailable('usual_booking', error);
+  return new Set((data || []).filter((link) => link.visibility === 'public' && link.page?.is_live && !link.page.is_paused).map((link) => String(link.catalog_item_id)));
+}
+
 /** Everything these days' prices are compared with, read now: a function (option, day) → where it stands. */
 async function read(days) {
   const items = await itemsOf([...new Set(days.flatMap((day) => (day.price_options || []).map((o) => o.usual_item_id)).filter(Boolean).map(String))]);
   // Who is looking matters for the way there, not for the price.
-  const booked = await serviceBooking.attachBooking([...items.values()], {});
+  const [booked, open] = await Promise.all([serviceBooking.attachBooking([...items.values()], {}), openOnline([...items.keys()])]);
+  // Without its booking page a price that is paid whole online would get tax on top, and a saving that isn't there.
+  if (booked.some((item) => open.has(String(item.id)) && !item.book_url)) throw store.unavailable('usual_booking', new Error('booking pages unread'));
   const known = new Map(booked.map((item) => [String(item.id), item]));
   return (option, day) => stateOf(option, day, known);
 }
@@ -131,21 +145,23 @@ function saving(option, day, stand) {
 
 // ── By itself ──────────────────────────────────────────────────
 
-/** The visit by itself for one price option, or for the work as a whole. */
-function way(day, option, stand, crewName) {
-  const now = option ? stand(option, day) : null;
+/** The visit by itself for one price option, or for the work as a whole. `more`: what a home asked for beyond the listed price: then nobody knows its total. */
+function way(day, option, stand, crewName, more = null) {
+  const now = option && !more ? stand(option, day) : null;
   const same = now && ['shown', 'not_lower'].includes(now.state) && now.cents ? now : null;
   const ahead = day.service_date >= rules.todayIn(day.timezone);
   const dateText = ahead ? rules.formatDay(day.service_date) : null;
   const service = (rules.SERVICES[day.service] || rules.SERVICES.other).label;
-  const what = [service, option?.label].filter(Boolean).join(', ');
+  const what = [service, option?.label, ...(more || [])].filter(Boolean).join(', ');
+  // Which kind of home a price is for, where the day has several.
+  const kind = option && (day.price_options || []).length > 1 ? `${option.label}: ` : '';
   const path = same?.item.book_url ? `${new URL(same.item.book_url).pathname}${ahead ? `?preferredDay=${day.service_date}` : ''}` : null;
   // The booking page names the catalog price alone: said here how the two belong together.
   const plus = same && same.cents > same.item.price_cents ? `: ${m(same.item.price_cents)} and tax` : same?.with_tax ? ', tax included' : '';
-  const price = same ? `${m(same.cents)} by itself${plus}. ` : '';
+  const price = same ? `${kind}${m(same.cents)} by itself${plus}. ` : '';
   return {
     kind: path ? 'book' : 'ask', label: path ? 'Book it by itself' : 'Ask about a visit by itself',
-    text: `${price}${path ? `Pick a time with ${crewName}.` : `Write to ${crewName}.`} Nothing is booked yet.`, total_cents: same ? same.cents : null, path,
+    text: `${price}${path ? `Pick a time with ${crewName}${dateText ? `, around ${dateText} if you like` : ''}.` : `Write to ${crewName}.`} Nothing is booked yet.`, total_cents: same ? same.cents : null, path,
     // Also beside a booking page: where that can't be opened, the question can.
     words: `Hi! Could you do this by itself, without the Crew Day? ${what}${dateText ? `, around ${dateText}` : ''}.`,
     business_user_id: day.business_user_id, item_id: same?.item.id || null, date: ahead ? day.service_date : null, date_text: dateText,
@@ -185,18 +201,23 @@ async function forInvitation(day, { facts, viewer = {}, taking, lowest }) {
 
 // A home that has no visit on this day: it waits, was turned down, or its day fell short or was called off.
 const WITHOUT = ['waitlisted', 'declined', 'cancelled'];
-/** For a home's own page: { compare, by_itself }. Beside a listed price that it hasn't accepted yet, and once it has no visit. */
+/** For a home's own page: { compare, by_itself }. Beside a price that it hasn't accepted yet, and once it has no visit. The comparison only for the listed price while the day takes homes. */
 async function forVisit(booking, day, { facts, taking }) {
   const none = { compare: null, by_itself: null };
-  const pricing = booking.status === 'price_offered' && taking && booking.line_items.every((item) => item.kind !== 'quote') && !booking.add_on_ids.length;
-  const without = WITHOUT.includes(booking.status) && booking.cancelled_by !== 'household';
-  if (!pricing && !without) return none;
+  const items = booking.line_items || [];
+  const listed = items.every((item) => item.kind === 'option') && !(booking.add_on_ids || []).length;
+  const offered = booking.status === 'price_offered';
+  const without = WITHOUT.includes(booking.status) && booking.cancelled_by !== 'household' && !rules.workDone(booking);
+  if (!offered && !without) return none;
+  const pricing = offered && taking && listed;
   return await quietly('visit', day, async () => {
     const option = (day.price_options || []).find((o) => o.id === booking.option_id) || null;
     const [stand, goes, rowsOf] = await Promise.all([read([day]), mayGo(day, facts, { userId: booking.household_user_id }), pricing ? store.bookingsByDay([day.id]) : null]);
+    const rows = rowsOf?.get(String(day.id)) || [];
     // The price it was given may be older than the list's.
-    const same = pricing && option?.price_cents === booking.price_cents && !publicly.isFull(day, rowsOf.get(String(day.id)) || []);
-    return { compare: same ? saving(option, day, stand) : null, by_itself: goes ? way(day, option, stand, facts.name) : null };
+    const same = pricing && option?.price_cents === booking.price_cents && !publicly.isFull(day, rows) && publicly.forNew(day, rows).key !== 'closed';
+    const more = listed ? null : (day.add_ons || []).filter((one) => (booking.add_on_ids || []).includes(one.id)).map((one) => one.label);
+    return { compare: same ? saving(option, day, stand) : null, by_itself: goes ? way(day, option, stand, facts.name, more) : null };
   }) || none;
 }
 

@@ -151,7 +151,7 @@ async function invitation(code, user = null) {
     viewer = { role: crew ? 'crew' : mine.length ? 'household' : 'none', booking_id: mine[0]?.id || null, booking_ids: mine.map((b) => b.id) };
   }
   const [title, body] = CLOSED_WORDS[status] || [];
-  const both = await compare.forInvitation(day, { facts, viewer: { userId: user?.id, ofCrew: viewer?.role === 'crew' }, taking: status === 'open' && !pilot.takesNone(day), lowest: priceFrom(day) });
+  const both = await compare.forInvitation(day, { facts, viewer: { userId: user?.id, ofCrew: viewer?.role === 'crew' }, taking: status === 'open' && publicly.forNew(day, rows).key !== 'closed', lowest: priceFrom(day) });
   return {
     // When a minimum was reached is a sign of the last home that came: said at the fixed times too.
     ...offer(day, both.seen), confirmed: publicly.goesAhead(day, publicly.lastTime(day.timezone)), availability: status, standing: standingForNew(day, rows),
@@ -252,7 +252,7 @@ async function householdPage(booking, given = null) {
   // While a card is asked at the truck there is no visit, and nothing here says that there is.
   const reserved = !rules.asking(booking) && (isCommitted(booking) || booking.status === 'refunded' || rules.doneFree(booking));
   const live = rules.LIVE.includes(booking.status);
-  const both = await compare.forVisit(booking, day, { facts, taking: taking && !pilot.takesNone(day) });
+  const both = await compare.forVisit(booking, day, { facts, taking });
   // What was let go is only said once the payment company says so.
   if (again.payOf(booking) && booking.status === 'payment_failed') booking.holds_gone = await money.holdsGone(booking.id).catch(() => false); // eslint-disable-line no-param-reassign
   return {
