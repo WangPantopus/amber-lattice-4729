@@ -77,11 +77,13 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   }, [code]);
   const working = useRef(false);
   working.current = Boolean(busy) || sheet !== null;
+  /** The request itself isn't there for this person any more. */
+  const over = useCallback(() => { setPage(null); setGone("This request isn't open to you any more. It may have ended, or been taken back."); }, [setPage]);
   const read = useCallback(() => {
     if (working.current) return;
     const turn = begin();
-    crewDays.readRequest(id).then((now) => { if (!working.current) turn.show(now); }).catch((error) => { if (!turn.wanted()) return; if (apiError(error).status === 404) { setPage(null); setGone("This request isn't open to you any more. It may have ended, or been taken back."); } else setGone((was) => was || apiError(error).message); });
-  }, [id, begin]);
+    crewDays.readRequest(id).then((now) => { if (!working.current) turn.show(now); }).catch((error) => { if (!turn.wanted()) return; if (apiError(error).status === 404) over(); else setGone((was) => was || apiError(error).message); });
+  }, [id, begin, over]);
   useEffect(() => {
     window.scrollTo({ top: 0 });
     read();
@@ -101,8 +103,8 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
       if (done) toast.success(done);
     } catch (error) {
       setProblem(apiError(error).message);
-      // Somebody else was first, or its time ran out: what stands now is shown under the words.
-      if (apiError(error).status === 409) { setSheet(null); crewDays.readRequest(id).then(setPage).catch(() => {}); }
+      // Somebody else was first, its time ran out, or the offer isn't there for this home any more: what stands now is shown under the words.
+      if ([404, 409].includes(apiError(error).status ?? 0)) { setSheet(null); crewDays.readRequest(id).then(setPage).catch((again) => { if (apiError(again).status === 404) over(); }); }
     }
     setBusy('');
   };
