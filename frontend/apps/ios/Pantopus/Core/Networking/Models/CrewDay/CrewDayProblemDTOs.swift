@@ -14,7 +14,7 @@ struct CrewDayProblemDTO: Decodable, Hashable {
         @Kept var id: String
         /// `finish`, `lower_price` or `explain`.
         @Kept var kind: String
-        /// `open`, `accepted`, `declined` or `replaced`.
+        /// `open`, `accepted`, `declined` or `replaced`; for the crew also `checking` and `no_cover`, before the household is asked.
         @Kept var status: String
         /// The whole visit's new total; zero is a real answer.
         @KeptPart var totalCents: Int?
@@ -37,6 +37,42 @@ struct CrewDayProblemDTO: Decodable, Hashable {
             case youKeepCents = "you_keep_cents"
             case visitText = "visit_text"
             case answerByText = "answer_by_text"
+        }
+    }
+
+    /// When a crew may come back, and the hours it begins with. `text`: which times the household is asked about at once.
+    struct ReturnDays: Decodable, Hashable {
+        /// One day it can be, with the hours that day takes.
+        struct Day: Decodable, Hashable {
+            @Kept var date: String
+            @Kept var windowStart: String
+            @Kept var windowEnd: String
+            @Kept var hoursText: String
+            /// False: Pantopus is asked first, and then the household.
+            @Kept var atOnce: Bool
+
+            private enum CodingKeys: String, CodingKey {
+                case date
+                case windowStart = "window_start"
+                case windowEnd = "window_end"
+                case hoursText = "hours_text"
+                case atOnce = "at_once"
+            }
+        }
+
+        @Kept var first: String
+        /// The last day there is.
+        @Kept var until: String
+        @KeptPart var windowStart: String?
+        @KeptPart var windowEnd: String?
+        @KeptPart var text: String?
+        /// Empty from a server whose hours are the same every day.
+        @KeptList var dates: [Day]
+
+        private enum CodingKeys: String, CodingKey {
+            case first, until, text, dates
+            case windowStart = "window_start"
+            case windowEnd = "window_end"
         }
     }
 
@@ -108,6 +144,7 @@ struct CrewDayProblemDTO: Decodable, Hashable {
     @KeptPart var outcomeText: String?
     @KeptPart var offer: Offer?
     @KeptPart var returning: Return?
+    @KeptPart var returnDays: ReturnDays?
     @KeptList var history: [Entry]
     @KeptPart var can: Can?
     /// Where the money stands, in one line.
@@ -139,6 +176,7 @@ struct CrewDayProblemDTO: Decodable, Hashable {
         case kindLabel = "kind_label"
         case outcomeText = "outcome_text"
         case returning = "return"
+        case returnDays = "return_days"
         case moneyText = "money_text"
     }
 }
