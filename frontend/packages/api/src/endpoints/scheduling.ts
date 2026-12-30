@@ -828,6 +828,19 @@ export function openMyBooking(id: string) {
   return post<{ manageToken: string }>(`${BASE}/my-bookings/${encodeURIComponent(id)}/manage`);
 }
 
+/** A private shortcut to a public host choice. No customer or booking ID is needed by the picker. */
+export function sameProviderFor(id: string) {
+  return get<{ option: {
+    booking_id: string;
+    updated_at: string;
+    page_slug: string;
+    event_type_id: string;
+    service_slug: string;
+    host_id: string;
+    host_name: string;
+  } | null }>(`${BASE}/my-bookings/${encodeURIComponent(id)}/same-provider`);
+}
+
 // ─── Home: find-a-time, who's-free ──────────────────────────
 
 export function getFindATime(
