@@ -620,9 +620,10 @@ async function offerReminder(request, offer) {
   if (request.created_by) await people([request.created_by], { type: visit('offer'), title: 'An offer is waiting for you', body: `It ends ${by(offer.expires_at, request)}. You choose first; after a while any interested home can.`, link: requestLink(request), metadata: { request_id: request.id, offer_id: offer.id }, key: `crew-day-offer-reminder:${offer.id}`, why: ASKED });
 }
 /** Staff tells every home of a street that nobody has offered a day yet. It changes nothing. */
-async function noCrewYet(request, others, { title, body }) {
+/** `mail`: not again each week, when only the time went by. */
+async function noCrewYet(request, others, { title, body, mail = true }) {
   const shared = { type: visit('request_question'), title, body, link: requestLink(request), button: 'Open your request', metadata: { request_id: request.id }, facts: [request.title] };
-  if (request.created_by) await people([request.created_by], { ...shared, mail: true, why: ASKED });
+  if (request.created_by) await people([request.created_by], { ...shared, mail, why: ASKED });
   await people(others, { ...shared, push: false, why: JOINED });
 }
 /** The offer's own crew: whoever sets up its days. */

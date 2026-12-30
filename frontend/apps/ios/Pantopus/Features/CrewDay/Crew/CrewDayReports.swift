@@ -154,6 +154,13 @@ final class CrewDayReports {
         return true
     }
 
+    /// Somebody was hurt, and the server isn't known to have heard of it, or refused it. Worth a word before a chosen sign-out
+    /// deletes it: "Pantopus hasn't heard yet that someone was hurt." Asks nobody but this phone.
+    func holdsUnsentHurt() -> Bool {
+        readWhatWasLocked()
+        return stops.mine.contains { $0.reason == .hurt }
+    }
+
     // MARK: Sending it
 
     /// The worker finished it: it goes now, or as soon as it can.

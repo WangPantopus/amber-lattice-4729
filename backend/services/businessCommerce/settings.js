@@ -42,6 +42,9 @@ const CAP_MAX = 20000;
 const MONEY_KEYS = ['tax_rate_bps', 'prepaid_enabled', 'auto_accept_prepaid'];
 const PHONE = /^\+[1-9]\d{7,14}$/;
 const SCHEDULE_DAYS_MAX = 14;
+const DAY_MINUTES = 24 * 60;
+// A shop that packs on Saturday can stop on Tuesday. Less than the 5 days a card hold is given (pickupSlots.js).
+const NOTICE_MAX = 4 * DAY_MINUTES;
 const SLOT_INTERVALS = [15, 30, 60];
 
 const fail = (status, code, error, extra = {}) => Object.assign(new Error(error), { statusCode: status, code, ...extra });
@@ -76,7 +79,7 @@ function resolve(raw) {
       ? stored.sms_alert_phone_e164 : null,
     scheduled_pickup_enabled: bool('scheduled_pickup_enabled'),
     max_schedule_days: whole('max_schedule_days', 1, SCHEDULE_DAYS_MAX),
-    min_schedule_lead_minutes: whole('min_schedule_lead_minutes', 15, 1440),
+    min_schedule_lead_minutes: whole('min_schedule_lead_minutes', 15, NOTICE_MAX),
     slot_interval_minutes: SLOT_INTERVALS.includes(stored.slot_interval_minutes) ? stored.slot_interval_minutes : DEFAULTS.slot_interval_minutes,
     max_orders_per_slot: wholeIn(stored.max_orders_per_slot, 1, 100) ? stored.max_orders_per_slot : null,
   };
@@ -190,7 +193,7 @@ const CHECKS = {
   sms_alert_phone_e164: (v) => v === null || (typeof v === 'string' && PHONE.test(v)) || 'Enter the phone number with its country code, like +13605550123.',
   scheduled_pickup_enabled: (v) => typeof v === 'boolean' || 'Choose on or off.',
   max_schedule_days: (v) => wholeIn(v, 1, SCHEDULE_DAYS_MAX) || `People can order 1 to ${SCHEDULE_DAYS_MAX} days ahead.`,
-  min_schedule_lead_minutes: (v) => wholeIn(v, 15, 1440) || 'The notice you need can be 15 minutes to 24 hours.',
+  min_schedule_lead_minutes: (v) => wholeIn(v, 15, NOTICE_MAX) || 'The notice you need can be 15 minutes to 4 days.',
   slot_interval_minutes: (v) => SLOT_INTERVALS.includes(v) || 'Pickup times can be 15, 30 or 60 minutes apart.',
   max_orders_per_slot: (v) => v === null || wholeIn(v, 1, 100) || 'Orders for one pickup time can be 1 to 100, or no limit.',
   pause_minutes: (v) => [0, 30, 60, 'rest_of_day'].includes(v) || 'Pause for 30 minutes, an hour or the rest of the day.',
@@ -246,6 +249,12 @@ async function patch(businessUserId, body, perms) {
     const field = keys.find((key) => ['ordering_enabled', 'pay_at_pickup_enabled', 'prepaid_enabled'].includes(key)) || 'ordering_enabled';
     throw invalid(field, payoutReady ? 'Keep card payments or pay at pickup on to take orders.'
       : 'Keep pay at pickup on to take orders, or finish setting up payouts for card payments.');
+  }
+  // With more notice than people may order ahead there would be no pickup time left to choose, and no word of why.
+  if (next.scheduled_pickup_enabled && ['scheduled_pickup_enabled', 'max_schedule_days', 'min_schedule_lead_minutes'].some((key) => keys.includes(key))
+    && next.min_schedule_lead_minutes >= next.max_schedule_days * DAY_MINUTES) {
+    throw invalid(keys.includes('max_schedule_days') ? 'max_schedule_days' : 'min_schedule_lead_minutes',
+      'Let people order more days ahead than the notice you need, or no pickup time is left to choose.');
   }
   const changed = Object.keys(next).filter((key) => next[key] !== before[key]);
   if (changed.length) {
