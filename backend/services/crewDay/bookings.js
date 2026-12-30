@@ -452,13 +452,18 @@ async function details(bookingId, who, body = {}) {
   return applyDetails(day, booking, who, await detailsFrom(day, body, booking.household_user_id, Boolean(booking.address_line) && !body.address && !body.home_id));
 }
 
-/** PUT /bookings/:id/photos { photo_paths }: up to three photos that help the crew price the home. */
-async function requestPhotos(bookingId, who, paths) {
+/**
+ * PUT /bookings/:id/photos { photo_paths, covered? }: up to three photos that help the crew price the home. `covered`: a new one only takes the place
+ * of the same photo without what was covered, so it doesn't answer a crew that asked for one more. With another new one beside it, it does.
+ */
+async function requestPhotos(bookingId, who, paths, covered = false) {
   const { booking } = await householdBooking(bookingId, who);
   if (!rules.LEAVABLE.includes(booking.status)) throw new CrewDayError(409, 'NOT_EDITABLE', "Photos can't be added now.");
   const valid = require('./photos').validPaths(booking, 'request', paths, { min: 0, max: 3 });
   if (!valid) throw invalid('Add up to three photos.', 'photo_paths');
-  return transition(booking, [booking.status], { request_photo_paths: valid, ...asks.withPhotos(booking, valid) });
+  const had = booking.request_photo_paths || [];
+  const onlyCovered = covered && valid.filter((path) => !had.includes(path)).length <= had.filter((path) => !valid.includes(path)).length;
+  return transition(booking, [booking.status], { request_photo_paths: valid, ...(onlyCovered ? {} : asks.withPhotos(booking, valid)) });
 }
 
 /** POST /bookings/:id/share-address { on }: whether the crew may read the address while it works out this home's price. */

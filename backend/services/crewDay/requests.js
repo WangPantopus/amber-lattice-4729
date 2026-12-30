@@ -287,22 +287,22 @@ function waitingText(request, crew, story, offers = []) {
   return ['Looking for a crew', "No crew near you does this on Pantopus yet. We're looking for one, and any that joins will hear about your street."];
 }
 
-/** A request as its household sees it. `crew` and `day`: who was asked, and the day that answered it. */
-function card(request, crew = null, day = null, story = noStory(), { offers = [], homes = 1, no = null } = {}) {
+/** A request as its household sees it. `crew` and `day`: who was asked, and the day that answered it. `apart`: a day this person can't book (./streetBlocks.js), so it isn't linked. */
+function card(request, crew = null, day = null, story = noStory(), { offers = [], homes = 1, no = null, apart = false } = {}) {
   // Its day was called off: it is waiting again (the clock says so on the row within minutes).
   const again = request.status === 'offer_ready' && day?.status === 'cancelled';
   const [waiting, next] = again ? ['Looking again', "That day was called off. We'll tell you when another one opens."]
-    : request.status === 'requested' ? waitingText(request, crew, story, offers) : [];
+    : request.status === 'requested' ? waitingText(request, crew, story, offers) : apart ? [null, 'You can ask for a day of your own.'] : [];
   // Ended by nobody: no crew came, or the one asked never answered.
   const unanswered = crew ? 'No answer' : 'No crew this time';
-  const status = { requested: waiting, offer_ready: again ? waiting : 'Your day is open', no_crew: request.reviewed_by ? "Can't make it this time" : unanswered }[request.status];
+  const status = { requested: waiting, offer_ready: again ? waiting : apart ? 'This street has its day' : 'Your day is open', no_crew: request.reviewed_by ? "Can't make it this time" : unanswered }[request.status];
   return {
     id: request.id, title: request.title, service: request.service, service_label: (rules.SERVICES[request.service] || rules.SERVICES.other).label,
     street_label: request.street_label, city: request.city, state: request.state, months: request.request_months || [], note: request.request_note,
     // The line under the state: the crew's own words once answered; before that, what happens next.
     status: again ? 'requested' : request.status, status_text: status, answer_note: next || request.review_note, answered_at: request.reviewed_at, created_at: request.created_at,
     crew: crew ? store.publicCrew(crew) : null,
-    offer: day && ['open', 'in_progress'].includes(day.status) ? { crew_day_id: day.id, code: day.share_code, title: day.title } : null,
+    offer: day && !apart && ['open', 'in_progress'].includes(day.status) ? { crew_day_id: day.id, code: day.share_code, title: day.title } : null,
     neighbors: request.pilot?.neighbors === true, fit: request.pilot?.fit || {}, homes_text: interest.bandText(homes), offers, last_no: request.status === 'requested' ? no : null, months_text: interest.monthsText(request.request_months),
     ends_text: request.status === 'requested' && endsAt(request) ? `Ends ${rules.formatDay(endsAt(request).toISODate())}` : null,
     can: {
@@ -784,7 +784,7 @@ async function pages(list, userId) {
   }
   // Each request as this person reads it: crews across a block, and what they offered, aren't there.
   const everyOffer = [...offers.values()].flat();
-  const blocks = await streetBlocks.between([...streetBlocks.peopleOf(everyOffer, [...rows.values()].flat(), userId), ...[...pools.values()].flatMap((one) => [...one.yeses.values()].flat().map((yes) => yes.user_id))], [...everyOffer.map((o) => o.business_user_id), ...[...stories.values()].flatMap((story) => [...story.told, ...story.passed, ...story.started.keys()])]);
+  const blocks = await streetBlocks.between([...streetBlocks.peopleOf(everyOffer, [...rows.values()].flat(), userId), ...[...pools.values()].flatMap((one) => [...one.yeses.values()].flat().map((yes) => yes.user_id))], [...everyOffer.map((o) => o.business_user_id), ...[...dayOf.values()].map((day) => day.business_user_id), ...[...stories.values()].flatMap((story) => [...story.told, ...story.passed, ...story.started.keys()])]);
   const streets = new Map(list.map((r) => { const id = String(r.id); return [id, streetBlocks.forPerson({ request: r, offers: offers.get(id), rows: rows.get(id), story: stories.get(id), viewer: userId, blocks })]; }));
   for (const [id, one] of pools) one.yeses = pool().standingYeses(one.yeses, new Map(offers.get(id).map((o) => [String(o.id), o.business_user_id])), blocks, { viewer: userId, timezone: list.find((r) => String(r.id) === id).timezone });
   const [facts, nos, untaxed] = await Promise.all([store.crewFacts([...list.map((r) => r.business_user_id), ...[...offers.values()].flat().map((o) => o.business_user_id)]), offersOf.lastNo(ids, new Map([...streets].map(([id, street]) => [id, street.offers]))), offersOf.untaxedOf(everyOffer)]);
@@ -796,7 +796,8 @@ async function pages(list, userId) {
     const own_ = street.rows.filter((row) => String(row.user_id) === String(userId));
     const fit = (starter ? r.pilot?.fit : own_[0]?.fit) || null;
     const shown = require('./beside').withPrices(r, offersOf.forHomes(r, street.offers, facts, { starter, rows: own_, everyone: street.rows, asked: again, untaxed, paid, starterKey: keys.get(id), busy: street.busy, pooled: pools.get(id) || null }), street.offers, fit);
-    const whole = card(r, facts.get(String(r.business_user_id)) || null, dayOf.get(String(r.fulfilled_by)) || null, { ...street.story, again: street.lifted || street.story.again }, { offers: shown, homes: interest.homesOf([r], interest.seenRows(r, rows), keys).size, no: nos.has(id) ? offersOf.forHomesNo(nos.get(id), r, facts) : null });
+    const its = dayOf.get(String(r.fulfilled_by)) || null;
+    const whole = card(r, facts.get(String(r.business_user_id)) || null, its, { ...street.story, again: street.lifted || street.story.again }, { apart: Boolean(its) && blocks.has(userId, its.business_user_id), offers: shown, homes: interest.homesOf([r], interest.seenRows(r, rows), keys).size, no: nos.has(id) ? offersOf.forHomesNo(nos.get(id), r, facts) : null });
     const point = starter || !own_[0] ? { latitude: r.center_latitude, longitude: r.center_longitude } : { latitude: own_[0].latitude, longitude: own_[0].longitude };
     // A page without them is a page all the same.
     whole.alternatives = await alternativesFor(r, { point, userId, months: starter ? r.request_months : own_[0]?.months || ['any'], whole: starter ? whole : { can: {} }, offers: shown }).catch(() => []);
