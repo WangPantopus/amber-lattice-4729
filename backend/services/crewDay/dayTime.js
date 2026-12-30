@@ -33,13 +33,17 @@ function layout(rows, day, busy, now) {
     if (b.started_at) {
       from = at(b.started_at);
       to = done && b.done_at ? Math.max(from, at(b.done_at)) : Math.max(from + needs, now ?? 0);
+    } else if (done && b.done_at && DateTime.fromISO(b.done_at, { zone: day.timezone }).toISODate() === b.service_date) {
+      // Reported, and never started in the app: only that moment is known, and no length is made up for it.
+      from = at(b.done_at);
+      to = from;
     } else {
       if (!done && now !== null) from = Math.max(from, now);
       if (told === null) for (const job of busy) if (from < job.to && from + needs > job.from) from = job.to;
       to = from + needs;
     }
     cursor = Math.max(cursor, to);
-    return { b, from, to, done, begun: Boolean(b.started_at) };
+    return { b, from, to, done, begun: Boolean(b.started_at) || done };
   });
 }
 
@@ -97,6 +101,8 @@ function routeTime(date, rows, day, { taking, places, joining = null, shortText 
       cards_text: `${rows.filter((b) => b.hold_state === 'placed' || rules.workDone(b)).length} of ${rows.length}`,
       ...(own ? newHomes(day, { joining: over ? null : joining, taking: taking && !over, places, longest: short ? 0 : Math.max(0, ...ahead) }) : { new_homes_text: null, note: null }),
     },
+    // The longest stretch in one piece, for ./grow.js: a home has to fit into it whole.
+    longest: short ? 0 : Math.max(0, ...ahead),
     homes: new Map(stops.map((s) => [s.b.id, { minutes: planned(s.b, day), about_text: s.done || s.begun || s.b.status === 'on_the_way' || over ? null : `About ${clock(Math.round(s.from / 5) * 5)}` }])),
   };
 }

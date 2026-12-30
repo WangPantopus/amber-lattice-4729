@@ -115,6 +115,7 @@ fun OrderTrackerScreen(
                         Tracker(
                             order = order,
                             cancelling = ui.cancelling,
+                            renewingCode = ui.renewingCode,
                             help = { OrderHelp(order, help, onWrite) },
                             actions =
                                 OrderTrackerActions(
@@ -133,6 +134,7 @@ fun OrderTrackerScreen(
                                         }
                                     },
                                     cancel = viewModel::cancel,
+                                    newCode = viewModel::renewCode,
                                     review = {
                                         val about = order.review
                                         order.business?.let { if (about != null) review.open(it.id, about) else onOpenBusiness(it.id) }
@@ -171,6 +173,8 @@ internal data class OrderTrackerActions(
     val review: () -> Unit,
     val again: () -> Unit,
     val openBusiness: () -> Unit,
+    /** A new pickup code. */
+    val newCode: () -> Unit,
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -178,6 +182,7 @@ internal data class OrderTrackerActions(
 private fun Tracker(
     order: BuyerOrderDto,
     cancelling: Boolean,
+    renewingCode: Boolean,
     actions: OrderTrackerActions,
     help: @Composable () -> Unit = {},
 ) {
@@ -198,11 +203,12 @@ private fun Tracker(
                         .filterNot { it.isNullOrBlank() }
                         .joinToString(" · ")
                         .ifEmpty { "This order is closed." },
-                tone = CommerceTone.Bad,
+                tone = if (order.isUnconfirmed) CommerceTone.Plain else CommerceTone.Bad,
                 modifier = Modifier.testTag("orderTracker.ended"),
             )
         }
-        if (order.status == OrderStatus.COMPLETED) PickedUp(order, actions)
+        PickupCode(order, renewingCode, actions.newCode)
+        if (order.asksHow) PickedUp(order, actions)
         order.business?.let { business ->
             if (order.isOpen) PickupNote(business)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -235,7 +241,7 @@ private fun Tracker(
         }
         if (order.help != null) help()
         ReceiptCard(order)
-        if (!order.isOpen && order.status != OrderStatus.COMPLETED) {
+        if (!order.isOpen && !order.asksHow) {
             CommerceButton(
                 title = "Order again",
                 onClick = actions.again,
@@ -271,6 +277,60 @@ private fun Tracker(
     }
 }
 
+/** Picked up, or closed by the clock where the server still lets them review: they may well have it. */
+private val BuyerOrderDto.asksHow: Boolean get() = status == OrderStatus.COMPLETED && (!isUnconfirmed || canReview == true)
+
+/** The four digits the buyer says at the counter, once the order is ready. The shop types them in and never sees them. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PickupCode(
+    order: BuyerOrderDto,
+    renewing: Boolean,
+    onNew: () -> Unit,
+) {
+    val palette = commercePalette
+    val code = order.pickupCode
+    if (code == null) {
+        if (order.pickupCodeRequired == true && order.status in setOf(OrderStatus.ACCEPTED, OrderStatus.PREPARING)) {
+            Text("Your pickup code shows here once it's ready.", color = palette.textSecondary, fontSize = 14.sp)
+        }
+        return
+    }
+    CommerceCard {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+        ) {
+            Column(modifier = Modifier.align(Alignment.CenterVertically).weight(1f)) {
+                Text("Your pickup code", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("Say it when you collect. The shop types it in.", color = palette.textSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+            }
+            Text(
+                code,
+                color = palette.text,
+                fontSize = 36.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 5.sp,
+                maxLines = 1,
+                softWrap = false,
+                modifier =
+                    Modifier
+                        .align(Alignment.CenterVertically)
+                        .testTag("orderTracker.pickupCode")
+                        .semantics { contentDescription = "Pickup code ${code.toList().joinToString(" ")}" },
+            )
+        }
+        CommerceButton(
+            title = "Did someone else see it? Get a new code",
+            onClick = onNew,
+            style = CommerceButtonStyle.Outline,
+            loading = renewing,
+            modifier = Modifier.fillMaxWidth().testTag("orderTracker.newPickupCode"),
+        )
+    }
+}
+
 /** What the counter looks for: the code, whose it is, and whether it is paid. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -291,7 +351,7 @@ private fun Pass(order: BuyerOrderDto) {
     ) {
         Column {
             // Only an order still to be picked up is shown to anybody.
-            val toShow = order.step != null && order.status != OrderStatus.COMPLETED
+            val toShow = order.step != null && order.status != OrderStatus.COMPLETED && order.pickupCodeRequired != true
             Text(
                 if (toShow) "Show at the counter" else "Pickup order",
                 color = palette.textSecondary,
@@ -434,7 +494,7 @@ private fun PickedUp(
     actions: OrderTrackerActions,
 ) {
     CommerceBanner(
-        title = "Picked up! How was ${order.businessName}?",
+        title = (if (order.isUnconfirmed) "" else "Picked up! ") + "How was ${order.businessName}?",
         text =
             when {
                 order.canReview != true -> "Thanks for ordering."
