@@ -11,7 +11,7 @@
  * customer as its person and the shop as its subject. It waits until `due_at`, an hour before the shop is paid out.
  *
  *   outcome: { order_id, state: told|asked|taken_back|declined|timed_out|refunded|ended, asks, reason, words, asked_at,
- *              told: { reason, words, at }, note, answered_by, answered_at, reminded_at, failed_told, ended: dispute|paid_out,
+ *              missing: [{ line, quantity }], told: { reason, words, at, missing? }, note, answered_by, answered_at, reminded_at, failed_told, ended: dispute|paid_out,
  *              paying: { key, by, at } }
  *
  * `paying`: somebody at the shop pressed "Refund" on this request, and Stripe is being asked. Until that is over it can't be taken
@@ -31,6 +31,7 @@ const views = require('./orderViews');
 const returnedRefunds = require('../returnedRefunds');
 
 const delivery = () => require('./deliverySteps');
+const seal = () => require('./deliverySeal');
 
 const KIND = 'refund_ask';
 const SWITCH = 'order_help';
@@ -66,6 +67,9 @@ const DELIVERY_REASONS = [
   ...REASONS.filter((one) => one.key !== 'not_ready'),
 ];
 const reasonsFor = (order) => (delivery().isSent(order) ? DELIVERY_REASONS : REASONS);
+/** As a screen gets them. For a day after a sealed order was delivered, what was missing is chosen from its items
+ * (deliverySeal.js); an app that doesn't know that yet asks its question, as before. */
+const reasonsShown = (order, now) => reasonsFor(order).map((one) => (one.key === 'missing' && seal().reportUntil(order, now) ? { ...one, choose_items: true } : one));
 
 const money = (cents) => shared.money(cents);
 const refuse = (status, code, message) => Object.assign(new Error(message), { statusCode: status, code });
@@ -93,6 +97,9 @@ async function requestsOf(orders) {
   const rows = await shared.readByIds(ids, (some) => supabaseAdmin.from('AgentRequest').select(FIELDS).in('id', some).eq('kind', KIND));
   return new Map(rows.map((row) => [row.outcome.order_id, row]));
 }
+
+/** What the customer said of this order, as it is kept, or null. */
+const outcomeOf = async (order) => (order.customer_user_id ? (await requestsOf([order])).get(order.id)?.outcome || null : null);
 
 /** When the shop is paid out for this payment, in ms: Infinity while it is held, null when that isn't known. */
 function payoutAt(payment) {
@@ -234,7 +241,7 @@ function helpView(order, m, request, { name, zone, now: at, on }) {
   const tell = told || !on ? [] : [button('tell_shop', 'Just let them know')];
   const out = { state, title: null, line: null, facts: [], reasons: [], ask: null, told_line: told ? `${name} has your note` : null, answer_by: null, actions: [] };
   const giftWords = m.gift.last4 ? `gift card ending ${m.gift.last4}` : 'gift card';
-  const choices = (actions) => ({ actions, reasons: actions.some((one) => one.kind !== write.kind) ? reasonsFor(order) : [] });
+  const choices = (actions) => ({ actions, reasons: actions.some((one) => one.kind !== write.kind) ? reasonsShown(order, now) : [] });
   const wayBack = () => {
     // Without a refund of its own (a dispute the bank decided) nobody knows when it went.
     const over = !m.lastBackAt || now - m.lastBackAt > ON_ITS_WAY_MS;
@@ -433,6 +440,25 @@ function reasonFrom(order, body) {
   return { reason: reason.key, words };
 }
 
+/** What they chose as missing, checked against what was brought: { missing: [{ line, quantity }], text }, or null when they chose nothing. */
+async function missingFrom(order, body, now) {
+  if (body?.items === undefined || body.items === null) return null;
+  if (body.reason !== 'missing' || !seal().reportUntil(order, now)) throw refuse(400, 'INVALID_REQUEST', 'Say in your own words what was missing.');
+  const asked = Array.isArray(body.items) ? body.items.slice(0, 50).map((one) => ({ line: String(one?.id || ''), quantity: Number(one?.quantity) })) : [];
+  if (!asked.length || new Set(asked.map((one) => one.line)).size !== asked.length) throw refuse(400, 'INVALID_REQUEST', 'Choose what was missing.');
+  const lines = new Map(((await views.itemsOf([order.id])).get(order.id) || []).map((item) => [item.id, item]));
+  // What the shop left out was never brought, and its money went back already.
+  const out = new Map();
+  for (const one of (order.delivery?.left_out || []).flatMap((entry) => entry.items)) out.set(one.line, (out.get(one.line) || 0) + one.quantity);
+  for (const { line, quantity } of asked) {
+    const brought = (lines.get(line)?.quantity || 0) - (out.get(line) || 0);
+    if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > brought) throw refuse(400, 'INVALID_REQUEST', 'Choose from what was brought.');
+  }
+  // In the order's own order, so that the same choice always reads the same.
+  const missing = [...lines.keys()].flatMap((id) => asked.filter((one) => one.line === id));
+  return { missing, text: `Missing: ${missing.map((one) => `${one.quantity} × ${lines.get(one.line).name_snapshot}`).join(', ')}.` };
+}
+
 /** An order that goes to an address keeps it while its money is asked back (orderAddress.js). Every other order: nothing. */
 async function holdAddress(order, on) {
   if (!order?.address_sealed || (order.address_holds || []).includes('return') === on) return;
@@ -462,7 +488,12 @@ async function save(order, request, changes) {
  * message }; the route answers with the order as it stands.
  */
 async function ask(order, body) {
-  const { reason, words } = reasonFrom(order, body);
+  const said = reasonFrom(order, body);
+  const chosen = await missingFrom(order, body, Date.now());
+  const { reason } = said;
+  const own = chosen && typeof body.words === 'string' ? body.words.trim() : '';
+  const words = chosen ? [chosen.text, own].filter(Boolean).join(' ') : said.words;
+  const missing = chosen?.missing;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const now = Date.now();
     const { m, request, state } = await standing(order, now);
@@ -475,9 +506,9 @@ async function ask(order, body) {
         throw ALREADY_ASKED();
       }
       if (state !== 'can_ask') throw CANT_ASK_NOW();
-      const { note: _note, reminded_at: _reminded, paying: _paying, ...kept } = outcome;
+      const { note: _note, reminded_at: _reminded, paying: _paying, missing: _missing, ...kept } = outcome;
       if (await save(order, request, { status: 'waiting', due_at: new Date(answerBy(m, now)).toISOString(), closed_at: null,
-        outcome: { ...kept, state: 'asked', asks: (outcome.asks || 0) + 1, reason, words, asked_at: at } })) {
+        outcome: { ...kept, state: 'asked', asks: (outcome.asks || 0) + 1, reason, words, asked_at: at, ...(missing ? { missing } : {}) } })) {
         await changed(order);
         await tellShop(order, { title: 'A refund was asked for', key: `asked:${(outcome.asks || 0) + 1}` });
         return;
@@ -488,7 +519,7 @@ async function ask(order, body) {
         throw ALREADY_ASKED();
       }
       if (!['can_ask', 'support', 'tell_only'].includes(state)) throw CANT_ASK_NOW();
-      if (await save(order, request, { status: 'done', closed_at: at, outcome: { ...outcome, state: outcome.state || 'told', told: { reason, words, at } } })) {
+      if (await save(order, request, { status: 'done', closed_at: at, outcome: { ...outcome, state: outcome.state || 'told', told: { reason, words, at, ...(missing ? { missing } : {}) } } })) {
         await changed(order);
         await tellShop(order, { title: 'A customer wrote about an order', key: 'told' });
         return;
@@ -784,4 +815,4 @@ async function runOrderHelp({ now = Date.now() } = {}) {
   return { open: rows.length, failed };
 }
 
-module.exports = { KIND, REASONS, isOn, mayUse, forBuyer, forShop, ask, takeBack, decline, startRefund, stopRefund, waitingUntil, waitingOf, answersFor, waitingAt, countWords, runOrderHelp, moneyIsOpen };
+module.exports = { KIND, REASONS, isOn, mayUse, forBuyer, forShop, ask, takeBack, decline, startRefund, stopRefund, waitingUntil, waitingOf, answersFor, waitingAt, countWords, runOrderHelp, moneyIsOpen, outcomeOf };
