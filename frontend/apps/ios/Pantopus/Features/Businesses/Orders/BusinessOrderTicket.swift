@@ -38,6 +38,9 @@ struct BusinessOrderTicket: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             head
+            if let side = order.carSide, order.status.isOpen {
+                BusinessOrderCarSide(side: side, firstName: order.customer.firstName)
+            }
             lines
             if let note = order.customerNote, !note.isEmpty {
                 Text("\u{201C}\(note)\u{201D}")

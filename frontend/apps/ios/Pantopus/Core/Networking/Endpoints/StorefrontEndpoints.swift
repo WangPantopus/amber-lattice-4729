@@ -76,6 +76,17 @@ public enum StorefrontEndpoints {
         Endpoint(method: .post, path: "/api/orders/\(orderId)/pickup-code")
     }
 
+    /// `POST /api/orders/:orderId/here` — at the car, once the order is ready; what the shop should look for goes along. Route
+    /// `backend/routes/businessOrders.js` (buyerRouter).
+    static func sayHere(orderId: String, word: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/orders/\(orderId)/here", body: CarSideWordBody(word: word))
+    }
+
+    /// `POST /api/orders/:orderId/not-here` — tapped too early. Route `backend/routes/businessOrders.js` (buyerRouter).
+    public static func takeBackHere(orderId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/orders/\(orderId)/not-here")
+    }
+
     /// `GET /api/me/coupons?business_id=&usable=1` — the coupons the person or their home saved from this business
     /// that can be used now. Route `backend/routes/savedCoupons.js`.
     public static func usableCoupons(businessId: String) -> Endpoint {

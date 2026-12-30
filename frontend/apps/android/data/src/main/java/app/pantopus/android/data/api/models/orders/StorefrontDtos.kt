@@ -30,6 +30,8 @@ data class StorefrontCommerceDto(
     @Json(name = "accepts_at_once") val acceptsAtOnce: Boolean? = null,
     /** The items, or what of them can be ordered, couldn't be read this time: not a shop with nothing to sell. */
     @Json(name = "catalog_unread") val catalogUnread: Boolean? = null,
+    /** The shop brings orders out to the car, and where to park; null while it doesn't. */
+    @Json(name = "car_side_instructions") val carSideInstructions: String? = null,
 )
 
 /** One pickup window a customer can order for (`GET /api/businesses/:businessId/pickup-slots`). */

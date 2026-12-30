@@ -28,6 +28,8 @@ struct StorefrontSettingsSheet: View {
     @State private var phone: String
     /// Nil on a server without pickup on a later day.
     @State private var schedule: ScheduledPickupSettings?
+    /// Nil on a server that doesn't bring orders out to the car.
+    @State private var carSide: CarSideSettings?
     @State private var takesTableRequests: Bool
     @State private var error: String?
     /// Counted, so that the same refusal twice is shown twice.
@@ -59,6 +61,7 @@ struct StorefrontSettingsSheet: View {
         _texts = State(initialValue: settings.smsAlertEnabled)
         _phone = State(initialValue: settings.smsAlertPhone ?? "")
         _schedule = State(initialValue: settings.scheduledPickup)
+        _carSide = State(initialValue: settings.carSide)
         _takesTableRequests = State(initialValue: settings.tableRequestsOff != true)
     }
 
@@ -111,7 +114,7 @@ struct StorefrontSettingsSheet: View {
             salesTax
             if !isWide { texting }
             tables
-            if let error, !isWide || error != Self.phoneMissing { problem(error) }
+            if let error, !isWide || !Self.saidBeside.contains(error) { problem(error) }
         }
     }
 
@@ -120,6 +123,7 @@ struct StorefrontSettingsSheet: View {
             answering
             gettingReady
             later
+            if error == CarSideSection.parkMissing { problem(CarSideSection.parkMissing) }
             texting
             // Under the number it is about, not at the foot of the other form.
             if error == Self.phoneMissing { problem(Self.phoneMissing) }
@@ -183,6 +187,9 @@ struct StorefrontSettingsSheet: View {
                 schedule: Binding(get: { schedule }, set: { self.schedule = $0 }),
                 canEdit: settings.canEdit
             )
+        }
+        if let carSide {
+            CarSideSection(side: Binding(get: { carSide }, set: { self.carSide = $0 }), canEdit: settings.canEdit)
         }
     }
 
@@ -251,27 +258,11 @@ struct StorefrontSettingsSheet: View {
         }
     }
 
-    @ViewBuilder private var texting: some View {
-        if settings.smsAlertAvailable, settings.canEdit {
-            Section {
-                Toggle("Text me when an order waits", isOn: $texts)
-                    .accessibilityIdentifier("storefrontSettings.texts")
-                if texts {
-                    TextField("+1 360 555 0100", text: $phone)
-                        .keyboardType(.phonePad)
-                        .textContentType(.telephoneNumber)
-                        .accessibilityLabel("Phone number for order texts")
-                        .accessibilityIdentifier("storefrontSettings.phone")
-                }
-            } footer: {
-                Text("One text, two minutes after an order nobody opened. Only your managers see this number.")
-            }
-        }
-    }
-
     // MARK: - Saving
 
     private static let phoneMissing = "Enter the phone number for the texts."
+    /// On a wide sheet these stand under the field they are about, not at the foot of the other form.
+    private static let saidBeside: Set<String> = [phoneMissing, CarSideSection.parkMissing]
     private static let problemID = "storefrontSettings.problem"
 
     private func save() async {
@@ -317,6 +308,15 @@ struct StorefrontSettingsSheet: View {
         if let old = settings.scheduledPickup, let schedule, schedule != old {
             patch.scheduledPickup = .init(from: old, to: schedule)
         }
+        if let old = settings.carSide, let carSide {
+            let parkAt = carSide.parkAt.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !carSide.isOn || !parkAt.isEmpty else {
+                error = CarSideSection.parkMissing
+                return nil
+            }
+            patch.carSideOn = changed(carSide.isOn, from: old.isOn)
+            patch.carParkAt = changed(parkAt, from: old.parkAt)
+        }
         if let wasOff = settings.tableRequestsOff { patch.tableRequestsOff = changed(!takesTableRequests, from: wasOff) }
         return addTexts(to: patch)
     }
@@ -340,6 +340,24 @@ struct StorefrontSettingsSheet: View {
 }
 
 extension StorefrontSettingsSheet {
+    @ViewBuilder private var texting: some View {
+        if settings.smsAlertAvailable, settings.canEdit {
+            Section {
+                Toggle("Text me when an order waits", isOn: $texts)
+                    .accessibilityIdentifier("storefrontSettings.texts")
+                if texts {
+                    TextField("+1 360 555 0100", text: $phone)
+                        .keyboardType(.phonePad)
+                        .textContentType(.telephoneNumber)
+                        .accessibilityLabel("Phone number for order texts")
+                        .accessibilityIdentifier("storefrontSettings.phone")
+                }
+            } footer: {
+                Text("One text, two minutes after an order nobody opened. Only your managers see this number.")
+            }
+        }
+    }
+
     /// A business that works from a home keeps its street to itself, so the pickup words have to say where to come.
     @ViewBuilder private var privateStreet: some View {
         if settings.addressPrivate == true {
@@ -428,6 +446,7 @@ private extension StorefrontSettingsSheet {
             && takesPickupPay == settings.payAtPickupEnabled && acceptsByItself == settings.autoAcceptPrepaid
             && texts == settings.smsAlertEnabled
         return words && switches && prep == settings.defaultPrepMinutes && wait == settings.acceptTimeoutMinutes
-            && schedule == settings.scheduledPickup && takesTableRequests == (settings.tableRequestsOff != true)
+            && schedule == settings.scheduledPickup && carSide == settings
+            .carSide && takesTableRequests == (settings.tableRequestsOff != true)
     }
 }

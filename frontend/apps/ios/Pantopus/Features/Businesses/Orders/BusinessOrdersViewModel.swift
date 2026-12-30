@@ -97,7 +97,7 @@ final class BusinessOrdersViewModel {
         case .scheduled: open.filter { $0.isHeldForLater || ($0.status == .placed && $0.scheduledForAt != nil) }
             .sorted { ($0.scheduledForAt ?? "") < ($1.scheduledForAt ?? "") }
         case .inProgress: open.filter { ($0.status == .accepted || $0.status == .preparing) && !isApart($0) }
-        case .ready: open.filter { $0.status == .ready }
+        case .ready: Self.carsFirst(open.filter { $0.status == .ready })
         case .completed: finished
         case .refundAsks: refundAsks ?? []
         }

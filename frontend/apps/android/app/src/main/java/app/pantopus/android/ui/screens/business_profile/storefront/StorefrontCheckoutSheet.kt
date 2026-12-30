@@ -128,6 +128,7 @@ internal fun StorefrontCheckoutSheet(
             }
             // Of a bag with nothing left to order, no time is asked for.
             if (ui.hasSomething) PickupTimeCard(ui.pickup, enabled = !ui.placing, viewModel = viewModel)
+            CarSideChoice(ui, viewModel::bringToCar)
             BagLines(ui, viewModel, onChooseAgain)
             // A coupon comes off a card order only, so a store that takes no cards has no box for one.
             if (ui.modes?.prepaid != false || ui.bag.offerDeliveryId != null || ui.bag.couponCode != null) CouponCard(ui, viewModel)
@@ -204,7 +205,7 @@ private fun PickupCard(
             preview?.estimatedPrepMinutes?.takeIf { preview.storeOpenNow != false && !ui.pickup.later && !ui.pickup.apart }?.let {
                 Text("Open now · ready in about $it min", color = palette.up, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
-            preview?.pickupInstructions?.takeIf { it.isNotBlank() }?.let {
+            preview?.pickupInstructions?.takeIf { it.isNotBlank() && !ui.goesToCar }?.let {
                 Text(
                     it,
                     color = palette.textStrong,
@@ -491,7 +492,8 @@ private fun PaymentChoice(
             ui.takesPickupPay ->
                 CommerceBanner(
                     title = "Pay at pickup",
-                    text = "No card needed now. You pay ${ui.preview?.totalText ?: "the total"} at the counter.",
+                    text =
+                        "No card needed now. You pay ${ui.preview?.totalText ?: "the total"} ${ui.payAtPickupWhen}.",
                     tone = CommerceTone.Wait,
                     modifier = Modifier.testTag("checkout.payAtPickup"),
                 )
@@ -676,7 +678,7 @@ private fun placeTitle(
         ui.couponOut -> "Review the new total to go on"
         ui.notHere.isNotEmpty() -> "Fix what's marked above to go on"
         ui.pickup.apart || ui.pickup.noneFits -> "Take one out to go on"
-        ui.soldOut.isNotEmpty() -> "Fix what's marked above to go on"
+        ui.soldOut.isNotEmpty() || ui.carGone -> "Fix what's marked above to go on"
         ui.pickup.dropped -> "Look at your pickup time to go on"
         ui.pickup.owesTime -> "Choose a pickup time"
         total == null -> "Place order"

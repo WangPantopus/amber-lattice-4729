@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.orders.BusinessOrderEventDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
 import app.pantopus.android.data.api.models.orders.BusinessOrdersResponse
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
+import app.pantopus.android.data.api.models.orders.CarSideWordRequest
 import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
 import app.pantopus.android.data.api.models.orders.CounterPaymentRequest
 import app.pantopus.android.data.api.models.orders.CreateOrderRequest
@@ -120,6 +121,15 @@ open class StorefrontOrdersRepository
         /** A new pickup code; the one before stops working. */
         open suspend fun newPickupCode(orderId: String): NetworkResult<BuyerOrderDto> =
             buyers({ listOf(it) }) { api.newPickupCode(orderId).order }
+
+        /** "I'm here", at the car, with what they should look for; null: not there yet. */
+        open suspend fun sayHere(
+            orderId: String,
+            word: String?,
+        ): NetworkResult<BuyerOrderDto> =
+            buyers({ listOf(it) }) {
+                (if (word == null) api.takeBackHere(orderId) else api.sayHere(orderId, CarSideWordRequest(word))).order
+            }
 
         open suspend fun order(orderId: String): NetworkResult<BuyerOrderDto> = buyers({ listOf(it) }) { api.order(orderId).order }
 

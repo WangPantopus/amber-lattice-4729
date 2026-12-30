@@ -246,6 +246,7 @@ extension StorefrontCheckoutModel {
             notice = failure.message(or: "Couldn't place your order. Please try again.")
         default:
             problem = read
+            takeCar()
             askForProof()
         }
     }

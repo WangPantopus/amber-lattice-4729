@@ -96,6 +96,8 @@ struct StorefrontBag: Codable, Hashable {
     /// The place to pick it up, when the business has more than one; nil is its main one.
     var locationId: String?
     var pickup: Pickup?
+    /// Brought out to the car, where the shop does that; nil is no.
+    var toCar: Bool?
     /// What Pantopus said this bag costs when it suggested it, until something in the bag changes.
     var seenCents: Int?
     /// What costs more or less than when it was ordered before ("Order again"), until something in the bag changes.
@@ -127,7 +129,7 @@ struct StorefrontBag: Codable, Hashable {
         (coupon, self.setAside) = (setAside, nil)
     }
 
-    /// What would be ordered with it: the things in it and how many of each, however they are ordered, where and when it is picked
+    /// What would be ordered with it: the things in it and how many of each, however they are ordered, where, how and when it is picked
     /// up, its coupon, reward, gift card and note.
     var contents: String {
         let things = lines.map { "\($0.quantity)x\($0.id)" }.sorted()
@@ -135,7 +137,8 @@ struct StorefrontBag: Codable, Hashable {
             locationId, pickup?.startAt, coupon?.deliveryId ?? coupon?.code, usesReward == true ? "reward" : nil, giftCardId,
             note.trimmingCharacters(in: .whitespacesAndNewlines)
         ]
-        return (things + rest.map { $0 ?? "" }).joined(separator: "|")
+        // Only named when it is chosen, so that an order sent by an app from before this is still known by its bag.
+        return (things + rest.map { $0 ?? "" } + (toCar == true ? ["car"] : [])).joined(separator: "|")
     }
 
     /// Before a coupon, tax or tip, at the page's prices.
@@ -363,6 +366,10 @@ final class StorefrontBags {
             if bag.pickup?.startAt != pickup?.startAt { bag.takeCouponBack() }
             bag.pickup = pickup
         }
+    }
+
+    func setToCar(_ toCar: Bool, businessId: String) {
+        edit(businessId) { $0.toCar = toCar ? true : nil }
     }
 
     func setAttempt(_ attempt: StorefrontBag.Attempt, businessId: String) {

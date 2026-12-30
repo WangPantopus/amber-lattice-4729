@@ -20,6 +20,8 @@ struct StorefrontCheckoutTarget: Identifiable, Hashable {
     var takesSchedule = false
     /// The items that are offered as a batch.
     var batches: [String: ItemBatchDTO] = [:]
+    /// Where to park, while the shop brings orders out to the car.
+    var parkAt: String?
     /// The pickup time a link asked for.
     var pickupAt: Date?
     /// What of a suggestion couldn't go in the bag.
@@ -43,6 +45,7 @@ extension StorefrontCheckoutTarget {
             takesCards: storefront.commerce.prepaidAvailable,
             takesSchedule: storefront.takesSchedule,
             batches: Dictionary(storefront.items.compactMap { item in item.batch.map { (item.id, $0) } }) { first, _ in first },
+            parkAt: storefront.commerce.carParkAt,
             pickupAt: pickupAt
         )
     }
@@ -81,6 +84,7 @@ struct StorefrontCheckoutSheet: View {
             startsWith: target.takesCards ? .prepaid : .payAtPickup,
             takesSchedule: target.takesSchedule,
             batches: target.batches,
+            parkAt: target.parkAt,
             pickupAt: target.pickupAt
         ))
         missing = target.missing
@@ -142,6 +146,7 @@ struct StorefrontCheckoutSheet: View {
                                     pickup()
                                     if model.timeGone { timeGone }
                                     if model.showsTime { pickupTime(bag) }
+                                    car
                                     priceChanged
                                     lines(bag)
                                     reward(bag)
@@ -169,7 +174,7 @@ struct StorefrontCheckoutSheet: View {
                         // Nothing was ordered: why is said below the fold on a phone, under the button.
                         .onChange(of: model.isPlacing) { was, isPlacing in
                             guard was, !isPlacing, model.placed == nil else { return }
-                            withAnimation { reader.scrollTo(model.problem == nil ? Self.noticeId : Self.problemId, anchor: .center) }
+                            withAnimation { reader.scrollTo(whyId, anchor: .center) }
                         }
                     }
                 } else {
@@ -214,7 +219,8 @@ struct StorefrontCheckoutSheet: View {
         .sheet(item: $verifying) { verifying in
             PhoneVerificationSheet(
                 model: verifying,
-                reason: "With a verified phone you can pay \(model.businessName) at the counter when you pick up."
+                reason: "With a verified phone you can pay \(model.businessName) "
+                    + (model.goesToCar ? "when they bring it out." : "at the counter when you pick up.")
             )
         }
         .sheet(item: $choosing) { choosing in
@@ -286,7 +292,7 @@ extension StorefrontCheckoutSheet {
                             .scaledFont(13, weight: .semibold)
                             .foregroundStyle(Theme.Color.success)
                     }
-                    if let words = model.preview?.pickupInstructions, !words.isEmpty {
+                    if let words = model.preview?.pickupInstructions, !words.isEmpty, !model.goesToCar {
                         Text(words)
                             .scaledFont(13)
                             .foregroundStyle(Theme.Color.appTextSecondary)
