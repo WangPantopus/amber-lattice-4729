@@ -6,7 +6,7 @@
  *  - The shop turns it on itself, with where to park (`car_side_enabled`, `car_side_instructions`). Off, nobody is offered it.
  *  - The buyer chooses it in the bag, and the order is placed as `curbside`. In everything else it is a pickup like any other: its times, its
  *    code, its money and its no-show rule are the same. Someone who walks in all the same gets their order at the counter.
- *  - "I'm here" is a tap, once the order is ready and on the day it is for. Nobody's position is asked for or kept.
+ *  - "I'm here" is a tap, once the order is ready and from the day it is for: someone who comes the morning after can say it too. Nobody's position is asked for or kept.
  *  - What to look for ("Blue Subaru, by the door") is for whoever may handle the shop's orders: it is in no notice, email, list or log line, and
  *    the database empties it as soon as the order isn't open any more.
  */
@@ -34,7 +34,8 @@ const zoneOf = (business) => business?.timezone || 'America/Los_Angeles';
 const dayOf = (at, zone) => (at ? DateTime.fromMillis(typeof at === 'number' ? at : Date.parse(at), { zone }).toISODate() : null);
 /** The day it is picked up on: the chosen one's, or for an order for now the day it was ready. */
 const pickupDay = (order, zone) => dayOf(order.scheduled_for_at || order.ready_at, zone);
-const isItsDay = (order, business, nowMs) => pickupDay(order, zoneOf(business)) === dayOf(nowMs, zoneOf(business));
+/** Its day, or one after: the order stays open for whoever comes late. (YYYY-MM-DD, so the later day is the greater text.) */
+const isItsDay = (order, business, nowMs) => (pickupDay(order, zoneOf(business)) || '') <= dayOf(nowMs, zoneOf(business));
 
 const arrivalOf = (order) => (order.car_arrival && order.car_arrival.at ? { at: order.car_arrival.at, word: order.car_arrival.word || null } : null);
 
@@ -48,6 +49,13 @@ function buyerKeys(order, business, nowMs = Date.now()) {
     here_at: here?.at || null, word: here?.word || null,
   } };
 }
+
+/**
+ * Where to come, on the buyer's order: at the car it is where to park. In words that also hold in an app that doesn't know of this yet, and shows
+ * them as the shop's pickup instructions. (A page that has `car_side` draws that instead.)
+ */
+const whereToCome = (order, business) => (isCarSide(order) && business?.car_side_instructions
+  ? `They bring it to your car. Where to park: ${business.car_side_instructions} When you’re there, open this order on pantopus.com and tap “I’m here”.` : business?.pickup_instructions || null);
 
 /** For the shop's screens: that it goes out to a car, and, to whoever may handle orders, who is there. */
 function shopKeys(order, perms = {}) {
@@ -63,13 +71,17 @@ function wordFrom(sent) {
   return word;
 }
 
-async function write(order, arrival) {
-  const { data, error } = await supabaseAdmin.from('BusinessOrder').update({ car_arrival: arrival, updated_at: new Date().toISOString() })
-    .eq('id', order.id).eq('status', 'ready').eq('fulfillment_mode', MODE).select('*').maybeSingle();
+/** `first`: only while nobody has said it yet; null when somebody has, a moment ago. */
+async function write(order, arrival, { first = false } = {}) {
+  let ask = supabaseAdmin.from('BusinessOrder').update({ car_arrival: arrival, updated_at: new Date().toISOString() })
+    .eq('id', order.id).eq('status', 'ready').eq('fulfillment_mode', MODE);
+  if (first) ask = ask.is('car_arrival', null);
+  const { data, error } = await ask.select('*').maybeSingle();
   if (error) {
     logger.error('carSide.unsaved', { orderId: order.id, error: error.message });
     throw fail(503, 'UNAVAILABLE', "We couldn't tell them right now. Please try again.");
   }
+  if (!data && first) return null;
   // It was handed over, or called off, a moment ago.
   if (!data) throw fail(409, 'ORDER_ALREADY_CLOSED', 'This order has moved on. Look at it again.');
   return data;
@@ -84,8 +96,15 @@ async function arrive(order, sentWord, business, nowMs = Date.now()) {
   }
   if (!isItsDay(order, business, nowMs)) throw fail(409, 'NOT_TODAY', "This order isn't for today.");
   const word = wordFrom(sentWord);
-  const before = arrivalOf(order);
-  return { order: await write(order, { at: before?.at || new Date(nowMs).toISOString(), word }), first: !before };
+  let before = arrivalOf(order);
+  if (!before) {
+    const now = await write(order, { at: new Date(nowMs).toISOString(), word }, { first: true });
+    if (now) return { order: now, first: true };
+    // Two taps at once: the other one was first, and the shop has heard.
+    const { data } = await supabaseAdmin.from('BusinessOrder').select('car_arrival').eq('id', order.id).maybeSingle();
+    before = data ? arrivalOf(data) : null;
+  }
+  return { order: await write(order, { at: before?.at || new Date(nowMs).toISOString(), word }), first: false };
 }
 
 /** Tapped too early: they aren't there yet. */
@@ -94,4 +113,4 @@ async function leave(order) {
   return write(order, null);
 }
 
-module.exports = { MODE, PICKUP_MODES, NOT_OFFERED, isCarSide, isPickup, asked, whereToPark, buyerKeys, shopKeys, arrive, leave };
+module.exports = { MODE, PICKUP_MODES, NOT_OFFERED, isCarSide, isPickup, asked, whereToPark, buyerKeys, whereToCome, shopKeys, arrive, leave };

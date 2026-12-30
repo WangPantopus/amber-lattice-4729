@@ -325,7 +325,7 @@ function buyerView({ order, items, payment: paid, business, review = null, gift 
       location_address: business?.location_address || null,
       latitude: business?.latitude ?? null,
       longitude: business?.longitude ?? null,
-      pickup_instructions: business?.pickup_instructions || null,
+      pickup_instructions: carSide.whereToCome(order, business),
     },
     ...back,
     amount_text: rowAmount(order, shared.payment_state, back),

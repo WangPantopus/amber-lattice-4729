@@ -149,6 +149,14 @@ async function settleAsked(order, words) {
   }
 }
 
+/** "Tia is here for P-184" isn't so any more: it says so and counts as read, for everyone on the team, or somebody walks out with the order again. */
+async function settleHere(order, words) {
+  if (!require('./carSide').isCarSide(order)) return;
+  const { error } = await supabaseAdmin.from('Notification').update({ title: `Order ${order.order_number}: ${words}`, body: null, is_read: true })
+    .eq('type', 'business_order_here').eq('metadata->>order_id', order.id).like('title', '% is here for %');
+  if (error) logger.warn('businessCommerce.here_unsettled', { orderId: order.id, error: error.message });
+}
+
 /** What a card and a gift card each pay of the order, in words (orderTender.partsOf). */
 const partsOf = (order) => require('./orderTender').partsOf(order);
 
@@ -224,11 +232,12 @@ async function scheduledPrep(order) {
  * The customer is at the car. The open order screens show it, with what to look for; the notice says only that somebody is there. Taken back and
  * said again later, it is told again.
  */
-async function atTheCar(order, { first }) {
+async function atTheCar(order, { first, left = false }) {
   await toQueue(order);
+  if (left) await settleHere(order, 'not there yet');
   if (!first) return;
-  await toTeam(order, { type: 'business_order_here', key: `order-here-${String(order.car_arrival?.at || '').slice(0, 16)}`, title: `${await customerFirstName(order)} is here for ${order.order_number}`,
-    body: 'Waiting in the car. Open the order to see what to look for.' });
+  await toTeam(order, { type: 'business_order_here', key: `order-here-${order.car_arrival?.at || ''}`, title: `${await customerFirstName(order)} is here for ${order.order_number}`,
+    body: 'Waiting in the car. What to look for is on the order at pantopus.com.' });
 }
 
 /** One text through Twilio. Answers whether it was sent. Never throws, and never logs the number. */
@@ -308,14 +317,16 @@ async function moved(order, { quiet = false } = {}) {
   const business = await businessOf(order);
   await toQueue(order);
   toBuyerSockets(order, business.name);
+  if (order.closed_at) await settleHere(order, order.status === 'completed' ? 'handed over' : 'closed');
   if (quiet) return;
   if (order.status === 'ready') {
     // Brought out to the car (carSide.js).
     const toCar = require('./carSide').isCarSide(order);
     await toBuyer(order, { type: 'order_ready', title: `Order ${order.order_number} is ready for pickup`,
-      body: `At ${business.name}${toCar ? '. When you’re there, open the order and tap “I’m here”' : order.pickup_code_required ? '. Open the order for your pickup code' : ''}` });
+      body: `At ${business.name}${toCar ? '. They bring it out: when you’re there, open the order on pantopus.com and tap “I’m here”' : order.pickup_code_required ? '. Open the order for your pickup code' : ''}` });
     // Where to go stays on the order's page until somebody has shown they read this address.
-    const how = business.pickup_instructions && require('../guestProof').emailProven(order) ? ` ${business.pickup_instructions}` : '';
+    const where = toCar ? business.car_side_instructions && `Where to park: ${business.car_side_instructions}` : business.pickup_instructions;
+    const how = where && require('../guestProof').emailProven(order) ? ` ${where}` : '';
     await emailGuest(order, { subject: `Your order ${order.order_number} is ready for pickup`,
       words: `Your order ${order.order_number} is ready for pickup at ${business.name}.${how}${toCar ? ' When you’re there, open your order and tap “I’m here”.' : ''}${order.pickup_code_required ? ' Open your order for the code to say at pickup.' : ''}` });
   } else if (order.status === 'completed') {
@@ -357,6 +368,7 @@ async function closed(order, { by, settled = {} }) {
   const business = await businessOf(order);
   await toQueue(order);
   toBuyerSockets(order, business.name);
+  await settleHere(order, 'closed');
   // What goes back where: the card, the gift card that paid part of it, the reward it used.
   // A gift card voided since it paid (its own purchase was refunded) gets nothing back, so nothing is said of it.
   const { card, gift: giftPart, cardText, giftText, reward } = partsOf(order);

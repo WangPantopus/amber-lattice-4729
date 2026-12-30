@@ -231,11 +231,11 @@ export function holdsJust(bag: Bag, lines: NewLine[]): boolean {
 export const emptyBag = (businessId: string) => save(businessId, EMPTY);
 
 /**
- * A short mark of what would be ordered with this bag: the things in it and how many of each, however they are ordered, where and when
+ * A short mark of what would be ordered with this bag: the things in it and how many of each, however they are ordered, where, how and when
  * it is picked up, and its offer. Nothing can be read back from it (a line can hold a note).
  */
 export function contentsOf(bag: Bag): string {
-  const text = JSON.stringify([bag.lines.map((line) => `${line.quantity}x${line.key}`).sort(), bag.locationId, bag.pickup?.start ?? null, bag.offerDeliveryId]);
+  const text = JSON.stringify([bag.lines.map((line) => `${line.quantity}x${line.key}`).sort(), bag.locationId, bag.pickup?.start ?? null, bag.offerDeliveryId, ...(bag.toCar ? ['car'] : [])]);
   let a = 0xdeadbeef;
   let b = 0x41c6ce57;
   for (let i = 0; i < text.length; i += 1) {

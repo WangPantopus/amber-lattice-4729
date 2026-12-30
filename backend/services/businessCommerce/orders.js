@@ -1118,7 +1118,7 @@ async function sayHere(order, word) {
 
 async function takeBackHere(order) {
   const now = await carSide.leave(order);
-  await events.atTheCar(now, { first: false }).catch(() => null);
+  await events.atTheCar(now, { first: false, left: true }).catch(() => null);
   return now;
 }
 
