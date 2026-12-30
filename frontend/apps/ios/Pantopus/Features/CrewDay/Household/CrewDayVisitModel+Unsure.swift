@@ -78,7 +78,7 @@ struct CrewDayUnsure: Codable, Equatable {
 
     // MARK: On this device
 
-    private static let file = PhoneOnlyFile(name: "crew-day-payments")
+    private static let file = CrewDayNoteFile()
 
     private static var all: [String: CrewDayUnsure] {
         file.read().flatMap { try? JSONDecoder().decode([String: CrewDayUnsure].self, from: $0) } ?? [:]
@@ -87,7 +87,10 @@ struct CrewDayUnsure: Codable, Equatable {
     /// False where this device couldn't keep it.
     @discardableResult
     private static func write(_ all: [String: CrewDayUnsure]) -> Bool {
-        if all.isEmpty { return file.write(nil) }
+        guard !all.isEmpty else {
+            file.remove()
+            return true
+        }
         guard let data = try? JSONEncoder().encode(all) else { return false }
         return file.write(data)
     }
