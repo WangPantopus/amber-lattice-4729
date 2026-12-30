@@ -832,6 +832,8 @@ export async function autocompleteGigs(
 /** A search for tasks a person saved: what it looks for, around which point, and whether it tells of new ones. */
 export interface SavedTaskSearch {
   id: string;
+  /** Present only when reviewing a search with versioned edits. */
+  version?: string;
   /** What an app named it; the web gives none. */
   name: string | null;
   category: string | null;
@@ -848,13 +850,15 @@ export interface SavedTaskSearch {
   last_notified_at: string | null;
 }
 
-export async function getSavedTaskSearches(): Promise<{ searches: SavedTaskSearch[] }> {
-  return get('/api/gigs/saved-searches');
+export async function getSavedTaskSearches(reviewId?: string): Promise<{ searches: SavedTaskSearch[] }> {
+  return get('/api/gigs/saved-searches', reviewId ? { review_id: reviewId } : undefined);
 }
 
 /** The same words and filters again change that search's area, distance and alerts (`deduped`). */
 export async function saveTaskSearch(
-  params: Pick<SavedTaskSearch, 'search' | 'category' | 'min_price' | 'max_price' | 'latitude' | 'longitude' | 'radius_miles' | 'notify'>,
+  params: Pick<SavedTaskSearch, 'search' | 'category' | 'min_price' | 'max_price' | 'latitude' | 'longitude' | 'radius_miles' | 'notify'> & {
+    previous?: Pick<SavedTaskSearch, 'id' | 'version' | 'name' | 'latitude' | 'longitude' | 'radius_miles' | 'notify'>;
+  },
 ): Promise<{ search: SavedTaskSearch; deduped?: boolean }> {
   return post('/api/gigs/saved-searches', params);
 }
