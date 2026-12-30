@@ -496,6 +496,11 @@ export interface QueueOrder extends OrderCore {
   /** Only for someone with finance.view. */
   refunded_cents?: number;
   refunded_text?: string | null;
+  /**
+   * Picked up, and paid in part with a punch-card reward: "Give their $5 reward back too" and what it means, for a refund of at
+   * least `all_back_cents`, which is all that can still go back. `can_give` is false once the reward has run out.
+   */
+  reward_back?: { title: string; text: string; can_give: boolean; all_back_cents: number } | null;
 }
 
 /** Where a card is authorized for an order. */
@@ -714,6 +719,8 @@ export const refundOrder = (businessId: string, orderId: string, data: {
   ask_id?: string;
   /** The order's `refunded_cents` as the page showed it. 409 REFUND_STATE_CHANGED, with the `order`, when more was refunded since: nothing goes back. */
   expected_refunded_cents?: number;
+  /** The choice on the line of `reward_back`, only where it was shown. Ignored where it doesn't fit. */
+  give_reward_back?: boolean;
 }) => post<{ order: QueueOrder; refund: OrderRefund }>(act(businessId, orderId, 'refund'), data);
 
 /**

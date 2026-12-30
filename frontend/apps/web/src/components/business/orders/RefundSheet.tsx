@@ -19,6 +19,8 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
   const [part, setPart] = useState(unsettled?.amount_cents != null);
   const [amount, setAmount] = useState(unsettled?.amount_cents != null ? (unsettled.amount_cents / 100).toFixed(2) : '');
   const [note, setNote] = useState(unsettled?.note ?? '');
+  /** Whether the punch-card reward they used comes back too. */
+  const [rewardToo, setRewardToo] = useState(true);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   /** The request this refund names; null once the shop refunds by itself. */
@@ -32,6 +34,8 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
   const cents = part ? parseDollars(amount) : null;
   const ok = !part || (cents !== null && cents >= 50 && cents <= order.total_cents);
   const before = (order.refunded_cents ?? 0) > 0;
+  /** Asked only of a refund that brings back all there is. */
+  const reward = order.reward_back && (!part || (cents !== null && cents >= order.reward_back.all_back_cents)) ? order.reward_back : null;
   /** Refunded meanwhile by somebody else, so that nothing more can go back here. */
   const nothingLeft = order !== opened && !order.can_refund;
   const allBack = (order.refunded_cents ?? 0) >= order.total_cents;
@@ -50,7 +54,8 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
     const again = unsettled !== null;
     const { id, ...body } = unsettled ?? { id: requestId(), amount_cents: part ? cents : null, note: note.trim() || null, ...(answers ? { ask_id: answers } : {}),
       // Never on top of a refund that isn't on the screen.
-      ...(typeof order.refunded_cents === 'number' ? { expected_refunded_cents: order.refunded_cents } : {}) };
+      ...(typeof order.refunded_cents === 'number' ? { expected_refunded_cents: order.refunded_cents } : {}),
+      ...(reward?.can_give ? { give_reward_back: rewardToo } : {}) };
     acted.current = true;
     keepRefund(order.id, { id, ...body });
     setBusy(true);
@@ -119,7 +124,7 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
         footer={(
           <div {...settling} className="flex flex-wrap gap-2">
             <button type="button" onClick={onClose} className={plain}>Close</button>
-            {over ? null : <button type="button" onClick={() => { acted.current = true; setChanged(null); setProblem(''); setPart(false); setAmount(''); }} data-testid="refund-start-again" className={plain}>Start again</button>}
+            {over ? null : <button type="button" onClick={() => { acted.current = true; setChanged(null); setProblem(''); setPart(false); setAmount(''); setRewardToo(true); }} data-testid="refund-start-again" className={plain}>Start again</button>}
           </div>
         )}>
         <p ref={question} tabIndex={-1} role="alert" className="text-[15px] font-semibold leading-6 text-app-text outline-none" data-testid="refund-changed">{changed}
@@ -156,6 +161,15 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
             <label htmlFor="order-refund" className="mb-1 block text-xs text-app-text-secondary">Amount. A tip stays with the business.</label>
             <input id="order-refund" inputMode="decimal" placeholder="$0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm" />
           </div>
+        )}
+        {reward && (
+          <label className={`flex min-h-[44px] items-start gap-3 rounded-xl border border-app-border p-3 ${reward.can_give ? 'cursor-pointer hover:bg-app-hover' : ''}`} data-testid="refund-reward">
+            <input type="checkbox" checked={reward.can_give && rewardToo} disabled={busy || !reward.can_give} onChange={(e) => setRewardToo(e.target.checked)} aria-describedby="order-refund-reward" className="mt-0.5 h-5 w-5 shrink-0 accent-violet-600" />
+            <span className="min-w-0">
+              <span className={`block text-sm font-semibold ${reward.can_give ? 'text-app-text' : 'text-app-text-secondary'}`}>{reward.title}</span>
+              <span id="order-refund-reward" className="mt-0.5 block text-sm text-app-text-secondary">{reward.text}</span>
+            </span>
+          </label>
         )}
         <input aria-label="Note (optional)" placeholder="Note (optional, for your records)" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className="h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm" />
         {problem && <p role="alert" className="text-sm text-red-600">{problem}</p>}
