@@ -57,8 +57,10 @@ internal fun CrewDayWorkerRoute(
             CrewDayQuiet(
                 listOfNotNull(day.title, route?.total?.takeIf { it > 0 }?.let(::stops), day.windowText).joinToString(", "),
             )
+            AddressNote(day)
         }
         CrewDayProblem(problem)
+        OutOfReach(day, viewModel, actions)
         when {
             day.status in OVER -> CrewDayStateCard(day.state.tone, day.state.title, null)
             !day.onRoute -> {

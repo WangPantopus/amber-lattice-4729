@@ -89,4 +89,7 @@ function view(booking, day, reader, date = new Date()) {
   };
 }
 
-module.exports = { PLANNER_HOURS, EVENING_HOUR, returning, worksRoute, pricedByCrew, shared, readable, view };
+/** Why whoever reads this home's address or its access note now may: for the record (./people.js). */
+const reasonOf = (booking, { canEdit }) => (rules.ASKING.includes(booking.status) ? 'price' : returning(booking) ? 'return_visit' : booking.started_at ? 'at_work' : canEdit ? 'planning' : 'route');
+
+module.exports = { reasonOf, PLANNER_HOURS, EVENING_HOUR, returning, worksRoute, pricedByCrew, shared, readable, view };

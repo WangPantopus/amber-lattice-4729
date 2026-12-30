@@ -241,7 +241,7 @@ async function refused({ day, booking = null, gate }) {
   }
 }
 
-/** POST /api/admin/street-days/costs { request_id, kind, cents, repeats, date }: one that Pantopus had. The same request twice is one. */
+/** POST /api/admin/street-days/costs { request_id, kind, cents, repeats, date }: one that Pantopus had. The same request twice is one, and with something else in it it is refused. */
 async function addCost(userId, body = {}) {
   if (!Object.hasOwn(COSTS, body.kind || '')) throw invalid('Pick what it was for.', 'kind');
   if (!Number.isInteger(body.cents) || body.cents < 1 || body.cents > 10000000) throw invalid('Enter an amount, up to $100,000.', 'cents');
@@ -251,8 +251,13 @@ async function addCost(userId, body = {}) {
   const { data: day, error } = await supabaseAdmin.from('CrewDay').select('id').eq('kind', 'offer').order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (error) throw store.unavailable(KINDS.cost, error);
   if (!day) throw new CrewDayError(409, 'NO_DAY', 'There is no Crew Day yet to keep it with.');
-  const { error: unsaved } = await supabaseAdmin.from('CrewDayEvent').upsert([{ id: idOf(KINDS.cost, userId, body.request_id), crew_day_id: day.id, actor_user_id: userId, actor_role: 'operator', kind: KINDS.cost, visible_to: 'operator', data: { kind: body.kind, cents: body.cents, repeats: body.repeats, date: body.date } }], { onConflict: 'id', ignoreDuplicates: true });
+  const id = idOf(KINDS.cost, userId, body.request_id);
+  const said = { kind: body.kind, cents: body.cents, repeats: body.repeats, date: body.date };
+  const { error: unsaved } = await supabaseAdmin.from('CrewDayEvent').upsert([{ id, crew_day_id: day.id, actor_user_id: userId, actor_role: 'operator', kind: KINDS.cost, visible_to: 'operator', data: said }], { onConflict: 'id', ignoreDuplicates: true });
   if (unsaved) throw store.unavailable(KINDS.cost, unsaved);
+  const { data: there, error: unread } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('id', id).maybeSingle();
+  if (unread || !there) throw store.unavailable(KINDS.cost, unread);
+  if (Object.keys(said).some((key) => there.data[key] !== said[key])) throw new CrewDayError(409, 'ALREADY_ADDED', 'This was already written down with something else in it. Refresh the page, and add the other one as a new cost.');
   return { added: true };
 }
 
