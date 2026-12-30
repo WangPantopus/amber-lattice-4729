@@ -442,11 +442,11 @@ async function giveRewardBack(order) {
   return false;
 }
 
-/** "Your $5 reward is back on your card." once it is, else nothing. Never throws. */
+/** "Your $5 reward is back on your punch card." once it is, else nothing. Never throws. */
 async function rewardBackWords(order) {
   if (!rewardMayComeBack(order)) return '';
   const reward = await loyalty.rewardOfOrder({ businessUserId: order.business_user_id, userId: order.customer_user_id, orderId: order.id }).catch(() => null);
-  return reward?.state === 'back' ? `Your ${reward.name} reward is back on your card.` : '';
+  return reward?.state === 'back' ? `Your ${reward.name} reward is back on your punch card.` : '';
 }
 
 // What this process knows of ended orders: those with nothing left to give back (never asked about again), how often
