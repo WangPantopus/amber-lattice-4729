@@ -314,6 +314,7 @@ export function createBlock(
     start_at: string;
     end_at: string;
     recurrence_rule?: string;
+    timezone?: string;
   },
   owner?: SchedulingOwnerRef,
 ) {
@@ -823,6 +824,27 @@ export function getMyBookings(owner?: SchedulingOwnerRef) {
   return get<{ bookings: Booking[] }>(`${ownerBase(owner)}/my-bookings`);
 }
 
+/** Only active requests attached to this signed-in customer. No host or guest lookup. */
+export interface MyWaitlistEntry {
+  id: string;
+  service_name: string | null;
+  business_name: string | null;
+  desired_from: string | null;
+  desired_to: string | null;
+  created_at: string;
+}
+
+export function getMyWaitlist() {
+  return get<{ waitlist: MyWaitlistEntry[] }>(`${BASE}/my-waitlist`);
+}
+
+export function leaveMyWaitlist(id: string) {
+  return post<{ waitlist: { id: string; status: "cancelled" } }>(
+    `${BASE}/my-waitlist/${encodeURIComponent(id)}/leave`,
+    {},
+  );
+}
+
 /** The signed-in customer's own booking: its manage page, on any device. Asked when a row is opened, not for a list. */
 export function openMyBooking(id: string) {
   return post<{ manageToken: string }>(`${BASE}/my-bookings/${encodeURIComponent(id)}/manage`);
@@ -995,4 +1017,22 @@ export function getTeamAvailability(
     ...ownerParams(owner),
     ...params,
   });
+}
+
+/** Personal schedule inside one business. The server resolves the signed-in worker. */
+export function getMyDay(params: { date: string; tz: string; visit_id?: string }, businessId: string) {
+  type Interval = { start_at: string; end_at: string };
+  return get<{
+    date: string;
+    timezone: string;
+    brief?: {
+      date: string;
+      timezone: string;
+      confirmed_visits: number;
+      next: Interval | null;
+      busy: Interval[];
+    };
+    visits: (Interval & { id: string; service_name: string; where_text?: string })[];
+    busy: Interval[];
+  }>(`${BASE}/my-day`, { ...params, owner_type: "business", owner_id: businessId });
 }

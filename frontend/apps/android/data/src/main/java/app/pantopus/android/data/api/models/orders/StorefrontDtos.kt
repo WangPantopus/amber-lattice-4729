@@ -215,6 +215,14 @@ data class OrderPreviewDto(
     val changed: OrderPriceChangeDto? = null,
     /** "You can cancel until they accept.", for a bag Pantopus suggested. */
     @Json(name = "cancel_line") val cancelLine: String? = null,
+    /** What happens with their money, until when the shop answers and whether they can cancel; null from an older server. */
+    @Json(name = "before_you_pay") val beforeYouPay: OrderBeforeYouPayDto? = null,
+)
+
+/** The server's words beside the bag's button. */
+@JsonClass(generateAdapter = true)
+data class OrderBeforeYouPayDto(
+    val bag: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

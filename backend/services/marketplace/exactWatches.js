@@ -143,7 +143,7 @@ const restMs = (watch) => ASK_AGAIN_MS + (parseInt(String(watch.id).slice(0, 4),
  * @returns {Promise<boolean>} whether the owner was told. Throws when it couldn't be checked
  */
 async function tell(watch, facts, clock) {
-  const { claim, settle, send, isQuietFor } = require('./shopWatches');
+  const { claim, settle, send, isQuietFor, mayTell } = require('./shopWatches');
   const { exact, look: first, wait, asked, asked_at: askedAt } = watch.filters;
   let slot = null;
   if (!facts.cant && exact.wish === 'pickup') {
@@ -172,14 +172,14 @@ async function tell(watch, facts, clock) {
     await note(watch, { look: undefined, wait: met || undefined, asked: mark, asked_at: new Date(clock()).toISOString() });
     return false;
   }
-  // The night may have begun while it was asked.
-  if (await isQuietFor(watch, clock())) return false;
+  // The night may have begun while it was asked, or everything been paused.
+  if (!await mayTell(watch, clock())) return false;
   const claimed = await claim(watch, clock());
   if (!claimed) return false;
   // Asked once more at the last moment, now that nobody else tells of it.
   let still = false;
   try {
-    still = (await look(claimed.user_id, exact)).met;
+    still = (await look(claimed.user_id, exact)).met && await mayTell(claimed, clock());
   } finally {
     if (!still) await settle(claimed, false);
   }

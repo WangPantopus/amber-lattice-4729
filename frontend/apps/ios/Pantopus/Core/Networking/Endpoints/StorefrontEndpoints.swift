@@ -63,6 +63,12 @@ public enum StorefrontEndpoints {
         Endpoint(method: .post, path: "/api/orders/\(orderId)/cancel")
     }
 
+    /// `POST /api/orders/:orderId/pickup-code` — a new pickup code; the one before stops working. Route
+    /// `backend/routes/businessOrders.js` (buyerRouter).
+    public static func newPickupCode(orderId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/orders/\(orderId)/pickup-code")
+    }
+
     /// `GET /api/me/coupons?business_id=&usable=1` — the coupons the person or their home saved from this business
     /// that can be used now. Route `backend/routes/savedCoupons.js`.
     public static func usableCoupons(businessId: String) -> Endpoint {
@@ -112,6 +118,22 @@ public enum StorefrontEndpoints {
     /// `POST …/orders/:orderId/status { status }`. Route `backend/routes/businessOrders.js` (businessRouter).
     public static func move(businessId: String, orderId: String, to status: BusinessOrderStatusBody.Status) -> Endpoint {
         Endpoint(method: .post, path: "\(queue(businessId))/\(orderId)/status", body: BusinessOrderStatusBody(status: status))
+    }
+
+    /// `POST …/orders/:orderId/hand-over { code }` — the four digits the customer says. Route
+    /// `backend/routes/businessOrders.js` (businessRouter).
+    public static func handOver(businessId: String, orderId: String, code: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(queue(businessId))/\(orderId)/hand-over", body: BusinessOrderHandOverBody(code: code))
+    }
+
+    /// `POST …/orders/:orderId/counter-payment { paid }` — money taken at the counter, or taken off again; the same twice
+    /// is once. Route `backend/routes/businessOrders.js` (businessRouter).
+    public static func counterPayment(businessId: String, orderId: String, paid: Bool) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "\(queue(businessId))/\(orderId)/counter-payment",
+            body: BusinessOrderCounterPaymentBody(paid: paid)
+        )
     }
 
     /// `POST …/orders/:orderId/decline { reason, note }` — also calls off one already accepted. Route

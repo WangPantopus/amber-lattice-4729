@@ -68,6 +68,7 @@ const homeTaskGigService = require('../services/homeTaskGigService');
 const gigPricingService = require('../services/gig/gigPricingService');
 const { canonicalGigCategory } = require('../services/magicTaskService');
 const liveCards = require('../services/liveCards');
+const { hasOrdinaryTiming } = require('../services/urgentFanoutService');
 const { alertMatchingSavedSearches } = require('../services/savedSearchAlertService');
 const { haversineMiles } = require('../utils/geo');
 const { hasUsableCoordinates } = require('../services/seederProvisioningService');
@@ -388,6 +389,8 @@ function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
   delete safe.hold_payment_method_id;
   // A suggestion to end it is read in the reader's own words (GET /:id), never as the row has it.
   delete safe.ending;
+  // Only task detail can check the current assignment and who may read the helper's words.
+  delete safe.worker_ack_note;
   // A task posted for a business (created_by is the team member who posted it) names the business, never the person
   // behind it: who posted or cancelled it reads as the business, except to that person themselves.
   if (safe.created_by && safe.user_id && String(safe.created_by) !== String(safe.user_id)) {
@@ -1394,9 +1397,11 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
 
     logger.info('Gig created', { gigId: gig.id, userId });
 
-    // Broadcast to all connected clients so browse pages can show "new tasks" banner
+    // The new-task banner reaches every connection, including people who
+    // have not asked for urgent requests.
+    const announce = !conversion?.replayed && hasOrdinaryTiming(gigData);
     const io = req.app.get('io');
-    if (io && !conversion?.replayed) {
+    if (io && announce) {
       io.emit('gig:new', {
         id: gig.id,
         title: gig.title,
@@ -1412,8 +1417,10 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
       browseCache.invalidateNear(location.latitude, location.longitude);
       // P6 — saved-search alerts. Fire-and-forget: a fan-out failure
       // must never fail the post.
-      const shownAs = { location_precision: gigData.location_precision, reveal_policy: gigData.reveal_policy };
-      alertMatchingSavedSearches({ ...gig, ...shownAs }, location).catch(() => {});
+      if (announce) {
+        const shownAs = { location_precision: gigData.location_precision, reveal_policy: gigData.reveal_policy };
+        alertMatchingSavedSearches({ ...gig, ...shownAs }, location).catch(() => {});
+      }
     }
 
     res.status(conversion?.replayed ? 200 : 201).json({
@@ -2618,6 +2625,8 @@ router.get('/', optionalAuth, async (req, res) => {
       { count: 'exact' }
     );
 
+    // Apply the database cutoff before counting and paging, then recheck the returned rows.
+    query = query.neq('status', 'draft').or('undo_expires_at.is.null,undo_expires_at.lte.now');
     if (status) query = query.eq('status', status);
     if (category) query = query.eq('category', category);
     const filterUserId = requestedUserId;
@@ -3345,6 +3354,8 @@ const { getGigClusters } = require('../services/gig/clusterService');
  * Query params: lat, lng (required), radius (optional, meters, default 100mi)
  */
 router.get('/browse', optionalAuth, async (req, res) => {
+  // Even guest sections can change when Undo expires or a Task disappears.
+  res.set('Cache-Control', 'private, no-store');
   const startTime = Date.now();
   try {
     const lat = parseFloat(req.query.lat);
@@ -3367,15 +3378,6 @@ router.get('/browse', optionalAuth, async (req, res) => {
     );
     const taskArchetype = req.query.task_archetype || null;
     const userId = req.user?.id || null; // optionalAuth: Bearer (native) or session cookie (web)
-
-    // ── Cache check ──
-    if (!userId) {
-      const cached = browseCache.get(lat, lng, radius);
-      if (cached) {
-        logger.info('Browse cache hit', { lat, lng, radius, ms: Date.now() - startTime });
-        return res.json(cached);
-      }
-    }
 
     // Fetch all open gigs in radius (generous batch for sectioning)
     const fetchStart = Date.now();
@@ -3577,11 +3579,6 @@ router.get('/browse', optionalAuth, async (req, res) => {
       total_active: totalActive,
       radius_used: radius,
     };
-
-    // ── Cache store (2 min TTL) ──
-    if (!userId) {
-      browseCache.set(lat, lng, radius, result);
-    }
 
     res.json(result);
   } catch (err) {
@@ -3836,6 +3833,10 @@ router.get('/:id', optionalAuth, async (req, res) => {
     // Across a block the other's own words stay away (services/blockedTasks.js).
     if (canViewPrivateWork && gig.accepted_by) {
       if (shown.cancellation_reason) shown.cancellation_reason = await require('../services/blockedTasks').reasonFor({ ...gig, cancellation_reason: shown.cancellation_reason }, currentUserId);
+      if (gig.worker_ack_note && Date.parse(gig.worker_ack_updated_at) > Date.parse(gig.accepted_at)
+        && (isHelper || await require('../services/blockedTasks').wordsPass(gig))) {
+        shown.worker_ack_note = gig.worker_ack_note;
+      }
       if (shown.owner_confirmation_note && isHelper && !(await require('../services/blockedTasks').wordsPass(gig))) shown.owner_confirmation_note = null;
     }
     res.json({ gig: shown });
@@ -5560,16 +5561,30 @@ router.post('/:gigId/remind-worker', verifyToken, async (req, res) => {
   }
 });
 
+// An agreed time can change without a new assignment or any prior update.
+// Older clients only echo the original three fields. Keep all of
+// PostgreSQL's fractional digits, including when Android echoes UTC as Z.
+const ackTimestamp = Joi.string().pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$/).allow(null).required();
+const ackAssignment = Joi.object({
+  accepted_at: ackTimestamp,
+  scheduled_start: ackTimestamp.optional(),
+  worker_ack_status: Joi.string().max(50).allow(null).required(),
+  worker_ack_updated_at: ackTimestamp,
+}).unknown(false);
+
 /**
  * POST /api/gigs/:gigId/worker-ack
  * Worker acknowledges the assignment: "starting_now" or "running_late".
- * Body: { status: 'starting_now' | 'running_late', eta_minutes?: number, note?: string }
+ * Body: { status: 'starting_now' | 'running_late', eta_minutes?: number, note?: string, expected_assignment?: object }
  */
 router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
   try {
     const { gigId } = req.params;
     const workerId = req.user.id;
-    const { status, eta_minutes, note } = req.body || {};
+    const { status, eta_minutes, note, expected_assignment: expected } = req.body || {};
+    if (expected !== undefined && ackAssignment.validate(expected, { convert: false }).error) {
+      return res.status(400).json({ error: 'Invalid assignment details. Check the task again.' });
+    }
 
     if (!status || !['starting_now', 'running_late'].includes(status)) {
       return res.status(400).json({ error: 'status must be "starting_now" or "running_late"' });
@@ -5584,7 +5599,7 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, status, accepted_by, started_at, title, worker_ack_status')
+      .select('id, user_id, status, accepted_by, accepted_at, scheduled_start, started_at, title, worker_ack_status, worker_ack_updated_at, worker_ack_eta_minutes, worker_ack_note')
       .eq('id', gigId)
       .single();
 
@@ -5595,6 +5610,12 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
     if (String(gig.accepted_by) !== String(workerId)) {
       return res.status(403).json({ error: 'Only the assigned worker can acknowledge' });
     }
+
+    const changed = () => res.status(409).json({ error: 'The assignment or update changed. Check the task again.' });
+    if (expected && (gig.status !== 'assigned' || gig.started_at
+      || serverUtcForm(expected.accepted_at) !== serverUtcForm(gig.accepted_at)
+      || (expected.scheduled_start !== undefined
+        && serverUtcForm(expected.scheduled_start) !== serverUtcForm(gig.scheduled_start)))) return changed();
 
     if (gig.status !== 'assigned') {
       return res.status(400).json({
@@ -5607,48 +5628,65 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
     }
 
     const statusChanged = gig.worker_ack_status !== status;
-    const nowIso = new Date().toISOString();
+    // A second edit within a millisecond must also advance the version.
+    const previousMs = Date.parse(gig.worker_ack_updated_at);
+    const nowIso = new Date(Math.max(Date.now(), Number.isFinite(previousMs) ? previousMs + 1 : 0)).toISOString();
     const updatePayload = {
       worker_ack_status: status,
-      worker_ack_eta_minutes: status === 'running_late' ? (eta_minutes || null) : null,
+      worker_ack_eta_minutes: status === 'running_late' && eta_minutes != null ? Number(eta_minutes) : null,
       worker_ack_note: note && (await require('../services/blockedTasks').wordsPass(gig)) ? String(note).slice(0, 1000) : null,
       worker_ack_updated_at: nowIso,
     };
 
-    // When the status changes, the update is conditional on the status this request read: of two
-    // requests at once (such as a re-send), only the one that changes it notifies the owner.
-    let ackUpdate = supabaseAdmin.from('Gig').update(updatePayload).eq('id', gigId);
-    if (statusChanged) {
-      ackUpdate = gig.worker_ack_status == null
-        ? ackUpdate.is('worker_ack_status', null)
-        : ackUpdate.eq('worker_ack_status', gig.worker_ack_status);
-    }
-    const { data: ackRows, error: ackUpdateErr } = await ackUpdate.select('id');
-
-    if (ackUpdateErr) {
-      logger.error('Worker ack: failed to persist acknowledgement', {
-        gigId,
-        error: ackUpdateErr.message,
-      });
-      return res.status(500).json({ error: 'Failed to save acknowledgement' });
-    }
-
-    const changedHere = statusChanged && (ackRows || []).length > 0;
-    if (statusChanged && !changedHere) {
-      // Another request changed the status first. With this same status it has told the owner already.
-      const { data: current } = await supabaseAdmin
-        .from('Gig')
-        .select('worker_ack_status')
-        .eq('id', gigId)
-        .maybeSingle();
-      if (current?.worker_ack_status !== status) {
-        return res.status(409).json({ error: 'Your update changed meanwhile. Refresh and try again.' });
+    // A release, new assignment (even to the same helper) or start wins while
+    // the note is being checked. Also guard edits that keep the same status.
+    const onAssignment = (query) => {
+      const assigned = query.eq('id', gigId).eq('user_id', gig.user_id)
+        .eq('accepted_by', workerId).eq('status', 'assigned').is('started_at', null);
+      const sameTime = gig.scheduled_start == null
+        ? assigned.is('scheduled_start', null)
+        : assigned.eq('scheduled_start', gig.scheduled_start);
+      return gig.accepted_at == null
+        ? sameTime.is('accepted_at', null)
+        : sameTime.eq('accepted_at', gig.accepted_at);
+    };
+    const matches = (row) => row?.worker_ack_updated_at && row.worker_ack_status === status
+      && row.worker_ack_eta_minutes === updatePayload.worker_ack_eta_minutes
+      && row.worker_ack_note === updatePayload.worker_ack_note;
+    const stale = expected && (expected.worker_ack_status !== gig.worker_ack_status
+      || serverUtcForm(expected.worker_ack_updated_at) !== serverUtcForm(gig.worker_ack_updated_at));
+    let saved;
+    if (!stale && !(expected && matches(gig))) {
+      let ackUpdate = onAssignment(supabaseAdmin.from('Gig').update(updatePayload));
+      for (const field of ['worker_ack_status', 'worker_ack_updated_at']) {
+        ackUpdate = gig[field] == null ? ackUpdate.is(field, null) : ackUpdate.eq(field, gig[field]);
       }
+      const { data, error } = await ackUpdate.select('worker_ack_updated_at').maybeSingle();
+      if (error) {
+        logger.error('Worker ack: failed to persist acknowledgement', { gigId, error: error.message });
+        return res.status(500).json({ error: 'Failed to save acknowledgement' });
+      }
+      saved = data;
+    }
+
+    if (!saved) {
+      // Only a matching retry on the same assignment can use the other request’s receipt.
+      const { data: current, error } = await onAssignment(supabaseAdmin.from('Gig')
+        .select('worker_ack_status, worker_ack_eta_minutes, worker_ack_note, worker_ack_updated_at'))
+        .maybeSingle();
+      if (error) return res.status(503).json({ error: 'Could not confirm your update. Check the task again.' });
+      if (!matches(current)) return changed();
+      return res.json({
+        success: true,
+        worker_ack_status: status,
+        worker_ack_updated_at: current.worker_ack_updated_at,
+        message: 'Your update was already saved.',
+      });
     }
 
     // Notify the owner only if this request changed the status
     const isLate = status === 'running_late';
-    if (changedHere) {
+    if (statusChanged) {
       const ownerRecipients = await getGigOwnerNotificationRecipients(gig.user_id, workerId);
       if (ownerRecipients.length > 0) {
         const etaText = isLate && eta_minutes ? ` ETA: ~${eta_minutes} min.` : '';
@@ -5679,7 +5717,7 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
     return res.json({
       success: true,
       worker_ack_status: status,
-      worker_ack_updated_at: nowIso,
+      worker_ack_updated_at: saved.worker_ack_updated_at,
       message: isLate
         ? 'Running late update sent to the task owner.'
         : 'Starting now update sent to the task owner.',
