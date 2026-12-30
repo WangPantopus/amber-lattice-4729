@@ -75,13 +75,13 @@ struct CrewDayPageSheet: View {
         page(
             "Move for rain",
             line: day.lacksRainDate ? nil : "The visit is off for every home until it picks a date or cancels free. Prices stay the same.",
-            holdsWork: !day.lacksRainDate && (day.offer.rainDate == nil || text != CrewDayRainMove.usualNote),
+            holdsWork: !day.lacksRainDate && (day.onlyRainDate == nil || text != CrewDayRainMove.usualNote),
             isLarge: true
         ) { moving }
     }
 
     @ViewBuilder private var moving: some View {
-        if let rain = day.offer.rainDate {
+        if let rain = day.onlyRainDate {
             CrewDayRainMove(
                 rain: rain,
                 check: day.rainCheck,
@@ -93,7 +93,7 @@ struct CrewDayPageSheet: View {
         } else if day.lacksRainDate {
             CrewDayNoRainDate(canCancel: day.can.cancel) { model.open(.cancel) }
         } else {
-            // A day from before the first paid days still moves to other dates.
+            // A day from before the first paid days still moves to other dates, whether or not it named a rain date.
             CrewDayDatesForm(
                 least: 2,
                 windowStart: day.form.windowStart,

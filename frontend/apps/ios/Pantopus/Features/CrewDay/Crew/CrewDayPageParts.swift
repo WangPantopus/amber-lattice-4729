@@ -356,7 +356,7 @@ struct CrewDayDaySteps: View {
         VStack(spacing: Spacing.s2) {
             if day.can.messageAll { button("Message every home", .messageSquare, "message") { model.open(.message) } }
             if day.can.move || day.lacksRainDate {
-                button(day.offer.rainDate.map { "Move to \($0.dateText)" } ?? "Move for rain", .cloudRain, "move") { model.open(.move) }
+                button(day.onlyRainDate.map { "Move to \($0.dateText)" } ?? "Move for rain", .cloudRain, "move") { model.open(.move) }
             }
             if day.canEdit {
                 button("Who works this route", .users, "team") {

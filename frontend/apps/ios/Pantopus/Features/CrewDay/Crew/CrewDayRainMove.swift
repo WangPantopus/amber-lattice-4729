@@ -3,7 +3,7 @@
 //  Pantopus
 //
 //  Rain. A day moves only to the rain date it had when it was opened: nothing to choose, one line to add. Without one a home
-//  is offered another day by itself.
+//  is offered another day by itself. A day from before the first paid days still asks with two or three dates.
 //
 
 import SwiftUI
@@ -54,8 +54,17 @@ struct CrewDayNoRainDate: View {
 }
 
 extension CrewDayDetailDTO {
+    private var keepsToRainDate: Bool {
+        pilot?.bindsDay ?? (pilot?.isOn == true)
+    }
+
+    /// The one date rain may move this day to.
+    var onlyRainDate: CrewDayRainDTO? {
+        keepsToRainDate ? offer.rainDate : nil
+    }
+
     /// Rain can't move this day, and its homes still need an answer: opened for the first paid days without a rain date.
     var lacksRainDate: Bool {
-        pilot?.isOn == true && !can.move && offer.rainDate == nil && can.messageAll
+        keepsToRainDate && !can.move && offer.rainDate == nil && can.messageAll
     }
 }
