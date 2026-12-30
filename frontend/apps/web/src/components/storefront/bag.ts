@@ -5,6 +5,8 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { formatCents } from '@/components/money/money';
 import type { BusinessLocation, PublicCatalogItem } from '@pantopus/api';
 import type { BuyerOrder, ModifierGroup, OrderLineInput, OrderWayIn } from '@pantopus/api/endpoints/storefrontOrders';
+import { AUTH_SESSION_CHANGE_KEY } from '@pantopus/api/client';
+import { keepShown, signedInAs } from './originMark';
 
 // The bag (Wave D): one for each business, kept in this browser so a reload, or coming back tomorrow, finds it as it was.
 // It holds what was chosen, never what it costs: prices come from the business's page, and the total from the server.
@@ -34,12 +36,14 @@ export interface Bag {
   lines: BagLine[];
   /** A mail coupon brought here, or picked in the bag: its delivery. */
   offerDeliveryId: string | null;
-  /** What opened the storefront when the bag was started. */
+  /** What opened the storefront when the bag was started, for whoever is signed in now. */
   wayIn: OrderWayIn | null;
   /** Null: as soon as it is ready. */
   pickup: BagPickup | null;
   /** The location chosen to pick it up at; null until someone chooses (`placeFor`). */
   locationId: string | null;
+  /** Brought out to the car, where the shop does that. */
+  toCar: boolean;
   /** What Pantopus said this bag costs when it suggested it, until something in the bag changes. */
   seenCents: number | null;
   /** What costs more or less than when it was ordered before ("Order again"), until something in the bag changes. */
@@ -52,7 +56,7 @@ export interface Bag {
 
 const MAX_LINES = 40;
 export const MAX_QUANTITY = 99;
-const EMPTY: Bag = { lines: [], offerDeliveryId: null, wayIn: null, pickup: null, locationId: null, seenCents: null, changed: null, expectsLess: false, agreedTo: null };
+const EMPTY: Bag = { lines: [], offerDeliveryId: null, wayIn: null, pickup: null, locationId: null, toCar: false, seenCents: null, changed: null, expectsLess: false, agreedTo: null };
 // What was said of its price is over once the bag is another one.
 const UNSAID = { seenCents: null, changed: null };
 const PREFIX = 'pantopus.bag.';
@@ -61,15 +65,21 @@ const storageKey = (businessId: string) => `${PREFIX}${businessId}`;
 
 const listeners = new Set<() => void>();
 // The last text read for each business with what it says, so an unchanged bag is the same object to React.
-const read = new Map<string, { text: string | null; bag: Bag }>();
+const read = new Map<string, { text: string | null; by: string; bag: Bag }>();
 // A browser that keeps nothing (storage off or full) still has a bag for as long as the page is open.
 const inMemory = new Map<string, string>();
 
 const lineKey = (itemId: string, optionIds: string[], note: string) => [itemId, [...optionIds].sort().join('+'), note.trim()].join('|');
 
-function parse(text: string | null): Bag {
+/**
+ * How the one before found this shop is not how the next one did: the way goes when its sign-in is over. A guest's bag stays theirs, way and all, when
+ * they sign in to order. (One kept from before this was written down says nothing of whose it is.)
+ */
+const wayFor = (kept: { wayIn?: OrderWayIn | null; by?: unknown }, by: string) => (!kept.by || kept.by === by ? kept.wayIn ?? null : null);
+
+function parse(text: string | null, by: string): Bag {
   try {
-    const kept = JSON.parse(text || 'null') as (Partial<Bag> & { at?: number }) | null;
+    const kept = JSON.parse(text || 'null') as (Partial<Bag> & { at?: number; by?: unknown }) | null;
     if (!kept || !Array.isArray(kept.lines) || !(Date.now() - Number(kept.at) < KEPT_FOR_MS)) return EMPTY;
     const lines = kept.lines.filter((line) => line && typeof line.itemId === 'string' && Number.isInteger(line.quantity) && line.quantity > 0).map((line) => ({
       key: String(line.key), itemId: line.itemId, name: String(line.name ?? ''), quantity: Math.min(line.quantity, MAX_QUANTITY),
@@ -80,8 +90,8 @@ function parse(text: string | null): Bag {
     const startMs = start ? Date.parse(start) : Number.NaN;
     // A time from a handed-over link (`end === null`) is kept even once passed so the bag stays on Schedule and says so.
     const pickup = start && Number.isFinite(startMs) && (end === null || startMs > Date.now()) ? { start, end, ...(kept.pickup?.batch === true ? { batch: true } : {}) } : null;
-    return { lines, offerDeliveryId: typeof kept.offerDeliveryId === 'string' ? kept.offerDeliveryId : null, wayIn: kept.wayIn ?? null, pickup,
-      locationId: typeof kept.locationId === 'string' ? kept.locationId : null, seenCents: Number.isInteger(kept.seenCents) ? kept.seenCents! : null,
+    return { lines, offerDeliveryId: typeof kept.offerDeliveryId === 'string' ? kept.offerDeliveryId : null, wayIn: wayFor(kept, by), pickup,
+      locationId: typeof kept.locationId === 'string' ? kept.locationId : null, toCar: kept.toCar === true, seenCents: Number.isInteger(kept.seenCents) ? kept.seenCents! : null,
       changed: typeof kept.changed?.title === 'string' ? { title: kept.changed.title, line: typeof kept.changed.line === 'string' ? kept.changed.line : null } : null,
       // An offer brought them, also in a bag from before this was written down.
       expectsLess: kept.expectsLess === true || typeof kept.offerDeliveryId === 'string', agreedTo: typeof kept.agreedTo === 'string' ? kept.agreedTo : null };
@@ -102,15 +112,16 @@ function textOf(businessId: string): string | null {
 
 export function bagOf(businessId: string): Bag {
   const text = textOf(businessId);
+  const by = signedInAs();
   const last = read.get(businessId);
-  if (last && last.text === text) return last.bag;
-  const bag = parse(text);
-  read.set(businessId, { text, bag });
+  if (last && last.text === text && last.by === by) return last.bag;
+  const bag = parse(text, by);
+  read.set(businessId, { text, by, bag });
   return bag;
 }
 
 function save(businessId: string, bag: Bag): void {
-  const text = JSON.stringify({ ...bag, at: Date.now() });
+  const text = JSON.stringify({ ...bag, at: Date.now(), by: signedInAs() });
   try {
     if (bag.lines.length === 0 && !bag.offerDeliveryId) window.localStorage.removeItem(storageKey(businessId));
     else window.localStorage.setItem(storageKey(businessId), text);
@@ -125,7 +136,7 @@ const change = (businessId: string, next: (bag: Bag) => Bag) => save(businessId,
 
 function subscribe(tell: () => void): () => void {
   // Another tab on the same page shares the bag.
-  const onStorage = (event: StorageEvent) => { if (event.key === null || event.key.startsWith(PREFIX)) tell(); };
+  const onStorage = (event: StorageEvent) => { if (event.key === null || event.key.startsWith(PREFIX) || event.key === AUTH_SESSION_CHANGE_KEY) tell(); };
   listeners.add(tell);
   window.addEventListener('storage', onStorage);
   return () => {
@@ -147,7 +158,9 @@ export function addToBag(businessId: string, line: NewLine, wayIn: OrderWayIn | 
   const lines = same
     ? now.lines.map((l) => (l.key === key ? { ...l, quantity: Math.min(MAX_QUANTITY, l.quantity + line.quantity) } : l))
     : [...now.lines, { key, itemId: line.itemId, name: line.name, quantity: Math.min(MAX_QUANTITY, line.quantity), optionIds, note }];
-  save(businessId, { ...now, lines, ...UNSAID, wayIn: now.lines.length ? now.wayIn ?? wayIn : wayIn });
+  const from = now.lines.length ? now.wayIn ?? wayIn : wayIn;
+  save(businessId, { ...now, lines, ...UNSAID, wayIn: from });
+  keepShown(businessId, from);
   return true;
 }
 
@@ -196,6 +209,10 @@ export function setPickup(businessId: string, pickup: BagPickup | null): void {
   change(businessId, (bag) => ({ ...bag, pickup }));
 }
 
+export function setToCar(businessId: string, toCar: boolean): void {
+  change(businessId, (bag) => ({ ...bag, toCar }));
+}
+
 /** Another location has hours and pickup times of its own, so the time is chosen again. */
 export function setLocation(businessId: string, locationId: string): void {
   change(businessId, (bag) => ({ ...bag, locationId, pickup: null, ...UNSAID }));
@@ -225,11 +242,11 @@ export function holdsJust(bag: Bag, lines: NewLine[]): boolean {
 export const emptyBag = (businessId: string) => save(businessId, EMPTY);
 
 /**
- * A short mark of what would be ordered with this bag: the things in it and how many of each, however they are ordered, where and when
+ * A short mark of what would be ordered with this bag: the things in it and how many of each, however they are ordered, where, how and when
  * it is picked up, and its offer. Nothing can be read back from it (a line can hold a note).
  */
 export function contentsOf(bag: Bag): string {
-  const text = JSON.stringify([bag.lines.map((line) => `${line.quantity}x${line.key}`).sort(), bag.locationId, bag.pickup?.start ?? null, bag.offerDeliveryId]);
+  const text = JSON.stringify([bag.lines.map((line) => `${line.quantity}x${line.key}`).sort(), bag.locationId, bag.pickup?.start ?? null, bag.offerDeliveryId, ...(bag.toCar ? ['car'] : [])]);
   let a = 0xdeadbeef;
   let b = 0x41c6ce57;
   for (let i = 0; i < text.length; i += 1) {

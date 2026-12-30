@@ -42,11 +42,14 @@ function clockAt(at, zone, now) {
 /** When it is picked up or ready, or until when the shop answers; null when there is nothing to say. */
 function whenLine(view, zone, now) {
   if (!views.OPEN.includes(view.status)) return null;
-  const pickup = view.scheduled_pickup_text ? `Pickup ${view.scheduled_pickup_text}` : null;
+  const pickup = view.scheduled_pickup_text ? `${view.delivery ? 'Delivery' : 'Pickup'} ${view.scheduled_pickup_text}` : null;
   if (view.status === 'placed') {
     const open = view.accept_deadline_at && Date.parse(view.accept_deadline_at) > now;
     return [pickup, open ? `They have until ${clockAt(view.accept_deadline_at, zone, now)} to answer` : null].filter(Boolean).join('. ') || null;
   }
+  // One the shop brings: when it left or why it came back. When it was packed says nothing about when it comes.
+  if (view.delivery?.state === 'out') return `It left the shop at ${clockAt(view.delivery.left_at, zone, now)}`;
+  if (view.delivery) return view.delivery.state === 'back' ? view.delivery.why_text : pickup;
   if (view.status === 'ready') return pickup || (view.ready_at ? `Ready since ${clockAt(view.ready_at, zone, now)}` : null);
   // Accepted for a time, with more to do than fits before it.
   if (pickup && Date.parse(view.ready_by_at) > Date.parse(view.pickup_window_end_at)) return `${pickup}. The shop said it would be ready around ${clockAt(view.ready_by_at, zone, now)}`;

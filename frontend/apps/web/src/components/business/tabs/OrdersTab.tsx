@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { PackageCheck, Settings2, Store, Tags, X } from 'lucide-react';
 import { storefrontOrders } from '@pantopus/api';
@@ -10,6 +11,7 @@ import { apiError } from '@/components/money/money';
 import Drawer from '@/components/storefront/Drawer';
 import { clockTime } from '@/components/storefront/storeWords';
 import DeclineSheet from '../orders/DeclineSheet';
+import DeliverySettings from '../orders/DeliverySettings';
 import OrderingSettings from '../orders/OrderingSettings';
 import OrderTicket, { type TicketChange } from '../orders/OrderTicket';
 import PauseMenu from '../orders/PauseMenu';
@@ -53,6 +55,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   onOrderClosed?: () => void;
 }) {
   const queue = useActiveQueue(businessId, live.live);
+  // The shop's own delivery: a page of its own within Orders.
+  const onDelivery = useSearchParams().get('panel') === 'delivery';
   const [view, setView] = useState<View | null>(openRefunds ? 'refunds' : null);
   const closed = useClosedQueue(businessId, view === 'completed');
   // Nothing on a server that takes no orders for later, nor for a business that doesn't and has none.
@@ -86,6 +90,7 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
     completed: null,
     refunds: queue.data?.counts.refund_asks ?? null,
   };
+  const waiting = orders.filter((order) => viewOf(order) === 'ready' && order.car_side?.here_at).length;
   const views = VIEWS.filter((row) => (row.key === 'refunds'
     // It stays while it is looked at, also when the last one was just answered.
     ? !!counts.refunds || (view === 'refunds' && counts.refunds !== null)
@@ -97,7 +102,9 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   // A list of its own, read as it is opened; the rest come from the one read of everything still to finish.
   const refunds = useRefundAsksQueue(businessId, shownView === 'refunds');
   const list = shownView === 'refunds' ? refunds : shownView === 'completed' ? closed : shownView === 'scheduled' ? scheduled : null;
-  const shown = list ? (list.data?.pages ?? []).flatMap((page) => page.orders) : orders.filter((order) => viewOf(order) === shownView);
+  const shown = list ? (list.data?.pages ?? []).flatMap((page) => page.orders) : orders.filter((order) => viewOf(order) === shownView)
+    // Whoever waits in a car comes first, the longest waiting at the top.
+    .sort((a, b) => (a.car_side?.here_at ?? '9').localeCompare(b.car_side?.here_at ?? '9'));
 
   const refresh = () => { void live.readAgain(); };
   const onChanged = ({ order, offerCards: offer }: TicketChange) => {
@@ -124,6 +131,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   const empty = VIEWS.find((row) => row.key === shownView)!.empty;
   // Ordering is on and nothing on the page can be ordered: that is not taking orders.
   const nothingToOrder = settings?.ordering_enabled === true && settings.orderable_items === 0;
+
+  if (onDelivery) return <DeliverySettings businessId={businessId} />;
 
   return (
     <div className="space-y-4" data-testid="orders-tab">
@@ -181,6 +190,7 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
           <button key={row.key} type="button" role="tab" aria-selected={shownView === row.key} onClick={() => setView(row.key)} data-testid={`orders-view-${row.key}`}
             className={`h-10 shrink-0 rounded-full border px-4 text-sm font-semibold ${shownView === row.key ? 'border-violet-600 bg-violet-600 text-white' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`}>
             {row.label}{counts[row.key] ? ` (${counts[row.key]})` : ''}
+            {row.key === 'ready' && waiting > 0 && <span className={`ml-1.5 rounded-full px-2 py-0.5 text-xs font-bold ${shownView === 'ready' ? 'bg-white text-violet-700' : 'bg-green-600 text-white'}`} data-testid="ready-in-car">{waiting} in a car</span>}
           </button>
         ))}
       </div>
