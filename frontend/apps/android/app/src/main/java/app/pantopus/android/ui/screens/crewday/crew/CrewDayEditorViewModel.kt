@@ -76,6 +76,9 @@ data class CrewDayEditorUi(
     val otherWork: Boolean,
     /** The crew's own work on the date; null until read. */
     val jobs: List<CrewDayJobDto>? = null,
+    /** What the server says about the date, and about the rain date, that were picked; null until it was asked. */
+    val pilotDay: CrewDayPickedDay? = null,
+    val rainDay: CrewDayPickedDay? = null,
     /** The fields that may still change; null: all of them. */
     val editable: List<String>? = null,
     /** It can be opened from here: a new day, a draft, or one Pantopus sent back or set up. */
@@ -267,12 +270,14 @@ class CrewDayEditorViewModel
             val typed = kept.get<String>(TYPED_KEY)?.let { fresh.typed(it) { nextKey++ } }
             _state.value = CrewDayUiState.Loaded(typed ?: fresh)
             readJobs()
+            askPilot(rain = false)
+            askPilot(rain = true)
         }
 
-        /** A blank form's usual hours, or those of the first paid days where the usual ones don't fit. */
+        /** A blank form's usual hours; those of the first paid days for a crew that takes part. */
         private fun CrewDayForm.within(pilot: CrewDayPilotDto?): CrewDayForm =
             pilot
-                ?.takeIf { it.on && it.takesPart && it.from.isNotEmpty() && it.to.isNotEmpty() && !it.holds(windowStart, windowEnd) }
+                ?.takeIf { it.on && it.takesPart && it.from.isNotEmpty() && it.to.isNotEmpty() }
                 ?.let { copy(windowStart = it.from, windowEnd = it.to) }
                 ?: this
 
@@ -284,7 +289,12 @@ class CrewDayEditorViewModel
         fun change(edit: (CrewDayForm) -> CrewDayForm) {
             val before = _state.value.loaded?.form
             ui { it.copy(form = edit(it.form)) }
-            if (before?.serviceDate != _state.value.loaded?.form?.serviceDate) readJobs()
+            val now = _state.value.loaded?.form
+            if (before?.serviceDate != now?.serviceDate) {
+                readJobs()
+                askPilot(rain = false)
+            }
+            if (before?.rainDate != now?.rainDate) askPilot(rain = true)
         }
 
         private fun ui(edit: (CrewDayEditorUi) -> CrewDayEditorUi) {
@@ -366,6 +376,36 @@ class CrewDayEditorViewModel
                         it.copy(jobs = jobs, form = form.copy(busy = hours, minutesPerHome = form.minutesPerHome ?: USUAL_MINUTES))
                     }
                 }
+        }
+
+        private val asking = mutableMapOf<Boolean, Job>()
+
+        /** Asks about the picked date, or the rain date. Hours that nobody changed become those of that date. */
+        private fun askPilot(rain: Boolean) {
+            asking.remove(rain)?.cancel()
+            val now = _state.value.loaded ?: return
+            val pilot = now.limits ?: return
+            val date = if (rain) now.form.rainDate else now.form.serviceDate
+            if (date.isEmpty() || now.editable != null) return
+            asking[rain] =
+                viewModelScope.launch {
+                    val said = repository.pilotDay(businessId, date, dayId, now.form.serviceDate.takeIf { rain })
+                    val says = if (said is NetworkResult.Success) said.data else pilot.usual(date)
+                    val picked = CrewDayPickedDay(date, says ?: return@launch)
+                    ui { if (rain) it.withRainDay(picked) else it.withDay(picked) }
+                }
+        }
+
+        private fun CrewDayEditorUi.withDay(picked: CrewDayPickedDay): CrewDayEditorUi {
+            val untouched = form.windowStart to form.windowEnd in listOfNotNull(pilotDay?.hours, limits?.let { it.from to it.to })
+            val (from, to) = picked.hours.takeIf { untouched } ?: return copy(pilotDay = picked)
+            return copy(pilotDay = picked, form = form.at(from, to))
+        }
+
+        private fun CrewDayEditorUi.withRainDay(picked: CrewDayPickedDay): CrewDayEditorUi {
+            val untouched = form.rainStart to form.rainEnd in listOfNotNull(rainDay?.hours, form.windowStart to form.windowEnd)
+            val (from, to) = picked.hours.takeIf { untouched } ?: return copy(rainDay = picked)
+            return copy(rainDay = picked, form = form.copy(rainStart = from, rainEnd = to))
         }
 
         // ── Saving ──

@@ -30,7 +30,7 @@ struct CrewDayFormView: View {
     private var title: String {
         if model.editing != nil { return "Edit this Crew Day" }
         return switch model.start {
-        case .remaining: "Fill my remaining schedule"
+        case .remaining: CrewDayGap.title
         case .repeating: "Repeat this route"
         case .offer: "Make an offer"
         case .blank, .request: "Create a Crew Day"
@@ -46,8 +46,8 @@ struct CrewDayFormView: View {
             return "An offer lasts 24 hours and blocks nothing on your calendar. If they choose you, you check your calendar first. "
                 + "Other crews never see it."
         }
-        return model.start == .remaining
-            ? "Offer nearby homes the time you have left that day. Your existing customer stays private."
+        return model.isGap
+            ? CrewDayGap.formLine
             : "One street, one date, one invitation. Homes see the offer; each one books privately."
     }
 
@@ -74,6 +74,7 @@ struct CrewDayFormView: View {
         .swipeBackDisabled(model.step != .work)
         // What was missing is said again at the next press, not while it is being put right.
         .onChange(of: model.draft) { model.problem = nil }
+        .onChange(of: "\(model.draft.service) \(model.draft.date != nil) \(model.fits ?? -1)") { model.fillPlaces() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.form")
     }

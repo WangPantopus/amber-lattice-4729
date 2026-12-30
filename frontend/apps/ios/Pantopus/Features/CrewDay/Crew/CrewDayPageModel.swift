@@ -12,7 +12,7 @@ import Observation
 @MainActor
 final class CrewDayPageModel {
     enum Sheet: String, Identifiable {
-        case share, confirm, move, message, late, team, cancel
+        case share, confirm, move, message, late, team, past, cancel
 
         var id: String {
             rawValue
@@ -24,6 +24,8 @@ final class CrewDayPageModel {
     private(set) var phase = CrewDayPhase<CrewDayDetailDTO>.loading
     private(set) var busy: String?
     var problem: String?
+    /// The step that was refused last.
+    private(set) var problemKey: String?
     var toast: ToastMessage?
     var sheet: Sheet?
     /// The stop whose "Problem" was pressed.
@@ -35,9 +37,13 @@ final class CrewDayPageModel {
     /// The team, for who works this route; nil until it is read.
     private(set) var team: [(id: String, name: String)]?
 
-    init(businessId: String, dayId: String) {
+    /// What the page was opened for comes up by itself, once.
+    private var opening: CrewDayDayOpening?
+
+    init(businessId: String, dayId: String, opens: CrewDayDayOpening? = nil) {
         self.businessId = businessId
         self.dayId = dayId
+        opening = opens
     }
 
     var day: CrewDayDetailDTO? {
@@ -50,6 +56,7 @@ final class CrewDayPageModel {
             let day: CrewDayDetailDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.day(dayId))
             if busy == nil { phase = .loaded(day) }
             CrewDayReports.shared.keepRoute(of: day)
+            comeUp(on: day)
         } catch is CancellationError {
             return
         } catch {
@@ -58,6 +65,16 @@ final class CrewDayPageModel {
             default: break
             }
             phase = .after(error, showing: phase)
+        }
+    }
+
+    /// Only what the day still offers.
+    private func comeUp(on day: CrewDayDetailDTO) {
+        guard let asked = opening else { return }
+        opening = nil
+        switch asked {
+        case .share: if day.can.share { open(.share) }
+        case .invite: if day.canEdit, day.status == "open" { open(.past) }
         }
     }
 
@@ -81,8 +98,11 @@ final class CrewDayPageModel {
             phase = .loaded(answer.crewDay)
             sheet = nil
             if let words = said?(answer.result) { toast = ToastMessage(text: words, kind: .success) }
+            // A home open beside the day reads again too.
+            NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
         } catch {
             problem = CrewDayErrors.message(error)
+            problemKey = key
         }
     }
 
@@ -97,6 +117,7 @@ final class CrewDayPageModel {
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             if let tap = CrewDayTap(key) { toast = ToastMessage(text: tap.said, kind: .success) }
         } catch {
+            problemKey = key
             problem = CrewDayErrors.message(error)
         }
         busy = nil

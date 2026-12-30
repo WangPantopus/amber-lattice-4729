@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -80,7 +81,8 @@ internal fun CrewDayPickField(
 ) {
     val shape = RoundedCornerShape(Radii.md)
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-        Text(label, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
+        // The field says these words itself, and what is picked with them.
+        Text(label, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary, modifier = Modifier.clearAndSetSemantics {})
         Row(
             modifier =
                 Modifier
@@ -99,7 +101,7 @@ internal fun CrewDayPickField(
                 value.ifEmpty { placeholder },
                 style = PantopusTextStyle.body,
                 color = if (value.isEmpty()) PantopusColors.appTextMuted else PantopusColors.appText,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).clearAndSetSemantics {},
             )
             PantopusIconImage(icon, null, size = 18.dp, tint = PantopusColors.appTextSecondary)
         }
