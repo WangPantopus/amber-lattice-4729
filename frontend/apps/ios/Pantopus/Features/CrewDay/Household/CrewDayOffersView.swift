@@ -40,7 +40,7 @@ struct CrewDayOffersView: View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             if let day = request.offer {
                 CrewDayStateCard(tone: "good", title: request.statusText, words: request.answerNote ?? "") {
-                    PrimaryButton(title: "Check my price") { open(.crewDay(.invitation(code: day.code))) }
+                    PrimaryButton(title: "Check my price") { open(.crewDay(.invitation(code: day.code, via: .request))) }
                 }
             } else if let checking = request.offers.first(where: { $0.status == "chosen" }) {
                 CrewDayStateCard(

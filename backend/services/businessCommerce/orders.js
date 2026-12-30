@@ -575,7 +575,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
     const again = await withTender(earlier, stub, viewer);
     if (again.payment_id) return pickUp(again, answer);
     if (tender.nothingDue(again)) return answer(await sendUnpaid(again, 'replay'), 200);
-    return startCard(again, { ctx, viewer, priced: { wayIn: again.way_in || 'direct', coupon }, basis: again.fee_basis || 'own', answer, status: 200 });
+    return startCard(again, { ctx, viewer, priced: { wayIn: again.way_in || 'business_page', coupon }, basis: again.fee_basis || 'own', answer, status: 200 });
   }
 
   // Gift cards are off for this buyer: one sent all the same is refused, never left out of a total in silence.
