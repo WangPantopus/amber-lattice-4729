@@ -409,6 +409,7 @@ async function dutyChanged(request, date) {
     const last = lastMoment(offer, request.timezone);
     const by = waits ? last : DateTime.min(confirmBy(new Date(), request.timezone), last);
     const moved = await move(offer, ['chosen'], { confirm_by: by.toUTC().toISO() }); // eslint-disable-line no-await-in-loop -- one at most
+    if (moved?.pooled) await tripGroups().timeChanged(moved).catch((err) => logger.warn('crewDay.group_later', { offerId: moved.id, error: err.message })); // eslint-disable-line no-await-in-loop
     if (moved && !waits) await notices.offerForCrew(request, moved, 'ready').catch(() => {}); // eslint-disable-line no-await-in-loop
   }
 }
@@ -518,8 +519,8 @@ async function calendar(offerId, userId) {
   if (offer.pooled) {
     const mine = (await tripGroups().forCrew([offer], new Map([[String(request.id), request]]))).get(String(offer.id));
     const { group } = mine;
-    return { offer: { ...forItsCrew(offer, request), ...mine }, jobs, clash, hours_left: left, can_confirm: Boolean(group) && !clash && !late && paid.open,
-      text: !group ? mine.text || forItsCrew(offer, request).text : clash ? `You have a job then, ${clash.time_text}. You can't open this day.` : late ? 'It is too late to open this day.' : !paid.open ? paid.text : group.state === 'short' ? group.text : 'You\'re free then. Check your phone jobs too: we can\'t see those.' };
+    return { offer: { ...forItsCrew(offer, request), ...mine }, jobs, clash, hours_left: left, can_confirm: Boolean(group) && !waits && !clash && !late && paid.open,
+      text: !group ? mine.text || forItsCrew(offer, request).text : clash ? `You have a job then, ${clash.time_text}. You can't open this day.` : late ? 'It is too late to open this day.' : !paid.open ? paid.text : waits || group.state === 'short' ? group.text : 'You\'re free then. Check your phone jobs too: we can\'t see those.' };
   }
   const text = status !== 'chosen' ? forItsCrew(offer, request).text : clash ? `You have a job then, ${clash.time_text}. You can't open this day.`
     : late ? `There isn't time to fill this day. Homes need ${BOOKING_HOURS} hours to book, and opening now leaves ${left}.` : !paid.open ? paid.text : waits ? forItsCrew(offer, request).text : 'You\'re free then. Check your phone jobs too: we can\'t see those.';
@@ -669,12 +670,12 @@ async function end({ request = null, business = null } = {}) {
     /* eslint-disable no-await-in-loop -- few run out of time */
     const theirs = await store.getDay(offer.request_id, { kind: 'request' });
     if (theirs?.status !== 'requested') continue;
-    if (offer.pooled) {
-      await tripGroups().ranOut(offer, theirs).catch((err) => logger.warn('crewDay.group_later', { offerId: offer.id, error: err.message }));
-      continue;
-    }
     const ours = lacksDuty(offer, theirs);
     if (ours) await require('./duty').write(theirs.id, offer.service_date, (duty) => ({ ...(duty || {}), missed: [...(duty?.missed || []), offer.id] })).catch((err) => logger.warn('crewDay.offer_missed_unkept', { offerId: offer.id, error: err.message }));
+    if (offer.pooled) {
+      await tripGroups().ranOut(offer, theirs, { ours }).catch((err) => logger.warn('crewDay.group_later', { offerId: offer.id, error: err.message }));
+      continue;
+    }
     await tellHomes(theirs, offer, ours ? 'no_duty' : 'no_answer').catch(() => {});
     await notices.offerForCrew(theirs, offer, ours ? 'no_duty' : 'ran_out').catch(() => {});
     /* eslint-enable no-await-in-loop */

@@ -202,8 +202,19 @@ async function giveBack(offer, why) {
   if (request) await form(request).catch((err) => logger.warn('crewDay.groups_later', { requestId: request.id, error: err.message }));
 }
 
+/** The crew's time was moved (./offers.js, dutyChanged): its homes are kept for it as long. */
+async function timeChanged(offer) {
+  for (const { reservation } of await membersOf(offer)) await reservations().protect(reservation, offer.confirm_by); // eslint-disable-line no-await-in-loop -- eight at most
+}
 /** Its time to answer ran out (./offers.js, end): after silence it isn't asked for this street for a while, a short group just ends. */
-async function ranOut(offer, request) {
+async function ranOut(offer, request, { ours = false } = {}) {
+  if (ours) {
+    // Pantopus had nobody that day. That is never the crew's silence, and it may be asked again.
+    await store.addEvent({ day: request, actorRole: 'system', kind: KINDS.over, data: { offer_id: offer.id, reason: 'no_duty' }, visibleTo: 'operator' });
+    await notices().offerForCrew(request, offer, 'no_duty').catch(() => {});
+    await giveBack(offer, `can't come on ${rules.formatDay(offer.service_date, { long: true })}: Pantopus had nobody on duty.`);
+    return;
+  }
   const short = (await membersOf(offer)).length < needsOf(offer);
   if (short) await store.addEvent({ day: request, actorRole: 'system', kind: KINDS.over, data: { offer_id: offer.id, reason: 'short' }, visibleTo: 'operator' });
   else await store.addEvent({ day: request, actorRole: 'system', kind: KINDS.unanswered, data: { offer_id: offer.id, business_user_id: offer.business_user_id }, visibleTo: 'operator' });
@@ -230,15 +241,18 @@ async function view(offer, request, { changed = false } = {}) {
   const work = new Map();
   for (const { option } of members) for (const item of option.line_items) work.set(item.label, (work.get(item.label) || 0) + 1);
   const net = await keepsOf(offer, request, members);
+  // Somebody at Pantopus dropped out while the crew checked: its time doesn't run, and nothing can be said yes to.
+  const waits = offers().lacksDuty(offer, request);
   const day = rules.formatDay(offer.service_date, { long: true });
   return {
     state: short ? 'short' : 'checking', version: versionOf(members),
     title: short ? `Homes left. ${count(homes, 'is', 'are')} still ready.` : `${count(homes, 'home is', 'homes are')} ready for ${day}`,
-    text: short ? `You said you come for ${needs}. You can come for ${homes} all the same, or let it go. Nobody is charged.` : 'Check your calendar, phone jobs too. Say yes and the day opens with these homes on it.',
+    waits_for_pantopus: waits,
+    text: waits ? 'Pantopus looks for somebody on duty that day again. Your time to answer goes on once somebody is there, and we tell you. The homes stay ready.' : short ? `You said you come for ${needs}. You can come for ${homes} all the same, or let it go. Nobody is charged.` : 'Check your calendar, phone jobs too. Say yes and the day opens with these homes on it.',
     stops: homes, minutes, minutes_text: minutes ? `About ${lastsText(minutes)} of work` : null,
     work: [...work].map(([label, n]) => ({ label, homes: n })), total_cents: sum(members, ({ option }) => option.price_cents), net_cents: net, net_text: net === null ? null : `${m(net)} is left for you after fees`,
-    answer_by: offer.confirm_by, answer_by_text: `Answer by ${by}`, short: short ? { needs: needs - homes, until: offer.confirm_by, until_text: `Decide by ${by}` } : null,
-    changed_text: changed && !short ? 'One home left and another took its place.' : null, can: { accept: !short, guarantee: short, decline: true },
+    answer_by: waits ? null : offer.confirm_by, answer_by_text: waits ? null : `Answer by ${by}`, short: short ? { needs: needs - homes, until: waits ? null : offer.confirm_by, until_text: waits ? null : `Decide by ${by}` } : null,
+    changed_text: changed && !short ? 'One home left and another took its place.' : null, can: { accept: !short && !waits, guarantee: short && !waits, decline: true },
   };
 }
 
@@ -253,8 +267,8 @@ async function forCrew(list, requestOf) {
     const told = data.filter((e) => e.data.offer_id === String(offer.id)).pop();
     if (isGroup(offer)) {
       const group = await view(offer, requestOf.get(String(offer.request_id)), { changed: told?.data.replaced === true }); // eslint-disable-line no-await-in-loop -- a few offers of one crew
-      out.set(String(offer.id), { group, title: group.title, text: `${group.text} ${group.answer_by_text}.` });
-    } else out.set(String(offer.id), { group: null, ...(told?.kind === KINDS.over ? { title: 'The group fell apart', text: 'Too few homes were left. Nobody was booked.' } : {}) });
+      out.set(String(offer.id), { group, title: group.title, text: [group.text, group.answer_by_text && `${group.answer_by_text}.`].filter(Boolean).join(' ') });
+    } else out.set(String(offer.id), { group: null, ...(told?.kind === KINDS.over && told.data.reason !== 'no_duty' ? { title: 'The group fell apart', text: 'Too few homes were left. Nobody was booked.' } : {}) });
   }
   return out;
 }
@@ -300,4 +314,4 @@ async function run(now = new Date()) {
   return result;
 }
 
-module.exports = { isOn, isGroup, form, homeLeft, giveBack, ranOut, view, forCrew, mustBeRead, run };
+module.exports = { isOn, isGroup, form, homeLeft, giveBack, ranOut, timeChanged, view, forCrew, mustBeRead, run };

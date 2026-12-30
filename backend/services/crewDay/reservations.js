@@ -425,9 +425,12 @@ async function mineView(mine, { facts }) {
   const renew = mine.status === 'open' && Date.now() - Date.parse(mine.consent_at) >= SOON_DAYS * DAY_MS;
   const leaving = { can: { change: mine.status === 'open', leave: true, renew }, leave_text: 'Leaving is free. We forget your card at once.' };
   if (mine.status === 'assigned') {
-    const by = mine.protected_until;
-    const zone = stand.get(String(assigned.id)).asked?.timezone || rules.DEFAULT_TIMEZONE;
-    return { ...whole, ...leaving, last_text: null, title: `${name(theirs)} is checking its calendar`, text: `There are enough homes for ${rules.formatDay(theirs.service_date, { long: true })}. Nothing is held yet.`, answer_by: by, answer_by_text: by ? `It answers by ${rules.formatDeadline(by, zone)}.` : null };
+    const { asked } = stand.get(String(assigned.id));
+    // While Pantopus looks for somebody on duty the crew has no time to keep to.
+    const waits = Boolean(asked) && offers().lacksDuty(theirs, asked);
+    const by = waits ? null : mine.protected_until;
+    const zone = asked?.timezone || rules.DEFAULT_TIMEZONE;
+    return { ...whole, ...leaving, last_text: null, title: `${name(theirs)} is checking its calendar`, text: `There are enough homes for ${rules.formatDay(theirs.service_date, { long: true })}. ${waits ? 'Pantopus still looks for somebody on duty that day, then the crew answers. ' : ''}Nothing is held yet.`, answer_by: by, answer_by_text: by ? `It answers by ${rules.formatDeadline(by, zone)}.` : null };
   }
   const possible = alternatives.filter((one) => one.state === 'possible');
   const ends = rules.formatDay(new Date(Date.parse(mine.consent_at) + KEPT_DAYS * DAY_MS).toISOString().slice(0, 10));
