@@ -2076,19 +2076,14 @@ class GigDetailViewModel
             onResult: (Boolean) -> Unit = {},
         ) {
             val gig = gigSnapshot()
-            val actor = currentUserId()
             val original = deliveryAssignment()
-            if (gig == null || actor == null || original == null || (photos.isEmpty() && gig.deliveryProofRequired == true)) {
+            if (gig == null || original == null || completionInFlight || (original.photoRequired && photos.isEmpty())) {
                 onResult(false)
                 return
             }
-            val workerMaySubmit = gig.acceptedBy == actor && gig.status?.lowercase() in listOf("in_progress", "completed")
-            if (completionInFlight || !workerMaySubmit) {
-                onResult(false)
-                return
-            }
+            val actor = original.worker
+            val marker = original.session
             val generation = completionGeneration
-            val marker = checkoutIdentities.scopeMarker()
             completionInFlight = true
             completionJob =
                 viewModelScope.launch {
