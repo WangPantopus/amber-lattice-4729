@@ -58,14 +58,15 @@ extension CrewDayVisitModel {
             sheet = nil
             return
         }
-        if pays { ended(card.lastError.map(CrewDayTryDTO.from) ?? came) }
+        if pays { if let error = card.lastError { refused(error) } else { ended(came) } }
         if let booking {
             took(booking, done: nil)
             problem = card.problem
-        } else if let refusal = card.refusal, Self.refused.contains(refusal) {
-            // The card's own refusal says nothing against the terms.
-            cardTerms.isOld = !["CARD_DECLINED", "PAYMENT_METHOD_INVALID"].contains(refusal)
-            cardTerms.isShut = ["HOLD_CHANGING", "HOLD_STAYS"].contains(refusal) || pending != nil
+        } else if card.lastError != nil, pending != nil || Self.refused.contains(card.refusal ?? "") {
+            let refusal = card.refusal ?? ""
+            // The card's own refusal says nothing against the terms. After a noted tap they count only once they are read anew.
+            cardTerms.isOld = pending != nil || !["CARD_DECLINED", "PAYMENT_METHOD_INVALID"].contains(refusal)
+            cardTerms.isShut = ["HOLD_CHANGING", "HOLD_STAYS"].contains(refusal) || pending?.waitsForPage == false
             await readTerms(leaves: yes != nil || wasAsking)
         }
     }

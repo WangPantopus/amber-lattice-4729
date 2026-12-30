@@ -21,6 +21,9 @@ struct CrewDayUnsure: Codable, Equatable {
     var isNumbered: Bool
     /// How it ended is certain, but something of the visit is still being asked: no other tap until the server allows one.
     var isOver = false
+    /// Another tap is allowed, but the refusal that said so carried no visit: the page still shows the old terms. The note goes
+    /// with the next visit that comes.
+    var waitsForPage = false
 
     /// By the last part of the address each one goes to.
     static let taps = [
@@ -44,6 +47,7 @@ struct CrewDayUnsure: Codable, Equatable {
     }
 
     var words: String {
+        if waitsForPage { return "This page is from before your last tap. Check again to see how it stands now." }
         if isOver { return "Something about this visit is still being checked. \(please)" }
         return switch key {
         case "approve_extra":
@@ -194,7 +198,8 @@ extension CrewDayVisitModel {
         CrewDayUnsure.forget(id)
     }
 
-    /// Its end is certain. The note goes only where the server allows another tap. Else it stays on the device until the visit
+    /// The answer with the visit in it. Its end is certain. The note goes only where the server allows another tap. Else it stays on the
+    /// device until the visit
     /// is paid or the server allows one: it is asked again whenever the visit is read (`settleEnded`).
     func ended(_ attempt: CrewDayTryDTO?) {
         // Nothing went out: an older note stays as it was.
@@ -203,9 +208,16 @@ extension CrewDayVisitModel {
         isOver(noted, attempt)
     }
 
-    private func isOver(_ mark: CrewDayUnsure, _ attempt: CrewDayTryDTO?) {
+    /// A clear no to it. No visit comes with one, so the note stays even where another tap is allowed: until the page is read.
+    func refused(_ error: any Error) {
+        guard let noted else { return }
+        let attempt = CrewDayTryDTO.from(error)
+        isOver(noted, attempt, waitsForPage: !noted.isNumbered || attempt?.again != false)
+    }
+
+    private func isOver(_ mark: CrewDayUnsure, _ attempt: CrewDayTryDTO?, waitsForPage: Bool = false) {
         var mark = mark
-        mark.isOver = true
+        (mark.isOver, mark.waitsForPage) = (true, waitsForPage)
         // Where that can't be written, the note stays as it was: open.
         _ = mark.keep(for: id)
         (noted, pending, pendingWords) = (nil, mark, attempt?.text)
@@ -241,7 +253,8 @@ extension CrewDayVisitModel {
     /// more; one with a number only when the server says so.
     func clearUnsure(_ visit: CrewDayVisitDTO) {
         guard let mark = pending else { return }
-        if ["paid", "refunded"].contains(visit.status) || (!mark.isNumbered && !mark.isOffered(by: visit)) { answered() }
+        if mark.waitsForPage || ["paid", "refunded"]
+            .contains(visit.status) || (!mark.isNumbered && !mark.isOffered(by: visit)) { answered() }
     }
 
     /// A tap that has ended waits for the server to allow another one. Asked once for each read of the visit, without a word:
@@ -275,7 +288,7 @@ extension CrewDayVisitModel {
             } catch {
                 // An older server knows of no numbers: the visit's own page decides.
                 if mark.isNumbered, CrewDayErrors.isGone(error) {
-                    if await readAgain(), let visit, !mark.isOffered(by: visit) { return answered() }
+                    if await readAgain(), let visit, visit.tries == nil, !mark.isOffered(by: visit) { return answered() }
                     pendingWords = "We still don't know. \(mark.please) Check again in a few minutes."
                 } else {
                     toast = ToastMessage(text: CrewDayErrors.message(error), kind: .error)
@@ -294,10 +307,11 @@ extension CrewDayVisitModel {
             noted = nil
         } catch {
             if leavesOpen(error) { return await lost(key, error) }
-            ended(CrewDayTryDTO.from(error))
+            let went = noted != nil
+            refused(error)
+            if went { await readAgain() }
             if unsure == nil {
                 problem = CrewDayErrors.message(error)
-                await readAgain()
             } else {
                 toast = ToastMessage(text: CrewDayErrors.message(error), kind: .error)
             }

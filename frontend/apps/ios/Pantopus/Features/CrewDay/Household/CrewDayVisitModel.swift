@@ -153,13 +153,13 @@ final class CrewDayVisitModel {
                 await lost(key, error)
                 return false
             }
-            if pays { ended(CrewDayTryDTO.from(error)) }
+            if pays { refused(error) }
             problem = CrewDayErrors.message(error)
             if case .clientError(status: 422, _) = error as? APIError { wantsWordsFirst = true }
             let code = CrewDayErrors.code(error) ?? ""
             extraNeedsCard = code == "EXTRA_CARD_FAILED"
             askNeedsCard = code == "CARD_DECLINED" && key == "yes"
-            if Self.changed.contains(code) || (pays && CrewDayTryDTO.from(error) != nil) {
+            if Self.changed.contains(code) || (pays && pending != nil) {
                 await readAgain()
             }
             return false
@@ -235,7 +235,7 @@ final class CrewDayVisitModel {
             problem = card.problem
         } catch {
             if leavesOpen(error) { return await lost("pay", error) }
-            ended(CrewDayTryDTO.from(error))
+            refused(error)
             problem = CrewDayErrors.message(error)
             await readAgain()
             if visit?.status == "paid" { problem = nil }
@@ -257,7 +257,7 @@ final class CrewDayVisitModel {
             return try await self.told(APIClient.shared.request(self.noted("approve_extra", tap)))
         }
         if let error = card.lastError, leavesOpen(error) { return await lost("approve_extra", error) }
-        ended(card.lastError.map(CrewDayTryDTO.from) ?? came)
+        if let error = card.lastError { refused(error) } else { ended(came) }
         if let booking {
             extraNeedsCard = false
             stepped += 1
