@@ -362,6 +362,20 @@ function allowedActions(order, payment, perms, nowMs = Date.now(), gift = null) 
   return out;
 }
 
+/**
+ * The line on the refund screen of a picked-up order that used a punch-card reward: whether it comes back too. It is for a refund
+ * of `all_back_cents`, all that can still go back; with less than that a screen leaves it out.
+ */
+function rewardLine(reward, payment, gift) {
+  const onGift = gift && !gift.voided ? gift.paidCents - gift.backCents : 0;
+  const onCard = payment ? payment.amount_total - (payment.refunded_amount || 0) : 0;
+  return {
+    title: `Give their ${reward.name} reward back too`,
+    text: reward.ranOut ? 'They used it on this order. It has run out since, so it can’t come back.' : 'They used it on this order. They can use it again on another one.',
+    can_give: !reward.ranOut, all_back_cents: Math.max(0, onGift) + Math.max(0, onCard),
+  };
+}
+
 function canRefund(order, payment, perms, gift = null) {
   if (!perms.refund || order.payment_mode !== 'prepaid') return false;
   // What a gift card paid of an accepted order can go back onto it, whatever became of the card's part.
@@ -376,7 +390,7 @@ function canRefund(order, payment, perms, gift = null) {
  *   `pickupPlace`: which location it is picked up at, for a business with several;
  *   `customer`: customerCard()'s answer; `perms`: { manage, refund, finance (finance.view), payouts (sets up the payout account) }; `timeZone`: the pickup location's
  */
-function businessView({ order, items, payment, customer, perms = {}, payoutReady = true, nowMs = Date.now(), timeZone = null, gift = null, giftCards = false, pickupPlace = null }) {
+function businessView({ order, items, payment, customer, perms = {}, payoutReady = true, nowMs = Date.now(), timeZone = null, gift = null, giftCards = false, pickupPlace = null, reward = null }) {
   const prepStart = pickupSlots().prepStartMs(order);
   const out = {
     ...core(order, items, payment, { timeZone, gift, giftCards }),
@@ -407,6 +421,7 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
   const seesRefunds = perms.finance || perms.refund;
   if (seesRefunds && payment?.returned) out.returned_note = returnedRefunds.shopNote(payment.returned, out.customer.first_name);
   if (seesRefunds) Object.assign(out, givenBack(payment, gift));
+  if (reward && out.can_refund) out.reward_back = rewardLine(reward, payment, gift);
   else if (out.gift_card) {
     // What went back isn't for everyone who runs the queue, to a gift card as to a card.
     const { refunded_cents: _cents, refunded_text: _text, ...paid } = out.gift_card;
@@ -626,10 +641,12 @@ async function businessViews(businessUserId, orders, { perms = {}, payoutReady =
   const [items, payments, customers, zones, gifts, places] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders),
     customerCards(businessUserId, orders), pickupZones(orders), giftOf(orders), pickupNames(businessUserId)]);
   const asked = perms.refund ? await require('./orderHelp').forShop(orders, customers) : new Map();
+  const usedOne = perms.refund ? orders.filter(require('./orderTender').rewardMayComeBack) : [];
+  const rewards = await require('./loyalty').usedRewards(businessUserId, usedOne.map((o) => o.customer_user_id));
   return orders.map((order) => ({ ...businessView({
     order, items: items.get(order.id) || [], payment: payments.get(order.payment_id) || null, customer: customers.get(order.id), perms, payoutReady,
     timeZone: zones.get(order.location_id) || null, pickupPlace: places.get(order.location_id) || null,
-    gift: gifts.get(order.id) || null, giftCards,
+    gift: gifts.get(order.id) || null, giftCards, reward: usedOne.includes(order) ? rewards.get(order.customer_user_id) || null : null,
   }), ...(asked.has(order.id) ? { refund_ask: asked.get(order.id) } : {}) }));
 }
 

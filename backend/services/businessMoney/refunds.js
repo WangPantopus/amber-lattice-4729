@@ -32,6 +32,13 @@ const MIN_REFUND_CENTS = 50;
 const LEFT_BEHIND_MINUTES = 60;
 /** How the description of every refund a business makes itself starts (refundBusinessPayment). */
 const BUSINESS_REFUND = 'Business refund';
+/**
+ * The same, for a refund of all of a storefront order with which the shop chose to give its customer's punch-card reward back too.
+ * It stands before the note's colon, so no note can say it, and is frozen with the request: a slow refund ends with the choice it
+ * was made with.
+ */
+const WITH_REWARD = `${BUSINESS_REFUND}, reward back`;
+const givesRewardBack = (request) => request?.description === WITH_REWARD || String(request?.description || '').startsWith(`${WITH_REWARD}:`);
 /** How far back a refund is still news: an older one, recorded again, is told to nobody. */
 const NEWS_MS = 7 * 24 * 60 * 60 * 1000;
 /** How long one run has to say it: past that it was cut off, and another may. Under the webhook's lease (2 minutes). */
@@ -308,7 +315,7 @@ const refundedSince = () => fail(409, 'REFUND_STATE_CHANGED', 'This payment chan
  * refundable }. Throws errors with statusCode/code/message safe to show.
  */
 async function refundBusinessPayment({ businessId, paymentId, amountCents = null, reason = 'requested_by_customer', note = null,
-  clientRequestId, actorId, expectedRefundedCents = null }) {
+  clientRequestId, actorId, expectedRefundedCents = null, rewardBack = false }) {
   let payment = await readPayment(paymentId);
   if (!payment || String(businessOf(payment)).toLowerCase() !== String(businessId).toLowerCase()) {
     throw fail(404, 'NOT_FOUND', 'Payment not found.');
@@ -365,12 +372,14 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
   if (hold?.state === 'restored' && !priorRequest) throw fail(409, 'PACKAGE_CHANGED', 'This package changed. Open the payment again.');
 
   const refunds = require('../paymentRefundService');
+  // Only with all that is left (no amount): a part never brings a reward back.
+  const words = rewardBack && amount === null ? WITH_REWARD : BUSINESS_REFUND;
   let result;
   try {
     result = await refunds.create({
       paymentId: payment.id, amount,
       reason: priorRequest ? priorRequest.reason : (['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer'),
-      description: priorRequest ? priorRequest.description : (note ? `${BUSINESS_REFUND}: ${String(note).slice(0, 200)}` : BUSINESS_REFUND),
+      description: priorRequest ? priorRequest.description : (note ? `${words}: ${String(note).slice(0, 200)}` : words),
       // The same refund is finished as it was started, also when a colleague sends it again: it stays the first person's.
       actorId: priorRequest ? priorRequest.actor_id : actorId, actorMode: 'policy', requestId, businessPartial: true, beforePayout: true, refundedBefore,
     });
@@ -466,6 +475,7 @@ async function tellPayer(payment) {
   const businessId = businessOf(payment);
   const name = await require('./invoicePayments').businessNameOf(businessId);
   for (const refund of telling) {
+    const more = givesRewardBack(requestOf.get(refund.metadata?.refund_request_id)) ? await require('../businessCommerce/orderPayments').rewardBackWords(payment) : '';
     const { payer_telling_at: _cutOff, ...metadata } = refund.metadata || {};
     const { data: mine, error: unmarked } = await supabaseAdmin.from('Refund')
       .update({ metadata: { ...metadata, payer_telling_at: new Date().toISOString() } })
@@ -476,7 +486,7 @@ async function tellPayer(payment) {
     if (!mine?.length) continue;
     const told = ['person_request', 'person_pay'].includes(payment.metadata?.way_in)
       ? await require('../moneyRequests').tellRefunded(payment.metadata.invoice_id)
-      : payment.payer_id ? await noticeRefund(payment, refund, { businessId, name })
+      : payment.payer_id ? await noticeRefund(payment, refund, { businessId, name, more })
       : await require('../guestCheckout').tellGuestRefunded(payment, { businessName: name, amount: refund.amount });
     const { error: unsaved } = await supabaseAdmin.from('Refund')
       .update({ metadata: told ? { ...metadata, payer_told_at: new Date().toISOString() } : metadata }).eq('id', refund.id).is('metadata->>returned', null);
@@ -485,7 +495,7 @@ async function tellPayer(payment) {
 }
 
 /** The notice a signed-in customer gets of a refund. Answers false when it couldn't be saved. */
-async function noticeRefund(payment, refund, { businessId, name }) {
+async function noticeRefund(payment, refund, { businessId, name, more = '' }) {
   const invoiceId = payment.metadata?.type === 'invoice_payment' ? payment.metadata.invoice_id : null;
   const planId = payment.payment_type === 'plan_payment' ? payment.metadata?.plan_id : null;
   // A storefront order (Wave D): the notice opens the order.
@@ -495,7 +505,7 @@ async function noticeRefund(payment, refund, { businessId, name }) {
       userId: payment.payer_id,
       type: 'payment_refunded',
       title: `${name} refunded ${shared.money(refund.amount)}`,
-      body: 'Your bank can take a few days to show it.',
+      body: ['Your bank can take a few days to show it.', more].filter(Boolean).join(' '),
       link: invoiceId ? `/app/invoice/${invoiceId}` : planId ? `/plans/${planId}` : orderId ? `/order/${orderId}` : '/app/wallet',
       metadata: { payment_id: payment.id, business_id: businessId, amount_cents: refund.amount, invoice_id: invoiceId,
         ...(orderId ? { order_id: orderId, deep_link: `pantopus://order/${orderId}` } : {}) },
@@ -549,6 +559,22 @@ async function onRefundRecorded(payment) {
   await tellPayer(payment);
 }
 
+/** Whether a refund of this payment that went through was made with the choice to give the customer's reward back. */
+async function rewardChosen(paymentId) {
+  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('description').eq('payment_id', paymentId)
+    .eq('operation', 'refund').eq('status', 'succeeded').like('description', `${WITH_REWARD}%`);
+  if (error) throw new Error(error.message);
+  return (data || []).some(givesRewardBack);
+}
+
+/** The payments with such a refund since then. */
+async function rewardRefundsSince(since, { limit = 200 } = {}) {
+  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('payment_id, description').eq('operation', 'refund').eq('status', 'succeeded')
+    .like('description', `${WITH_REWARD}%`).gte('updated_at', since.toISOString()).order('updated_at', { ascending: false }).limit(limit);
+  if (error) throw new Error(error.message);
+  return [...new Set((data || []).filter(givesRewardBack).map((row) => row.payment_id))];
+}
+
 /**
  * Throws the refusal refundBusinessPayment would give this request before any money moves (its window closed, a dispute,
  * nothing left), for a caller with something of its own to do first. Says nothing for a request already made.
@@ -565,5 +591,5 @@ async function assertRefundable(paymentId, clientRequestId) {
 
 module.exports = {
   REPRICEABLE, isBusinessRepriceablePayment, kindOf, businessOf, repricedShare, repriceAfterPartialRefund, refundableOf,
-  packageCreditOf, assertRefundable, amountRefusal, MIN_REFUND_CENTS, refundBusinessPayment, cardFeeOwedByBusiness, revokedSessions, settlePackageHolds, onRefundRecorded, requestIdFor, uuidFrom,
+  packageCreditOf, assertRefundable, amountRefusal, MIN_REFUND_CENTS, refundBusinessPayment, cardFeeOwedByBusiness, revokedSessions, settlePackageHolds, onRefundRecorded, rewardChosen, rewardRefundsSince, requestIdFor, uuidFrom,
 };

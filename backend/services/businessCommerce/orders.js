@@ -1250,10 +1250,12 @@ async function refundedSince(order, { expected, readerId }) {
   }
 }
 
-async function refundOnce(order, { amountCents = null, reason = null, note = null, clientRequestId, actorId, giftCards = false, expectedRefundedCents = null }) {
+async function refundOnce(order, { amountCents = null, reason = null, note = null, clientRequestId, actorId, giftCards = false, expectedRefundedCents = null, giveRewardBack = false }) {
+  // A tick that doesn't fit this order is no error: the reward stays used.
+  const rewardBack = giveRewardBack === true && tender.rewardMayComeBack(order);
   // Paid in part or in full with a gift card, and accepted (until then the gift card's money is only held).
   if (order.payment_mode === 'prepaid' && order.accepted_at && order.gift_card_id && order.gift_card_applied_cents > 0) {
-    return refundWithGiftCard(order, { amountCents, reason, note, clientRequestId, actorId, giftCards, expectedRefundedCents });
+    return refundWithGiftCard(order, { amountCents, reason, note, clientRequestId, actorId, giftCards, expectedRefundedCents, rewardBack });
   }
   const payment = order.payment_mode === 'prepaid' ? await payments.readPayment(order.payment_id) : null;
   if (!payment || !payments.wasTaken(payment.payment_status)) {
@@ -1264,7 +1266,7 @@ async function refundOnce(order, { amountCents = null, reason = null, note = nul
   const result = await require('../businessMoney/refunds').refundBusinessPayment({
     businessId: order.business_user_id, paymentId: payment.id, amountCents: amountCents ?? null,
     reason: ['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer',
-    note, clientRequestId, actorId, expectedRefundedCents,
+    note, clientRequestId, actorId, expectedRefundedCents, rewardBack,
   });
   const after = result.payment;
   const amount = result.refund?.amountCents ?? amountCents ?? payment.amount_total - (payment.refunded_amount || 0);
@@ -1298,7 +1300,7 @@ function refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable }) {
  * refunded is asked before anything goes back on the gift card, and each part is keyed by the request, so trying again
  * finishes the same refund and never makes a second one. `giftCards`: whether the caller may read gift-card keys.
  */
-async function refundWithGiftCard(order, { amountCents, reason, note, clientRequestId, actorId, giftCards, expectedRefundedCents = null }) {
+async function refundWithGiftCard(order, { amountCents, reason, note, clientRequestId, actorId, giftCards, expectedRefundedCents = null, rewardBack = false }) {
   const refunds = require('../businessMoney/refunds');
   const all = amountCents === null || amountCents === undefined;
   if (!all && !(Number.isSafeInteger(amountCents) && amountCents > 0)) throw invalid('amount_cents', 'Enter the amount to refund.');
@@ -1363,6 +1365,12 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
     const refundable = refunds.refundableOf(payment);
     if (refunds.amountRefusal(refundable, cardAmount)) throw refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable });
   }
+  const tellGift = (more = '') => events.giftRefunded(order, { cents: giftPart, key: giftKey, more })
+    .catch((err) => logger.warn('businessOrders.refund_notice_skipped', { orderId: order.id, error: err.message }));
+  // All of the refund goes to the gift card, and with what this request says had gone back before, that is all they paid: the
+  // reward comes back here. With a part for their card, that refund carries the choice and ends when the bank says so.
+  const before = expectedRefundedCents ?? (earlier.data ? null : giftBack + (payment?.refunded_amount || 0));
+  const rewardHere = rewardBack && !refundCard && before !== null && before + giftPart === order.gift_card_applied_cents + (cardTaken ? payment.amount_total : 0);
   if (giftPart > 0 && !earlier.data) {
     const credited = await tender.creditBack(order, giftPart, cardPart > 0 ? splitKey : giftKey, { actorId });
     if (!credited.ok) {
@@ -1377,8 +1385,7 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
         : "We couldn't put the refund back on the gift card. Please try again.");
     }
     // The card's part has its own notice (businessMoney/refunds.tellPayer).
-    await events.giftRefunded(order, { cents: giftPart, key: giftKey })
-      .catch((err) => logger.warn('businessOrders.refund_notice_skipped', { orderId: order.id, error: err.message }));
+    if (!rewardHere) await tellGift();
   }
   let result = null;
   if (refundCard) {
@@ -1387,6 +1394,7 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
         businessId: order.business_user_id, paymentId: payment.id, amountCents: cardAmount,
         reason: ['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer',
         note, clientRequestId, actorId, expectedRefundedCents: expectedRefundedCents === null ? null : payment.refunded_amount || 0,
+        rewardBack: rewardBack && (voided || giftBack + (earlier.data ? 0 : giftPart) >= order.gift_card_applied_cents),
       });
     } catch (err) {
       // It was refundable a moment ago (a payout, a dispute or another refund came in between): the business is told
@@ -1407,6 +1415,12 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
     // refund's own follow-up, orderPayments.onRefundRecorded, may have done both already; each is once).
     if (['accepted', 'preparing', 'ready'].includes(now.status)) now = await cancelRefunded(now);
     await tender.afterFullRefund(now);
+  }
+  if (rewardHere) {
+    const given = await tender.giveRewardBack(now);
+    await tellGift(await tender.rewardBackWords(now));
+    // Nobody else would try again: the same refund, sent again, finishes it.
+    if (!given) throw fail(503, 'refund_pending', "The money went back, but we couldn't give the reward back yet. Try again in a moment; it won't be refunded twice.");
   }
   const amount = giftPart + (refundCard ? result.refund?.amountCents ?? cardPart : 0);
   const total = cardRefunded + giftRefunded;
@@ -1828,6 +1842,7 @@ async function sweepUnsettled({ limit = 50, now = Date.now() } = {}) {
   await tender.sweepAccepted().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
   // And a sale that never reached the buyer's punch card (no gift card on the order, so nothing above finds it).
   await tender.sweepStamps().catch((err) => logger.warn('businessOrders.stamp_sweep_failed', { error: err.message }));
+  await tender.sweepRewardsBack().catch((err) => logger.warn('businessOrders.reward_sweep_failed', { error: err.message }));
   return looked;
 }
 

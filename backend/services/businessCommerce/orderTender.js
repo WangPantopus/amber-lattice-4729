@@ -419,6 +419,36 @@ async function afterFullRefund(order) {
   await loyalty.reverse({ businessUserId: order.business_user_id, userId: order.customer_user_id, sourceRef: `order:${order.id}` });
 }
 
+/** Whether a refund of all of this order may give back the punch-card reward it used: only once it was picked up (before, it comes back by itself). */
+const rewardMayComeBack = (order) => order.loyalty_reward_applied === true && order.status === 'completed' && Boolean(order.customer_user_id);
+
+/**
+ * All of a picked-up order's money went back, and the shop chose to give the reward it used back too. Its stamp goes first: taking
+ * that back afterwards could take the reward along. Once an order, any number of times; one that has run out stays used. Answers
+ * false when it has to be asked again. Never throws.
+ */
+async function giveRewardBack(order) {
+  if (!rewardMayComeBack(order)) return true;
+  const card = { businessUserId: order.business_user_id, userId: order.customer_user_id, orderId: order.id };
+  for (let tries = 0; tries < 3; tries += 1) {
+    try {
+      const reward = await loyalty.rewardOfOrder(card);
+      if (reward?.state !== 'used') return true;
+      if (await loyalty.reverse({ businessUserId: card.businessUserId, userId: card.userId, sourceRef: `order:${order.id}` }) && await loyalty.restore(card)) return true;
+    } catch (err) {
+      logger.warn('orderTender.reward_back_later', { orderId: order.id, error: err.message });
+    }
+  }
+  return false;
+}
+
+/** "Your $5 reward is back on your card." once it is, else nothing. Never throws. */
+async function rewardBackWords(order) {
+  if (!rewardMayComeBack(order)) return '';
+  const reward = await loyalty.rewardOfOrder({ businessUserId: order.business_user_id, userId: order.customer_user_id, orderId: order.id }).catch(() => null);
+  return reward?.state === 'back' ? `Your ${reward.name} reward is back on your card.` : '';
+}
+
 // What this process knows of ended orders: those with nothing left to give back (never asked about again), how often
 // each other one has failed in a row, and those a person was told about.
 const settled = new Set();
@@ -530,6 +560,18 @@ async function sweepStamps({ limit = 500 } = {}) {
   return asked;
 }
 
+/**
+ * Refunds of the last day that were to give a reward back: asked for again (a step after the refund failed). One that is back
+ * already changes nothing. Answers how many were looked at.
+ */
+async function sweepRewardsBack({ limit = 200 } = {}) {
+  const paymentIds = await require('../businessMoney/refunds').rewardRefundsSince(new Date(Date.now() - 24 * 60 * 60 * 1000), { limit });
+  const orders = await shared.readByIds(paymentIds, (some) => supabaseAdmin.from('BusinessOrder').select('*, payment:payment_id!inner(payment_status)')
+    .in('payment_id', some).eq('payment.payment_status', 'refunded_full'));
+  for (const order of orders) await giveRewardBack(order);
+  return orders.length;
+}
+
 // ── In words, and on the statement ───────────────────────────
 
 /** An order's money for a notice about it: what the buyer's card pays and what a gift card pays, in cents and words. */
@@ -568,5 +610,5 @@ async function statementPart(businessUserId, { from, to }) {
 
 module.exports = {
   MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardEnded, cardVoided, creditBack,
-  settleClosed, afterAccepted, afterFullRefund, sweepClosed, sweepAccepted, sweepStamps, balanceChanged, partsOf, statementPart,
+  settleClosed, afterAccepted, afterFullRefund, rewardMayComeBack, giveRewardBack, rewardBackWords, sweepClosed, sweepAccepted, sweepStamps, sweepRewardsBack, balanceChanged, partsOf, statementPart,
 };

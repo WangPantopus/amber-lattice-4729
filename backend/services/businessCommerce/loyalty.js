@@ -95,9 +95,49 @@ async function readCard(businessUserId, userId) {
  */
 function usableRewards(program, card, nowMs = Date.now()) {
   const held = card?.rewards_available || 0;
-  if (!held || !program?.reward_expires_days || !card.last_earned_at) return held;
-  // At the very moment it lapses it is gone, as the database counts it (credit_loyalty_card).
-  return Date.parse(card.last_earned_at) + program.reward_expires_days * 24 * 60 * 60 * 1000 <= nowMs ? 0 : held;
+  return held && ranOut(program, card, nowMs) ? 0 : held;
+}
+
+/** Whether what this card earned has run out. At the very moment it lapses it is gone, as the database counts it (credit_loyalty_card). */
+function ranOut(program, card, nowMs = Date.now()) {
+  if (!program?.reward_expires_days || !card?.last_earned_at) return false;
+  return Date.parse(card.last_earned_at) + program.reward_expires_days * 24 * 60 * 60 * 1000 <= nowMs;
+}
+
+/** The reward in the shop's own terms, before the word "reward": "$5", "20% off" or "free order". */
+function rewardName(program) {
+  if (program.reward_kind === 'fixed_cents') return money(program.reward_value).replace(/\.00$/, '');
+  return program.reward_value >= 100 ? 'free order' : `${program.reward_value}% off`;
+}
+
+/** For the refund screen: customer → { name, ranOut } of the reward they used at this business. Empty when it can't be read. */
+async function usedRewards(businessUserId, userIds) {
+  const out = new Map();
+  if (!userIds.length) return out;
+  try {
+    const program = await readProgram(businessUserId);
+    if (!program) return out;
+    const cards = await shared.readByIds([...new Set(userIds)], (some) => supabaseAdmin.from('CustomerLoyaltyCard').select('user_id, last_earned_at')
+      .eq('business_user_id', businessUserId).in('user_id', some));
+    for (const card of cards) out.set(card.user_id, { name: rewardName(program), ranOut: ranOut(program, card) });
+  } catch (err) {
+    logger.warn('loyalty.used_rewards_unread', { businessUserId, error: err.message });
+  }
+  return out;
+}
+
+/**
+ * What became of the reward an order used: { name, state }, state "used", "ran_out" (used, and by now too old to come back) or
+ * "back". Null when the card doesn't know it (any more). Throws when it can't be read.
+ */
+async function rewardOfOrder({ businessUserId, userId, orderId }) {
+  const [program, found] = await Promise.all([readProgram(businessUserId),
+    supabaseAdmin.from('CustomerLoyaltyCard').select('last_earned_at, recent_events').eq('business_user_id', businessUserId).eq('user_id', userId).maybeSingle()]);
+  if (found.error) throw unavailable();
+  const event = (found.data?.recent_events || []).filter((e) => e.kind === 'redeem' && e.ref === `reward:${orderId}`).pop();
+  // One noted as given back without ever being taken (restore_loyalty_reward) never came back to anybody.
+  if (!program || !event || (event.restored_at && event.restored_at === event.at)) return null;
+  return { name: rewardName(program), state: event.restored_at ? 'back' : ranOut(program, found.data) ? 'ran_out' : 'used' };
 }
 
 // ── The owner's setup ────────────────────────────────────────
@@ -380,4 +420,5 @@ async function reverse({ businessUserId, userId, sourceRef }) {
 module.exports = {
   REWARD_LABEL, ONE_SOURCE, programFrom, programView, summaryOf, rewardText, targetText, progressText, usableRewards, discountFor,
   readProgram, readCard, forOwner, save, pageKeys, mine, assertOneSource, forCheckout, previewKey, consume, restore, credit, reverse,
+  usedRewards, rewardOfOrder,
 };

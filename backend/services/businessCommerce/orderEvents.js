@@ -386,12 +386,12 @@ async function closed(order, { by, settled = {} }) {
 }
 
 /** The business put part or all of an order's money back on the gift card that paid it. `key`: the refund's own, once each. */
-async function giftRefunded(order, { cents, key }) {
+async function giftRefunded(order, { cents, key, more = '' }) {
   const business = await businessOf(order);
   const last4 = (await views.giftOf([order])).get(order.id)?.last4;
   const where = `on your gift card${last4 ? ` ending ${last4}` : ''}`;
   const title = `${business.name} refunded ${shared.money(cents)}`;
-  await toBuyer(order, { type: 'payment_refunded', key, title, body: `It is back ${where}.` });
+  await toBuyer(order, { type: 'payment_refunded', key, title, body: [`It is back ${where}.`, more].filter(Boolean).join(' ') });
   await emailGuest(order, { subject: title, words: `${business.name} refunded ${shared.money(cents)} of your order ${order.order_number}. It is back ${where}.` });
 }
 
