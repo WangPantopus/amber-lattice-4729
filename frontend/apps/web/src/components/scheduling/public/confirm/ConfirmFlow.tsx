@@ -151,6 +151,7 @@ export default function ConfirmFlow({
   }, [conflict]);
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [manageToken, setManageToken] = useState<string | null>(null);
+  const [checkOriginal, setCheckOriginal] = useState(false);
   const [termsChanged, setTermsChanged] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // This email address has had its share of bookings as a guest: an account books on.
@@ -402,6 +403,18 @@ export default function ConfirmFlow({
             ...(guest ? { guest_email: body.email, client_request_id: guestRequestId } : {}),
           },
         );
+        // Older servers can replay a booking for the same start but a different duration.
+        // Never offer payment or celebrate until the receipt matches the reviewed visit.
+        const booking = res?.booking;
+        if (!booking?.id || !res.manageToken || res.eventType?.id !== eventType.id ||
+          (booking.status !== "confirmed" && booking.status !== "pending") ||
+          Date.parse(booking.start_at) !== Date.parse(slot.start) ||
+          Date.parse(booking.end_at) !== Date.parse(slot.end) ||
+          Date.parse(booking.end_at) - Date.parse(booking.start_at) !== (durationMin ?? eventType.default_duration) * 60_000) {
+          setCheckOriginal(true);
+          setSubmitting(false);
+          return;
+        }
         setManageToken(res.manageToken);
         if (res.guest_receipt_token) keepGuestBooking(res.manageToken, res.guest_receipt_token, body.email);
         // Stash one-shot context for the confirmed screen (confetti + message).
@@ -430,7 +443,9 @@ export default function ConfirmFlow({
       } catch (err) {
         const decoded = decodeError(err);
         const c = asSlotConflict(decoded);
-        if (decoded.kind === "error" && decoded.code === "BOOKING_TERMS_CHANGED") {
+        if (decoded.kind === "error" && decoded.code === "BOOKING_CHANGED") {
+          setCheckOriginal(true);
+        } else if (decoded.kind === "error" && decoded.code === "BOOKING_TERMS_CHANGED") {
           setTermsChanged(decoded.message);
         } else if (host && decoded.kind === "error" && decoded.code === "HOST_NOT_OFFERED") {
           setConflict({ error: "HOST_UNAVAILABLE", message: decoded.message, alternatives: [] });
@@ -471,6 +486,7 @@ export default function ConfirmFlow({
       submitting,
       eventType.default_duration,
       eventType.terms_revision,
+      eventType.id,
       values,
       durationMin,
       tz,
@@ -519,6 +535,29 @@ export default function ConfirmFlow({
   };
 
   const shownErrors = showErrors ? errors : {};
+
+  if (checkOriginal) {
+    return (
+      <div className="mx-auto w-full max-w-md px-4 py-16 text-center" role="alert">
+        <CalendarSearch className="mx-auto h-8 w-8 text-app-text-muted" aria-hidden />
+        <h1 className="mt-3 text-sm font-semibold text-app-text">Check your original booking</h1>
+        <p className="mt-1 text-xs text-app-text-secondary">
+          We couldn’t match this request to your booking. {signedIn
+            ? "Check the time and payment status in My bookings before trying again."
+            : "Check your confirmation email or ask the provider before trying again."}
+        </p>
+        {signedIn && (
+          <button
+            type="button"
+            onClick={() => router.push("/app/scheduling/my-bookings")}
+            className={clsx("mt-4 rounded-lg px-4 py-2 text-sm font-semibold", tk.bg, tk.textOn)}
+          >
+            See my bookings
+          </button>
+        )}
+      </div>
+    );
+  }
 
   // A changed offer requires a fresh choice, never a retry of the old review.
   if (termsChanged || !slot.start || !slot.end) {
