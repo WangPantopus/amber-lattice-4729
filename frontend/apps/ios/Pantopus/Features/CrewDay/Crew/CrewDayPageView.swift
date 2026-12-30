@@ -166,7 +166,7 @@ struct CrewDayPageView: View {
             CrewDayKeptReports(dayId: day.id, homes: homes).crewDaySection(.leading, 0)
         }
         if !model.needAnotherDay.isEmpty {
-            CrewDayLateHomes(words: model.late?.text, homes: model.needAnotherDay) { openHome($0, beside: beside, opens: .newTime) }
+            CrewDayLateHomes(words: model.late?.text, homes: model.needAnotherDay) { openHome($0, beside: beside, opens: $1) }
                 .crewDaySection(
                     .leading,
                     0

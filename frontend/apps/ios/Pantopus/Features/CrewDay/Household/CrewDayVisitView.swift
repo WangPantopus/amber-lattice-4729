@@ -161,9 +161,13 @@ struct CrewDayVisitView: View {
     private func before(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
         let day = visit.day
         header(visit).id(Self.top).crewDaySection(.leading, 0)
-        // The crew would come at another time: that waits for an answer now.
-        if let ask = visit.asks.forHousehold { CrewDayAskCard(ask: ask, model: model).crewDaySection(.leading, 0) }
-        state(visit).crewDaySection(.leading, 1)
+        // What waits for an answer comes first; what the household asked itself, after where the visit stands.
+        asks(visit, waiting: true).crewDaySection(.leading, 0)
+        // For apps that show no questions the server says the crew's as the visit's own state: once is enough.
+        if visit.state.key != "late_asked" || !visit.asks.contains(where: { $0.isLive && $0.wantsAnswer }) {
+            state(visit).crewDaySection(.leading, 1)
+        }
+        asks(visit, waiting: false).crewDaySection(.leading, 1)
         if let extra = visit.extra {
             CrewDayExtraPanel(visit: visit, extra: extra, onEnd: model.load).crewDaySection(.leading, 2)
         } else if let last = visit.extraLast, visit.agreement != nil {
@@ -190,14 +194,27 @@ struct CrewDayVisitView: View {
         if !Self.foot(visit).isEmpty { foot(visit).crewDaySection(.trailing, 10) }
     }
 
+    private func asks(_ visit: CrewDayVisitDTO, waiting: Bool) -> some View {
+        ForEach(visit.asks.filter { ($0.isLive && $0.wantsAnswer) == waiting }) { ask in
+            if ask.isLive { CrewDayVisitAsk(ask: ask, model: model, photos: photos) } else { CrewDayAskEnded(ask: ask) }
+        }
+    }
+
     /// While the price is worked out, or waits for a yes.
     @ViewBuilder
     private func asked(_ visit: CrewDayVisitDTO) -> some View {
         if visit.quote != nil, let closed = visit.paidRoutes?.closedText {
             CrewDayPanel(identifier: "crewDay.paidRoutes") { CrewDayQuietLine(icon: .info, text: closed) }.crewDaySection(.leading, 3)
         }
-        if visit.canShareAddress { sharing(visit).crewDaySection(.leading, 4) }
-        if let photos, Self.takesPhotos(visit) { pricePhotos(photos).crewDaySection(.leading, 4) }
+        if visit.canShareAddress { CrewDaySharing(visit: visit, model: model).crewDaySection(.leading, 4) }
+        // While one more is asked for, they stand with that question.
+        if let photos, Self.takesPhotos(visit),
+           !visit.asks.contains(where: { $0.offers("send_photo") }) {
+            CrewDayPricePhotos(tray: photos, model: model).crewDaySection(
+                .leading,
+                4
+            )
+        }
     }
 
     @ViewBuilder
@@ -343,6 +360,11 @@ extension CrewDayVisitView {
 
     private func foot(_ visit: CrewDayVisitDTO) -> some View {
         CrewDayBeside(spacing: Spacing.s3) {
+            if visit.canAskDate != nil {
+                CrewDayQuietButton(title: "Ask for another day") { model.askForAnotherDay() }
+                    .disabled(model.busy != nil)
+                    .accessibilityIdentifier("crewDay.askDate")
+            }
             ForEach(Self.foot(visit)) { action in
                 if let perform = model.step(for: action.key) {
                     CrewDayQuietButton(title: action.label, isBusy: model.busy == action.key, perform: perform)
@@ -372,7 +394,7 @@ extension CrewDayVisitView {
     /// What went wrong stands beside the button that was pressed: at the foot, with a waiting payment, or here.
     private func saysProblemInSteps(_ visit: CrewDayVisitDTO) -> Bool {
         docked.isEmpty && visit.payBeside("pay") == nil && anotherCardFirst(visit) == nil
-            && !(model.askFailed && visit.asks.forHousehold != nil)
+            && !visit.asks.contains { $0.id == model.failedAsk && $0.isLive }
     }
 
     /// The card was refused: another one is the only thing left to do, so it stands right under those words.
@@ -440,31 +462,6 @@ private extension CrewDayVisitView {
             if !visit.day.excluded.isEmpty { CrewDayLabelled(label: "Extra:", text: visit.day.excluded.joined(separator: ". ") + ".") }
             if let prep = visit.day.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
             if let rain = visit.day.rainDate { CrewDayLabelled(label: "Rain date:", text: rain.text) }
-        }
-    }
-
-    /// The house number is the household's to show while a price is worked out; it starts hidden.
-    func sharing(_ visit: CrewDayVisitDTO) -> some View {
-        CrewDayChoice(
-            title: "Share my address for this price",
-            detail: visit.addressShared
-                ? "The crew sees your house number until you reserve or close this request."
-                : "Off. The crew sees your street, not your house number.",
-            isBox: true,
-            isOn: visit.addressShared
-        ) {
-            Task { await model.run("share", CrewDayEndpoints.shareAddress(visit: visit.id, isOn: !visit.addressShared)) }
-        }
-        .disabled(model.busy != nil)
-        .accessibilityIdentifier("crewDay.shareAddress")
-    }
-
-    func pricePhotos(_ tray: CrewDayPhotoTray) -> some View {
-        CrewDayPanel(title: "Photos for your price", identifier: "crewDay.pricePhotos") {
-            CrewDayWords(text: "Optional. They help the crew price your home. Only the crew and Pantopus see them.", isQuiet: true)
-            CrewDayPhotoPicker(tray: tray) {
-                Task { await model.run("photos", CrewDayEndpoints.photos(visit: model.id, paths: tray.paths)) }
-            }
         }
     }
 

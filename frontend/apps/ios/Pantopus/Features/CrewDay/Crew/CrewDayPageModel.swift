@@ -26,6 +26,8 @@ final class CrewDayPageModel {
     var problem: String?
     /// The code of a refused step at the next stop, where more than its words helps.
     private(set) var problemCode: String?
+    /// What the server says is left to do about it: `new_time` or `release`.
+    private(set) var problemNext: String?
     /// What came of "Running late", while a home can't be reached that day.
     var late: CrewDayDetailAnswer.Result?
     var toast: ToastMessage?
@@ -103,6 +105,7 @@ final class CrewDayPageModel {
             if let tap = CrewDayTap(key) { toast = ToastMessage(text: tap.said, kind: .success) }
         } catch {
             problemCode = CrewDayErrors.code(error)
+            problemNext = CrewDayErrors.next(error)
             // Outside its hours the home was asked instead: nothing went wrong, and it answers by itself.
             if problemCode == "HOME_ASKED" {
                 toast = ToastMessage(text: CrewDayErrors.message(error), kind: .neutral)

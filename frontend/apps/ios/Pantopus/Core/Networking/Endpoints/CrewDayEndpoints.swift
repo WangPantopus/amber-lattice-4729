@@ -194,6 +194,16 @@ enum CrewDayEndpoints {
         Endpoint(method: .post, path: "\(visit(id))/ask-answer", body: body, timeout: 45)
     }
 
+    /// `POST /visits/:id/ask-end`: the household takes its question back.
+    static func endAsk(visit id: String, ask: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/ask-end", body: ["id": ask])
+    }
+
+    /// `POST /visits/:id/ask-date`: days that would suit a home that has reserved.
+    static func askDate(visit id: String, _ body: CrewDayWishBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/ask-date", body: body)
+    }
+
     /// `POST /visits/:id/looks-good`. Route `backend/routes/crewDays.js:101`.
     /// `shown`: the sentence beside the button, where it asks the card anew.
     static func looksGood(visit id: String, shown: CrewDayPayDTO?) -> Endpoint {

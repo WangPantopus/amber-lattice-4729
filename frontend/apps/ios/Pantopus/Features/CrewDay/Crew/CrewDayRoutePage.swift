@@ -25,7 +25,7 @@ struct CrewDayRouteSections: View {
         }
         if day.onRoute != false {
             if !model.needAnotherDay.isEmpty {
-                CrewDayLateHomes(words: model.late?.text, homes: model.needAnotherDay) { onOpen($0, .newTime) }.crewDaySection(.leading, 1)
+                CrewDayLateHomes(words: model.late?.text, homes: model.needAnotherDay) { onOpen($0, $1) }.crewDaySection(.leading, 1)
             }
             ForEach(model.stopped) { home in
                 CrewDayStoppedStop(home: home, model: model) { onOpen(home, $0) }.crewDaySection(.leading, 1)

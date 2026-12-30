@@ -2,51 +2,114 @@
 //  CrewDayAskCard.swift
 //  Pantopus
 //
-//  A question about when the crew comes, as each side reads it. The words, the time to answer and the answers are the server's.
+//  A question between a household and its crew, as each side reads it: one more photo, the address, or another day. The words,
+//  the time to answer and the answers are the server's. A step this app doesn't know is left out.
 //
 
 import SwiftUI
 
-extension [CrewDayAskDTO] {
-    /// The one that waits for the household's yes.
-    var forHousehold: CrewDayAskDTO? {
-        first { $0.kind == "date" && $0.state == "offered" && $0.actions.contains { $0.key == "yes" } }
+extension CrewDayAskDTO {
+    /// It still waits for somebody.
+    var isLive: Bool {
+        ["open", "offered"].contains(state)
     }
 
-    /// What the crew asked, while it waits and how it ended.
-    var fromCrew: CrewDayAskDTO? {
-        first { $0.kind == "date" && $0.by == "crew" }
+    func offers(_ step: String) -> Bool {
+        actions.contains { $0.key == step }
+    }
+
+    /// The reader has to decide, rather than wait.
+    var wantsAnswer: Bool {
+        actions.contains { $0.key != "end" }
     }
 }
 
-/// The household decides. Until it says yes its visit stays as it was agreed, and saying nothing is no answer.
-struct CrewDayAskCard: View {
+/// What is asked, on which days, and by when.
+struct CrewDayAskWords: View {
     let ask: CrewDayAskDTO
-    let model: CrewDayVisitModel
 
     var body: some View {
-        CrewDayStateCard(tone: "warn", title: ask.title, words: ask.text, deadline: ask.endsText) {
-            if let note = ask.crewNote, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
-            if let card = ask.card { CrewDayQuietLine(icon: .creditCard, text: card.text) }
-            if model.sheet == nil, model.askFailed { CrewDayProblemNote(text: model.problem) }
-            ForEach(ask.actions.filter { ["yes", "no"].contains($0.key) }) { action in
+        // Once one time is offered, it stands in the title and the others are over.
+        if ask.state == "open" {
+            ForEach(ask.dates, id: \.self) { CrewDayWhen(text: "\($0.dateText), \($0.partText)") }
+        }
+        ForEach([ask.note, ask.crewNote].compactMap { $0 }.filter { !$0.isEmpty }, id: \.self) {
+            CrewDayWords(text: "\u{201C}\($0)\u{201D}")
+        }
+    }
+}
+
+/// One that is over, and how it ended.
+struct CrewDayAskEnded: View {
+    let ask: CrewDayAskDTO
+
+    var body: some View {
+        if let answer = ask.answerText, !answer.isEmpty {
+            CrewDayPanel(identifier: "crewDay.ask.ended") {
+                CrewDayWords(text: ask.title, isQuiet: true)
+                CrewDayWords(text: answer)
+            }
+        }
+    }
+}
+
+/// The household's side. Until it says yes its visit stays as it was agreed, and saying nothing is no answer.
+struct CrewDayVisitAsk: View {
+    let ask: CrewDayAskDTO
+    let model: CrewDayVisitModel
+    /// The photos the crew has, where one more is asked for.
+    let photos: CrewDayPhotoTray?
+
+    var body: some View {
+        CrewDayStateCard(tone: ask.wantsAnswer ? "warn" : "info", title: ask.title, words: ask.text, deadline: ask.endsText) {
+            CrewDayAskWords(ask: ask)
+            if ask.offers("send_photo"), let photos {
+                if photos.room == 0 { CrewDayWords(text: "They have three photos already. Take one out to make room.", isQuiet: true) }
+                CrewDayPhotoPicker(tray: photos) { Task { await model.sendPhotos(photos.paths, for: ask) } }
+            }
+            // What happens to the card stands beside the yes that holds it.
+            if ask.offers("yes"), let card = ask.card { CrewDayQuietLine(icon: .creditCard, text: card.text) }
+            if model.sheet == nil, model.failedAsk == ask.id { CrewDayProblemNote(text: model.problem) }
+            ForEach(ask.actions.filter { ["yes", "no", "share", "end"].contains($0.key) }) { action in
                 CrewDayActionButton(action: action, busy: model.busy) { Task { await model.answer(ask, action.key) } }
+            }
+            if ask.offers("yes"), model.askNeedsCard {
+                GhostButton(title: "Use another card", isEnabled: model.busy == nil) { model.open(.card) }
+                    .accessibilityIdentifier("crewDay.ask.card")
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("crewDay.ask")
+        .accessibilityIdentifier("crewDay.ask.\(ask.kind)")
     }
 }
 
-/// What the crew asked this home, and where that stands.
-struct CrewDayAskedPanel: View {
-    let ask: CrewDayAskDTO
+/// The crew's side: what it asked, or a home that asks for another day.
+struct CrewDayHomeAsks: View {
+    let asks: [CrewDayAskDTO]
+    let model: CrewDayHomeModel
 
     var body: some View {
-        CrewDayPanel(title: ask.title, identifier: "crewDay.home.asked") {
-            if let text = ask.text, !text.isEmpty { CrewDayWords(text: text) }
-            if let answer = ask.answerText, !answer.isEmpty { CrewDayWords(text: answer) }
-            if let ends = ask.endsText, !ends.isEmpty { CrewDayQuietLine(icon: .clock, text: ends) }
+        ForEach(asks) { ask in
+            if ask.isLive {
+                CrewDayStateCard(tone: ask.wantsAnswer ? "warn" : "info", title: ask.title, words: ask.text, deadline: ask.endsText) {
+                    CrewDayAskWords(ask: ask)
+                    ForEach(ask.actions.filter { ["agree_date", "no", "end"].contains($0.key) }) { action in
+                        CrewDayActionButton(action: action, busy: model.busy == "ask_end" ? "end" : model.busy) { press(action.key, ask) }
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("crewDay.homeAsk.\(ask.kind)")
+            } else {
+                CrewDayAskEnded(ask: ask)
+            }
+        }
+    }
+
+    private func press(_ key: String, _ ask: CrewDayAskDTO) {
+        switch key {
+        case "agree_date": model.open(.agreeDate)
+        case "no": model.open(.keepDate)
+        default: Task { await model.run("ask_end", CrewDayCrewEndpoints.endAsk(home: model.homeId, ask: ask.id), done: "Taken back.") }
         }
     }
 }

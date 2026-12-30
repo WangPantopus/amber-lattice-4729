@@ -42,6 +42,9 @@ struct CrewDayVisitSheet: View {
                     leaves: CrewDayEndpoints.newDate(visit: visit.id, proposalId: proposal.id, choice: "cancel")
                 )
             }
+        case .anotherDay:
+            // What the page says now, or said when this was opened.
+            if let may = visit.canAskDate ?? model.mayAskDate { CrewDayAnotherDaySheet(visit: visit, may: may, model: model) }
         case .calendar:
             CrewDayCalendarEditor(visit: visit) { model.sheet = nil }
                 .ignoresSafeArea()

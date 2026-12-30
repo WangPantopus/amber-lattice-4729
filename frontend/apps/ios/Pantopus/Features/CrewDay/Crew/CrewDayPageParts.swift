@@ -46,7 +46,9 @@ struct CrewDayNextStop: View {
                 CrewDayArrivalPicker(minutes: $minutes, agreed: home.agreedUntilText)
             }
             if model.sheet == nil {
-                CrewDayStepProblem(text: model.problem, home: home, code: model.problemCode) { onOpen(.newTime) }
+                CrewDayStepProblem(text: model.problem, home: home, code: model.problemCode, next: model.problemNext) {
+                    onOpen($0 == "release" ? .release : .newTime)
+                }
             }
             if let next {
                 PrimaryButton(title: next.label, isLoading: model.busy == next.key, isEnabled: model.busy == nil) { await go(next) }

@@ -14,6 +14,8 @@ final class CrewDayHomeModel {
     /// The steps that ask for more than a press.
     enum Step: String, Identifiable {
         case quote, decline, release, newTime = "new_time", onTheWay = "on_the_way", cantGetIn = "cant_get_in"
+        /// One more photo while a price is worked out, and a home that asks for another day.
+        case askPhoto = "ask_photo", agreeDate = "agree_date", keepDate = "keep_date"
 
         var id: String {
             rawValue
@@ -47,6 +49,8 @@ final class CrewDayHomeModel {
     var problem: String?
     /// The code of the last refusal, where more than its words helps.
     private(set) var problemCode: String?
+    /// What the server says is left to do about it: `new_time` or `release`.
+    private(set) var problemNext: String?
     var toast: ToastMessage?
     var sheet: Sheet?
     /// What the page was opened for comes up by itself, once.
@@ -92,7 +96,7 @@ final class CrewDayHomeModel {
     /// Only what the server still offers for this home.
     func start(_ asked: CrewDayHomeOpening, on page: CrewDayHomePageDTO) {
         let steps: [CrewDayHomeOpening: String] = [
-            .report: "done", .cantGetIn: "cant_get_in", .newTime: "new_time", .stopReport: "stop_report"
+            .report: "done", .cantGetIn: "cant_get_in", .newTime: "new_time", .release: "release", .stopReport: "stop_report"
         ]
         sheet = nil
         if asked == .damage, page.home.offers("stop") { return open(.damage) }
@@ -146,6 +150,7 @@ final class CrewDayHomeModel {
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
         } catch {
             problemCode = CrewDayErrors.code(error)
+            problemNext = CrewDayErrors.next(error)
             // Outside its hours the home was asked instead: nothing went wrong, and it answers by itself.
             if problemCode == "HOME_ASKED" {
                 sheet = nil
@@ -154,7 +159,7 @@ final class CrewDayHomeModel {
             } else {
                 problem = CrewDayErrors.message(error)
             }
-            if ["CHANGED", "HOME_ASKED"].contains(problemCode) {
+            if ["CHANGED", "HOME_ASKED", "ASK_CLOSED", "ALREADY_ASKED", "NOT_ASKABLE"].contains(problemCode) {
                 let now: CrewDayHomeAnswer? = try? await APIClient.shared.request(CrewDayCrewEndpoints.read(home: homeId))
                 if let now { phase = .loaded(now.home) }
             }
@@ -182,6 +187,10 @@ final class CrewDayHomeModel {
         case "extra", "extra_note": return { self.openExtra(prices: key == "extra") }
         case "start": return { Task { await self.run(key, CrewDayCrewEndpoints.start(home: self.homeId)) } }
         case "withdraw_extra": return { Task { await self.run(key, CrewDayCrewEndpoints.withdrawExtra(home: self.homeId)) } }
+        case "ask_address":
+            return {
+                Task { await self.run(key, CrewDayCrewEndpoints.ask(home: self.homeId, kind: "address"), done: "Asked. They decide.") }
+            }
         case "stop_report": return { self.open(.stopReport) }
         default:
             // "stop" is the red button's, which asks why first.

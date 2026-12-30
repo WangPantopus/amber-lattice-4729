@@ -122,7 +122,7 @@ struct CrewDayHomeView: View {
             CrewDayReportCard(report: kept) { model.sheet = .finish }.crewDaySection(.leading, 1)
         }
         stopped(page)
-        if let asked = page.asks.fromCrew { CrewDayAskedPanel(ask: asked).crewDaySection(.leading, 1) }
+        CrewDayHomeAsks(asks: page.asks, model: model).crewDaySection(.leading, 1)
         // Stopped on this phone and not sent yet: nothing here asks to go on.
         if !reports.stops.waits(home.id) {
             steps(home).crewDaySection(.leading, 1)
@@ -282,7 +282,9 @@ struct CrewDayHomeView: View {
         let shown = known(home).filter { !isVisit || $0.style == "primary" }
         return VStack(spacing: Spacing.s3) {
             if model.sheet == nil {
-                CrewDayStepProblem(text: model.problem, home: home, code: model.problemCode) { model.open(.newTime) }
+                CrewDayStepProblem(text: model.problem, home: home, code: model.problemCode, next: model.problemNext) {
+                    model.perform($0)?()
+                }
             }
             ForEach(shown) { action in
                 if action.key == "on_the_way" {
@@ -314,11 +316,6 @@ struct CrewDayHomeView: View {
         }
     }
 
-    private static let icons: [String: PantopusIcon] = [
-        "cant_get_in": .lock, "extra": .pencil, "extra_note": .pencil, "new_time": .calendar, "on_the_way": .clock, "start": .hammer,
-        "done": .check, "here": .mapPin, "skip": .skipForward
-    ]
-
     /// What to do when the next step can't be done, each in the server's words.
     private func ifOff(_ home: CrewDayHomeDTO) -> some View {
         CrewDayPanel(title: "If something's off", identifier: "crewDay.home.off") {
@@ -331,7 +328,7 @@ struct CrewDayHomeView: View {
             }
             ForEach(others(home)) { action in
                 let perform = { model.perform(action.key)?() ?? () }
-                if let icon = Self.icons[action.key] {
+                if let icon = CrewDayStepIcon.of[action.key] {
                     CrewDayIconButton(title: action.label, icon: icon, isBusy: model.busy == action.key, perform: perform)
                         .disabled(model.busy != nil)
                         .accessibilityIdentifier("crewDay.action.\(action.key)")
@@ -384,4 +381,11 @@ struct CrewDayAccessNote: View {
         .accessibilityLabel("Access instructions: \(text)")
         .accessibilityIdentifier("crewDay.home.access")
     }
+}
+
+private enum CrewDayStepIcon {
+    static let of: [String: PantopusIcon] = [
+        "cant_get_in": .lock, "extra": .pencil, "extra_note": .pencil, "new_time": .calendar, "on_the_way": .clock, "start": .hammer,
+        "done": .check, "here": .mapPin, "skip": .skipForward
+    ]
 }

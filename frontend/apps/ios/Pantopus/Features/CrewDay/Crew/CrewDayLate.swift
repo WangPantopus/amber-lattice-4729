@@ -14,7 +14,7 @@ extension CrewDayPageModel {
         guard let day, let late else { return [] }
         let homes = day.routes.flatMap { $0.stops + $0.offRoute } + day.groups.flatMap(\.homes)
         return late.homes.filter { $0.kind == "cannot" }.compactMap { named in
-            homes.first { $0.id == named.id && $0.offers("new_time") && $0.status != "new_dates" }
+            homes.first { $0.id == named.id && ($0.offers("new_time") || $0.offers("release")) && $0.status != "new_dates" }
         }
     }
 
@@ -54,17 +54,22 @@ struct CrewDayLateForm: View {
     }
 }
 
-/// Late, and some homes can't be reached that day: the way to offer each of them another one.
+/// Late, and some homes can't be reached that day: each is offered another one, or let go where only that is left.
 struct CrewDayLateHomes: View {
     let words: String?
     let homes: [CrewDayHomeDTO]
-    let onOffer: @MainActor (CrewDayHomeDTO) -> Void
+    let onOpen: @MainActor (CrewDayHomeDTO, CrewDayHomeOpening) -> Void
 
     var body: some View {
         CrewDayStateCard(tone: "warn", title: homes.count == 1 ? "A home needs another day" : "Some homes need another day", words: words) {
             ForEach(homes) { home in
-                CrewDayIconButton(title: "Offer \(home.shownName) another day", icon: .calendar) { onOffer(home) }
-                    .accessibilityIdentifier("crewDay.late.offer")
+                if home.offers("new_time") {
+                    CrewDayIconButton(title: "Offer \(home.shownName) another day", icon: .calendar) { onOpen(home, .newTime) }
+                        .accessibilityIdentifier("crewDay.late.offer")
+                } else {
+                    CrewDayIconButton(title: "Release \(home.shownName) at no charge", icon: .home) { onOpen(home, .release) }
+                        .accessibilityIdentifier("crewDay.late.release")
+                }
             }
         }
         .accessibilityElement(children: .contain)
@@ -77,27 +82,34 @@ struct CrewDayStepProblem: View {
     let text: String?
     let home: CrewDayHomeDTO
     let code: String?
-    let onAnotherDay: @MainActor () -> Void
+    let next: String?
+    let perform: @MainActor (String) -> Void
 
     var body: some View {
         if let text {
             CrewDayProblemNote(text: text)
-            CrewDayAnotherDay(home: home, code: code, perform: onAnotherDay)
+            CrewDayWayOn(home: home, code: code, next: next, perform: perform)
         }
     }
 }
 
-/// Under a refusal that says the home agreed to earlier hours: the one thing left to do about it.
-struct CrewDayAnotherDay: View {
+/// Under a refusal that says the home agreed to earlier hours: the step the server names, where the home still offers it.
+struct CrewDayWayOn: View {
     let home: CrewDayHomeDTO
     /// The code of the refusal that stands above.
     let code: String?
-    let perform: @MainActor () -> Void
+    let next: String?
+    let perform: @MainActor (String) -> Void
+
+    private var step: CrewDayActionDTO? {
+        guard code == "OUTSIDE_WINDOW" else { return nil }
+        return home.actions.first { $0.key == next } ?? home.actions.first { $0.key == "new_time" }
+    }
 
     var body: some View {
-        if code == "OUTSIDE_WINDOW", home.offers("new_time") {
-            CrewDayIconButton(title: "Offer another day", icon: .calendar, perform: perform)
-                .accessibilityIdentifier("crewDay.late.anotherDay")
+        if let step, ["new_time", "release"].contains(step.key) {
+            CrewDayIconButton(title: step.label, icon: step.key == "release" ? .home : .calendar) { perform(step.key) }
+                .accessibilityIdentifier("crewDay.late.\(step.key)")
         }
     }
 }

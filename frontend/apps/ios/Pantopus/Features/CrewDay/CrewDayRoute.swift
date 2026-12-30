@@ -37,7 +37,7 @@ public enum CrewDayRoute: Hashable, Sendable {
 
 /// What a home's page is opened for, from the route: the page comes up with it.
 public enum CrewDayHomeOpening: String, Hashable, Sendable {
-    case report, cantGetIn, newTime, extra, messages
+    case report, cantGetIn, newTime, release, extra, messages
     /// What was done before the work stopped, and damage that was there before.
     case stopReport, damage
 }
