@@ -9,7 +9,7 @@
  * last thing before anything is told or kept: whoever lost their place in the home meanwhile reads nothing and leaves nothing.
  *
  * It is saved for the people it was shown for: `shown` stands for everybody who can read it and for the price, and comes back with the save. When either
- * isn't what it was, nothing is kept and the payer looks again. An app that doesn't send it yet saves as before.
+ * isn't what it was, nothing is kept and the payer looks again. Without it nothing is kept either: nobody could say what its payer had read.
  */
 
 const crypto = require('crypto');
@@ -75,6 +75,7 @@ async function whyNot(homeId, userId, people) {
   const { data, error } = await supabaseAdmin.rpc('home_record_context', { p_home_id: homeId, p_user_id: userId });
   if (error) throw store.unavailable('home_context', error);
   if (!(data?.allowed === true && data.private !== true && ['maintenance.view', 'maintenance.edit'].every((one) => (data.permissions || []).includes(one)))) return NOT_YOURS;
+  // Only a confirmed adult: by the home's own band, or where it has none by this account's date of birth. An age nobody knows isn't enough.
   return me.age_band === 'adult' ? null : notAdultByBirth(userId);
 }
 /** What an app can help with, by a key: 'age' leads to the profile. Every other reason has none. */
@@ -126,7 +127,6 @@ function shownFor(booking, readers) {
 }
 /** Whether that is still so, read now. Without `shown` nobody can say, and it counts as so. */
 async function stillShown(bookingId, who, body) {
-  if (body.shown === undefined || body.shown === null) return true;
   const { booking } = await bookings.householdBooking(bookingId, who);
   const now = shownFor(booking, await readersOf(booking.home_id, who.userId, await peopleOf(booking.home_id))).split('.');
   const then = String(body.shown).split('.');
@@ -150,12 +150,15 @@ async function preview(bookingId, who) {
 
 const CHANGED = (now) => new CrewDayError(409, 'CHANGED', 'Who can read this, or the price, isn\'t what you saw. Look again before you save.', { preview: now });
 
+const NOT_SHOWN = () => new CrewDayError(409, 'OPEN_AGAIN', 'Open this page again before you save, so that you see who can read it. If that doesn\'t help, update the app.');
+
 /** POST /visits/:id/home-save { show_price, shown }: once. The price is left out unless it is ticked. */
 async function save(bookingId, who, body = {}) {
   const { booking, day, why } = await look(bookingId, who);
   if (why) throw refusal(why);
   // Saved already: there is nothing more to write, and nobody new to ask about.
   if ((await savedRow(booking, who.userId)).saved) return preview(booking.id, who);
+  if (body.shown === undefined || body.shown === null) throw NOT_SHOWN();
   const it = await entry(booking, day, body.show_price === true);
   if (!await stillShown(booking.id, who, body)) throw CHANGED(await preview(booking.id, who));
   const not = await nowNot(booking.home_id, who.userId);
