@@ -208,7 +208,8 @@ fun CrewDayRequestScreen(
                 if (live > 0) CrewDayQuiet("Choosing a crew doesn't book your visit or anyone else's.")
                 val taking = page.paidRoutes?.open != false
                 request.offers.forEach { offer -> OfferToCompare(offer, taking, busy, viewModel) { choosing = offer.id } }
-                if (live > 0) AskAboutOffers(request.id, live, onAskPantopus)
+                val running = request.offers.count { it.status in RUNNING }
+                if (running > 0) AskAboutOffers(request.id, running, onAskPantopus)
             }
             OtherWays(otherWays, request.offers.isNotEmpty(), busy, viewModel, onOpenInvitation)
             request.nextWord?.text?.takeIf(String::isNotBlank)?.let {
@@ -276,6 +277,9 @@ private fun RequestHead(request: CrewDayRequestDto) {
         )
     }
 }
+
+/** Offers a home can still answer; not one that ran out, was taken back or has its day by now. */
+private val RUNNING = setOf("pending", "chosen")
 
 @Composable
 private fun AskAboutOffers(

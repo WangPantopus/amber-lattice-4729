@@ -199,8 +199,8 @@ fun CrewDayBoardScreen(
             }
             ThisDay(page)
             if (page.status in ASKABLE) {
-                // The second half only for whoever sees money here.
-                val question = "What is this day waiting for" + if (page.money != null) ", and is its discount worth it?" else "?"
+                // Whether it is worth it only for whoever sees money here.
+                val question = if (page.money != null) "What's missing, and is it worth it?" else "What is this day waiting for?"
                 CrewDayAskLine(CrewDayAskSurface.Day, page.id, ABOUT_THIS_DAY, question, actions.onAskPantopus)
             }
             WalkUps(page, busy, problem, viewModel::setWalkUps)
