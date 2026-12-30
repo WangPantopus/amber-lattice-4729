@@ -1200,13 +1200,17 @@ function assertTransition(booking, allowedFrom, action) {
  * the caller that gets a row back here may run side effects.
  */
 async function transitionBooking(bookingId, allowedFrom, patch) {
-  const { data } = await supabaseAdmin
+  const { data, error } = await supabaseAdmin
     .from('Booking')
     .update({ ...patch, updated_at: new Date().toISOString() })
     .eq('id', bookingId)
     .in('status', allowedFrom)
     .select('*')
     .maybeSingle();
+  // Only a successful update with no matching row means another action won.
+  // An unconfirmed write must not start cancellation or refund handling.
+  if (isOverlapViolation(error)) throw new BookingError('That time was just taken. Please pick another.', 409, 'SLOT_TAKEN');
+  if (error) throw new BookingError("We couldn't confirm the change. Check the booking and try again.", 503, 'BOOKING_UNAVAILABLE');
   return data || null;
 }
 
@@ -1914,26 +1918,58 @@ async function reassignBooking(bookingId, actorUserId, newHostId) {
   return updated;
 }
 
+// The first date that actually books claims the request, even if earlier dates are full.
+// The primary key also protects concurrent submissions to a group with spare seats.
+// Never refill a partial series on retry, even after a cancellation or a change of dates.
+async function assertNewSeries(firstId) {
+  if (!firstId) return;
+  const { data, error } = await supabaseAdmin.from('Booking').select('id').eq('id', firstId).maybeSingle();
+  if (error) throw new BookingError('Check your calendar before trying again.', 503, 'BOOKING_UNAVAILABLE');
+  if (data) throw new BookingError('This series was already submitted. Check your calendar.', 409, 'SERIES_ALREADY_SUBMITTED');
+}
+
 /**
  * Create a recurring / multi-session series — one booking per session, linked by a shared
  * recurrence_group_id. Sessions that conflict are skipped (returned in `failed`).
  * @returns {Promise<{ recurrenceGroupId, created: object[], failed: Array<{start, error}> }>}
  */
-async function createRecurringBookings({ eventType, page, sessions, invitee = {}, intakeAnswers = {}, createdVia = 'in_app', actorUserId = null, address = null }) {
+async function createRecurringBookings({ eventType, page, sessions, invitee = {}, intakeAnswers = {}, createdVia = 'in_app', actorUserId = null, address = null, clientRequestId = null }) {
   if (!Array.isArray(sessions) || !sessions.length) throw new BookingError('No sessions provided.', 400, 'NO_SESSIONS');
   if (sessions.length > 52) throw new BookingError('Too many sessions (max 52).', 400, 'TOO_MANY_SESSIONS');
+  const starts = sessions.map((start) => Date.parse(start));
+  if (!starts.every(Number.isFinite)) throw new BookingError('Invalid start time.', 400, 'BAD_START');
+  if (new Set(starts).size !== starts.length) {
+    throw new BookingError('Choose each visit time only once.', 400, 'DUPLICATE_SESSION');
+  }
+
+  const firstId = clientRequestId && actorUserId
+    ? require('../businessMoney/invoicePayments').uuidFrom(
+      `booking-series:${eventType.owner_type}:${eventType.owner_id}:${actorUserId}:${clientRequestId.toLowerCase()}`)
+    : null;
+  await assertNewSeries(firstId);
   const recurrenceGroupId = crypto.randomUUID();
   const created = [];
   const failed = [];
   for (const startIso of sessions) {
     try {
-      const result = await createBooking({ eventType, page, startIso, invitee, intakeAnswers, createdVia, actorUserId, recurrenceGroupId, address });
+      const result = await createBooking({
+        eventType, page, startIso, invitee, intakeAnswers, createdVia, actorUserId, recurrenceGroupId, address,
+        id: created.length ? null : firstId,
+      });
       created.push(result.booking);
     } catch (err) {
+      // A write may already have committed. Do not report unavailable or start another write.
+      if (!(err instanceof BookingError) || err.statusCode >= 500) {
+        throw new BookingError('Check your calendar before trying again.', 503, 'SERIES_UNCERTAIN');
+      }
+      if (err.statusCode !== 409 && !created.length) throw err;
       failed.push({ start: startIso, error: err.code || 'ERROR', message: err.message });
     }
   }
-  if (!created.length) throw new BookingError('None of the requested times were available.', 409, 'ALL_SESSIONS_UNAVAILABLE');
+  if (!created.length) {
+    await assertNewSeries(firstId);
+    throw new BookingError('None of the requested times were available.', 409, 'ALL_SESSIONS_UNAVAILABLE');
+  }
   return { recurrenceGroupId, created, failed };
 }
 

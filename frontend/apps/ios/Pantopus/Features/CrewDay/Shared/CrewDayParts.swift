@@ -58,6 +58,12 @@ enum CrewDayErrors {
         MoneyErrorBody.from(error)?.code
     }
 
+    /// The step the server names as the way on, where a refusal has one.
+    static func next(_ error: any Error) -> String? {
+        struct Body: Decodable { let next: String? }
+        return MoneyErrorBody.rawBody(of: error).flatMap { try? JSONDecoder().decode(Body.self, from: Data($0.utf8)) }?.next
+    }
+
     static func isGone(_ error: any Error) -> Bool {
         if case .notFound = error as? APIError { return true }
         return false
@@ -191,24 +197,6 @@ struct CrewDayStateCard<Content: View>: View {
 extension CrewDayStateCard where Content == EmptyView {
     init(tone: String, title: String, words: String?, deadline: String? = nil) {
         self.init(tone: tone, title: title, words: words, deadline: deadline) { EmptyView() }
-    }
-}
-
-/// "3 of 5 homes committed", drawn.
-struct CrewDayProgress: View {
-    let committed: Int
-    let needed: Int
-
-    var body: some View {
-        HStack(spacing: 6) {
-            ForEach(0..<max(needed, 0), id: \.self) { index in
-                Capsule()
-                    .fill(index < committed ? Theme.Color.success : Theme.Color.appBorderStrong)
-                    .frame(height: 8)
-            }
-        }
-        .accessibilityElement()
-        .accessibilityLabel("\(min(committed, needed)) of \(needed) homes committed")
     }
 }
 

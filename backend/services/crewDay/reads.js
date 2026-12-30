@@ -37,6 +37,7 @@ const anotherDay = require('./anotherDay');
 const pilot = require('./pilot');
 const brought = require('./brought');
 const publicly = require('./publicly');
+const compare = require('./compare');
 const people = require('./people');
 const late = require('./late');
 const cases = require('./cases');
@@ -68,10 +69,12 @@ function rainDate(day) {
   return { ...rain, date_text: dateText, window_text: hours, text: `If it rains, the crew can offer ${dateText}, ${hours}. You choose it, or cancel free. Nothing moves by itself.` };
 }
 
-function offer(day) {
+/** `seen`: what ./compare.js read for whoever looks, for each price. Without it nothing is said of a saving. */
+function offer(day, seen = null) {
   const lowest = priceFrom(day);
   const option = (o) => ({ id: o.id, label: o.label, needs_look: Boolean(o.needs_look), price_cents: o.needs_look ? null : o.price_cents,
-    ...(o.usual_price_cents ? { usual_price_cents: o.usual_price_cents, save_cents: o.usual_price_cents - o.price_cents } : {}) });
+    ...(seen ? seen(o) : {}) });
+  const plain = (o) => ({ id: o.id, label: o.label, needs_look: Boolean(o.needs_look), price_cents: o.needs_look ? null : o.price_cents });
   return {
     id: day.id, code: day.share_code, title: day.title, service: day.service, service_label: serviceLabel(day.service), street_label: day.street_label, city: day.city,
     region: day.state, timezone: day.timezone, service_date: day.service_date, window_start: rules.hhmm(day.window_start), window_end: rules.hhmm(day.window_end),
@@ -82,7 +85,7 @@ function offer(day) {
     included: day.included || [], excluded: day.excluded || [], outside_only: day.outside_only, prep_note: day.prep_note, reply_hours: day.reply_hours,
     // Only what the crew said itself: false also stands for a crew that said nothing.
     tax_included: day.tax_rate_bp > 0, not_taxed: !(day.tax_rate_bp > 0) && day.pilot?.not_taxed === true, price_from: lowest ? option(lowest) : null,
-    price_options: (day.price_options || []).map(option), add_ons: (day.add_ons || []).map(option), rain_date: rainDate(day),
+    price_options: (day.price_options || []).map(option), add_ons: (day.add_ons || []).map(plain), rain_date: rainDate(day),
   };
 }
 
@@ -150,9 +153,11 @@ async function invitation(code, user = null) {
     viewer = { role: crew ? 'crew' : mine.length ? 'household' : 'none', booking_id: mine[0]?.id || null, booking_ids: mine.map((b) => b.id) };
   }
   const [title, body] = CLOSED_WORDS[status] || [];
+  const both = await compare.forInvitation(day, { facts, viewer: { userId: user?.id, ofCrew: viewer?.role === 'crew' }, taking: status === 'open' && publicly.forNew(day, rows).key !== 'closed', lowest: priceFrom(day), rows });
   return {
     // When a minimum was reached is a sign of the last home that came: said at the fixed times too.
-    ...offer(day), confirmed: publicly.goesAhead(day, publicly.lastTime(day.timezone)), availability: status, standing: standingForNew(day, rows),
+    ...offer(day, both.seen), confirmed: publicly.goesAhead(day, publicly.lastTime(day.timezone)), availability: status, standing: standingForNew(day, rows),
+    by_itself: both.by_itself,
     card: status === 'open' ? cardForNew(day, rows) : { tone: 'neutral', title, body, progress: null },
     spots_left: null,
     book_by_line: status === 'full' ? null : bookBy(day, publicly.goesAhead(day, publicly.lastTime(day.timezone))), today: await walkUp.invitationView(day, facts?.name || 'The crew'), crew: store.publicCrew(facts), share_url: brought.marked(shareUrl(day), 'neighbor'), viewer, paid_routes: pilot.within(await paidRoutes.view('household'), 'household', day),
@@ -188,13 +193,11 @@ function threadOf(events, booking, day, side, { money: showMoney = true } = {}) 
 }
 
 /** The quote as it stands, and what accepting it means: shown together before a household reserves. */
-function quoteView(booking, day, crewName) {
+function quoteView(booking, day, crewName, both) {
   if (booking.status !== 'price_offered') return null;
-  const option = (day.price_options || []).find((o) => o.id === booking.option_id);
-  const listed = booking.line_items.every((item) => item.kind !== 'quote');
   return { no: booking.quote_no, total_cents: booking.price_cents, tax_cents: booking.tax_cents, items: booking.line_items, scope: booking.quote_scope, expires_at: booking.quote_expires_at,
     expires_text: rules.formatDeadline(booking.quote_expires_at, day.timezone),
-    ...(listed && !booking.add_on_ids.length && option?.usual_price_cents ? { usual_price_cents: option.usual_price_cents } : {}),
+    ...(both ? { compare: both.compare, ...(both.compare?.certain ? { usual_price_cents: both.compare.by_itself_cents } : {}) } : {}),
     consent_text: cards.consentText(day, booking.price_cents, day.timezone, booking), pay_text: cards.payText(day, booking), cancel_text: 'Cancel free any time before the crew starts the work.',
     if_short_text: day.confirmed_at ? null : `The day needs ${day.min_homes} homes by ${rules.formatDeadline(day.decide_by, day.timezone)}. If it falls short, your request closes and you pay nothing.`,
     card_steps: steps.card(booking, day), who_sees: steps.whoSees(booking, day, crewName), permission_text: steps.PERMISSION };
@@ -251,13 +254,14 @@ async function householdPage(booking, given = null) {
   // While a card is asked at the truck there is no visit, and nothing here says that there is.
   const reserved = !rules.asking(booking) && (isCommitted(booking) || booking.status === 'refunded' || rules.doneFree(booking));
   const live = rules.LIVE.includes(booking.status);
+  const both = await compare.forVisit(booking, day, { facts, taking });
   // What was let go is only said once the payment company says so.
   if (again.payOf(booking) && booking.status === 'payment_failed') booking.holds_gone = await money.holdsGone(booking.id).catch(() => false); // eslint-disable-line no-param-reassign
   return {
     id: booking.id, status: booking.status, is_guest: !booking.household_user_id, contact: booking.household_user_id ? null : { name: booking.contact_name, email: booking.contact_email, email_text: links.masked(booking.contact_email),
       verified_text: booking.contact_verified_at ? `Verified ${rules.formatDay(DateTime.fromISO(booking.contact_verified_at, { zone: day.timezone }).toISODate())}` : null,
       can_change_email: !['cancelled', 'declined'].includes(booking.status), email_change: await links.pending(booking, day), link_text: await linkEnd.text(booking, day) },
-    day: { ...offer(day), status: day.status, crew: store.publicCrew(facts), share_url: brought.marked(shareUrl(day), 'neighbor'), can_share: ['open'].includes(day.status) && taking,
+    day: { ...offer(day), status: day.status, crew: store.publicCrew(facts), share_url: brought.marked(shareUrl(day), 'neighbor'), can_share: ['open'].includes(day.status) && taking && !pilot.takesNone(day),
       // Whether it goes ahead, as the invitation says it: what a home that reserved can still help with.
       card: forming ? commitmentCard(day, rowsOf.get(String(day.id)) || []) : null, standing: forming ? publicly.standing(day, rowsOf.get(String(day.id)) || []) : null },
     // Other open days of this crew it could take in place of this one: [] mostly, and always while that is off.
@@ -274,7 +278,7 @@ async function householdPage(booking, given = null) {
     asks: [late.view(booking, day, 'household', { crewName }), askDate.view(booking, day, 'household', { crewName }), ...asks.view(booking, day, 'household', { crewName })].filter(Boolean), can_ask_date: await paidRoutes.mayMove() ? askDate.canAsk(booking, day) : null, address_shared: access.shared(booking), can_share_address: access.pricedByCrew(booking),
     request: booking.option_id ? { option_id: booking.option_id, add_on_ids: booking.add_on_ids, label: bookings.detailsLabel(booking), note: booking.request_note, photos: requestPhotos } : null,
     steps: rules.asking(booking) ? null : steps.visit(booking, day), who_sees: reserved && !rules.workDone(booking) ? steps.whoSees(booking, day, crewName) : null,
-    quote: quoteView(booking, day, crewName), walk_up: walking,
+    quote: quoteView(booking, day, crewName, both), by_itself: both.by_itself, walk_up: walking,
     agreement: reserved ? { total_cents: booking.price_cents, tax_cents: booking.tax_cents, items: booking.line_items, scope: booking.quote_scope, accepted_at: booking.quote_accepted_at,
       consent_text: booking.consent_text, card_text: cards.label(booking), card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : again.held(booking) ? `${rules.formatMoney(rules.dueCents(booking))} on hold, not charged` : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged', card_change_text: words.cardChange(booking), holds: holdsOf(booking) } : null,
     extra: extra && { ...extra, hold_text: cards.extraConsent(booking, booking.extra) }, extra_last: extras.last(booking, 'household'),
@@ -387,13 +391,8 @@ async function today(userId) {
 /** Open days of one crew that it chose to be found by, for its page. */
 async function forBusiness(businessUserId, userId = null) {
   if (!/^[0-9a-f-]{36}$/i.test(String(businessUserId))) return [];
-  if (userId && await blockService.isBlocked(userId, businessUserId)) return [];
-  const { data, error } = await supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').eq('status', 'open').eq('discoverable', true).eq('business_user_id', businessUserId)
-    .gt('booking_closes_at', new Date().toISOString()).order('service_date').limit(50);
-  if (error) throw store.unavailable('business_days', error);
-  const facts = data.length ? await factsOf(data[0]) : null;
-  if (!facts?.published) return [];
-  return data.filter((day) => bookings.isTaking(day)).slice(0, 5).map((day) => { const o = offer(day); return { code: o.code, title: o.title, city: o.city, date_text: o.date_text, window_text: o.window_text, price_from: o.price_from }; });
+  // Only what anybody outside may say of a day (./facts.js). Older apps put the city behind the title themselves and need both, and read the price in this shape.
+  return (await require('./facts').approved({ businessId: businessUserId, viewerId: userId, limit: 5 })).map((fact) => ({ ...fact, title: fact.service_label, city: fact.city || fact.region || 'Nearby', price_from: fact.price_from && { id: 'from', needs_look: false, ...fact.price_from } }));
 }
 
 // ── The crew ───────────────────────────────────────────────────
@@ -490,6 +489,7 @@ async function crewDay(dayId, userId) {
   const [rowsOf, facts, reader] = await Promise.all([store.bookingsByDay([day.id]), factsOf(day), accessFor(day, userId)]);
   const rows = rowsOf.get(String(day.id)).filter((b) => !rules.asking(b));
   const known = reader.seesMoney ? await money.sharesOf(day, rows) : null;
+  const off = pilot.calledOff(day);
   const homes = await Promise.all(rows.map((b, i) => crewHome(b, i, day, reader, { share: known?.shares.get(String(b.id)) })));
   const homeOf = new Map(homes.map((h) => [h.id, h]));
   const dates = [...new Set([day.service_date, ...rows.filter((b) => isCommitted(b) && b.status !== 'new_dates').map((b) => b.service_date)])].sort();
@@ -498,20 +498,22 @@ async function crewDay(dayId, userId) {
   const paid = pilot.within(routes, 'crew', day);
   const taken = committedIn(rows);
   const walk = await walkUp.look(day);
+  const priced = await compare.forCrew(day, { seesMoney: reader.seesMoney, rows });
   return {
     ...offer(day), ...dayCard(day, rows), walk_ups: walkUp.crewView(day, reader.canEdit), business_user_id: day.business_user_id, crew: store.publicCrew(facts), can_edit: reader.canEdit, on_route: reader.onRoute, manager_phone: managerPhone,
-    editable_fields: reader.canEdit ? days.editableFields(day) : [], center: { latitude: day.center_latitude, longitude: day.center_longitude }, radius_m: day.radius_m,
+    // Pantopus called this day off: there is nothing left to share, change or call off.
+    editable_fields: reader.canEdit && !off ? days.editableFields(day) : [], center: { latitude: day.center_latitude, longitude: day.center_longitude }, radius_m: day.radius_m,
     show_count: day.show_count, discoverable: day.discoverable, minutes_per_home: day.minutes_per_home, busy: day.busy, tax_rate_bp: day.tax_rate_bp, not_taxed: day.pilot?.not_taxed === true, tax_text: days.taxText(day),
-    assigned_user_ids: day.assigned_user_ids, price_options: day.price_options, add_ons: day.add_ons, repeat_of: day.repeat_of,
+    assigned_user_ids: day.assigned_user_ids, price_options: priced, add_ons: day.add_ons, repeat_of: day.repeat_of,
     money: known ? await money.summary(day, rows, known) : null,
     groups: GROUPS.map(([key, label]) => ({ key, label, homes: homes.filter((h) => h.state.group === key) })).filter((g) => g.homes.length),
     routes: (await Promise.all(dates.map((date) => routeOn(date, rows, homeOf, day, bookings.isTaking(day) ? null : walk && walk.open)))).filter((r, i) => r.total || r.off_route.length || (i === 0 && !answers.length)),
     rain: answers.length ? { ...datesView(day.proposed_dates, day), accepted: answers.filter((b) => b.new_date_choice && b.new_date_choice.date !== 'cancel').length, waiting: answers.filter((b) => b.status === 'new_dates').length,
       declined: answers.filter((b) => b.status === 'cancelled').length } : null,
-    can: { confirm_early: reader.canEdit && day.status === 'open' && !day.confirmed_at && taken > 0, open: reader.canEdit && pilot.mayOpen(routes, day) && ['draft', 'declined', 'awaiting_crew'].includes(day.status),
+    can: { confirm_early: reader.canEdit && day.status === 'open' && !day.confirmed_at && taken > 0, open: reader.canEdit && !off && pilot.mayOpen(routes, day) && ['draft', 'declined', 'awaiting_crew'].includes(day.status),
       // In the pilot rain moves a day only to the rain date it has (./pilot.js); one home by itself can always be offered another day.
       move: reader.canEdit && Boolean(day.confirmed_at) && (!pilot.binds(day) || Boolean(day.pilot?.rain_date)) && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at), message_all: reader.canEdit && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status)),
-      cancel: reader.canEdit && Boolean(words.callOff(day, rows)), repeat: reader.canEdit && ['done', 'cancelled', 'open', 'in_progress'].includes(day.status), share: ['open'].includes(day.status) },
+      cancel: reader.canEdit && !off && Boolean(words.callOff(day, rows)), repeat: reader.canEdit && ['done', 'cancelled', 'open', 'in_progress'].includes(day.status), share: ['open'].includes(day.status) && !off },
     could_go: await anotherDay.couldGo({ day, rows }).catch((err) => { logger.warn('crewDay.other_days_unread', { crewDayId: day.id, error: err.message }); return null; }),
     cancel_text: words.callOff(day, rows), paid_routes: paid, pilot: { ...pilot.view(day.business_user_id, day), ...(reader.canEdit && !['done', 'cancelled'].includes(day.status) ? { weeks_taken: await weeksTaken(day.business_user_id, day.id), next_route: ['draft', 'declined'].includes(day.status) ? await nextRoute(day.business_user_id) : null } : {}) }, address_note_text: reader.canEdit || reader.onRoute ? people.NOTE : null, running_late: reader.canEdit || reader.onRoute ? late.preview(day, rows) : null, rain_check: reader.canEdit ? await rainCheck(day) : null,
     // What a home reads of it now, for the crew's preview.
@@ -566,4 +568,4 @@ async function crewHomePage(bookingId, userId) {
     thread: threadOf(events, booking, day, 'crew', { money: reader.seesMoney }), request_photos: asked, photos: done, summary: booking.done_note, problem_photos: problem, net_cents: reader.canEdit ? share?.net_cents ?? null : null, included: day.included || [], can_message: booking.status !== 'unverified' };
 }
 
-module.exports = { freeOn, offer, invitation, countOpening, householdPage, nearby, mine, today, forBusiness, crewDay, crewList, crewHomePage, dayCard, committedIn, crewHome, labelsOf };
+module.exports = { freeOn, bookBy, offer, invitation, countOpening, householdPage, nearby, mine, today, forBusiness, crewDay, crewList, crewHomePage, dayCard, committedIn, crewHome, labelsOf };

@@ -36,6 +36,8 @@ struct CrewDayKeptRoute: Codable, Hashable {
     let dayId: String
     let date: String
     let stops: [CrewDayWork]
+    /// Whom to call where there is no signal: the business's own number, while the server gives it to this reader.
+    var manager: CrewDayPhoneDTO?
 
     /// Today, and yesterday: a report finished late in the evening may still be written after midnight.
     @MainActor static var dates: [String] {
@@ -55,6 +57,7 @@ struct CrewDayKeptRoute: Codable, Hashable {
         self.account = account
         dayId = day.id
         self.date = date
+        manager = day.managerPhone
         stops = open.map { index, home in
             CrewDayWork(
                 homeId: home.id,
@@ -141,6 +144,8 @@ struct CrewDayUnreadPage<Value: Sendable & Equatable>: View {
         CrewDayPanel(title: "Something wrong?", identifier: "crewDay.unread.stop") {
             CrewDayWords(text: "You can stop work without a connection. Until it's sent, call your manager.")
             CrewDayProblemButton(title: "Stop work or report a problem", perform: onStop)
+            // An unsent stop above has the number already.
+            if !CrewDayReports.shared.stops.mine.contains(where: \.isWaiting) { CrewDayCallManager(dayId: dayId) }
         }
         .environment(\.mainButtonKind, .business)
     }

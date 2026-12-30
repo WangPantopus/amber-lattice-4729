@@ -76,6 +76,9 @@ data class CrewDayEditorUi(
     val otherWork: Boolean,
     /** The crew's own work on the date; null until read. */
     val jobs: List<CrewDayJobDto>? = null,
+    /** What the server says about the date, and about the rain date, that were picked; null until it was asked. */
+    val pilotDay: CrewDayPickedDay? = null,
+    val rainDay: CrewDayPickedDay? = null,
     /** The fields that may still change; null: all of them. */
     val editable: List<String>? = null,
     /** It can be opened from here: a new day, a draft, or one Pantopus sent back or set up. */
@@ -246,7 +249,11 @@ class CrewDayEditorViewModel
         ) {
             val form =
                 day?.let { CrewDayForm.of(it, repeat = dayId == null) }
-                    ?: CrewDayForm.blank(list, list.requests.firstOrNull { it.id == requestId }).within(list.pilot)
+                    // A gap is for homes nearby that nobody told of it: they can find it, unless the crew picks otherwise.
+                    ?: CrewDayForm
+                        .blank(list, list.requests.firstOrNull { it.id == requestId })
+                        .within(list.pilot)
+                        .copy(discoverable = fill)
             val open = dayId != null && (day?.status == "open" || day?.status == "in_progress")
             val fresh =
                 CrewDayEditorUi(
@@ -263,12 +270,14 @@ class CrewDayEditorViewModel
             val typed = kept.get<String>(TYPED_KEY)?.let { fresh.typed(it) { nextKey++ } }
             _state.value = CrewDayUiState.Loaded(typed ?: fresh)
             readJobs()
+            askPilot(rain = false)
+            askPilot(rain = true)
         }
 
-        /** A blank form's usual hours, or those of the first paid days where the usual ones don't fit. */
+        /** A blank form's usual hours; those of the first paid days for a crew that takes part. */
         private fun CrewDayForm.within(pilot: CrewDayPilotDto?): CrewDayForm =
             pilot
-                ?.takeIf { it.on && it.takesPart && it.from.isNotEmpty() && it.to.isNotEmpty() && !it.holds(windowStart, windowEnd) }
+                ?.takeIf { it.on && it.takesPart && it.from.isNotEmpty() && it.to.isNotEmpty() }
                 ?.let { copy(windowStart = it.from, windowEnd = it.to) }
                 ?: this
 
@@ -280,12 +289,32 @@ class CrewDayEditorViewModel
         fun change(edit: (CrewDayForm) -> CrewDayForm) {
             val before = _state.value.loaded?.form
             ui { it.copy(form = edit(it.form)) }
-            if (before?.serviceDate != _state.value.loaded?.form?.serviceDate) readJobs()
+            val now = _state.value.loaded?.form
+            if (before?.serviceDate != now?.serviceDate) {
+                readJobs()
+                askPilot(rain = false)
+            }
+            if (before?.rainDate != now?.rainDate) askPilot(rain = true)
         }
 
         private fun ui(edit: (CrewDayEditorUi) -> CrewDayEditorUi) {
-            _state.update { now -> now.loaded?.let { CrewDayUiState.Loaded(edit(it)) } ?: now }
+            _state.update { now -> now.loaded?.let { CrewDayUiState.Loaded(edit(it).fitted()) } ?: now }
             _state.value.loaded?.let { kept[TYPED_KEY] = it.keep() }
+        }
+
+        /** The crew said how many homes: here, or when it saved the day. */
+        private val ownHomes: Boolean get() = dayId != null || kept.get<Boolean>(OWN_HOMES) == true
+
+        /** A gap takes as many homes as fit in it, up to the usual number, until the crew picks a number itself. */
+        private fun CrewDayEditorUi.fitted(): CrewDayEditorUi {
+            if (!fill || ownHomes || form.serviceDate.isEmpty()) return this
+            val usual = kept.get<Int>(USUAL_HOMES) ?: form.capacity.also { kept[USUAL_HOMES] = it }
+            return copy(form = form.copy(capacity = minOf(fits ?: return this, usual).coerceAtLeast(1)))
+        }
+
+        fun pickHomes(homes: Int) {
+            kept[OWN_HOMES] = true
+            change { it.copy(capacity = homes, minHomes = minOf(it.minHomes, homes)) }
         }
 
         /** Another service brings its own list of what is included, unless the crew already wrote its own. */
@@ -347,6 +376,36 @@ class CrewDayEditorViewModel
                         it.copy(jobs = jobs, form = form.copy(busy = hours, minutesPerHome = form.minutesPerHome ?: USUAL_MINUTES))
                     }
                 }
+        }
+
+        private val asking = mutableMapOf<Boolean, Job>()
+
+        /** Asks about the picked date, or the rain date. Hours that nobody changed become those of that date. */
+        private fun askPilot(rain: Boolean) {
+            asking.remove(rain)?.cancel()
+            val now = _state.value.loaded ?: return
+            val pilot = now.limits ?: return
+            val date = if (rain) now.form.rainDate else now.form.serviceDate
+            if (date.isEmpty() || now.editable != null) return
+            asking[rain] =
+                viewModelScope.launch {
+                    val said = repository.pilotDay(businessId, date, dayId, now.form.serviceDate.takeIf { rain })
+                    val says = if (said is NetworkResult.Success) said.data else pilot.usual(date)
+                    val picked = CrewDayPickedDay(date, says ?: return@launch)
+                    ui { if (rain) it.withRainDay(picked) else it.withDay(picked) }
+                }
+        }
+
+        private fun CrewDayEditorUi.withDay(picked: CrewDayPickedDay): CrewDayEditorUi {
+            val untouched = form.windowStart to form.windowEnd in listOfNotNull(pilotDay?.hours, limits?.let { it.from to it.to })
+            val (from, to) = picked.hours.takeIf { untouched } ?: return copy(pilotDay = picked)
+            return copy(pilotDay = picked, form = form.at(from, to))
+        }
+
+        private fun CrewDayEditorUi.withRainDay(picked: CrewDayPickedDay): CrewDayEditorUi {
+            val untouched = form.rainStart to form.rainEnd in listOfNotNull(rainDay?.hours, form.windowStart to form.windowEnd)
+            val (from, to) = picked.hours.takeIf { untouched } ?: return copy(rainDay = picked)
+            return copy(rainDay = picked, form = form.copy(rainStart = from, rainEnd = to))
         }
 
         // ── Saving ──
@@ -415,7 +474,11 @@ class CrewDayEditorViewModel
 
         fun useTemplate(template: CrewDayTemplateDto) =
             ui {
-                val form = it.form.using(template)
+                template.capacity?.let { homes -> kept[USUAL_HOMES] = homes }
+                val used = it.form.using(template)
+                // The crew's own number stays, and no template goes below the homes a trip needs.
+                val homes = if (ownHomes) it.form.capacity else maxOf(used.capacity, if (used.conditional) used.minHomes else 1)
+                val form = used.copy(capacity = homes)
                 it.copy(
                     form = form,
                     homes = form.priceOptions.map(::line),
@@ -474,6 +537,8 @@ class CrewDayEditorViewModel
             const val REPEAT_KEY = "repeat"
             const val REQUEST_KEY = "request"
             const val FILL_KEY = "fill"
+            private const val OWN_HOMES = "ownHomes"
+            private const val USUAL_HOMES = "usualHomes"
             const val PREVIEW = "preview"
             const val SAVE = "save"
             const val OFFER_KEY = "offer"

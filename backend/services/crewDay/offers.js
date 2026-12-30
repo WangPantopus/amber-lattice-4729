@@ -237,14 +237,17 @@ function forPool(request, offers, facts, { homes, yeses, dayOfOffer, visits, unt
 /** For these offers of one crew in a pool, by id: { works_text, enough, can_open, open_text }. */
 async function worksFor(offers, paid) {
   const out = new Map();
-  if (!offers.length) return out;
+  if (!offers.length || !pool.setting.on()) return out;
   const fits = require('./fits');
-  const [yeses, requestOf, facts] = await Promise.all([pool.yesesTo(offers.map((o) => o.id)), store.daysById(offers.map((o) => o.request_id)), store.crewFacts([offers[0].business_user_id])]);
+  const requestOf = await store.daysById(offers.map((o) => o.request_id));
+  // Only these are asked for: elsewhere there may be no table to ask.
+  const running = offers.filter((o) => pool.isPooled(requestOf.get(String(o.request_id))) && standing(o) === 'pending');
+  if (!running.length) return out;
+  const [yeses, facts] = await Promise.all([pool.yesesTo(running.map((o) => o.id)), store.crewFacts([offers[0].business_user_id])]);
   const paidOut = Boolean(facts.get(String(offers[0].business_user_id))?.payouts_enabled);
-  const bands = await require('./reservations').bandsFor(offers.map((o) => o.id));
-  for (const offer of offers) {
+  const bands = await require('./reservations').bandsFor(running.map((o) => o.id));
+  for (const offer of running) {
     const request = requestOf.get(String(offer.request_id));
-    if (!pool.isPooled(request) || standing(offer) !== 'pending') continue; // eslint-disable-line no-continue
     // eslint-disable-next-line no-await-in-loop -- a few offers of one crew
     const { homes, text } = await pool.countFor(offer, await pool.street(request), yeses.get(String(offer.id)), fits.roomFor(offer.capacity, windowMinutes(offer), offer.minutes_per_home));
     const needs = offer.commitment === 'conditional' ? offer.min_homes : 0;
@@ -335,7 +338,7 @@ async function send(requestId, userId, body = {}) {
   await end({ business: businessUserId, request: request.id });
   const before = (await rowsOf([request.id])).get(String(request.id)).filter((o) => String(o.business_user_id) === businessUserId).pop();
   const { data: offer, error } = await supabaseAdmin.from('CrewDayProposal').insert({ ...row, request_id: request.id, business_user_id: businessUserId, created_by: userId, follows_id: before?.id || null,
-    price_options: await days.withUsualPrices(businessUserId, form.price_options), rain_date: form.pilot.rain_date, note, expires_at: expires.toUTC().toISO() }).select('*').single();
+    price_options: await days.withUsualPrices(businessUserId, form.price_options, form), rain_date: form.pilot.rain_date, note, expires_at: expires.toUTC().toISO() }).select('*').single();
   if (error) throw refusalOf(error) || store.unavailable('offer_send', error);
   await store.addEvent({ day: request, actorUserId: userId, actorRole: 'crew', kind: 'offer_sent', data: { offer_id: offer.id, business_user_id: businessUserId, follows_id: offer.follows_id, ...(offer.tax_rate_bp > 0 ? {} : { not_taxed: true }) }, visibleTo: 'operator' });
   // So that Pantopus has as long as the offer runs to find somebody.

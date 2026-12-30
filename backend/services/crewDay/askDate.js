@@ -16,6 +16,8 @@ const crypto = require('crypto');
 const { DateTime } = require('luxon');
 
 const rules = require('./rules');
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
 const store = require('./store');
 const money = require('./money');
 const cards = require('./cards');
@@ -36,6 +38,8 @@ const PARTS = { morning: 'morning', afternoon: 'afternoon', any: 'any time' };
 const askOf = (b) => b.proposal?.date_ask || null;
 /** Whether its date is the one it asked for itself. */
 const movedByItself = (b) => askOf(b)?.state === 'answered' && askOf(b).offer?.date === b.service_date;
+/** Both agreed, and the bank hasn't said yet that the first hold is gone: the visit stays where it is until then, and moves by itself. */
+const moving = (b) => askOf(b)?.state === 'moving' && b.status === 'booked' && !b.started_at;
 const live = (b) => ['open', 'offered'].includes(askOf(b)?.state) && b.status === 'booked' && !b.started_at;
 const withAsk = (b, fields) => ({ ...(b.proposal || {}), date_ask: { ...askOf(b), ...fields } });
 const dayText = (date) => rules.formatDay(date);
@@ -56,7 +60,7 @@ const itemsOf = (b) => crypto.createHash('sha256').update(JSON.stringify((b.line
 /** Whether this visit can ask to move now. */
 function mayAsk(b, day, now = DateTime.now()) {
   return b.status === 'booked' && Boolean(day.confirmed_at) && !b.started_at && !b.missed_at && !b.cant_get_in_at && b.hold_state !== 'failed' && b.problem_status !== 'open' && !rules.extraOpen(b)
-    && !rules.stopped(b) && !live(b) && (askOf(b)?.count || 0) < TIMES && now < lastMoment(b, day);
+    && !rules.stopped(b) && !live(b) && !moving(b) && !b.proposal?.letting_go && (askOf(b)?.count || 0) < TIMES && now < lastMoment(b, day);
 }
 /** What the page needs to ask: { until_text, first_date, last_date, card_text, total_cents, card_last4 } or null. */
 function canAsk(b, day) {
@@ -145,6 +149,15 @@ async function move(booking, day, to, side, note = askOf(booking).crew_note || n
   const from = { date: booking.service_date, window_start: booking.window_start, window_end: booking.window_end };
   const { booking: moved, failure } = await money.moveVisit(booking, day, { service_date: to.date, window_start: to.window_start, window_end: to.window_end, proposal, new_date_choice: null, eta_start: null, eta_end: null,
     gate_ready_at: null, reminder_sent_at: null, route_position: null });
+  if (failure === 'bank') {
+    if (moving(booking)) return { failure };
+    // Agreed, and not moved yet. Until the evening before the visit it has, or two hours before the new time, whichever comes first.
+    const until = DateTime.min(lastMoment(booking, day), rules.localInstant(to.date, to.window_start, day.timezone).minus({ hours: 2 }));
+    const waits = await write(moved, { state: 'moving', offer: to, crew_note: note, agreed_by: side, agreed_at: nowIso(), due_at: until.toUTC().toISO() });
+    await event(day, waits, { actorRole: 'system' }, 'date_waits', { from, to });
+    if (side === 'crew') await notices().dateWaits(day, waits, timeText(to)).catch(() => {});
+    return { moved: waits };
+  }
   if (failure) return { failure };
   await event(day, moved, { actorRole: 'system' }, 'date_moved', { from, to });
   await notices().visitMoved(day, moved).catch(() => {});
@@ -153,7 +166,8 @@ async function move(booking, day, to, side, note = askOf(booking).crew_note || n
 
 /** The crew's yes needs one more from the home. The visit stays where it is until then. */
 async function offer(booking, day, to, { why, note = null }) {
-  const offered = await write(booking, { state: 'offered', offer: to, why, crew_note: note, due_at: dueIn(booking, day, YES_HOURS) });
+  // Which card was refused: another one since then is no longer that one.
+  const offered = await write(booking, { state: 'offered', offer: to, why, refused_card: why === 'card' ? booking.payment_method_id : null, crew_note: note, due_at: dueIn(booking, day, YES_HOURS) });
   await event(day, offered, { actorRole: 'crew' }, 'date_agreed', { to });
   await notices().dateOffered(day, offered, timeText(to)).catch(() => {});
   return offered;
@@ -164,7 +178,7 @@ async function answerCrew(booking, day, userId, body = {}) {
   const asked = askOf(booking);
   if (!asked || asked.id !== body.id) throw over();
   // The same tap twice.
-  if (asked.state === 'answered' && asked.offer?.date === body.date && !body.no) return booking;
+  if (['answered', 'moving'].includes(asked.state) && asked.offer?.date === body.date && !body.no) return booking;
   if (asked.state === 'refused' && body.no === true) return booking;
   if (asked.state !== 'open' || !live(booking) || Date.parse(asked.due_at) <= Date.now()) throw over();
   if (body.no === true) {
@@ -192,7 +206,7 @@ async function answerCrew(booking, day, userId, body = {}) {
   if (moved) return moved;
   // Read again: another tap may have finished it meanwhile, or the home taken it back. Only a card that was refused is a question.
   const now = await bookings().loadBooking(booking.id);
-  if (askOf(now)?.id === asked.id && askOf(now).state === 'answered') return now;
+  if (askOf(now)?.id === asked.id && ['answered', 'moving'].includes(askOf(now).state)) return now;
   if (failure === 'busy' || !live(now) || askOf(now).id !== asked.id || askOf(now).state !== 'open') throw changedMeanwhile();
   return offer(now, day, to, { why: 'card', note });
 }
@@ -200,7 +214,7 @@ async function answerCrew(booking, day, userId, body = {}) {
 /** POST /visits/:id/ask-answer { id, answer: "yes" | "no", card_ok }: the home's word on a day the crew agreed to. */
 async function answerHome(booking, day, who, body = {}) {
   const asked = askOf(booking);
-  if (body.answer === 'yes' && asked.state === 'answered') return booking;
+  if (body.answer === 'yes' && ['answered', 'moving'].includes(asked.state)) return booking;
   if (body.answer === 'no' && asked.state === 'refused') return booking;
   if (asked.state !== 'offered' || !live(booking) || Date.parse(asked.due_at) <= Date.now()) throw over();
   if (body.answer === 'no') {
@@ -219,7 +233,7 @@ async function answerHome(booking, day, who, body = {}) {
   if (moved) return moved;
   if (failure === 'busy') {
     const now = await bookings().loadBooking(booking.id);
-    if (askOf(now)?.id === asked.id && askOf(now).state === 'answered') return now;
+    if (askOf(now)?.id === asked.id && ['answered', 'moving'].includes(askOf(now).state)) return now;
     throw changedMeanwhile();
   }
   throw new CrewDayError(402, 'CARD_DECLINED', `We couldn't hold ${rules.formatReceipt(booking.price_cents)} on ${cards.label(booking)} for the new day, so your visit stays on ${dayText(booking.service_date)}. Use another card and try again.`);
@@ -236,6 +250,55 @@ async function takeBack(booking, day, who, body = {}) {
 }
 
 /** The clock: nobody answered in time. The visit stands, and both are told. */
+/** The bank stayed silent too long, or the new time can't be had any more: the visit stays as it is. Its hold is looked after by ./money.js. */
+async function endWaiting(booking, day) {
+  const ended = await write(booking, { state: 'ended', by: 'bank', closed_at: nowIso() });
+  await event(day, ended, { actorRole: 'system' }, 'date_ask_ended', { by: 'bank' });
+  await notices().dateAskEnded(day, ended, 'bank').catch(() => {});
+}
+/**
+ * The clock's, before any card is held: visits whose hold is being let go. One that both agreed to move does so once the bank has answered; any other
+ * is free for a hold for the day it has. Answers { moves_finished, moves_waiting, moves_ended }.
+ */
+async function finishMoves() {
+  const result = { moves_finished: 0, moves_waiting: 0, moves_ended: 0 };
+  const rows = await require('./clock').everyRow(() => supabaseAdmin.from('CrewDayBooking').select('*').in('status', rules.ON_ROUTE).or('proposal->date_ask->>state.eq.moving,proposal->letting_go.not.is.null'), 'moves_waiting');
+  const days = await store.daysById(rows.map((b) => b.crew_day_id));
+  for (const booking of rows) {
+    /* eslint-disable no-await-in-loop -- a few, each with its own bank call */
+    const day = days.get(String(booking.crew_day_id));
+    try {
+      if (!moving(booking)) {
+        // Only that the old hold is gone. Whether and when the day it has needs a new one, money.runHolds knows, right after this.
+        const free = await money.letGoForSure(booking);
+        if (free?.gone) result.moves_finished += 1; else result.moves_waiting += 1;
+        continue; // eslint-disable-line no-continue
+      }
+      const { offer: to, agreed_by: side, crew_note: note, due_at: until } = askOf(booking);
+      const lost = Date.parse(until) <= Date.now() || day.status !== 'open' || Boolean(await clash(day, to));
+      if (lost) {
+        await endWaiting(booking, day);
+        result.moves_ended += 1;
+        continue; // eslint-disable-line no-continue
+      }
+      const { failure } = await move(booking, day, to, side, note);
+      if (!failure) result.moves_finished += 1;
+      else if (['bank', 'busy'].includes(failure)) result.moves_waiting += 1;
+      else {
+        // Its card was refused for the new time. It is asked once, not at every run: the home gives another card, or keeps its visit as it is.
+        const now = await bookings().loadBooking(booking.id);
+        if (moving(now) && DateTime.now() < lastMoment(now, day)) await offer(now, day, to, { why: 'card', note });
+        else if (moving(now)) await endWaiting(now, day);
+        result.moves_ended += 1;
+      }
+    } catch (err) {
+      result.moves_waiting += 1;
+      logger.warn('crewDay.move_later', { bookingId: booking.id, error: err.message });
+    }
+    /* eslint-enable no-await-in-loop */
+  }
+  return result;
+}
 async function endUnanswered(booking, day) {
   const asked = askOf(booking);
   const ended = await write(booking, { state: 'ended', closed_at: nowIso() });
@@ -249,7 +312,7 @@ async function endUnanswered(booking, day) {
 const act = (key, label, style = 'secondary') => ({ key, label, style });
 const WHY = {
   other_time: 'It isn\'t a time you named, so you decide.', changed: 'Something changed since you asked, so please check it once more.', card_changed: 'Your card changed since you asked, so please check it once more.',
-  too_old: 'You asked more than a day ago, so please check it once more.', not_shown: 'Please check it once more.', card: 'Your card couldn\'t be held for the new day. Try again, or use another card.',
+  too_old: 'You asked more than a day ago, so please check it once more.', not_shown: 'Please check it once more.', card: 'Your card couldn\'t be held for the new day. Try again, or use another card.', card_saved: 'Your new card is saved. It\'s held for the new day once you say yes.',
 };
 
 /** The ask as one side reads it, in the shape of every ask (./asks.js), or null. */
@@ -268,14 +331,21 @@ function view(b, day, side, { crewName = 'The crew', works = true } = {}) {
       : { ...base, title: 'This home asks for another day', text: stays, ends_text: `Answer by ${due}. Without an answer the visit stays.`, actions: works ? [act('agree_date', 'Agree to a day', 'primary'), act('no', 'I can\'t, keep the visit')] : [] };
   }
   if (state === 'offered') {
-    return home ? { ...base, title: `${crewName} can come ${timeText(asked.offer)}`, text: `${WHY[asked.why] || WHY.changed} Until you say yes, your ${DateTime.fromISO(b.service_date).toFormat('cccc')} visit stays as it is.`, ends_text: `Answer by ${due}.`,
+    const why = asked.why === 'card' && asked.refused_card && asked.refused_card !== b.payment_method_id ? 'card_saved' : asked.why;
+    return home ? { ...base, title: `${crewName} can come ${timeText(asked.offer)}`, text: `${WHY[why] || WHY.changed} Until you say yes, your ${DateTime.fromISO(b.service_date).toFormat('cccc')} visit stays as it is.`, ends_text: `Answer by ${due}.`,
       // The card on file couldn't be held for that day: the page offers another one at once.
-      needs_card: asked.why === 'card', card: { total_cents: b.price_cents, card_last4: b.card_last4, text: cardText(b) }, actions: [act('yes', `Move my visit to ${dayText(asked.offer.date)}`, 'primary'), act('no', `Keep ${dayText(b.service_date)}`)] }
+      needs_card: why === 'card', card: { total_cents: b.price_cents, card_last4: b.card_last4, text: cardText(b) }, actions: [act('yes', `Move my visit to ${dayText(asked.offer.date)}`, 'primary'), act('no', `Keep ${dayText(b.service_date)}`)] }
       : { ...base, title: `You agreed to ${timeText(asked.offer)}`, text: `The home has to say yes. Until then its visit stays on ${dayText(b.service_date)}.`, ends_text: `It answers by ${due}.` };
   }
-  const answers = { answered: `The visit moved to ${dayText(asked.offer?.date || b.service_date)}.`, taken_back: home ? 'You took it back. Your visit stays as it is.' : 'It took this back. The visit stays as it is.', ended: 'Nobody answered in time. The visit stays as it is.',
+  if (state === 'moving') {
+    const on = `${home ? 'your' : 'its'} visit stays on ${dayText(b.service_date)}`;
+    return { ...base, offer: { ...asked.offer, text: timeText(asked.offer) }, title: home ? `Your visit moves to ${timeText(asked.offer)}` : `You agreed to ${timeText(asked.offer)}`,
+      text: home ? `Your bank hasn't confirmed yet that the first hold is gone. Until it does, ${on}, and we don't hold a second amount. Then it moves by itself, and we tell you. You don't have to do anything.` : `We're still finishing this. Until then ${on}. We tell you as soon as it has moved.`,
+      ends_text: `If it isn't done by ${due}, the visit stays as it is.` };
+  }
+  const answers = { answered: `The visit moved to ${dayText(asked.offer?.date || b.service_date)}.`, taken_back: home ? 'You took it back. Your visit stays as it is.' : 'It took this back. The visit stays as it is.', ended: asked.by === 'bank' ? `We couldn't finish this in time. ${home ? 'Your' : 'The'} visit stays as it is.` : 'Nobody answered in time. The visit stays as it is.',
     refused: asked.by === 'household' ? (home ? 'You kept your visit as it is.' : 'It keeps the visit as it is.') : home ? `${crewName} can't come then. Your visit stays as it is.` : 'You said no. The visit stays as it is.' };
   return { ...base, title: home ? 'You asked for another day' : 'This home asked for another day', answer_text: answers[state] };
 }
 
-module.exports = { movedByItself, ask, answerCrew, answerHome, takeBack, endUnanswered, canAsk, view, askOf, live, askedText, timeText, bothText, waiting: live };
+module.exports = { finishMoves, moving, movedByItself, ask, answerCrew, answerHome, takeBack, endUnanswered, canAsk, view, askOf, live, askedText, timeText, bothText, waiting: live };

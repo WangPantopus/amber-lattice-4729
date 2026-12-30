@@ -4558,7 +4558,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             }
             // Crew Day: an invitation, the person's own visit, their list, or asking for a day.
             is DeepLinkRouter.Destination.CrewDayInvitation -> {
-                navController.openCrewDayInvitation(pending.code)
+                navController.openCrewDayInvitation(pending.code, pending.via)
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.CrewDayVisit -> {
@@ -12470,6 +12470,7 @@ private fun crewDayExternalRoutes(navController: NavHostController) =
         openAddHome = { navController.navigate(ChildRoutes.ADD_HOME) },
         openPublish = { navController.navigate(ChildRoutes.editBusinessPage(it)) },
         openPayouts = { navController.navigate(ChildRoutes.businessPaymentsOwner(it)) },
+        openEditProfile = { navController.navigate(ChildRoutes.EDIT_PROFILE) },
     )
 
 /** The tab args: the business, the sub-tab, and Orders' order and Orders' and Catalog's owner for the bookings screens. */

@@ -92,6 +92,9 @@ function fits({ date, window_start: start, window_end: end }) {
 }
 /** Whether a day was opened under these rules. One from before carries no mark. */
 const binds = (day) => day?.pilot?.payout_rules === 1;
+const TAKES_NONE = 'This day was opened before paid Crew Days began, so it takes no new homes. The ones that reserved carry on.';
+/** Whether a day is from before the pilot: it goes on for its homes, and nobody new can reserve. */
+const takesNone = (day) => OPENED.includes(day?.status) && !binds(day);
 /** Whether a stretch, as the clock on that street says it, lies wholly within the pilot's hours. */
 const withinHours = (from, to) => from.toFormat('HH:mm') >= RULES.from && to.toFormat('HH:mm') <= lastHour(from.toISODate()) && from < to;
 const dayEnds = (date, timezone) => rules.localInstant(date, lastHour(date), timezone);
@@ -100,7 +103,7 @@ const no = (code, message, field = null) => ({ code, message, field });
 /** The first rule a day doesn't keep, { code, message, field } in its crew's words, or null. `day`: a day, a form or an offer as one. */
 function whyNot(day, { duty = true } = {}) {
   if (!setting.crews().has(String(day.business_user_id || '').toLowerCase())) return no('PILOT_CREW', 'Paid Crew Days start with a few crews in Washington. You can save a draft, answer questions and send prices.');
-  if (OPENED.includes(day.status) && !binds(day)) return no('PILOT_DAY', 'This day was opened before paid Crew Days began, so it takes no new homes. The ones that reserved carry on.');
+  if (takesNone(day)) return no('PILOT_DAY', TAKES_NONE);
   const services = setting.services();
   if (!services.has(day.service)) {
     const [only] = [...services];
@@ -182,4 +185,4 @@ function configured() {
   return { crews, services, extras: setting.extras(), missing: [...(crews.length ? [] : ['No crew is named.']), ...(services.length ? [] : ['No kind of work is named.'])] };
 }
 
-module.exports = { RULES, setting, binds, withinHours, dayEnds, whyNot, mustTake, within, mayOpen, takesPart, forCrew, stillWorking, returnHours, lastHour, hours, hoursText, whenText, isDay, needsDuty, dutyStands, mayMoveTo, decidedAt, mayBegin, somebodyThere, calledOff, onlyDuty, unsure, unsureTitle, unsureText, noonBefore, weekday, dutyText, needsCover, mustFit, mayBeOn, mustAllowExtras, view, configured };
+module.exports = { RULES, setting, binds, withinHours, dayEnds, whyNot, mustTake, within, mayOpen, takesPart, forCrew, stillWorking, returnHours, lastHour, hours, hoursText, whenText, isDay, needsDuty, dutyStands, mayMoveTo, decidedAt, mayBegin, somebodyThere, calledOff, onlyDuty, unsure, unsureTitle, unsureText, noonBefore, weekday, dutyText, needsCover, mustFit, mayBeOn, mustAllowExtras, view, configured, TAKES_NONE, takesNone };

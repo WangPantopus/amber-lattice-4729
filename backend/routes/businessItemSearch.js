@@ -15,11 +15,14 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const verifyToken = require('../middleware/verifyToken');
+const optionalAuth = require('../middleware/optionalAuth');
 const logger = require('../utils/logger');
 const storefrontItems = require('../services/storefrontItems');
 const publicItemSearch = require('../services/businessDiscovery/publicItemSearch');
 const { businessMapOn } = require('../services/businessMap/on');
 const saleOrigin = require('../services/businessCommerce/saleOrigin');
+const { elsewhere } = require('../services/businessDiscovery/elsewhere');
+const { clientIpKey } = require('../utils/clientIpKey');
 
 const router = express.Router();
 
@@ -82,6 +85,33 @@ router.get('/items/search', verifyToken, searchLimiter, async (req, res) => {
     }
     logger.error('Item search error', { error: err.message });
     return res.status(500).json({ error: 'Search failed', code: 'INTERNAL_ERROR' });
+  }
+});
+
+// ── Something like it at one other shop, for a thing that can't be ordered now (services/businessDiscovery/elsewhere.js). Signed in or out. ──
+
+const elsewhereLimiter = rateLimit({
+  windowMs: 60 * 1000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false,
+  keyGenerator: (req) => `item-elsewhere:${req.user?.id || clientIpKey(req)}`,
+  message: { error: 'Too many requests. Please try again shortly.', code: 'RATE_LIMITED' },
+});
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+router.get('/:businessId/items/:itemId/elsewhere', optionalAuth, elsewhereLimiter, async (req, res) => {
+  const { businessId, itemId } = req.params;
+  if (!ID.test(businessId) || !ID.test(itemId)) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+  try {
+    const userId = req.user?.id || null;
+    const found = await elsewhere({ businessId, itemId, locationId: ID.test(req.query.location_id) ? req.query.location_id : null, userId });
+    // Whom they blocked is left out, so the answer is theirs alone.
+    res.set('Cache-Control', 'private, no-store');
+    if (!found) return res.json({ item: null });
+    // The mark names the very place, or there is none.
+    const mark = userId && found.placeId ? saleOrigin.markFor({ businessId: found.item.business.id, channel: 'elsewhere', userId, locationId: found.placeId }) : null;
+    return res.json({ item: { ...found.item, business: { ...found.item.business, ...(mark ? { origin_mark: mark } : {}) } } });
+  } catch (err) {
+    logger.warn('Item elsewhere not read', { error: err.message });
+    return res.status(503).json({ error: "We couldn't look at other shops right now.", code: 'UNAVAILABLE' });
   }
 });
 
