@@ -32,12 +32,18 @@ enum CrewDayCaseStep: String, Hashable, CaseIterable {
         }
     }
 
-    /// `isReported`: the work was reported done. Before that another time is offered, not a visit to finish it.
+    /// After a stop a lower price is one for the part that was done.
+    func title(isPart: Bool) -> String {
+        self == .lowerPrice && isPart ? "Offer a price for what was done" : title
+    }
+
+    /// `isReported`: the work was reported done. Before that another time is offered, not a visit to finish it, unless the
+    /// server says so itself.
     static func offered(_ can: CrewDayProblemDTO.Can?, isReported: Bool) -> [CrewDayCaseStep] {
         guard let can else { return [] }
         return allCases.filter { step in
             switch step {
-            case .finish: can.propose && isReported
+            case .finish: can.finish ?? (can.propose && isReported)
             case .explain: can.propose
             case .lowerPrice: can.lowerPrice
             case .returned: can.finishDone
@@ -76,9 +82,23 @@ struct CrewDayCaseSheet: View {
         "case_\(step.rawValue)"
     }
 
+    /// Stopped work is never charged in full.
+    private var isPart: Bool {
+        page.home.stop != nil
+    }
+
+    private var title: String {
+        step.title(isPart: isPart)
+    }
+
     private var missing: String? {
         if step == .finish, date == nil { return "Pick when you can come." }
-        if step == .lowerPrice, cents == nil { return "Enter what they'd pay in all." }
+        if step == .lowerPrice {
+            guard let cents else { return "Enter what they'd pay in all." }
+            if let agreed, isPart ? cents >= agreed : cents > agreed {
+                return "It \(isPart ? "has to be less than" : "can't be more than") \(CrewDayMoney.text(agreed))."
+            }
+        }
         if step == .returned, tray.paths.isEmpty { return "Add at least one photo of the finished work." }
         return words.isEmpty ? "Write a short note." : nil
     }
@@ -96,7 +116,7 @@ struct CrewDayCaseSheet: View {
 
     private var offer: some View {
         CrewDaySheet(
-            title: step.title,
+            title: title,
             line: page.home.shownName,
             holdsWork: !words.isEmpty || cents != nil || date != nil || !tray.photos.isEmpty,
             isBusy: model.busy != nil || tray.isBusy,
@@ -144,19 +164,22 @@ struct CrewDayCaseSheet: View {
         CrewDayQuietLine(icon: .info, text: "No extra pay. They get new photos and time to look again.")
     }
 
-    /// Not said once it is paid: some of it may have gone back already, and only the server knows how much.
+    /// What they pay now. An older server doesn't say it: once paid some of it may have gone back, so then nothing is named.
     private var agreed: Int? {
-        page.home.status == "paid" ? nil : page.home.priceCents
+        page.home.paysNowCents ?? (page.home.status == "paid" ? nil : page.home.priceCents)
     }
 
     @ViewBuilder private var price: some View {
         CrewDayDollarBox(
             label: "What they'd pay in all, tax included",
             cents: $cents,
-            hint: agreed.map { "Agreed: \(CrewDayMoney.text($0)). From that down to $0." },
+            hint: agreed.map {
+                isPart ? "Less than \(CrewDayMoney.text($0)), down to $0." : "Agreed: \(CrewDayMoney.text($0)). From that down to $0."
+            },
+            takesZero: true,
             identifier: "crewDay.case.total"
         )
-        if let cents, let agreed, cents <= agreed {
+        if let cents, let agreed, isPart ? cents < agreed : cents <= agreed {
             CrewDayPanel {
                 CrewDayRows(rows: [
                     .init(label: "Agreed total", value: CrewDayMoney.text(agreed)),

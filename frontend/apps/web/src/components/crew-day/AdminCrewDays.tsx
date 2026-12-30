@@ -10,6 +10,7 @@ import { apiError, formatCents, parseDollars } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { Busy, Card, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, dollars, inputClass, primaryButton, quietButton, secondaryButton } from './parts';
 import { CaseFacts, CaseHistory, OfferBody } from './Case';
+import DutyList, { needsSomebody } from './AdminDuty';
 import EconomicsLink, { CaseMinutes } from './AdminEconomics';
 import Exposure from './AdminExposure';
 import PayoutsLink from './AdminPayouts';
@@ -77,7 +78,7 @@ export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.Adm
       {visit.stop && <div className="mt-3 space-y-3"><Stopped stop={visit.stop} /></div>}
       {visit.case && (
         <div className="mt-3 space-y-3">
-          {(visit.case.offer || visit.case.return) && <div className="rounded-xl border border-app-border p-3"><p className="mb-2 text-sm font-bold leading-5 text-app-text">{visit.case.return?.status === 'booked' ? `The crew comes back ${visit.case.return.visit_text}` : visit.case.return?.status === 'reported' ? 'The crew came back and finished' : `The crew's answer${visit.case.offer?.status === 'open' ? ', waiting for the household' : visit.case.offer ? `, ${visit.case.offer.status}` : ''}`}</p>{visit.case.return?.status !== 'booked' && <OfferBody problem={{ ...visit.case, kind_label: '', note: null }} side="crew" />}</div>}
+          {(visit.case.offer || visit.case.return) && <div className="rounded-xl border border-app-border p-3"><p className="mb-2 text-sm font-bold leading-5 text-app-text">{visit.case.return?.status === 'booked' ? `The crew comes back ${visit.case.return.visit_text}` : visit.case.return?.status === 'reported' ? 'The crew came back and finished' : `The crew's answer${visit.case.offer?.status === 'open' ? ', waiting for the household' : visit.case.offer?.status === 'checking' ? ', waiting for us' : visit.case.offer?.status === 'no_cover' ? ', nobody was on duty then' : visit.case.offer ? `, ${visit.case.offer.status}` : ''}`}</p>{visit.case.return?.status !== 'booked' && <OfferBody problem={{ ...visit.case, kind_label: '', note: null }} side="crew" />}{visit.case.can?.cover && visit.case.offer && <Cover key={visit.case.offer.id} visit={visit} offer={visit.case.offer} onChange={onChange} />}</div>}
           {visit.refund_text && <StateCard tone="info" title="Money on its way back" body={visit.refund_text} />}
           {visit.case.money_text && <p className="text-sm font-medium leading-5 text-app-text">{visit.case.money_text}</p>}
           {visit.case.with_support && open && <Chip tone="warn">Asked Pantopus to decide</Chip>}
@@ -100,6 +101,34 @@ export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.Adm
       )}
       </div>
     </Card>
+  );
+}
+
+/** A crew wants to come back outside the usual hours: only a person's word that somebody is there sends it to the household. */
+function Cover({ visit, offer, onChange }: { visit: crewDays.AdminCrewDayVisit; offer: NonNullable<crewDays.CrewDayCase['offer']>; onChange: (visit: crewDays.AdminCrewDayVisit | null) => void }) {
+  const [no, setNo] = useState(false);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState('');
+  const [problem, setProblem] = useState('');
+  const say = async (onDuty: boolean) => {
+    if (busy) return;
+    if (!onDuty && !note.trim()) { setProblem('Say when somebody is there, so that the crew can offer that.'); return; }
+    setBusy(onDuty ? 'yes' : 'no');
+    setProblem('');
+    try { onChange((await crewDays.adminCover(visit.id, { offer_id: offer.id, on_duty: onDuty, ...(onDuty ? {} : { note: note.trim() }) })).visit); toast.success(onDuty ? 'The household was asked.' : 'The crew was told.'); } catch (error) {
+      setProblem(apiError(error).message);
+      // Replaced, answered or over meanwhile: what stands now is read again.
+      if (apiError(error).code === 'OFFER_CLOSED') onChange(null);
+    }
+    setBusy('');
+  };
+  return (
+    <div className="mt-3 space-y-2.5 border-t border-app-border pt-3">
+      <p className="text-sm leading-5 text-app-text"><span className="font-bold">Is somebody at Pantopus on duty then?</span><span className="block text-app-text-secondary">{offer.visit_text}. The household is asked only after your yes.</span></p>
+      {no ? <><Field label="When is somebody there?" hint="The crew reads this and offers another day.">{(p) => <TextArea {...p} autoFocus rows={2} maxLength={500} value={note} disabled={Boolean(busy)} onChange={(e) => { setProblem(''); setNote(e.target.value); }} />}</Field><Problem>{problem}</Problem>
+        <div className="flex flex-wrap gap-2"><button type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy)} onClick={() => void say(false)}><Busy on={busy === 'no'}>Tell the crew</Busy></button><button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => { setProblem(''); setNo(false); }}>Back</button></div></>
+        : <><Problem>{problem}</Problem><div className="flex flex-wrap gap-2"><button type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy)} onClick={() => void say(true)}><Busy on={busy === 'yes'}>Yes, ask the household</Busy></button><button type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy)} onClick={() => setNo(true)}>Nobody is</button></div></>}
+    </div>
   );
 }
 
@@ -159,7 +188,7 @@ function QueueList({ queue }: { queue: Queue }) {
   return (
     <div className="space-y-6">
       {part('Reports', problems.map((visit) => <QueueRow key={visit.id} href={`/app/admin/crew-days/d/${visit.crew_day_id}#visit-${visit.id}`} title={`${visit.stop ? `Crew stopped: ${visit.stop.reason_text}` : visit.problem?.kind_label ?? 'Report'}, ${visit.who.name ?? 'no name'}`} chip={[visit.urgent ? 'Now' : null, visit.problem?.due_text ? `by ${visit.problem.due_text}` : null].filter(Boolean).join(', ').replace(/^b/, 'B') || null} tone="warn" mark={visit.hold_ends && (visit.hold_ends.ended || visit.hold_ends.before_due) ? `${visit.hold_ends.text}${visit.hold_ends.ended ? '' : ', before our deadline'}` : null}
-        line={[visit.day_title, visit.case?.with_support ? 'waiting for us to decide' : visit.case?.return?.status === 'booked' ? 'the crew comes back' : visit.case?.return?.status === 'reported' || visit.case?.offer?.status === 'open' ? 'waiting for the household' : visit.problem?.note ? 'waiting for the crew or us' : 'waiting for us', visit.price_cents !== null ? formatCents(visit.price_cents) : null, visit.hold_ends && !visit.hold_ends.ended && !visit.hold_ends.before_due ? visit.hold_ends.text.replace(/^T/, 't') : null].filter(Boolean).join(', ')} />))}
+        line={[visit.day_title, visit.case?.offer?.status === 'checking' ? 'the crew asks whether somebody is on duty' : visit.case?.with_support ? 'waiting for us to decide' : visit.case?.return?.status === 'booked' ? 'the crew comes back' : visit.case?.return?.status === 'reported' || visit.case?.offer?.status === 'open' ? 'waiting for the household' : visit.problem?.note ? 'waiting for the crew or us' : 'waiting for us', visit.price_cents !== null ? formatCents(visit.price_cents) : null, visit.hold_ends && !visit.hold_ends.ended && !visit.hold_ends.before_due ? visit.hold_ends.text.replace(/^T/, 't') : null].filter(Boolean).join(', ')} />))}
       {part('Holds and notices to check', payments.filter((visit) => visit.proof).map((visit) => <QueueRow key={visit.id} href={`/app/admin/crew-days/d/${visit.crew_day_id}#visit-${visit.id}`} title={`${visit.proof?.untold ? "Home doesn't know the work is done" : 'Card hold'}, ${visit.who.name ?? 'no name'}`} chip={visit.proof?.sum?.ends_text ?? null} tone="warn" mark={visit.proof?.sum && visit.proof.sum.verdict !== 'covers' ? visit.proof.sum.text : null} line={[visit.day_title, visit.case_no].filter(Boolean).join(', ')} />))}
       {part('Payments not answered', payments.filter((visit) => !visit.proof).map((visit) => <QueueRow key={visit.id} href={`/app/admin/crew-days/d/${visit.crew_day_id}#visit-${visit.id}`} title={`Payment, ${visit.who.name ?? 'no name'}`} chip={visit.payment_waits?.since_text ?? null} tone="warn" line={[visit.day_title, visit.payment_waits?.text].filter(Boolean).join('. ')} />))}
       {part('Days to look at', queue.waiting.map((day) => <QueueRow key={day.id} href={`/app/admin/crew-days/d/${day.id}`} title={day.title} chip={day.state.label} tone={day.state.tone} line={[day.crew?.name, day.city, day.date_text].filter(Boolean).join(', ')} />))}
@@ -228,7 +257,11 @@ export default function AdminCrewDays() {
       })}
       {tab === 'queue' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start lg:gap-10">
-          <div>{queue && <QueueList queue={queue} />}</div>
+          <div className="space-y-6">
+            <DutyList linked duty={(list?.duty ?? []).filter(needsSomebody)} staff={list?.staff} onDuty={() => load('queue')} />
+            {queue && <QueueList queue={queue} />}
+            <DutyList linked duty={(list?.duty ?? []).filter((one) => !needsSomebody(one))} staff={list?.staff} onDuty={() => load('queue')} />
+          </div>
           <div className="space-y-4">
             <Exposure />
             <PayoutsLink />
@@ -274,6 +307,7 @@ export function AdminCrewDay({ dayId }: { dayId: string }) {
       <Card title="Pilot notes"><form className="space-y-3" onSubmit={(e) => { e.preventDefault(); setBusy('pilot'); crewDays.adminPilot(day.id, { travel_minutes_saved: Number(pilot.travel_minutes_saved || 0), support_minutes: Number(pilot.support_minutes || 0), outreach_minutes: Number(pilot.outreach_minutes || 0), note: pilot.note || '' }).then(() => toast.success('Saved.')).catch((error) => toast.error(apiError(error).message)).finally(() => setBusy('')); }}>
         <div className="grid gap-3 sm:grid-cols-3">{([['travel_minutes_saved', 'Crew travel saved, min'], ['support_minutes', 'Support, min'], ['outreach_minutes', 'Outreach, min']] as const).map(([key, label]) => <Field key={key} label={label}>{(p) => <TextInput {...p} type="number" min={0} value={pilot[key] ?? ''} onChange={(e) => setPilot({ ...pilot, [key]: e.target.value })} />}</Field>)}</div>
         <Field label="What the crew said">{(p) => <TextArea {...p} rows={2} maxLength={1000} value={pilot.note ?? ''} onChange={(e) => setPilot({ ...pilot, note: e.target.value })} />}</Field><button type="submit" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy)}>Save notes</button></form></Card>
+      <DutyList duty={page.duty ?? []} staff={page.staff} onDuty={load} />
       <h2 className="text-lg font-bold text-app-text">Visits {visits.length}</h2>
       {visits.map((visit) => <div key={visit.id} id={`visit-${visit.id}`} tabIndex={-1} className="scroll-mt-20 outline-none"><VisitCase visit={visit} staff={page.staff} onChange={load} /></div>)}
       {['open', 'in_progress', 'pending_review', 'awaiting_crew'].includes(day.status) && <Card title="Call off this day"><div className="space-y-3"><Field label="Why, for the crew and the homes">{(p) => <TextArea {...p} rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />}</Field><Problem>{problem}</Problem><button type="button" className={secondaryButton} disabled={Boolean(busy) || !note.trim()} onClick={() => { if (window.confirm('Call off this day? Every home is told and nobody is charged.')) void run('cancel', () => crewDays.adminCancel(day.id, note.trim())); }}><Busy on={busy === 'cancel'}>Call it off</Busy></button></div></Card>}
