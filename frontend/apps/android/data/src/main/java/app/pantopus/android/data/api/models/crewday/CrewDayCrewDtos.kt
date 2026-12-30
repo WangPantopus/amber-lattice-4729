@@ -195,6 +195,14 @@ data class CrewDayJobsResponse(
     @Json(name = "pilot_day") val pilotDay: CrewDayPilotDayDto? = null,
 )
 
+/** How a day is doing, for homes: a status and never a number of homes. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStandingDto(
+    val key: String = "",
+    val label: String = "",
+    val text: String? = null,
+)
+
 /** Whether a paid day can be on one date, and its hours, "10:00". A hint: the server decides when the day opens. */
 @JsonClass(generateAdapter = true)
 data class CrewDayPilotDayDto(
@@ -522,7 +530,8 @@ data class CrewDayDetailDto(
     @Json(name = "min_homes") val minHomes: Int? = null,
     @Json(name = "decide_by") val decideBy: String? = null,
     @Json(name = "decide_by_text") val decideByText: String? = null,
-    @Json(name = "show_count") val showCount: Boolean = false,
+    /** What homes read of how the day is doing; null while it isn't open. */
+    @Json(name = "public_standing") val publicStanding: CrewDayStandingDto? = null,
     val discoverable: Boolean = false,
     @Json(name = "minutes_per_home") val minutesPerHome: Int? = null,
     val busy: List<CrewDayBusyDto>? = null,
