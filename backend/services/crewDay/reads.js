@@ -283,6 +283,8 @@ async function householdPage(booking, given = null) {
       outcome_text: words.outcomeText(booking, outcomeNote), ...await cases.view(booking, day, 'household', events) } : null,
     // Beside a tap that pays when the card has to be asked anew: `with` pay, looks_good, or answer ("It's right now").
     pay: payView(booking),
+    // For every tap that asks the card: what is shown beside it, and the code that comes back with it (./paymentYes.js).
+    yes: require('./paymentYes').page(booking, day),
     problem_kinds: Object.entries(problems.KINDS).map(([key, label]) => ({ key, label })),
     receipt: receipts.length ? (({ label, amount_cents: _cents, ...first }) => first)(receipts[0]) : null, receipts, refunded_cents: booking.refunded_cents, remind_next_season: booking.remind_next_season, reminder: await season.view(booking, day), hear_again: await hearAgain.view(booking, day, crewName),
     thread, unread: messages.unread(booking, 'household'), can_message: live || ['refunded', 'declined'].includes(booking.status) || booking.status === 'cancelled',

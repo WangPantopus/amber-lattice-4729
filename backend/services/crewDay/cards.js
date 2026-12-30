@@ -68,12 +68,15 @@ function label(booking) {
   return `${String(booking.card_brand || 'card').replace(/^\w/, (c) => c.toUpperCase())} ending ${booking.card_last4}`;
 }
 
+// What a yes to another date does to the card, in the words of the owner of payments (December 30). A visit whose own words lack it is asked anew for every date
+// (./paymentYes.js, stillCovers). Change it only together with TERMS there.
+const MOVES = 'If I agree to a new date, Pantopus will cancel this hold before requesting the same amount on this card for that date. My bank may still show the old hold for a while.';
 /** The words the household agrees to when it reserves; kept on the booking as they were shown. */
 function consentText(day, totalCents, timezone = day.timezone, visit = day) {
   const total = rules.formatMoney(totalCents);
   const near = rules.hoursUntil(visit.service_date, visit.window_start, timezone) <= rules.HOLD_WITHIN_HOURS;
   return `Save this card for this visit only. ${near ? `Hold ${total} now` : `Hold ${total} 24 to 48 hours before the visit`}, and charge it `
-    + 'when I say the work looks good, or 24 hours after the crew reports it done unless I report a problem.';
+    + `when I say the work looks good, or 24 hours after the crew reports it done unless I report a problem. ${MOVES}`;
 }
 
 /** What approving extra work does to the card: shown beside the button, and kept as the new consent. */
@@ -109,4 +112,4 @@ async function check(booking, card) {
   if (intent?.status !== 'succeeded') throw new CrewDayError(409, 'CARD_NEEDS_BANK', `Your bank wants to ask you about ${label(card)} first. Add it once more as a new card. Until then ${label(booking)} still holds your spot.`);
 }
 
-module.exports = { check, paysAsGuest, setup, chosen, label, consentText, extraConsent, payText };
+module.exports = { MOVES, check, paysAsGuest, setup, chosen, label, consentText, extraConsent, payText };

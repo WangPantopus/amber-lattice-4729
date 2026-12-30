@@ -696,16 +696,13 @@ async function setAccess(bookingId, who, body = {}) {
 async function useCard(bookingId, who, body = {}) {
   const { booking, day } = await householdBooking(bookingId, who);
   if (![...rules.ON_ROUTE, 'new_dates', 'payment_failed'].includes(booking.status)) throw new CrewDayError(409, 'NOT_EDITABLE', "This visit doesn't need a card now.");
+  if (rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'placed' && (booking.status !== 'booked' || booking.started_at)) throw money.holdStays(booking);
   const card = await cards.chosen(booking, body);
-  // What this card is to hold or pay, and which card it is: each as the app showed it, where it says so, or nothing is asked.
-  const [total, said] = [rules.dueCents(booking), body.charge_ok || {}];
-  if ((said.total_cents !== undefined && said.total_cents !== total) || (said.card_last4 !== undefined && String(said.card_last4 ?? '') !== String(card.card_last4 ?? ''))) {
-    throw new CrewDayError(409, 'QUOTE_CHANGED', 'The amount or the card changed. Check both and try again.');
-  }
-  // The home's yes, on record at the tap. For the home and staff alone: the crew never reads a card.
-  await store.addEvent({ day, booking, actorUserId: who.userId, actorRole: 'household', kind: 'card_yes', data: { total_cents: total, card_brand: card.card_brand, card_last4: card.card_last4, said: said.total_cents !== undefined && said.card_last4 !== undefined }, visibleTo: 'household' });
+  // The home's yes to this sum on this card, as the visit is right now, and on record before its bank is asked.
+  const agreed = await require('./paymentYes').take('card', { booking, day, who, card, body });
+  if (agreed.repeated) return { booking, approve: null };
   if (rules.asking(booking)) return walkUp().anotherCard(booking, day, card, who);
-  const result = await money.useCard(booking, day, card, { checked: Boolean(body.setup_intent_id) });
+  const result = await money.useCard(booking, day, card, { checked: Boolean(body.setup_intent_id), agreed });
   await store.addEvent({ day, booking: result.booking, actorUserId: who.userId, actorRole: 'household', kind: 'card_changed', visibleTo: 'both' });
   return result;
 }
