@@ -7,6 +7,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import app.pantopus.android.data.api.models.crewday.CrewDayVia
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardActions
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardViewModel
@@ -40,6 +41,7 @@ import app.pantopus.android.ui.screens.crewday.visit.CrewDayVisitViewModel
 @Suppress("TooManyFunctions")
 object CrewDayRoutes {
     private const val CODE = CrewDayInvitationViewModel.CODE_KEY
+    private const val VIA = CrewDayInvitationViewModel.VIA_KEY
     private const val BOOKING = CrewDayVisitViewModel.BOOKING_ID_KEY
     private const val REVIEW = CrewDayVisitViewModel.REVIEW_KEY
     private const val CREW = AskForCrewDayViewModel.CREW_ID_KEY
@@ -54,7 +56,7 @@ object CrewDayRoutes {
     private const val OFFER = CrewDayEditorViewModel.OFFER_KEY
 
     /** An invitation, by its share code. */
-    const val INVITATION = "crew-day/{$CODE}"
+    const val INVITATION = "crew-day/{$CODE}?$VIA={$VIA}"
 
     /** One household's visit; `review` opens its reservation at once. */
     const val VISIT = "crew-days/visits/{$BOOKING}?$REVIEW={$REVIEW}"
@@ -97,7 +99,11 @@ object CrewDayRoutes {
     /** Every dollar of one day, by home. */
     const val STATEMENT = "businesses/{$BUSINESS}/crew-days/d/{$DAY}/statement"
 
-    fun invitation(code: String): String = "crew-day/${Uri.encode(code)}"
+    /** [via]: from where; opened inside Pantopus it is a day nearby unless its page says otherwise. Null: a link that didn't say. */
+    fun invitation(
+        code: String,
+        via: String? = CrewDayVia.NEARBY,
+    ): String = "crew-day/${Uri.encode(code)}?$VIA=${CrewDayVia.known(via).orEmpty()}"
 
     fun visit(
         bookingId: String,
@@ -202,8 +208,11 @@ private fun NavHostController.openFromLink(
     navigate(route)
 }
 
-fun NavHostController.openCrewDayInvitation(code: String) =
-    openFromLink(CrewDayRoutes.INVITATION, CrewDayInvitationViewModel.CODE_KEY, code, CrewDayRoutes.invitation(code))
+/** [via]: what the link itself says about where it came from. */
+fun NavHostController.openCrewDayInvitation(
+    code: String,
+    via: String? = null,
+) = openFromLink(CrewDayRoutes.INVITATION, CrewDayInvitationViewModel.CODE_KEY, code, CrewDayRoutes.invitation(code, via))
 
 fun NavHostController.openCrewDayVisit(bookingId: String) =
     openFromLink(CrewDayRoutes.VISIT, CrewDayVisitViewModel.BOOKING_ID_KEY, bookingId, CrewDayRoutes.visit(bookingId))
@@ -274,7 +283,7 @@ private fun NavGraphBuilder.householdPages(
     external: CrewDayExternalRoutes,
 ) {
     val back: () -> Unit = { nav.popBackStack() }
-    composable(CrewDayRoutes.INVITATION, CrewDayRoutes.words(CrewDayInvitationViewModel.CODE_KEY)) {
+    composable(CrewDayRoutes.INVITATION, CrewDayRoutes.words(CrewDayInvitationViewModel.CODE_KEY, CrewDayInvitationViewModel.VIA_KEY)) {
         CrewDayInvitationScreen(
             CrewDayInvitationActions(
                 onBack = back,
@@ -298,7 +307,7 @@ private fun NavGraphBuilder.householdPages(
             MyCrewDaysActions(
                 onBack = back,
                 onOpenVisit = { nav.navigate(CrewDayRoutes.visit(it)) },
-                onOpenInvitation = { nav.navigate(CrewDayRoutes.invitation(it)) },
+                onOpenInvitation = { code, via -> nav.navigate(CrewDayRoutes.invitation(code, via)) },
                 onAsk = { nav.navigate(CrewDayRoutes.ask()) },
                 onOpenRequest = { nav.navigate(CrewDayRoutes.requestPage(it)) },
                 onReport = nav::openCrewDayReport,
@@ -306,7 +315,10 @@ private fun NavGraphBuilder.householdPages(
         )
     }
     composable(CrewDayRoutes.REQUEST_PAGE, CrewDayRoutes.words(CrewDayRequestViewModel.REQUEST_ID_KEY)) {
-        CrewDayRequestScreen(onBack = back, onOpenInvitation = { nav.navigate(CrewDayRoutes.invitation(it)) })
+        CrewDayRequestScreen(
+            onBack = back,
+            onOpenInvitation = { nav.navigate(CrewDayRoutes.invitation(it, CrewDayVia.REQUEST)) },
+        )
     }
     composable(CrewDayRoutes.ASK, CrewDayRoutes.words(AskForCrewDayViewModel.CREW_ID_KEY, AskForCrewDayViewModel.CREW_NAME_KEY)) {
         AskForCrewDayScreen(
