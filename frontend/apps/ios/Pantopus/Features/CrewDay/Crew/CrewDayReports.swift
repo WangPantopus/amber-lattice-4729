@@ -33,6 +33,9 @@ final class CrewDayReports {
     /// Work that was stopped here and that the server doesn't have yet. It goes before a report of the same home.
     let stops = CrewDayStops()
 
+    /// The manager's number of a day, by its reader and day, as it was last read: a stop can outlive its kept route.
+    private var managers: [String: CrewDayPhoneDTO] = [:]
+
     /// Stops whose address the server opens no more, with what they are called instead. A form that is open still has the old one.
     @ObservationIgnored private var closed: [String: String] = [:]
     /// Made before the phone's first unlock, for a call: nothing could be read yet.
@@ -148,7 +151,14 @@ final class CrewDayReports {
         readWhatWasLocked()
         guard let account else { return false }
         stops.keep(.init(
-            homeId: place.homeId, account: account, dayId: place.dayId, label: place.label, reason: reason, note: note, pressedAt: Date()
+            homeId: place.homeId,
+            account: account,
+            dayId: place.dayId,
+            label: place.label,
+            reason: reason,
+            note: note,
+            pressedAt: Date(),
+            manager: manager(of: place.dayId)
         ))
         stops.sendWaiting(now: true)
         return true
@@ -367,6 +377,27 @@ final class CrewDayReports {
 // MARK: - Today's stops
 
 extension CrewDayReports {
+    /// A home's own page says it too. None there means none any more: the owner took it off, or the route is somebody else's.
+    func heard(manager phone: CrewDayPhoneDTO?, dayId: String) {
+        guard let account else { return }
+        managers["\(account) \(dayId)"] = phone
+        guard phone == nil, let at = routes.firstIndex(where: { $0.account == account && $0.dayId == dayId && $0.manager != nil })
+        else { return }
+        routes[at].manager = nil
+        CrewDayReportFiles.write(routes)
+    }
+
+    /// Whom the signed-in worker calls about this day; without a day, only where today's routes all name the same number.
+    func manager(of dayId: String?) -> CrewDayPhoneDTO? {
+        guard let account else { return nil }
+        let mine = routes.filter { $0.account == account }
+        guard let dayId else {
+            let numbers = Set(mine.map(\.manager))
+            return numbers.count == 1 ? numbers.first.flatMap(\.self) : nil
+        }
+        return managers["\(account) \(dayId)"] ?? mine.first { $0.dayId == dayId }?.manager
+    }
+
     /// Reported, or stopped: nothing more is asked about it before its route is read again.
     private func isBehind(_ homeId: String) -> Bool {
         sent.contains(homeId) || stops.waits(homeId) || stops.taken[homeId] != nil
@@ -408,12 +439,14 @@ extension CrewDayReports {
             closeAddresses(ofDay: day.id, except: Set(homes.map(\.id)), as: CrewDayReport.namelessPlace)
         }
         stops.wasRead(dayId: day.id)
+        managers["\(account) \(day.id)"] = day.managerPhone
         keepRoutes(routes.filter { $0.dayId != day.id } + [CrewDayKeptRoute(day, account: account)].compactMap { $0 })
     }
 
     /// The server doesn't open this day to them any more.
     func forgetRoute(of dayId: String) {
         closeAddresses(ofDay: dayId)
+        if let account { managers["\(account) \(dayId)"] = nil }
         keepRoutes(routes.filter { $0.dayId != dayId })
     }
 

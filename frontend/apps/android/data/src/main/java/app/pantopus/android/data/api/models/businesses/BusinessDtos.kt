@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.businessdiscovery.BusinessLiveMoment
 import app.pantopus.android.data.api.models.common.JsonValue
 import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
+import app.pantopus.android.data.api.models.orders.ItemBatchDto
 import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
 import app.pantopus.android.data.api.models.rewards.GiftCardOfferDto
 import app.pantopus.android.data.api.models.rewards.LoyaltySummaryDto
@@ -369,6 +370,8 @@ data class BusinessCatalogItemDto(
     val modifiers: List<CatalogModifierGroupDto>? = null,
     /** The locations it is sold at; null is every one. */
     @Json(name = "sold_at_location_ids") val soldAt: List<String>? = null,
+    /** Its pickup window and last moment to order, where it is offered as a batch. */
+    val batch: ItemBatchDto? = null,
 )
 
 /** Where a service's times are, and what booking one costs then. */
@@ -787,6 +790,19 @@ data class CreateBusinessLocationRequest(
     @Json(name = "service_area") val serviceArea: BusinessLocationAreaDto? = null,
     @Json(name = "place_id") val placeId: String? = null,
 )
+
+/** `DELETE …/locations/:locationId`: what the removed location leaves to be done. */
+@JsonClass(generateAdapter = true)
+data class BusinessLocationRemovedResponse(
+    /** How many items were sold only there. */
+    @Json(name = "items_sold_nowhere") val itemsSoldNowhere: Int? = null,
+    /** How many orders are still to be picked up there; null when the server couldn't count them, [NOT_SAID] from one that doesn't say. */
+    @Json(name = "open_orders") val openOrders: Int? = NOT_SAID,
+) {
+    companion object {
+        const val NOT_SAID = -1
+    }
+}
 
 /** Generic `{ message }` envelope from publish / update success paths. */
 @JsonClass(generateAdapter = true)

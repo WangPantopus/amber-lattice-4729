@@ -24,6 +24,8 @@ struct CrewDayKeptStop: Codable, Equatable, Identifiable {
     var note = ""
     /// By this phone's clock.
     let pressedAt: Date
+    /// Whom to call about it, as it was known at the press.
+    var manager: CrewDayPhoneDTO?
     /// Why the server didn't take it, in its words. It isn't sent again.
     var said: String?
 

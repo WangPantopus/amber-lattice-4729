@@ -18,10 +18,16 @@ const matching = require('../services/crewDay/matching');
 const store = require('../services/crewDay/store');
 const paidRoutes = require('../services/crewDay/paidRoutes');
 const payouts = require('../services/crewDay/payouts');
+const people = require('../services/crewDay/people');
 const { CrewDayError } = require('../services/crewDay/rules');
 const pilot = require('../services/crewDay/pilot');
 const proof = require('../services/crewDay/proof');
 const economics = require('../services/crewDay/economics');
+const alarms = require('../services/crewDay/alarms');
+const duty = require('../services/crewDay/duty');
+const checks = require('../services/crewDay/checks');
+const trials = require('../services/crewDay/trials');
+const switches = require('../services/crewDay/switches');
 
 const router = express.Router();
 router.use(verifyToken, requireAdmin);
@@ -41,7 +47,30 @@ router.get('/payouts', answer('admin_payouts', () => payouts.list()));
 router.get('/payouts/:businessId', answer('admin_payouts_crew', async (req) => ({ crew: await payouts.pageOf(crewId(req)) })));
 router.post('/payouts/:businessId/review', answer('admin_payouts_review', async (req) => ({ crew: await payouts.review(crewId(req), req.user.id, req.body || {}) })));
 router.post('/payouts/:businessId/hold', answer('admin_payouts_hold', async (req) => ({ crew: await payouts.hold(crewId(req), req.user.id, req.body || {}) })));
+// The checks of money, journey and risk (services/crewDay/checks.js). 404 until each is there.
+// The pilot's order of routes, and what staff write down between them (services/crewDay/trials.js).
+// Every switch in one list, to read (services/crewDay/switches.js).
+router.get('/switches', answer('admin_switches', async () => switches.page()));
+router.get('/pilot-steps', answer('admin_pilot_steps', () => trials.page()));
+router.post('/pilot-steps', answer('admin_pilot_steps_write', (req) => trials.write(req.user.id, req.body || {})));
+router.get('/money-check', answer('admin_money_check', () => checks.moneyPage()));
+router.post('/money-check/cause', answer('admin_money_cause', (req) => checks.moneyCause(req.user.id, req.body || {})));
+router.post('/money-check/confirm', answer('admin_money_confirm', (req) => checks.moneyConfirm(req.user.id, req.body || {})));
+router.get('/journey', answer('admin_journey', (req) => checks.journey({ from: req.query.from, to: req.query.to })));
+router.post('/costs', answer('admin_cost', (req) => checks.addCost(req.user.id, req.body || {})));
+router.get('/risk', answer('admin_risk', () => checks.risk()));
+// It writes nothing. A POST because staff may type the company's own figures, which must not stand in an address or in a log.
+router.post('/what-if', answer('admin_what_if', (req) => checks.whatIf(req.body || {})));
 router.post('/exposure/review', answer('admin_exposure_review', (req) => paidRoutes.review(req.user.id, req.body || {})));
+// Who is woken, and until when nobody has it.
+router.get('/alarms', answer('admin_alarms', () => alarms.page()));
+router.post('/alarms/test', answer('admin_alarm_test', (req) => alarms.test(req.user.id)));
+router.post('/alarms/:id/take', answer('admin_alarm_take', (req) => alarms.take(req.params.id, req.user.id)));
+// Who was given an address, second tries, private links, and the route's people. Never what was given.
+router.post('/links/again', answer('admin_link_again', (req) => people.linkAgain(req.user.id, req.body || {})));
+router.get('/visits/:id/people', answer('admin_people', (req) => people.page(req.params.id, req.user.id)));
+router.post('/visits/:id/tries/:tryId/reveal', answer('admin_reveal', (req) => people.reveal(req.params.id, req.params.tryId, req.user.id, req.body || {})));
+router.post('/visits/:id/links/off', answer('admin_links_off', (req) => people.linksOff(req.params.id, req.user.id, req.body || {})));
 // One street's request: its homes as A, B, C and the crews that could be asked.
 router.get('/requests/:id', answer('admin_request_read', async (req) => ({ request: await matching.page(req.params.id) })));
 router.post('/requests/:id', answer('admin_request', async (req) => {
@@ -64,6 +93,8 @@ router.post('/:id/review', answer('admin_review', async (req) => {
   await days.review(req.params.id, req.user.id, { approve: req.body?.approve === true, note: req.body?.note });
   return admin.detail(req.params.id, req.user.id);
 }));
+// Who at Pantopus is on duty for a paid day of the pilot, first and backup.
+router.post('/:id/duty', answer('admin_duty', async (req) => { const day = await duty.act(req.params.id, req.user.id, req.body || {}); return { duty: await duty.forDay(day) }; }));
 router.post('/:id/cancel', answer('admin_cancel', async (req) => {
   await changes.cancelDay(req.params.id, req.user.id, { reason: req.body?.reason, byOperator: true });
   return admin.detail(req.params.id, req.user.id);
