@@ -33,7 +33,11 @@ struct StorefrontItemChoices: View {
                             .foregroundStyle(Theme.Color.appText)
                             .multilineTextAlignment(.leading)
                         Spacer(minLength: Spacing.s2)
-                        if option.priceDeltaCents != 0 {
+                        if option.isSoldOut {
+                            Text("Sold out")
+                                .scaledFont(13)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                        } else if option.priceDeltaCents != 0 {
                             Text("+\(BusinessMoneyFormat.money(option.priceDeltaCents))")
                                 .scaledFont(13)
                                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -53,6 +57,8 @@ struct StorefrontItemChoices: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .disabled(option.isSoldOut)
+                .opacity(option.isSoldOut ? 0.55 : 1)
                 .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
                 .accessibilityIdentifier("storefront.option.\(option.id)")
             }
