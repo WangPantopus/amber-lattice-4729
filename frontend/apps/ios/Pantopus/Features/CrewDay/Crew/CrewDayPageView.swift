@@ -30,10 +30,11 @@ struct CrewDayPageView: View {
         businessId: String,
         dayId: String,
         homeId: String?,
+        opens: CrewDayDayOpening? = nil,
         onBack: @escaping @MainActor () -> Void,
         open: @escaping CrewDayOpen
     ) {
-        _model = State(initialValue: CrewDayPageModel(businessId: businessId, dayId: dayId))
+        _model = State(initialValue: CrewDayPageModel(businessId: businessId, dayId: dayId, opens: opens))
         _opened = State(initialValue: homeId.map { Opened(homeId: $0) })
         self.onBack = onBack
         self.open = open

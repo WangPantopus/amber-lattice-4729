@@ -37,9 +37,13 @@ final class CrewDayPageModel {
     /// The team, for who works this route; nil until it is read.
     private(set) var team: [(id: String, name: String)]?
 
-    init(businessId: String, dayId: String) {
+    /// What the page was opened for comes up by itself, once.
+    private var opening: CrewDayDayOpening?
+
+    init(businessId: String, dayId: String, opens: CrewDayDayOpening? = nil) {
         self.businessId = businessId
         self.dayId = dayId
+        opening = opens
     }
 
     var day: CrewDayDetailDTO? {
@@ -52,6 +56,7 @@ final class CrewDayPageModel {
             let day: CrewDayDetailDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.day(dayId))
             if busy == nil { phase = .loaded(day) }
             CrewDayReports.shared.keepRoute(of: day)
+            comeUp(on: day)
         } catch is CancellationError {
             return
         } catch {
@@ -60,6 +65,16 @@ final class CrewDayPageModel {
             default: break
             }
             phase = .after(error, showing: phase)
+        }
+    }
+
+    /// Only what the day still offers.
+    private func comeUp(on day: CrewDayDetailDTO) {
+        guard let asked = opening else { return }
+        opening = nil
+        switch asked {
+        case .share: if day.can.share { open(.share) }
+        case .invite: if day.canEdit, day.status == "open" { open(.past) }
         }
     }
 

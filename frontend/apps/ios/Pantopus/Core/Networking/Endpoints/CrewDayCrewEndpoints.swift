@@ -73,6 +73,11 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .post, path: "\(base)/\(id)/message-all", body: ["text": text])
     }
 
+    /// `GET /business/:id/grow`: the coming days that still take homes. A server from before it doesn't know the address.
+    static func grow(businessId: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/business/\(businessId)/grow")
+    }
+
     /// `GET /business/:id/results?before=`: how finished days went, for whoever may see money there.
     static func results(businessId: String, before: String? = nil) -> Endpoint {
         Endpoint(method: .get, path: "\(base)/business/\(businessId)/results", query: before.map { ["before": $0] } ?? [:])
