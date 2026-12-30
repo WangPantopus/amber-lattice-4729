@@ -86,9 +86,9 @@ class RecurringSetupViewModel
 
         fun selectService(service: RecurringService) {
             val current = _load.value as? RecurringLoadState.Loaded ?: return
-            if (_submit.value == RecurringSubmitState.Idle && service in current.services) {
-                _load.value = current.copy(selected = service)
-            }
+            if (service !in current.services) return
+            resetSubmit()
+            if (_submit.value == RecurringSubmitState.Idle) _load.value = current.copy(selected = service)
         }
 
         fun setRepeat(repeat: RecurrenceRepeat) = update { it.copy(repeat = repeat) }
@@ -134,6 +134,8 @@ class RecurringSetupViewModel
             }
 
         private fun update(transform: (RecurringConfig) -> RecurringConfig) {
+            // A refused series is editable immediately. Saving and uncertain receipts stay locked.
+            resetSubmit()
             if (_submit.value != RecurringSubmitState.Idle) return
             _config.value = transform(_config.value)
             recompute()
