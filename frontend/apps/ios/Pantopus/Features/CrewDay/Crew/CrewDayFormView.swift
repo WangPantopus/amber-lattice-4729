@@ -30,7 +30,7 @@ struct CrewDayFormView: View {
     private var title: String {
         if model.editing != nil { return "Edit this Crew Day" }
         return switch model.start {
-        case .remaining: "Fill my remaining schedule"
+        case .remaining: CrewDayGap.title
         case .repeating: "Repeat this route"
         case .offer: "Make an offer"
         case .blank, .request: "Create a Crew Day"
@@ -46,8 +46,8 @@ struct CrewDayFormView: View {
             return "An offer lasts 24 hours and blocks nothing on your calendar. If they choose you, you check your calendar first. "
                 + "Other crews never see it."
         }
-        return model.start == .remaining
-            ? "Offer nearby homes the time you have left that day. Your existing customer stays private."
+        return model.isGap
+            ? CrewDayGap.formLine
             : "One street, one date, one invitation. Homes see the offer; each one books privately."
     }
 

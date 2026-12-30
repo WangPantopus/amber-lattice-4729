@@ -30,7 +30,9 @@ struct CrewDayFormHomes: View {
                 }),
                 identifier: "crewDay.form.capacity"
             )
-            if model.can("commitment") {
+            if model.isGap {
+                CrewDayQuietLine(icon: .checkCircle, text: CrewDayGap.promise)
+            } else if model.can("commitment") {
                 CrewDayField(label: "Are you coming anyway?", isGroup: true) {
                     VStack(spacing: Spacing.s2) {
                         CrewDayChoice(
@@ -78,4 +80,12 @@ struct CrewDayFormHomes: View {
             ) }
         }
     }
+}
+
+/// The words of "Fill a gap", the same on the website and on Android.
+enum CrewDayGap {
+    static let title = "Fill a gap"
+    static let line = "Offer guaranteed visits around the jobs you have. One home is enough."
+    static let formLine = "Offer nearby homes the time you have left that day. Your existing customer stays private."
+    static let promise = "You come whoever books. One home is enough."
 }
