@@ -39,9 +39,11 @@ export default function CloseSection() {
           <span>Social media gave everyone a feed.</span>Pantopus gives everyone <em>a place.</em>
         </h2>
         <div className={styles.promise}>
-          <span>Your address is never sold</span>
-          <span>Zero ads or paid rankings</span>
-          <span>Free on Web, iPhone &amp; Android</span>
+          <span>Free to explore</span>
+          <span className={styles.promiseDot} aria-hidden="true">·</span>
+          <span>You choose what to share</span>
+          <span className={styles.promiseDot} aria-hidden="true">·</span>
+          <span>Available on web, iPhone and Android</span>
         </div>
 
         <div className={styles.quickStart}>
@@ -95,6 +97,18 @@ export default function CloseSection() {
           <AppDownload variant="close" />
           <FilmButton look="ghost" />
         </div>
+        <a
+          href="#try-pantopus"
+          className={styles.chooseAnotherLink}
+          onClick={(e) => {
+            e.preventDefault();
+            const el = document.getElementById('try-pantopus');
+            const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+            el?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'center' });
+          }}
+        >
+          ↑ Choose another starting point
+        </a>
       </div>
     </section>
   );

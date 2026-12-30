@@ -21,13 +21,12 @@ export default function HomeDaySection({ data }: { data: HomePageData }) {
     <section id="place" className={styles.section} aria-labelledby="home-day-title">
       <div className={styles.wrap}>
         <div id="today" className={styles.head}>
-          <span className={styles.eyebrow}>Level 1 · One home · Place · Today · Around you · Verified</span>
+          <span className={styles.eyebrow}>Level 1 · One home · Place · Today</span>
           <h2 id="home-day-title" className={styles.h2}>
-            Everything true about your home&nbsp;— and what’s due <em>today.</em>
+            Know what needs doing <em>at home.</em>
           </h2>
           <p className={styles.lede}>
-            Start with one address or just your city. See your Living Sky, your household’s tasks, local Around You briefs
-            and the county’s own record, in plain words.
+            Check the record, see what’s due today and share the work with your household.
           </p>
         </div>
 
@@ -36,13 +35,13 @@ export default function HomeDaySection({ data }: { data: HomePageData }) {
             <HomeDaySandbox mailDeliveryTime={stats.mailDeliveryTime} />
             <div className={styles.links}>
               <Link className={styles.btnLight} href="/start">
-                Look up your address →
-              </Link>
-              <Link className={styles.btnGhost} href="/place">
-                Explore Place
+                Look up a home →
               </Link>
               <Link className={styles.btnGhost} href="/today">
                 Explore Today
+              </Link>
+              <Link className={styles.btnGhost} href="/place">
+                How home management works
               </Link>
             </div>
           </div>
@@ -54,8 +53,9 @@ export default function HomeDaySection({ data }: { data: HomePageData }) {
               <span className={`${styles.eyebrow} ${styles.eyebrowGreen}`}>Verified · privacy first</span>
               <h3 className={styles.h3}>Proven by where you live&nbsp;— without exposing your door.</h3>
               <p className={styles.sideText}>
-                Verify in about a minute by phone, location or a utility bill, or with the code on a mailed postcard. Others
-                see your first name, last initial and street&nbsp;— never your house number, unit or a dot on a map.
+                Bookmarking a home, managing your own home and verified shared household access are separate. Verify in
+                about a minute by phone, location or utility bill — others never see your house number, unit or a dot on a
+                map.
               </p>
               <div className={styles.cells} role="img" aria-label="Verified homes are shown as a range for each area, never as dots">
                 <i />

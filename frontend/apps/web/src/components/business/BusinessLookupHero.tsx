@@ -165,7 +165,7 @@ export default function BusinessLookupHero() {
       </form>
 
       <p style={{ marginTop: 10, fontSize: 13, color: 'rgba(201,206,226,0.85)' }}>
-        Searches 30.9M U.S. businesses &amp; 50 public registries — no account needed. Zero ads, zero paid ranking.
+        Searches 30.9M U.S. businesses &amp; 50 public registries — no account needed. Businesses can’t pay to rank higher in regular search results.
       </p>
 
       {searched && (

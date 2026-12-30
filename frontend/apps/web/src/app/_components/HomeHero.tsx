@@ -1,10 +1,11 @@
 // ============================================================
-// Section 1, the hero over the Retina Earth (docs/product/homepage-redesign/DESIGN.md, section 3.2): the words, the
-// 4-door launcher (HeroLookup) and the film. Two columns on a wide screen, the words and the doors on the left and a
-// door's live result on the right, over the left edge of the Earth; one column below 960 px, the result under the
-// doors. The words are server-rendered and never wait for the sky, three.js or any video.
+// Area 2 · Hero over the Retina Earth (Pantopus Homepage Blueprint v1, Ch. 02).
+// Server-rendered promise ("Real people. Real places. Get things done."), 6-choice interactive launcher
+// (HeroLookup), and secondary links (Find work · For businesses · Watch the film).
 // ============================================================
 
+import Link from 'next/link';
+import { isLaunchCutPath } from '@/lib/featureFlags';
 import type { HomePageData } from '@/lib/site/homePageData';
 import FilmButton from './FilmModal';
 import HeroLookup from './HeroLookup';
@@ -12,6 +13,7 @@ import home from './home.module.css';
 import styles from './homeShell.module.css';
 
 export default function HomeHero({ data }: { data: HomePageData }) {
+  const gigsOpen = !isLaunchCutPath('/gigs');
   return (
     <header className={styles.hero}>
       <HeroLookup
@@ -21,24 +23,30 @@ export default function HomeHero({ data }: { data: HomePageData }) {
         foundingText={data.fees?.summary.founding}
         intro={
           <>
-            <span className={home.eyebrow}>Real life, without the noise</span>
+            <span className={home.eyebrow}>Real life, connected</span>
             <h1 className={home.h1}>
               Real people.
               <br />
               Real places.
               <br />
-              <em>Zero ads.</em>
+              <em>Get things done.</em>
             </h1>
             <p className={home.lede}>
-              Check any U.S. address, make plans friends actually answer, send tactile keepsake cards, or verify a local
-              business’s state license&nbsp;— free, with nobody paying to rank.
+              Find help, shop nearby, make plans and keep track of what needs doing at home.
             </p>
           </>
         }
         meta={
           <div className={styles.heroMeta}>
+            {gigsOpen ? (
+              <Link className={styles.heroMetaLink} href="/gigs">
+                Find work
+              </Link>
+            ) : null}
+            <Link className={styles.heroMetaBiz} href="/businesses#for-businesses">
+              For businesses
+            </Link>
             <FilmButton />
-            <span>Free to look · No account needed · Address never sold</span>
           </div>
         }
       />

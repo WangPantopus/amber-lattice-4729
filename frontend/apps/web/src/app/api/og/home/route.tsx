@@ -31,13 +31,13 @@ export async function GET() {
             <img src={markDataUri(44)} width={44} height={44} alt="" />
             <div style={{ fontSize: 34, fontWeight: 700, letterSpacing: -0.6 }}>Pantopus</div>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', fontSize: 92, letterSpacing: -2.5, lineHeight: 1, marginTop: 48 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', fontSize: 84, letterSpacing: -2.2, lineHeight: 1.02, marginTop: 46 }}>
             <span>Real people.</span>
             <span>Real places.</span>
-            <span style={{ color: '#FFC867' }}>Zero ads.</span>
+            <span style={{ color: '#FFC867' }}>Get things done.</span>
           </div>
-          <div style={{ fontSize: 28, color: '#C9CEE2', marginTop: 28, maxWidth: 520, lineHeight: 1.3 }}>
-            Real life, without the noise. Free to look, no account needed.
+          <div style={{ fontSize: 26, color: '#C9CEE2', marginTop: 26, maxWidth: 560, lineHeight: 1.32 }}>
+            Find help, shop nearby, make plans and keep track of what needs doing at home.
           </div>
         </div>
       </div>

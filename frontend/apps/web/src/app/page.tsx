@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// Pantopus homepage: "Real people. Real places. Zero ads." (docs/product/homepage-redesign, December 2026)
+// Pantopus homepage: "Real people. Real places. Get things done." (Pantopus Homepage Blueprint v1, December 2026)
 //
 // One fixed stage behind the whole page (stage/HomeStage: the Retina Earth over the Milky Way, and the lit home,
 // street and town at night) and nine sections on frosted glass over it. Scroll moves the stage with the sections:
@@ -55,10 +55,10 @@ const newsreader = localFont({
 // differently and the hero moved when the font landed. A Courier New face with Plex Mono's advance stands in.
 const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--home-mono', display: 'swap', adjustFontFallback: false });
 
-const TITLE = 'Pantopus: your home, your plans, your cards, and honest local businesses';
-const SHARE_TITLE = 'Real people. Real places. Zero ads.';
+const TITLE = 'Pantopus | Find local help, shop nearby and manage your home';
+const SHARE_TITLE = 'Real people. Real places. Get things done.';
 const DESCRIPTION =
-  'Real life, without the noise. Free public records for any U.S. address, effortless plans with no app needed to RSVP, keepsake cards, and 30.9M local business listings.';
+  'Look up a home, explore local businesses, find help, buy and sell nearby, make plans and send cards with Pantopus.';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://pantopus.com'),
@@ -77,7 +77,7 @@ export const metadata: Metadata = {
     siteName: 'Pantopus',
     title: SHARE_TITLE,
     description: DESCRIPTION,
-    images: [{ url: '/api/og/home', width: 1200, height: 630, alt: 'The Earth at night with its city lights, under the words “Real people. Real places. Zero ads.”' }],
+    images: [{ url: '/api/og/home', width: 1200, height: 630, alt: 'Earth at night with city lights and the words “Real people. Real places. Get things done.”' }],
   },
   twitter: { card: 'summary_large_image', title: SHARE_TITLE, description: DESCRIPTION, images: ['/api/og/home'] },
   // Safari on an iPhone offers the app in its own banner above the page.

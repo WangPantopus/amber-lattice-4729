@@ -12,6 +12,7 @@
 import { Suspense } from 'react';
 import Link from 'next/link';
 import BusinessLookupHero from '@/components/business/BusinessLookupHero';
+import BusinessOwnerIntro from '@/components/business/BusinessOwnerIntro';
 import { isLaunchCutPath } from '@/lib/featureFlags';
 import { feeAnswer, fetchBusinessFees, saleLine, type BusinessFees } from '@/lib/site/businessFees';
 import { jsonLd, ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from '@/lib/site/jsonLd';
@@ -221,7 +222,7 @@ export default async function BusinessesPage() {
             </h1>
             <p className={styles.lede}>
               Check your official license, bond and inspection records from 50 public registries, claim your free page
-              in 60 seconds, and get paid by card — zero ads, nobody pays to rank.{fees ? ` ${fees.summary.founding}` : ''}
+              in 60 seconds, and get paid by card — businesses can’t pay to rank higher in regular search results.{fees ? ` ${fees.summary.founding}` : ''}
             </p>
             <Suspense fallback={null}>
               <BusinessLookupHero />
@@ -281,6 +282,16 @@ export default async function BusinessesPage() {
           </div>
         </div>
       </header>
+
+      <Section
+        id="for-businesses"
+        kicker="For local business owners"
+        icon="shield"
+        title={<>Have an opening or something <em>ready to sell?</em></>}
+        intro="Share one offer, take an order or fill a time on your calendar. See what you’ll keep before you decide — no catalog migration or ad spend required."
+      >
+        <BusinessOwnerIntro feeSummary={fees?.summary.founding} />
+      </Section>
 
       <Section
         id="what-you-get"

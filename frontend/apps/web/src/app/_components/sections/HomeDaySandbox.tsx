@@ -19,6 +19,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type Componen
 import type { PlaceHouseShape } from '@pantopus/types';
 import { skyHint, skyPhase } from '@/components/sky/skyHint';
 import type { TodaySkyInput } from '@/components/sky/todaySky';
+import { selectHeroDoor } from '../homeHeroSelect';
 import type { LivingSkyPictureProps, LivingSkySpots } from './LivingSkyPicture';
 import styles from './homeDay.module.css';
 
@@ -65,21 +66,21 @@ const TABS: { id: HomeTab; label: string }[] = [
 const RECORD: Record<HomeTab, { facts: [source: string, value: string, detail: string][]; foot: string }> = {
   risk: {
     facts: [
-      ['Flood · FEMA', 'Zone X · minimal risk', 'The flood map for this lot, in plain words'],
-      ['Radon · U.S. EPA', 'Zone 1 · test advised', 'One tap adds a test kit to Today'],
+      ['Flood · FEMA', 'Zone X · minimal risk', 'Lot-level flood map, in plain words'],
+      ['Radon · U.S. EPA', 'Zone 1 · test advised', 'County zone prediction — not an indoor test reading'],
       ['Wildfire · USFS', 'Low risk to homes', 'From the Forest Service’s community risk map'],
-      ['Drinking water · EPA', '0 health violations', 'The water system that serves this address'],
+      ['Drinking water · EPA', '0 health violations', 'The water system serving this sample address'],
     ],
     foot: 'Plus a printable 911 fridge card: cross streets, shut-offs and local numbers.',
   },
   money: {
     facts: [
-      ['Home Money Check', 'Est. $642,000 · +3.8%/yr', 'County value, last sale and the area’s trend'],
-      ['Tax exemptions · 50 states', 'Homestead check ready', 'Every exemption your state offers, checked'],
-      ['Tax appeal', 'Packet ready to file', 'Comparable sales gathered for you'],
-      ['Real block rent', '$2,180–$2,490 / mo', 'What verified renters nearby pay'],
+      ['County assessment', 'Public parcel record', 'Assessed value is distinct from market sale price'],
+      ['Tax exemptions · 50 states', 'Homestead check ready', 'Review exemptions your state offers'],
+      ['Tax appeal info', 'County comparables', 'Informational comparison — never promises a guaranteed saving'],
+      ['Real block rent', '$2,180–$2,490 / mo', 'Sample range from verified renters nearby'],
     ],
-    foot: 'Mortgage-rate watch flags a drop worth a look.',
+    foot: 'Each figure names its source and scope before you decide what to do next.',
   },
   around: {
     facts: [
@@ -220,6 +221,9 @@ export default function HomeDaySandbox({ mailDeliveryTime }: { mailDeliveryTime:
   const [day, setDay] = useState<string | null>(null);
   const [spot, setSpot] = useState<Spot>('mail');
   const [done, setDone] = useState(false);
+  const [visitOpen, setVisitOpen] = useState(false);
+  const [recordSaved, setRecordSaved] = useState(false);
+  const [reminderSet, setReminderSet] = useState(false);
   const [spots, setSpots] = useState<LivingSkySpots | null>(null);
   const [Picture, setPicture] = useState<ComponentType<LivingSkyPictureProps> | null>(null);
   const skyRef = useRef<HTMLDivElement | null>(null);
@@ -383,16 +387,75 @@ export default function HomeDaySandbox({ mailDeliveryTime }: { mailDeliveryTime:
             <span>
               <span className={styles.taskTitle}>Replace furnace filter (MERV 11)</span>
               {done ? (
-                <span className={`${styles.taskSub} ${styles.toastIn}`}>You ticked it off · everyone at home sees it.</span>
+                <span className={`${styles.taskSub} ${styles.toastIn}`}>
+                  Marked done in this example · tap again to Undo. Nothing leaves the sample.
+                </span>
               ) : (
-                <span className={styles.taskSub}>Shared with the household · tap to tick it off</span>
+                <span className={styles.taskSub}>Worked example · shared with household · tap to mark done</span>
               )}
             </span>
           </span>
-          <span className={styles.due}>{done ? 'Done' : 'Due today'}</span>
+          <span className={styles.due}>{done ? 'Undo' : 'Due today'}</span>
         </button>
+
+        <div className={styles.taskActions}>
+          <button
+            type="button"
+            className={styles.taskChip}
+            onClick={() => selectHeroDoor({ door: 'help', prefill: 'HVAC furnace filter & tune-up', scroll: true, focusInput: true })}
+          >
+            Need help?
+          </button>
+          <button
+            type="button"
+            className={styles.taskChip}
+            aria-expanded={visitOpen}
+            onClick={() => setVisitOpen((v) => !v)}
+          >
+            {visitOpen ? 'Hide service visit' : 'See a service visit'}
+          </button>
+          {done ? (
+            <button
+              type="button"
+              className={styles.taskChip}
+              aria-pressed={reminderSet}
+              onClick={() => setReminderSet((v) => !v)}
+            >
+              {reminderSet ? '✓ Next seasonal reminder drafted' : 'Set next reminder'}
+            </button>
+          ) : null}
+        </div>
+
+        {visitOpen ? (
+          <div className={styles.visitDrawer} aria-live="polite">
+            <div className={styles.visitTop}>
+              <strong>Sample completed visit · Cedar &amp; Pine HVAC</strong>
+              <span className={styles.visitBadge}>Private receipt</span>
+            </div>
+            <p className={styles.visitText}>
+              Nov 14 · Annual furnace tune-up &amp; filter check · Paid $185.00 (your receipt stays personal by default).
+            </p>
+            <div className={styles.audienceBox}>
+              <strong>Preview before saving to Home Record (optional)</strong>
+              <span>Target: Sample Home (Camas) · Audience: Verified household adults only</span>
+              <span className={styles.audYes}>✓ Included: Service type, provider name, date and scope</span>
+              <span className={styles.audNo}>✕ Kept private: Bill amount, payment details, private chat and access notes</span>
+            </div>
+            <div className={styles.visitBtns}>
+              <button
+                type="button"
+                className={styles.visitSaveBtn}
+                aria-pressed={recordSaved}
+                onClick={() => setRecordSaved((v) => !v)}
+              >
+                {recordSaved ? '✓ Saved to Sample Home Record (Undo)' : 'Save to Home Record (example)'}
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         <p className={styles.srOnly} aria-live="polite">
-          {done ? 'You ticked it off. Everyone at home sees it.' : ''}
+          {done ? 'Task marked done in example. Tap again to undo.' : ''}
         </p>
       </div>
     </div>

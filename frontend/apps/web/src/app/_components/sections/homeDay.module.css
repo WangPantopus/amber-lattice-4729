@@ -958,6 +958,105 @@
   }
 }
 
+.taskActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.taskChip {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(160, 195, 255, 0.24);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--hd-soft);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.taskChip:hover,
+.taskChip[aria-pressed='true'] {
+  border-color: var(--hd-gold);
+  color: var(--hd-gold);
+  background: rgba(255, 200, 103, 0.1);
+}
+.visitDrawer {
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(4, 8, 20, 0.78);
+  border: 1px solid rgba(160, 195, 255, 0.2);
+  display: grid;
+  gap: 10px;
+}
+.visitTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+.visitBadge {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.36);
+  color: #86efac;
+  font-family: var(--hd-mono);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.visitText {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--hd-soft);
+}
+.audienceBox {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(160, 195, 255, 0.14);
+  display: grid;
+  gap: 4px;
+  font-size: 0.78rem;
+  color: var(--hd-soft);
+}
+.audienceBox strong {
+  color: var(--hd-gold);
+}
+.audYes {
+  color: #86efac;
+}
+.audNo {
+  color: var(--hd-muted);
+}
+.visitBtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.visitSaveBtn {
+  min-height: 38px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: var(--hd-ink);
+  color: #080d1d;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.visitSaveBtn[aria-pressed='true'] {
+  background: rgba(52, 211, 153, 0.18);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #86efac;
+}
+
 @media (max-width: 360px) {
   .facts {
     grid-template-columns: minmax(0, 1fr);

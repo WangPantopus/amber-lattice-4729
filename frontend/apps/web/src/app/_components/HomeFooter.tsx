@@ -47,7 +47,7 @@ export default function HomeFooter({ variant = 'site' }: { variant?: 'home' | 's
             <PantopusMark size={22} variant="reverse" />
             Pantopus
           </Link>
-          <span>Real life, without the noise.</span>
+          <span>Real people. Real places. Get things done.</span>
           <span>© 2026 Pantopus, Inc.</span>
           <span className={styles.credit}>
             Earth imagery: <a href="https://earthobservatory.nasa.gov/" target="_blank" rel="noopener noreferrer">NASA</a>

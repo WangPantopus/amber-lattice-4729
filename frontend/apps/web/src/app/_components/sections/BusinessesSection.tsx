@@ -1,11 +1,8 @@
-// Section 5 of the redesigned homepage: local businesses and the money between a customer and a business
-// (docs/product/homepage-redesign: DESIGN.md section 5, CONTRACT.md section 4, PLAN.md Stream 4). The fixed stage behind
-// it has pulled out to the street; everything here floats on frosted night glass.
-//
-// A server component: the heading, the lede and every fee sentence are in the first HTML. The fee sentences are the
-// server's own (HomePageData.fees, read by fetchBusinessFees): this file types no fee number, and while the fees can't be
-// read every place that would show one says FEES_UNREAD instead. The three tabs, the map and the live business search
-// are BusinessesSandbox, on the client.
+// Area 6 · Level 2 · The street (Pantopus Homepage Blueprint v1, Ch. 05).
+// Translucent night glass over the fixed stage's street panorama.
+// Server-rendered headings and fee copy from HomePageData (never hardcoded percentages).
+// Interactive single-row 3-job selector (Shop nearby · Find help · Save together) + synced sample map,
+// live business lookup, credibility legend and expandable booking/payment walkthrough live in BusinessesSandbox.
 
 import Link from 'next/link';
 import { FEES_UNREAD, saleLine, type BusinessFees } from '@/lib/site/businessFees';
@@ -13,7 +10,7 @@ import type { HomePageData } from '@/lib/site/homePageData';
 import BusinessesSandbox, { type BusinessFeeCopy } from './BusinessesSandbox';
 import styles from './businesses.module.css';
 
-/** The server's fee sentences each part of the sandbox shows; every one is FEES_UNREAD while the fees are unread. */
+/** The server's fee sentences each part of the sandbox shows; every one is FEES_UNREAD while unread. */
 export function businessFeeCopy(fees: BusinessFees | null): BusinessFeeCopy {
   if (!fees) {
     const unread = [FEES_UNREAD];
@@ -48,12 +45,10 @@ export default function BusinessesSection({ data }: { data: HomePageData }) {
             Level 2 · The street · {businessesDisplay} businesses · {registriesCount} public registries
           </span>
           <h2 className={styles.title} id="home-businesses-title">
-            Honest local businesses. Real records. <em>Effortless payments.</em>
+            What can you get done <em>nearby?</em>
           </h2>
           <p className={styles.lede}>
-            {businessesDisplay} U.S. businesses, each tied back to {registriesCount} public state and federal
-            registries. Nobody pays to rank — and customers can ask, order, book and pay a business without creating an
-            account.
+            See what local shops are offering, find help and compare ways to save on work around your home.
           </p>
         </header>
 
@@ -65,10 +60,10 @@ export default function BusinessesSection({ data }: { data: HomePageData }) {
 
         <div className={styles.ctaRow}>
           <Link className={styles.btnLight} href="/businesses">
-            Search {businessesDisplay} businesses →
+            Check a business or license →
           </Link>
-          <Link className={styles.btnGhost} href="/list-your-business">
-            Claim or list your business free
+          <Link className={styles.btnGhost} href="/businesses#for-businesses">
+            For businesses
           </Link>
           <Link className={styles.ctaNote} href="/pricing">
             See every fee →

@@ -159,6 +159,7 @@ export default function CardTableSandbox({ spotlight, mailDeliveryTime, cardPage
   const [near, setNear] = useState(false);
   const [resets, setResets] = useState(0);
   const [voice, setVoice] = useState<number | null>(null);
+  const [showTranscript, setShowTranscript] = useState(false);
   const [livePlaying, setLivePlaying] = useState(false);
   const [said, setSaid] = useState('');
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -225,6 +226,13 @@ export default function CardTableSandbox({ spotlight, mailDeliveryTime, cardPage
     }
     timers.current.push(window.setTimeout(() => setBusy(false), SETTLED));
   }, [phase, busy]);
+
+  const openInstant = useCallback(() => {
+    clearTimers();
+    setBusy(false);
+    setPhase('flipped');
+    setSaid(`Opened directly to the note from ${card.from}: ${card.note}`);
+  }, [clearTimers, card.from, card.note]);
 
   const turn = () => {
     if (busy) return;
@@ -363,7 +371,10 @@ export default function CardTableSandbox({ spotlight, mailDeliveryTime, cardPage
                   aria-label={voice !== null ? `Voice greeting playing, 0:${String(voice).padStart(2, '0')} of 0:${VOICE_SECONDS}` : `Play the ${VOICE_SECONDS}-second voice greeting`}
                   aria-pressed={voice !== null}
                   tabIndex={phase === 'flipped' ? 0 : -1}
-                  onClick={() => setVoice((s) => (s === null ? 0 : null))}
+                  onClick={() => {
+                    setVoice((s) => (s === null ? 0 : null));
+                    setShowTranscript(true);
+                  }}
                 >
                   <span className={styles.voiceIcon} aria-hidden="true">
                     {voice !== null ? '❚❚' : '▶'}
@@ -380,6 +391,11 @@ export default function CardTableSandbox({ spotlight, mailDeliveryTime, cardPage
                   </span>
                 </button>
               </div>
+              {showTranscript && phase === 'flipped' ? (
+                <p className={styles.transcript} aria-live="polite">
+                  <strong>Transcript:</strong> “{card.note}”
+                </p>
+              ) : null}
             </div>
           </div>
         </div>
@@ -403,6 +419,11 @@ export default function CardTableSandbox({ spotlight, mailDeliveryTime, cardPage
         <button ref={primaryRef} type="button" className={styles.btnGold} aria-disabled={busy} onClick={phase === 'sealed' ? openCard : turn}>
           {primary}
         </button>
+        {phase === 'sealed' ? (
+          <button type="button" className={styles.btnGhost} onClick={openInstant}>
+            Open without animation
+          </button>
+        ) : null}
         {phase !== 'sealed' && !busy ? (
           <button type="button" className={styles.btnGhost} onClick={reseal}>
             Seal it again
@@ -417,6 +438,104 @@ export default function CardTableSandbox({ spotlight, mailDeliveryTime, cardPage
 
       <p className={styles.srOnly} aria-live="polite">
         {said}
+      </p>
+    </div>
+  );
+}
+
+type MailStateKey = 'personal' | 'household' | 'offers';
+
+/** Compact 3-state Mail panel beside the card table (Blueprint Ch. 04). */
+export function MailStatesPanel({
+  mailDeliveryTime,
+  cardsCatalogDisplay,
+}: {
+  mailDeliveryTime: string;
+  cardsCatalogDisplay: string;
+}) {
+  const [tab, setTab] = useState<MailStateKey>('personal');
+  const [offerExpired, setOfferExpired] = useState(false);
+  const [senderMuted, setSenderMuted] = useState(false);
+
+  return (
+    <div className={`${styles.glass} ${styles.mailPanel}`}>
+      <div className={styles.mailHead}>
+        <span className={styles.infoTag}>One calm mailbox</span>
+        <span className={styles.mailTime}>Morning delivery at {mailDeliveryTime} local</span>
+      </div>
+
+      <div className={styles.mailTabs} role="tablist" aria-label="Mailbox drawers">
+        {(
+          [
+            ['personal', 'Personal'],
+            ['household', 'Household'],
+            ['offers', 'Offers I chose'],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            className={styles.mailTabBtn}
+            onClick={() => setTab(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className={styles.mailBody} role="tabpanel" aria-live="polite">
+        {tab === 'personal' ? (
+          <div className={styles.mailItem}>
+            <span className={styles.mailMeta}>Personal drawer · From Maya · Example</span>
+            <b>Thank-you note after Saturday’s dinner</b>
+            <p>
+              Private to you — open, read or prepare a reply. {cardsCatalogDisplay} keepsake cards are free to send by
+              link and open in any browser with no upsell before opening.
+            </p>
+          </div>
+        ) : tab === 'household' ? (
+          <div className={styles.mailItem}>
+            <span className={styles.mailMeta}>Household drawer · City Water · Due Jan 15 · Example</span>
+            <b>Monthly utility notice · $64.20</b>
+            <p>
+              Shows verified sender, date and permitted household recipient before opening. Separate drawers keep
+              personal, home and business mail cleanly apart.
+            </p>
+          </div>
+        ) : (
+          <div className={styles.mailItem}>
+            <span className={styles.mailMeta}>
+              Offers I chose · Eastside Bakery · {offerExpired ? 'This offer ended' : 'Expires Fri 6:00 PM'}
+            </span>
+            <b>
+              Saturday sourdough box · {offerExpired ? 'Regular price $18.00' : '$16.00 with chosen offer (example)'}
+            </b>
+            <p>
+              {senderMuted
+                ? 'Sender muted in one tap — future offers from this shop stay off while receipts and personal mail continue.'
+                : offerExpired
+                  ? 'Stale savings are removed automatically while keeping the seller and regular terms visible.'
+                  : 'Opens the exact item and rechecks stock and eligibility before checkout. Stop any sender in one tap.'}
+            </p>
+            <div className={styles.mailItemBtns}>
+              <a href="#businesses" className={styles.mailChipGold}>
+                {offerExpired ? 'Check regular pickup' : 'Order for pickup'}
+              </a>
+              <button type="button" className={styles.mailChip} onClick={() => setOfferExpired((v) => !v)}>
+                {offerExpired ? 'Reset active offer' : 'Test expired offer'}
+              </button>
+              <button type="button" className={styles.mailChip} onClick={() => setSenderMuted((v) => !v)}>
+                {senderMuted ? 'Unmute sender' : 'Mute sender'}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <p className={styles.mailFootnote}>
+        A private letter, card or receipt never implies marketing consent.
       </p>
     </div>
   );
