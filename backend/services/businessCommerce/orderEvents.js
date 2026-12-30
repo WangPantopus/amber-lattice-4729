@@ -17,6 +17,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { endedText } = require('./endedWords');
+const endTold = require('./endTold');
 const logger = require('../../utils/logger');
 const { pickupNames } = require('./soldAt');
 const shared = require('../businessMoney/shared');
@@ -151,10 +152,10 @@ async function settleAsked(order, words) {
 /** What a card and a gift card each pay of the order, in words (orderTender.partsOf). */
 const partsOf = (order) => require('./orderTender').partsOf(order);
 
-/** A notice to the buyer (an account; a guest gets none). `key`: for a notice an order can have more than one of. */
+/** A notice to the buyer (an account; a guest gets none). `key`: for a notice an order can have more than one of. Answers it once it is stored, else null. */
 async function toBuyer(order, { type, title, body, key = null }) {
-  if (!order.customer_user_id) return;
-  await notify({
+  if (!order.customer_user_id) return null;
+  return notify({
     userId: order.customer_user_id, type, title, body, icon: '🛍️',
     link: `/order/${order.id}`,
     metadata: { order_id: order.id, business_id: order.business_user_id, order_number: order.order_number, status: order.status,
@@ -372,14 +373,14 @@ async function closed(order, { by, settled = {} }) {
       body: 'Nobody accepted it in time, so it was cancelled.' }).catch(() => null);
   }
   if (order.status === 'cancelled') {
-    await toBuyer(order, { type: 'order_cancelled', title: `${business.name} cancelled order ${order.order_number}`, body: text });
+    if (await toBuyer(order, { type: 'order_cancelled', title: `${business.name} cancelled order ${order.order_number}`, body: text })) void endTold.note(order);
     const refunded = [card > 0 ? `Your payment of ${cardText} is being refunded to your card; your bank can take a few days to show it.` : null,
       gift > 0 ? `${giftText} is ${giftIsBack ? 'back on' : 'on its way back to'} your gift card.` : giftPart > 0 ? `The gift card that paid ${card > 0 ? 'the rest' : 'for it'} is no longer active, so nothing goes back to it.` : null].filter(Boolean).join(' ');
     await emailGuest(order, { subject: `${business.name} cancelled your order ${order.order_number}`,
       // "Refunded" isn't a reason, and the words about the money follow.
       words: `${business.name} cancelled your order ${order.order_number}${order.decline_reason && order.decline_reason !== 'Refunded' ? ` (${order.decline_reason})` : ''}. ${refunded}` });
   } else {
-    await toBuyer(order, { type: order.status === 'expired' ? 'order_expired' : 'order_declined', title: `${business.name} couldn't take order ${order.order_number}`, body: text });
+    if (await toBuyer(order, { type: order.status === 'expired' ? 'order_expired' : 'order_declined', title: `${business.name} couldn't take order ${order.order_number}`, body: text })) void endTold.note(order);
     const released = [card > 0 ? (settled.card === 'released' ? 'Your card was not charged, and the hold on it has been released.' : cardBack) : null, gift > 0 ? giftBack : null]
       .filter(Boolean).join(' ');
     const why = order.status === 'expired' ? "didn't answer in time, so your order was cancelled" : `couldn't take your order ${order.order_number}${order.decline_reason ? ` (${order.decline_reason})` : ''}`;
