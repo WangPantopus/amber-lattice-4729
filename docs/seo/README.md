@@ -49,9 +49,9 @@ Read from `dev` and from the live site on November 23, 2026; kept up to date by 
 
 ## When something is taken down
 
-- A business's page (`/b/<username>`, its extra pages, its share picture) is asked for at each view: the API says whether it is public now, before
-  anything kept is shown (`src/lib/site/shopPublic.ts`). Taken down: 404 and `noindex` on the next view. The API can't say: 503, so that a
-  search engine comes back later. The sitemap reads the list of businesses anew each time.
+- A business's page (`/b/<username>`, its extra pages, its share picture) is read anew at each view; nothing of it is kept on the web
+  (`src/lib/site/shopPublic.ts`). Taken down, or an old username: 404 and `noindex` on the next view. The API can't say: 503, so that a search
+  engine comes back later. The sitemap reads the list of businesses anew each time.
 - A listing or a task that is over answers 410 (`src/lib/site/goneCheck.ts`).
 
 ## When a feature is switched on

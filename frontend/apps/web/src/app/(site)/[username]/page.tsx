@@ -67,8 +67,7 @@ export async function generateMetadata({
   const isBusiness = (profile.accountType ?? profile.account_type) === 'business';
 
   if (isBusiness) {
-    // The API said just now that it is public: its profile is a 404 when it isn't.
-    const biz = await fetchPublicBusiness(normalizedUsername, undefined, 'public');
+    const biz = await fetchPublicBusiness(normalizedUsername);
     if (biz.data) return businessMetadata(biz.data);
   }
 
@@ -121,7 +120,7 @@ export default async function PublicProfilePage({
   const normalizedUsername = normalizePublicProfileIdentifier(username);
   const [result, page] = await Promise.all([fetchPublicUser(normalizedUsername), signedOutPage(normalizedUsername)]);
   const isBusiness = Boolean(result.data && (result.data.accountType ?? result.data.account_type) === 'business');
-  const biz = isBusiness ? await fetchPublicBusiness(normalizedUsername, undefined, 'public') : null;
+  const biz = isBusiness ? await fetchPublicBusiness(normalizedUsername) : null;
   // With the page, the signed-out copy carries only what the page always shows (who it is), so nothing a part keeps
   // off rides along in the page's source.
   const initialProfile = page && result.data ? signedOutCopy(result.data) : result.data;

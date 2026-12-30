@@ -12,7 +12,7 @@ import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { summarizeText, type PublicFetchResult } from '@/lib/publicShare';
 import { ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from './jsonLd';
 import { publicReadLimit } from '@/lib/publicReadLimit';
-import { shopState, type ShopState } from './shopPublic';
+import { SHOP_WAIT_MS, type ShopState } from './shopPublic';
 
 const API = API_BASE_URL.replace(/\/+$/, '');
 const USERNAME_RE = /^[a-z0-9_.-]{1,64}$/i;
@@ -150,10 +150,10 @@ function serverReadHeaders(): Record<string, string> {
   };
 }
 
-/** `revalidate`: how many seconds an answer is kept; 0 reads it anew each time. */
+/** `revalidate`: how many seconds an answer is kept; 0 reads it anew each time, for whoever is waiting. */
 export async function fetchBizJson<T>(path: string, revalidate = 60): Promise<PublicFetchResult<T>> {
   try {
-    const res = await fetch(`${API}${path}`, { ...(revalidate ? { next: { revalidate } } : { cache: 'no-store' }), signal: publicReadLimit(), headers: serverReadHeaders() });
+    const res = await fetch(`${API}${path}`, { ...(revalidate ? { next: { revalidate } } : { cache: 'no-store' }), signal: publicReadLimit(revalidate ? undefined : SHOP_WAIT_MS), headers: serverReadHeaders() });
     if (!res.ok) return { data: null, status: res.status };
     return { data: (await res.json()) as T, status: res.status };
   } catch {
@@ -184,9 +184,8 @@ function sanitizeBusinessPayload(data: PublicBusinessPayload | null): PublicBusi
 }
 
 /**
- * One business's public page, or one of its extra pages (`slug`). What is kept of it is used only when the API says at this view that it is
- * public: `state` when it was asked already, else it is asked here, beside the read. An extra page can be taken down by itself, so it is read
- * anew. Status 503: it can't be known right now.
+ * One business's public page, or one of its extra pages (`slug`), read anew at each view. Nothing is kept: a page kept under a username could be
+ * from before it was taken down, or another business's that had the name before. `state`: what src/proxy.ts heard about it a moment ago.
  */
 export const fetchPublicBusiness = cache(async (username: string, slug?: string, state?: ShopState): Promise<PublicFetchResult<PublicBusinessPayload>> => {
   const cleanUser = String(username || '').trim();
@@ -202,8 +201,7 @@ export const fetchPublicBusiness = cache(async (username: string, slug?: string,
     if (!cleanSlug || cleanSlug.length > 100) return { data: null, status: 404 };
     res = await fetchBizJson<PublicBusinessPayload>(`/api/b/${encodeURIComponent(cleanUser)}/${encodeURIComponent(cleanSlug)}`, 0);
   } else {
-    const [now, kept] = await Promise.all([state ?? shopState(cleanUser), fetchBizJson<PublicBusinessPayload>(`/api/b/${encodeURIComponent(cleanUser)}`)]);
-    res = now === 'public' ? kept : { data: null, status: now === 'gone' ? 404 : 503 };
+    res = await fetchBizJson<PublicBusinessPayload>(`/api/b/${encodeURIComponent(cleanUser)}`, 0);
   }
   return { ...res, data: sanitizeBusinessPayload(res.data) };
 });

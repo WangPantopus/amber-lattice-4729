@@ -1,10 +1,10 @@
 import { API_BASE_URL } from '@pantopus/utils';
 
-// Whether a business's page may be shown right now. The API is asked at each view, before anything kept is shown (the founder, December 29,
-// 2026): one that its owner took down is gone at once, and in an outage no old page stands in for it.
+// Whether a business's page may be shown right now, asked at each view (the founder, December 29, 2026): one that its owner took down is gone at
+// once, and in an outage no old page stands in for it.
 //
-// src/proxy.ts asks for a page that is opened, since only it can answer 503, and hands the answer on in a header. A page reached inside the
-// app and the share picture ask here themselves.
+// src/proxy.ts asks before a page that is opened, since only it can answer 503, and hands the answer on in a header. The page itself, and the
+// share picture, are read anew each time (fetchPublicBusiness in ./business).
 
 export type ShopState = 'public' | 'gone' | 'unknown';
 
@@ -12,7 +12,7 @@ export const SHOP_STATE_HEADER = 'x-pantopus-shop';
 const PAGE = /^\/(?:app\/)?b\/([^/]+)(?:\/[^/]+)?\/?$/;
 const USERNAME = /^[a-z0-9_.-]{1,64}$/i;
 /** An ordinary answer takes a few milliseconds and the way there. After this the page says that it can't be shown right now. */
-const WAIT_MS = 2_000;
+export const SHOP_WAIT_MS = 2_000;
 
 /** The business whose page this address is, or null. */
 export function shopOf(pathname: string): string | null {
@@ -27,7 +27,7 @@ export async function shopState(username: string): Promise<ShopState> {
     // that nothing on the way answers from a copy.
     const res = await fetch(`${API_BASE_URL.replace(/\/+$/, '')}/api/b/${encodeURIComponent(username)}/catalog/items?ids=${crypto.randomUUID()}`, {
       cache: 'no-store',
-      signal: AbortSignal.timeout(WAIT_MS),
+      signal: AbortSignal.timeout(SHOP_WAIT_MS),
       headers: { Accept: 'application/json', 'x-pantopus-ssr': '1', ...(edgeSecret ? { 'x-pantopus-edge': edgeSecret } : {}) },
     });
     void res.body?.cancel();
