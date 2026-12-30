@@ -33,7 +33,11 @@ final class CrewDayVisitModel {
     private(set) var stepped = 0
     let card = CrewDayCardFlow()
     /// The bank gave no clear answer to a yes. The server finishes it once: nobody is asked to pay again meanwhile.
-    private(set) var isPaySettling = false
+    var isPaySettling: Bool {
+        settlesUntil != nil
+    }
+
+    private var settlesUntil: Date?
     /// What the card sheet asks for: the terms as they were when it opened, and others only after the server refused these.
     var cardTerms = CrewDayCardTerms()
     /// The reservation opens by itself once, right after a price was asked for.
@@ -72,6 +76,8 @@ final class CrewDayVisitModel {
 
     private func show(_ visit: CrewDayVisitDTO) {
         phase = .loaded(visit)
+        // Time alone doesn't end it: only the server can say that the payment still waits.
+        if let end = settlesUntil, end <= .now || visit.status == "paid" { settlesUntil = nil }
     }
 
     /// The question whose answer was refused last: the reason stands with it.
@@ -204,11 +210,7 @@ final class CrewDayVisitModel {
 
     /// "Try again in a few minutes": until then the page reads itself again, and offers no other try.
     func settle() {
-        isPaySettling = true
-        Task {
-            try? await Task.sleep(for: .seconds(180))
-            isPaySettling = false
-        }
+        settlesUntil = Date(timeIntervalSinceNow: 180)
     }
 
     /// The report was a mistake: the charge goes on, with the time to look it had left.
