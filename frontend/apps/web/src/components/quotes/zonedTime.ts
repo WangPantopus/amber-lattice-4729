@@ -35,6 +35,23 @@ export function zonedIso(date: string, time: string, timeZone?: string | null): 
   return Number.isFinite(at) ? new Date(at).toISOString() : null;
 }
 
+// A wall time can describe zero or two instants on a clock-change day. Try the
+// offsets on both sides of that day and require exactly one round trip.
+export function uniqueWallTime(day: string, time: string, zone: string): number | null {
+  if (!safeZone(zone) || !/^\d{2}:\d{2}$/.test(time)) return null;
+  const local = Date.parse(`${day}T${time}:00Z`);
+  if (!Number.isFinite(local)) return null;
+  const matches = new Set<number>();
+  for (const offset of [-1, 0, 1]) {
+    const sample = local + offset * 86_400_000;
+    const shown = wallTime(new Date(sample), zone);
+    const at = local + sample - Date.parse(`${shown.date}T${shown.time}:00Z`);
+    const check = wallTime(new Date(at), zone);
+    if (check.date === day && check.time === time) matches.add(at);
+  }
+  return matches.size === 1 ? [...matches][0] : null;
+}
+
 /** A date some days from today where the business is ("2026-12-22"). */
 export function dateFromToday(days: number, timeZone?: string | null): string {
   const [year, month, day] = wallTime(new Date(), timeZone).date.split('-').map(Number);

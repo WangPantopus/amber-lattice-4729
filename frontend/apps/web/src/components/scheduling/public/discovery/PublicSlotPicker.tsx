@@ -293,6 +293,7 @@ export default function PublicSlotPicker({
 
       {/* The service waitlist cannot restrict an opening to a named person. */}
       <SlotPicker
+        showFinishBy
         fetchSlots={fetchSlots}
         pillar={pillar}
         tz={tz}
