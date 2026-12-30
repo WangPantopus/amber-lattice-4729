@@ -112,7 +112,7 @@ struct BusinessOrdersView: View {
             StorefrontOrderableSheet(businessId: viewModel.businessId) { viewModel.nowOrderable($0) }
         case .settings:
             if let settings = viewModel.settings {
-                StorefrontSettingsSheet(settings: settings, onOpenPayments: onOpenPayments) { patch in
+                StorefrontSettingsSheet(businessId: viewModel.businessId, settings: settings, onOpenPayments: onOpenPayments) { patch in
                     await viewModel.change(patch, done: "Saved.")
                 }
                 // A long editor: a page-sized sheet on an iPad; phones keep their sheet.
