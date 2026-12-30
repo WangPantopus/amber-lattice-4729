@@ -61,7 +61,7 @@ const { CHAT_TOOL_NAMES } = require('./readToolsChats');
 const { MOMENT_TOOL_NAMES } = require('./readToolsMoments');
 const { AROUND_TOOL_NAMES } = require('./readToolsAround');
 const { homeNameFor } = require('../../utils/homeMailAccess');
-const { IDEA_TOOL_NAMES, ORDER_TOOL_NAME, careLineLeftOut } = require('./readToolsIdeas');
+const { IDEA_TOOL_NAMES, ORDER_TOOL_NAME, currentOrderCard, careLineLeftOut } = require('./readToolsIdeas');
 const { ordersOn } = require('../ideas/orders');
 const { COMPOSE_TOOL_NAMES, COMPOSE_DRAFT_TYPES, composeToolOffered, cardsOn } = require('./composeDrafts');
 const { WALLET_TOOL_NAMES } = require('./readToolsWallet');
@@ -1906,11 +1906,19 @@ function storedResults(messages) {
  * Each item says when it was said (`at`): its message's time, or for a turn saved before times were
  * kept, the time of the item before it or else `startedAt`, the conversation's start.
  */
-function displayMessages(stored, { cards = [], startedAt } = {}) {
+async function displayMessages(stored, { cards = [], startedAt, userId } = {}) {
   const shown = new Set(cards);
   const items = [];
   const history = sanitizeHistory(stored);
   const results = storedResults(history);
+  // Bound the read to one suggestion regardless of transcript length. A
+  // missing or unavailable shop must not prevent opening the conversation.
+  const latestOrder = shown.has('order') && history.flatMap(message =>
+    message.role === 'assistant' && Array.isArray(message.content) ? message.content : []
+  ).findLast(block => block.type === 'tool_use' && block.name === ORDER_TOOL_NAME);
+  const order = latestOrder
+    ? await currentOrderCard(userId, latestOrder, results.get(latestOrder.id)).catch(() => null)
+    : null;
   let at = startedAt;
   // Link buttons (a reply's button lines; show_link calls in older turns) go on the last reply text of their turn.
   // What a button line may open is checked as when it was made, but for the person's own features (Plans,
@@ -1994,6 +2002,12 @@ function displayMessages(stored, { cards = [], startedAt } = {}) {
       if (result?.identity_needed) turnAsked = true;
       // A link button (show_link) goes with this reply's text.
       if (block.name === 'show_link' && result?.link?.url && shown.has('link')) turnLinks.push(result.link);
+      if (order && block === latestOrder) {
+        if (text.trim()) items.push({ role: 'assistant', text: text.trim(), at });
+        text = '';
+        items.push({ role: 'assistant', draft: { type: 'order', draft: order }, at });
+        continue;
+      }
       // An action card is what its tool returned: the exact request the app sends.
       if (result?.draftType === 'action' && result.draft?.card) {
         if (!shown.has('action')) continue;
@@ -2052,7 +2066,7 @@ async function getConversationMessages(userId, conversationId, { cards = [] } = 
   }
   if (!data) return null;
   const startedAt = new Date(data.created_at).toISOString();
-  const messages = displayMessages(data.messages, { cards, startedAt });
+  const messages = await displayMessages(data.messages, { cards, startedAt, userId });
   // Each action card's done state, for apps that list "state" (phase 3 contract §4.3).
   if (cards.includes('state')) await cardState.attachStates(userId, messages);
   return { conversationId: data.id, title: data.title, messages };
