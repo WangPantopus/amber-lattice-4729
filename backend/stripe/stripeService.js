@@ -1756,6 +1756,15 @@ class StripeService {
       return { success: true };
 
     } catch (err) {
+      // An interrupted lookup, cancellation or local write proves neither
+      // success nor failure. Leave the booking and coupon for reconciliation.
+      if (unpaidOnly) {
+        if (err?.code === 'payment_proof_required' && err.statusCode === 409) throw err;
+        logger.error('Booking cancellation not confirmed', { paymentId });
+        throw Object.assign(new Error('We couldn’t confirm cancellation. Check the booking before trying again.'), {
+          statusCode: 503, code: 'BOOKING_CANCELLATION_UNCONFIRMED',
+        });
+      }
       logger.error('Error canceling authorization', { error: err.message, paymentId });
       throw err;
     }
