@@ -11,10 +11,12 @@ import SwiftUI
 struct CrewDayActionButton: View {
     let action: CrewDayActionDTO
     var busy: String?
+    /// False while something else on the page has to be answered first: one main button at a time.
+    var mayBeMain = true
     let perform: @MainActor () -> Void
 
     var body: some View {
-        switch action.style {
+        switch !mayBeMain && action.style == "primary" ? "secondary" : action.style {
         case "primary":
             PrimaryButton(title: action.label, isLoading: busy == action.key, isEnabled: busy == nil) { perform() }
                 .accessibilityIdentifier("crewDay.action.\(action.key)")

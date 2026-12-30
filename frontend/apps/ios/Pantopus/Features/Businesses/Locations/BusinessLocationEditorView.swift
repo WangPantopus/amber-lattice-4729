@@ -42,6 +42,9 @@ struct BusinessLocationEditorView: View {
             await viewModel.load()
         }
         .onChange(of: viewModel.isRemoved) { _, gone in if gone { close() } }
+        .alert("Location removed", isPresented: .constant(viewModel.leftToDo != nil), presenting: viewModel.leftToDo) { _ in
+            Button("OK") { viewModel.finishRemoval() }
+        } message: { Text($0) }
         .hasUnsavedChanges(viewModel.hasChanges)
         .interactiveDismissDisabled(viewModel.hasChanges || viewModel.isSaving || viewModel.isSavingHours)
         .sheet(item: $holiday) { draft in

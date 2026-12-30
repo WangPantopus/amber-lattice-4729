@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.invitee.customer
 
+import app.pantopus.android.data.api.models.scheduling.BookingDto
 import app.pantopus.android.data.api.models.scheduling.EventTypeDto
 import app.pantopus.android.data.api.models.scheduling.GetEventTypesResponse
 import app.pantopus.android.data.api.models.scheduling.RecurringBookingsResponse
@@ -84,15 +85,13 @@ class RecurringSetupViewModelTest {
     fun confirm_all_open_reports_full_success() =
         runTest(dispatcher) {
             coEvery { repo.getEventTypes(any()) } returns NetworkResult.Success(GetEventTypesResponse(listOf(eventType())))
-            coEvery {
-                repo.createRecurringBookings(
-                    any(),
-                    any(),
-                )
-            } returns NetworkResult.Success(RecurringBookingsResponse(failed = emptyList()))
             val vm = vm()
             vm.start()
             advanceUntilIdle()
+            val visits = vm.occurrences.value.map { BookingDto(id = it.startUtc, startAt = it.startUtc, status = "confirmed") }
+            coEvery { repo.createRecurringBookings(any(), any()) } returns
+                NetworkResult.Success(RecurringBookingsResponse(created = visits))
+            vm.review()
             vm.confirm()
             advanceUntilIdle()
             val result = vm.submit.value as RecurringSubmitState.Result
@@ -110,8 +109,15 @@ class RecurringSetupViewModelTest {
             val firstStart = vm.occurrences.value.first().startUtc
             coEvery { repo.createRecurringBookings(any(), any()) } returns
                 NetworkResult.Success(
-                    RecurringBookingsResponse(failed = listOf(RecurringFailure(start = firstStart, error = "SLOT_CONFLICT"))),
+                    RecurringBookingsResponse(
+                        created =
+                            vm.occurrences.value.drop(1).map {
+                                BookingDto(id = it.startUtc, startAt = it.startUtc, status = "confirmed")
+                            },
+                        failed = listOf(RecurringFailure(start = firstStart, error = "SLOT_CONFLICT")),
+                    ),
                 )
+            vm.review()
             vm.confirm()
             advanceUntilIdle()
             val result = vm.submit.value as RecurringSubmitState.Result

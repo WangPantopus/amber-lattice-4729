@@ -21,6 +21,7 @@ import type { PosReturn } from '../catalog/PosPanel';
 import { useRegisters } from '../catalog/posCache';
 
 const ServiceBookingSheet = dynamic(() => import('../booking/ServiceBookingSheet'), { ssr: false });
+const OfferBatch = dynamic(() => import('../catalog/OfferBatch'), { ssr: false });
 const ImportCatalog = dynamic(() => import('../catalog/ImportCatalog'), { ssr: false });
 const POS_NAME: Record<string, string> = { square: 'Square', shopify: 'Shopify', stripe_products: 'Stripe Products' };
 
@@ -113,6 +114,8 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
   const [ordering, setOrdering] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [choosing, setChoosing] = useState(false);
+  // "Offer a batch": of one item, or with the item still to be chosen.
+  const [batchOf, setBatchOf] = useState<{ item: ItemRow | null } | null>(null);
   const addPanel = useRef<HTMLDivElement>(null);
   const duplicate = (item: ItemRow) => {
     setAddForm(catalogItemCopy(item));
@@ -156,6 +159,7 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
               {canEdit && list.data && items.length > 1 && <button onClick={() => { setShowAdd(false); setShowArchived(false); setOrdering(true); }} className={QUIET}>Reorder</button>}
               {canManage && <button onClick={() => setShowCategories(!showCategories)} aria-expanded={showCategories} className={QUIET}>Categories</button>}
               {importOn && items.length > 0 && <button onClick={() => setImporting({ lane: null, resume: null })} className={QUIET} data-testid="open-import">Import</button>}
+              {importOn && <button onClick={() => setBatchOf({ item: null })} className={QUIET} data-testid="offer-batch">Offer a batch</button>}
               {canEdit && <button
                 onClick={() => { setAddForm(blankForm()); setShowAdd(!showAdd); }}
                 className="px-3 py-1.5 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition"
@@ -218,10 +222,12 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
       ) : (
         <ItemList businessId={businessId} items={items} categories={categories} canEdit={canEdit} canManage={canManage}
           archived={{ shown: showArchived, items: (archived.data || []) as ItemRow[], loading: archived.isLoading, failed: archived.isError, show: setShowArchived, retry: () => void archived.refetch() }}
-          onChanged={readAgain} onDuplicate={duplicate} pageHref={pageHref} ordering={commerce?.ordering_enabled === true}
+          onChanged={readAgain} onDuplicate={duplicate} onBatch={importOn ? (item) => setBatchOf({ item }) : null} pageHref={pageHref} ordering={commerce?.ordering_enabled === true}
           stock={commerce && (canStock || canEdit) ? { saving: stock.saving, toggle: (item, inStock) => void stock.toggle(item, inStock) } : null}
           booking={bookable ? { offered: (item) => BOOKABLE.has(item.kind), open: (item) => setBookingFor({ id: item.id, name: item.name }) } : null} />
       )}
+      {batchOf && <OfferBatch businessId={businessId} items={items} start={batchOf.item} firstKind={firstKind} pageHref={pageHref} ordering={commerce?.ordering_enabled === true}
+        onChanged={readAgain} onClose={() => setBatchOf(null)} />}
       {choosing && <OrderableDrawer businessId={businessId} onClose={() => setChoosing(false)} onSettings={(next) => onCommerce?.(next)} />}
       {bookingFor && (
         <ServiceBookingSheet businessId={businessId} item={bookingFor} onClose={() => setBookingFor(null)} onChanged={() => { void list.refetch(); }} />

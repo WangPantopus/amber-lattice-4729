@@ -150,9 +150,14 @@ async function runDeadlines({ now = new Date() } = {}) {
   result.households_asked = waited.asked_household;
   Object.assign(result, await require('./offers').run());
   Object.assign(result, await require('./matching').keepWord(now).catch((err) => { logger.warn('crewDay.words_later', { error: err.message }); return { homes_told: 0 }; }));
+  Object.assign(result, await require('./pool').run(now.getTime()));
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) await require('./links').forgetUnproven();
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) result.people_forgotten = await require('./people').forget(now.getTime()).catch((err) => { logger.warn('crewDay.people_not_forgotten', { error: err.message }); return 0; });
   if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) result.crews_told = (await requests.keepLooking()).told;
+
+  // Another job on the crew's calendar takes places away, and gives them back when it goes.
+  const counted = await read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').in('status', ['open', 'in_progress']).not('minutes_per_home', 'is', null).gte('service_date', at.slice(0, 10)).order('service_date').order('id').limit(200), 'counted_days');
+  await step('places_kept', counted, async (day) => (await require('./places').keep(day)).capacity !== day.capacity);
 
   // A spot that opened, or that the last home asked let go: the next in line hears.
   const lines = [...new Set((await read(supabaseAdmin.from('CrewDayBooking').select('crew_day_id').eq('status', 'waitlisted'), 'waitlists')).map((b) => String(b.crew_day_id)))];
@@ -179,7 +184,8 @@ async function runDeadlines({ now = new Date() } = {}) {
       if (!missed) return false;
       await money.letGo(missed);
       await store.addEvent({ day, booking: missed, actorRole: 'system', kind: 'visit_missed', data: { blocked: Boolean(b.cant_get_in_at) }, visibleTo: 'both' });
-      await notices.missed(day, missed).catch(() => {});
+      // As it is after its hold was let go: whether the bank has answered.
+      await notices.missed(day, await money.readBooking(missed.id).catch(() => null) || missed).catch(() => {});
       return true;
     }
     if (now - Date.parse(b.missed_at) < MISSED_KEPT_DAYS * 24 * HOUR) return false;

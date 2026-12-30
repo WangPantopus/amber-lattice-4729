@@ -48,6 +48,7 @@ const {
 const { homesOf } = require('./assistantKit');
 const { screenContextText, screenName } = require('./screenContext');
 const { checkChatBudget } = require('./assistantBudget');
+const crewDay = require('./readToolsCrewDay');
 const { noteChatPrompt } = require('./warmup');
 const memory = require('./memory');
 const followUps = require('./followUps');
@@ -98,9 +99,11 @@ const PLAYDATE_TOOLS = new Map([...playdateReadToolDefinitions, ...playdateCardD
 // "Verify it's me" button, so the person is asked only when a question really needs their Mail or their Wallet.
 function launchScopedChatTools({
   pickupSchedule = false, actionCards = false, links = false, plans = false, playdates = false, remembers = false, checksBack = false,
-  standingRules = false, sports = false, identity = false, moments = false, momentDrafts = false, letterDrafts = false,
+  crewSurface = null, standingRules = false, sports = false, identity = false, moments = false, momentDrafts = false, letterDrafts = false,
   cardDrafts = false, dispatch = false, ideas = false, orders = false, deals = false, itemDeals = false, dealCards = false,
 } = {}) {
+  // A Crew Day question has no draft, watch or payment tool.
+  if (crewSurface) return identity ? [crewDay.crewDayDefinition(crewSurface)] : [];
   const giftFunds = isLaunchFeatureEnabled('gift_funds');
   return toolDefinitions
     .filter((tool) => {
@@ -260,6 +263,7 @@ const TOOL_STATUS = {
   get_item: 'Looking at the item…',
   get_place_alerts: 'Checking alerts near your place…',
   get_user_context: 'Looking at your places…',
+  [crewDay.name]: 'Checking this Crew Day…',
   list_user_support_trains: 'Looking up your Support Trains…',
   get_support_train_summary: 'Looking up that Support Train…',
   find_support_trains_nearby: 'Looking at Support Trains near you…',
@@ -655,7 +659,9 @@ async function streamChat({
       ? [homeContext.text || `${CONTEXT_HEADER}:`, plansLine, momentsLine, sportsLine, webLine, screenText, memoryText].filter(Boolean).join('\n')
       : null,
   };
+  const crew = crewDay.fromScreen(screen);
   const toolContext = {
+    crewDay: crew,
     userId, user: viewer, sessionScope: sessionScope || null, timeZone: context.timeZone || undefined, plansEnabled,
     // Apps with action cards have the Suggestions switch (phase 2); older builds aren't told about it.
     suggestions: shown.has('action'),
@@ -712,7 +718,7 @@ async function streamChat({
         photos,
         unreadable: (images?.length || 0) - photos.length,
         timeZone: context.timeZone,
-        askedFrom: screenText ? screenName(screen) : null,
+        askedFrom: screenText || crew ? screenName(screen) : null,
         coarseLocation,
         contextText: systemMessages ? null : newContext,
       }),
@@ -726,6 +732,7 @@ async function streamChat({
   // The tools this deployment offers, and the cards this app can show; a call to any
   // other name is answered as unknown.
   const capabilities = {
+    ...(crew ? { crewSurface: crew.surface } : {}),
     pickupSchedule: shown.has('pickup_schedule'),
     actionCards: shown.has('action'),
     links: shown.has('link'),
@@ -762,7 +769,8 @@ async function streamChat({
   const toolNames = tools.map((tool) => tool.name);
   // The tools and this prompt are the same for everyone with the same kind of app and features, so one cache
   // entry serves all their conversations. It lives an hour after each use; warmup.js keeps it from running out.
-  const system = systemBlocks(launchScopedChatInstructions(capabilities), { ttl: '1h' });
+  const instructions = launchScopedChatInstructions(capabilities);
+  const system = systemBlocks(crew ? instructions + crewDay.instructions : instructions, { ttl: '1h' });
   noteChatPrompt(JSON.stringify(capabilities), { model: CHAT_MODEL, effort: CHAT_EFFORT, system, tools });
   const ran = new Map();
 
@@ -818,7 +826,7 @@ async function streamChat({
           || toolNames.find((known) => known.toLowerCase() === String(use.name).toLowerCase())
           // No longer offered, but a conversation from before the button line holds its calls, and the model
           // sometimes repeats one: it still makes its button, as it did.
-          || (capabilities.links && String(use.name).toLowerCase() === 'show_link' ? 'show_link' : undefined);
+          || (!crew && capabilities.links && String(use.name).toLowerCase() === 'show_link' ? 'show_link' : undefined);
         const toolStarted = Date.now();
         const result = name
           ? await executeTool(name, use.input || {}, toolContext)
@@ -906,7 +914,7 @@ async function streamChat({
   // in the thread: the reply ends with "Verify it's me", and never also with a button to Mail or the Wallet.
   const askIdentity = turn.outcome === 'complete' && toolContext.identityAsk
     && [...ran.values()].some((call) => call.result?.identity_needed);
-  if (turn.outcome === 'complete' && buttonLines.length) {
+  if (!crew && turn.outcome === 'complete' && buttonLines.length) {
     // A home's screen named without its home opens their default home (the one Today shows).
     const defaultHomeId = capabilities.links && buttonLines.some(needsDefaultHome)
       ? (await homesOf(userId).catch(() => null))?.defaultHomeId || null : null;
@@ -998,8 +1006,14 @@ async function streamChat({
   // A turn that ran out of tool rounds has no answer to remember. The reply is dated when it
   // finished, as the apps date it while it streams; the messages before it keep their times.
   const answeredAt = new Date().toISOString();
+  // A later conversation may have a different role, or no device verification.
+  // Keep the question and a way back, never replay the private read or its answer.
+  const readCrew = [...ran.values()].some(call => call.name === crewDay.name && call.result?.ok);
+  const transcript = readCrew
+    ? [...messages, { role: 'assistant', content: 'Open the Crew Day again to check the latest details.' }]
+    : turn.messages;
   const saved = turn.outcome === 'complete'
-    ? compactForStorage(turn.messages.map((m, i) => (i < messages.length ? m : { ...m, at: answeredAt })))
+    ? compactForStorage(transcript.map((m, i) => (i < messages.length ? m : { ...m, at: answeredAt })))
     : undefined;
   await updateConversation(conversation.id, {
     messages: saved && await withNudgesSentMeanwhile(conversation, saved),

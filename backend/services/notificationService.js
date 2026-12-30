@@ -354,6 +354,7 @@ async function publishStoredNotification(data) {
  * @param {string} [opts.link] - in-app link to navigate to
  * @param {Object} [opts.metadata] - extra data (home_id, gig_id, etc.)
  * @param {string} [opts.idempotencyKey] - stable event identity; existing notices are never re-emitted
+ * @param {string|null} [opts.notAfter] - an ISO time after which it isn't stored any more
  * @param {boolean} [opts.orThrow] - throw when the notice couldn't be saved, for a caller that tries again
  * @param {boolean} [opts.sendPush] - false leaves transport to the caller's durable quiet-hours queue
  * @param {string} [opts.id] - the row's id, for a caller whose link or metadata names it (assistant nudges)
@@ -367,7 +368,7 @@ async function publishStoredNotification(data) {
  *   than the stored row may keep: content read for this recipient now (homeTaskPushText). The bell row keeps title/body.
  * @returns {Promise<Object|null>} notification or null on error
  */
-async function createNotification({ id, userId: addressedTo, type, title, body, icon, link, metadata, contextType, contextId, context, idempotencyKey, sendPush = true, pushText = null, orThrow = false }) {
+async function createNotification({ id, userId: addressedTo, type, title, body, icon, link, metadata, contextType, contextId, context, idempotencyKey, notAfter = null, sendPush = true, pushText = null, orThrow = false }) {
   // A notice to the account a made-up-name post or reply is stored under goes to the person who wrote it, or to
   // nobody (services/penName/notices.js). Lazy-required: this file is loaded everywhere.
   // eslint-disable-next-line global-require
@@ -392,6 +393,9 @@ async function createNotification({ id, userId: addressedTo, type, title, body, 
   if (resolvedContext === 'audience' && metadata?.persona_id) {
     if (await shouldSuppressAudienceNotification(userId, type, metadata)) return null;
   }
+
+  // Asked last, right where it is stored: whoever was held up too long doesn't store it any more.
+  if (notAfter && Date.now() > Date.parse(notAfter)) return null;
 
   try {
     const { data, error } = await supabaseAdmin

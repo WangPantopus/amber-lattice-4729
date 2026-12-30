@@ -1341,11 +1341,12 @@ async function couponForBooking(eventType, invitee, offerRedemptionId) {
  * The customer calls off the checkout of a booking they made with a coupon and haven't paid for: it gives its time
  * back and the coupon is theirs again. One whose card is already held or charged is left as it is.
  */
-async function letGoCouponCheckout(bookingId) {
-  const ctx = await getBookingContext(bookingId);
-  if (!ctx || ctx.booking.status !== 'pending' || !ctx.booking.payment_id) return;
-  if (await payments.isHeldOrPaid(ctx.booking.payment_id, { ask: true })) return;
-  await cancelBooking(bookingId, null, 'Checkout cancelled.', 'system', { quiet: true });
+async function letGoCouponCheckout(bookingId, expected) {
+  const updated = await payments.cancelPendingCouponCheckout(bookingId, expected);
+  if (!updated) return;
+  wakeQuoteCard(updated);
+  await syncCohostSiblings(bookingId, { status: 'cancelled' });
+  await bookingMoney.settleBillOnCancel(updated);
 }
 
 async function approveBooking(bookingId, actorUserId) {
@@ -1681,6 +1682,17 @@ function policyAfterMove(booking, actorRole, newStartMs, nowMs = Date.now()) {
   return { ...policy, free_cancel_until: new Date(freeUntilMs).toISOString() };
 }
 
+// A suggestion does not reserve a slot. Check the same visit length, buffers and
+// staff as a move, both before asking the customer and when they say yes.
+function assertSuggestedTime(hostId, avail) {
+  if (hostId && !avail.eligibleHosts.includes(hostId)) {
+    throw new BookingError('That person is not available at this time.', 409, 'SLOT_UNAVAILABLE');
+  }
+  if (!avail.available && !avail.eligibleHosts.length) {
+    throw new BookingError('That time is not available.', 409, 'SLOT_UNAVAILABLE');
+  }
+}
+
 // A proposed time asks the customer about the time alone. Check the person both when suggesting it and at acceptance.
 async function moveAvailability(booking, eventType, newStartIso, requestedHostId, suggested) {
   if (selectedHostOnly(booking) && (!booking.host_user_id || eventType?.assignment_mode !== 'round_robin'
@@ -1698,8 +1710,9 @@ async function moveAvailability(booking, eventType, newStartIso, requestedHostId
   const avail = await availabilityService.isSlotAvailable({
     ownerType: booking.owner_type,
     ownerId: booking.owner_id,
-    // `suggested`: the business's own suggestion, which its customer just took. The notice it asks of customers isn't asked of it.
-    eventType: suggested ? { ...eventTypeFor(booking, eventType), min_notice_min: 0 } : eventTypeFor(booking, eventType),
+    // Keep ordinary notice on both proposal and reply. Only the chosen provider's
+    // own suggestion has the existing exception, including on the booking link.
+    eventType: suggested && selectedHostOnly(booking) ? { ...eventTypeFor(booking, eventType), min_notice_min: 0 } : eventTypeFor(booking, eventType),
     startIso: newStartIso,
     endIso: newEndIso,
     hostUserId: booking.host_user_id,
@@ -1742,6 +1755,9 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
     }
   }
   const { avail, newStartMs, newEndIso } = await moveAvailability(booking, eventType, newStartIso, requestedHostId, suggested);
+  if (actorRole === 'system' && booking.owner_type === 'business') {
+    assertSuggestedTime(requestedHostId, avail);
+  }
   // A business's one-to-one or group booking whose host can't keep it goes to the person free at the new time: an older
   // booking hosted by the business itself, or one whose host has left the team. Collective visits keep the same team.
   const switchesHost = !avail.available && avail.eligibleHosts.length > 0
@@ -1981,16 +1997,29 @@ async function proposeReschedule(bookingId, actorUserId, newStartIso, hostId) {
   await assertNoBlock(ctx.booking, ctx.booking.invitee_user_id, CANT_MOVE, actorUserId);
   if (keepsItsTime(ctx.booking, newStartIso, hostId)) return ctx.booking;
   if (!Number.isFinite(new Date(newStartIso).getTime())) throw new BookingError('Invalid start time.', 400, 'BAD_START');
-  const team = await holdsTeam(ctx.booking, ctx.eventType);
-  if (team || selectedHostOnly(ctx.booking)) {
-    const { avail } = await moveAvailability(ctx.booking, ctx.eventType, newStartIso, hostId, true);
-    if (team && (!avail.available || (hostId && hostId !== ctx.booking.host_user_id))) {
+  const { booking, eventType } = ctx;
+  const business = booking.owner_type === 'business';
+  if (business) {
+    const start = Date.parse(newStartIso);
+    const original = Date.parse(booking.start_at);
+    const now = Date.now();
+    if (!eventType || original <= now || start <= now || start === original) {
+      throw new BookingError('Choose a different upcoming time for this visit.', 409, 'SLOT_UNAVAILABLE');
+    }
+    const team = await holdsTeam(booking, eventType);
+    const { avail } = await moveAvailability(booking, eventType, newStartIso, hostId, true);
+    if (team && (!avail.available || (hostId && hostId !== booking.host_user_id))) {
       throw new BookingError('That time is not available with this team.', 409, 'SLOT_UNAVAILABLE');
     }
+    assertSuggestedTime(hostId, avail);
+    await assertBookingLimits(eventType, start, {}, { excludeBookingId: booking.id });
+    // A retry after losing the response must not send a second notification.
+    if (start === Date.parse(booking.proposed_start_at) && (hostId || null) === booking.proposed_host_id
+      && actorUserId === booking.proposed_by) return booking;
   }
-  const { data: updated, error } = await updateWithChoice(ctx.booking, {
+  const { data: updated, error } = await updateWithChoice(booking, {
     proposed_start_at: newStartIso, proposed_host_id: hostId || null, proposed_by: actorUserId || null, updated_at: new Date().toISOString(),
-  }).in('status', ['pending', 'confirmed']).select('*').maybeSingle();
+  }, business ? booking.updated_at : undefined).in('status', ['pending', 'confirmed']).select('*').maybeSingle();
   if (error) throw new BookingError('Could not suggest this time.', 500, 'RESCHEDULE_FAILED');
   if (!updated) throw new BookingError('The booking has changed. Please check it again.', 409, 'BAD_STATE');
   // Where it can be answered on the booking's own page, a guest without an account gets the way there, and what no answer means.
@@ -2008,7 +2037,7 @@ async function acceptProposedReschedule(bookingId, actorUserId) {
   assertNotStarted(ctx.booking, 'move');
   // The move clears its own proposal. A second write could erase a new suggestion.
   return rescheduleBooking(bookingId, actorUserId, ctx.booking.proposed_start_at, 'system', ctx.booking.proposed_host_id, {
-    suggested: selectedHostOnly(ctx.booking),
+    suggested: true,
     expectedVersion: ctx.booking.updated_at,
   });
 }

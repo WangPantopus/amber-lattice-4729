@@ -153,6 +153,20 @@ async function mustFit(day) {
   if (wrong) throw refuse(wrong.message, wrong.field ? { field: wrong.field } : undefined);
   return where;
 }
+/**
+ * Refuses an offer whose day couldn't open as it is: an offer that is sent can't be changed, and a home would choose it for nothing. Only while the
+ * next route is open: during another one nobody knows yet which comes next, and opening decides.
+ */
+async function offerMustFit(offer) {
+  if (!RULES.required) return;
+  const where = next(...await Promise.all([routes(), written()]));
+  if (where.needs.length) return;
+  if (where.crew && String(offer.business_user_id) !== String(where.crew)) throw refuse('The pilot goes on with the crew it began with for now. You can offer again once it takes more crews.');
+  const first = await require('./pilotWeek').whyNotFirst(offer.service_date);
+  if (first) throw new CrewDayError(409, 'PILOT_FIRST', first, { field: 'service_date' });
+  const wrong = misfit(where, offer);
+  if (wrong) throw refuse(wrong.message, wrong.field ? { field: wrong.field } : undefined);
+}
 /** Takes the next number for a day that opens. Answers { pilot, giveBack }: what the day keeps of it, and what undoes it when the day doesn't open after all. */
 async function take(day) {
   if (!RULES.required) return { pilot: {}, giveBack: async () => {} };
@@ -243,4 +257,4 @@ async function write(userId, body = {}) {
   return page();
 }
 
-module.exports = { RULES, STAGES, allowed, next, misfit, mustFit, take, forCrew, mustKeep, mayAddExtras, page, write };
+module.exports = { RULES, STAGES, allowed, next, misfit, mustFit, offerMustFit, take, forCrew, mustKeep, mayAddExtras, page, write };

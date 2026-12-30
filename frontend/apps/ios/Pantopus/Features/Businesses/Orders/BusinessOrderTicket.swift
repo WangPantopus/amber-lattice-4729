@@ -164,7 +164,7 @@ struct BusinessOrderTicket: View {
             }
         } else if !order.status.isOpen {
             StatusChip(
-                order.isUnconfirmed ? "Closed without a code" : Self.ended(order.status),
+                order.isUnconfirmed ? "Closed after a day" : Self.ended(order.status),
                 variant: order.status == .completed && !order.isUnconfirmed ? .success : .neutral
             )
         }
