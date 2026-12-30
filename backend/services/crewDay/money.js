@@ -422,7 +422,8 @@ async function placeHold(row, day, { quiet = false, first = false, yes = false, 
     if (failed && booking.hold_state !== 'failed' && !first) {
       await store.addEvent({ day, booking: failed, actorRole: 'system', kind: 'hold_failed', data: { fix_by: failed.hold_fix_by }, visibleTo: 'both' });
       if (!quiet) await notices.holdFailed(day, failed).catch(() => {});
-      await notices.homeNeedsCard(day, failed).catch(() => {});
+      // A card its home is giving right now, and whose bank only wants the home's approval, was refused by nobody: that is no news for the crew.
+      if (!quiet || asked.failure !== 'authentication_required') await notices.homeNeedsCard(day, failed).catch(() => {});
     }
     return (before ? null : failed) || readBooking(booking.id);
   }
