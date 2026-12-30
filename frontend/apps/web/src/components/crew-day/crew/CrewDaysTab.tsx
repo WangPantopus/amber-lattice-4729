@@ -45,11 +45,11 @@ function StreetCard({ businessId, request, ready, checked, why, onPass }: { busi
       {request.asked_again && <p className="mt-2 text-sm font-medium leading-5 text-app-text">A home asks if you&apos;re still free. Send an offer again if you are.</p>}
       {mine && (
         <Link href={`/app/businesses/${businessId}/crew-days/offers/${mine.id}`} className="mt-3 flex items-start gap-2 rounded-xl border border-app-border p-3 hover:bg-app-hover">
-          <span className="min-w-0 flex-1"><Chip tone={OFFER_TONE[mine.status] ?? 'neutral'}>{mine.title}</Chip><span className="mt-1 block text-sm leading-5 text-app-text-strong">{mine.date_text}, {mine.window_text}</span><span className="block text-sm leading-5 text-app-text-secondary">{mine.text}</span></span>
+          <span className="min-w-0 flex-1"><Chip tone={mine.waits_for_pantopus ? 'info' : OFFER_TONE[mine.status] ?? 'neutral'}>{mine.title}</Chip><span className="mt-1 block text-sm leading-5 text-app-text-strong">{mine.date_text}, {mine.window_text}</span><span className="block text-sm leading-5 text-app-text-secondary">{mine.text}</span></span>
           <ChevronRight className="mt-0.5 h-5 w-5 flex-none text-app-text-muted" aria-hidden /></Link>
       )}
       <div className="mt-3 flex flex-wrap gap-2">
-        {mine?.status === 'chosen' && <Link href={`/app/businesses/${businessId}/crew-days/offers/${mine.id}`} className={`${crewButton} !w-auto`}>Check your calendar</Link>}
+        {mine?.status === 'chosen' && <Link href={`/app/businesses/${businessId}/crew-days/offers/${mine.id}`} className={`${mine.waits_for_pantopus ? secondaryButton : crewButton} !w-auto`}>Check your calendar</Link>}
         {ready && offers && <Link href={`/app/businesses/${businessId}/crew-days/new?offer=${request.id}`} className={`${crewButton} !w-auto`}>{mine ? 'Make another offer' : 'Make an offer'}</Link>}
         {ready && !live && <Link href={setUp} className={`${offers ? secondaryButton : crewButton} !w-auto`}>Set up a day</Link>}
         {ready && !checked && !live && (why || request.can_offer) && <p className="order-last w-full text-[0.8125rem] leading-5 text-app-text-secondary">{why ?? 'You can make offers here once Pantopus has checked your documents.'}</p>}
@@ -78,8 +78,9 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
   const later = list.active.filter((day) => day.service_date > now);
   const group = (title: string, days: crewDays.CrewDayCard[]) => days.length > 0 && <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">{title}</h3>{rows(days)}</section>;
   // Homes that chose this crew wait for its answer, so they come before everything else.
-  const chosen = list.requests.filter((request) => request.my_offer?.status === 'chosen');
-  const looking = list.requests.filter((request) => request.my_offer?.status !== 'chosen');
+  const answers = (request: crewDays.CrewDayStreet) => request.my_offer?.status === 'chosen' && !request.my_offer.waits_for_pantopus;
+  const chosen = list.requests.filter(answers);
+  const looking = list.requests.filter((request) => !answers(request));
   const street = (request: crewDays.CrewDayStreet) => <StreetCard key={request.id} businessId={businessId} request={request} ready={list.readiness.ready} checked={list.readiness.can_offer ?? list.readiness.documents_verified !== false} why={list.readiness.offer_text ?? null} onPass={() => { setNote(''); setDeclining(request); }} />;
   const empty = !chosen.length && !list.needs_you.length && !list.active.length && !list.drafts.length && !list.past.length;
   const decline = async () => {

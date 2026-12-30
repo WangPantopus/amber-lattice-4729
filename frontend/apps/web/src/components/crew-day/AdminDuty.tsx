@@ -27,10 +27,12 @@ function DutyRow({ duty, staff, linked, onDuty }: { duty: Duty; staff: crewDays.
   const isMe = (id?: string | null) => Boolean(me) && String(id ?? '') === me;
   const asked = ROLES.some((role) => isMe(duty[role]?.next?.user_id) || (isMe(duty[role]?.user_id) && duty[role]?.state === 'asked'));
   const stand = ROLES.some((role) => isMe(duty[role]?.user_id) && duty[role]?.state === 'accepted');
+  // From noon of the day before the day goes ahead, also in the minutes before the server's clock has written it down.
+  const decided = Boolean(duty.decided || (duty.stands && duty.decide_by && Date.parse(duty.decide_by) <= Date.now()));
   const act = async (action: 'name' | 'accept' | 'decline' | 'withdraw' | 'call_off', role?: Role) => {
     if (busy) return;
     if (action === 'name' && !who) { setProblem('Pick a person.'); return; }
-    if (action === 'call_off' && !note.trim()) { setProblem('Say why, in a few words.'); return; }
+    if ((action === 'call_off' || (action === 'withdraw' && decided)) && note.trim().length < 5) { setProblem('Say why, in a few words.'); return; }
     setBusy(action);
     setProblem('');
     try {
@@ -38,7 +40,7 @@ function DutyRow({ duty, staff, linked, onDuty }: { duty: Duty; staff: crewDays.
       setForm(null);
       setWho('');
       setNote('');
-      toast.success({ name: 'They were asked.', accept: 'You are on duty.', decline: 'Written down.', withdraw: 'Written down. Somebody else has to be named.', call_off: 'Called off. The crew and the homes hear it.' }[action]);
+      toast.success({ name: 'They were asked.', accept: 'You are on duty.', decline: 'Written down.', withdraw: decided ? 'Written down. Whoever is left goes on, and staff are called.' : 'Written down. Somebody else has to be named.', call_off: 'Called off. The crew and the homes hear it.' }[action]);
       onDuty(answer.duty);
     } catch (error) { setProblem(apiError(error).message); }
     setBusy('');
@@ -60,9 +62,9 @@ function DutyRow({ duty, staff, linked, onDuty }: { duty: Duty; staff: crewDays.
       {duty.state !== 'called_off' && !form && (asked || stand || !duty.on_request) && <div className="flex flex-wrap gap-2">
         {asked && <><button type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy)} onClick={() => void act('accept')}><Busy on={busy === 'accept'}>I accept</Busy></button><button type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy)} onClick={() => void act('decline')}><Busy on={busy === 'decline'}>I can&apos;t</Busy></button></>}
         {stand && !asked && <button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => open('withdraw')}>I can&apos;t be on duty</button>}
-        {!duty.on_request && <button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => open('call_off')}>Call off this date</button>}</div>}
+        {!duty.on_request && <button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => open('call_off')}>{decided ? 'Call off the rest' : 'Call off this date'}</button>}</div>}
       {naming && <Field label={naming === 'primary' ? 'Who is first?' : 'Who is the backup?'} hint={`${duty.least_until_text ? `Until ${duty.least_until_text} at least. ` : ''}It counts once they accept.`}>{(p) => <select {...p} className={inputClass} value={who} disabled={Boolean(busy)} onChange={(e) => { setProblem(''); setWho(e.target.value); }}><option value="">Pick a person</option>{staff.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select>}</Field>}
-      {(form === 'withdraw' || form === 'call_off') && <Field label={form === 'withdraw' ? 'Why? (optional)' : 'Why?'} hint={form === 'withdraw' ? 'Staff read this. Nothing new is taken for this date until somebody else accepts.' : 'Staff read this. Holds are let go, nobody pays, and the crew can offer each home another day.'}>{(p) => <TextArea {...p} rows={2} maxLength={300} value={note} disabled={Boolean(busy)} onChange={(e) => { setProblem(''); setNote(e.target.value); }} />}</Field>}
+      {(form === 'withdraw' || form === 'call_off') && <Field label={form === 'withdraw' && !decided ? 'Why? (optional)' : 'Why?'} hint={form === 'withdraw' ? (decided ? 'Staff read this and are called right away. The day goes on with whoever is left. With nobody left, no further visit begins.' : 'Staff read this. Nothing new is taken for this date until somebody else accepts.') : 'Staff read this. Holds are let go, nobody pays, and the crew can offer each home another day.'}>{(p) => <TextArea {...p} rows={2} maxLength={300} value={note} disabled={Boolean(busy)} onChange={(e) => { setProblem(''); setNote(e.target.value); }} />}</Field>}
       {form && <><Problem>{problem}</Problem><div className="flex flex-wrap gap-2"><button type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy)} onClick={() => void (naming ? act('name', naming) : act(form as 'withdraw' | 'call_off'))}><Busy on={Boolean(busy)}>{naming ? 'Ask them' : form === 'withdraw' ? "I can't be on duty" : 'Call it off'}</Busy></button><button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => open(null)}>Back</button></div></>}
     </li>
   );

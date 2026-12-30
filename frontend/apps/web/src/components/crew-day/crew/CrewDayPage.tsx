@@ -201,7 +201,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
       if (words) toast.success(words);
     } catch (error) {
       // Not a fault: Pantopus heard that this day is wanted, and looks for somebody.
-      if (apiError(error).code === 'NEEDS_DUTY') setHeard(apiError(error).message); else setProblem(apiError(error).message);
+      if (apiError(error).code === 'NEEDS_DUTY' && day && !['open', 'in_progress'].includes(day.status)) setHeard(apiError(error).message); else setProblem(apiError(error).message);
     }
     setBusy('');
   };
