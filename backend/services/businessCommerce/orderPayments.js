@@ -171,6 +171,11 @@ async function capture(order, { stillPlaced }) {
 }
 
 const wasTaken = (status) => TAKEN.has(status);
+/** Whether the order's card is being charged at this moment, or was. */
+async function isCharging(order) {
+  const status = (await readPayment(order.payment_id))?.payment_status;
+  return status === PAYMENT_STATES.CAPTURE_PENDING || wasTaken(status);
+}
 /** Charged, and none of it gone back or in dispute: the only money that makes a checkout an order. */
 const isKept = (status) => KEPT.has(status);
 
@@ -460,6 +465,6 @@ async function rewardBackWords(payment) {
 
 module.exports = {
   rewardBackWords,
-  isOrderPayment, readPayment, couponOf, sheet, start, resume, holdCoupon, releaseCoupon, authorization, capture, wasTaken, isKept, afterCaptured,
+  isOrderPayment, readPayment, couponOf, sheet, start, resume, holdCoupon, releaseCoupon, authorization, capture, wasTaken, isCharging, isKept, afterCaptured,
   settleClosed, settleEnded, onAuthorized, onCaptured, onCanceled, onRefundRecorded, releasable, holdPayout, PRE_CAPTURE, money: shared.money,
 };

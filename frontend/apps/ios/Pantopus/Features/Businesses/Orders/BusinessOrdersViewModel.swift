@@ -367,7 +367,7 @@ extension BusinessOrdersViewModel {
     }
 
     @discardableResult
-    private func act(on order: BusinessOrderDTO, done: String, _ endpoint: @escaping () -> Endpoint) async -> Bool {
+    func act(on order: BusinessOrderDTO, done: String, _ endpoint: @escaping () -> Endpoint) async -> Bool {
         guard !busy.contains(order.id) else { return false }
         busy.insert(order.id)
         defer { busy.remove(order.id) }
@@ -375,7 +375,7 @@ extension BusinessOrdersViewModel {
             let answer: BusinessOrderResponse = try await StorefrontAPI.send(endpoint(), api: api)
             put(answer.order)
             toast = ToastMessage(text: done, kind: .success)
-            if answer.showsStripeUnlock { unlock = Unlock(totalText: answer.order.totalText) }
+            offerCards(after: answer)
             return true
         } catch let failure as StorefrontFailure {
             if failure.code == .alreadyClosed {
@@ -468,6 +468,11 @@ extension BusinessOrdersViewModel {
         } catch {
             return "Couldn't save that. Try again."
         }
+    }
+
+    /// A pickup was just paid at the counter, and the business can't take cards yet.
+    func offerCards(after answer: BusinessOrderResponse) {
+        if answer.showsStripeUnlock { unlock = Unlock(totalText: answer.order.totalText) }
     }
 
     func closeUnlock() {

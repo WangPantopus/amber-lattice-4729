@@ -482,6 +482,7 @@ private extension BusinessOrdersView {
             onMissed: { missed = order },
             onRefund: { sheet = .refund(order) },
             onDeclineRefund: { sheet = .declineRefund(order) },
+            handOver: viewModel.handOverActions(for: order),
             missedQuestion: missedQuestion
         )
     }
