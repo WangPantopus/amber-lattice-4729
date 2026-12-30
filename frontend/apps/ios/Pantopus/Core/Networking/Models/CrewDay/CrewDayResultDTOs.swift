@@ -68,9 +68,19 @@ struct CrewDayResultDTO: Decodable, Hashable, Identifiable {
     @KeptPart var minutesText: String?
     @KeptPart var perHourCents: Int?
     @Kept var notes: [String]
+    // What the day was worth beside its sums (`CrewDayWorthDTOs.swift`); an older server sends none of it.
+    @KeptPart var tries: Fact?
+    @KeptPart var between: Fact?
+    @KeptList var given: [Given]
+    @KeptList var fees: [Fee]
+    @KeptList var compare: [Way]
+    /// Why there is nothing to compare yet.
+    @KeptPart var compareText: String?
+    @Kept var assumed: [String]
 
     private enum CodingKeys: String, CodingKey {
-        case id, estimate, settled, notes
+        case id, estimate, settled, notes, tries, between, given, fees, compare, assumed
+        case compareText = "compare_text"
         case businessUserId = "business_user_id"
         case streetText = "street_text"
         case dateText = "date_text"

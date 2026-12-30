@@ -83,6 +83,11 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .get, path: "\(base)/business/\(businessId)/results", query: before.map { ["before": $0] } ?? [:])
     }
 
+    /// `GET /business/:id/results/seasons`: settled days of the last two years.
+    static func seasons(businessId: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/business/\(businessId)/results/seasons")
+    }
+
     static func result(day id: String) -> Endpoint {
         Endpoint(method: .get, path: "\(base)/\(id)/result")
     }
