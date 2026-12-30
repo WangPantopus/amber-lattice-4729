@@ -152,7 +152,10 @@ data class ComposerForm(
         val id = before.sellItemId?.takeIf { form.sellItemId == null } ?: return form
         // Taken out again: its words, its button and what the coupon opens go too; words of their own stay.
         val brought = form.ctaUrl.contains(id)
-        val named = left.any { it.headline.take(MailCampaignComposerViewModel.HEADLINE_MAX) == form.headline }
+        // One that sold out isn't in the list any more: its headline is known by its ending.
+        val named =
+            left.any { it.headline.take(MailCampaignComposerViewModel.HEADLINE_MAX) == form.headline } ||
+                (left.none { it.id == id } && form.headline.endsWith(", while it lasts"))
         return form.copy(
             headline = if (named) "" else form.headline,
             orderTarget = form.orderTarget?.takeUnless { it.type == "catalog_item" && it.id == id },

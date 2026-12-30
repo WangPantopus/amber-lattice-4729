@@ -41,8 +41,11 @@ extension MailCampaignComposerViewModel {
     func clearSellItem() {
         isChoosingItem = false
         guard let id = sellItemId else { return }
+        // One that sold out isn't in the list any more: its headline is known by its ending.
+        let isGone = isSellItemGone
         sellItemId = nil
-        if remaining?.items.contains(where: { $0.headline == headline }) == true { headline = "" }
+        let isListed = remaining?.items.contains { $0.headline == headline } == true
+        if isListed || (isGone && headline.hasSuffix(", while it lasts")) { headline = "" }
         if orderTargetKey == "catalog_item:\(id)" {
             orderTargetKey = nil
             savedOrderTarget = nil
