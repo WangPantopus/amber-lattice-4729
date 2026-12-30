@@ -470,7 +470,11 @@ async function tellStaff(booking, invoiceId, taken) {
       const { data: mine, error } = await events().update({ data }).eq('id', id).eq('data->>telling_at', before.data.telling_at).select('id');
       if (error || !mine.length) throw error || new Error('another run was first');
     }
-    const email = await notices.holdUnknown(await store.getDay(booking.crew_day_id), booking, taken, key, { first: !before });
+    const email = await notices.holdUnknown(await store.getDay(booking.crew_day_id), booking, taken, key, { first: !before }).catch(async (err) => {
+      // Not a slow server but nobody there: the people's gate closes for that at once (./lostHolds.js).
+      if (err.nobody) await events().update({ data: { ...data, nobody: true } }).eq('id', id).eq('data->>telling_at', data.telling_at);
+      throw err;
+    });
     const { data: said, error } = await events().update({ data: { ...data, told_at: nowIso() } }).eq('id', id).eq('data->>telling_at', data.telling_at).is('data->>told_at', null).select('id');
     if (error) throw error;
     if (said.length) {
@@ -895,7 +899,6 @@ async function charge(row, { reason = 'due', quiet = false } = {}) {
   }
 }
 
-/** Takes one extra's own hold, or asks its card again when that is gone. Answers why the card refused, or null once paid. */
 /**
  * After the work, before a card is asked anew or its household for a yes: the bank itself says that the earlier hold is gone and wasn't taken, whatever our
  * own record says. Throws otherwise; then the charge is tried again later, and staff hear of it (stuck). Never paid twice.
@@ -909,6 +912,7 @@ async function mustBeGone(booking, invoiceId) {
   });
   if (!gone) throw new Error('the bank has not said that the earlier hold is gone');
 }
+/** Takes one extra's own hold, or asks its card again when that is gone. Answers why the card refused, or null once paid. */
 async function chargeExtra(day, booking, hold, mayAsk) {
   const invoice = await rail().readInvoice(hold.invoice_id);
   const live = invoice && (invoice.status === 'paid' || Date.parse(hold.expires_at) > Date.now() || await beingTaken(invoice));
