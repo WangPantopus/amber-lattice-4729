@@ -274,6 +274,12 @@ struct CrewDaysTabView: View {
                     open(.crewDay(.calendarCheck(businessId: model.businessId, offerId: offer.id)))
                 }
                 .accessibilityIdentifier("crewDay.street.check")
+            } else if offer.waitsForPantopus, offer.can?.decline == true {
+                // Its yes comes later, but its calendar and a no are there already.
+                GhostButton(title: "Check your calendar") {
+                    open(.crewDay(.calendarCheck(businessId: model.businessId, offerId: offer.id)))
+                }
+                .accessibilityIdentifier("crewDay.street.check")
             }
             if offer.can?.withdraw == true {
                 CrewDayQuietButton(title: "Take it back", isBusy: model.withdrawing == offer.id) { Task { await model.withdraw(offer) } }
