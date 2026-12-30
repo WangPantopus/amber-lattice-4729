@@ -40,6 +40,16 @@ type Review = {
   price: string;
 };
 
+// Each check consults the live calendar. Bound the work per tap on long lists.
+const CHECKS_PER_TAP = 5;
+
+function noMatchMessage(error: unknown) {
+  if ((error as { statusCode?: number } | null)?.statusCode !== 409) return null;
+  const failure = decodeError(error);
+  return failure.kind === "error" &&
+    (failure.code === "NO_OPENING" || failure.code === "WAITLIST_UNAVAILABLE") ? failure.message : null;
+}
+
 // Use the service's clock, including the date on each side of an overnight visit.
 function preview(entry: WaitlistEntry, opening: api.scheduling.WaitlistOpening): Review {
   const { start_at, end_at, timezone, currency, price_cents } = opening;
@@ -76,6 +86,10 @@ export default function WaitlistManager({
 }) {
   const tk = pillarTokens(pillar);
   const waiting = waitlist.filter((w) => w.status === "waiting");
+  // The server orders the queue by join time, then ID, and omits contacts for viewers.
+  const candidates = waiting.filter((w) => w.invitee_user_id || w.invitee_email);
+  const [checked, setChecked] = useState(0);
+  const [finding, setFinding] = useState(false);
   const [review, setReview] = useState<Review | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [session] = useState(api.authSessionMarker);
@@ -83,12 +97,15 @@ export default function WaitlistManager({
   const pending = useRef(false);
   useEffect(() => () => { pending.current = false; }, []);
 
-  const invite = async (entry: WaitlistEntry, confirmed?: Review) => {
-    if (pending.current || api.authSessionMarker() !== session || !waiting.includes(entry)) return;
-    if (occurrence && (!occurrence.canInvite || occurrence.open < 1 || entry.event_type_id !== occurrence.booking.event_type_id)) return;
+  const invite = async (entry?: WaitlistEntry, confirmed?: Review) => {
+    if (pending.current || api.authSessionMarker() !== session) return;
+    if (entry && !candidates.includes(entry)) return;
+    if (occurrence && (!occurrence.canInvite || occurrence.open < 1 ||
+      (entry && entry.event_type_id !== occurrence.booking.event_type_id))) return;
     if (confirmed ? confirmed !== review || confirmed.entry !== entry : review) return;
     pending.current = true;
-    setPendingId(entry.id);
+    setFinding(!entry);
+    setPendingId(entry?.id ?? null);
     const current = () => pending.current && api.authSessionMarker() === session;
     let sending = false;
     try {
@@ -102,11 +119,26 @@ export default function WaitlistManager({
           return;
         }
       }
-      if (!confirmed) {
-        const { opening } = await api.scheduling.getWaitlistOpening(entry.id, owner, selected);
-        if (!current()) return;
-        if (selected && !sameTime(selected, opening)) throw new Error("A different class was returned");
-        setReview(preview(entry, opening));
+      if (!entry || !confirmed) {
+        const start = checked < candidates.length ? checked : 0;
+        const batch = entry ? [entry] : candidates.slice(start, start + CHECKS_PER_TAP);
+        for (const candidate of batch) {
+          if (selected && candidate.event_type_id !== selected.event_type_id) throw new Error("Service changed");
+          setPendingId(candidate.id);
+          try {
+            const { opening } = await api.scheduling.getWaitlistOpening(candidate.id, owner, selected);
+            if (!current()) return;
+            if (selected && !sameTime(selected, opening)) throw new Error("A different class was returned");
+            setReview(preview(candidate, opening));
+            setChecked(0);
+            return;
+          } catch (error) {
+            if (!current()) return;
+            // Only an explicit no-fit answer permits moving on to another customer.
+            if (entry || !noMatchMessage(error)) throw error;
+          }
+        }
+        setChecked(start + batch.length);
         return;
       }
       sending = true;
@@ -117,16 +149,14 @@ export default function WaitlistManager({
       onRefresh();
     } catch (err) {
       if (!current()) return;
-      const failure = decodeError(err);
-      const changed = failure.kind === "error" &&
-        (failure.code === "NO_OPENING" || failure.code === "WAITLIST_UNAVAILABLE");
-      toast.error(changed ? failure.message : sending
+      toast.error(noMatchMessage(err) ?? (sending
         ? "We couldn’t confirm the invitation. Check the waitlist before trying again."
-        : "We couldn’t check this opening. No invitation was sent.");
+        : "We couldn’t check this opening. No invitation was sent."));
       onRefresh();
     } finally {
       if (current()) {
         pending.current = false;
+        setFinding(false);
         setPendingId(null);
         if (confirmed) setReview(null);
       }
@@ -150,8 +180,7 @@ export default function WaitlistManager({
             No one&apos;s waiting for {eventTypeName}
           </p>
           <p className="max-w-xs text-xs text-app-text-muted">
-            When this event type is fully booked, invitees can join the waitlist
-            and they&apos;ll appear here.
+            Only people who ask to hear about an opening will appear here.
           </p>
         </div>
       </>
@@ -160,6 +189,24 @@ export default function WaitlistManager({
 
   return (
     <div>
+      {candidates.length > 0 && (!occurrence || (occurrence.canInvite && occurrence.open > 0)) && (
+        <section className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-app-border bg-app-surface p-4">
+          <div className="min-w-[12rem] flex-1">
+            <h2 className="font-bold text-app-text">{occurrence ? "Fill this class" : "Fill my openings"}</h2>
+            <p className="mt-1 text-sm text-app-text-secondary" role="status">
+              {finding ? "Checking the waitlist against your calendar…"
+                : checked >= candidates.length ? "No match right now. Nobody was invited."
+                : checked ? `No match in the first ${checked} requests. There are more to check.`
+                : "Check the earliest requests first. Review one full-price invitation before you send it."}
+            </p>
+          </div>
+          <button type="button" aria-haspopup="dialog" disabled={finding || !!pendingId || !!review}
+            className={clsx("min-h-11 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-60", tk.bg, tk.textOn)}
+            onClick={() => void invite()}>
+            {finding ? "Checking…" : checked >= candidates.length ? "Check again" : checked ? "Keep checking" : "Find a match"}
+          </button>
+        </section>
+      )}
       <SectionOverline className="mb-2">
         {occurrence
           ? `Waitlist · ${waiting.length} · ${occurrence.open ? `${occurrence.open} ${occurrence.open === 1 ? "seat" : "seats"} open` : "No seats open for this class"}`
@@ -187,7 +234,7 @@ export default function WaitlistManager({
                   type="button"
                   aria-haspopup="dialog"
                   onClick={() => void invite(w)}
-                  disabled={!!pendingId || !!review || occurrence?.open === 0}
+                  disabled={finding || !!pendingId || !!review || occurrence?.open === 0}
                   className={clsx(
                     "inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition disabled:opacity-60",
                     tk.bgSoft,
