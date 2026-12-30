@@ -13,6 +13,14 @@ const REASONS: { key: DeclineReason; label: string }[] = [
   { key: 'other', label: 'Something else' },
 ];
 
+/** Where the money of an order paid ahead goes. What a card had to pay is less than the total where a gift card paid all of it or a part. */
+function moneyWords({ total_cents: total, total_text: text, amount_due_cents: byCard = total }: QueueOrder, accepted: boolean): string {
+  if (!total) return 'Nothing was charged.';
+  if (byCard === total) return accepted ? `${text} goes back to their card.` : 'The hold on their card is released.';
+  if (!byCard) return accepted ? `${text} goes back to the gift card they paid with.` : 'Nothing is taken from their gift card.';
+  return accepted ? `${text} goes back, first to the gift card they paid with, then to their card.` : 'The hold on their card is released, and nothing is taken from their gift card.';
+}
+
 /** Turning an order down, or calling off one already accepted: why, in a word the customer reads. */
 export default function DeclineSheet({ businessId, order, onClose, onDone, onStale }: {
   businessId: string;
@@ -28,7 +36,7 @@ export default function DeclineSheet({ businessId, order, onClose, onDone, onSta
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-  const money = order.payment_mode !== 'prepaid' ? 'Nothing was charged.' : accepted ? `${order.total_text} goes back to their card.` : 'The hold on their card is released.';
+  const money = order.payment_mode !== 'prepaid' ? 'Nothing was charged.' : moneyWords(order, accepted);
 
   const send = async () => {
     setBusy(true);
