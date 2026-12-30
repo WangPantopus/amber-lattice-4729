@@ -86,7 +86,7 @@ export interface CrewDayPay { with?: 'pay' | 'looks_good' | 'answer'; total_cent
 /** "This person read this sum and this card." Only ever sent with a `text` that was shown; without it nothing is charged. */
 export interface CrewDayChargeOk { total_cents: number; card_last4: string | null }
 /** One thing asked of the other side as a step of its own. `actions` is empty for whoever can't answer. */
-export interface CrewDayAsk { id: string; kind: 'photo' | 'address' | 'date'; by: 'crew' | 'household'; state: 'open' | 'offered' | 'answered' | 'refused' | 'ended' | 'taken_back'; title: string; text: string | null; note: string | null; ends_text: string | null; answer_text: string | null; actions: CrewDayAction[];
+export interface CrewDayAsk { id: string; kind: 'photo' | 'address' | 'date'; by: 'crew' | 'household'; /** `moving`: agreed, and it waits until the bank has let the first hold go. */ state: 'open' | 'offered' | 'moving' | 'answered' | 'refused' | 'ended' | 'taken_back'; title: string; text: string | null; note: string | null; ends_text: string | null; answer_text: string | null; actions: CrewDayAction[];
   /** Another day: those the home named, what the crew agreed to, and, beside a yes that lets the card be held again, its sentence. */
   dates?: { date: string; part: 'morning' | 'afternoon' | 'any'; date_text: string; part_text: string }[]; crew_note?: string | null; offer?: { date: string; window_start: string; window_end: string; text: string } | null; card?: { total_cents: number; card_last4: string | null; text: string } | null }
 /** What a day cost the crew, by its own word: for whoever sees its money. */
