@@ -114,4 +114,38 @@ async function recordClosedComparison({ businessUserId, actorUserId, month }, re
   return again.value;
 }
 
-module.exports = { recordClosedComparison };
+// A missing or suppressed input must not turn into a smaller comparison. Require both
+// independent counts, even when one product had no activity. Ticket values describe
+// prices at booking. They are never added to payments or called seller margin.
+function complete(report, range, rows) {
+  const { count, facts, value } = report || {};
+  return Array.isArray(facts) && count === facts.length && value?.month === range.month
+    && value.time_zone === range.time_zone && value.currency === 'USD'
+    && value.threshold_basis === 'linked_customer_accounts' && value.min_distinct_customers >= FLOOR
+    && (count === 0 ? rows === null : rows === count);
+}
+
+/**
+ * Internal wiring for the booking and statement readers. Supply the two services on the
+ * server, never a product selector or a callback from a route. One revision covers every
+ * location, all product payments (including Crew Day) and the primary booking mix.
+ */
+async function readBusinessMonth({ businessUserId, actorUserId, month }, { readTicketMix, readClosedMonth }) {
+  return recordClosedComparison({ businessUserId, actorUserId, month }, async (range) => {
+    const input = { businessUserId, actorUserId, range };
+    const [tickets, money] = await Promise.all([readTicketMix(input), readClosedMonth(input)]);
+    const visits = tickets?.value?.mix;
+    const payments = money?.value?.payments;
+    if (!complete(tickets, range, visits === null ? null : visits?.visits)
+      || !complete(money, range, payments === null ? null : payments?.payments)
+      || tickets.value.month_closed !== true || tickets.value.from !== range.from || tickets.value.to !== range.to
+      || money.value.counted !== 'payments') return null;
+    return {
+      count: tickets.count + money.count,
+      facts: [...tickets.facts, ...money.facts],
+      value: { bookings: tickets.value, statement: money.value },
+    };
+  });
+}
+
+module.exports = { recordClosedComparison, readBusinessMonth };
