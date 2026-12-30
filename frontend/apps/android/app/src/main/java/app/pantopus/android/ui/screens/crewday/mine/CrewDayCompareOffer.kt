@@ -34,13 +34,16 @@ internal fun OfferToCompare(
     offer: CrewDayCompareOfferDto,
     /** Each home answers for itself; else one of them chooses for the street. */
     each: Boolean = true,
+    /** Off beside this home's own visit, which may cost more than the list says. */
+    prices: Boolean = true,
     answers: @Composable () -> Unit,
 ) {
     CrewDayCard(modifier = Modifier.testTag("crewDays.offer.${offer.id}")) {
         offer.crew?.let { CrewDayCrewLine(it, onOpen = null) }
         CrewDayIconLine(PantopusIcon.CalendarDays, "${offer.dateText}, ${offer.windowText}")
+        val listed = if (prices) offer.priceOptions + offer.addOns else emptyList()
         CrewDayRows(
-            (offer.priceOptions + offer.addOns).map { CrewDayRowText(it.label, it.priceCents?.let(::crewDollars) ?: "Private quote") } +
+            listed.map { CrewDayRowText(it.label, it.priceCents?.let(::crewDollars) ?: "Private quote") } +
                 listOfNotNull(
                     offer.needsText?.let { CrewDayRowText("Goes ahead", it) },
                     offer.rainDate?.let { CrewDayRowText("Rain date", it.dateText) },
@@ -48,7 +51,7 @@ internal fun OfferToCompare(
                 ),
             lined = true,
         )
-        if (offer.taxIncluded) CrewDayQuiet("Tax included.")
+        if (prices && offer.taxIncluded) CrewDayQuiet("Tax included.")
         CrewDayChecks(offer.included)
         if (offer.excluded.isNotEmpty()) CrewDayNamed("Not included", offer.excluded.sentences())
         offer.note?.takeIf(String::isNotBlank)?.let {
