@@ -113,15 +113,18 @@ async function promised() {
     const home = committed ? { cents, why: 'Reserved, not paid' } : claim ? { cents, ...open(claim, 'Is reserving right now') }
       : mark?.lost ? { cents: mark.cents ?? cents, why: 'Its hold was lost, and the bank hasn\'t said yet that nothing was taken' } : null;
     const extras = committed ? rules.extraHolds(b) : [];
-    // What stands or may stand, each once: what the bank was asked for, its bill is there before that, and what the visit remembers although our payment knows nothing of it.
+    // What stands or may stand, each once: the bank was asked for it, its bill is there before that, and it is here until its bank has said that it is gone. Besides that only the hold
+    // that is being let go: its money may have been taken, and then somebody at Pantopus decides. Others that the visit still remembers beside it are settled when they aren't here.
     const all = new Map((standing.get(String(b.id)) || []).map((one) => [one.invoice_id, one.cents]));
-    for (const one of [...(mark?.invoice_id ? [mark] : []), ...(b.proposal?.late_holds || [])]) if (!all.has(one.invoice_id)) all.set(one.invoice_id, one.cents ?? cents);
+    if (mark?.invoice_id && !all.has(mark.invoice_id)) all.set(mark.invoice_id, mark.cents ?? cents);
     for (const one of extras) all.delete(one.invoice_id);
     // The visit's own line is for one of them, and only where something says so: its name on the visit, the mark that lets its hold go, or the bill's own id (money.billOf). Never its sum.
     // What nothing says counts beside it. Too much for a moment is right here; too little never is.
     const bill = (what, mark) => require('./money').billOf(b, what, mark);
-    const said = committed && b.hold_state === 'placed' ? [b.invoice_id, bill('charge')] : committed ? [mark?.taken_cents ? null : mark?.invoice_id, b.invoice_id, bill('hold'), bill('charge')] : claim ? [] : [mark?.invoice_id];
-    const own = said.find((id) => id && all.has(id));
+    const said = committed && b.hold_state === 'placed' ? [b.invoice_id, bill('charge')] : committed ? [mark?.invoice_id, b.invoice_id, bill('hold'), bill('charge')] : claim ? [] : [mark?.invoice_id];
+    // Money that was taken for one is no hold any more: a visit to come counts beside it, until somebody has decided.
+    const taken = committed && mark?.taken_cents ? mark.invoice_id : null;
+    const own = said.find((id) => id && id !== taken && all.has(id));
     // A visit to come counts with what it will hold; one that is over with what may still stand.
     if (home && own) { home.cents = committed ? Math.max(home.cents, all.get(own)) : all.get(own); all.delete(own); }
     // Extra work that is being approved has a line of its own: only the bill that was written for this very extra, under its claim, is the same.
