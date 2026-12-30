@@ -608,7 +608,9 @@ async function handOn(request) {
   if (request.status !== 'requested' || request.business_user_id) return false;
   const rows = (await interest.rowsOf([request.id])).get(String(request.id));
   const left = (await interest.keysOf([request])).get(String(request.id));
-  const next = rows.find((row) => row.address_key !== left && String(row.user_id) !== String(request.created_by));
+  const others = rows.filter((row) => String(row.user_id) !== String(request.created_by));
+  // In a pool each person has their own voice: with nobody else on it, it goes on for another person of the same home (./pool.js).
+  const next = others.find((row) => row.address_key !== left) || (pool().isPooled(request) ? others[0] : null);
   const home = next && (await store.myHomes(next.user_id)).find((one) => String(one.id) === String(next.home_id));
   if (!home?.point) return false;
   const street = streetOf(home.line);
@@ -785,7 +787,7 @@ async function pages(list, userId) {
     const all = await pool().street(r);
     const theirs = [...(await offersOf.rowsOf(all.map((one) => one.id))).values()].flat().sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
     offers.set(String(r.id), theirs);
-    pools.set(String(r.id), { homes: await pool().homesOf(all, userId), yeses: await pool().yesesTo(theirs.map((o) => o.id)), dayOfOffer: await store.daysById(theirs.map((o) => o.crew_day_id)), visits: await visitsOn(theirs.map((o) => o.crew_day_id), userId) });
+    pools.set(String(r.id), { viewer: userId, homes: await pool().homesOf(all, userId), yeses: await pool().yesesTo(theirs.map((o) => o.id)), dayOfOffer: await store.daysById(theirs.map((o) => o.crew_day_id)), visits: await visitsOn(theirs.map((o) => o.crew_day_id), userId) });
     /* eslint-enable no-await-in-loop */
   }
   // Each request as this person reads it: crews across a block, and what they offered, aren't there.

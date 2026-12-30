@@ -309,6 +309,11 @@ async function make(requestId, userId, body = {}) {
     await supabaseAdmin.from('CrewDayReservation').delete().eq('id', made.id).eq('status', 'open');
     throw failed(unsaved, 'reservation_options');
   }
+  // It left the street while this was being saved (./pool.js, works): then leaving found nothing to end yet, and this ends it.
+  if (!(await pool.onStreet([made])).length) {
+    await leftStreet(home.request_id, userId, home.home_id);
+    throw notFound();
+  }
   await store.addEvent({ day: found.request, actorUserId: userId, actorRole: 'household', kind: 'reservation_made', data: { reservation_id: made.id, mode: picked.mode, offers: picked.alternatives.map((one) => one.offer_id) }, visibleTo: 'operator' });
   await lookAgain(found.request);
   return view(requestId, userId, home.home_id);

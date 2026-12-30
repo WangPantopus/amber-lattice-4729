@@ -231,7 +231,7 @@ function forHomes(request, offers, facts, { starter, rows = [], everyone = [], a
  * The same in a pooled street (./pool.js): nobody chooses for the others, and every home says for itself what works. `homes`: this
  * person's own there; `yeses`: everybody's, by offer.
  */
-function forPool(request, offers, facts, { homes, yeses, dayOfOffer, visits, untaxed, paid }) {
+function forPool(request, offers, facts, { viewer, homes, yeses, dayOfOffer, visits, untaxed, paid }) {
   const own = new Set(homes.map((home) => home.address_key));
   // Those that run, and those whose day is open and can be confirmed.
   const openDay = (o) => { const day = o.status === 'opened' && dayOfOffer.get(String(o.crew_day_id)); return day && day.status === 'open' ? { code: day.share_code, title: day.title, booking_id: visits.get(String(day.id)) || null } : null; };
@@ -239,7 +239,8 @@ function forPool(request, offers, facts, { homes, yeses, dayOfOffer, visits, unt
     const [status, all] = [standing(o), yeses.get(String(o.id)) || []];
     const near = homes.find((home) => pool.reaches(o, request, home));
     const reached = Boolean(near);
-    const theirs = all.find((row) => own.has(row.address_key) && homes.some((home) => String(home.home_id) === String(row.home_id))) || null;
+    // This person's own, and never what somebody else of the same home said.
+    const theirs = all.find((row) => homes.some((home) => pool.isOf(row, viewer, home.address_key) && String(home.home_id) === String(row.home_id))) || null;
     const says = status === 'pending' && reached;
     // Whether it could be confirmed at all: paid days are open for this crew, and the crew can be paid.
     const crew = facts.get(String(o.business_user_id));
@@ -664,7 +665,7 @@ async function openFrom(offer, request, userId, { discoverable = false } = {}) {
 async function tellPool(offer, request, day) {
   const requests_ = await pool.street(request);
   const rows = await interest.rowsOf(requests_.map((r) => r.id));
-  const said = new Set((await pool.yesesTo([offer.id])).get(String(offer.id)).map((row) => String(row.user_id)));
+  const said = new Set((await pool.onStreet((await pool.yesesTo([offer.id])).get(String(offer.id)))).map((row) => String(row.user_id)));
   const crew = (await store.crewFacts([offer.business_user_id])).get(String(offer.business_user_id));
   // Those with a visit there by now have heard of it already.
   const booked = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => rules.COMMITTED.includes(b.status)).map((b) => String(b.household_user_id));
