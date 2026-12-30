@@ -118,6 +118,20 @@ data class CrewDayForm(
             addOns = template.addOns.map { it.copy(id = null) },
         )
 
+    /** At these hours; with another start its deadlines are worked out anew. */
+    fun at(
+        start: String,
+        end: String,
+    ): CrewDayForm {
+        val moved = start != windowStart
+        return copy(
+            windowStart = start,
+            windowEnd = end,
+            decideBy = decideBy.takeUnless { moved },
+            bookingClosesAt = bookingClosesAt.takeUnless { moved },
+        )
+    }
+
     /** Every field as it stands, to come back to after the app was closed; [kept] reads it. Prices are kept as typed, elsewhere. */
     fun keep(): JSONObject =
         json()
