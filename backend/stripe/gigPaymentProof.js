@@ -68,8 +68,10 @@ function publicPayment(payment) {
 }
 // What a sale costs its seller is the seller's alone: the buyer of an item reads what they pay, and nothing of the fee.
 const SELLER_PRIVATE_FIELDS = ['amount_platform_fee', 'amount_to_payee', 'amount_processing_fee', 'fee_pct'];
-/** Whether a payment is for a thing that somebody sold: to anybody, or privately (metadata.item_sale, services/dispatch/payments.js). */
-const isItemSale = (metadata) => metadata?.type === 'listing_offer_checkout' || (metadata?.type === 'dispatch' && metadata.item_sale === 'true');
+// Checkout, payment history and Ask share this boundary for seller-paid fees.
+const isItemSale = (metadata) => metadata?.type === 'catalog_order'
+  || metadata?.type === 'listing_offer_checkout'
+  || (metadata?.type === 'dispatch' && metadata.item_sale === 'true');
 function payerPayment(payment) {
   const visible = publicPayment(payment);
   if (!isItemSale(visible?.metadata)) return visible;

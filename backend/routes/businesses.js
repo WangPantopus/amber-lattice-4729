@@ -140,6 +140,8 @@ const PUBLIC_PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, pric
 // Storefront ordering (Wave D): the catalog's ordering fields, and the dashboard's keys.
 const storefrontPage = require('../services/businessCommerce/storefront');
 const soldAt = require('../services/businessCommerce/soldAt');
+const itemBatch = require('../services/businessCommerce/batch');
+const itemSaves = require('../services/businessCommerce/itemSaves');
 // Pickup times are worked out from the opening hours: a change to them is not answered from the list kept before it.
 const { forget: forgetPickupSlots } = require('../services/businessCommerce/pickupSlots');
 const { pageExtras } = require('../services/businessCommerce/pageExtras');
@@ -1325,12 +1327,12 @@ router.get('/discover', verifyToken, async (req, res) => {
     }
     const pageRows = rows.slice(safeOffset, safeOffset + safeLimit);
 
-    // 2) Which of them the person follows
-    const { data: follows } = pageRows.length ? await supabaseAdmin
-      .from('BusinessFollow')
-      .select('business_user_id')
-      .eq('user_id', viewerId)
-      .in('business_user_id', pageRows.map((b) => b.business_user_id)) : { data: [] };
+    // 2) Which of them the person follows, and the server's word that it showed them the ones that take orders (saleOrigin)
+    const ids = pageRows.map((b) => b.business_user_id);
+    const [{ data: follows }, marks] = ids.length ? await Promise.all([
+      supabaseAdmin.from('BusinessFollow').select('business_user_id').eq('user_id', viewerId).in('business_user_id', ids),
+      require('../services/businessCommerce/saleOrigin').marksOf(ids, { channels: ['global_search'], userId: viewerId }),
+    ]) : [{ data: [] }, new Map()];
     const followingSet = new Set((follows || []).map((f) => f.business_user_id));
 
     const result = pageRows.map((b) => ({
@@ -1349,6 +1351,7 @@ router.get('/discover', verifyToken, async (req, res) => {
       public_phone: b.public_phone || null,
       website: b.website || null,
       following: followingSet.has(b.business_user_id),
+      ...(marks.has(b.business_user_id) ? { origin_marks: marks.get(b.business_user_id) } : {}),
     }));
 
     // Optional catalog listings for Universal Search (when `include_listings=1` and `business_map` is on).
@@ -1930,6 +1933,7 @@ router.delete('/:businessId', verifyToken, async (req, res) => {
       });
     }
 
+    void require('../services/businessCommerce/orderEvents').teamChanged(businessId);
     await require('../services/campaignMoney/settlement').endAllOf(businessId);
     await writeAuditLog(businessId, userId, 'delete_business', 'User', businessId, {});
 
@@ -3013,6 +3017,8 @@ router.post('/:businessId/catalog/items', verifyToken, validate(createCatalogIte
 
     const { client_request_id: requestId, ...sent } = req.body;
     const fields = { ...sent, ...storefrontPage.itemWrites(sent) };
+    // A batch is offered by its own route alone (services/businessCommerce/batch.js).
+    if (sent.details) [{ details: fields.details }] = await itemBatch.keepOwn(businessId, [{ details: sent.details }]);
     // A new item goes last. The phones don't say where, and the column's own 0 put it among the first.
     if (fields.sort_order === undefined) fields.sort_order = await catalogItems.nextPlace(businessId);
     let created;
@@ -3129,10 +3135,11 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       }
     }
     // Ordering for pickup (Wave D) is checked against the item as it will stand: its kind, price and stock count.
+    let before = {};
     if (storefrontPage.KEYS.some((key) => req.body[key] !== undefined) || ['kind', 'price_cents', 'price_max_cents'].some((key) => req.body[key] !== undefined)) {
       const { data: stored, error: storedError } = await supabaseAdmin
         .from('BusinessCatalogItem')
-        .select('kind, price_cents, price_max_cents, is_orderable, track_inventory, stock_quantity')
+        .select('kind, price_cents, price_max_cents, is_orderable, track_inventory, stock_quantity, modifiers, updated_at')
         .eq('id', itemId)
         .eq('business_user_id', businessId)
         .maybeSingle();
@@ -3141,18 +3148,15 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       const pricesProblem = catalogItems.priceProblem(req.body, stored);
       if (pricesProblem) return res.status(400).json({ error: pricesProblem, code: 'VALIDATION', field: 'price_max_cents' });
       const orderingProblem = storefrontPage.checkItem(req.body, stored);
+      before = stored;
       if (orderingProblem) return res.status(400).json(orderingProblem);
     }
     const placesProblem = await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
     if (placesProblem) return res.status(400).json(placesProblem);
 
-    const { data: item, error } = await supabaseAdmin
-      .from('BusinessCatalogItem')
-      .update({ ...req.body, ...storefrontPage.itemWrites(req.body), updated_at: new Date().toISOString() })
-      .eq('id', itemId)
-      .eq('business_user_id', businessId)
-      .select()
-      .maybeSingle();
+    if (req.body.details) [{ details: req.body.details }] = await itemBatch.keepOwn(businessId, [{ id: itemId, details: req.body.details }]);
+    // A size marked sold out while the form was open, or while it is saved, stays marked.
+    const { data: item, error } = await itemSaves.saveForm(businessId, itemId, req.body, before);
 
     if (error) {
       if (error.code === '23514' && error.message === 'CATALOG_CATEGORY_UNAVAILABLE') {
@@ -4665,6 +4669,9 @@ router.get('/:businessId/follow/status', verifyToken, async (req, res) => {
 
 // ============ BUSINESS PRIVATE (LEGAL / FINANCE) ============
 
+// Keep the legal settings response independent of any other preferences stored on the business.
+const BUSINESS_PRIVATE_FIELDS = 'business_user_id, legal_name, tax_id_last4, support_email, banking_info, legal_doc_ids, created_at, updated_at';
+
 /**
  * GET /:businessId/private — Get sensitive business data
  * Requires sensitive.view permission (owner only by default)
@@ -4681,7 +4688,7 @@ router.get('/:businessId/private', verifyToken, async (req, res) => {
 
     const { data: privateData, error } = await supabaseAdmin
       .from('BusinessPrivate')
-      .select('*')
+      .select(BUSINESS_PRIVATE_FIELDS)
       .eq('business_user_id', businessId)
       .single();
 
@@ -4738,7 +4745,7 @@ router.patch('/:businessId/private', verifyToken, async (req, res) => {
         .from('BusinessPrivate')
         .update(updates)
         .eq('business_user_id', businessId)
-        .select()
+        .select(BUSINESS_PRIVATE_FIELDS)
         .single();
       if (error) throw error;
       result = data;
@@ -4746,7 +4753,7 @@ router.patch('/:businessId/private', verifyToken, async (req, res) => {
       const { data, error } = await supabaseAdmin
         .from('BusinessPrivate')
         .insert({ business_user_id: businessId, ...updates })
-        .select()
+        .select(BUSINESS_PRIVATE_FIELDS)
         .single();
       if (error) throw error;
       result = data;

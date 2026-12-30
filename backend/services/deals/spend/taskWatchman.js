@@ -12,6 +12,7 @@ const logger = require('../../../utils/logger');
 const { getStripeClient } = require('../../../stripe/getStripeClient');
 const { createNotification } = require('../../notificationService');
 
+const { assertPaymentTerms, assertIntentBinding, assertAuthorizedIntent, conflict, providerId } = require('../../../stripe/gigPaymentProof');
 const stripe = getStripeClient();
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -191,33 +192,137 @@ async function mark(attempt, what, more) {
 }
 const tell = (userId, gigId, { key, title, body }) => createNotification({ userId, type: 'gig_ending', title, body, icon: 'ℹ️', link: `/gigs/${gigId}`, metadata: { gig_id: gigId }, idempotencyKey: key });
 
+// A processor listing can lead us to a booking. It cannot identify the card
+// to release or the people to notify on its own.
+async function reviewHold(intentId) {
+  const { sendAlert, SEVERITY } = require('../../alertingService');
+  await sendAlert({
+    severity: SEVERITY.CRITICAL, title: 'Task hold needs reconciliation',
+    message: 'Check the original booking, card and any renewal before taking action.',
+    metadata: { intentId }, dedup_key: `task-hold-binding-${intentId}`,
+  });
+}
+
+const originalTask = (a) => {
+  const t = a?.terms_snapshot;
+  return a?.provider_kind === 'pantopus_native' && a.spend_category === 'home_service'
+    && a.dispatch_state !== 'claiming' && !a.events.some((event) => event.did === 'theirs')
+    && t?.gig_id && t.helper_id && t.acceptance_id && t.bid_id && t.bid_id === a.provider_ref
+    && t.total_cents === a.reserved_cents && Boolean(t.card?.customer_id && t.card.stripe_id);
+};
+
+async function renewing(paymentId, intentId) {
+  const states = ['trying', 'stands', 'ending', 'done'];
+  const [replacement] = await rows(supabaseAdmin.from('GigLegacyAuthorization').select('id')
+    .eq('renews_intent_id', intentId).in('renewal_state', states).limit(1), 'Replacement hold');
+  if (replacement || !paymentId) return Boolean(replacement);
+  const [renewal] = await rows(supabaseAdmin.from('GigLegacyAuthorization').select('id')
+    .eq('payment_id', paymentId).in('renewal_state', states).limit(1), 'Hold renewal');
+  return Boolean(renewal);
+}
+
+// Read again after any wait for the processor. A payment on another bid,
+// a renewal or a second link makes this a decision for a person.
+async function bookingOf(attemptId, payment, intent) {
+  const [a] = await rows(read().eq('id', attemptId), 'The booking');
+  if (!originalTask(a) || !a.payment_id || a.payment_id !== payment?.id) return null;
+  const t = a.terms_snapshot;
+  const [[acceptance], [gig], links, payments, checkout] = await Promise.all([
+    rows(supabaseAdmin.from('GigPaymentAcceptance').select('*').eq('id', t.acceptance_id), 'Acceptance'),
+    rows(supabaseAdmin.from('Gig').select('id,user_id,accepted_by,payment_id,status,started_at').eq('id', t.gig_id), 'Task'),
+    rows(supabaseAdmin.from('AgentAttempt').select('id').eq('payment_id', payment.id).limit(2), 'Payment links'),
+    rows(supabaseAdmin.from('Payment').select('*').eq('metadata->>agent_attempt_id', a.id).limit(2), 'Booking payments'),
+    rows(supabaseAdmin.from('Payment').select('id').eq('metadata->>acceptance_attempt_id', t.acceptance_id).limit(2), 'Checkout payments'),
+  ]);
+  const [current] = payments;
+  if (checkout.length !== 1 || checkout[0].id !== payment.id
+      || links.length !== 1 || links[0].id !== a.id || payments.length !== 1 || current.id !== payment.id
+      || current.payment_status !== payment.payment_status || current.stripe_payment_intent_id !== payment.stripe_payment_intent_id
+      || current.is_guest || current.booking_id || current.sold_type || current.sold_id || current.dispute_id
+      || current.metadata.was_automatic || current.metadata.type || current.metadata.acceptance_attempt_id !== t.acceptance_id
+      || current.stripe_customer_id !== t.card.customer_id || current.stripe_payment_method_id !== t.card.stripe_id
+      || gig?.user_id !== a.user_id || acceptance?.gig_id !== t.gig_id || acceptance.bid_id !== t.bid_id
+      || acceptance.payer_id !== a.user_id || acceptance.payee_id !== t.helper_id || acceptance.amount !== a.reserved_cents
+      || acceptance.currency?.toLowerCase() !== 'usd' || (acceptance.payment_id && acceptance.payment_id !== current.id)
+      || intent?.metadata?.agent_attempt_id !== a.id || intent.metadata.type || intent.metadata.booking_id
+      || intent.metadata.offer_id || intent.metadata.listing_id || current.metadata.offer_id || current.metadata.listing_id
+      || providerId(intent.payment_method) !== t.card.stripe_id || await renewing(current.id, intent.id)) return null;
+  try {
+    assertPaymentTerms(current, { gigId: t.gig_id, payerId: a.user_id, payeeId: t.helper_id, amount: a.reserved_cents });
+    assertIntentBinding(current, intent);
+    if (intent.status === 'requires_capture') assertAuthorizedIntent(current, intent);
+  } catch (err) {
+    if (err.code === 'payment_proof_required') return null;
+    throw err;
+  }
+  return { gig, acceptance };
+}
+
+async function assertUnbooked(attemptId, payment, intent) {
+  const proof = await bookingOf(attemptId, payment, intent);
+  if (!proof || proof.gig.payment_id || proof.gig.started_at || proof.gig.status !== 'open'
+      || !['initializing', 'pending', 'canceling', 'canceled'].includes(proof.acceptance.state)
+      || !['authorized', 'canceled'].includes(payment.payment_status)
+      || !['requires_capture', 'canceled'].includes(intent.status)
+      || (payment.payment_status === 'canceled' && intent.status !== 'canceled')) {
+    throw conflict('Task hold needs reconciliation');
+  }
+}
+
 /** What becomes of a booking that nobody allowed: before the work it is undone without a fee and the offer waits again; from the start on a person looks. Asked again until it is through. */
 async function settle(attempt, gig, payment) {
   const { title, helper_id: helper, gig_id: gigId } = attempt.terms_snapshot;
   const money = `$${(attempt.reserved_cents / 100).toFixed(2).replace('.00', '')}`;
-  const booked = gig?.payment_id === payment?.id && ['assigned', 'in_progress', 'completed'].includes(gig?.status);
+  if (!payment?.stripe_payment_intent_id || !gig || !originalTask(attempt)) return 'person';
+  const intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
+  const proof = await bookingOf(attempt.id, payment, intent);
+  if (!proof || proof.gig.payment_id !== gig.payment_id || proof.gig.status !== gig.status
+      || proof.gig.started_at !== gig.started_at || proof.gig.accepted_by !== gig.accepted_by) return 'person';
+  const booked = gig.payment_id === payment.id;
+  if (booked && (gig.accepted_by !== helper || proof.acceptance.state !== 'accepted'
+      || proof.acceptance.payment_id !== payment.id || !['assigned', 'in_progress', 'completed'].includes(gig.status))) return 'person';
   if (booked && (gig.status !== 'assigned' || gig.started_at)) {
     await tell(attempt.user_id, gigId, { key: `task-watchman:${attempt.id}:poster`, title: `Our mistake: ${title}`, body: `I booked ${attempt.terms_snapshot.helper_name} in a way you hadn’t allowed. The work has begun, so a person at Pantopus looks at it now and writes to you.` });
     return 'person';
   }
-  if (booked) await undo(gig);
-  else if (payment?.payment_status === 'authorized') {
-    const intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
-    if (intent.status === 'requires_capture') await require('../../../stripe/stripeService').cancelAuthorization(payment.id);
+  if (booked) {
+    if (payment.payment_status !== 'authorized' || intent.status !== 'requires_capture') return 'person';
+    if (!await undo(gig, attempt, payment)) return 'person';
+  } else {
+    if (gig.payment_id || gig.status !== 'open' || proof.acceptance.state === 'accepted'
+        || !['authorized', 'canceled'].includes(payment.payment_status)
+        || !['requires_capture', 'canceled'].includes(intent.status)) return 'person';
+    await require('../../../stripe/stripeService').cancelAuthorization(payment.id, { askStripe: true, expectedTaskAttempt: attempt.id });
     const { error } = await supabaseAdmin.rpc('close_task_checkout', { p_acceptance_id: attempt.terms_snapshot.acceptance_id });
     if (error) throw new Error(error.message);
   }
+  const [ended] = await rows(supabaseAdmin.from('Payment').select(PAYMENT).eq('id', payment.id), 'Released payment');
+  const final = await stripe.paymentIntents.retrieve(intent.id);
+  const after = await bookingOf(attempt.id, ended, final);
+  if (final.status !== 'canceled' || ended?.payment_status !== 'canceled' || !after
+      || after.gig.payment_id || after.gig.started_at || after.gig.status !== 'open'
+      || (!booked && after.acceptance.state !== 'canceled')) return 'person';
   await tell(attempt.user_id, gigId, { key: `task-watchman:${attempt.id}:poster`, title: `Our mistake: ${title}`, body: `I held ${money} on your card${booked ? ` and booked ${attempt.terms_snapshot.helper_name}` : ''} in a way you hadn’t allowed. It’s undone, and you aren’t charged. I’ve stopped booking by myself.` });
   if (booked) await tell(helper, gigId, { key: `task-watchman:${attempt.id}:helper`, title: `This booking was our mistake: ${title}`, body: 'It’s canceled, and your offer still stands. We’re sorry.' });
   return 'undone';
 }
-async function undo(gig) {
+async function undo(gig, attempt, payment) {
   const stops = require('../../gigStopService');
   const crypto = require('crypto');
   const seen = await stops.preview({ gigId: gig.id, actorId: gig.user_id, action: 'reopen_bidding' });
   if (!seen.eligible) throw new Error(`It can’t be ended now: ${seen.unavailableReason}`);
+  const terms = seen.terms;
+  if (terms?.paymentId !== payment.id || terms.ownerId !== attempt.user_id || terms.workerId !== gig.accepted_by
+      || terms.acceptedBidId !== attempt.provider_ref || terms.amountCents !== attempt.reserved_cents
+      || terms.policyFeeCents !== 0 || seen.activeRequestId) return false;
+  const intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
+  const proof = await bookingOf(attempt.id, payment, intent);
+  if (!proof || intent.status !== 'requires_capture' || proof.gig.payment_id !== payment.id
+      || proof.gig.status !== 'assigned' || proof.gig.started_at || proof.gig.accepted_by !== gig.accepted_by
+      || proof.acceptance.state !== 'accepted' || proof.acceptance.payment_id !== payment.id) return false;
   const done = await stops.execute({ gigId: gig.id, actorId: gig.user_id, action: 'reopen_bidding', sessionScope: crypto.randomBytes(32).toString('hex'), requestId: crypto.randomUUID(), expectedTerms: seen.terms, reason: null, rollbackMode: 'payment_setup_aborted' });
   if (done.status !== 'completed') throw new Error('Its hold isn’t let go yet');
+  return true;
 }
 
 const FIELDS = '*';
@@ -243,7 +348,12 @@ async function finish(attempt) {
   if (attempt.events.some((one) => ['undone', 'person'].includes(one.did))) return;
   const { payment, gig, skip } = await judge(attempt, Date.now());
   if (skip) return;
-  await mark(attempt, await settle(attempt, gig, payment), {});
+  let outcome;
+  try { outcome = await settle(attempt, gig, payment); } catch (err) {
+    if (err.code !== 'payment_proof_required') throw err;
+    outcome = 'person';
+  }
+  await mark(attempt, outcome, {});
 }
 
 /** Right after a booking. */
@@ -264,10 +374,11 @@ async function watch(now = Date.now()) {
     done.looked += 1;
     try { if (await check(attempt, now) === 'stopped') done.stopped += 1; } catch (err) { logger.error('deals.booking_not_checked', { attemptId: attempt.id, error: err.message }); }
   }
-  for (const customer of new Set(some.filter((one) => ms(one.reserved_at) > now - 8 * 24 * HOUR).map((one) => one.terms_snapshot.card.customer_id))) {
+  for (const customer of new Set(some.filter((one) => ms(one.reserved_at) > now - 8 * 24 * HOUR).map((one) => one.terms_snapshot?.card?.customer_id).filter(Boolean))) {
     try {
       for await (const intent of stripe.paymentIntents.list({ customer, created: { gte: Math.floor((now - 8 * 24 * HOUR) / 1000) }, limit: 100 })) {
-        if (!intent.metadata?.agent_attempt_id || !intent.metadata.gig_id || intent.status !== 'requires_capture' || intent.created * 1000 > now - GONE_WITHIN) continue;
+        if (!intent.metadata?.agent_attempt_id || !intent.metadata.gig_id || intent.metadata.type
+            || intent.metadata.booking_id || intent.metadata.listing_id || intent.metadata.offer_id || intent.status !== 'requires_capture' || intent.created * 1000 > now - GONE_WITHIN) continue;
         const [known] = await rows(supabaseAdmin.from('Payment').select('id').eq('stripe_payment_intent_id', intent.id), 'The payment');
         if (known) continue;
         const [attempt] = await rows(read().eq('id', intent.metadata.agent_attempt_id), 'The booking');
@@ -275,17 +386,13 @@ async function watch(now = Date.now()) {
         if (attempt?.terms_snapshot?.gig_id === intent.metadata.gig_id && attempt.events.some(event => event.did === 'theirs')) continue;
         // A renewal replaces the payment's intent before releasing the original. The renewal worker owns
         // that release. Its receipt can also finish between listing the holds and reading this payment.
-        const [renewed] = await rows(supabaseAdmin.from('GigLegacyAuthorization')
-          .select('id, payment:Payment!inner(gig_id, metadata)')
-          .eq('renews_intent_id', intent.id).in('renewal_state', ['trying', 'stands', 'ending', 'done'])
-          .eq('payment.gig_id', intent.metadata.gig_id).limit(1), 'The renewed hold');
-        const metadata = renewed?.payment?.metadata;
-        if (metadata?.was_automatic === intent.metadata.agent_attempt_id || metadata?.agent_attempt_id === intent.metadata.agent_attempt_id) continue;
-        await turnOff('NOT_RECORDED');
-        done.stopped += 1;
-        await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `task-watchman:${intent.id}` });
-        await require('../../adminAlerts').notifyHoldsStopped({ offerId: null, why: FAULTS.NOT_RECORDED });
-        if (intent.metadata.payer_id) await tell(intent.metadata.payer_id, intent.metadata.gig_id, { key: `task-watchman:${intent.id}:poster`, title: 'Our mistake: a hold on your card', body: `I held $${(intent.amount / 100).toFixed(2).replace('.00', '')} on your card and lost track of it. It’s let go, and you aren’t charged. I’ve stopped booking by myself.` });
+        if (await renewing(attempt?.payment_id, intent.id)) continue;
+        // A missing local record leaves no authoritative payment to cancel.
+        // The interrupted-booking sweep owns recovery. Recheck before escalating.
+        const fresh = await stripe.paymentIntents.retrieve(intent.id);
+        if (fresh.status !== 'requires_capture' || fresh.id !== intent.id || providerId(fresh.customer) !== customer) continue;
+        const [recorded] = await rows(supabaseAdmin.from('Payment').select('id').eq('stripe_payment_intent_id', intent.id), 'Payment recovery');
+        if (!recorded && !await renewing(attempt?.payment_id, intent.id)) await reviewHold(intent.id);
       }
     } catch (err) { logger.error('deals.holds_for_tasks_not_listed', { error: err.message }); }
   }
@@ -313,4 +420,4 @@ async function lookedAt(attemptId, adminId, sentence) {
   return true;
 }
 
-module.exports = { look, settleStops, watch, list, lookedAt, faultsOf, inHours, FAULTS };
+module.exports = { assertUnbooked, look, settleStops, watch, list, lookedAt, faultsOf, inHours, FAULTS };

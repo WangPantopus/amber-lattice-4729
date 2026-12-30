@@ -297,7 +297,10 @@ async function after({ booked, attempt, why }) {
 /** Held, and it may not stay. Stripe's yes to letting it go frees the money and the offer; until then sweep tries again. */
 async function letItGo(attempt) {
   const may = await rpc('release_task_hold', { p_attempt_id: attempt.id });
-  if (may.go) await stripeService.cancelAuthorization(may.payment_id);
+  if (may.go) {
+    if (!attempt.payment_id || may.payment_id !== attempt.payment_id) throw new Error('Task hold changed');
+    await stripeService.cancelAuthorization(may.payment_id, { askStripe: true, expectedTaskAttempt: attempt.id });
+  }
   if (may.why !== 'BOOKED') await rpc('close_task_checkout', { p_acceptance_id: attempt.terms_snapshot.acceptance_id });
 }
 

@@ -74,7 +74,11 @@ data class CatalogModifierOptionDto(
     val id: String,
     val name: String = "",
     @Json(name = "price_delta_cents") val priceDeltaCents: Int? = null,
-)
+    /** This one is sold out, the rest of the item isn't. Never sent with an item's form: the server keeps the mark. */
+    @Json(name = "sold_out") val soldOut: Boolean? = null,
+) {
+    val isLeft: Boolean get() = soldOut != true
+}
 
 /** One line of a bag, as `orders/preview` and `orders` take it. */
 @JsonClass(generateAdapter = true)
@@ -217,6 +221,8 @@ data class OrderPreviewDto(
     @Json(name = "cancel_line") val cancelLine: String? = null,
     /** What happens with their money, until when the shop answers and whether they can cancel; null from an older server. */
     @Json(name = "before_you_pay") val beforeYouPay: OrderBeforeYouPayDto? = null,
+    /** Only while a batch is in the bag: when all of it can be picked up. */
+    @Json(name = "pickup_window") val pickupWindow: PickupWindowDto? = null,
 )
 
 /** The server's words beside the bag's button. */

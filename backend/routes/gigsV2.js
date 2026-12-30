@@ -18,7 +18,7 @@ const { isDeepStrictEqual } = require('node:util');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const { onBusinessSide } = require('../services/chatBusinessAccess');
-const { sideOf, tellPoster, releasedGig } = require('../services/gigSides');
+const { sideOf, tellPoster, releasedGig, releasedGigs, onlyReleasedGigs } = require('../services/gigSides');
 const logger = require('../utils/logger');
 const stripeService = require('../stripe/stripeService');
 const blockService = require('../services/blockService');
@@ -243,11 +243,8 @@ router.post('/:gigId/share-status', verifyToken, async (req, res) => {
   try {
     const { gigId } = req.params;
     const userId = req.user.id;
-    const { data: gig, error: gigErr } = await supabaseAdmin
-      .from('Gig')
-      .select('id, user_id, accepted_by, status_share_token, status_share_expires_at')
-      .eq('id', gigId)
-      .maybeSingle();
+    const { data: gig, error: gigErr } = await releasedGig(gigId,
+      'id, user_id, accepted_by, status_share_token, status_share_expires_at');
 
     if (gigErr) return res.status(503).json({ error: 'Task sharing is temporarily unavailable' });
     if (!gig) return res.status(404).json({ error: 'Gig not found' });
@@ -258,7 +255,8 @@ router.post('/:gigId/share-status', verifyToken, async (req, res) => {
 
     const token = crypto.randomBytes(16).toString('hex');
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-    let update = supabaseAdmin.from('Gig').update({ status_share_token: token, status_share_expires_at: expiresAt }).eq('id', gigId);
+    let update = onlyReleasedGigs(supabaseAdmin.from('Gig')
+      .update({ status_share_token: token, status_share_expires_at: expiresAt }).eq('id', gigId));
     // A delayed command cannot replace another work relationship or newer link.
     for (const field of ['user_id', 'accepted_by', 'status_share_token', 'status_share_expires_at']) {
       update = gig[field] == null ? update.is(field, null) : update.eq(field, gig[field]);
@@ -306,7 +304,7 @@ router.get('/status/:token', async (req, res) => {
     const { token } = req.params;
     if (!/^[a-f0-9]{32}$/.test(token)) return res.status(404).json({ error: 'Not found' });
     const columns = 'id, title, status, helper_eta_minutes, helper_location_updated_at, updated_at, status_share_expires_at, accepted_by, accepted_at, urgent_details';
-    const { data: gig, error: gigErr } = await supabaseAdmin.from('Gig').select(columns).eq('status_share_token', token).maybeSingle();
+    const { data: gig, error: gigErr } = await releasedGigs(columns).eq('status_share_token', token).maybeSingle();
     if (gigErr) return res.status(503).json({ error: 'Status is temporarily unavailable' });
     if (!gig) return res.status(404).json({ error: 'Not found' });
     const live = task => ['open', 'assigned', 'in_progress'].includes(task.status)
@@ -324,7 +322,7 @@ router.get('/status/:token', async (req, res) => {
         ? serializeTaskPerson(helper).displayName
         : helper?.first_name || null;
     }
-    const { data: current, error: currentErr } = await supabaseAdmin.from('Gig').select(columns).eq('id', gig.id).eq('status_share_token', token).maybeSingle();
+    const { data: current, error: currentErr } = await releasedGigs(columns).eq('id', gig.id).eq('status_share_token', token).maybeSingle();
     if (currentErr) return res.status(503).json({ error: 'Status is temporarily unavailable' });
     if (!current || current.accepted_by !== gig.accepted_by || current.accepted_at !== gig.accepted_at || !live(current)) {
       return res.status(404).json({ error: 'Status link expired or unavailable' });
