@@ -10,20 +10,20 @@ ALTER TABLE public."HelperPreference"
   ADD COLUMN urgent_revision bigint NOT NULL DEFAULT 0,
   ADD COLUMN urgent_started_at timestamptz,
   ADD COLUMN urgent_until timestamptz,
-  ADD COLUMN urgent_home_id uuid REFERENCES public."Home"(id) ON DELETE SET NULL,
+  ADD COLUMN urgent_occupancy_id uuid REFERENCES public."HomeOccupancy"(id) ON DELETE SET NULL,
   ADD COLUMN urgent_membership_version uuid,
   ADD COLUMN urgent_radius_miles numeric(4,1),
   ADD COLUMN urgent_categories text[] NOT NULL DEFAULT '{}',
   ADD COLUMN urgent_channels text[] NOT NULL DEFAULT '{}',
   ADD CONSTRAINT helper_urgent_window CHECK (
     urgent_revision >= 0 AND (
-      (urgent_started_at IS NULL AND urgent_until IS NULL AND urgent_home_id IS NULL
+      (urgent_started_at IS NULL AND urgent_until IS NULL AND urgent_occupancy_id IS NULL
        AND urgent_membership_version IS NULL AND urgent_radius_miles IS NULL AND cardinality(urgent_categories) = 0
        AND cardinality(urgent_channels) = 0)
       OR
       (NOT paused AND urgent_started_at IS NOT NULL AND urgent_until IS NOT NULL
        AND urgent_until > urgent_started_at AND urgent_until <= urgent_started_at + interval '2 hours'
-       AND urgent_home_id IS NOT NULL AND urgent_membership_version IS NOT NULL
+       AND urgent_occupancy_id IS NOT NULL AND urgent_membership_version IS NOT NULL
        AND urgent_radius_miles IS NOT NULL
        AND urgent_radius_miles BETWEEN 0.5 AND 25
        AND cardinality(urgent_categories) BETWEEN 1 AND 8
@@ -31,8 +31,8 @@ ALTER TABLE public."HelperPreference"
     )
   );
 
-CREATE INDEX helper_urgent_home_idx ON public."HelperPreference" (urgent_home_id)
-  WHERE urgent_home_id IS NOT NULL;
+CREATE INDEX helper_urgent_occupancy_idx ON public."HelperPreference" (urgent_occupancy_id)
+  WHERE urgent_occupancy_id IS NOT NULL;
 
 -- An old client's general pause must also stop the urgent window. Clearing
 -- pause must never resurrect it. Invalidate a pending start even when empty.
@@ -40,11 +40,11 @@ CREATE FUNCTION public.stop_urgent_helper_window() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 BEGIN
   IF (NEW.paused AND NOT OLD.paused)
-      OR (OLD.urgent_home_id IS NOT NULL AND NEW.urgent_home_id IS NULL) THEN
+      OR (OLD.urgent_occupancy_id IS NOT NULL AND NEW.urgent_occupancy_id IS NULL) THEN
     NEW.urgent_revision := OLD.urgent_revision + 1;
     NEW.urgent_started_at := NULL;
     NEW.urgent_until := NULL;
-    NEW.urgent_home_id := NULL;
+    NEW.urgent_occupancy_id := NULL;
     NEW.urgent_membership_version := NULL;
     NEW.urgent_radius_miles := NULL;
     NEW.urgent_categories := '{}';
@@ -56,7 +56,7 @@ $$;
 REVOKE ALL ON FUNCTION public.stop_urgent_helper_window() FROM PUBLIC, anon, authenticated;
 
 CREATE TRIGGER stop_urgent_helper_window_trg
-  BEFORE UPDATE OF paused, urgent_home_id ON public."HelperPreference"
+  BEFORE UPDATE OF paused, urgent_occupancy_id ON public."HelperPreference"
   FOR EACH ROW EXECUTE FUNCTION public.stop_urgent_helper_window();
 
 -- One absolute end, never a duration that a retry could extend. NULL means
@@ -71,6 +71,7 @@ LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = '' SET lock_timeout
 DECLARE
   v_now timestamptz;
   v_revision bigint;
+  v_occupancy_id uuid;
   v_paused boolean;
 BEGIN
   IF p_user_id IS NULL OR p_expected_revision IS NULL OR p_expected_revision < 0
@@ -99,31 +100,32 @@ BEGIN
   IF NOT FOUND OR v_revision <> p_expected_revision THEN RETURN NULL; END IF;
 
   v_now := clock_timestamp();
-  IF p_enabled AND (v_paused OR p_until <= v_now OR p_until > v_now + interval '2 hours'
-      OR NOT EXISTS (
-        SELECT FROM public."HomeOccupancy" AS ho
-        WHERE ho.user_id = p_user_id AND ho.home_id = p_home_id AND ho.is_active
-          AND ho.membership_version = p_membership_version
-          AND ho.verification_status = 'verified'
-          AND coalesce(ho.verification_source, '') NOT IN ('household','claim')
-          AND coalesce(ho.age_band::text, 'adult') = 'adult'
-          AND coalesce(ho.role_base::text, ho.role::text) IN
-            ('owner','admin','property_manager','manager','tenant','renter','lease_resident','roommate','family','member')
-          AND (ho.start_at IS NULL OR ho.start_at <= v_now)
-          AND (ho.access_start_at IS NULL OR ho.access_start_at <= v_now)
-          AND (ho.end_at IS NULL OR ho.end_at >= p_until)
-          AND (ho.access_end_at IS NULL OR ho.access_end_at >= p_until)
-          AND (ho.verification_expires_at IS NULL OR ho.verification_expires_at >= p_until)
-        FOR SHARE OF ho
-      )) THEN RETURN NULL; END IF;
-
-  -- A verification change may have held the row until after the chosen cutoff.
-  IF p_enabled AND p_until <= clock_timestamp() THEN RETURN NULL; END IF;
+  IF p_enabled THEN
+    IF v_paused OR p_until <= v_now OR p_until > v_now + interval '2 hours' THEN RETURN NULL; END IF;
+    -- Bind only the consenting resident's grant. No independent reference to
+    -- the home survives deletion of this occupancy. Never wait behind a
+    -- grant change while holding the preference row.
+    SELECT ho.id INTO v_occupancy_id FROM public."HomeOccupancy" AS ho
+      WHERE ho.user_id = p_user_id AND ho.home_id = p_home_id AND ho.is_active
+        AND ho.membership_version = p_membership_version
+        AND ho.verification_status = 'verified'
+        AND coalesce(ho.verification_source, '') NOT IN ('household','claim')
+        AND coalesce(ho.age_band::text, 'adult') = 'adult'
+        AND coalesce(ho.role_base::text, ho.role::text) IN
+          ('owner','admin','property_manager','manager','tenant','renter','lease_resident','roommate','family','member')
+        AND (ho.start_at IS NULL OR ho.start_at <= v_now)
+        AND (ho.access_start_at IS NULL OR ho.access_start_at <= v_now)
+        AND (ho.end_at IS NULL OR ho.end_at >= p_until)
+        AND (ho.access_end_at IS NULL OR ho.access_end_at >= p_until)
+        AND (ho.verification_expires_at IS NULL OR ho.verification_expires_at >= p_until)
+      FOR SHARE OF ho NOWAIT;
+    IF NOT FOUND OR p_until <= clock_timestamp() THEN RETURN NULL; END IF;
+  END IF;
 
   UPDATE public."HelperPreference" AS h
     SET urgent_revision = v_revision + 1,
         urgent_started_at = CASE WHEN p_enabled THEN v_now END,
-        urgent_until = p_until, urgent_home_id = p_home_id,
+        urgent_until = p_until, urgent_occupancy_id = v_occupancy_id,
         urgent_membership_version = p_membership_version,
         urgent_radius_miles = p_radius_miles,
         urgent_categories = coalesce(p_categories, '{}'),
