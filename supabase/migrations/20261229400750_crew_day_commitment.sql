@@ -65,6 +65,7 @@ DECLARE
   now_at timestamptz;
   latest jsonb;
   claim jsonb;
+  ended jsonb;
 BEGIN
   IF current_setting('transaction_isolation') <> 'read committed'
      OR p_booking IS NULL OR p_updated_at IS NULL OR p_mark IS NULL
@@ -80,6 +81,16 @@ BEGIN
      OR b.proposal->'claim' IS NOT NULL OR b.extra->'claim' IS NOT NULL
      OR b.proposal->'walk_unsure' IS NOT NULL THEN RETURN 'changed'; END IF;
 
+  -- The settler keeps the marks of a released attempt for late replies.
+  -- Only a new mark can take its place. Keep unrelated proposal and extra data.
+  ended := (CASE WHEN p_extra IS NULL THEN b.proposal ELSE b.extra END)->'claim_ended';
+  IF ended IS NOT NULL THEN
+    IF ended->>'became' IS DISTINCT FROM 'given_back'
+       OR jsonb_typeof(ended->'marks') IS DISTINCT FROM 'array'
+       OR ended->'marks' = '[]'::jsonb THEN RETURN 'unknown'; END IF;
+    IF (ended->'marks') ? p_mark::text THEN RETURN 'changed'; END IF;
+  END IF;
+
   latest := public.crew_day_commitment_inputs();
   now_at := clock_timestamp();
   IF latest->>'revision' IS DISTINCT FROM p_inputs->>'revision' THEN RETURN 'changed'; END IF;
@@ -94,7 +105,7 @@ BEGIN
        OR b.price_cents IS DISTINCT FROM p_cents OR b.quote_expires_at IS NULL OR b.quote_expires_at <= now_at
        OR coalesce(jsonb_array_length(b.extra->'holds'), 0) <> 0 THEN RETURN 'changed'; END IF;
     UPDATE public."CrewDayBooking"
-       SET proposal = coalesce(b.proposal, '{}'::jsonb) || jsonb_build_object('claim', claim), updated_at = now_at
+       SET proposal = (coalesce(b.proposal, '{}'::jsonb) - 'claim_ended') || jsonb_build_object('claim', claim), updated_at = now_at
      WHERE id = b.id;
   ELSE
     IF b.status NOT IN ('booked','on_the_way') OR b.extra->>'status' IS DISTINCT FROM 'open'
@@ -103,7 +114,7 @@ BEGIN
        OR b.extra->'total_cents' IS DISTINCT FROM to_jsonb(b.price_cents::bigint + p_cents)
        OR NOT coalesce((b.extra->>'expires_at')::timestamptz > now_at, false) THEN RETURN 'changed'; END IF;
     UPDATE public."CrewDayBooking"
-       SET extra = b.extra || jsonb_build_object('claim', claim), updated_at = now_at
+       SET extra = (b.extra - 'claim_ended') || jsonb_build_object('claim', claim), updated_at = now_at
      WHERE id = b.id;
   END IF;
   RETURN 'claimed';
