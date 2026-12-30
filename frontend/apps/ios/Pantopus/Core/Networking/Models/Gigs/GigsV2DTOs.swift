@@ -59,6 +59,7 @@ public struct GigScoredOfferDTO: Decodable, Sendable, Hashable, Identifiable {
     public let status: String?
     public let createdAt: String?
     public let bidder: GigCreator?
+    public let bidderVerifiedHome: Bool?
     public let bidderIsNew: Bool?
     /// 0–100 composite from `services/offerScoringService`.
     public let matchScore: Double?
@@ -77,6 +78,7 @@ public struct GigScoredOfferDTO: Decodable, Sendable, Hashable, Identifiable {
         case matchRank = "match_rank"
         case isRecommended = "is_recommended"
         case trustCapsule = "trust_capsule"
+        case bidderVerifiedHome = "bidder_verified_home"
         case bidderIsNew = "bidder_is_new"
     }
 
@@ -91,6 +93,7 @@ public struct GigScoredOfferDTO: Decodable, Sendable, Hashable, Identifiable {
         status: String? = nil,
         createdAt: String? = nil,
         bidder: GigCreator? = nil,
+        bidderVerifiedHome: Bool? = nil,
         bidderIsNew: Bool? = nil,
         matchScore: Double? = nil,
         matchRank: Int? = nil,
@@ -107,6 +110,7 @@ public struct GigScoredOfferDTO: Decodable, Sendable, Hashable, Identifiable {
         self.status = status
         self.createdAt = createdAt
         self.bidder = bidder
+        self.bidderVerifiedHome = bidderVerifiedHome
         self.bidderIsNew = bidderIsNew
         self.matchScore = matchScore
         self.matchRank = matchRank
@@ -127,6 +131,7 @@ public struct GigScoredOfferDTO: Decodable, Sendable, Hashable, Identifiable {
             message: message,
             createdAt: createdAt,
             bidder: bidder,
+            bidderVerifiedHome: bidderVerifiedHome,
             bidderIsNew: bidderIsNew
         )
     }
@@ -210,20 +215,14 @@ public struct GigOfferRanking: Sendable, Hashable {
         return gigsCompleted == 0 ? "New here" : "\(gigsCompleted) completed job\(gigsCompleted == 1 ? "" : "s")"
     }
 
-    private func reviews(star: Bool) -> String? {
+    var reviews: (average: String, count: Int)? {
         guard let reviewCount, reviewCount > 0, let averageRating, (1...5).contains(averageRating) else { return nil }
-        let rating = String(format: "%.1f", averageRating)
-        return "\(rating)\(star ? "★" : "") · \(reviewCount) review\(reviewCount == 1 ? "" : "s")"
-    }
-
-    /// The shared read-only row supplies its own star. Never use that row for a badge or count alone.
-    var ratingLine: String? {
-        guard let reviews = reviews(star: false) else { return nil }
-        return [reviews, completedLine].compactMap { $0 }.joined(separator: " · ")
+        return (String(format: "%.1f", averageRating), reviewCount)
     }
 
     public var trustLine: String? {
-        let parts = [completedLine, reviews(star: true)].compactMap { $0 }
+        let reviewLine = reviews.map { "\($0.average)★ · \($0.count) review\($0.count == 1 ? "" : "s")" }
+        let parts = [completedLine, reviewLine].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
