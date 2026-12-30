@@ -20,11 +20,19 @@ const orders = require('../services/businessCommerce/orders');
 const orderEvents = require('../services/businessCommerce/orderEvents');
 const guestProof = require('../services/guestProof');
 
-const router = express.Router();
-router.use(verifyToken, requireAdmin);
 
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/;
 const refuse = (res, status, code, error) => res.status(status).json({ error, code });
+
+/** requireAdmin remembers a role for up to a minute. Somebody who just lost it does nothing here: it is read again for each request. */
+async function stillAdmin(req, res, next) {
+  const { data, error } = await supabaseAdmin.from('User').select('role').eq('id', req.user.id).maybeSingle();
+  if (error) return refuse(res, 503, 'UNAVAILABLE', "We couldn't check your access. Please try again.");
+  return data?.role === 'admin' ? next() : refuse(res, 403, 'FORBIDDEN', 'Platform admin access required');
+}
+
+const router = express.Router();
+router.use(verifyToken, requireAdmin, stillAdmin);
 
 router.post('/:orderId/pickup-recovery', async (req, res) => {
   try {
