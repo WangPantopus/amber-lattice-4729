@@ -484,6 +484,7 @@ async function crewDay(dayId, userId) {
   const [rowsOf, facts, reader] = await Promise.all([store.bookingsByDay([day.id]), factsOf(day), accessFor(day, userId)]);
   const rows = rowsOf.get(String(day.id)).filter((b) => !rules.asking(b));
   const known = reader.seesMoney ? await money.sharesOf(day, rows) : null;
+  const off = pilot.calledOff(day);
   const homes = await Promise.all(rows.map((b, i) => crewHome(b, i, day, reader, { share: known?.shares.get(String(b.id)) })));
   const homeOf = new Map(homes.map((h) => [h.id, h]));
   const dates = [...new Set([day.service_date, ...rows.filter((b) => isCommitted(b) && b.status !== 'new_dates').map((b) => b.service_date)])].sort();
@@ -494,7 +495,8 @@ async function crewDay(dayId, userId) {
   const walk = await walkUp.look(day);
   return {
     ...offer(day), ...dayCard(day, rows), walk_ups: walkUp.crewView(day, reader.canEdit), business_user_id: day.business_user_id, crew: store.publicCrew(facts), can_edit: reader.canEdit, on_route: reader.onRoute, manager_phone: managerPhone,
-    editable_fields: reader.canEdit ? days.editableFields(day) : [], center: { latitude: day.center_latitude, longitude: day.center_longitude }, radius_m: day.radius_m,
+    // Pantopus called this day off: there is nothing left to share, change or call off.
+    editable_fields: reader.canEdit && !off ? days.editableFields(day) : [], center: { latitude: day.center_latitude, longitude: day.center_longitude }, radius_m: day.radius_m,
     show_count: day.show_count, discoverable: day.discoverable, minutes_per_home: day.minutes_per_home, busy: day.busy, tax_rate_bp: day.tax_rate_bp, not_taxed: day.pilot?.not_taxed === true, tax_text: days.taxText(day),
     assigned_user_ids: day.assigned_user_ids, price_options: day.price_options, add_ons: day.add_ons, repeat_of: day.repeat_of,
     money: known ? await money.summary(day, rows, known) : null,
@@ -505,7 +507,7 @@ async function crewDay(dayId, userId) {
     can: { confirm_early: reader.canEdit && day.status === 'open' && !day.confirmed_at && taken > 0, open: reader.canEdit && pilot.mayOpen(routes, day) && ['draft', 'declined', 'awaiting_crew'].includes(day.status),
       // In the pilot rain moves a day only to the rain date it has (./pilot.js); one home by itself can always be offered another day.
       move: reader.canEdit && Boolean(day.confirmed_at) && (!pilot.binds(day) || Boolean(day.pilot?.rain_date)) && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at), message_all: reader.canEdit && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status)),
-      cancel: reader.canEdit && Boolean(words.callOff(day, rows)), repeat: reader.canEdit && ['done', 'cancelled', 'open', 'in_progress'].includes(day.status), share: ['open'].includes(day.status) },
+      cancel: reader.canEdit && !off && Boolean(words.callOff(day, rows)), repeat: reader.canEdit && ['done', 'cancelled', 'open', 'in_progress'].includes(day.status), share: ['open'].includes(day.status) && !off },
     cancel_text: words.callOff(day, rows), paid_routes: paid, pilot: { ...pilot.view(day.business_user_id, day), ...(reader.canEdit && !['done', 'cancelled'].includes(day.status) ? { weeks_taken: await weeksTaken(day.business_user_id, day.id) } : {}) }, address_note_text: reader.canEdit || reader.onRoute ? people.NOTE : null, running_late: reader.canEdit || reader.onRoute ? late.preview(day, rows) : null, rain_check: reader.canEdit ? await rainCheck(day) : null,
     // What a home reads of it now, for the crew's preview.
     public_standing: day.status === 'open' ? standingForNew(day, rows) : null,
