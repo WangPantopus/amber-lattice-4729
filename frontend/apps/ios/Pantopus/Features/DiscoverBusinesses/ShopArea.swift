@@ -130,9 +130,9 @@ struct ShopAreaButton: View {
             if let picker {
                 FeedLocationSwitcherSheet(viewModel: picker)
                     .safeAreaInset(edge: .bottom, spacing: 0) { ShopAreaSearch(picker: picker) }
-                    // A list has no height of its own.
-                    .frame(idealHeight: 560)
-                    .presentationDetentsFittingContentOnIPad([.large])
+                    // A plain sheet, which the list fills: in one sized to its content the search box stood in the middle on
+                    // an iPad.
+                    .sheetLeavesScreenColumn()
             }
         }
     }
