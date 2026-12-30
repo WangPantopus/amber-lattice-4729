@@ -73,16 +73,24 @@ function etaInstant(value, field) {
   return at.toUTC();
 }
 
+/** So much too early a crew waits at the door. More of it is another time, and the home is asked. */
+const EARLY_MINUTES = 15;
 /** POST /bookings/:id/on-the-way { eta_start, eta_end }: tells the household; a later call moves the time. */
 async function onTheWay(bookingId, userId, body = {}) {
   const { booking, day } = await onItsDay(bookingId, userId);
-  const start = etaInstant(body.eta_start, 'eta_start');
-  const end = etaInstant(body.eta_end, 'eta_end');
+  let start = etaInstant(body.eta_start, 'eta_start');
+  let end = etaInstant(body.eta_end, 'eta_end');
   if (end <= start || end.diff(start, 'hours').hours > 4) throw invalid('Give a window of up to four hours.', 'eta_end');
   if (rules.skipped(booking)) throw new CrewDayError(409, 'ACCESS_NEEDED', 'You skipped this home. Say that there is a way in first.');
-  // On a pilot day nothing later than it agreed to is said for a home: it is asked first (./late.js).
+  // On a pilot day nothing later or earlier than it agreed to is said for a home: it is asked first (./late.js).
   const bound = require('./pilot').binds(day);
   if (bound && start >= rules.localInstant(booking.service_date, booking.window_end, day.timezone)) return require('./late').outsideOnTheWay(booking, day, userId, start, end);
+  const agreed = rules.localInstant(booking.service_date, booking.window_start, day.timezone);
+  if (bound && start < agreed) {
+    if (agreed.diff(start, 'minutes').minutes > EARLY_MINUTES) return require('./late').earlyOnTheWay(booking, day, userId, start, end);
+    // A few minutes early it waits: the home is told the time it agreed to.
+    [start, end] = [agreed, agreed.plus(end.diff(start))];
+  }
   const moved = booking.status === 'on_the_way';
   if (!moved) mustHaveCover(booking, day);
   const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', eta_start: start.toISO(), eta_end: end.toISO(), eta_updated_at: nowIso(),
