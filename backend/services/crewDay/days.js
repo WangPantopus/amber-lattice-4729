@@ -647,7 +647,7 @@ function movedJobs(rows) {
     const [start, end] = [rules.hhmm(from), rules.hhmm(to)];
     const key = `${day.id} ${start} ${end}`;
     if (jobs.has(key)) jobs.get(key).homes += 1;
-    else jobs.set(key, { id, what: day.title, start, end, crew_day_id: day.id, homes: 1 });
+    else jobs.set(key, { id, what: day.title, start, end, crew_day_id: day.id, homes: 1, team: day.assigned_user_ids || [] });
   }
   return [...jobs.values()];
 }
@@ -659,27 +659,29 @@ async function jobsFor(businessUserId, date) {
   const zone = place?.timezone && DateTime.now().setZone(place.timezone).isValid ? place.timezone : rules.DEFAULT_TIMEZONE;
   const from = DateTime.fromISO(date, { zone });
   const [start, end] = [from.toUTC().toISO(), from.plus({ days: 1 }).toUTC().toISO()];
-  const [bookings, asked, days, moved] = await Promise.all([
-    supabaseAdmin.from('Booking').select('id, start_at, end_at').eq('owner_type', 'business').eq('owner_id', businessUserId).in('status', ['pending', 'confirmed'])
-      .lt('start_at', end).gt('end_at', start).order('start_at').limit(100),
+  const [bookings, asked, days, visits] = await Promise.all([
+    // A booking takes the time around it too, as the booking pages count it. One from before that was written down has only its own.
+    supabaseAdmin.from('Booking').select('id, start_at, end_at, guard_start, guard_end').eq('owner_type', 'business').eq('owner_id', businessUserId).in('status', ['pending', 'confirmed'])
+      .or(`and(guard_start.lt.${end},guard_end.gt.${start}),and(guard_start.is.null,start_at.lt.${end},end_at.gt.${start}),and(guard_end.is.null,start_at.lt.${end},end_at.gt.${start})`).order('start_at').limit(100),
     supabaseAdmin.from('Dispatch').select('id, scheduled_start_at, scheduled_end_at').eq('accepted_fulfiller_id', businessUserId).in('status', ['scheduled', 'changed', 'in_motion'])
       .lt('scheduled_start_at', end).gt('scheduled_end_at', start).order('scheduled_start_at').limit(100),
     supabaseAdmin.from('CrewDay').select('id, title, window_start, window_end, assigned_user_ids').eq('business_user_id', businessUserId).eq('kind', 'offer').in('status', ['open', 'in_progress'])
       .eq('service_date', date).order('window_start').limit(100),
-    // Visits that moved here from their Crew Day's own date.
-    supabaseAdmin.from('CrewDayBooking').select('id, window_start, window_end, day:crew_day_id!inner(id, title, service_date, business_user_id)').eq('day.business_user_id', businessUserId)
-      .eq('service_date', date).in('status', ['booked', 'on_the_way']).order('window_start').order('id').limit(100),
+    // Visits that aren't within their Crew Day's own hours: moved here from another date, or to other hours of this one (./busy.js counts the same).
+    require('./clock').everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, window_start, window_end, day:crew_day_id!inner(id, title, service_date, window_start, window_end, assigned_user_ids, business_user_id)').eq('day.business_user_id', businessUserId)
+      .eq('service_date', date).in('status', ['booked', 'on_the_way']), 'jobs_visits'),
   ]);
-  for (const result of [bookings, asked, days, moved]) if (result.error) throw store.unavailable('jobs', result.error);
+  for (const result of [bookings, asked, days]) if (result.error) throw store.unavailable('jobs', result.error);
   const local = (iso, edge) => {
     const at = DateTime.fromISO(iso).setZone(zone);
     return at.toISODate() === date ? at.toFormat('HH:mm') : edge;
   };
   const jobs = [
-    ...bookings.data.map((b) => ({ id: b.id, what: 'Booking', start: local(b.start_at, '00:00'), end: local(b.end_at, '23:59') })),
+    ...bookings.data.map((b) => { const [first, last] = [b.guard_start || b.start_at, b.guard_end || b.end_at]; const around = Date.parse(first) < Date.parse(b.start_at) || Date.parse(last) > Date.parse(b.end_at);
+      return { id: b.id, what: around ? 'Booking, with the time around it' : 'Booking', start: local(first, '00:00'), end: local(last, '23:59') }; }),
     ...asked.data.map((d) => ({ id: d.id, what: 'Accepted request', start: local(d.scheduled_start_at, '00:00'), end: local(d.scheduled_end_at, '23:59') })),
     ...days.data.map((d) => ({ id: d.id, what: d.title, start: rules.hhmm(d.window_start), end: rules.hhmm(d.window_end), team: d.assigned_user_ids || [] })),
-    ...movedJobs(moved.data.filter((b) => b.day.service_date !== date)),
+    ...movedJobs(visits.filter((b) => b.day.service_date !== date || b.window_start < b.day.window_start || b.window_end > b.day.window_end).sort((a, b) => a.window_start.localeCompare(b.window_start))),
   ].filter((job) => job.end > job.start).sort((a, b) => a.start.localeCompare(b.start));
   return { date, timezone: zone, jobs: jobs.map((job) => ({ ...job, time_text: rules.formatWindow(job.start, job.end) })) };
 }
