@@ -289,6 +289,9 @@ export default function ConfirmFlow({
   } | null>(null);
   const writing = useRef(false);
   const releasing = useRef(false);
+  // Releasing the coupon stops being safe as soon as payment starts. The
+  // checkout still belongs to the original session through every retry.
+  const paymentSession = useRef<{ token: string; session: string; guest: boolean } | null>(null);
   const paymentStarted = useRef<string | null>(null);
   const active = useRef(false);
   useEffect(() => {
@@ -296,20 +299,28 @@ export default function ConfirmFlow({
     return () => {
       active.current = false;
       hold.current = null;
+      paymentSession.current = null;
     };
   }, []);
 
   const accountChanged = useCallback(() => {
     hold.current = null;
+    paymentSession.current = null;
     setCheckoutNotice({ title: "Your account changed", message: "Check your booking before trying again." });
   }, []);
 
-  const beginPayment = () => {
-    if (!active.current || releasing.current || !manageToken || checkoutNotice) return false;
-    if (hold.current && (hold.current.session !== authSessionMarker() || !getAuthToken())) {
+  const currentPayment = () => {
+    const saved = paymentSession.current;
+    if (!active.current || !saved || saved.token !== manageToken || checkoutNotice) return false;
+    if (saved.session !== authSessionMarker() || (!saved.guest && !getAuthToken())) {
       accountChanged();
       return false;
     }
+    return true;
+  };
+
+  const beginPayment = () => {
+    if (releasing.current || !currentPayment()) return false;
     // A lost response or bank redirect can still lead to a charge. Never undo
     // that checkout on Back, even if an immediate server read says unpaid.
     paymentStarted.current = manageToken;
@@ -318,9 +329,11 @@ export default function ConfirmFlow({
   };
 
   const confirmPaid = async () => {
-    if (!manageToken) return;
+    // An accepted card retries only the server check. The account can also
+    // change while waiting for either the processor or the server.
+    if (!manageToken || paymentStarted.current !== manageToken || !currentPayment()) return;
     const check = await checkPayment(manageToken);
-    if (!active.current || paymentStarted.current !== manageToken) return;
+    if (paymentStarted.current !== manageToken || !currentPayment()) return;
     if (check.state === "paid" || check.state === "closed") dropPurchase(guestScope);
     if (check.state === "closed") {
       setCheckoutNotice({ title: "This time was let go", message: check.message });
@@ -332,6 +345,7 @@ export default function ConfirmFlow({
 
   const leaveCheckout = async () => {
     if (writing.current || releasing.current || !active.current) return false;
+    if (paymentSession.current && !checkoutNotice && !currentPayment()) return false;
     const saved = hold.current;
     if (!saved) return true;
     hold.current = null;
@@ -477,6 +491,7 @@ export default function ConfirmFlow({
         }
 
         if (paidEnabled && res.clientSecret) {
+          paymentSession.current = { token: res.manageToken, session, guest };
           const version = res.coupon_reservation_version;
           if (paymentStarted.current === res.manageToken) {
             hold.current = null;
