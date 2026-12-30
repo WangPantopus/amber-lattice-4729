@@ -8,6 +8,7 @@ import { apiError, formatCents } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import Gates from './AdminGates';
 import { day, dayOf, isKept, nextReview, today, tomorrow, useKept } from './adminWords';
+import { useShown } from './newest';
 import { Busy, Card, Chip, Field, Problem, Rows, StateCard, TextArea, TextInput, primaryButton, quietButton, secondaryButton, toFirstMissing } from './parts';
 
 type Now = crewDays.AdminCrewDayExposure;
@@ -62,9 +63,9 @@ function Standing({ now, toReview = false }: { now: Now; /** The review stands o
 
 /** Reads it now, every half minute and on coming back: a stop has to show on a page that was left open. */
 function useExposure() {
-  const [now, setNow] = useState<Now | null>(null);
+  const [now, setNow, begin] = useShown<Now | null>(null);
   const [problem, setProblem] = useState('');
-  const load = useCallback(() => crewDays.adminExposure().then((next) => { setNow(next); setProblem(''); }).catch((error) => setProblem(apiError(error).message)), []);
+  const load = useCallback(() => { const turn = begin(); return crewDays.adminExposure().then((next) => { if (turn.show(next)) setProblem(''); }).catch((error) => { if (turn.wanted()) setProblem(apiError(error).message); }); }, [begin]);
   useEffect(() => {
     void load();
     const again = () => { if (document.visibilityState === 'visible') void load(); };
