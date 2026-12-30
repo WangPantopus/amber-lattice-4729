@@ -41,7 +41,7 @@ function sameWatch(one, other) {
   return plain(one.query) === plain(other.query);
 }
 // What a watch on an exact item learned: started again, it begins anew. One for words keeps what it knows.
-const LEARNED = Object.freeze({ told: undefined, telling: undefined, wait: undefined, look: undefined, checked: undefined, until: undefined });
+const LEARNED = Object.freeze({ told: undefined, telling: undefined, wait: undefined, look: undefined, checked: undefined, until: undefined, asked: undefined, asked_at: undefined });
 
 const pause = (least, most) => new Promise((resolve) => { setTimeout(resolve, least + Math.random() * (most - least)); });
 const newRev = () => crypto.randomBytes(6).toString('hex');

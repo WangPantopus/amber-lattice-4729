@@ -6,12 +6,17 @@
  * or a pickup time opens on a day. It tells once and is over then; its owner starts it again by hand.
  *
  * Whether it is so is asked of the bag itself (businessCommerce/orders.preview, which writes nothing), as its owner: so the
- * total is the one their bag would show, tax included, and what they couldn't order is never told of. Something that can't be
- * read is unknown: it changes nothing, and the watch keeps the time it was last checked (`filters.checked`).
+ * total is the one their bag would show, tax included, and what they couldn't order is never told of. A coupon or a reward of
+ * theirs comes off only where a bag asks for it, and this one doesn't. Something that can't be read is unknown: it changes
+ * nothing, and the watch keeps the time it was last checked (`filters.checked`).
+ *
+ * Asking the bag is dear, so first the items, shops and places of a thousand watches are read together. The bag is asked when
+ * something of theirs changed since the last time (`filters.asked`), or some hours after it.
  *
  * It has no point on the map, so nothing that looks for watches around a place ever finds one. The shop is told nothing.
  */
 
+const crypto = require('crypto');
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { readByIds } = require('../businessMoney/shared');
@@ -20,13 +25,21 @@ const { MOST_WATCH_DAYS } = require('./savedSearchWords');
 const { MOST, start, changeExactly } = require('./watchPlaces');
 
 const WISHES = Object.freeze(['stock', 'price', 'pickup']);
-const ITEM_COLUMNS = 'id, business_user_id, name, status, is_orderable, price_cents, modifiers, in_stock, track_inventory, stock_quantity';
+const ITEM_COLUMNS = 'id, business_user_id, name, status, is_orderable, price_cents, modifiers, in_stock, track_inventory, stock_quantity, '
+  + 'fulfillment_modes, prep_minutes, available_at_location_ids';
 // A check that found nothing new is written down at most this often.
 const WRITE_AGAIN_MS = 25 * 60 * 1000;
+// What no row here shows (a block, a payout account) is found by asking again after so long, not all of them in one run.
+const ASK_AGAIN_MS = 6 * 60 * 60 * 1000;
+const SPREAD_MS = 2 * 60 * 60 * 1000;
 const DEFAULT_ZONE = 'America/Los_Angeles';
 const NO_PLACE = Object.freeze({ latitude: null, longitude: null, radius_miles: null, notify_new_matches: true });
 // What of a bag's warnings says that this person can't have it, whatever the hour. That the shop is shut just now doesn't.
 const NEVER = new Set(['UNPUBLISHED_BUSINESS', 'BLOCKED', 'OWN_BUSINESS']);
+
+// These say how things are. A limit (429), a timeout or a fault says nothing.
+const ANSWERS = new Set([400, 403, 404, 409, 410, 422]);
+const isAnswer = (err) => ANSWERS.has(err?.statusCode);
 
 const orders = () => require('../businessCommerce/orders');
 const refused = (message, code) => Object.assign(new Error(message), { status: 400, code });
@@ -34,21 +47,48 @@ const refused = (message, code) => Object.assign(new Error(message), { status: 4
 /** The item's own sheet on its shop's page. Without a `source`: they knew this shop before the watch, so Pantopus didn't find it for them. */
 const itemLink = (username, itemId) => (username ? `/b/${encodeURIComponent(username)}?order=1&item=${itemId}` : null);
 
-/** The items these watches are for, by id. Throws when they can't be read. */
-async function itemsOf(watches) {
-  const rows = await readByIds([...new Set(watches.map((watch) => watch.filters.exact.item))],
-    (ids) => supabaseAdmin.from('BusinessCatalogItem').select(ITEM_COLUMNS).in('id', ids));
-  return new Map(rows.map((row) => [row.id, row]));
+/**
+ * What a page of watches rests on, read together. Throws when it can't be read.
+ * @returns {Promise<(watch: object) => { cant: boolean, mark: string, slots: () => Promise<object> }>} `cant`: the rows rule it out already, without the
+ *   bag. `mark`: what of it the total and the stock come from, so another mark is something new. `slots`: the shop's pickup times, read once for all
+ */
+async function factsOf(watches) {
+  const of = (key) => [...new Set(watches.map((watch) => watch.filters.exact[key]))];
+  const settingsOf = require('../businessCommerce/settings');
+  const [items, shops, places] = await Promise.all([
+    readByIds(of('item'), (ids) => supabaseAdmin.from('BusinessCatalogItem').select(ITEM_COLUMNS).in('id', ids)),
+    readByIds(of('shop'), (ids) => supabaseAdmin.from('BusinessProfile').select('business_user_id, is_published, commerce_settings').in('business_user_id', ids)),
+    readByIds(of('at'), (ids) => supabaseAdmin.from('BusinessLocation').select('id, is_active').in('id', ids)),
+  ]);
+  const itemOf = new Map(items.map((row) => [row.id, row]));
+  const shopOf = new Map(shops.map((row) => [row.business_user_id, { ...row, settings: settingsOf.resolve(row.commerce_settings) }]));
+  const open = new Set(places.filter((row) => row.is_active).map((row) => row.id));
+  const lists = new Map();
+  return ({ filters: { exact } }) => {
+    const item = itemOf.get(exact.item);
+    const shop = shopOf.get(exact.shop);
+    const cant = !item || item.status !== 'active' || item.is_orderable !== true || !storefront.inStock(item)
+      || !shop?.is_published || !shop.settings.ordering_enabled || Boolean(exact.at && !open.has(exact.at))
+      || (exact.wish === 'price' && !(item.price_cents <= exact.cents));
+    return {
+      cant,
+      mark: cant ? null : [item.price_cents, item.modifiers, item.fulfillment_modes, item.prep_minutes, item.available_at_location_ids, shop.commerce_settings],
+      slots: () => {
+        const key = `${exact.shop}:${exact.at}:${item.prep_minutes}`;
+        if (!lists.has(key)) lists.set(key, orders().pickupSlots(exact.shop, { locationId: exact.at, prepMinutes: item.prep_minutes }));
+        return lists.get(key);
+      },
+    };
+  };
 }
 
-/** What the item's own row rules out already, so that the bag is asked only when it may say yes. */
-const cantBe = (exact, row) => !row || row.status !== 'active' || row.is_orderable !== true || !storefront.inStock(row)
-  || (exact.wish === 'price' && !(row.price_cents <= exact.cents));
+const openSlot = ({ days }, day) => days.find((one) => one.date === day)?.slots.find((slot) => slot.available) || null;
+const markOf = (mark) => crypto.createHash('sha1').update(JSON.stringify(mark)).digest('base64url').slice(0, 10);
 
 /**
- * Whether what a watch waits for is so now, for this person.
+ * Whether what a watch waits for is so now, for this person: asked of the bag.
  * @returns {Promise<{ met: boolean, sold_out?: boolean, no?: string, total_text?: string, time_text?: string }>} `no`: why they couldn't order it at all
- * @throws when it can't be read
+ * @throws when it can't be read, or a limit refused to say
  */
 async function look(userId, exact) {
   const bag = {
@@ -57,22 +97,24 @@ async function look(userId, exact) {
   };
   try {
     const { settings } = await require('../businessCommerce/settings').read(exact.shop);
-    const seen = await orders().preview(exact.shop, bag, { id: userId });
+    let slot = null;
+    if (exact.wish === 'pickup') {
+      const { data: item, error } = await supabaseAdmin.from('BusinessCatalogItem').select('prep_minutes').eq('id', exact.item).maybeSingle();
+      if (error) throw new Error(`Failed to read the item: ${error.message}`);
+      slot = openSlot(await orders().pickupSlots(exact.shop, { locationId: exact.at, prepMinutes: item?.prep_minutes }), exact.day);
+    }
+    const seen = await orders().preview(exact.shop, { ...bag, ...(slot ? { scheduled_for_at: slot.start_at, pickup_window_end_at: slot.end_at } : {}) }, { id: userId });
     const stop = seen.warnings.find((warning) => NEVER.has(warning.code));
     const pays = seen.payment_modes_available.prepaid || seen.payment_modes_available.pay_at_pickup;
     if (stop || !settings.ordering_enabled || !pays) return { met: false, no: stop?.message || "This shop isn't taking orders here." };
     if (seen.warnings.some((warning) => warning.code === 'OUT_OF_STOCK')) return { met: false, sold_out: true };
     if (exact.wish === 'price') return { met: seen.total_cents <= exact.cents, total_text: seen.total_text };
     if (exact.wish !== 'pickup') return { met: true, total_text: seen.total_text };
-
-    const { days } = await orders().pickupSlots(exact.shop, { locationId: exact.at, prepMinutes: seen.estimated_prep_minutes });
-    const slot = days.find((day) => day.date === exact.day)?.slots.find((one) => one.available);
-    if (!slot) return { met: false };
-    const then = await orders().preview(exact.shop, { ...bag, scheduled_for_at: slot.start_at, pickup_window_end_at: slot.end_at }, { id: userId });
-    return { met: Boolean(then.scheduled_for_at) && then.warnings.every((warning) => warning.code === 'BUSINESS_CANNOT_RECEIVE'), time_text: then.scheduled_pickup_text };
+    // Only the shop's card payments may still be off: it can be paid at the counter then.
+    return { met: Boolean(slot && seen.scheduled_for_at) && seen.warnings.every((warning) => warning.code === 'BUSINESS_CANNOT_RECEIVE'), time_text: seen.scheduled_pickup_text };
   } catch (err) {
     // The item, an option or the place isn't there any more, or the shop's page is down: that is an answer. Anything else is unread.
-    if (err.statusCode >= 400 && err.statusCode < 500) return { met: false, no: err.message };
+    if (isAnswer(err)) return { met: false, no: err.message };
     throw err;
   }
 }
@@ -94,19 +136,44 @@ async function goOn(watch) {
   return await note(watch, { look: undefined, wait: met || undefined }) || watch;
 }
 
-/** @returns {Promise<boolean>} whether the owner was told. Throws when it couldn't be checked */
-async function tell(watch, row, clock) {
+const restMs = (watch) => ASK_AGAIN_MS + (parseInt(String(watch.id).slice(0, 4), 16) / 0xffff) * SPREAD_MS;
+
+/**
+ * @param {{ cant: boolean, mark: any[], slots: Function }} facts  factsOf's, of this watch
+ * @returns {Promise<boolean>} whether the owner was told. Throws when it couldn't be checked
+ */
+async function tell(watch, facts, clock) {
   const { claim, settle, send, isQuietFor } = require('./shopWatches');
-  const { exact, look: first, wait } = watch.filters;
-  const { met } = cantBe(exact, row) ? { met: false } : await look(watch.user_id, exact);
-  if (!met || first || wait) {
-    await note(watch, { look: undefined, wait: met || undefined });
+  const { exact, look: first, wait, asked, asked_at: askedAt } = watch.filters;
+  let slot = null;
+  if (!facts.cant && exact.wish === 'pickup') {
+    try {
+      slot = openSlot(await facts.slots(), exact.day);
+    } catch (err) {
+      if (!isAnswer(err)) throw err;
+    }
+  }
+  if (facts.cant || (exact.wish === 'pickup' && !slot)) {
+    await note(watch, { look: undefined, wait: undefined, asked: undefined, asked_at: undefined });
     return false;
   }
-  if (await isQuietFor(watch, clock())) {
+  const mark = markOf([facts.mark, slot?.start_at]);
+  // Nothing of it changed since the bag was asked: the answer from then stands.
+  if (!first && asked === mark && clock() - Date.parse(askedAt) < restMs(watch)) {
     await note(watch, {});
     return false;
   }
+  if (!first && !wait && await isQuietFor(watch, clock())) {
+    await note(watch, {});
+    return false;
+  }
+  const { met } = await look(watch.user_id, exact);
+  if (!met || first || wait) {
+    await note(watch, { look: undefined, wait: met || undefined, asked: mark, asked_at: new Date(clock()).toISOString() });
+    return false;
+  }
+  // The night may have begun while it was asked.
+  if (await isQuietFor(watch, clock())) return false;
   const claimed = await claim(watch, clock());
   if (!claimed) return false;
   // Asked once more at the last moment, now that nobody else tells of it.
@@ -156,7 +223,7 @@ async function startItem({ userId, itemId, optionIds = [], locationId = null, wi
     try {
       return await read();
     } catch (err) {
-      if (err.statusCode >= 400 && err.statusCode < 500) throw refused(err.message, 'WATCH_ITEM');
+      if (isAnswer(err)) throw refused(err.message, 'WATCH_ITEM');
       throw err;
     }
   };
@@ -186,4 +253,4 @@ async function startItem({ userId, itemId, optionIds = [], locationId = null, wi
   return { watch, updated };
 }
 
-module.exports = { WISHES, itemLink, itemsOf, look, goOn, tell, startItem };
+module.exports = { WISHES, itemLink, factsOf, look, goOn, tell, startItem };
