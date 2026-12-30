@@ -117,8 +117,14 @@ struct CrewDayCaseAnswer: View {
         problem.returning?.status == "reported"
     }
 
+    /// What a yes asks of the card: after a return visit the visit's own sentence, for a lower price the offer's.
+    private var pay: CrewDayPayDTO? {
+        isBack ? model.visit?.payBeside("answer") : problem.offer?.pay
+    }
+
     private func yes(_ offer: CrewDayProblemDTO.Offer) -> String {
         if isBack { return "It's right now" }
+        if let pay { return pay.button }
         guard offer.kind == "lower_price", let total = offer.totalCents else { return "Yes, come back" }
         return total == 0 ? "Agree, I pay nothing" : "Agree to \(CrewDayMoney.text(total)) in all"
     }
@@ -128,8 +134,10 @@ struct CrewDayCaseAnswer: View {
         if can?.answer == true || can?.help == true || can?.appeal == true || can?.withdraw == true {
             VStack(spacing: Spacing.s3) {
                 if can?.answer == true, let offer = problem.offer {
+                    let shown = pay
+                    if let shown { CrewDayPayWords(pay: shown) }
                     PrimaryButton(title: yes(offer), isLoading: model.busy == "case_accept", isEnabled: model.busy == nil) {
-                        await model.answer(offer, "accept")
+                        await model.answer(offer, "accept", shown: shown)
                     }
                     .accessibilityIdentifier("crewDay.case.accept")
                     GhostButton(

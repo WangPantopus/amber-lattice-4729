@@ -178,7 +178,8 @@ private struct CrewDayCardSheet: View {
     }
 
     private var total: String? {
-        (visit.agreement?.totalCents ?? visit.quote?.totalCents).map(CrewDayMoney.text)
+        // What is due where a payment waits: extras that are paid already aren't in it.
+        (visit.pay?.totalCents ?? visit.agreement?.totalCents ?? visit.quote?.totalCents).map(CrewDayMoney.text)
     }
 
     var body: some View {
@@ -299,6 +300,7 @@ private struct CrewDayPickDateSheet: View {
                     CrewDayChoice(title: day.dateText, detail: day.windowText, isOn: choice == day.date) { choice = day.date }
                 }
             }
+            if let card = proposal.cardText, !card.isEmpty { CrewDayQuietLine(icon: .creditCard, text: card) }
             CrewDayProblemNote(text: model.problem)
             PrimaryButton(title: "Book this date", isLoading: model.busy == "dates", isEnabled: !choice.isEmpty) {
                 await model.run(
@@ -326,7 +328,7 @@ private struct CrewDayReportSheet: View {
         self.visit = visit
         self.model = model
         // A case one press opened has no kind of its own yet.
-        _kind = State(initialValue: visit.problem.map { $0.status == "open" && !$0.needsWords ? $0.kind : "" } ?? "")
+        _kind = State(initialValue: visit.problem.map { $0.status == "open" && (!$0.needsWords || visit.stop != nil) ? $0.kind : "" } ?? "")
         _tray = State(initialValue: CrewDayPhotoTray(place: .report(visitId: visit.id), most: 4))
     }
 
@@ -335,9 +337,28 @@ private struct CrewDayReportSheet: View {
         visit.problem?.status == "open" && !isPaused
     }
 
+    /// Nothing was paid, and nothing is paused yet.
+    private var pauses: Bool {
+        visit.status != "paid" && !isPaused
+    }
+
+    /// The crew stopped, so the case isn't the household's: it adds what it saw.
+    private var isStopped: Bool {
+        visit.stop != nil && visit.problem?.status == "open"
+    }
+
     /// One press opened the case and paused the charge: what is wrong is still to say.
     private var isPaused: Bool {
-        visit.problem?.needsWords == true
+        visit.problem?.needsWords == true && !isStopped
+    }
+
+    private var line: String {
+        if isStopped { return "The crew and Pantopus support read it." }
+        if visit.status == "paid" { return "Pantopus support takes it from here." }
+        if isPaused { return "The charge is paused. Tell us what's wrong, so the crew and support can put it right." }
+        return adds
+            ? "The charge waits while Pantopus support looks into it. Only your home is paused."
+            : "Once you send this, the charge waits while Pantopus support looks into it. Only your home is paused."
     }
 
     private var words: String {
@@ -346,11 +367,8 @@ private struct CrewDayReportSheet: View {
 
     var body: some View {
         CrewDaySheet(
-            title: adds ? "Add to your report" : "What's wrong?",
-            line: visit.status == "paid" ? "Pantopus support takes it from here."
-                : isPaused ? "The charge is paused. Tell us what's wrong, so the crew and support can put it right."
-                : adds ? "The charge waits while Pantopus support looks into it. Only your home is paused."
-                : "Once you send this, the charge waits while Pantopus support looks into it. Only your home is paused.",
+            title: isStopped ? "Add a note or photo" : adds ? "Add to your report" : "What's wrong?",
+            line: line,
             holdsWork: !words.isEmpty || !tray.photos.isEmpty,
             isBusy: model.busy != nil,
             detents: [.large],
@@ -374,7 +392,7 @@ private struct CrewDayReportSheet: View {
             CrewDayPhotoPicker(tray: tray)
             CrewDayProblemNote(text: model.problem)
             PrimaryButton(
-                title: adds ? "Add to my report" : visit.status == "paid" || isPaused ? "Send my report" : "Report and pause the charge",
+                title: isStopped ? "Send it" : adds ? "Add to my report" : pauses ? "Report and pause the charge" : "Send my report",
                 isLoading: model.busy == "report",
                 isEnabled: !words.isEmpty && !kind.isEmpty && !tray.isBusy
             ) {

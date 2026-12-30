@@ -95,8 +95,13 @@ enum CrewDayEndpoints {
     }
 
     /// "Count me in", for one home. It books, holds and charges nothing.
-    static func join(request id: String, homeId: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(base)/requests/\(id)/interest", body: ["home_id": homeId])
+    static func join(request id: String, homeId: String, fit: CrewDayFit) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/requests/\(id)/interest", body: CrewDayInterestBody(homeId: homeId, fit: fit))
+    }
+
+    /// `GET /questions`: what a home is asked for each kind of work. An older server has no such page.
+    static func questions() -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/questions")
     }
 
     /// Out again: for one home, or for all of theirs.
@@ -185,8 +190,16 @@ enum CrewDayEndpoints {
     }
 
     /// `POST /visits/:id/looks-good`. Route `backend/routes/crewDays.js:101`.
-    static func looksGood(visit id: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(visit(id))/looks-good", body: [String: String](), timeout: 45)
+    /// `shown`: the sentence beside the button, where it asks the card anew.
+    static func looksGood(visit id: String, shown: CrewDayPayDTO?) -> Endpoint {
+        let body = CrewDayChargeBody(chargeOk: CrewDayChargeOk(shown))
+        return Endpoint(method: .post, path: "\(visit(id))/looks-good", body: body, timeout: 45)
+    }
+
+    /// `POST /visits/:id/pay`: a payment that waits, on the card that is saved. It may answer with the bank's own approval.
+    static func pay(visit id: String, shown: CrewDayPayDTO) -> Endpoint {
+        let body = CrewDayChargeBody(chargeOk: CrewDayChargeOk(shown))
+        return Endpoint(method: .post, path: "\(visit(id))/pay", body: body, timeout: 45)
     }
 
     /// `POST /visits/:id/problem`. Route `backend/routes/crewDays.js:105`.
@@ -205,12 +218,23 @@ enum CrewDayEndpoints {
     }
 
     /// `POST /visits/:id/problem-answer`: yes or no to the crew's offer, for exactly the total it saw, or a hand from support.
-    static func answerOffer(visit id: String, offer: CrewDayProblemDTO.Offer?, answer: String) -> Endpoint {
+    /// `shown`: the sentence beside a yes that asks the card anew.
+    static func answerOffer(
+        visit id: String,
+        offer: CrewDayProblemDTO.Offer?,
+        answer: String,
+        shown: CrewDayPayDTO? = nil
+    ) -> Endpoint {
         let total = answer == "accept" && offer?.kind == "lower_price" ? offer?.totalCents : nil
         return Endpoint(
             method: .post,
             path: "\(visit(id))/problem-answer",
-            body: OfferAnswer(offerId: offer?.id, answer: answer, totalCents: total),
+            body: OfferAnswer(
+                offerId: offer?.id,
+                answer: answer,
+                totalCents: total,
+                chargeOk: answer == "accept" ? CrewDayChargeOk(shown) : nil
+            ),
             timeout: 45
         )
     }
@@ -219,9 +243,11 @@ enum CrewDayEndpoints {
         let offerId: String?
         let answer: String
         let totalCents: Int?
+        let chargeOk: CrewDayChargeOk?
 
         private enum CodingKeys: String, CodingKey {
             case answer
+            case chargeOk = "charge_ok"
             case offerId = "offer_id"
             case totalCents = "total_cents"
         }
