@@ -431,6 +431,14 @@ async function firstMessage(bookingId) {
   return data?.[0]?.data?.text || null;
 }
 
+/** The first end that a home from the line was told for its place, or null. Asking for the private price in between and coming back gives no new day. */
+async function toldUntil(bookingId) {
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('kind, data').eq('booking_id', bookingId).in('kind', ['waitlisted', 'quote_sent']).order('created_at', { ascending: false }).order('id').limit(500);
+  if (error) throw store.unavailable('told_until', error);
+  const since = data.findIndex((e) => e.kind === 'waitlisted');
+  const ends = (since < 0 ? data : data.slice(0, since)).map((e) => e.data?.expires_at).filter(Boolean);
+  return ends.sort((x, y) => Date.parse(x) - Date.parse(y))[0] || null;
+}
 async function applyDetails(day, booking, who, details) {
   mustBeTaking(day);
   // What the crew asked goes on: only the sharing is said anew here, for this address.
@@ -439,7 +447,7 @@ async function applyDetails(day, booking, who, details) {
   // A place from the line is kept for a day, however often its home scans the code or sends the form again: others wait behind it.
   if (['price_offered', 'price_pending'].includes(place.status) && await offeredFromLine([booking.id])) {
     const sooner = (...times) => times.filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
-    if (place.quote_expires_at) place.quote_expires_at = sooner(place.quote_expires_at, booking.quote_expires_at, answerBy(day, WAITLIST_ANSWER_HOURS));
+    if (place.quote_expires_at) place.quote_expires_at = sooner(place.quote_expires_at, booking.quote_expires_at, answerBy(day, WAITLIST_ANSWER_HOURS), await toldUntil(booking.id));
     if (place.reply_due_at) place.reply_due_at = sooner(place.reply_due_at, booking.reply_due_at);
   }
   const placed = await transition(booking, [booking.status], { ...details, ...asked, ...place });
