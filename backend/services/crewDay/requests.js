@@ -703,6 +703,7 @@ async function pages(list, userId) {
     // A page without them is a page all the same.
     whole.alternatives = await alternativesFor(r, { point, userId, months: starter ? r.request_months : own_[0]?.months || ['any'], whole: starter ? whole : { can: {} }, offers: shown }).catch(() => []);
     whole.next_word = words.get(id) || null;
+    whole.beside = require('./beside').of(r, shown, offers.get(id), (starter ? r.pilot?.fit : own_[0]?.fit) || null);
     if (starter) return [id, whole];
     const { note: _note, neighbors: _neighbors, fit: _fit, ends_text: _ends, steps, can: _can, months: _months, months_text: _text, answer_note: answerNote, ...theirs } = whole;
     const months = own_[0]?.months || ['any'];

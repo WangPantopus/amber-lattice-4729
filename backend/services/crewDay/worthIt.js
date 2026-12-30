@@ -258,4 +258,27 @@ async function ofDay(dayId, userId) {
   return of({ ...day, tax_unsaid: !require('./days').taxSaid(day) }, await require('./compare').totalsFor(day), await reservedOn(day));
 }
 
-module.exports = { ofForm, ofDay, tripOf, of, standingOf, historyOnce, verdictAt, homesFor, afterEdit, promoted, looks, paused, forOne, forPrice };
+/**
+ * For Ask: the same for one day, read anew each time, in short finished sentences with the cents beside them. Null for whoever may not see
+ * money at this crew, and for a day that isn't there: nobody learns which. `name` is what the crew typed, a fact to show and nothing else.
+ */
+async function explain({ dayId, userId }) {
+  let worth;
+  try { worth = await ofDay(dayId, userId); } catch (err) {
+    if (err instanceof CrewDayError && [403, 404].includes(err.status)) return null;
+    throw err;
+  }
+  const day = await store.getDay(dayId, { kind: 'offer' });
+  const amount = (cents) => (cents === null ? null : { cents, text: signed(cents) });
+  const way = (price, key) => { const one = price.ways.find((each) => each.key === key); return { home: amount(one.home_cents), hour: amount(one.hour_cents), minutes: one.minutes }; };
+  const closes = Date.parse(day.booking_closes_at) > Date.now();
+  return {
+    crew_day_id: day.id, date: day.service_date, date_text: rules.formatDay(day.service_date, { long: true }), homes: worth.homes, homes_text: worth.homes_text,
+    prices: worth.prices.map((price) => ({ name: price.label, by_itself: way(price, 'by_itself'), this_trip: way(price, 'route_after'), verdict: price.verdict.key, title: price.verdict.title, text: price.verdict.text, least_homes: price.least_homes, could_change: price.change })),
+    counted: worth.counted, not_known: worth.missing, text: worth.text,
+    // Nothing is promised by it: the numbers move with every home. It is about a day that still takes homes, or it is history.
+    until: closes ? day.booking_closes_at : null, read_at: new Date().toISOString(), where: { label: 'Open its prices', path: `/app/businesses/${day.business_user_id}/crew-days/d/${day.id}/edit` },
+  };
+}
+
+module.exports = { explain, ofForm, ofDay, tripOf, of, standingOf, historyOnce, verdictAt, homesFor, afterEdit, promoted, looks, paused, forOne, forPrice };
