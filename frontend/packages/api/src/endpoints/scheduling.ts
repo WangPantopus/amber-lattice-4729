@@ -652,7 +652,11 @@ export function createRecurringBookings(
   },
   owner?: SchedulingOwnerRef,
 ) {
-  return post<{ bookings: Booking[] }>(
+  return post<{
+    recurrenceGroupId: string;
+    created: Booking[];
+    failed: { start: string; error: string; message: string }[];
+  }>(
     `${ownerBase(owner)}/bookings/recurring`,
     {
       ...ownerParams(owner),

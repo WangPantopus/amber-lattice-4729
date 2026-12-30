@@ -201,6 +201,7 @@ struct CrewDayHomeRow: View {
                             VStack(alignment: .leading, spacing: Spacing.s1) { names }
                         }
                         if !facts.isEmpty { Text(facts).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary) }
+                        if let about = home.aboutWhen { Text(about).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary) }
                         if let line = home.state.line,
                            !(hidesMoney && line.contains("$")) { Text(line).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong) }
                     }
@@ -307,6 +308,7 @@ struct CrewDayProblemButton: View {
 struct CrewDayMoneyCard: View {
     let money: CrewDayMoneyDTO
     let isOn: Bool
+    let onStatement: @MainActor () -> Void
 
     private var real: [CrewDayRows.Row] {
         [
@@ -327,10 +329,14 @@ struct CrewDayMoneyCard: View {
                     .monospacedDigit()
                     .foregroundStyle(Theme.Color.appText)
                     .wholePrice()
-                CrewDayWords(
-                    text: "\(CrewDayCount.homes(money.homes)) at agreed prices\(isOn ? "" : ", if the day goes ahead")",
-                    isQuiet: true
-                )
+                let priced = CrewDayCount.homes(money.homes - money.stoppedHomes)
+                CrewDayWords(text: "\(priced) at agreed prices\(isOn ? "" : ", if the day goes ahead")", isQuiet: true)
+                if money.stoppedHomes > 0 {
+                    CrewDayWords(
+                        text: "Without \(CrewDayCount.homes(money.stoppedHomes)) where work stopped, until a price is agreed.",
+                        isQuiet: true
+                    )
+                }
             }
             .accessibilityElement(children: .combine)
             CrewDayRows(rows: [.init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents))] + CrewDayFees.rows(money))
@@ -342,6 +348,7 @@ struct CrewDayMoneyCard: View {
             } else {
                 CrewDayRows(rows: real)
             }
+            CrewDayQuietButton(title: "See every dollar", perform: onStatement).accessibilityIdentifier("crewDay.money.statement")
         }
     }
 }
@@ -359,6 +366,13 @@ private enum CrewDayFees {
         let isPantopusOnly = !money.rates.isEmpty && money.rates.allSatisfy { $0.basis == "pantopus" }
         let label = isPantopusOnly || money.feeCents == 0 ? "Pantopus fee\(rate)" : "Pantopus fee and card fees"
         return [.init(label: label, value: CrewDayMoney.text(-money.feeCents))]
+    }
+}
+
+extension CrewDayDetailDTO {
+    /// Homes that asked to hear again can be invited, while the day takes new ones and a spot is free.
+    var takesPastCustomers: Bool {
+        pastCustomers > 0 && status == "open" && card.committed < capacity && paidRoutes?.closedText == nil
     }
 }
 
@@ -380,20 +394,8 @@ struct CrewDayDaySteps: View {
                     Task { await model.readTeam() }
                 }
             }
-            if day.pastCustomers > 0 {
-                CrewDayIconButton(
-                    title: "Invite \(day.pastCustomers) past \(day.pastCustomers == 1 ? "customer" : "customers") nearby",
-                    icon: .userPlus,
-                    isBusy: model.busy == "past"
-                ) {
-                    Task {
-                        await model.run("past", CrewDayCrewEndpoints.invitePast(day: day.id)) { result in
-                            let count = result?.invited ?? 0
-                            return "\(count) past \(count == 1 ? "customer" : "customers") invited."
-                        }
-                    }
-                }
-                .accessibilityIdentifier("crewDay.day.past")
+            if day.canEdit, day.takesPastCustomers {
+                button("Invite past customers nearby", .userPlus, "past") { model.open(.past) }
             }
             if day.can.repeat {
                 button("Repeat this route", .repeat2, "repeat") {
