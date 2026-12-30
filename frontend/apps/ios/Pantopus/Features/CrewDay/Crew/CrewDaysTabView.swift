@@ -145,6 +145,7 @@ struct CrewDaysTabView: View {
         } else if let note = list.requestsNote, !note.isEmpty {
             CrewDayPanel(identifier: "crewDay.streets.none") { CrewDayWords(text: note, isQuiet: true) }.crewDaySection(.trailing, 5)
         }
+        if canMake { gap.crewDaySection(.leading, 2) }
         if !list.needsYou.isEmpty { days("Needs you", list.needsYou).crewDaySection(.leading, 3) }
         if !list.active.isEmpty {
             // Above the days: a long list would hide it.
@@ -173,12 +174,19 @@ struct CrewDaysTabView: View {
         }
     }
 
+    /// The crew's first action: visits around the jobs it has.
+    private var gap: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            PrimaryButton(title: CrewDayGap.title) { new(.remaining) }.accessibilityIdentifier("crewDay.fill")
+            CrewDayWords(text: CrewDayGap.line, isQuiet: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func making(_ list: CrewDayListDTO, canMake: Bool) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             if canMake {
                 CrewDayIconButton(title: "Create a Crew Day", icon: .plus) { new(.blank) }.accessibilityIdentifier("crewDay.create")
-                CrewDayIconButton(title: "Fill my remaining schedule", icon: .clock) { new(.remaining) }
-                    .accessibilityIdentifier("crewDay.fill")
             }
             CrewDayWords(
                 text: "Serve several homes on one trip. For a customer new to you, Pantopus keeps \(list.feePct.formatted())% of the "
@@ -282,24 +290,14 @@ struct CrewDaysTabView: View {
         .joined(separator: ", ")
     }
 
-    @ViewBuilder private var firstTime: some View {
+    private var firstTime: some View {
         CrewDayPanel {
             Icon(.calendarPlus, size: 24, color: Theme.Color.business).accessibilityHidden(true)
             CrewDayHeading(text: "Create a Crew Day")
             CrewDayWords(text: "Pick a street and a date, set your prices, then share one link or a card with a QR code.", isQuiet: true)
-            PrimaryButton(title: "Create a Crew Day") { new(.blank) }.accessibilityIdentifier("crewDay.create")
+            GhostButton(title: "Create a Crew Day") { new(.blank) }.accessibilityIdentifier("crewDay.create")
         }
-        .crewDaySection(.leading, 8)
-        CrewDayPanel {
-            Icon(.clock, size: 24, color: Theme.Color.business).accessibilityHidden(true)
-            CrewDayHeading(text: "Fill my remaining schedule")
-            CrewDayWords(
-                text: "Already have a job nearby? Offer only the time that's left. Your customer stays private.",
-                isQuiet: true
-            )
-            GhostButton(title: "Fill a day") { new(.remaining) }.accessibilityIdentifier("crewDay.fill")
-        }
-        .crewDaySection(.trailing, 9)
+        .crewDaySection(.trailing, 8)
     }
 }
 

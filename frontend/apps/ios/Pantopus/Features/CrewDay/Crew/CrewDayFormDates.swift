@@ -34,6 +34,8 @@ extension CrewDayFormModel {
         if draft.hasOtherWork, can("busy"), draft.busy.isEmpty {
             draft.busy = (read?.jobs ?? []).map { Hours(from: CrewDayClock.time($0.start), until: CrewDayClock.time($0.end)) }
         }
+        // No more places than the time left holds.
+        if isGap, let fits, fits > 0 { draft.capacity = min(draft.capacity, fits) }
     }
 
     func readRainDate() async {

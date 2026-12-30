@@ -109,7 +109,12 @@ final class CrewDayFormModel {
         self.businessId = businessId
         self.start = start
         self.editing = editing
-        if start == .remaining { draft.hasOtherWork = true }
+        if isGap { draft.hasOtherWork = true }
+    }
+
+    /// Guaranteed visits around the jobs a day already has: one home is enough, and nobody waits for a group.
+    var isGap: Bool {
+        start == .remaining
     }
 
     var list: CrewDayListDTO? {
@@ -177,6 +182,8 @@ final class CrewDayFormModel {
         startInsideHours(list.pilot)
         startHours = [CrewDayClock.hour(draft.from), CrewDayClock.hour(draft.until)]
         startFromUsual(list)
+        // The usual terms may ask for enough homes.
+        if isGap { draft.isConditional = false }
     }
 
     /// The street that asked, for a day or for an offer.
