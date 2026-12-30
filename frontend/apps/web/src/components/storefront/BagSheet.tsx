@@ -539,7 +539,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
       className={hasHome && verifyPhone ? 'inline-flex h-10 items-center rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700' : 'underline'}>Verify your home</Link>
   );
 
-  const button = apart ? 'Take one out to go on' : wrong.length > 0 || stockWarning ? 'Fix what’s marked above to go on'
+  const noneFits = batches.length > 0 && ready.length > batchNames.length && scheduling && times?.days.length === 0;
+  const button = apart || noneFits ? 'Take one out to go on' : wrong.length > 0 || stockWarning ? 'Fix what’s marked above to go on'
     : scheduling && !slot ? 'Choose a pickup time' : timeGone ? 'Look at your pickup time to go on'
     : signedIn && me.isError ? 'We couldn’t check your account'
     : !priced ? (previewFailed ? 'We couldn’t get your total' : 'Getting your total…')
