@@ -30,20 +30,19 @@ function LookAtPhoto({ before = null, photos, at, adding, said, onAgain, onAt, o
   const [covering, setCovering] = useState('');
   const photo = photos[at];
   const which = photos.length > 1 ? `Photo ${at + 1} of ${photos.length}` : 'Your photo';
+  const box = useRef<HTMLDivElement>(null);
   const turned = useRef(0);
   const show = (next: number) => { turned.current = performance.now(); onAt(next); };
   const turn = (by: number) => show((at + by + photos.length) % photos.length);
   const leaving = useRef<(() => void) | null>(null);
-  const top = useRef<HTMLDivElement>(null);
   const shownPath = photo?.path;
   // The next one starts at the top, however far this one was scrolled.
-  useEffect(() => { top.current?.scrollIntoView({ block: 'nearest' }); }, [shownPath]);
+  useEffect(() => { box.current?.parentElement?.scrollTo({ top: 0 }); }, [shownPath]);
   const goOn = () => {
     if (!before || adding || performance.now() - turned.current < READ_MS) return;
     const next = photos.findIndex((one) => one.path === before.unseen);
     if (next >= 0) show(next); else before.onUse();
   };
-  const box = useRef<HTMLDivElement>(null);
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   // Only while this sheet is the one on top; the focus may still be on the sheet itself.
   keys.current = (e) => {
@@ -65,7 +64,7 @@ function LookAtPhoto({ before = null, photos, at, adding, said, onAgain, onAt, o
     <BottomSheet open={open} onClose={() => { if (covers) leaving.current?.(); else onClose(); }} title={covers ? 'Cover a part' : before && photos.length > 1 ? 'Check these photos' : 'Check this photo'} overTable tall>
       {photo && covers && <CoverPhoto key={photo.path} url={photo.url} leaving={leaving} onBack={() => setCovering('')} onUse={async (file) => { await onCover(photo.path, file); setCovering(''); }} />}
       {photo && !covers && (
-        <div ref={box} className="space-y-4"><div ref={top} />
+        <div ref={box} className="space-y-4">
           {unseen === photo.path ? <p className="grid min-h-40 place-items-center rounded-2xl bg-app-surface-sunken p-4 text-center text-sm leading-5 text-app-text-strong">This browser can&apos;t show this kind of photo.</p>
             // eslint-disable-next-line @next/next/no-img-element
             : <img src={photo.url} alt={`${which}, in full`} onError={() => setUnseen(photo.path)} className="max-h-[48dvh] w-full rounded-2xl bg-app-surface-sunken object-contain" />}
