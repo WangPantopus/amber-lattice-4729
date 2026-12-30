@@ -1125,23 +1125,31 @@ public struct TransactionalDetailShell: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
     }
 
+    private func bidLine(@ViewBuilder content: () -> some View) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6, content: content)
+                .fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 1, content: content)
+        }
+    }
+
     private func bidRow(_ bid: ContentDetailBidRow) -> some View {
         let amountColor: Color = bid.won ? Theme.Color.success : (bid.dimmed ? Theme.Color.appTextSecondary : Theme.Color.primary600)
         return HStack(spacing: 10) {
             AvatarView(initials: bid.initials, verified: bid.verified, size: 36)
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
+                bidLine {
                     Text(bid.displayName)
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(.footnote.weight(.semibold))
                         .foregroundStyle(Theme.Color.appText)
                     if bid.won {
                         bidTagPill("Picked", foreground: Theme.Color.success, background: Theme.Color.successBg)
                     } else if let tag = bid.tag {
                         bidTagPill(tag, foreground: Theme.Color.primaryInkStrong, background: Theme.Color.primary50)
                     }
-                }
-                Group {
                     if bid.verified { Text("Verified home") }
+                }
+                bidLine {
                     if let count = bid.paidTaskCount, count >= 0 {
                         Text(count == 0 ? "New here" : "\(count) completed \(count == 1 ? "job" : "jobs")")
                     }
@@ -1152,12 +1160,13 @@ public struct TransactionalDetailShell: View {
                         }
                     }
                 }
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(Theme.Color.appTextSecondary)
             }
-            Spacer()
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Text(bid.amount)
-                .font(.system(size: 14, weight: .bold))
+                .font(.subheadline.bold())
+                .layoutPriority(1)
                 .strikethrough(bid.dimmed)
                 .foregroundStyle(amountColor)
         }
