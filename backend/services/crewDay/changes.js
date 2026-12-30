@@ -126,6 +126,7 @@ async function proposeDates(dayId, userId, body = {}) {
   if (alone) {
     pilot.mustFit(day, dates[0], { field: 'dates.0.date' });
     if (bound) await require('./duty').mayMove(day, dates[0].date, 'crew', 'rain');
+    if (bound) await require('./pilotWeek').takeForRain(day);
     const [clash] = await days().rainClashes(day, dates[0]);
     if (clash) throw new CrewDayError(409, 'RAIN_DATE_TAKEN', `You're busy ${rules.formatDay(rain.date)}, ${clash.time_text}. ${bound ? 'Free that time first, or offer each home another day.' : 'Pick another time.'}`);
   }
