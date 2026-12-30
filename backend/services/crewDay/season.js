@@ -170,7 +170,7 @@ async function hadItSince(booking) {
   return (data || []).some((b) => (!b.address_key || !booking.address_key || b.address_key === booking.address_key) && (b.service_date > booking.service_date || String(b.id) > String(booking.id)));
 }
 
-/** The next day of the same crew and work near that home which still has room and which anybody may see. */
+/** The next day of the same crew and work near that home which takes new homes, still has room and which anybody may see. */
 async function nextDay(booking) {
   const { data, error } = await supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').eq('status', 'open').eq('discoverable', true).eq('business_user_id', booking.day.business_user_id).eq('service', booking.day.service)
     .gt('booking_closes_at', new Date().toISOString()).order('service_date').limit(100);
@@ -178,7 +178,9 @@ async function nextDay(booking) {
   const near = (data || []).filter((day) => rules.inArea(day, booking) && require('./bookings').isTaking(day));
   if (!near.length) return null;
   const rows = await store.bookingsByDay(near.map((day) => day.id));
-  return near.find((day) => rows.get(String(day.id)).filter((b) => rules.COMMITTED.includes(b.status) || rules.doneFree(b)).length < day.capacity) || null;
+  // What its own page would say: a letter goes out once, and must not lead to a day that takes nobody new.
+  const publicly = require('./publicly');
+  return near.find((day) => { const homes = rows.get(String(day.id)); return publicly.forNew(day, homes).key !== 'closed' && homes.filter((b) => rules.COMMITTED.includes(b.status) || rules.doneFree(b)).length < day.capacity; }) || null;
 }
 
 /** Whether a reminder is to go out at this moment: its time has come, isn't long gone, and it is daytime at that home. */
