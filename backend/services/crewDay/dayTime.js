@@ -33,13 +33,17 @@ function layout(rows, day, busy, now) {
     if (b.started_at) {
       from = at(b.started_at);
       to = done && b.done_at ? Math.max(from, at(b.done_at)) : Math.max(from + needs, now ?? 0);
+    } else if (done && b.done_at && DateTime.fromISO(b.done_at, { zone: day.timezone }).toISODate() === b.service_date) {
+      // Reported, and never started in the app: only that moment is known, and no length is made up for it.
+      from = at(b.done_at);
+      to = from;
     } else {
       if (!done && now !== null) from = Math.max(from, now);
       if (told === null) for (const job of busy) if (from < job.to && from + needs > job.from) from = job.to;
       to = from + needs;
     }
     cursor = Math.max(cursor, to);
-    return { b, from, to, done, begun: Boolean(b.started_at) };
+    return { b, from, to, done, begun: Boolean(b.started_at) || done };
   });
 }
 
