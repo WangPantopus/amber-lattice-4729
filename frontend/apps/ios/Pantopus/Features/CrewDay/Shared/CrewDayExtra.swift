@@ -178,8 +178,8 @@ struct CrewDayExtraSheet: View {
         CrewDaySheet(
             title: prices ? "Propose extra work" : "Something extra?",
             line: page.home.shownName,
-            holdsWork: text != startText || cents != nil || !tray.photos.isEmpty,
-            isBusy: model.busy != nil || tray.isBusy,
+            holdsWork: text != startText || cents != nil || !tray.isEmpty,
+            isBusy: model.busy != nil || tray.isMoving,
             detents: [.large],
             onClose: model.close
         ) {

@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskHomeBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskIdBody
+import app.pantopus.android.data.api.models.crewday.CrewDayAskReadsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayAskedDateAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
@@ -98,6 +99,10 @@ interface CrewDayOpenedApi {
 
 /** Crew Day: the invitation and a household's own visits. Route `backend/routes/crewDays.js`, at `/api/crew-days`. */
 interface CrewDaysApi {
+    /** Whether Ask Pantopus knows Crew Days here. */
+    @GET("api/ai/health")
+    suspend fun askReads(): CrewDayAskReadsDto
+
     /** The invitation, with where the person stands on it. Route backend/routes/crewDays.js:38 */
     @GET("api/crew-days/public/{code}")
     suspend fun invitation(
