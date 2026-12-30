@@ -135,7 +135,12 @@ struct CrewDaysTabView: View {
         if !list.drafts.isEmpty { days("Drafts", list.drafts).crewDaySection(.leading, 4) }
         // A first day has its own two cards instead of the buttons.
         if list.canEdit { making(list, canMake: canMake && !isEmpty).crewDaySection(.trailing, 6) }
-        if !list.past.isEmpty { days("Past", list.past).crewDaySection(.trailing, 7) }
+        if !list.past.isEmpty {
+            days("Past", list.past).crewDaySection(.trailing, 7)
+            CrewDayIconButton(title: "Results", icon: .barChart3) { open(.crewDay(.results(businessId: model.businessId))) }
+                .accessibilityIdentifier("crewDay.results.open")
+                .crewDaySection(.trailing, 7)
+        }
         if isEmpty, canMake { firstTime }
     }
 
