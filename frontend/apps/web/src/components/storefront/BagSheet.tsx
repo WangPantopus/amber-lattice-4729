@@ -159,8 +159,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     // A time that came with a link (no end: ./prefill.ts) is told apart, and never quietly becomes an order for now:
     // the person was expecting that time. (No refusal to remember: the server's own list already says it is gone.)
     loseSlot(pickup?.end ? 'That pickup time is no longer available. Choose another time.'
-      : 'The pickup time from that link is no longer available. Choose another time, or order for as soon as possible.', null);
-  }, [slotGone, pickup, loseSlot]);
+      : `The pickup time from that link is no longer available. Choose another time${closedNow ? '' : ', or order for as soon as possible'}.`, null);
+  }, [slotGone, pickup, loseSlot, closedNow]);
 
   const input = useMemo<OrderInput>(() => ({
     location_id: locationId,
