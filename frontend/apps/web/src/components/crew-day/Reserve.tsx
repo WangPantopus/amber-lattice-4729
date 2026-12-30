@@ -151,7 +151,8 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
     } catch (error) {
       // The server's word about this very number counts more than how its answer looks.
       const became = tryOf(error);
-      const open = became?.id === tap.id ? !became.known : nobodyKnows(error);
+      // An error although it went through is looked up as well.
+      const open = became?.id === tap.id ? !became.known || became.outcome === 'done' : nobodyKnows(error);
       if (!open) dropReserveTap(requestId);
       if (!here.current) toast.error(open ? "We don't know whether you're reserved. Look at your request before you try again." : `You're not reserved. ${apiError(error).message}`, 10_000);
       else if (open) setLost(tap); else refused(error);
