@@ -51,7 +51,7 @@ extension OrderHelpModel {
 
     /// "Picked up at 7:42 AM \u{00B7} $6.25", with the day once it isn't today.
     private static func when(_ order: StorefrontOrderDTO) -> String {
-        guard order.status == .completed, let at = StorefrontTime.date(order.completedAt) else {
+        guard order.status == .completed, !order.isUnconfirmed, let at = StorefrontTime.date(order.completedAt) else {
             return "\(order.business.name) \u{00B7} \(order.totalText)"
         }
         let isToday = Calendar.current.isDateInToday(at)

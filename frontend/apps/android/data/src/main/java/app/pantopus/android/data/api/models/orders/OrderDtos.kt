@@ -136,7 +136,7 @@ data class BuyerOrderDto(
     val refund: OrderRefundDto? = null,
     /** Handed over with the customer's four digits, never with a tap; null from an older server. */
     @Json(name = "pickup_code_required") val pickupCodeRequired: Boolean? = null,
-    /** `code`, `none`, or `unconfirmed`: nobody typed its code for a day, so the clock closed it. */
+    /** `code`, `none`, or `unconfirmed`: nobody typed its code or marked it for a day, so the clock closed it. */
     @Json(name = "pickup_proof") val pickupProof: String? = null,
     /** The four digits to say at the counter, once it is ready. Only on the order's own read: never kept, logged or put in a notice. */
     @Json(name = "pickup_code") val pickupCode: String? = null,
