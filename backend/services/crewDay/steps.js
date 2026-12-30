@@ -24,6 +24,8 @@ const near = (booking, day) => startOf(booking, day).diffNow('hours').hours <= r
 
 /** When the card is asked to hold the total, in words. A day that needs a minimum is decided before any card is held. */
 function holdTime(booking, day) {
+  // Two people from Pantopus haven't both accepted yet: until then no card is asked, before a home reserves and after.
+  if (pilot.unsure(day, booking.service_date)) return 'Only once the day is sure';
   if (near(booking, day) && day.confirmed_at) return null;
   const from = rules.formatDeadline(startOf(booking, day).minus({ hours: rules.HOLD_WITHIN_HOURS }).toUTC().toISO(), day.timezone);
   return day.confirmed_at ? `From ${from}` : `From ${from}, if enough homes are in`;
@@ -78,7 +80,7 @@ function visit(booking, day) {
   if (again.held(booking) && !settled) out.push(step('hold', 'Card held', `${total} set aside. Not charged.`, 'done'));
   else if (worked) out.push(step('hold', 'Card saved', booking.card_last4 ? `Ending ${booking.card_last4}` : null, 'done'));
   else if (booking.hold_state === 'failed') out.push(step('hold', 'Card hold didn\'t work', booking.hold_fix_by ? `Fix it by ${at(booking.hold_fix_by)}` : 'Use another card.', 'failed'));
-  else out.push(step('hold', 'Card hold', moving ? 'When your visit has a new date' : unsure ? 'Once your day is sure' : `${holdTime(booking, day) || 'Soon'}. ${total}.`, day.confirmed_at && !moving && !unsure ? 'now' : 'next'));
+  else out.push(step('hold', 'Card hold', moving ? 'When your visit has a new date' : `${holdTime(booking, day) || 'Soon'}. ${total}.`, day.confirmed_at && !moving && !unsure ? 'now' : 'next'));
 
   const window = `${rules.formatDay(booking.service_date)}, ${rules.formatWindow(booking.window_start, booking.window_end)}`;
   const halted = Boolean(booking.proposal?.case?.stopped) && booking.problem_status === 'open' && !(booking.proposal.stop?.reason === 'wrong_home' && !booking.started_at);
