@@ -32,6 +32,9 @@ There is no switch: once merged and released it is available, and it does nothin
 3. **The card is held 24 to 48 hours before the visit** (at once for a nearer one) and charged when the household says it
    looks good, or 24 hours after the crew reports the work done with nothing wrong reported. A saved card is never called a
    payment. A new date or total places a new hold and lets the old one go.
+   A hold that is lost before the work, because it ran out or for any other reason, is never replaced by itself. The bank first
+   says that nothing of it stands or was taken; until then that visit alone waits, no other card is asked, and it counts to what
+   is at risk. Then the household confirms its card again.
 4. **A card that fails takes the stop off the route** until it is fixed by a stated time; then the spot is released and both
    sides hear.
 5. **Leaving is free until the crew starts the work.** Nobody else's price moves.
