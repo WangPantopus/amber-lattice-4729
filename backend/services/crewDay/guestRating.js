@@ -231,4 +231,21 @@ async function forStaff(rows) {
   return new Map(data.filter((one) => one.data.word).map((one) => [String(one.booking_id), shown(one.data.word)]));
 }
 
-module.exports = { KIND, LEAST_GUESTS, view, rate, takeBack, later, run, readable, forBusiness, forStaff };
+/**
+ * For whoever asks for reviews (services/businessReviews.js): which of these invoices belong to a visit whose guest was asked already, by its private link, and answered:
+ * it rated the visit, took that back, or said "Not now". Set of invoice ids. Says nothing of what it said.
+ */
+async function saidOf(invoiceIds) {
+  const ids = [...new Set((invoiceIds || []).filter(Boolean).map(String))];
+  if (!ids.length) return new Set();
+  // A visit has one invoice, and one more for each extra that was held apart.
+  const { data: invoices, error } = await store.inParts(ids, 50, (some) => supabaseAdmin.from('BusinessInvoice').select('id, crew_day_booking_id').in('id', some).not('crew_day_booking_id', 'is', null));
+  if (error) throw store.unavailable('rating_visits', error);
+  const recordOf = new Map(invoices.flatMap(({ crew_day_booking_id: visit }) => [[idOf(KIND, visit), String(visit)], [idOf(LATER, visit), String(visit)]]));
+  const { data, error: unread } = await store.inParts([...recordOf.keys()], 100, (some) => supabaseAdmin.from('CrewDayEvent').select('id').in('id', some));
+  if (unread) throw store.unavailable('rating_said', unread);
+  const said = new Set(data.map((one) => recordOf.get(String(one.id))));
+  return new Set(invoices.filter((one) => said.has(String(one.crew_day_booking_id))).map((one) => String(one.id)));
+}
+
+module.exports = { KIND, LEAST_GUESTS, saidOf, view, rate, takeBack, later, run, readable, forBusiness, forStaff };
