@@ -28,6 +28,7 @@ const notices = require('./notices');
 const paidRoutes = require('./paidRoutes');
 const publicly = require('./publicly');
 const pool = require('./pool');
+const tripGroups = () => require('./tripGroups');
 const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
@@ -212,7 +213,7 @@ function forPool(request, offers, facts, { homes, yeses, dayOfOffer, visits, unt
   const own = new Set(homes.map((home) => home.address_key));
   // Those that run, and those whose day is open and can be confirmed.
   const openDay = (o) => { const day = o.status === 'opened' && dayOfOffer.get(String(o.crew_day_id)); return day && day.status === 'open' ? { code: day.share_code, title: day.title, booking_id: visits.get(String(day.id)) || null } : null; };
-  return offers.filter((o) => standing(o) === 'pending' || openDay(o)).map((o) => {
+  return offers.filter((o) => ['pending', 'chosen'].includes(standing(o)) || openDay(o)).map((o) => {
     const [status, all] = [standing(o), yeses.get(String(o.id)) || []];
     const near = homes.find((home) => pool.reaches(o, request, home));
     const reached = Boolean(near);
@@ -285,7 +286,7 @@ function forItsCrew(offer, request) {
     closed: ['Closed', 'You opened another day over these hours.'],
     expired: missedByUs(offer, request) ? ['Pantopus had nobody that day', 'So the day couldn\'t open. It doesn\'t count against you. You can offer another day.'] : offer.chosen_at ? ['Time to confirm ran out', 'The homes can look at other offers now. Nobody was booked.'] : ['This offer has ended', pooled ? 'It wasn\'t opened in time. Your calendar was never blocked.' : 'The homes chose another day, or time ran out. Your calendar was never blocked.'],
   }[status];
-  return { ...terms(offer, request), title, text, crew_day_id: offer.crew_day_id, can: { withdraw: status === 'pending', confirm: status === 'chosen' && !lacksDuty(offer, request), decline: status === 'chosen' } };
+  return { ...terms(offer, request), title, text, crew_day_id: offer.crew_day_id, can: { withdraw: status === 'pending', confirm: status === 'chosen' && !offer.pooled && !lacksDuty(offer, request), decline: status === 'chosen' } };
 }
 
 // ── The crew sends one ─────────────────────────────────────────
@@ -512,6 +513,12 @@ async function calendar(offerId, userId) {
     return { offer: { ...forItsCrew(offer, request), ...works }, jobs, clash, hours_left: left, can_confirm: works.can_open,
       text: !works.can_open ? works.open_text : waits ? 'You\'re free then. Pantopus needs somebody on duty that day: when you open it, we look for somebody and tell you.' : 'You\'re free then. Check your phone jobs too: we can\'t see those.' };
   }
+  if (offer.pooled) {
+    const mine = (await tripGroups().forCrew([offer], new Map([[String(request.id), request]]))).get(String(offer.id));
+    const { group } = mine;
+    return { offer: { ...forItsCrew(offer, request), ...mine }, jobs, clash, hours_left: left, can_confirm: Boolean(group) && !clash && !late && paid.open,
+      text: !group ? mine.text || forItsCrew(offer, request).text : clash ? `You have a job then, ${clash.time_text}. You can't open this day.` : late ? 'It is too late to open this day.' : !paid.open ? paid.text : group.state === 'short' ? group.text : 'You\'re free then. Check your phone jobs too: we can\'t see those.' };
+  }
   const text = status !== 'chosen' ? forItsCrew(offer, request).text : clash ? `You have a job then, ${clash.time_text}. You can't open this day.`
     : late ? `There isn't time to fill this day. Homes need ${BOOKING_HOURS} hours to book, and opening now leaves ${left}.` : !paid.open ? paid.text : waits ? forItsCrew(offer, request).text : 'You\'re free then. Check your phone jobs too: we can\'t see those.';
   return { offer: forItsCrew(offer, request), jobs, clash, hours_left: left, can_confirm: status === 'chosen' && !clash && !late && !waits && paid.open, text };
@@ -523,15 +530,18 @@ async function confirm(offerId, userId, body = {}) {
   if (offer.status === 'opened' && offer.crew_day_id) return offer.crew_day_id;
   // In a pool the crew opens its day by itself; nobody chose it for the others.
   const pooled = pool.isPooled(request);
-  const from = pooled ? 'pending' : 'chosen';
+  // With a group the crew says yes to exactly the homes it read.
+  const group = pooled && tripGroups().isGroup(offer);
+  const from = pooled && !group ? 'pending' : 'chosen';
   if (standing(offer) !== from) throw refuse('OFFER_ENDED', pooled ? 'This offer has ended. Send a fresh one.' : offer.chosen_at ? 'The time to confirm ran out. Offer another day.' : 'Nobody chose this offer.');
+  const fewer = group && await tripGroups().mustBeRead(offer, request, body);
   const { clash, late } = await check(offer, request);
   if (clash) throw refuse('CALENDAR_CLASH', `You have a job then, ${clash.time_text}. Offer another day, or say that you can't come.`);
   if (late) throw tooLittle(offer, request.timezone, DateTime.now());
   await paidRoutes.mustBeOpen('crew', { about: { day: request }, business: offer.business_user_id });
   pilot.mustTake('crew', dayOf(offer, request), null, { duty: false });
   if (pilot.takesPart(offer.business_user_id)) await require('./duty').must(request, offer.service_date, 'crew', 'offer');
-  const taken = await move(offer, [from], { status: 'opened' }, (q) => q.gt(pooled ? 'expires_at' : 'confirm_by', nowIso()));
+  const taken = await move(offer, [from], { status: 'opened' }, (q) => q.gt(from === 'pending' ? 'expires_at' : 'confirm_by', nowIso()));
   if (!taken) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');
   let day;
   try {
@@ -540,7 +550,8 @@ async function confirm(offerId, userId, body = {}) {
       .neq('id', offer.id).gte('updated_at', new Date(Date.now() - CLAIM_MS).toISOString());
     if (error) throw store.unavailable('offer_overlap', error);
     if (others.some((other) => overlap(other, offer))) throw refuse('CHANGED', 'You are opening another day over these hours right now. Try again in a moment.');
-    day = await openFrom(taken, request, userId, body);
+    // For fewer homes than it said it comes all the same.
+    day = await openFrom(fewer ? { ...taken, commitment: 'guaranteed', min_homes: null } : taken, request, userId, body);
   } catch (err) {
     await move(taken, ['opened'], { status: from, ...(pooled ? { crew_day_id: null } : {}) }).catch((again) => logger.error('crewDay.offer_left_open', { offerId: offer.id, error: again.message }));
     throw err;
@@ -610,7 +621,8 @@ async function finish(offer, request, day) {
   for (const other of data.filter((o) => overlap(o, offer))) {
     /* eslint-disable no-await-in-loop -- a few */
     const closed = await move(other, LIVE, { status: 'closed', ended_at: nowIso() }).catch(() => null);
-    const theirs = closed && other.status === 'chosen' ? await store.getDay(other.request_id, { kind: 'request' }) : null;
+    if (closed && other.status === 'chosen' && other.pooled) await tripGroups().giveBack(closed, 'opened another day at that time.').catch((err) => logger.warn('crewDay.group_later', { offerId: other.id, error: err.message }));
+    const theirs = closed && other.status === 'chosen' && !other.pooled ? await store.getDay(other.request_id, { kind: 'request' }) : null;
     if (theirs) await tellHomes(theirs, closed, 'cannot_come').catch(() => {});
     /* eslint-enable no-await-in-loop */
   }
@@ -625,7 +637,9 @@ async function decline(offerId, userId, body = {}) {
   if (!no) throw refuse('OFFER_ENDED', 'This offer has already ended.');
   const note = body.note == null ? null : rules.withoutContact(String(body.note).trim().slice(0, 300));
   await store.addEvent({ day: request, actorUserId: userId, actorRole: 'crew', kind: 'offer_declined', data: { offer_id: offer.id, ...(note ? { note } : {}) }, visibleTo: 'operator' });
-  await tellHomes(request, no, 'cannot_come', note).catch(() => {});
+  // Only the homes of its group were waiting for it. Each hears what comes next for it.
+  if (no.pooled) await tripGroups().giveBack(no, `can't come on ${rules.formatDay(no.service_date, { long: true })}.`);
+  else await tellHomes(request, no, 'cannot_come', note).catch(() => {});
   return forItsCrew(no, request);
 }
 
@@ -653,6 +667,10 @@ async function end({ request = null, business = null } = {}) {
     /* eslint-disable no-await-in-loop -- few run out of time */
     const theirs = await store.getDay(offer.request_id, { kind: 'request' });
     if (theirs?.status !== 'requested') continue;
+    if (offer.pooled) {
+      await tripGroups().ranOut(offer, theirs).catch((err) => logger.warn('crewDay.group_later', { offerId: offer.id, error: err.message }));
+      continue;
+    }
     const ours = lacksDuty(offer, theirs);
     if (ours) await require('./duty').write(theirs.id, offer.service_date, (duty) => ({ ...(duty || {}), missed: [...(duty?.missed || []), offer.id] })).catch((err) => logger.warn('crewDay.offer_missed_unkept', { offerId: offer.id, error: err.message }));
     await tellHomes(theirs, offer, ours ? 'no_duty' : 'no_answer').catch(() => {});
@@ -704,4 +722,4 @@ async function run() {
   return result;
 }
 
-module.exports = { fitting, rainOf, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };
+module.exports = { load, move, check, windowMinutes, lacksDuty, fitting, rainOf, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };

@@ -612,6 +612,8 @@ async function end(day, booking, { by, reason, note = null, actorUserId = null, 
   await money.letGo(ended);
   await store.addEvent({ day, booking: ended, actorUserId, actorRole: by, kind: 'home_ended', data: { reason, ...(note ? { note } : {}) }, visibleTo: 'both' });
   if (ended.reservation_id) await require('./reservations').visitEnded(ended, day).catch((err) => logger.warn('crewDay.reservation_later', { bookingId: ended.id, error: err.message }));
+  // A home that reserved this very day goes before whoever waits on its list: it has agreed to everything already.
+  if (rules.COMMITTED.includes(booking.status)) await require('./reservations').fill(day).catch((err) => logger.warn('crewDay.reservation_later', { crewDayId: day.id, error: err.message }));
   if ([...rules.COMMITTED, ...rules.ASKING].includes(booking.status)) await offerSpots(day.id).catch((err) => logger.warn('crewDay.waitlist_later', { crewDayId: day.id, error: err.message }));
   return ended;
 }

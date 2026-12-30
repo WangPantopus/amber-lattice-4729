@@ -713,6 +713,21 @@ const reservationOf = (one) => ({ metadata: { reservation_id: one.id, request_id
 async function reservationVisit(day, booking, one) {
   await household(day, booking, { type: visit('reservation_visit'), title: `Your crew comes on ${rules.formatDay(booking.service_date, { long: true })}`, body: `The crew said yes to the day you reserved. ${m(booking.price_cents)} is held on ${require('./cards').label(booking)} 24 to 48 hours before the visit. You don't have to do anything.`, key: `crew-day-reservation-visit:${one.id}:${booking.id}` });
 }
+async function reservationAssigned(request, one, offer, name) {
+  await people([String(one.user_id)], { type: visit('reservation_assigned'), title: `${name} is checking its calendar`, body: `There are enough homes for ${rules.formatDay(offer.service_date, { long: true })}. It answers by ${by(offer.confirm_by, request)}. Nothing is held yet, and you can still leave free.`, link: requestLink(request), ...reservationOf(one), key: `crew-day-reservation-assigned:${one.id}:${offer.id}:${offer.chosen_at}` });
+}
+/** The crew, about the homes that are ready for its offer: never whose they are. */
+async function groupForCrew(request, offer, what, { homes = 0 } = {}) {
+  const day = rules.formatDay(offer.service_date, { long: true });
+  const many = homes === 1 ? '1 home is' : `${homes} homes are`;
+  const [title, body, mail] = {
+    ready: [`${many} ready for ${day}`, `They reserved your day near ${request.street_label}. Check your calendar, phone jobs too, and answer by ${by(offer.confirm_by, request)}.`, true],
+    short: [`${many} still ready for ${day}`, `Homes left, so there are fewer than you said. You can come all the same, or let it go. Answer by ${by(offer.confirm_by, request)}.`, true],
+    over: ['The group fell apart', `Too few homes were left for ${day}. Nobody was booked, and it doesn't count against you.`, false],
+  }[what];
+  const to = await getTeamMembersWithPermissions(offer.business_user_id, ['profile.edit']).catch(() => []);
+  if (to.length) await crew({ ...request, business_user_id: offer.business_user_id }, { type: visit(`group_${what}`), title, body, to, mail, link: links.crewList(offer), button: 'See the homes', key: `crew-day-group:${offer.id}:${what}:${offer.chosen_at}:${what === 'short' ? homes : ''}` });
+}
 async function reservationAgain(request, one, text) {
   await people([String(one.user_id)], { type: visit('reservation_open_again'), title: 'You\'re still reserved', body: `${text} Your other days are still possible, and nothing is held or charged.`, link: requestLink(request), button: 'See your reservation', ...reservationOf(one), key: `crew-day-reservation-again:${one.id}:${one.updated_at}`, mail: true, facts: [request.title], why: JOINED });
 }
@@ -803,5 +818,5 @@ async function problemOpened(day, booking) {
   await team('Crew Day problem to answer', day, { type: visit('problem_opened'), body: `${require('./problems').KINDS[booking.problem_kind]} on ${day.title}. Payment is paused for that home. Answer by ${by(booking.problem_due_at, day)}.` });
 }
 
-module.exports = { otherDay, reservationVisit, reservationAgain, reservationEnded, reservationEnding, settled, addressNote, linkForGuest, linkAgain, linkRenewed, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted, alarm, dutyWanted, dutyAsked, dutyStands, dutyOff, dutyCalledOff, dutyGone, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, yesOpened, yesEnding,
+module.exports = { reservationAssigned, groupForCrew, otherDay, reservationVisit, reservationAgain, reservationEnded, reservationEnding, settled, addressNote, linkForGuest, linkAgain, linkRenewed, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted, alarm, dutyWanted, dutyAsked, dutyStands, dutyOff, dutyCalledOff, dutyGone, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, yesOpened, yesEnding,
   homeJoined, walkUpJoined, walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };
