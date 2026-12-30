@@ -52,7 +52,10 @@ struct CrewDayPageView: View {
                     list: { beside in
                         ScrollViewReader { proxy in
                             CrewDayColumns(onRefresh: model.load) { sections(day, beside: beside) }
-                                // What a stop became stands at the top, wherever the page was.
+                                // What a stop became stands at the top, wherever the page was; so do homes that need another day.
+                                .onChange(of: model.late) { _, now in
+                                    if now != nil { withAnimation { proxy.scrollTo(Self.top, anchor: UnitPoint(x: 0.5, y: 0.05)) } }
+                                }
                                 .onChange(of: unsent) { was, now in
                                     if now > was { withAnimation { proxy.scrollTo(Self.top, anchor: UnitPoint(x: 0.5, y: 0.05)) } }
                                 }
@@ -162,6 +165,13 @@ struct CrewDayPageView: View {
         let homes = day.routes.flatMap(\.stops)
         if CrewDayKeptReports.any(dayId: day.id, homes: homes) {
             CrewDayKeptReports(dayId: day.id, homes: homes).crewDaySection(.leading, 0)
+        }
+        if !model.needAnotherDay.isEmpty {
+            CrewDayLateHomes(words: model.late?.text, homes: model.needAnotherDay) { openHome($0, beside: beside, opens: $1) }
+                .crewDaySection(
+                    .leading,
+                    0
+                )
         }
         ForEach(model.stopped) { home in
             CrewDayStoppedStop(home: home, model: model) { openHome(home, beside: beside, opens: $0) }.crewDaySection(.leading, 0)
@@ -286,6 +296,7 @@ struct CrewDayPageView: View {
         CrewDayPanel(title: "This day") {
             CrewDayRows(rows: factRows(day))
             if day.canEdit, !day.can.open, let tax = day.form.taxText { CrewDayWords(text: tax, isQuiet: true) }
+            if let note = day.addressNoteText { CrewDayQuietLine(icon: .info, text: note) }
         }
     }
 

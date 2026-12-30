@@ -391,7 +391,7 @@ interface OrderCore {
   pickup_timezone?: string | null;
   /** Handed over with the customer's four digits. Absent from an older server. */
   pickup_code_required?: boolean;
-  /** How it was picked up: "code", "none" (an order without one) or "unconfirmed" (nobody closed it for a day). */
+  /** How it was picked up: "code", "none" (an order without one) or "unconfirmed": nobody said so, and the clock closed it after a day. */
   pickup_proof?: string | null;
 }
 
@@ -553,6 +553,8 @@ export interface GuestOrderOutline {
   id: string;
   status: OrderStatus | (string & {});
   status_text: string;
+  /** "unconfirmed" where nobody said that it was picked up. */
+  pickup_proof?: string | null;
   payment_mode: OrderPaymentMode;
   placed_at: string | null;
   accept_deadline_at: string | null;

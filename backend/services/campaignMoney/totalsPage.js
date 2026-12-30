@@ -14,7 +14,7 @@
 
 const { words, safe, apart, read, PRIVATE, statusOf } = require('./resultsPage');
 
-const { num, cash, short, plural } = words;
+const { num, cash, short, plural, plus } = words;
 const KEPT = '“Kept private” means this number, or one you could work out from it, covers fewer than 10 homes.';
 
 const sum = (list, of) => list.reduce((total, x) => total + of(x), 0);
@@ -83,12 +83,12 @@ function lineFor(campaign, budget, now = new Date()) {
   const unread = c.ended ? 'Not read' : 'Not read yet';
   let parts;
   if (c.note) {
-    parts = [shown.opened ? `${num(shown.opened)} opened` : null, c.counted && shown.website ? `${num(shown.website)} tapped` : null];
+    parts = [shown.opened ? `${plus(shown.opened)} opened` : null, c.counted && shown.website ? `${plus(shown.website)} tapped` : null];
   } else if (c.coupon) {
-    const opened = shown.opened && shown.delivered ? `${Math.round((shown.opened / shown.delivered) * 100)}% opened` : null;
+    const opened = shown.opened ? `${plus(shown.opened)} opened` : null;
     parts = uses || opened || reads ? [opened || (reads ? `${num(reads)} read it` : null), `${num(uses)} used`] : [unread];
   } else {
-    parts = [reads ? `${num(reads)} read it` : unread, shown.either ? `${num(shown.either)} tapped` : null];
+    parts = [reads ? `${num(reads)} read it` : unread, shown.either ? `${plus(shown.either)} tapped` : null];
   }
   return { status: statusOf(c).text, money, result: parts.filter(Boolean).join(' · ') || null };
 }
@@ -196,11 +196,13 @@ function pattern(coupons) {
 
 function whenOpened(all) {
   const counted = all.filter((c) => c.shown.days);
-  const days = [0, 1, 2].map((i) => sum(counted, (c) => c.shown.days[i]));
-  const total = days[0] + days[1] + days[2];
-  if (total < 10 || !safe(days[0]) || !safe(total - days[0])) return null;
-  const first = Math.round((days[0] / total) * 100);
-  return card('when', 'When people open', { rows: [row('First day', `${first}%`), row('Later', `${100 - first}%`)] });
+  // From the rounded numbers of each page, so it moves only when one of those does; and in tens, as it is no closer than that.
+  const early = sum(counted, (c) => c.shown.days[0] || 0);
+  const later = sum(counted, (c) => (c.shown.days[1] || 0) + (c.shown.days[2] || 0));
+  if (early + later < 50) return null;
+  const first = Math.round((early / (early + later)) * 10) * 10;
+  const about = (share) => (share >= 100 ? 'Over 90%' : share <= 0 ? 'Under 10%' : `About ${share}%`);
+  return card('when', 'When people open', { rows: [row('First day', about(first)), row('Later', about(100 - first))] });
 }
 
 /**
