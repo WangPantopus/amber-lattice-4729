@@ -653,7 +653,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
               </div>
               {help && form.sellItemId && !sellItem ? (
                 <div role="status" data-testid="composer-item-gone" className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
-                  <p>The item you chose isn’t among what you have left now. It may be sold out or off sale.{left ? ' Choose another one, or go on without it.' : ''}</p>
+                  <p>{left ? 'The item you chose isn’t in this list now. It may be sold out or off sale. Choose another one, or go on without it.' : 'The item you chose may be sold out or off sale.'}</p>
                   <button type="button" onClick={() => { setChoosingLeft(false); setForm((f) => ({ ...withoutItem(f), goal: null })); }} className="mt-1 min-h-11 text-left font-semibold underline">Go on without an item</button>
                 </div>
               ) : null}
