@@ -364,8 +364,8 @@ export interface CrewDayAlternative { offer_id: string; crew_name: string; when_
 export interface CrewDayReservePreview { mode: CrewDayReserveMode; version: string; consent_text: string; permission_text?: string | null; cancel_text?: string | null; alternatives: CrewDayAlternative[] }
 /** `status` is open, assigned, visit or ended; one that isn't known is drawn by its title and text. */
 export interface CrewDayReserved {
-  id: string; mode: CrewDayReserveMode; status: string; title: string; text: string; last_text?: string | null; home_id: string; card: { label: string } | null; alternatives: CrewDayAlternative[]; answer_by_text?: string | null; ends_text?: string | null; booking_id: string | null;
-  can: { change: boolean; leave: boolean; /** It ends soon: a new yes to the same days keeps it. */ renew?: boolean }; leave_text?: string | null;
+  id: string; mode: CrewDayReserveMode; status: string; /** Beside the words: `good` only for a visit that is sure and whose card is right, `warn` where its card needs the home. Left out by an older server. */ tone?: 'good' | 'info' | 'warn'; title: string; text: string; last_text?: string | null; home_id: string; card: { label: string } | null; alternatives: CrewDayAlternative[]; answer_by_text?: string | null; ends_text?: string | null; booking_id: string | null;
+  can: { change: boolean; leave: boolean; /** It ends soon: a new yes to the same days keeps it. */ renew?: boolean }; leave_text?: string | null; /** Why it ended. `card`: its card failed; no other day is asked with it. */ ended_reason?: string | null;
 }
 export interface CrewDayReservation { can: { reserve: boolean; match: boolean }; why: string | null; most: number; /** The home the offers and prices are for. */ home_id?: string; homes: { home_id: string; label: string }[]; offers: CrewDayReservable[]; mine: CrewDayReserved | null }
 export type CrewDayReserveChoice = { mode: CrewDayReserveMode; home_id: string; options: { offer_id: string; option_id: string; add_on_ids: string[]; first?: boolean }[] };

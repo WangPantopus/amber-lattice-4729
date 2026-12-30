@@ -6,14 +6,15 @@ import { crewDays } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import CardForm from './CardForm';
-import { nobodyKnows } from './PayAgain';
+import { NotSent, nobodyKnows } from './PayAgain';
+import { becameOf, dropReserveTap, lostReserveTap, noteReserveTap, type ReserveTap } from './reserveTap';
 import { Busy, Card, Checks, Choice, Problem, Rows, StateCard, Term, When, aboveFoot, besidePlus, dollars, footBar, primaryButton, quietButton, secondaryButton } from './parts';
 
 type Reservable = crewDays.CrewDayReservable;
 type Mode = crewDays.CrewDayReserveMode;
 type Picked = Record<string, { option: string; extras: string[] }>;
 /** What each offer includes, from the street's own page: a home reads the work before it agrees to it. */
-export type Scope = Pick<crewDays.CrewDayOfferTerms, 'id' | 'included' | 'excluded' | 'prep_note' | 'rain_date'>;
+export type Scope = Pick<crewDays.CrewDayOfferTerms, 'id' | 'commitment' | 'included' | 'excluded' | 'prep_note' | 'rain_date'>;
 
 const totalOf = (offer: Reservable, { option, extras }: Picked[string]) => (offer.options.find((one) => one.option_id === option)?.price_cents ?? 0) + offer.add_ons.filter((one) => extras.includes(one.id)).reduce((sum, one) => sum + one.price_cents, 0);
 const agreeWords = (count: number) => (count > 1 ? `I agree to this for each of these ${count} days.` : 'I agree to this.');
@@ -40,7 +41,7 @@ function SameCard({ label, words, wordIds, permission, busy, problem, onSend, on
   const open = !agreed || Boolean(permission && !may);
   return (
     <form ref={box} className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (open) { setPressed(true); box.current?.querySelector<HTMLInputElement>('input:not(:checked)')?.focus(); return; } onSend(); }}>
-      <Card title="Your card"><p className="text-sm leading-5 text-app-text-strong">{label}. Nothing is held until 24 to 48 hours before your visit.</p><button type="button" className={`${quietButton} -ml-3 mt-1`} disabled={busy} onClick={onOther}>Use another card</button></Card>
+      <Card title="Your card"><p className="text-sm leading-5 text-app-text-strong">{label}. Nothing is held yet.</p><button type="button" className={`${quietButton} -ml-3 mt-1`} disabled={busy} onClick={onOther}>Use another card</button></Card>
       {permission && <Choice type="checkbox" checked={may} onChange={() => setMay(!may)} title={<span className="text-sm font-normal leading-5">{permission}</span>} />}
       <Choice type="checkbox" describedBy={wordIds} checked={agreed} onChange={() => setAgreed(!agreed)} title={<span className="text-sm font-normal leading-5">{words}</span>} />
       <Problem>{problem || (pressed && open ? 'Tick this first, so that we know you read it.' : '')}</Problem>
@@ -67,7 +68,10 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
   // Every new wording is one of its own: a tick given to the one before doesn't count for it.
   const [wording, setWording] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [unsure, setUnsure] = useState(false);
+  // A yes nobody has an answer to, also from before a reload. Until it is known what became of it, nothing here can be said yes to.
+  const [lost, setLost] = useState<ReserveTap | null>(() => lostReserveTap(requestId));
+  const [lookedFor, setLookedFor] = useState('');
+  const unsure = lost !== null;
   const [newCard, setNewCard] = useState(false);
   // On its way: leaving the page now wouldn't take it back.
   const [sending, setSending] = useState(false);
@@ -135,24 +139,50 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
   const send = async (setupId: string | null) => {
     if (!preview) throw new Error('Read it first.');
     const data = { ...choice, version: preview.version, consent: true as const };
+    if (window.navigator.onLine === false) throw new NotSent("You're offline. Nothing was sent. Try again once you're connected.");
+    if (!noteReserveTap(requestId, mine ? 'change' : 'make', home, all?.mine ?? null)) throw new NotSent("We couldn't start, and nothing was sent. Reload this page and try again.");
     setSending(true);
     try {
       result.current = (mine ? await crewDays.changeReservation(requestId, { ...data, ...(setupId ? { setup_intent_id: setupId } : {}) }) : await crewDays.makeReservation(requestId, { ...data, setup_intent_id: setupId as string })).reservation;
+      dropReserveTap(requestId);
     } catch (error) {
+      if (!nobodyKnows(error)) dropReserveTap(requestId);
       if (here.current) refused(error); else toast.error(nobodyKnows(error) ? "We don't know whether you're reserved. Look at your request before you try again." : `You're not reserved. ${apiError(error).message}`, 10_000);
       throw error;
     } finally { setSending(false); }
   };
   const done = () => { if (result.current) onDone(result.current); };
+  /** After a lost answer: only what the reservation itself says ends it. */
+  const checkAgain = async () => {
+    if (!lost || busy) return;
+    setBusy(true);
+    try {
+      const { reservation } = await crewDays.readReservation(requestId, lost.home);
+      const became = becameOf(lost, reservation.mine);
+      if (became) { dropReserveTap(requestId); setLost(null); }
+      if (became === 'went') onDone(reservation);
+      else if (became === 'over') { show(null); load(); toast.info('Your reservation moved on meanwhile, so it couldn\'t be changed. This is how it stands.', 10_000); }
+      else setLookedFor('Nothing of it has arrived yet. It can still be on its way, so please don\'t reserve again. Check again in a moment.');
+    } catch { setLookedFor("We couldn't look just now. Check your connection, then check again."); }
+    setBusy(false);
+  };
+
+  // It looks by itself first, right after an answer got lost and when somebody comes back to one; the button is for looking again.
+  const look = useRef(checkAgain);
+  look.current = checkAgain;
+  const lostId = lost?.id;
+  useEffect(() => { if (lostId) void look.current(); }, [lostId]);
 
   const back = <button type="button" className={`${quietButton} -ml-3`} disabled={sending} onClick={() => (preview && !unsure ? (show(null), toStep()) : onBack())}><ArrowLeft className="h-4 w-4" aria-hidden />{preview && !unsure ? 'Change my choice' : 'Your street'}</button>;
   const heading = (words: string) => <h1 ref={title} tabIndex={-1} className="mt-1 text-2xl font-bold leading-tight tracking-tight text-app-text outline-none">{words}</h1>;
   if (!all) return <div className="mx-auto max-w-3xl space-y-3 px-4 py-4">{back}{problem ? <><Problem>{problem}</Problem><button type="button" className={`${secondaryButton} !w-auto`} onClick={() => load()}>Try again</button></> : <p role="status" className="py-6 text-sm text-app-text-secondary">Looking at your street…</p>}</div>;
-  if (unsure) return <div className="mx-auto max-w-3xl space-y-4 px-4 py-4">{back}{heading("We didn't hear back")}<StateCard tone="warn" title="We don't know whether that worked" body="Look at your request before you try again. You can't be reserved twice, and nothing was held or charged."><button type="button" className={primaryButton} onClick={onBack}>Look at my request</button></StateCard></div>;
+  if (unsure) return <div className="mx-auto max-w-3xl space-y-4 px-4 py-4">{back}{heading("We didn't hear back")}<StateCard tone="warn" title="We don't know whether that worked" body={lookedFor || "We look at your reservation before anything can be sent again. You can't be reserved twice."}><button type="button" className={primaryButton} disabled={busy} onClick={() => void checkAgain()}><Busy on={busy}>Check again</Busy></button></StateCard></div>;
   if (!mine && !all.can.reserve) return <div className="mx-auto max-w-3xl space-y-4 px-4 py-4">{back}{heading('Reserve your visit')}<StateCard tone="neutral" title="Not right now" body={all.why ?? 'None of these days can be reserved at the moment.'} /></div>;
 
   if (preview) {
     const words = agreeWords(preview.alternatives.length);
+    // A trip that needs homes isn't sure with the crew's yes: cards that hold decide it.
+    const needsHomes = preview.alternatives.some((one) => scopes.find((scope) => scope.id === one.offer_id)?.commitment !== 'guaranteed');
     const wordIds = ['reserve-words', ...preview.alternatives.map((one) => `reserve-words-${one.offer_id}`)].join(' ');
     const homeLabel = all.homes.find((one) => one.home_id === home)?.label;
     // Where the words to agree to already say it, it isn't asked twice.
@@ -162,7 +192,7 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
       <div className={`mx-auto max-w-5xl px-4 pt-4 lg:pb-8 ${aboveFoot}`}>
         {back}{heading(mine ? 'Read this before you change it' : 'Read this before you reserve')}
         <p className="mt-1 text-sm font-medium leading-5 text-app-text">Nothing is held now, and nothing is charged.</p>
-        <p className="mb-5 mt-1 text-sm leading-5 text-app-text-strong">{preview.alternatives.length > 1 ? 'As soon as one of these days has a place for you' : 'When the crew says yes'}, the visit is yours. We don&apos;t ask you again.{homeLabel ? <> It is for <span className="font-semibold text-app-text">{homeLabel}</span>.</> : ''}</p>
+        <p className="mb-5 mt-1 text-sm leading-5 text-app-text-strong">{needsHomes ? <>When a crew says yes, you have a place. We don&apos;t ask you again. A trip that needs homes goes ahead only if enough cards can be held before it. If not, nothing is charged.</> : <>{preview.alternatives.length > 1 ? 'As soon as one of these days has a place for you' : 'When the crew says yes'}, the visit is yours. We don&apos;t ask you again.</>}{homeLabel ? <> It is for <span className="font-semibold text-app-text">{homeLabel}</span>.</> : ''}</p>
         <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start lg:gap-10">
           <div className="space-y-4">
             <ul className="space-y-4">{preview.alternatives.map((one) => (
@@ -175,9 +205,9 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
           </div>
           <div className="contents lg:block lg:space-y-4"><div className="contents lg:sticky lg:top-6 lg:block lg:space-y-4">
             {label ? <SameCard key={wording} label={label} words={words} wordIds={wordIds} permission={permission} busy={busy} problem={problem} onOther={() => setNewCard(true)}
-              onSend={() => { setBusy(true); setProblem(''); send(null).then(done).catch((error) => { if (nobodyKnows(error)) setUnsure(true); else setProblem(apiError(error).message); }).finally(() => setBusy(false)); }} />
-              : <CardForm page bookingId="" who={null} setupFor={cardFor} consent={words} consentIds={wordIds} consentTo={wording} permission={permission} note="We save your card. Nothing is held until 24 to 48 hours before your visit." button={mine ? 'Change my reservation' : 'Reserve'}
-                send={async (setupId) => { await send(setupId); return { booking: {} as crewDays.CrewDayVisit }; }} onDone={done} onUnsure={() => setUnsure(true)} />}
+              onSend={() => { setBusy(true); setProblem(''); send(null).then(done).catch((error) => { if (nobodyKnows(error)) setLost(lostReserveTap(requestId)); else setProblem(apiError(error).message); }).finally(() => setBusy(false)); }} />
+              : <CardForm page bookingId="" who={null} setupFor={cardFor} consent={words} consentIds={wordIds} consentTo={wording} permission={permission} note="We save your card. Nothing is held yet." button={mine ? 'Change my reservation' : 'Reserve'}
+                send={async (setupId) => { await send(setupId); return { booking: {} as crewDays.CrewDayVisit }; }} onDone={done} onUnsure={() => setLost(lostReserveTap(requestId))} />}
             <p className="text-center text-sm leading-5 text-app-text-secondary">{preview.cancel_text ?? 'You can leave free until the crew starts the work.'}</p>
           </div></div>
         </div>
