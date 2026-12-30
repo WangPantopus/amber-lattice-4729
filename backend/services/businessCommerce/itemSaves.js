@@ -59,15 +59,19 @@ async function saveRegisterOptions(businessUserId, itemId, options, same) {
 const unmarked = (modifiers) => (Array.isArray(modifiers) ? modifiers : [])
   .map((group) => ({ ...group, options: (group.options || []).map(({ sold_out: _was, ...option }) => option) }));
 
-/** An import's rows: new items as they are, and those that are here already one by one, with the batch and the marks they have by then. Throws when one couldn't be written. */
+/** An import's rows: new items together, each only if it still isn't there, and those that are here already one by one, with the batch and the marks they have by then. Throws when one couldn't be written. */
 async function saveImported(businessUserId, rows) {
   const { readByIds } = require('../businessMoney/shared');
   const batches = require('./batch');
   const there = new Set((await readByIds(rows.map(({ id }) => id), (some) => supabaseAdmin.from(TABLE).select('id').in('id', some))).map(({ id }) => id));
   const fresh = rows.filter(({ id }) => !there.has(id));
   if (fresh.length) {
-    const { error } = await supabaseAdmin.from(TABLE).upsert(fresh, { onConflict: 'id' });
+    // Only where nobody was faster: an import's rows have the same ids each time, so the same one running twice may have written them since, and the shop
+    // may have marked a size. Such a row is left as it is here, and goes the way of the items that were there already.
+    const { data, error } = await supabaseAdmin.from(TABLE).upsert(fresh, { onConflict: 'id', ignoreDuplicates: true }).select('id');
     if (error) throw error;
+    const made = new Set((data || []).map(({ id }) => id));
+    for (const { id } of fresh) if (!made.has(id)) there.add(id);
   }
   const known = rows.filter(({ id }) => there.has(id));
   for (let i = 0; i < known.length; i += AT_ONCE) {
