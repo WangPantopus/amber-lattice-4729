@@ -56,7 +56,7 @@ export const holdText = (order: Held, when = '') =>
 
 /** What became of the money when an order is over without being picked up. */
 export function closedNote(order: BuyerOrder): string | null {
-  if (order.pickup_proof === 'unconfirmed') return 'Nobody typed your pickup code, so this order was closed after a day. If you didn’t get it, ask the business.';
+  if (order.pickup_proof === 'unconfirmed') return 'Nobody marked this order as picked up, so it was closed after a day. If you didn’t get it, ask the business.';
   if (!['declined', 'expired', 'cancelled', 'no_show'].includes(order.status)) return null;
   const why = order.status === 'declined' ? `${order.business.name} couldn’t take this order${order.decline_reason ? `: ${order.decline_reason}` : ''}.`
     : order.status === 'expired' ? `${order.business.name} didn’t answer in time.`
