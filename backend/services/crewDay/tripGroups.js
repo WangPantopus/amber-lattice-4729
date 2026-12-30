@@ -248,7 +248,7 @@ async function view(offer, request, { changed = false } = {}) {
     state: short ? 'short' : 'checking', version: versionOf(members),
     title: short ? `Homes left. ${count(homes, 'is', 'are')} still ready.` : `${count(homes, 'home is', 'homes are')} ready for ${day}`,
     waits_for_pantopus: waits,
-    text: waits ? 'Pantopus looks for somebody on duty that day again. Your time to answer goes on once somebody is there, and we tell you. The homes stay ready.' : short ? `You said you come for ${needs}. You can come for ${homes} all the same, or let it go. Nobody is charged.` : 'Check your calendar, phone jobs too. Say yes and the day opens with these homes on it.',
+    text: waits ? `Pantopus looks for somebody on duty that day again. Your time to answer goes on once somebody is there, and we tell you. ${homes === 1 ? 'The home stays' : 'The homes stay'} ready.` : short ? `You said you come for ${needs}. You can come for ${homes} all the same, or let it go. Nobody is charged.` : `Check your calendar, phone jobs too. Say yes and the day opens with ${homes === 1 ? 'this home' : 'these homes'} on it.`,
     stops: homes, minutes, minutes_text: minutes ? `About ${lastsText(minutes)} of work` : null,
     work: [...work].map(([label, n]) => ({ label, homes: n })), total_cents: sum(members, ({ option }) => option.price_cents), net_cents: net, net_text: net === null ? null : `${m(net)} is left for you after fees`,
     answer_by: waits ? null : offer.confirm_by, answer_by_text: waits ? null : `Answer by ${by}`, short: short ? { needs: needs - homes, until: waits ? null : offer.confirm_by, until_text: waits ? null : `Decide by ${by}` } : null,
