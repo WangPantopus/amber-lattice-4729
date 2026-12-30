@@ -153,6 +153,7 @@ fun CrewDayBoardScreen(
         }
         CrewDayColumn(stands = page.state.key) {
             BoardHead(page)
+            page.couldGo?.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
             if (page.canEdit) CrewDayPaused(page.paidRoutes)
             if (sheet == null) CrewDayProblem(problem)
             OutOfReach(page, viewModel, actions)

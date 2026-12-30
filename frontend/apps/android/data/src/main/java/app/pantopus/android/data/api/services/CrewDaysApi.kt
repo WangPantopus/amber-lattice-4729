@@ -28,6 +28,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayHearAgainBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
+import app.pantopus.android.data.api.models.crewday.CrewDayInsteadBody
 import app.pantopus.android.data.api.models.crewday.CrewDayJobsResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayLateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
@@ -204,6 +205,20 @@ interface CrewDaysApi {
     @POST("api/crew-days/visits/{id}/gate-ready")
     suspend fun gateReady(
         @Path("id") bookingId: String,
+    ): CrewDayVisitResponse
+
+    /** Moves the visit to another open day of the same crew, or does nothing. */
+    @POST("api/crew-days/visits/{id}/instead")
+    suspend fun moveVisit(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayInsteadBody,
+    ): CrewDayVisitResponse
+
+    /** Only puts the suggestion away. */
+    @POST("api/crew-days/visits/{id}/instead-no")
+    suspend fun hideInstead(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayInsteadBody,
     ): CrewDayVisitResponse
 
     /** Route backend/routes/crewDays.js:99 */

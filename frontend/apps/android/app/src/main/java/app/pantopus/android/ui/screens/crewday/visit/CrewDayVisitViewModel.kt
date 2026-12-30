@@ -11,6 +11,9 @@ import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayChargeOkDto
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
+import app.pantopus.android.data.api.models.crewday.CrewDayInsteadBody
+import app.pantopus.android.data.api.models.crewday.CrewDayInsteadConsentBody
+import app.pantopus.android.data.api.models.crewday.CrewDayInsteadDto
 import app.pantopus.android.data.api.models.crewday.CrewDayNamedDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPayDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
@@ -298,6 +301,30 @@ class CrewDayVisitViewModel
             }
         }
 
+        /** The home's yes to another of this crew's days, for exactly what stood there. Its visit stays until that worked. */
+        fun moveTo(day: CrewDayInsteadDto) {
+            if (busy.value != null) return
+            clearProblem()
+            working(MOVE)
+            viewModelScope.launch {
+                val consent = CrewDayInsteadConsentBody(day.date, day.windowStart, day.windowEnd, day.totalCents)
+                when (val moved = repository.moveVisit(id, CrewDayInsteadBody(day.code, consent, day.cardOk))) {
+                    is NetworkResult.Success -> {
+                        moved.data.booking?.let(::show)
+                        working(null)
+                        finish(MOVE, "Your visit is on ${day.dateText} now.")
+                        askBank(moved.data.approve)
+                    }
+                    is NetworkResult.Failure -> {
+                        working(null)
+                        refused(moved.error)
+                    }
+                }
+            }
+        }
+
+        fun hideDay(day: CrewDayInsteadDto) = step("$HIDE${day.code}") { repository.hideInstead(id, day.code) }
+
         private fun askBank(approve: CrewDayApproveDto?) {
             val asked = approve?.takeIf { it.clientSecret.isNotBlank() } ?: return
             kept[AT_BANK] = true
@@ -505,6 +532,8 @@ class CrewDayVisitViewModel
             const val BOOKING_ID_KEY = "bookingId"
             const val REVIEW_KEY = "review"
             const val DETAILS = "details"
+            const val MOVE = "instead"
+            const val HIDE = "instead_no"
             const val CARD = "card"
             const val ACCESS = "access"
             const val DATES = "dates"

@@ -208,6 +208,11 @@ data class CrewDayJobsResponse(
     @Json(name = "pilot_day") val pilotDay: CrewDayPilotDayDto? = null,
 )
 
+@JsonClass(generateAdapter = true)
+data class CrewDayCouldGoDto(
+    val text: String = "",
+)
+
 /** How a day is doing, for homes: a status and never a number of homes. */
 @JsonClass(generateAdapter = true)
 data class CrewDayStandingDto(
@@ -605,6 +610,8 @@ data class CrewDayReachDto(
     val text: String? = null,
     /** Running late: what became of each home that waited. */
     val homes: List<CrewDayLateHomeDto> = emptyList(),
+    /** How many of these homes another of its days could take. */
+    @Json(name = "could_go") val couldGo: CrewDayCouldGoDto? = null,
 )
 
 /** One home of a late crew. [kind]: `told` the new time, `asked` whether later is fine, or `cannot` be reached today. */

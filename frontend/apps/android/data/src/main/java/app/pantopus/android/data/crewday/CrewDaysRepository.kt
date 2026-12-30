@@ -13,6 +13,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHearAgainBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
+import app.pantopus.android.data.api.models.crewday.CrewDayInsteadBody
 import app.pantopus.android.data.api.models.crewday.CrewDayNewDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
@@ -186,6 +187,16 @@ open class CrewDaysRepository
             id: String,
             body: CrewDayCardBody,
         ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.changeCard(id, body) }
+
+        open suspend fun moveVisit(
+            id: String,
+            yes: CrewDayInsteadBody,
+        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.moveVisit(id, yes) }
+
+        open suspend fun hideInstead(
+            id: String,
+            code: String,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.hideInstead(id, CrewDayInsteadBody(code)) }
 
         open suspend fun checkCard(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.checkCard(id) }
 

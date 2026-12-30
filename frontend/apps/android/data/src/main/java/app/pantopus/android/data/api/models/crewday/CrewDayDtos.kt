@@ -420,6 +420,46 @@ data class CrewDayChargeOkDto(
     @Json(name = "card_last4") val cardLast4: String?,
 )
 
+/** One of them: the same work at the same total. What stands here is what the home says yes to. */
+@JsonClass(generateAdapter = true)
+data class CrewDayInsteadDto(
+    val code: String = "",
+    val date: String = "",
+    @Json(name = "date_text") val dateText: String = "",
+    @Json(name = "window_start") val windowStart: String = "",
+    @Json(name = "window_end") val windowEnd: String = "",
+    @Json(name = "window_text") val windowText: String = "",
+    @Json(name = "total_cents") val totalCents: Int = 0,
+    @Json(name = "price_text") val priceText: String? = null,
+    /** What becomes of the hold on its card. */
+    @Json(name = "card_text") val cardText: String? = null,
+    /** Set where the card is asked anew: it goes back with the yes as it came. */
+    @Json(name = "card_ok") val cardOk: CrewDayInsteadCardDto? = null,
+    val text: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayInsteadCardDto(
+    @Json(name = "total_cents") val totalCents: Int = 0,
+    @Json(name = "card_last4") val cardLast4: String? = null,
+)
+
+/** The home's yes to exactly the day, the hours, the total and the card that stood there. */
+@JsonClass(generateAdapter = true)
+data class CrewDayInsteadBody(
+    val code: String,
+    val consent: CrewDayInsteadConsentBody? = null,
+    @Json(name = "card_ok") val cardOk: CrewDayInsteadCardDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayInsteadConsentBody(
+    val date: String,
+    @Json(name = "window_start") val windowStart: String,
+    @Json(name = "window_end") val windowEnd: String,
+    @Json(name = "total_cents") val totalCents: Int,
+)
+
 @JsonClass(generateAdapter = true)
 data class CrewDayPayBody(
     /** Left out: nothing is charged that the hold doesn't cover, and the payment waits. */
@@ -647,6 +687,8 @@ data class CrewDayVisitDto(
     val asks: List<CrewDayAskDto> = emptyList(),
     /** Null while this visit can't ask to move. */
     @Json(name = "can_ask_date") val canAskDate: CrewDayCanAskDateDto? = null,
+    /** Other days this crew has open that would take this very visit; none where that is off. */
+    val instead: List<CrewDayInsteadDto> = emptyList(),
 )
 
 /** A day a home names, and the part of it: `morning`, `afternoon` or `any`. */

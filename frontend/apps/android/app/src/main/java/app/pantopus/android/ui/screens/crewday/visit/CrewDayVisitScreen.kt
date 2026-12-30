@@ -207,6 +207,7 @@ fun CrewDayVisitScreen(
                         CrewDayDamageNoted(page.existingDamage)
                         Share(page)
                         Asks(page, busy, viewModel) { open(CrewDayVisitSheet.AskPhoto) }
+                        OtherDays(page, busy, problem, viewModel)
                         report()
                         if (page.quote != null) CrewDayPaused(page.paidRoutes)
                         ExtraWork(page, onOver = { scope.launch { viewModel.refresh() } })
