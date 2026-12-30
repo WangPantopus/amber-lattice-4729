@@ -35,9 +35,19 @@ object ShownMarks {
     /** Shop and way → its marks, the newest first. */
     private val seen = HashMap<String, List<String>>()
 
-    fun note(answer: String) {
+    /** Another one after each sign-out: an answer asked for before it says nothing to who comes next. */
+    @Volatile
+    var signIn = 0
+        private set
+
+    /** [askedAt]: [signIn] as it was when this answer was asked for. */
+    fun note(
+        answer: String,
+        askedAt: Int,
+    ) {
         val marks = VALUES.findAll(answer).flatMap { MARK.findAll(it.groupValues[1]) }.map { it.value }.toList()
         synchronized(seen) {
+            if (askedAt != signIn) return
             if (seen.size > MOST_SHOPS) seen.clear()
             for (mark in marks) {
                 val said = said(mark) ?: continue
@@ -61,7 +71,11 @@ object ShownMarks {
     }
 
     /** Somebody signed out: what was shown to them is no word about the next one. */
-    fun forget() = synchronized(seen) { seen.clear() }
+    fun forget() =
+        synchronized(seen) {
+            signIn += 1
+            seen.clear()
+        }
 
     fun said(mark: String): Said? {
         val text = runCatching { String(Base64.getUrlDecoder().decode(mark.substringBefore('.'))) }.getOrNull() ?: return null
