@@ -351,6 +351,20 @@ function byStreet(open) {
 }
 
 /**
+ * The streets of a pool (./pool.js) where this crew has an offer that runs, but whose request it isn't shown any more, for example because whoever asked has a block with
+ * it. The offer is the whole street's: the crew keeps reading it for the other homes, and nothing changes from which it could tell what happened.
+ */
+async function runningIn(businessUserId, open) {
+  if (!pool().takesPart(businessUserId)) return [];
+  const { data, error } = await supabaseAdmin.from('CrewDayProposal').select('request:request_id!inner(*)').eq('business_user_id', businessUserId).eq('status', 'pending').gt('expires_at', new Date().toISOString()).limit(100);
+  if (error) throw store.unavailable('crew_pool_offers', error);
+  const known = new Set(open.map((one) => String(one.request.id)));
+  const missing = [...new Map(data.map(({ request }) => [String(request.id), request])).values()].filter((request) => pool().isPooled(request) && !known.has(String(request.id)));
+  const point = missing.length ? await crews.placeOf(businessUserId) : null;
+  return missing.map((request) => ({ request, meters: point ? rules.distanceMeters(point, pointOf(request)) : 0 }));
+}
+
+/**
  * What a crew can answer: the streets that asked for it by name first, then the open ones near it. The street, the service
  * and when, never who asked.
  */
@@ -362,6 +376,7 @@ async function waitingFor(businessUserId) {
     openFor(businessUserId).catch((err) => { logger.warn('crewDay.open_requests_unread', { businessUserId, error: err.message }); return []; }),
   ]);
   if (named.error) throw store.unavailable('crew_requests', named.error);
+  open.push(...await runningIn(businessUserId, open));
   const everyone = [...named.data, ...open.map((o) => o.request)];
   const offersOf = require('./offers');
   const [rows, keys, offers, again] = await Promise.all([interest.rowsOf(everyone.map((r) => r.id)), interest.keysOf(everyone), offersOf.rowsOf(everyone.map((r) => r.id)), offersOf.askedAgain(everyone.map((r) => r.id))]);
