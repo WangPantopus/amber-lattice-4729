@@ -123,7 +123,7 @@ internal fun OfferBatchSheet(
                 }
                 ui.problem?.let { CommerceBanner(it, CommerceTone.Bad, modifier = Modifier.testTag("offerBatch.problem")) }
                 MainButton(ui, places, offered, viewModel, onLink)
-                if (ui.step == BatchStep.Look || (ui.step == BatchStep.When && (ui.batch != null || !ui.startsWithItem))) {
+                if (ui.goesBack) {
                     CommerceButton(
                         "Back",
                         { viewModel.back() },

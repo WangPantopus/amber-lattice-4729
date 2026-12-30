@@ -38,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -52,7 +51,6 @@ import app.pantopus.android.data.api.models.orders.OrderPreviewDto
 import app.pantopus.android.data.api.models.orders.SavedCouponDto
 import app.pantopus.android.data.api.models.rewards.OrderGiftCardDto
 import app.pantopus.android.data.orders.BagLine
-import app.pantopus.android.data.orders.SoldOutLine
 import app.pantopus.android.data.orders.StorefrontBag
 import app.pantopus.android.data.orders.capWords
 import app.pantopus.android.ui.components.PantopusFieldState
@@ -68,8 +66,6 @@ import app.pantopus.android.ui.screens.orders.CommerceButtonStyle
 import app.pantopus.android.ui.screens.orders.CommerceCard
 import app.pantopus.android.ui.screens.orders.CommerceChip
 import app.pantopus.android.ui.screens.orders.CommerceLabel
-import app.pantopus.android.ui.screens.orders.CommercePill
-import app.pantopus.android.ui.screens.orders.CommerceStepper
 import app.pantopus.android.ui.screens.orders.CommerceTone
 import app.pantopus.android.ui.screens.orders.commercePalette
 import app.pantopus.android.ui.theme.Radii
@@ -286,116 +282,27 @@ private fun BagLines(
             if (index > 0) HorizontalDivider(color = commercePalette.borderSubtle)
             val here = ui.places.isSold(line.itemId, ui.place)
             val elsewhere = onlyAtWords(ui.places.soldAt[line.itemId], ui.places.places) ?: "Another location has it"
-            val changed = ui.chooseAgain?.takeIf { here && it.isFor(line) }
+            val again = ui.chooseAgain?.takeIf { here && it.isFor(line) }
             BagLineRow(
                 line = line,
-                gone = ui.soldOut.firstOrNull { it.itemId == line.itemId },
-                notHere = "Not sold here. $elsewhere.".takeUnless { here },
-                changed = changed?.let { it.soldOut?.let { name -> "$name is sold out" } ?: "Its options changed" },
-                batchPickup =
-                    ui.preview
-                        ?.pickupWindow
-                        ?.items
-                        ?.firstOrNull { it.itemId == line.itemId }
-                        ?.pickupText,
-                parted = ui.pickup.apart,
-                onChooseAgain = { onChooseAgain(line) },
+                state =
+                    BagLineState(
+                        gone = ui.soldOut.firstOrNull { it.itemId == line.itemId },
+                        notHere = "Not sold here. $elsewhere.".takeUnless { here },
+                        changed = again?.let { it.soldOut?.let { name -> "$name is sold out" } ?: "Its options changed" },
+                        batchPickup =
+                            ui.preview
+                                ?.pickupWindow
+                                ?.items
+                                ?.firstOrNull { it.itemId == line.itemId }
+                                ?.pickupText,
+                        parted = ui.pickup.apart,
+                    ),
                 enabled = !ui.placing,
+                onChooseAgain = { onChooseAgain(line) },
             ) {
                 viewModel.step(line.key, it)
             }
-        }
-    }
-}
-
-@Composable
-private fun BagLineRow(
-    line: BagLine,
-    gone: SoldOutLine?,
-    /** Why it can't be picked up where the bag is; null when it can. */
-    notHere: String?,
-    /** Its options aren't what they were: which is gone, or that they changed. */
-    changed: String?,
-    /** "Sat, Jan 2, 9:00 AM – 12:00 PM": the window it is picked up in, for a batch. */
-    batchPickup: String?,
-    /** The things in the bag share no time: a batch can be taken out. */
-    parted: Boolean,
-    onChooseAgain: () -> Unit,
-    enabled: Boolean,
-    onStep: (Int) -> Unit,
-) {
-    val palette = commercePalette
-    val tone = CommerceTone.Bad
-    val takesOut = parted && batchPickup != null
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .then(
-                    if (gone != null || notHere != null || changed != null || takesOut) {
-                        Modifier.border(1.dp, palette.down, RoundedCornerShape(Radii.md)).padding(Spacing.s2)
-                    } else {
-                        Modifier
-                    },
-                ).testTag("checkout.line.${line.itemId}"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(line.name, color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-            listOfNotNull(line.modifiersSummary, line.note).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
-                Text(it, color = palette.textSecondary, fontSize = 12.5.sp)
-            }
-            batchPickup?.takeIf { gone == null }?.let {
-                Text("Pickup $it", color = palette.textSecondary, fontSize = 12.5.sp, modifier = Modifier.testTag("checkout.line.batch"))
-            }
-            Text(MoneyText.money(line.totalCents), color = palette.textSecondary, fontSize = 13.sp)
-            notHere?.let {
-                Text(
-                    it,
-                    color = palette.down,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.testTag("checkout.line.notHere"),
-                )
-            }
-            if (changed != null) {
-                Text(changed, color = palette.down, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                CommerceButton(
-                    title = "Choose again",
-                    onClick = onChooseAgain,
-                    enabled = enabled,
-                    minHeight = 44.dp,
-                    modifier =
-                        Modifier
-                            .padding(top = Spacing.s1)
-                            .semantics { contentDescription = "Choose the options for ${line.name} again" }
-                            .testTag("checkout.line.chooseAgain"),
-                )
-            }
-            gone?.takeIf { notHere == null }?.let {
-                val left = it.available ?: 0
-                val over = if (it.closed != null) "Not offered any more" else "Sold out"
-                CommercePill(if (left > 0) "Only $left left" else over, tone)
-            }
-        }
-        val soldOut = gone != null && (gone.available ?: 0) <= 0
-        if (notHere != null || changed != null || soldOut || takesOut) {
-            CommerceButton(
-                title = "Take out",
-                onClick = { onStep(-line.quantity) },
-                style = CommerceButtonStyle.Outline,
-                enabled = enabled,
-                minHeight = 44.dp,
-                modifier = Modifier.semantics { contentDescription = "Take ${line.name} out of your bag" }.testTag("checkout.line.takeOut"),
-            )
-        } else {
-            CommerceStepper(
-                quantity = line.quantity,
-                name = line.name,
-                onStep = { if (enabled) onStep(it) },
-                tag = "checkout.line.quantity",
-            )
         }
     }
 }
@@ -734,19 +641,7 @@ private fun PlaceButton(
         }
         if (ui.couponOut) CouponOut(ui, total, viewModel::agreeToTotal)
         CommerceButton(
-            title =
-                when {
-                    ui.couponOut -> "Review the new total to go on"
-                    ui.notHere.isNotEmpty() -> "Fix what's marked above to go on"
-                    ui.pickup.apart -> "Take one out to go on"
-                    ui.pickup.dropped -> "Look at your pickup time to go on"
-                    ui.pickup.owesTime -> "Choose a pickup time"
-                    total == null -> "Place order"
-                    ui.nothingDue -> "Place order · $total due"
-                    // With a card to pay by, the order is placed on the next sheet.
-                    ui.isPrepaid -> "Continue to payment · $total"
-                    else -> "Place order · Pay $total at pickup"
-                },
+            title = placeTitle(ui, total),
             onClick = viewModel::place,
             enabled = ui.canPlace || ui.placing,
             loading = ui.placing || (ui.pricing && ui.preview != null && ui.failed == null),
@@ -765,6 +660,24 @@ private fun PlaceButton(
         }
     }
 }
+
+/** What the button does, or what has to be done before it. */
+private fun placeTitle(
+    ui: StorefrontCheckoutUi,
+    total: String?,
+): String =
+    when {
+        ui.couponOut -> "Review the new total to go on"
+        ui.notHere.isNotEmpty() -> "Fix what's marked above to go on"
+        ui.pickup.apart -> "Take one out to go on"
+        ui.pickup.dropped -> "Look at your pickup time to go on"
+        ui.pickup.owesTime -> "Choose a pickup time"
+        total == null -> "Place order"
+        ui.nothingDue -> "Place order · $total due"
+        // With a card to pay by, the order is placed on the next sheet.
+        ui.isPrepaid -> "Continue to payment · $total"
+        else -> "Place order · Pay $total at pickup"
+    }
 
 /**
  * Beside the button: the server's [words], or what an older server leaves to the app to say. Nothing until a pickup time is chosen: it isn't

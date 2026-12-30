@@ -90,6 +90,26 @@ data class PickupTimeUi(
 
     val shownDay: PickupDayDto? get() = days.firstOrNull { it.date == day } ?: days.firstOrNull()
 
+    /** Whether what was chosen stands while the page is read again: [offered] says that the store takes orders for later. */
+    fun stands(offered: Boolean): Boolean = this.offered && (offered || batchBag.isNotEmpty())
+
+    /** Begun anew for a bag whose batches ([items]) are others by now; empty for none. */
+    fun forBag(
+        items: List<String>,
+        offered: Boolean,
+        must: Boolean,
+        apart: Boolean,
+    ): PickupTimeUi =
+        PickupTimeUi(
+            offered = offered,
+            later = must || (offered && later),
+            batchBag = items,
+            mustChoose = must,
+            apart = apart,
+            // Chosen while a batch was in the bag, and no time can be chosen any more.
+            dropped = !offered && (chosen != null || dropped),
+        )
+
     /** The store's windows as just read: the chosen one stays only while it is still offered. */
     fun reading(
         fresh: List<PickupDayDto>,

@@ -55,6 +55,10 @@ data class OfferBatchUi(
 ) {
     /** What was just read counts, also when it says that there is none any more. */
     val batch: ItemBatchDto? get() = if (now != null) now.batch else item?.batch
+
+    /** There is a step before this one: the form, the batch itself, or the list of items. */
+    val goesBack: Boolean get() = step == BatchStep.Look || (step == BatchStep.When && (batch != null || !startsWithItem))
+
     val goesOn: Boolean get() = batch?.isOpen == true
 
     /** People can order it any day now. */
