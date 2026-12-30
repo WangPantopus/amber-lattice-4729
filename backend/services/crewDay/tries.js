@@ -97,7 +97,6 @@ const TEXT = {
   needs_bank: 'Your bank wants you to approve this first.',
 };
 const ENDED = ['paid', 'held', 'done', 'declined', 'refused', 'needs_bank', 'void'];
-const FREE = ['declined', 'refused', 'needs_bank', 'void'];
 
 /** Whether something of this visit is still being asked, or will be by itself, besides the tap `id`. */
 const pending = (b, id = null, now = Date.now()) => Boolean(money().claimLive(b.hold_claimed_at) || money().claimLive(b.charge_claimed_at) || b.proposal?.letting_go || b.proposal?.late_holds || b.proposal?.claim || b.extra?.claim
@@ -111,12 +110,15 @@ function seen(b, { before, extra_id: extraId, way }) {
   if (['card', 'card-check'].includes(way) && newHold && rules.ON_ROUTE.includes(b.status)) return 'held';
   return way === 'extra-answer' && extraId && b.extra?.id === extraId && b.extra.status === 'approved' ? 'held' : null;
 }
-/** What this tap was for is done already, by another one. */
-const settledOtherwise = (b, line) => (['paid', 'refunded'].includes(b.status) && b.problem_status !== 'open') || Boolean(line.before && seen(b, line));
-/** For the app: { id, outcome, known, again, text }. */
+/** Paid, with no report open: there is nothing to tap any more. */
+const allPaid = (b) => ['paid', 'refunded'].includes(b.status) && b.problem_status !== 'open';
+/**
+ * For the app: { id, outcome, known, again, text }. `again`, for every tap that has ended, however it did: nothing of this visit is being asked any more, so its page, read anew in the
+ * same answer, may offer payments again. Until then the app keeps its note of the tap, and no button.
+ */
 function view(line, booking) {
   const outcome = ENDED.includes(line.state) ? line.state : 'asked';
-  return { id: line.try_id, outcome, known: outcome !== 'asked', again: FREE.includes(outcome) && !pending(booking, line.try_id) && !settledOtherwise(booking, line), text: TEXT[outcome] || null };
+  return { id: line.try_id, outcome, known: outcome !== 'asked', again: outcome !== 'asked' && !pending(booking, line.try_id) && !allPaid(booking), text: TEXT[outcome] || null };
 }
 /**
  * It ended without money. `asked`: its card was asked and refused, as far as the visit says; else none was refused for it. `now`: the tap itself has just answered. Later only a
