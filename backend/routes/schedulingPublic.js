@@ -956,6 +956,7 @@ const waitlistSchema = Joi.object({
   name: Joi.string().trim().max(200).allow('', null),
   email: Joi.string().email().max(320).required(),
   account_only: Joi.boolean().strict(),
+  client_request_id: Joi.string().uuid({ version: 'uuidv4' }),
   desired_from: Joi.string().isoDate().allow(null),
   desired_to: Joi.string().isoDate().allow(null),
 });
@@ -992,22 +993,41 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
   if (!shortest || (to && Date.parse(to) - earliest < shortest * 60000)) {
     return res.status(422).json({ error: 'INVALID_WAITLIST_WINDOW', message: 'Choose a future time range long enough for this service.' });
   }
-  const { data, error } = await supabaseAdmin
-    .from('SchedulingWaitlist')
-    .insert({
-      event_type_id: eventType.id,
-      owner_type: eventType.owner_type,
-      owner_id: eventType.owner_id,
-      invitee_user_id: inviteeUserId,
-      invitee_name: req.body.name || null,
-      invitee_email: email,
-      desired_from: req.body.desired_from || null,
-      desired_to: req.body.desired_to || null,
-    })
-    .select('id, status')
-    .single();
-  if (error) throw error;
-  res.status(201).json({ waitlist: data });
+  // Use one primary key per consented attempt. Different requests can still have
+  // the same service and time window, including two people sharing one inbox.
+  const key = req.body.client_request_id;
+  const id = key && require('../services/businessMoney/invoicePayments').uuidFrom(`waitlist:${key.toLowerCase()}`);
+  const entry = {
+    event_type_id: eventType.id,
+    owner_type: eventType.owner_type,
+    owner_id: eventType.owner_id,
+    invitee_user_id: inviteeUserId,
+    invitee_name: req.body.name || null,
+    invitee_email: email,
+    desired_from: from || null,
+    desired_to: to || null,
+  };
+  res.set('Cache-Control', 'private, no-store');
+  const { data, error } = await supabaseAdmin.from('SchedulingWaitlist')
+    .insert(id ? { ...entry, id } : entry).select('id, status').single();
+  if (!error) return res.status(201).json({ waitlist: data });
+  if (!id || error.code !== '23505') throw error;
+
+  // Never turn a retry into a new opt-in, or return another account's receipt.
+  const { data: prior, error: readError } = await supabaseAdmin.from('SchedulingWaitlist')
+    .select('id, status, notified_at, event_type_id, owner_type, owner_id, invitee_user_id, invitee_name, invitee_email, desired_from, desired_to')
+    .eq('id', id).maybeSingle();
+  if (readError) throw readError;
+  const same = prior && prior.status === 'waiting' && !prior.notified_at && Object.keys(entry).every((field) => {
+    if (field === 'desired_from' || field === 'desired_to') {
+      return entry[field] === null ? prior[field] === null : Date.parse(entry[field]) === Date.parse(prior[field]);
+    }
+    return prior[field] === entry[field];
+  });
+  if (!same) {
+    return res.status(409).json({ error: 'WAITLIST_REQUEST_CHANGED', message: 'Check your waitlist request before starting another one.' });
+  }
+  return res.json({ waitlist: { id: prior.id, status: prior.status } });
 }));
 
 // ---------- proposed-reschedule accept / decline (invitee, via manage token) ----------
