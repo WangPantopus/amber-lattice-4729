@@ -465,6 +465,7 @@ final class APIClient: @unchecked Sendable {
 
         switch http.statusCode {
         case 200..<300, 304:
+            ShownMarks.note(path: endpoint.path, data: data)
             return DataResponse(data: data, response: http)
         case 401:
             // Refresh + sign-out decisions are made in executeWithRetry.

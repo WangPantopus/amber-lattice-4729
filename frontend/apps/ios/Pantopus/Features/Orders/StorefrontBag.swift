@@ -91,6 +91,9 @@ struct StorefrontBag: Codable, Hashable {
     var note = ""
     /// How the person found the business (`StorefrontWayIn`), as it was when the first thing went in.
     var wayIn: String
+    /// The server's word that it showed them this business that way (`ShownMarks`): the order sends it. Kept with the bag, as
+    /// the app may be closed before they order; nil in a bag from before.
+    var originMarks: [String]?
     /// The place to pick it up, when the business has more than one; nil is its main one.
     var locationId: String?
     var pickup: Pickup?
@@ -107,6 +110,13 @@ struct StorefrontBag: Codable, Hashable {
 
     var count: Int {
         lines.reduce(0) { $0 + $1.quantity }
+    }
+
+    /// Before it is written down: the marks of its own way in, those shown since the app was opened before the ones it has.
+    mutating func keepMarks() {
+        let own = (originMarks ?? []).filter { ShownMarks.said($0)?.way == wayIn }
+        let marks = ShownMarks.newest(ShownMarks.of(businessId, way: wayIn) + own)
+        originMarks = marks.isEmpty ? nil : marks
     }
 
     /// The bag is another one: what was said of its price is over.
@@ -201,6 +211,7 @@ final class StorefrontBags {
     func signedOut() {
         account = nil
         bags = [:]
+        ShownMarks.forget()
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.keyPrefix) {
             defaults.removeObject(forKey: key)
         }
@@ -226,6 +237,7 @@ final class StorefrontBags {
         var bag = StorefrontBag(businessId: businessId, businessName: businessName, lines: lines, wayIn: wayIn)
         // An order whose answer was lost, or whose card isn't settled, isn't forgotten with what was in the bag.
         bag.attempt = bags[businessId]?.attempt
+        bag.keepMarks()
         bags[businessId] = bag
         save()
     }
@@ -245,6 +257,7 @@ final class StorefrontBags {
             }
         }
         bag.changedAt = Date()
+        bag.keepMarks()
         bags[suggested.businessId] = bag
         save()
     }
@@ -399,6 +412,7 @@ final class StorefrontBags {
         guard var bag = bags[businessId] ?? new else { return }
         change(&bag)
         bag.changedAt = Date()
+        bag.keepMarks()
         // An empty bag keeps only a coupon that is waiting for its first item, and an order nobody has answered for.
         if bag.lines.isEmpty, bag.coupon == nil {
             var left = StorefrontBag(businessId: businessId, businessName: bag.businessName, wayIn: bag.wayIn)
