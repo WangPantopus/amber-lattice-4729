@@ -13,9 +13,10 @@ import { CaseHistory, CaseReport, OfferBody } from '../Case';
 import { ExtraEnded, TimeLeft } from '../Extra';
 import PhotoPicker, { type PickedPhoto } from '../PhotoPicker';
 import Thread from '../Thread';
-import { Busy, Card, Checks, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, crewButton, dollars, quietButton, secondaryButton } from '../parts';
+import { Busy, Card, Checks, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, crewButton, dollars, quietButton, secondaryButton, inputClass } from '../parts';
 import { NamedDays } from '../AnotherDay';
 import AgreeToDay, { type AgreeTyped } from './AgreeToDay';
+import { insideHours, returnDays } from './pilot';
 import DatesForm from './DatesForm';
 import { boundBy } from './pilot';
 import { DamageForm, ManagerCall, StopForm, StopReportForm, Stopped, type StopTyped } from './Stop';
@@ -150,13 +151,13 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
   const open = (next: Step) => {
     setProblem('');
     const kept = next ? drafts.current.get(next) : undefined;
-    if (kept) { setText(kept.text); setCents(kept.cents); setMinutes(kept.minutes); setPhotos(kept.photos); setWhen(kept.when); setStep(next); return; }
+    if (kept) { setText(kept.text); setCents(kept.cents); setMinutes(kept.minutes); setPhotos(kept.photos); setWhen(next === 'finish' && pilot?.on && !returnDays(pilot, home.day.timezone).includes(kept.when.date) ? { ...kept.when, date: returnDays(pilot, home.day.timezone)[0] ?? '' } : kept.when); setStep(next); return; }
     setText(next === 'quote' ? home.scope || home.included.join('. ') : next === 'cant_get_in' ? OUTSIDE : '');
     setCents(next === 'quote' ? home.price_cents : null);
     setPhotos([]);
     setMinutes(null);
     if (next === 'extra' && home.extra_note) { setText(home.extra_note.description); setMinutes(home.extra_note.minutes); setPhotos(home.extra_note.photos ?? []); }
-    if (next === 'finish') setWhen({ date: today(home.day.timezone), from: home.day.window_start, to: home.day.window_end });
+    if (next === 'finish') setWhen(pilot?.on ? { date: returnDays(pilot, home.day.timezone)[0] ?? '', from: pilot.from, to: pilot.to } : { date: today(home.day.timezone), from: home.day.window_start, to: home.day.window_end });
     setStep(next);
   };
   const doing: Record<string, () => void> = {
@@ -288,10 +289,11 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
                   {submit('Send to my manager', 'extra_note', () => crewDays.noteExtra(home.id, { description: text.trim(), ...(minutes ? { minutes } : {}), ...(photos.length ? { photo_paths: photos.map((p) => p.path) } : {}) }), !text.trim() && 'Say what you found.', 'Your manager has it.')}</>}</>}
             {replaces && (step === 'finish' || step === 'lower_price') && <p className="rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text">The household is still deciding on an offer from your business. Sending this one replaces it.</p>}
             {step === 'finish' && <>
-              <Field label="Day">{(p) => <TextInput {...p} type="date" min={today(home.day.timezone)} value={when.date} onChange={(e) => setWhen({ ...when, date: e.target.value })} />}</Field>
+              {pilot?.on ? <Field label="Day" hint={`For now, you can come back ${pilot.days_text}, ${pilot.hours_text}. If no such day works, offer a lower price or explain.`}>{(p) => <select {...p} className={inputClass} value={when.date} onChange={(e) => setWhen({ ...when, date: e.target.value })}>{returnDays(pilot, home.day.timezone).map((date) => <option key={date} value={date}>{new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}</option>)}</select>}</Field>
+                : <Field label="Day">{(p) => <TextInput {...p} type="date" min={today(home.day.timezone)} value={when.date} onChange={(e) => setWhen({ ...when, date: e.target.value })} />}</Field>}
               <div className="grid grid-cols-2 gap-4"><Field label="From">{(p) => <TextInput {...p} type="time" step={900} value={when.from} onChange={(e) => setWhen({ ...when, from: e.target.value })} />}</Field><Field label="Until">{(p) => <TextInput {...p} type="time" step={900} value={when.to} onChange={(e) => setWhen({ ...when, to: e.target.value })} />}</Field></div>
               {words('Note to the household', 'No extra pay. They say yes first, and look again after.')}
-              {submit(replaces ? 'Replace the offer' : 'Send this offer', 'finish', () => crewDays.answerHomeProblem(home.id, { kind: 'finish', date: when.date, window_start: when.from, window_end: when.to, note: text.trim() }), !when.date ? 'Pick the day.' : !text.trim() && 'Write a note to the household.', 'Sent. They decide.')}</>}
+              {submit(replaces ? 'Replace the offer' : 'Send this offer', 'finish', () => crewDays.answerHomeProblem(home.id, { kind: 'finish', date: when.date, window_start: when.from, window_end: when.to, note: text.trim() }), !when.date ? 'Pick the day.' : pilot?.on && !insideHours(pilot, when) ? `Keep it inside ${pilot.hours_text}.` : !text.trim() && 'Write a note to the household.', 'Sent. They decide.')}</>}
             {step === 'lower_price' && <>
               <Field label="What they'd pay in all, tax included" hint={`From $0 to ${dollars(most)}. $0 takes the whole price off.`}>{(p) => <DollarInput {...p} autoFocus cents={cents} parse={(typed) => (/^\s*\$?0+(\.0{0,2})?\s*$/.test(typed) ? 0 : parseDollars(typed))} onCents={setCents} />}</Field>
               {cents !== null && cents <= most && <Rows rows={[{ label: paysNow ? 'They pay now' : 'Agreed total', value: dollars(most) }, { label: "They'd pay", value: dollars(cents), strong: true }, ...(home.status === 'paid' && !paysNow ? [] : [{ label: home.status === 'paid' ? 'Back to them' : 'Taken off', value: dollars(most - cents) }])]} />}

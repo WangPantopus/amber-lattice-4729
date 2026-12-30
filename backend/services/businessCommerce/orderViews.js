@@ -362,13 +362,30 @@ function allowedActions(order, payment, perms, nowMs = Date.now(), gift = null) 
   return out;
 }
 
+/**
+ * The line on the refund screen of an order that is over and used a punch-card reward: whether it comes back too. It is for a refund
+ * of `all_back_cents`, all that can still go back; with less than that a screen leaves it out.
+ */
+function rewardLine(reward, payment, gift) {
+  const onGift = gift && !gift.voided ? gift.paidCents - gift.backCents : 0;
+  return {
+    title: `Give their ${reward.name} reward back too`,
+    text: reward.ranOut ? 'They used it on this order. It has run out since, so it can’t come back.' : 'They used it on this order. They can use it again on another one.',
+    can_give: !reward.ranOut, all_back_cents: Math.max(0, onGift) + Math.max(0, cardLeft(payment)),
+  };
+}
+
+const cardLeft = (payment) => (payment ? payment.amount_total - (payment.refunded_amount || 0) : 0);
+
+/** Whether what is left on the buyer's card can go back from here: not once it is in dispute or paid out. */
+const cardOpen = (payment) => ['captured_hold', 'refunded_partial'].includes(payment.payment_status) && !payment.transfer_completed_at && !payment.dispute_id;
+
 function canRefund(order, payment, perms, gift = null) {
   if (!perms.refund || order.payment_mode !== 'prepaid') return false;
   // What a gift card paid of an accepted order can go back onto it, whatever became of the card's part.
   if (gift && !gift.voided && order.accepted_at && !RELEASED.includes(order.status) && gift.paidCents - gift.backCents > 0) return true;
   if (!payment) return false;
-  return ['captured_hold', 'refunded_partial'].includes(payment.payment_status) && !payment.transfer_completed_at && !payment.dispute_id
-    && payment.amount_total - (payment.refunded_amount || 0) > 0;
+  return cardOpen(payment) && cardLeft(payment) > 0;
 }
 
 /**
@@ -376,7 +393,7 @@ function canRefund(order, payment, perms, gift = null) {
  *   `pickupPlace`: which location it is picked up at, for a business with several;
  *   `customer`: customerCard()'s answer; `perms`: { manage, refund, finance (finance.view), payouts (sets up the payout account) }; `timeZone`: the pickup location's
  */
-function businessView({ order, items, payment, customer, perms = {}, payoutReady = true, nowMs = Date.now(), timeZone = null, gift = null, giftCards = false, pickupPlace = null }) {
+function businessView({ order, items, payment, customer, perms = {}, payoutReady = true, nowMs = Date.now(), timeZone = null, gift = null, giftCards = false, pickupPlace = null, reward = null }) {
   const prepStart = pickupSlots().prepStartMs(order);
   const out = {
     ...core(order, items, payment, { timeZone, gift, giftCards }),
@@ -412,6 +429,8 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
     const { refunded_cents: _cents, refunded_text: _text, ...paid } = out.gift_card;
     out.gift_card = paid;
   }
+  // It takes a refund of everything: not offered where the card's part can't go back, though the gift card's still can.
+  if (reward && out.can_refund && (cardLeft(payment) <= 0 || cardOpen(payment))) out.reward_back = { ...rewardLine(reward, payment, gift), picked_up: require('./orderTender').wasPickedUp(order) };
   return out;
 }
 
@@ -622,10 +641,12 @@ async function businessViews(businessUserId, orders, { perms = {}, payoutReady =
   const [items, payments, customers, zones, gifts, places] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders),
     customerCards(businessUserId, orders), pickupZones(orders), giftOf(orders), pickupNames(businessUserId)]);
   const asked = perms.refund ? await require('./orderHelp').forShop(orders, customers) : new Map();
+  const usedOne = perms.refund ? orders.filter(require('./orderTender').rewardMayComeBack) : [];
+  const rewards = await require('./loyalty').usedRewards(businessUserId, usedOne);
   return orders.map((order) => ({ ...businessView({
     order, items: items.get(order.id) || [], payment: payments.get(order.payment_id) || null, customer: customers.get(order.id), perms, payoutReady,
     timeZone: zones.get(order.location_id) || null, pickupPlace: places.get(order.location_id) || null,
-    gift: gifts.get(order.id) || null, giftCards,
+    gift: gifts.get(order.id) || null, giftCards, reward: rewards.get(order.id) || null,
   }), ...(asked.has(order.id) ? { refund_ask: asked.get(order.id) } : {}) }));
 }
 

@@ -449,7 +449,9 @@ function GigDetailV2Content() {
 
   // State
   const [currentUser, setCurrentUser] = useState<any>(null);
-  const [gig, setGig] = useState<any>(null);
+  // A socket refresh can supersede the initial read before it settles.
+  const [gig, setGig] = useState<any>();
+  const [detailFailed, setDetailFailed] = useState(false);
   const [offersV2, setOffersV2] = useState<any[]>([]);
   // Counts reads of the task, so the price panels read their own part again with it.
   const [gigReads, setGigReads] = useState(0);
@@ -503,9 +505,16 @@ function GigDetailV2Content() {
     if (!gigId || !current()) return;
     try {
       const result = await api.gigs.getGigById(gigId);
-      if (current()) { setGig(result || null); setGigReads((reads) => reads + 1); }
-    } catch (err: any) {
-      if (current()) toast.error(err?.message || 'Failed to load task');
+      if (!current()) return;
+      if (result?.id !== gigId) throw new Error('Unexpected task response');
+      setGig(result);
+      setDetailFailed(false);
+      setGigReads((reads) => reads + 1);
+    } catch (err) {
+      if (!current()) return;
+      // A block or replacement may have removed the previous helper's note.
+      setGig(null);
+      setDetailFailed((err as { statusCode?: number })?.statusCode !== 404);
     }
   }, [gigId, beginRead]);
 
@@ -567,10 +576,29 @@ function GigDetailV2Content() {
 
   // Socket
   useEffect(() => {
-    if (!gigId || !socket || !isSessionCurrent()) return;
-    socket.emit('gig:join', { gigId });
+    if (!gigId || !socket || !session.active) return;
+    // A reconnect creates a new room membership. Reread changes missed
+    // between the initial request and joining, or during a disconnect.
+    const join = () => {
+      if (!isSessionCurrent()) return;
+      socket.emit('gig:join', { gigId });
+      void loadGig();
+    };
+    socket.on('connect', join);
+    if (socket.connected) join();
+    return () => {
+      socket.off('connect', join);
+      if (socket.connected) socket.emit('gig:leave', { gigId });
+    };
+  }, [gigId, socket, session.active, isSessionCurrent, loadGig]);
 
+  useEffect(() => {
+    if (!gigId || !socket || !isSessionCurrent()) return;
     const refresh = () => { loadGig(); loadPayment(); loadOffers(); };
+    const onWorkerAck = (event: { gigId?: string }) => {
+      if (event?.gigId === gigId) void loadGig();
+    };
+    socket.on('gig:worker-ack', onWorkerAck);
     socket.on('gig:status-change', refresh);
     const bidsChanged = () => { loadGig(); loadOffers(); };
     const paymentChanged = () => { loadPayment(); };
@@ -582,7 +610,7 @@ function GigDetailV2Content() {
     socket.on('gig:qa-update', qaChanged);
 
     return () => {
-      socket.emit('gig:leave', { gigId });
+      socket.off('gig:worker-ack', onWorkerAck);
       socket.off('gig:status-change', refresh);
       socket.off('gig:bid-update', bidsChanged);
       socket.off('gig:bid-accepted', refresh);
@@ -631,11 +659,20 @@ function GigDetailV2Content() {
 
   // Loading
   if (session.retired) return <ErrorState message="Your session changed. Reopen this task to continue." onRetry={() => window.location.reload()} />;
-  if (loading || !session.active) {
+  if (loading || !session.active || gig === undefined) {
     return (
       <div className="flex items-center justify-center min-h-[50vh]">
         <div className="animate-spin h-8 w-8 border-2 border-primary-600 border-t-transparent rounded-full" />
       </div>
+    );
+  }
+
+  if (detailFailed) {
+    return (
+      <>
+        <ErrorState message="Couldn't load this task. Check your connection and try again." onRetry={() => void loadGig()} />
+        <GigStopRecoveryEntry key={gigId} gigId={gigId} />
+      </>
     );
   }
 
