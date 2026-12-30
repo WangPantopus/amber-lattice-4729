@@ -25,6 +25,7 @@ const steps = () => require('./deliverySteps');
 const photos = () => require('./deliveryProof');
 const fail = (status, code, message, extra = {}) => Object.assign(new Error(message), { statusCode: status, code, ...extra });
 const unavailable = () => fail(503, 'UNAVAILABLE', "We couldn't save that. Please try again.");
+const sealedAlready = () => fail(409, 'DELIVERY_MOVED_ON', 'Somebody on your team sealed it already. Look at the order again.');
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NUMBER = /^[A-Z0-9-]{1,20}$/;
 const SAID = { unbroken: 'The seal was unbroken', broken: 'The seal was broken' };
@@ -60,8 +61,8 @@ async function say(order, said, seen) {
 }
 
 /**
- * Seals an order that is still at the shop; one sealed before is sealed anew. `body`: { client_request_id, seen, seen_left_out, number }. The same
- * request again changes nothing. Answers the order as it is then.
+ * Seals an order that is still at the shop; one sealed before is sealed anew. `body`: { client_request_id, seen, seen_left_out, seen_seal, number };
+ * `seen_seal`: the `at` of the seal this screen showed, empty for none. The same request again changes nothing. Answers the order as it is then.
  */
 async function keep(order, body, buffer, { actorId }) {
   const S = steps();
@@ -73,16 +74,23 @@ async function keep(order, body, buffer, { actorId }) {
   if (!NUMBER.test(number)) throw fail(400, 'VALIDATION', number ? 'Use up to 20 letters and digits, as they are on the seal.' : 'Type the number on the seal.', { field: 'number' });
   if (!S.OPEN.includes(order.status) || S.isOut(order) || S.isCalledOff(order)) throw fail(409, 'DELIVERY_MOVED_ON', 'This order isn’t at the shop any more. Look at it again.');
   if (Number(body.seen) !== (order.delivery?.rev || 0) || Number(body.seen_left_out) !== timesLeftOut(order)) throw fail(409, 'DELIVERY_MOVED_ON', 'Somebody on your team was faster. Look at the order again.');
+  const over = String(body.seen_seal ?? '').trim() || null;
+  if (order.delivery_seal && over !== order.delivery_seal.at) throw sealedAlready();
   const clean = await photos().cleaned(buffer);
   const path = await photos().store(order.id, 'packed', clean);
   if (!path) throw fail(409, 'DELIVERY_MOVED_ON', 'This order isn’t at the shop any more. Look at it again.');
+  // Never the time of the one before, whatever this server's clock says: screens tell two seals apart by it.
+  const at = new Date(Math.max(Date.now(), (Date.parse(order.delivery_seal?.at) || 0) + 1)).toISOString();
   const { data, error } = await supabaseAdmin.rpc('keep_delivery_seal', { p_order_id: order.id, p_seen: Number(body.seen),
-    p_seal: { number, path, request, at: new Date().toISOString(), by: actorId, left_out: timesLeftOut(order) } });
+    p_seal: { number, path, request, at, by: actorId, left_out: timesLeftOut(order), over } });
   // Not known whether it was kept: nothing is deleted here. If it wasn't, it is still written down as due.
   if (error || !data) throw unavailable();
   if (!data.ok || !data.changed) await photos().drop(order.id, path);
   if (data.error === 'TOO_MANY_PHOTOS') throw fail(409, 'TOO_MANY_PHOTOS', 'That’s many photos of one order. Use the last one.');
+  if (data.error === 'SEALED_ALREADY') throw sealedAlready();
   if (!data.ok) throw fail(409, 'DELIVERY_MOVED_ON', 'Somebody on your team was faster. Look at the order again.');
+  // The rest of the team sees at once that it is sealed.
+  if (data.changed) await require('./orderEvents').helpChanged(data.order).catch(() => null);
   await photos().dropReplaced(data.order);
   return data.order;
 }
@@ -112,14 +120,14 @@ function reportUntil(order, now = Date.now()) {
   return until > now ? until : null;
 }
 
-/** What was reported missing of an order: { items: [{ line_id, name, quantity }], words, at, asks_money } or null. Taken back: null. */
+/** What was reported missing of an order: { items: [{ line_id, name, quantity }], words, at, asks_money } or null. `words`: what they added in their own; a report without items has its whole sentence. Taken back: null. */
 function reportOf(outcome, items) {
   if (!outcome) return null;
   const asked = outcome.reason === 'missing' && outcome.state !== 'taken_back' ? { ...outcome, at: outcome.asked_at, asks_money: true } : null;
   const one = asked || (outcome.told?.reason === 'missing' ? { ...outcome.told, asks_money: false } : null);
   if (!one) return null;
   const nameOf = new Map((items || []).map((item) => [item.id, item.name_snapshot]));
-  return { items: (one.missing || []).map((m) => ({ line_id: m.line, name: nameOf.get(m.line) || 'An item', quantity: m.quantity })), words: one.words, at: one.at, asks_money: one.asks_money };
+  return { items: (one.missing || []).map((m) => ({ line_id: m.line, name: nameOf.get(m.line) || 'An item', quantity: m.quantity })), words: one.missing ? one.own || null : one.words, at: one.at, asks_money: one.asks_money };
 }
 
 const COUNT = { by: (who, n) => `${who} brought ${n.deliveries} deliveries in the last year. Something was reported missing with ${n.reported}.`,

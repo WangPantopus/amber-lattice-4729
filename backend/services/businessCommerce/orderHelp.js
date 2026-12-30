@@ -11,7 +11,7 @@
  * customer as its person and the shop as its subject. It waits until `due_at`, an hour before the shop is paid out.
  *
  *   outcome: { order_id, state: told|asked|taken_back|declined|timed_out|refunded|ended, asks, reason, words, asked_at,
- *              missing: [{ line, quantity }], told: { reason, words, at, missing? }, note, answered_by, answered_at, reminded_at, failed_told, ended: dispute|paid_out,
+ *              missing: [{ line, quantity }], missing_cents, own, told: { reason, words, at, missing?, own? }, note, answered_by, answered_at, reminded_at, failed_told, ended: dispute|paid_out,
  *              paying: { key, by, at } }
  *
  * `paying`: somebody at the shop pressed "Refund" on this request, and Stripe is being asked. Until that is over it can't be taken
@@ -111,6 +111,15 @@ function payoutAt(payment) {
 const CARD_NAMES = { visa: 'Visa', mastercard: 'Mastercard', amex: 'American Express', discover: 'Discover', diners: 'Diners Club', jcb: 'JCB', unionpay: 'UnionPay' };
 const cardName = (payment) => (payment?.payment_method_last4 && CARD_NAMES[payment.payment_method_brand]
   ? `${CARD_NAMES[payment.payment_method_brand]} ending ${payment.payment_method_last4}` : null);
+
+/**
+ * What a request is about, in cents: what was missing of the order where they chose that from its items, else all that is left. The shop can
+ * still give back more, or less, as on every order.
+ */
+const askedFor = (m, request) => Math.min(request?.outcome.missing_cents ?? m.left, m.left);
+
+/** The most that a part of it can come to: a tip goes back only with everything, and all of it is no part. */
+const mostInParts = (m) => m.left - ((m.cardLeft > 0 && m.payment.tip_cents) || 1);
 
 const { FAILED, PENDING: ACTIVE } = returnedRefunds;
 
@@ -284,7 +293,7 @@ function helpView(order, m, request, { name, zone, now: at, on }) {
       if (payingNow(request, now)) return { ...out, title: 'Refund requested', line: `${name} is refunding ${m.left > request.outcome.paying.cents && request.outcome.paying.cents > 0 ? `${money(request.outcome.paying.cents)} of it` : 'it'} right now`, facts: [`${left}, not refunded yet`] };
       const by = inZone(request.due_at, zone);
       return { ...out, title: 'Refund requested', line: `Waiting for ${name} to answer`, answer_by: iso(request.due_at),
-        facts: [`${left}, not refunded yet`, `They can answer until ${dayAndTime(by, local)}`, ifTakenBack(m, request, now, on)], actions: [button('take_back_refund', 'Take it back', { id: order.id })] };
+        facts: [`${money(askedFor(m, request))}, not refunded yet`, `They can answer until ${dayAndTime(by, local)}`, ifTakenBack(m, request, now, on)], actions: [button('take_back_refund', 'Take it back', { id: order.id })] };
     }
     case 'said_no':
       return { ...out, title: `${name} said no`, line: request.outcome.note || null, actions: [write] };
@@ -368,17 +377,18 @@ function askView(order, m, request, { firstName, zone, now }) {
   const { outcome } = request;
   const out = { id: askIdOf(request), state, title: null, words: outcome.words || null, line: null, note_only: false, refund_note: null, actions: [] };
   if (state === 'asked') {
-    const all = money(m.left);
+    const cents = askedFor(m, request);
+    const all = money(cents);
     return { ...out, title: `${firstName} asks for ${all} back`, line: `Answer by ${dayAndTime(inZone(request.due_at, zone), DateTime.fromJSDate(now, { zone }))}`,
-      refund_note: BEFORE_PICKUP.includes(order.status) ? 'A full refund cancels this order.' : null,
-      actions: [button('refund', `Refund ${all}`, { style: 'filled', amount_cents: m.left, ask_id: askIdOf(request) }), button('decline_refund', "We can't refund this")] };
+      refund_note: cents === m.left && BEFORE_PICKUP.includes(order.status) ? 'A full refund cancels this order.' : null,
+      actions: [button('refund', `Refund ${all}`, { style: 'filled', amount_cents: cents, ask_id: askIdOf(request) }), button('decline_refund', "We can't refund this")] };
   }
-  if (outcome.state === 'asked' && state === 'agreed') return { ...out, title: `${firstName} asks for ${money(m.left)} back`,
+  if (outcome.state === 'asked' && state === 'agreed') return { ...out, title: `${firstName} asks for ${money(askedFor(m, request))} back`,
     line: `${m.pending.byShop ? 'Your' : "Pantopus's"} refund of ${money(m.pending.cents)} is going through.` };
   if (state === 'said_no') return { ...out, title: 'You said no to a refund', line: outcome.note ? `You wrote: ${outcome.note}` : null };
-  if (state === 'no_answer') return { ...out, title: `${firstName} asked for ${money(m.left)} back`, line: "It wasn't answered in time." };
+  if (state === 'no_answer') return { ...out, title: `${firstName} asked for ${money(askedFor(m, request))} back`, line: "It wasn't answered in time." };
   if (state === 'cant_refund') {
-    return { ...out, title: `${firstName} asked for ${money(m.left)} back`,
+    return { ...out, title: `${firstName} asked for ${money(askedFor(m, request))} back`,
       line: CANT[whyNot(m)] };
   }
   // Refunded since, or taken back: the order itself says the first, and nobody waits any more after the second.
@@ -440,7 +450,7 @@ function reasonFrom(order, body) {
   return { reason: reason.key, words };
 }
 
-/** What they chose as missing, checked against what was brought: { missing: [{ line, quantity }], text }, or null when they chose nothing. */
+/** What they chose as missing, checked against what was brought: { missing: [{ line, quantity }], cents, text }, or null when they chose nothing. */
 async function missingFrom(order, body, now) {
   if (body?.items === undefined || body.items === null) return null;
   if (body.reason !== 'missing' || !seal().reportUntil(order, now)) throw refuse(400, 'INVALID_REQUEST', 'Say in your own words what was missing.');
@@ -456,7 +466,9 @@ async function missingFrom(order, body, now) {
   }
   // In the order's own order, so that the same choice always reads the same.
   const missing = [...lines.keys()].flatMap((id) => asked.filter((one) => one.line === id));
-  return { missing, text: `Missing: ${missing.map((one) => `${one.quantity} × ${lines.get(one.line).name_snapshot}`).join(', ')}.` };
+  // Its part of the goods after the discount, and of their tax, as when the shop leaves something out. The delivery itself was made.
+  const { items: priced } = delivery().priceOf(order, [...lines.values()], missing.map(({ line, quantity }) => ({ id: line, quantity })));
+  return { missing, cents: priced.reduce((sum, one) => sum + one.cents, 0), text: `Missing: ${missing.map((one) => `${one.quantity} × ${lines.get(one.line).name_snapshot}`).join(', ')}.` };
 }
 
 /** An order that goes to an address keeps it while its money is asked back (orderAddress.js). Every other order: nothing. */
@@ -493,7 +505,7 @@ async function ask(order, body) {
   const { reason } = said;
   const own = chosen && typeof body.words === 'string' ? body.words.trim() : '';
   const words = chosen ? [chosen.text, own].filter(Boolean).join(' ') : said.words;
-  const missing = chosen?.missing;
+  const picked = chosen ? { missing: chosen.missing, ...(own ? { own } : {}) } : {};
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const now = Date.now();
     const { m, request, state } = await standing(order, now);
@@ -506,9 +518,11 @@ async function ask(order, body) {
         throw ALREADY_ASKED();
       }
       if (state !== 'can_ask') throw CANT_ASK_NOW();
-      const { note: _note, reminded_at: _reminded, paying: _paying, missing: _missing, ...kept } = outcome;
+      const { note: _note, reminded_at: _reminded, paying: _paying, missing: _missing, missing_cents: _cents, own: _own, ...kept } = outcome;
+      // A card can't be given back less than this. Where it comes to all that is left, or to more than a part can be, it is a request for all of it.
+      const cents = chosen?.cents > 0 ? Math.max(chosen.cents, m.cardLeft > 0 ? require('../businessMoney/refunds').MIN_REFUND_CENTS : 0) : null;
       if (await save(order, request, { status: 'waiting', due_at: new Date(answerBy(m, now)).toISOString(), closed_at: null,
-        outcome: { ...kept, state: 'asked', asks: (outcome.asks || 0) + 1, reason, words, asked_at: at, ...(missing ? { missing } : {}) } })) {
+        outcome: { ...kept, state: 'asked', asks: (outcome.asks || 0) + 1, reason, words, asked_at: at, ...picked, ...(cents && cents <= mostInParts(m) ? { missing_cents: cents } : {}) } })) {
         await changed(order);
         await tellShop(order, { title: 'A refund was asked for', key: `asked:${(outcome.asks || 0) + 1}` });
         return;
@@ -519,7 +533,7 @@ async function ask(order, body) {
         throw ALREADY_ASKED();
       }
       if (!['can_ask', 'support', 'tell_only'].includes(state)) throw CANT_ASK_NOW();
-      if (await save(order, request, { status: 'done', closed_at: at, outcome: { ...outcome, state: outcome.state || 'told', told: { reason, words, at, ...(missing ? { missing } : {}) } } })) {
+      if (await save(order, request, { status: 'done', closed_at: at, outcome: { ...outcome, state: outcome.state || 'told', told: { reason, words, at, ...picked } } })) {
         await changed(order);
         await tellShop(order, { title: 'A customer wrote about an order', key: 'told' });
         return;
@@ -694,7 +708,7 @@ async function answersFor(userId, now = Date.now()) {
   ]);
   const answers = (await standingOf(rows.filter((row) => ['declined', 'timed_out', 'ended'].includes(row.outcome.state)), now))
     .filter(({ state }) => ['said_no', 'no_answer', 'cant_refund'].includes(state))
-    .map(({ order, name, state, m, request }) => ({ order, name, state, cents: m.left, at: request.closed_at, why: state === 'cant_refund' ? whyNot(m) : null }));
+    .map(({ order, name, state, m, request }) => ({ order, name, state, cents: askedFor(m, request), at: request.closed_at, why: state === 'cant_refund' ? whyNot(m) : null }));
   if (!on) return answers;
   const back = await read('Returned refunds', supabaseAdmin.from('Refund').select('amount, metadata, payment:payment_id!inner(payer_id, sold_type, metadata)')
     .eq('payment.payer_id', userId).eq('payment.sold_type', 'catalog_order').not('metadata->>returned', 'is', null).gte('metadata->returned->>at', since)
