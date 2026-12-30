@@ -10,6 +10,7 @@ import OfferPreview, { clock } from './OfferPreview';
 import { limitsLine, limitsOf, outside } from './pilot';
 import PriceFor from './PriceFor';
 import SameWork, { askAgain } from './SameWork';
+import WorthIt from './WorthIt';
 import TaxSaid, { TAX_ASK, rateOf, taxOpen } from './TaxSaid';
 import { Busy, Card, Choice, DollarInput, Field, Problem, Rows, StateCard, TextArea, TextInput, When, aboveFoot, besidePlus, crewButton, dollars, footBar, inputClass, quietButton, secondaryButton, toFirstMissing } from '../parts';
 
@@ -384,6 +385,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
         <fieldset className="space-y-3"><legend className="mb-1.5 text-sm font-semibold text-app-text">Extras</legend>
           {form.add_ons.map((price, i) => <PriceRow key={price.id ?? i} keep={keep} kind="Extra" index={i} price={price} usual={[]} onChange={(next) => set({ add_ons: form.add_ons.map((o, j) => (j === i ? next : o)) })} onRemove={() => set({ add_ons: form.add_ons.filter((_, j) => j !== i) })} />)}
           {form.add_ons.length < 4 && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => set({ add_ons: [...form.add_ons, { label: '', price_cents: null, needs_look: true }] })}><Plus className="h-4 w-4" aria-hidden />Add an extra</button>}</fieldset>
+        {!pantopus && businessId && <WorthIt businessId={businessId} form={form} taxBp={rateOf(tax) ?? 0} onPrices={(price_options) => set({ price_options })} />}
     </>
   );
   const taxAndReply = (

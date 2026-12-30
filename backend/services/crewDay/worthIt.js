@@ -156,8 +156,8 @@ async function forPrice(day, option, total, history, homes) {
     verdict: { key, title: VERDICTS[key][0], text: VERDICTS[key][1] }, least_homes: least, change, counted: known.counted, missing: known.missing };
 }
 
-/** How many homes a day is worked out for: who reserved, and never fewer than it needs to go. */
-const homesFor = (day, reserved = 0) => Math.max(reserved, day.commitment === 'conditional' ? day.min_homes || 2 : 1);
+/** How many homes a day is worked out for: who reserved, and while it isn't sure yet never fewer than it needs to go. */
+const homesFor = (day, reserved = 0) => Math.max(reserved, day.commitment === 'conditional' && !day.confirmed_at ? day.min_homes || 2 : 1);
 
 /** Every price of a day or a form that has a catalog price: { prices, homes, homes_text, counted, missing, text }. `totals`: option → { cents, with_tax } or null. */
 async function of(day, totalOf, reserved = 0) {
@@ -217,7 +217,7 @@ async function ofForm(businessId, userId, body = {}) {
   const draft = draftOf(businessId, body);
   const day = body.crew_day_id ? await store.getDay(String(body.crew_day_id), { kind: 'offer' }) : null;
   if (body.crew_day_id && String(day?.business_user_id) !== String(businessId)) throw new CrewDayError(404, 'NOT_FOUND', "We couldn't find that Crew Day.");
-  return of(draft, await require('./compare').totalsFor(draft), day ? await reservedOn(day) : 0);
+  return of({ ...draft, confirmed_at: day?.confirmed_at || null }, await require('./compare').totalsFor(draft), day ? await reservedOn(day) : 0);
 }
 /** GET /:id/worth */
 async function ofDay(dayId, userId) {

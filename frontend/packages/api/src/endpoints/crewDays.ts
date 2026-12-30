@@ -653,4 +653,11 @@ export interface CrewDayUsual { state: 'shown' | 'confirm' | 'changed' | 'not_lo
 export interface CrewDayOption { compare?: CrewDayCompare | null; by_itself?: CrewDayByItself | null }
 export interface CrewDayInvitation { by_itself?: CrewDayByItself | null }
 export interface CrewDayVisit { by_itself?: CrewDayByItself | null }
-export interface CrewDayPriceInput { usual?: CrewDayUsual | null; /** The crew's word that its catalog service is the same work, at the price it saw. Null takes it back; left out, what was said stays. `none`: the work isn't taxed. A tax that is null isn't said yet, and the server refuses it. */ same_work?: { price_cents: number; tax: 'inside' | 'added' | 'none' | null } | null }
+export interface CrewDayPriceInput { usual?: CrewDayUsual | null; /** The crew's word that its catalog service is the same work, at the price it saw. Null takes it back; left out, what was said stays. `none`: the work isn't taxed. A tax that is null isn't said yet, and the server refuses it. */ same_work?: { price_cents: number; tax: 'inside' | 'added' | 'none' | null } | null; /** What the crew says of one trip, if it likes. Nobody else ever reads it. Null takes it back. */ trip?: { drive_minutes: number | null; setup_minutes: number | null } | null }
+/** Whether a discount is worth it to the crew, in the server's sentences. Only for whoever sees money there. */
+export interface CrewDayWorth {
+  prices: { option_id: string | null; label: string; ways: { key: string; home_cents: number; minutes: number | null; hour_cents: number | null; text: string }[]; verdict: { key: 'better' | 'worse' | 'unknown'; title: string; text: string }; /** From how many homes on it pays; null when that isn't known or never. */ least_homes: number | null; /** What would turn it round. Only the crew does any of it. */ change: string[] }[];
+  homes: number; homes_text: string; counted: string[]; missing: string[]; text: string;
+}
+/** Works it out for the form as it stands, and keeps nothing. `crew_day_id`: a day that exists, for who reserved already. */
+export const worthOf = (businessId: string, form: Partial<CrewDayForm> & { crew_day_id?: string }) => post<CrewDayWorth>(`${base}/business/${id(businessId)}/worth`, form);
