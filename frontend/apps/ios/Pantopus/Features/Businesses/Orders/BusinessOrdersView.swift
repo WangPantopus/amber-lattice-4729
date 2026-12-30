@@ -110,6 +110,8 @@ struct BusinessOrdersView: View {
             BusinessLeaveOutSheet(opened: order, viewModel: viewModel)
         case let .doorPhoto(order):
             BusinessDoorPhotoSheet(opened: order, viewModel: viewModel)
+        case let .seal(order):
+            BusinessSealSheet(opened: order, viewModel: viewModel)
         case .stock:
             StorefrontStockSheet(businessId: viewModel.businessId)
         case .orderable:

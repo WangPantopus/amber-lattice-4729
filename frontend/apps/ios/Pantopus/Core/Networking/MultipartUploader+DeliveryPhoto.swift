@@ -23,9 +23,30 @@ extension MultipartUploader {
             fields["longitude"] = String(place.longitude)
             fields["accuracy_m"] = String(Int(place.accuracyMeters.rounded(.up)))
         }
+        let path = StorefrontEndpoints.deliveryPhotoPath(businessId: photo.businessId, orderId: photo.orderId)
+        return try await uploadOrderPhoto(jpeg, to: path, fields: fields)
+    }
+
+    /// What was packed, and the number of its seal: `POST …/orders/:orderId/delivery-seal`, same route file.
+    @MainActor
+    func uploadPackedPhoto(_ jpeg: Data, businessId: String, order: BusinessOrderDTO, number: String, requestId: String) async throws
+        -> BusinessOrderDTO {
+        try await uploadOrderPhoto(
+            jpeg,
+            to: StorefrontEndpoints.deliverySealPath(businessId: businessId, orderId: order.id),
+            fields: [
+                "client_request_id": requestId,
+                "number": number,
+                "seen": String(order.delivery?.rev ?? 0),
+                "seen_left_out": String(order.delivery?.leftOut.count ?? 0)
+            ]
+        )
+    }
+
+    @MainActor
+    private func uploadOrderPhoto(_ jpeg: Data, to path: String, fields: [String: String]) async throws -> BusinessOrderDTO {
         let boundary = "PantopusBoundary-\(UUID().uuidString)"
         let file = MultipartFile(fieldName: "photo", filename: "photo.jpg", mimeType: "image/jpeg", data: jpeg)
-        let path = StorefrontEndpoints.deliveryPhotoPath(businessId: photo.businessId, orderId: photo.orderId)
         let answer: (Data, HTTPURLResponse)
         do {
             answer = try await performUpload(

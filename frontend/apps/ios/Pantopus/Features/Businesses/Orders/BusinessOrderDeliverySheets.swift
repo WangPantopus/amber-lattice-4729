@@ -193,45 +193,15 @@ struct BusinessLeaveOutSheet: View {
     }
 
     private func row(_ line: StorefrontOrderLineDTO) -> some View {
-        let count = gone[line.id] ?? 0
         let left = left(of: line)
-        return HStack(spacing: Spacing.s3) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: line.name)
-                    .scaledFont(15, weight: .semibold)
-                    .foregroundStyle(Theme.Color.appText)
-                if let made = line.modifiersSummary, !made.isEmpty { quiet(made) }
-                quiet("\(left) to deliver")
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: Spacing.s2)
-            step(.minus, "Leave out one \(line.name) less", isOn: count > 0) { set(line, count - 1) }
-            Text("\(count)")
-                .scaledFont(16, weight: .bold)
-                .monospacedDigit()
-                .frame(minWidth: 24)
-                .accessibilityLabel("\(line.name) left out: \(count)")
-            step(.plus, "Leave out one more \(line.name)", isOn: count < left) { set(line, count + 1) }
-        }
-    }
-
-    private func quiet(_ words: String) -> some View {
-        Text(verbatim: words)
-            .scaledFont(13)
-            .foregroundStyle(Theme.Color.appTextSecondary)
-    }
-
-    private func step(_ icon: PantopusIcon, _ label: String, isOn: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Icon(icon, size: 17, color: isOn && unsure == nil ? Theme.Color.appText : Theme.Color.appTextMuted)
-                .frame(width: 44, height: 44)
-                .overlay(Circle().stroke(Theme.Color.appBorder, lineWidth: 1))
-                .contentShape(Circle())
-                .pointerHighlight()
-        }
-        .buttonStyle(.plain)
-        .disabled(!isOn || isSending || unsure != nil)
-        .accessibilityLabel(label)
+        return OrderCountRow(
+            line: line,
+            detail: "\(left) to deliver",
+            count: gone[line.id] ?? 0,
+            most: left,
+            word: "left out",
+            changes: !isSending && unsure == nil
+        ) { set(line, $0) }
     }
 
     private func set(_ line: StorefrontOrderLineDTO, _ count: Int) {

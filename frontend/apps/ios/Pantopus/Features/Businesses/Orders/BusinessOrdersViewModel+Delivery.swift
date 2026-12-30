@@ -91,6 +91,9 @@ struct BusinessOrderDeliveryActions {
     let onDoor: @MainActor () -> Void
     /// The photo it was left at the door with.
     let photo: @MainActor () async throws -> OrderDeliveryPhotoDTO
+    /// A photo of what was packed, and the number of the seal.
+    let onSeal: @MainActor () -> Void
+    let sealPhoto: @MainActor () async throws -> OrderSealPhotoDTO
     /// The order moved while a question about it was open.
     let onMoved: @MainActor () -> Void
 }
@@ -119,6 +122,8 @@ extension BusinessOrdersViewModel {
             onMissing: { open(.leaveOut(order)) },
             onDoor: { open(.doorPhoto(order)) },
             photo: { try await self.photo(of: order) },
+            onSeal: { open(.seal(order)) },
+            sealPhoto: { try await self.sealPhoto(of: order) },
             onMoved: { self.sayMoved(order) }
         )
     }
@@ -231,8 +236,34 @@ extension BusinessOrdersViewModel {
     // MARK: - Left at the door
 
     /// Kept on this phone and on its way: the ticket shows how far it is. False where the phone had no room.
-    func leftAtDoor(_ order: BusinessOrderDTO, _ jpeg: Data, takenAt: Date, place: DeliveryPhotos.Waiting.Place?) -> Bool {
-        DeliveryPhotos.shared.keep(jpeg, of: order, businessId: businessId, takenAt: takenAt, place: place)
+    func leftAtDoor(_ order: BusinessOrderDTO, _ jpeg: Data, _ shot: DeliveryPhotos.DoorShot) -> Bool {
+        DeliveryPhotos.shared.keep(jpeg, of: order, businessId: businessId, shot)
+    }
+
+    // MARK: - Packed and sealed
+
+    /// One request for one photo with one number: sent again after a lost answer, it changes nothing.
+    func seal(_ order: BusinessOrderDTO, _ jpeg: Data, number: String, requestId: String) async -> BusinessLeaveOutOutcome {
+        guard begins(order.id) else { return .refused("This order is being changed. Try again in a moment.") }
+        defer { ends(order.id) }
+        do {
+            let now = try await MultipartUploader.shared.uploadPackedPhoto(
+                jpeg, businessId: businessId, order: order, number: number, requestId: requestId
+            )
+            put(now)
+            toast = ToastMessage(text: "\(order.orderNumber) is sealed with \(now.delivery?.seal?.number ?? number).", kind: .success)
+            return .done
+        } catch {
+            let failure = error as? StorefrontFailure
+            guard failure?.isPlainNo == true, let refusal = failure?.refusal else { return .unsure }
+            if let now = await read(order.id) { put(now) }
+            if refusal.code == "DELIVERY_MOVED_ON" { return .moved }
+            return .refused(refusal.message ?? "That didn't go through. Try again.")
+        }
+    }
+
+    private func sealPhoto(of order: BusinessOrderDTO) async throws -> OrderSealPhotoDTO {
+        try await StorefrontAPI.send(StorefrontEndpoints.deliverySeal(businessId: businessId, orderId: order.id), api: api)
     }
 
     func hear(_ heard: DeliveryPhotos.Heard?) {

@@ -18,6 +18,8 @@ final class OrderHelpModel {
         case why
         /// The words for one reason.
         case words(String)
+        /// What was missing, item by item (`OrderMissingSheet`).
+        case items(String)
         /// A letter to the Pantopus team, from the page or from one reason.
         case team(from: String?)
         /// What just went out.
@@ -37,6 +39,11 @@ final class OrderHelpModel {
     /// The answer to a reason's own question, "What should it have been?".
     var detail = "" {
         didSet { if detail != oldValue { problem = nil } }
+    }
+
+    /// How many of each item weren't there, by its line's id.
+    var missing: [String: Int] = [:] {
+        didSet { if missing != oldValue { problem = nil } }
     }
 
     var letter = "" {
@@ -98,7 +105,7 @@ final class OrderHelpModel {
         held = help
         guard !help.isChoosing else { return }
         switch step {
-        case .why, .words: go(to: nil)
+        case .why, .words, .items: go(to: nil)
         case .team, .done, nil: break
         }
     }
@@ -138,7 +145,14 @@ extension OrderHelpModel {
     func tapped(_ tap: DecisionTap, on order: StorefrontOrderDTO) {
         guard busy == nil, !hasJustMoved else { return }
         switch tap {
-        case let .answer(reason): go(to: .words(reason))
+        case let .answer(key):
+            guard help(of: order)?.reasons.first(where: { $0.key == key })?.choosesItems == true else { return go(to: .words(key)) }
+            // One sheet after the other: the second doesn't open while the first still closes.
+            go(to: nil)
+            Task {
+                try? await Task.sleep(for: .milliseconds(450))
+                if step == nil { go(to: .items(key)) }
+            }
         case .act("ask", _): send(order, ask: true)
         case .act("tell", _): send(order, ask: false)
         case .act("letter", _): sendLetter()
@@ -181,10 +195,33 @@ extension OrderHelpModel {
               let reason = help(of: order)?.reasons.first(where: { $0.key == key }) else { return }
         let words = words(for: reason)
         guard !words.isEmpty else { return }
+        send(OrderHelpBody(reason: key, words: words, ask: ask), about: order)
+    }
+
+    /// What was missing, chosen from what was brought; their own words may stay out.
+    func sendMissing(_ order: StorefrontOrderDTO, ask: Bool) {
+        guard case let .items(key) = step, busy == nil, !hasJustMoved else { return }
+        let items = order.items
+            .compactMap { line in missing[line.id].flatMap { $0 > 0 ? OrderHelpBody.Item(id: line.id, quantity: $0) : nil } }
+        guard !items.isEmpty else { return }
+        let said = own.trimmingCharacters(in: .whitespacesAndNewlines)
+        send(OrderHelpBody(reason: key, words: said.isEmpty ? nil : said, items: items, ask: ask), about: order)
+    }
+
+    /// From the order's own card.
+    func reportMissing(_ help: OrderHelpDTO) {
+        guard !hasJustMoved, let reason = help.reasons.first(where: \.choosesItems) else { return }
+        held = help
+        cardProblem = nil
+        go(to: .items(reason.key))
+    }
+
+    private func send(_ body: OrderHelpBody, about order: StorefrontOrderDTO) {
+        let ask = body.ask
         busy = ask ? "ask" : "tell"
         problem = nil
         Task {
-            let endpoint = OrderHelpEndpoints.send(orderId: order.id, body: OrderHelpBody(reason: key, words: words, ask: ask))
+            let endpoint = OrderHelpEndpoints.send(orderId: order.id, body: body)
             let answer = await run(endpoint) { after in ask ? after.help?.isChoosing == false : after.help?.toldLine != nil }
             busy = nil
             switch answer {
@@ -192,8 +229,16 @@ extension OrderHelpModel {
                 // The page itself says how it stands now.
                 own = ""
                 detail = ""
+                missing = [:]
                 go(to: nil)
             case let .went(now):
+                if case .items = step {
+                    // Its own sheet closes before the one that says it went.
+                    go(to: nil)
+                    missing = [:]
+                    try? await Task.sleep(for: .milliseconds(450))
+                    guard step == nil else { return }
+                }
                 go(to: .done(title: now.help?.toldLine ?? "\(order.business.name) has your note", line: "Nothing else was asked."))
             case let .refused(why):
                 problem = why

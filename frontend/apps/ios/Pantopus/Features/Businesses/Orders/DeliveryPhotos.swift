@@ -29,6 +29,8 @@ final class DeliveryPhotos {
         let takenAt: Date
         /// Shared by a tap, for this photo.
         var place: Place?
+        /// What they said of its seal, for one that has one.
+        var seal: OrderDeliveryStepBody.Seal?
         /// The server has the photo; that it is delivered is still to be said.
         var isSent = false
         /// Why the server didn't take it: the photo is gone, and another one is needed.
@@ -52,6 +54,13 @@ final class DeliveryPhotos {
         var customMirror: Mirror {
             Mirror(self, children: [])
         }
+    }
+
+    /// What goes with a photo of a door.
+    struct DoorShot {
+        let takenAt: Date
+        let place: Waiting.Place?
+        let seal: OrderDeliveryStepBody.Seal?
     }
 
     /// What the server said about one, for the queue that shows it.
@@ -99,7 +108,7 @@ final class DeliveryPhotos {
     // MARK: - Keeping
 
     /// Written down, and on its way at once. False where the phone couldn't: nothing was kept.
-    func keep(_ jpeg: Data, of order: BusinessOrderDTO, businessId: String, takenAt: Date, place: Waiting.Place?) -> Bool {
+    func keep(_ jpeg: Data, of order: BusinessOrderDTO, businessId: String, _ shot: DoorShot) -> Bool {
         guard let account, let seen = order.delivery?.rev, sending != order.id else { return false }
         let photo = Waiting(
             id: UUID().uuidString.lowercased(),
@@ -108,8 +117,9 @@ final class DeliveryPhotos {
             orderId: order.id,
             orderNumber: order.orderNumber,
             seen: seen,
-            takenAt: takenAt,
-            place: place
+            takenAt: shot.takenAt,
+            place: shot.place,
+            seal: shot.seal
         )
         guard DeliveryPhotoFiles.write(photo, jpeg) else { return false }
         remove(order.id)
@@ -201,7 +211,12 @@ final class DeliveryPhotos {
                 replace(photo)
             }
             let answer: BusinessOrderResponse = try await StorefrontAPI.send(StorefrontEndpoints.moveDelivery(
-                businessId: photo.businessId, orderId: photo.orderId, body: .init(step: .done, seen: photo.seen, how: .atDoor)
+                businessId: photo.businessId, orderId: photo.orderId, body: .init(
+                    step: .done,
+                    seen: photo.seen,
+                    how: .atDoor,
+                    seal: photo.seal
+                )
             ))
             guard isStill(photo) else { return true }
             isDelivered(photo, answer.order)

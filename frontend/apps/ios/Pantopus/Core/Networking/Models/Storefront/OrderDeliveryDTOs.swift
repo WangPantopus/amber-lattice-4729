@@ -32,6 +32,8 @@ public struct OrderDeliveryDTO: Decodable, Sendable, Hashable {
     public let leftOut: [LeftOut]
     /// The photo it was left at the door with; the buyer hears of it once it is delivered.
     public let proof: OrderDeliveryProofDTO?
+    /// What was packed, and the number it was sealed with; the buyer hears of it once it is delivered.
+    public let seal: OrderSealDTO?
 
     // The buyer's.
 
@@ -50,6 +52,8 @@ public struct OrderDeliveryDTO: Decodable, Sendable, Hashable {
     public let isAddressChanged: Bool
     /// Cancelled while somebody had it with them.
     public let isToBringBack: Bool
+    /// This shop seals what it brings, and this one can't leave yet.
+    public let needsSeal: Bool
 
     /// What isn't in it, and what became of its money ("$7.99 back").
     public struct LeftOut: Decodable, Sendable, Hashable {
@@ -84,7 +88,7 @@ public struct OrderDeliveryDTO: Decodable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case state, how, line, rev, by, proof
+        case state, how, line, rev, by, proof, seal
         case leftAt = "left_at"
         case backAt = "back_at"
         case whyText = "why_text"
@@ -97,6 +101,7 @@ public struct OrderDeliveryDTO: Decodable, Sendable, Hashable {
         case hasAddress = "has_address"
         case isAddressChanged = "address_changed"
         case isToBringBack = "to_bring_back"
+        case needsSeal = "needs_seal"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -112,6 +117,7 @@ public struct OrderDeliveryDTO: Decodable, Sendable, Hashable {
         isCalledOff = c.lenient(Bool.self, forKey: .isCalledOff) ?? false
         leftOut = c.lossyList(LeftOut.self, forKey: .leftOut)
         proof = c.lenient(OrderDeliveryProofDTO.self, forKey: .proof)
+        seal = c.lenient(OrderSealDTO.self, forKey: .seal)
         line = c.lenient(String.self, forKey: .line)
         canChangeAddress = c.lenient(Bool.self, forKey: .canChangeAddress) ?? false
         rev = c.lenient(Int.self, forKey: .rev) ?? 0
@@ -119,6 +125,7 @@ public struct OrderDeliveryDTO: Decodable, Sendable, Hashable {
         hasAddress = c.lenient(Bool.self, forKey: .hasAddress) ?? false
         isAddressChanged = c.lenient(Bool.self, forKey: .isAddressChanged) ?? false
         isToBringBack = c.lenient(Bool.self, forKey: .isToBringBack) ?? false
+        needsSeal = c.lenient(Bool.self, forKey: .needsSeal) ?? false
     }
 
     /// How many of a line are still to be brought.
@@ -307,12 +314,19 @@ struct OrderDeliveryStepBody: Encodable {
         case atDoor = "at_door"
     }
 
+    /// How the seal is at the door. Broken is no failure; it is written down.
+    enum Seal: String, Codable {
+        case unbroken, broken
+    }
+
     let step: Step
     /// The order's `rev` on the screen the step was taken from.
     let seen: Int
     var by: String?
     var why: Why?
     var how: How?
+    /// For one that left with a seal.
+    var seal: Seal?
 }
 
 /// Who on the team can bring an order.
