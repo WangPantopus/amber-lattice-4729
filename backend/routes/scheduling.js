@@ -2086,7 +2086,10 @@ async function checkWaitlistOpening(req, res, next) {
   if (entry.notified_at || entry.status !== 'waiting' || (entry.desired_to && Date.parse(entry.desired_to) <= now)) return unavailable();
 
   const et = await bookingService.getEventTypeById(entry.event_type_id);
-  if (!et?.is_active || isVisitType(et) || et.owner_id !== entry.owner_id || et.owner_type !== entry.owner_type) return unavailable();
+  // The ordinary customer picker lists only public services. Preserve a
+  // waiting request if the host has since taken that service off the page.
+  if (!et?.is_active || et.visibility !== 'public' || isVisitType(et)
+    || et.owner_id !== entry.owner_id || et.owner_type !== entry.owner_type) return unavailable();
   const { data: page, error: pageError } = await supabaseAdmin.from('BookingPage').select('timezone, slug')
     .eq('id', et.page_id).eq('owner_type', et.owner_type).eq('owner_id', et.owner_id)
     .eq('is_live', true).eq('is_paused', false).maybeSingle();
