@@ -320,7 +320,7 @@ const CALL_IT_OFF = 'Cancel the order instead: everything goes back, the deliver
 /**
  * Something of this order isn't there: it stands on the order first, under its lock, and then its money goes back. So nobody leaves the same
  * thing out twice, and what the refund doesn't get to, the same request again or the sweeper finishes. `body`: { items: [{ id, quantity }],
- * client_request_id, seen_left_out?, preview? }. Answers { order, refund: { status: succeeded | pending | refused, amount_cents, amount_text, text? } | null }.
+ * client_request_id, seen_left_out, preview? }. Answers { order, refund: { status: succeeded | pending | refused, amount_cents, amount_text, text? } | null }.
  */
 async function leaveOut(order, body, { actorId, giftCards = false }) {
   if (!isBrought(order)) throw REFUSED.NOT_A_DELIVERY();
@@ -337,7 +337,8 @@ async function leaveOut(order, body, { actorId, giftCards = false }) {
     if (!OPEN.includes(order.status)) throw REFUSED.ORDER_ALREADY_CLOSED({ current_status: order.status, order });
     if (isCalledOff(order)) throw REFUSED.CALLED_OFF({ order });
     // Two of the team with the same thing missing: the second one's screen doesn't show yet that it was left out.
-    if (Number.isSafeInteger(body.seen_left_out) && body.seen_left_out !== known.length) throw REFUSED.NOT_IN_IT();
+    // A request that doesn't say what its screen showed counts as an old screen. Only asking what it comes to needs none.
+    if (body.seen_left_out !== known.length && !(preview && body.seen_left_out === undefined)) throw REFUSED.NOT_IN_IT();
     const { items, nothingLeft } = priceOf(order, (await views().itemsOf([order.id])).get(order.id) || [], asked);
     if (nothingLeft) throw fail(409, 'NOTHING_LEFT', `Then nothing is left to bring. ${CALL_IT_OFF}`);
     let cents = items.reduce((sum, one) => sum + one.cents, 0);
