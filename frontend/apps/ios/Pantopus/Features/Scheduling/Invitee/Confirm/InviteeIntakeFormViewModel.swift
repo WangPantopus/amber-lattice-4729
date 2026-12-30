@@ -238,6 +238,7 @@ final class InviteeIntakeFormViewModel {
     }
 
     private func applyPrefill() {
+        defer { attempt.recovery?.restore(in: self, host: host) }
         guard let prefill, !isPrefilled else { return }
         // An account with no name yet: they type one.
         guard !prefill.name.trimmingCharacters(in: .whitespaces).isEmpty else {
@@ -415,7 +416,6 @@ final class InviteeIntakeFormViewModel {
 
     /// Build the draft, stash it for D2, and push the review route.
     func reviewBooking() {
-        // A link made for one booking has no page of its own.
         guard attempt.current, !shouldUnwindForSlotTaken, isValid, let event = eventType,
               page != nil || slug == OneOffBooking.slug else { return }
         var draft = InviteeBookingDraft(
@@ -439,7 +439,8 @@ final class InviteeIntakeFormViewModel {
             eventType: event,
             page: page,
             draft: draft,
-            host: host
+            host: host,
+            usedAccountName: isPrefilled
         )
         InviteeBookingDraftStore.shared.set(context)
         push(.inviteeReviewConfirm(slug: slug, eventTypeSlug: eventTypeSlug, start: start, tz: selectedTz))

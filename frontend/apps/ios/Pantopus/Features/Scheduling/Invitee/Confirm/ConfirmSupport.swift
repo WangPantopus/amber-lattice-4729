@@ -189,6 +189,7 @@ struct InviteeReviewContext {
     var draft: InviteeBookingDraft
     /// Who the customer picked for this booking; nil is anyone.
     var host: BookingHostDTO?
+    var usedAccountName = false
 }
 
 /// In-memory bridge for the D1 → D2 hand-off (not persisted — this is a
@@ -263,11 +264,61 @@ final class InviteeBookingDraftStore {
         contexts[Self.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start)]
     }
 
+    /// Retire the exact failed choice. Only a confirmed slot conflict can carry details into a fresh review.
+    func recover(_ source: InviteeBookingAttempt?, slug: String, eventTypeSlug: String, start: String?) -> InviteeIntakeRecovery? {
+        guard let source, let start else { return nil }
+        let key = Self.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
+        guard attempts[key] === source else { return nil }
+        defer { clear(slug: slug, eventTypeSlug: eventTypeSlug, start: start) }
+        guard source.expectedActorId != nil, source.current, case .taken? = source.returning,
+              let context = contexts[key] else { return nil }
+        return InviteeIntakeRecovery(source: source, context: context)
+    }
+
     func clear(slug: String, eventTypeSlug: String, start: String) {
         let key = Self.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
         contexts[key] = nil
         picks[key] = nil
         attempts[key] = nil
+    }
+}
+
+/// The picker owns these details. Leaving it or switching accounts ends the handoff.
+@MainActor
+final class InviteeIntakeRecovery {
+    private let source: InviteeBookingAttempt
+    private var context: InviteeReviewContext?
+
+    init(source: InviteeBookingAttempt, context: InviteeReviewContext) {
+        self.source = source
+        self.context = context
+    }
+
+    /// Apply only fields still offered by this service. The time, length, terms and payment choices are always fresh.
+    func restore(in form: InviteeIntakeFormViewModel, host: BookingHostDTO?) {
+        defer { context = nil }
+        guard let saved = context, source.current, form.attempt.current,
+              saved.slug == form.slug, saved.eventTypeSlug == form.eventTypeSlug,
+              saved.eventType.id == form.eventType?.id, saved.host?.id == host?.id,
+              saved.page?.ownerId == form.page?.ownerId, saved.page?.ownerType == form.page?.ownerType else { return }
+        let draft = saved.draft
+        if saved.usedAccountName {
+            guard form.isPrefilled, form.email.caseInsensitiveCompare(draft.email) == .orderedSame else { return }
+        } else {
+            guard form.canBookAsSomeoneElse || !form.isPrefilled else { return }
+            guard !form.usesAccountEmail || form.email.caseInsensitiveCompare(draft.email) == .orderedSame else { return }
+            if form.isPrefilled { form.clearPrefill() }
+            form.firstName = draft.firstName
+            form.lastName = draft.lastName
+            if !form.usesAccountEmail { form.email = draft.email }
+        }
+        if form.needsAddress { form.address = draft.address }
+        form.guests = draft.guests.map { .init(email: $0) }
+        form.showGuests = !form.guests.isEmpty
+        for question in form.questions where saved.eventType.questions?.contains(question) == true {
+            let key = form.questionKey(question)
+            form.answers[key] = draft.answers[key]
+        }
     }
 }
 
@@ -286,6 +337,7 @@ final class InviteeBookingAttempt {
     private let session = AuthManager.shared.requestSessionGeneration
     var superseded = false
     var returning: Reason?
+    @ObservationIgnored weak var recovery: InviteeIntakeRecovery?
 
     private static var reviewer: JSONValue? {
         switch AuthManager.shared.state {

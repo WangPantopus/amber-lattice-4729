@@ -43,6 +43,7 @@ final class DiscoverySlotPickerViewModel {
     private(set) var takenSlotStart: String?
 
     private var attempt: InviteeBookingAttempt?
+    @ObservationIgnored private var recovery: InviteeIntakeRecovery?
     private var didLoad = false
     /// The first read says a customer's page opened (`asked`, `SchedulingPublicEndpoints.slots`).
     private var opened = false
@@ -141,9 +142,8 @@ final class DiscoverySlotPickerViewModel {
     func load() async {
         guard !didLoad else {
             if let reason = attempt?.returning {
-                if attempt?.current == true, let selectedSlotStart {
-                    InviteeBookingDraftStore.shared.clear(slug: slug, eventTypeSlug: eventTypeSlug, start: selectedSlotStart)
-                }
+                let store = InviteeBookingDraftStore.shared
+                recovery = store.recover(attempt, slug: slug, eventTypeSlug: eventTypeSlug, start: selectedSlotStart)
                 attempt = nil
                 selectedSlotStart = nil
                 rangeSlots = []
@@ -358,6 +358,7 @@ extension DiscoverySlotPickerViewModel {
             eventTypeSlug: eventTypeSlug,
             start: slot.start
         )
+        attempt?.recovery = recovery
         push(.inviteeIntakeForm(
             slug: slug,
             eventTypeSlug: eventTypeSlug,
