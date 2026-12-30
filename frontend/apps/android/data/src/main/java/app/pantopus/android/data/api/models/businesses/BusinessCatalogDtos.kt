@@ -3,6 +3,7 @@
 package app.pantopus.android.data.api.models.businesses
 
 import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
+import app.pantopus.android.data.api.models.orders.ItemBatchDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -107,6 +108,8 @@ data class BusinessCatalogManagedItemDto(
     /** Where it is sold; empty is every location. */
     @Json(name = "available_at_location_ids") val soldAt: List<String>? = null,
     val details: BusinessCatalogItemDetailsDto? = null,
+    /** Its batch, open or over; null for an item that has none. */
+    val batch: ItemBatchDto? = null,
 )
 
 /** What an import kept beside the item. */

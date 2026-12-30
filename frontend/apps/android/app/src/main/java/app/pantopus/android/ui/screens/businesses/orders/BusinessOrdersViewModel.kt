@@ -10,7 +10,9 @@ import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.data.api.models.orders.BusinessOrderCountsDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
+import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
+import app.pantopus.android.data.api.models.orders.ItemOptionRef
 import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.data.api.models.orders.RefundOrderRequest
 import app.pantopus.android.data.api.net.NetworkError
@@ -123,6 +125,7 @@ data class StockRow(
     val inStock: Boolean,
     val provider: String?,
     val left: Int?,
+    val groups: List<CatalogModifierGroupDto> = emptyList(),
 )
 
 data class OrdersStockUi(
@@ -859,14 +862,16 @@ class BusinessOrdersViewModel
 
         fun retryStock() = readStock()
 
+        /** With [option], only that size or extra. */
         fun setInStock(
             itemId: String,
             inStock: Boolean,
+            option: ItemOptionRef? = null,
         ) {
             if (itemId in _ui.value.stock.working) return
             _ui.update { it.copy(stock = it.stock.copy(working = it.stock.working + itemId)) }
             viewModelScope.launch {
-                val result = orders.setInStock(businessId, itemId, inStock)
+                val result = orders.setInStock(businessId, itemId, inStock, option)
                 _ui.update { ui ->
                     val stock = ui.stock.copy(working = ui.stock.working - itemId)
                     if (result !is NetworkResult.Success) return@update ui.copy(stock = stock)
@@ -880,7 +885,8 @@ class BusinessOrdersViewModel
                                             row
                                         } else {
                                             row.copy(
-                                                inStock = now.inStock ?: inStock,
+                                                inStock = now.inStock ?: row.inStock,
+                                                groups = now.modifiers ?: row.groups,
                                                 left = now.stockQuantity.takeIf { now.trackInventory == true },
                                             )
                                         }
@@ -986,6 +992,7 @@ class BusinessOrdersViewModel
                 inStock = dto.inStock != false,
                 provider = dto.externalProvider,
                 left = dto.stockQuantity.takeIf { dto.trackInventory == true },
+                groups = dto.modifiers.orEmpty(),
             )
 
         private fun countsOf(rows: List<BusinessOrderDto>) =
