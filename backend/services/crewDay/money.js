@@ -615,8 +615,15 @@ async function holdExtra(booking, day, { hold, card, fields, guard }) {
  * The household saved another card, or approved one with its bank. Tries what the card is needed for now: the hold, or the
  * charge that failed. Answers { booking, approve }: `approve` opens the bank's own approval when it asks for one.
  */
-async function useCard(booking, day, card) {
+async function useCard(given, day, card) {
+  let booking = given;
   if (claimLive(booking.hold_claimed_at) || claimLive(booking.charge_claimed_at)) throw busyNow();
+  // An earlier hold was lost, and its bank hasn't said that nothing stands or was taken: it is asked once more, and before that no other card is.
+  if (booking.proposal?.letting_go?.lost) {
+    const free = await letGoForSure(booking);
+    if (!free?.gone) throw new CrewDayError(409, 'HOLD_CHANGING', 'We\'re still asking your bank about the earlier hold on your card, so we didn\'t ask another one. Please try again in a few minutes.');
+    ({ booking } = free);
+  }
   if (rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'placed') return { booking: await swapCard(booking, day, card), approve: null };
   // Finished work: this card, given now, is the yes to be charged what is due. It stays on record until the bank has answered.
   const yes = booking.status === 'payment_failed' ? { proposal: again.withPay(booking, { approved: { total_cents: rules.dueCents(booking), payment_method_id: card.payment_method_id, at: nowIso() } }) } : {};
@@ -728,10 +735,10 @@ async function mayCapture(invoice) {
 /** The household said yes, or had its 24 hours. */
 const reviewed = (booking) => Boolean(booking.household_confirmed_at) || Date.parse(booking.charge_due_at) <= Date.now();
 
-/** Never beside a card check of the same visit: while the bank's approval is being opened, or something is let go, a charge waits for its next turn. */
+/** Never beside a card check of the same visit: while the bank's approval is being opened, or something is let go, a charge waits for its next turn. Nor before the bank has answered about a hold that was lost. */
 async function claimCharge(booking) {
   return patch(booking.id, { charge_claimed_at: nowIso(), charge_attempts: (booking.charge_attempts || 0) + 1 },
-    (q) => unclaimed('hold_claimed_at')(unclaimed('charge_claimed_at')(q.in('status', ['done', 'payment_failed']).eq('charge_attempts', booking.charge_attempts || 0))));
+    (q) => unclaimed('hold_claimed_at')(unclaimed('charge_claimed_at')(q.in('status', ['done', 'payment_failed']).is('proposal->letting_go->lost', null).eq('charge_attempts', booking.charge_attempts || 0))));
 }
 
 // Their own tap, on a card given or approved this moment.
