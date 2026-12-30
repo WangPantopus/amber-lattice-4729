@@ -143,6 +143,22 @@ function cardShare(order) {
   return { saleCents, taxCents, tipCents };
 }
 
+/**
+ * What a card and a gift card paid of an order's goods, and what is left of it: { card, gift }, each { paid, left } in cents.
+ * A part given back comes off the goods and never takes the tax or the tip back (businessMoney/refunds.repricedShare, statementPart).
+ * `payment` is the order's settled card payment, or null.
+ */
+function goodsOf(order, payment, giftBack = 0) {
+  const { saleCents, taxCents, tipCents } = cardShare(order);
+  const applied = order.gift_card_applied_cents || 0;
+  const giftSale = applied - ((order.tax_cents || 0) - taxCents) - ((order.tip_cents || 0) - tipCents);
+  const cardLeft = !payment || payment.payment_status === 'refunded_full' ? 0 : payment.amount_total - (payment.refunded_amount || 0) - taxCents - tipCents;
+  return {
+    card: { paid: payment ? saleCents : 0, left: Math.max(0, Math.min(saleCents, cardLeft)) },
+    gift: { paid: giftSale, left: giftBack >= applied ? 0 : Math.max(0, giftSale - giftBack) },
+  };
+}
+
 // ── Checkout: placing ────────────────────────────────────────
 
 /** What create refuses before anything is placed: a reward or a gift card the buyer asked for that can't be used. */
@@ -928,6 +944,6 @@ async function statementPart(businessUserId, { from, to }) {
 }
 
 module.exports = {
-  MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardEnded, cardVoided, creditBack,
+  MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, goodsOf, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardEnded, cardVoided, creditBack,
   settleClosed, settleClosedParts, stillHeld, afterAccepted, afterFullRefund, afterSomeRefund, sweepRefundedSales, wasPickedUp, rewardMayComeBack, WITH_REWARD, tellGiftRefund, giveRewardBack, afterRefundWithReward, takeKnownStamp, rewardBackWords, sweepClosed, sweepAccepted, sweepStamps, sweepRewardsBack, balanceChanged, partsOf, statementPart,
 };
