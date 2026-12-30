@@ -141,7 +141,7 @@ function Group({ list, written, onWritten }: { list: Difference[]; /** Marks tha
     <li className="py-3 first:pt-0 last:pb-0"><details className="group" open={list.length === 1 || undefined}>
       <summary className="flex min-h-11 cursor-pointer list-none items-start gap-2 text-sm leading-5 [&::-webkit-details-marker]:hidden"><ChevronRight className="h-5 w-5 flex-none text-app-text-muted transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden /><span className="min-w-0 flex-1"><span className="font-semibold text-app-text">{list[0].text}</span>{list.length > 1 && <span className="text-app-text-secondary"> {list.length} times.</span>}{late > 0 && <span className="ml-2 inline-block"><Chip tone="warn">{list.length === 1 ? 'Late' : `${late} late`}</Chip></span>}</span><span className="flex-none font-semibold tabular-nums text-app-text">{formatCents(cents)}</span></summary>
       <ul className="mt-2 divide-y divide-app-border-subtle border-t border-app-border-subtle">{list.slice(0, many).map((one) => (
-        <li key={one.key} className="py-2.5"><div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm leading-5"><span className="text-app-text-strong"><span className="tabular-nums">{formatCents(one.cents)}</span>{one.since ? `, since ${dayOf(one.since)}` : ''}{one.late && list.length > 1 ? ', late' : ''}</span>
+        <li key={one.key} className="py-2.5"><div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm leading-5"><span className="text-app-text-strong"><span className="tabular-nums">{formatCents(one.cents)}</span>{one.since ? `, since ${dayOf(one.since)}` : ''}{one.late && list.length > 1 ? ', late' : ''}{one.seen_at ? `. In the bank's record of ${whenIn(one.seen_at, ZONE)}` : ''}</span>
           <span className="flex flex-wrap items-center gap-1">{one.day_id && <Link href={`/app/admin/crew-days/d/${one.day_id}${one.booking_id ? `#visit-${one.booking_id}` : ''}`} className="inline-flex min-h-11 items-center px-2 font-semibold text-app-link hover:underline">Look at it</Link>}
             {onWritten && one.mark && at !== one.key && <>{written?.has(one.mark) && <span className="px-2 text-app-text-secondary">Waits for the founder</span>}<button type="button" id={`crew-day-why-${one.mark}`} className={quietButton} aria-label={`${written?.has(one.mark) ? 'Write it anew' : 'Write why'}: ${formatCents(one.cents)}${one.since ? `, since ${dayOf(one.since)}` : ''}`} onClick={() => setAt(one.key)}>{written?.has(one.mark) ? 'Write it anew' : 'Write why'}</button></>}</span></div>
           {onWritten && at === one.key && <CauseForm one={one} onClose={() => { setAt(null); backTo(one); }} onWritten={() => { setAt(null); backTo(one); onWritten(); }} />}</li>))}</ul>
@@ -172,10 +172,10 @@ export function MoneyCheckPage() {
     setBusy(false);
   }, []);
   useEffect(() => { void load(); }, [load]);
-  // Who wrote and who confirmed comes as a number: the names are staff's own list.
-  const toName = Boolean(now && (now.written.length || now.settled.total));
+  // An older server sends no names: then they are looked up in staff's own list.
+  const toName = Boolean(now && !now.people && (now.written.length || now.settled.total));
   useEffect(() => { if (toName) crewDays.adminList('payments').then((r) => setNames(Object.fromEntries((r.staff ?? []).map((one) => [one.id, one.name])))).catch(() => {}); }, [toName]);
-  const nameOf = (id: string) => (id === me ? 'you' : names[id] ?? 'somebody on staff');
+  const nameOf = (id: string) => (id === me ? 'you' : now?.people?.[id] ?? names[id] ?? 'somebody on staff');
   const head = <div><Link href="/app/admin/crew-days" className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />Street days</Link><h1 className="mt-1 text-2xl font-bold tracking-tight text-app-text">The money check</h1>
     <p className="mt-1 text-sm leading-5 text-app-text-secondary">Every charge beside what was agreed and what the bank has. It never holds up a refund, help or a visit.</p></div>;
   if (!now) return <div className="mx-auto max-w-5xl space-y-5 px-4 py-4">{head}{problem ? <><Problem>{problem}</Problem><button type="button" className={`${secondaryButton} !w-auto`} disabled={busy} onClick={() => void load()}><Busy on={busy}>Try again</Busy></button></> : <p role="status" className="text-sm text-app-text-secondary">Comparing…</p>}</div>;
@@ -187,7 +187,7 @@ export function MoneyCheckPage() {
   // What only the bank's record showed at the last run stands until a later one, and isn't among the lists read now.
   const byBank = open === 0 && pause.reasons.some((one) => one.key === 'difference' || one.key === 'uncompared');
   const listed = [now.unexplained, now.uncompared].every((all) => all.total <= all.shown.length);
-  const goneOf = (one: Written) => !textOf.has(one.mark) && listed && !one.what.startsWith('bank_');
+  const goneOf = (one: Written) => (one.stands === undefined ? !textOf.has(one.mark) && listed && !one.what.startsWith('bank_') : !one.stands);
   const again = () => { void load(); };
   return (
     <div className="mx-auto max-w-5xl space-y-5 px-4 py-4">
