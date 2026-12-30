@@ -107,8 +107,9 @@ const whenText = (offer) => `${rules.formatDay(offer.service_date, { long: true 
 const nameOf = (facts, offer) => facts.get(String(offer.business_user_id))?.name || 'The crew';
 const needsText = (offer) => (offer.commitment !== 'conditional' ? 'Comes for one home' : offer.min_homes ? `Goes ahead with ${offer.min_homes} homes` : 'Goes ahead once enough work is booked on this street.');
 
-/** Why this home can't reserve this offer, or null. */
-function whyNot({ offer, asked }, home, { facts, paid }) {
+/** Why this home can't reserve this offer, or null. `kept`: offers it has agreed to whose day is open by now and still takes it. */
+function whyNot({ offer, asked }, home, { facts, paid, kept = new Set() }) {
+  if (kept.has(String(offer.id))) return null;
   if (offers().standing(offer) !== 'pending') return 'This offer has ended.';
   if (!pool.reaches(offer, asked, home)) return 'This offer doesn\'t reach your home, or isn\'t in a month you asked for.';
   if (!paid.open) return paid.text;
@@ -120,17 +121,25 @@ function whyNot({ offer, asked }, home, { facts, paid }) {
   return null;
 }
 
+/** What this home agreed to whose day opened meanwhile and still has a place for it: a change can keep it. */
+async function keptBy(mine, userId) {
+  if (!mine || mine.status !== 'open' || String(mine.user_id) !== String(userId)) return new Set();
+  return new Set([...(await standOf(mine.options)).values()].filter((one) => one.state === 'possible' && one.offer.status === 'opened').map((one) => String(one.offer.id)));
+}
 /** What stands on the page of a street: { can, why, most, homes, offers, mine }. */
 async function view(requestId, userId, homeId = null) {
   const found = await about(requestId, userId);
   const { homes, list, facts } = found;
-  const home = pickHome(homes, homeId);
-  const [mine, visit, labels, yeses] = await Promise.all([ofHomes([home.address_key], found.request.service).then((map) => map.get(home.address_key) || null), hasVisit(home.address_key, found.request.service),
-    labelsOf(homes), pool.yesesTo(list.map(({ offer }) => offer.id))]);
+  const theirs = await ofHomes(homes.map((one) => one.address_key), found.request.service);
+  const has = (one) => String(theirs.get(one.address_key)?.user_id) === String(userId);
+  // Nobody said which: the home that has a reservation, one that stands before one that ended.
+  const home = homeId ? pickHome(homes, homeId) : homes.find((one) => has(one) && theirs.get(one.address_key).status !== 'ended') || homes.find(has) || homes[0];
+  const mine = theirs.get(home.address_key) || null;
+  const [visit, labels, yeses, kept] = await Promise.all([hasVisit(home.address_key, found.request.service), labelsOf(homes), pool.yesesTo(list.map(({ offer }) => offer.id)), keptBy(mine, userId)]);
   const own = mine && String(mine.user_id) === String(userId) ? mine : null;
-  const shown = list.filter(({ offer }) => offers().standing(offer) === 'pending').map((one) => {
+  const shown = list.filter(({ offer }) => offers().standing(offer) === 'pending' || kept.has(String(offer.id))).map((one) => {
     const { offer, asked } = one;
-    const why = whyNot(one, home, found);
+    const why = whyNot(one, home, { ...found, kept });
     const suits = pool.priceFor(offer, home, asked.service)?.id;
     const yes = (yeses.get(String(offer.id)) || []).find((row) => row.address_key === home.address_key && String(row.user_id) === String(userId));
     return { offer_id: offer.id, crew: store.publicCrew(facts.get(String(offer.business_user_id))), service_date: offer.service_date, date_text: rules.formatDay(offer.service_date, { long: true }), window_text: rules.formatWindow(offer.window_start, offer.window_end), needs_text: needsText(offer), ...rainFor(offer),
@@ -141,7 +150,9 @@ async function view(requestId, userId, homeId = null) {
   const taken = mine && mine.status !== 'ended';
   const why = taken && !own ? 'This home has a reservation for this work already.' : !taken && visit ? 'This home has a visit for this work already.' : could ? null : shown.find((one) => one.why)?.why || 'No crew has made an offer yet.';
   const may = !taken && !visit && could > 0;
-  return { can: { reserve: may, match: may && mayMatch() && could > 1 }, why: may ? null : why, most: MOST, home_id: home.home_id, homes: homes.map((one) => ({ home_id: one.home_id, label: labels.get(String(one.home_id)) || 'Your home' })), offers: shown, mine: own ? await mineView(own, found) : null };
+  // While it changes what it has, it may still name several.
+  const changes = own?.status === 'open';
+  return { can: { reserve: may, match: (may || changes) && mayMatch() && could > 1 }, why: may ? null : why, most: MOST, home_id: home.home_id, homes: homes.map((one) => ({ home_id: one.home_id, label: labels.get(String(one.home_id)) || 'Your home' })), offers: shown, mine: own ? await mineView(own, found) : null };
 }
 function pickHome(homes, homeId) {
   const home = homeId ? homes.find((one) => String(one.home_id) === String(homeId)) : homes[0];
@@ -167,7 +178,7 @@ function wordsFor(offer, name, quote) {
 }
 
 /** What a home picked, checked and priced: { mode, home, consent_text, alternatives, version }. */
-function parse(found, body = {}) {
+function parse(found, body = {}, kept = new Set()) {
   const mode = body.mode;
   if (!Object.hasOwn(FRAME, String(mode))) throw invalid('Pick one crew, or let Pantopus match you.', 'mode');
   const picked = Array.isArray(body.options) ? body.options : [];
@@ -180,7 +191,7 @@ function parse(found, body = {}) {
   const alternatives = picked.map((one, i) => {
     const row = found.list.find(({ offer }) => String(offer.id) === String(one?.offer_id));
     if (!row) throw invalid('Pick one of the offers.', `options.${i}.offer_id`);
-    const why = whyNot(row, home, found);
+    const why = whyNot(row, home, { ...found, kept });
     if (why) throw refuse(offers().standing(row.offer) === 'pending' ? found.paid.open ? 'NOT_POSSIBLE' : 'PAID_ROUTES_PAUSED' : 'OFFER_ENDED', why, { field: `options.${i}` });
     let quote;
     try { quote = quoteOf(row.offer, one.option_id, one.add_on_ids || []); } catch (err) { throw err.extra?.field ? invalid(err.message, `options.${i}.${err.extra.field}`) : err; }
@@ -197,7 +208,11 @@ function parse(found, body = {}) {
 const shownOf = ({ mode, consent_text: consent, alternatives, version }) => ({ mode, version, consent_text: consent, permission_text: PERMISSION(), cancel_text: CANCEL_TEXT, alternatives });
 
 /** POST /requests/:id/reservation/preview: the exact words and totals. Writes nothing. */
-const preview = async (requestId, userId, body) => shownOf(parse(await about(requestId, userId), body));
+async function preview(requestId, userId, body = {}) {
+  const found = await about(requestId, userId);
+  const home = pickHome(found.homes, body.home_id);
+  return shownOf(parse(found, body, await keptBy((await ofHomes([home.address_key], found.request.service)).get(home.address_key), userId)));
+}
 
 const cardAbout = (requestId, userId) => ({ crew_day_request_id: String(requestId), user_id: String(userId) });
 /** POST /requests/:id/reservation/card-setup */
@@ -213,9 +228,20 @@ function mustAgree(picked, body) {
   if (body.consent !== true) throw invalid('Tick the box to agree.', 'consent');
 }
 
+/** Whether this home's live reservation is exactly what this yes asks for. */
+async function isSaid(found, userId, body) {
+  if (!Array.isArray(body.options) || !body.options.length || body.consent !== true) return false;
+  const home = pickHome(found.homes, body.home_id);
+  const mine = (await ofHomes([home.address_key], found.request.service)).get(home.address_key);
+  if (!mine || mine.status === 'ended' || String(mine.user_id) !== String(userId) || mine.mode !== body.mode || mine.options.length !== body.options.length) return false;
+  const extras = (ids) => (Array.isArray(ids) ? [...new Set(ids.map(String))].sort().join() : '');
+  return body.options.every((one) => mine.options.some((o) => String(o.proposal_id) === String(one?.offer_id) && o.option_id === one.option_id && extras(o.add_on_ids) === extras(one.add_on_ids)));
+}
 /** POST /requests/:id/reservation */
 async function make(requestId, userId, body = {}) {
   const found = await about(requestId, userId);
+  // The same yes once more, its first answer lost: it stays the one reservation, also when a crew has said yes meanwhile.
+  if (await isSaid(found, userId, body)) return view(requestId, userId, body.home_id || null);
   const picked = parse(found, body);
   const { home } = picked;
   const { service } = found.request;
@@ -259,7 +285,7 @@ async function mustOwn(requestId, userId, homeId) {
 async function change(requestId, userId, body = {}) {
   const { found, mine } = await mustOwn(requestId, userId, body.home_id);
   if (mine.status !== 'open') throw refuse('BEING_CHECKED', mine.status === 'visit' ? 'Your visit is booked. Change it there.' : 'A crew is checking this day right now. You can still leave free.');
-  const picked = parse(found, { ...body, home_id: mine.home_id });
+  const picked = parse(found, { ...body, home_id: mine.home_id }, await keptBy(mine, userId));
   mustAgree(picked, body);
   const card = body.setup_intent_id || body.payment_method_id ? await cards.chosenFor(userId, cardAbout(requestId, userId), body) : {};
   const at = nowIso();
@@ -381,10 +407,12 @@ async function forPage(request, homes, list, facts, paid, userId) {
 }
 async function brief(request, homes, userId) {
   if (!homes.length) return null;
-  const mine = [...(await ofHomes(homes.map((one) => one.address_key), request.service)).values()].find((one) => String(one.user_id) === String(userId));
+  const all = [...(await ofHomes(homes.map((one) => one.address_key), request.service)).values()].filter((one) => String(one.user_id) === String(userId));
+  const mine = all.find((one) => one.status !== 'ended') || all[0];
   if (!mine) return null;
-  const { id, status, title, text, booking_id: booking } = await mineView(mine, { facts: new Map() });
-  return { id, status, title, text, booking_id: booking };
+  const { id, status, title, text, booking_id: booking, alternatives } = await mineView(mine, { facts: new Map() });
+  // What stands in it still: a page doesn't list these once more under the street's other offers.
+  return { id, status, title, text, home_id: mine.home_id, booking_id: booking, offer_ids: alternatives.filter((one) => one.state !== 'over').map((one) => one.offer_id) };
 }
 /** A home that changes its answers: refused while what it reserved is for other homes than it says now. `fit`: the new answers. */
 async function mustStillFit(service, addressKey, userId, fit) {
