@@ -9,13 +9,10 @@ import { chatFromHere } from '@/lib/chatReturn';
 import { handToAsk } from '@/lib/findingThings';
 import { quietButton } from './parts';
 
-// STAND-IN until the API package has `ai.supportsCrewDayReads()`: without that function the answer is no. Then only `ai.supportsCrewDayReads()` stays here.
-const supports = (): Promise<boolean> => (ai as { supportsCrewDayReads?: () => Promise<boolean> }).supportsCrewDayReads?.() ?? Promise.resolve(false);
-
 // Once for this tab. A no is asked again on the next page: the server may be newer by then.
 let known: Promise<boolean> | null = null;
 const knows = () => {
-  known ??= supports().catch(() => false).then((yes) => { if (!yes) known = null; return yes; });
+  known ??= ai.supportsCrewDayReads().then((yes) => { if (!yes) known = null; return yes; });
   return known;
 };
 
