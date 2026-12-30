@@ -155,6 +155,7 @@ fun CrewDayBoardScreen(
             BoardHead(page)
             if (page.canEdit) CrewDayPaused(page.paidRoutes)
             if (sheet == null) CrewDayProblem(problem)
+            OutOfReach(page, viewModel, actions)
             BoardFirst(page, busy, actions, ::open)
             val onDay = page.onTheDay
             if (onDay && route != null && route.total + route.offRoute.size > 0) {

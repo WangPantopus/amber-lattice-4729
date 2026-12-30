@@ -114,6 +114,7 @@ internal fun CrewDayDateField(
     onDate: (String) -> Unit,
     modifier: Modifier = Modifier,
     earliest: LocalDate? = null,
+    latest: LocalDate? = null,
     hint: String? = null,
 ) {
     var picking by rememberSaveable { mutableStateOf(false) }
@@ -129,6 +130,7 @@ internal fun CrewDayDateField(
             },
             onDismiss = { picking = false },
             earliest = earliest,
+            latest = latest,
             confirmLabel = "Done",
         )
     }

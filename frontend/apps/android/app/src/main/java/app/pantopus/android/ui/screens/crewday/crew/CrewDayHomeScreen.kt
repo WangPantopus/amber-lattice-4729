@@ -207,7 +207,7 @@ private fun HomeSteps(
     }
     var minutes by rememberSaveable(home.id) { mutableIntStateOf(USUAL_ARRIVAL) }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
-        if (now.key == "on_the_way") ArrivalPicker(minutes) { minutes = it }
+        if (now.key == "on_the_way") ArrivalPicker(minutes, home.agreedUntilText) { minutes = it }
         StepButton(now, busy, Modifier.heightIn(min = 56.dp)) { if (it == "on_the_way") onArriving(minutes) else onStep(it) }
         StopTools(home, onStep)
     }
