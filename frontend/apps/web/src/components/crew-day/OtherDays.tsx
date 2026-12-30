@@ -32,10 +32,9 @@ export default function OtherDays({ days, crewName, stands, busy, problem, onAsk
           </li>))}</ul>
         {!asked && problem && <div className="mt-3"><Problem>{problem}</Problem></div>}
       </Card>
-      <BottomSheet open={asked !== null} onClose={close} title={asked ? `Move your visit to ${asked.date_text}?` : ''}>
+      <BottomSheet open={asked !== null} onClose={close} title={asked ? `Move your visit to ${asked.date_text}, ${asked.window_text}?` : ''}>
         {asked && (
           <div className="space-y-4 pb-4">
-            <When>{asked.date_text}, {asked.window_text}</When>
             <p className="text-sm leading-5 text-app-text-strong">{asked.text} {asked.price_text}.</p>
             <p className="text-sm font-medium leading-5 text-app-text">{asked.card_text}</p>
             <Problem>{problem}</Problem>
