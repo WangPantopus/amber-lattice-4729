@@ -202,9 +202,23 @@ final class DeliveryPhotos {
         photo.account == account && all.contains { $0.id == photo.id }
     }
 
+    /// The sign-in a photo goes out with, asked again right before each request leaves: it is its own person's, or it doesn't go.
+    private struct Owner {
+        let session: Int
+        let check: @MainActor @Sendable () throws -> Void
+    }
+
+    private func guardOf(_ photo: Waiting) -> Owner {
+        let session = AuthManager.shared.requestSessionGeneration
+        return Owner(session: session) { [weak self] in
+            guard let self, isStill(photo), AuthManager.shared.requestSessionGeneration == session else { throw CancellationError() }
+        }
+    }
+
     /// True once it needn't be tried again: it is delivered, or the server said no.
     private func send(_ given: Waiting) async -> Bool {
         var photo = given
+        let owner = guardOf(given)
         do {
             if !photo.isSent {
                 guard let jpeg = DeliveryPhotoFiles.photo(photo.id) else {
@@ -213,21 +227,26 @@ final class DeliveryPhotos {
                     refuse(photo, "The photo can\u{2019}t be read any more. Take it again.")
                     return true
                 }
-                _ = try await MultipartUploader.shared.uploadDeliveryPhoto(jpeg, of: photo)
+                guard isStill(photo) else { return true }
+                _ = try await MultipartUploader.shared.uploadDeliveryPhoto(jpeg, of: photo, session: owner.session)
                 guard isStill(photo) else { return true }
                 // Neither photo nor place is needed here any more.
                 (photo.isSent, photo.place) = (true, nil)
                 replace(photo)
+                guard isStill(photo) else { return true }
             }
             let answer: BusinessOrderResponse = try await StorefrontAPI.send(StorefrontEndpoints.moveDelivery(
-                businessId: photo.businessId, orderId: photo.orderId, body: .init(step: .done, seen: photo.seen, how: .atDoor)
+                businessId: photo.businessId,
+                orderId: photo.orderId,
+                body: .init(step: .done, seen: photo.seen, how: .atDoor),
+                owner: owner.check
             ))
             guard isStill(photo) else { return true }
             isDelivered(photo, answer.order)
             return true
         } catch {
             guard isStill(photo) else { return true }
-            return await failed(photo, error as? StorefrontFailure)
+            return await failed(photo, error as? StorefrontFailure, owner)
         }
     }
 
@@ -241,7 +260,7 @@ final class DeliveryPhotos {
     }
 
     /// No answer, or a server in trouble: it goes on waiting. After a no, how the order stands decides what is said.
-    private func failed(_ photo: Waiting, _ failure: StorefrontFailure?) async -> Bool {
+    private func failed(_ photo: Waiting, _ failure: StorefrontFailure?, _ owner: Owner) async -> Bool {
         guard let failure, failure.isPlainNo, let refusal = failure.refusal, ![401, 429].contains(refusal.status) else { return false }
         let words = failure.message(or: "The photo wasn\u{2019}t taken. Take it again.")
         if [403, 404].contains(refusal.status) {
@@ -250,7 +269,7 @@ final class DeliveryPhotos {
             return true
         }
         let answer: BusinessOrderResponse? = try? await StorefrontAPI.send(
-            StorefrontEndpoints.businessOrder(businessId: photo.businessId, orderId: photo.orderId)
+            StorefrontEndpoints.orderOfPhoto(businessId: photo.businessId, orderId: photo.orderId, owner: owner.check)
         )
         guard isStill(photo) else { return true }
         // Not known how it stands: asked again with the next try.

@@ -9,9 +9,9 @@
 import Foundation
 
 extension MultipartUploader {
-    /// Throws a `StorefrontFailure`, as every other step of an order does. The same photo sent again after a lost answer is kept once.
+    /// `session`: the sign-in it goes out with, or not at all. Throws a `StorefrontFailure`, as every other step of an order does. The same photo sent again after a lost answer is kept once.
     @MainActor
-    func uploadDeliveryPhoto(_ jpeg: Data, of photo: DeliveryPhotos.Waiting) async throws -> BusinessOrderDTO {
+    func uploadDeliveryPhoto(_ jpeg: Data, of photo: DeliveryPhotos.Waiting, session: Int) async throws -> BusinessOrderDTO {
         var fields = [
             "client_request_id": photo.id,
             "seen": String(photo.seen),
@@ -21,7 +21,8 @@ extension MultipartUploader {
         if let place = photo.place {
             fields["latitude"] = String(place.latitude)
             fields["longitude"] = String(place.longitude)
-            fields["accuracy_m"] = String(Int(place.accuracyMeters.rounded(.up)))
+            // As the phone gives it: the server judges what it is good for.
+            fields["accuracy_m"] = String(place.accuracyMeters)
         }
         let boundary = "PantopusBoundary-\(UUID().uuidString)"
         let file = MultipartFile(fieldName: "photo", filename: "photo.jpg", mimeType: "image/jpeg", data: jpeg)
@@ -31,7 +32,8 @@ extension MultipartUploader {
             answer = try await performUpload(
                 to: apiBaseURL.appendingPathComponent(path),
                 boundary: boundary,
-                body: Self.buildBody(boundary: boundary, file: file, fields: fields)
+                body: Self.buildBody(boundary: boundary, file: file, fields: fields),
+                expectedSessionGeneration: session
             )
         } catch let error as APIError {
             throw StorefrontAPI.failure(from: error)

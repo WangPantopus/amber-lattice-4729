@@ -30,8 +30,24 @@ extension StorefrontEndpoints {
 
     /// `POST …/orders/:orderId/delivery { step, seen, by?, why?, how? }` (`orders.manage`). Route `backend/routes/businessOrders.js`
     /// (businessRouter).
-    static func moveDelivery(businessId: String, orderId: String, body: OrderDeliveryStepBody) -> Endpoint {
-        Endpoint(method: .post, path: "\(order(businessId, orderId))/delivery", body: body)
+    /// `owner`: asked again right before it leaves; it throws where somebody else is signed in.
+    static func moveDelivery(
+        businessId: String,
+        orderId: String,
+        body: OrderDeliveryStepBody,
+        owner: (@MainActor @Sendable () throws -> Void)? = nil
+    ) -> Endpoint {
+        Endpoint(method: .post, path: "\(order(businessId, orderId))/delivery", body: body, dispatchGuard: owner)
+    }
+
+    /// `GET …/orders/:orderId` (`orders.manage`) — one order as it stands, for a photo that waited: with its own person's sign-in or not at
+    /// all. Route `backend/routes/businessOrders.js` (businessRouter).
+    static func orderOfPhoto(
+        businessId: String,
+        orderId: String,
+        owner: @escaping @MainActor @Sendable () throws -> Void
+    ) -> Endpoint {
+        Endpoint(method: .get, path: order(businessId, orderId), dispatchGuard: owner)
     }
 
     /// `GET /api/businesses/:businessId/delivery-people` (`orders.manage`). Route `backend/routes/businessOrders.js` (businessRouter).
