@@ -35,8 +35,6 @@ import app.pantopus.android.data.auth.TokenStorage
 import app.pantopus.android.data.realtime.SocketManager
 import com.squareup.moshi.JsonAdapter
 import com.squareup.moshi.Moshi
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +48,8 @@ import kotlinx.coroutines.flow.update
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /** A buyer's order moved on (`order:status`). */
 data class OrderStatusEvent(
