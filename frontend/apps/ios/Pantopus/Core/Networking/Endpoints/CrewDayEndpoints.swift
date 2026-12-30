@@ -283,7 +283,17 @@ enum CrewDayEndpoints {
         Endpoint(method: .put, path: "\(visit(id))/photos", body: ["photo_paths": paths])
     }
 
-    /// `PATCH /visits/:id`. Route `backend/routes/crewDays.js:107`.
+    /// `POST /visits/:id/reminder`: one reminder, in half a year or a year. Route `backend/routes/crewDays.js`.
+    static func remind(visit id: String, isOn: Bool, months: Int) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/reminder", body: Remind(on: isOn, months: months))
+    }
+
+    private struct Remind: Encodable {
+        let on: Bool
+        let months: Int
+    }
+
+    /// The same switch on a server from before the choice. `PATCH /visits/:id`. Route `backend/routes/crewDays.js:107`.
     static func remind(visit id: String, isOn: Bool) -> Endpoint {
         Endpoint(method: .patch, path: visit(id), body: ["remind_next_season": isOn])
     }

@@ -191,6 +191,9 @@ struct CrewDayPageView: View {
                 .crewDaySection(.leading, 4 + index)
         }
         if isWaitingForHomes(day), day.paidRoutes?.closedText == nil { noHomes(day).crewDaySection(.leading, 20) }
+        if let time = model.route?.timeLeft {
+            CrewDayRouteTime(time: time, dateText: day.routes.count > 1 ? model.route?.dateText : nil).crewDaySection(.trailing, 20)
+        }
         if let money = day.money { CrewDayMoneyCard(money: money, isOn: day.offer.confirmed) {
             open(.crewDay(.statement(businessId: model.businessId, dayId: day.id)))
         }
