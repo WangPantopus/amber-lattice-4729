@@ -1,18 +1,25 @@
 'use strict';
 
 /**
- * Who at Pantopus is on duty for a Saturday of the pilot (docs/product/crew-day/README.md). No Saturday visit is taken without somebody
- * who was named, until Monday noon at least, and who accepted it themself.
+ * Who at Pantopus is on duty for a paid day of the pilot (docs/product/crew-day/README.md): one person who is first, and a backup who
+ * is somebody else. Both were named and both accepted it themselves, until 6 PM of the next day at least, since a home has 24 hours after
+ * its proof, and after a Saturday until Monday noon. Until both stand nothing new is paid for on that date: no day opens, no home reserves,
+ * no extra work, nobody joins at the truck.
  *
- * It stands on the day, `pilot.duty` by date: { id, user_id, name, until, named_at, accepted_at } or { wanted_at }, or with
- * `withdrawn_at`. Somebody who is to take over stands in `next` until they accept, and the first one stays on duty until then. Every
- * step is an event as well.
+ *  - NOON OF THE DAY BEFORE DECIDES. Both stand: the date goes ahead, and that is written down (`decided_at`). Not both: what was to be then
+ *    doesn't take place. Holds are let go, each home may take another day or end free, and nobody pays. Until then homes read that it isn't
+ *    sure, and no card is held.
+ *  - After that noon a date that goes ahead goes on with one of the two. Staff are woken (./alarms.js). With nobody left no visit begins that
+ *    hasn't begun; what has begun is finished. Staff can call the rest off by hand, with a reason.
+ *  - A crew and a home read that the day can't take place; why is for staff.
  *
- * When somebody withdraws, nothing new is taken for that Saturday and no card is held. If nobody has accepted by noon on the Friday
- * before, what was to be that day doesn't take place: holds are let go, each home may take another day or end free, and nobody pays.
- * That is final: nobody can be named for that date any more, the day gives its week back, and once no home is left on it, it ends as
- * called off by Pantopus, never by the crew. After that noon nobody simply withdraws: somebody else accepts first, or staff decide by hand, with a reason. Work that has begun
- * is finished. A crew reads that Pantopus had nobody, a home that the day can't take place; why is for staff.
+ * It stands on the day, `pilot.duty` by date. The first person's own fields lie at its top, the backup's in `backup`, both alike:
+ * { id, user_id, name, until, named_at, accepted_at } or with `withdrawn_at`. { wanted_at }: somebody asked for the date. Somebody
+ * who is to take over stands in `next` until they accept, and the one before stays on duty until then. Every step is an event as well.
+ * An offer to a street has no day yet: then it stands on the street's request, and goes to the day when the crew opens it. While only duty
+ * is missing the crew's time to answer doesn't run (./offers.js).
+ *  - CALLED OFF IS FINAL. Nobody can be named for that date any more, the day gives its week back, and once no home is left on it, it ends as
+ *    called off by Pantopus, never by the crew.
  */
 
 const crypto = require('crypto');
@@ -33,21 +40,27 @@ const OPENED = ['open', 'in_progress'];
 // A home without a new day has this long for the crew to offer one.
 const ANSWER_HOURS = 72;
 const TELLING_MS = 3 * 60 * 1000;
+const ROLES = ['primary', 'backup'];
 const dutyOf = (day, date) => day.pilot?.duty?.[date] || null;
-/** Monday noon after this Saturday, where the day is. */
-const leastUntil = (date, timezone) => DateTime.fromISO(date, { zone: timezone }).plus({ days: 2 }).set({ hour: 12 });
+/** 6 PM of the next day, and after a Saturday Monday noon, where the day is. */
+const leastUntil = (date, timezone) => { const at = DateTime.fromISO(date, { zone: timezone }); return at.weekday === 6 ? at.plus({ days: 2 }).set({ hour: 12 }) : at.plus({ days: 1 }).set({ hour: 18 }); };
+const decideBy = pilot.decidedAt;
+const standing = (one) => Boolean(one?.accepted_at) && !one.withdrawn_at;
 
-/** Until when somebody may still accept. */
-const decideBy = (date, timezone) => DateTime.fromISO(date, { zone: timezone }).minus({ days: 1 }).set({ hour: 12 });
+/** What belongs to the date and not to one of the two. */
+const ofDate = (duty) => Object.fromEntries(['wanted_at', 'backup', 'decided_at', 'lost_at', 'missed', 'off_at', 'off_by', 'off_note'].filter((key) => duty?.[key]).map((key) => [key, duty[key]]));
+const slot = (duty, role) => (role === 'backup' ? duty?.backup || null : duty?.user_id ? duty : null);
+const put = (duty, role, one) => (role === 'backup' ? { ...(duty || {}), backup: one } : { ...ofDate(duty), ...one });
+const other = (role) => (role === 'backup' ? 'primary' : 'backup');
+const both = (duty) => ROLES.every((role) => standing(slot(duty, role)));
 /** A date that was called off stays called off: its homes were told, and another day may have its week. */
-const notOver = (duty) => { if (duty?.off_at) throw refuse('CALLED_OFF', 'This Saturday was called off and its homes were told. The crew can open another day.'); };
-const standing = (duty) => Boolean(duty?.accepted_at) && !duty.withdrawn_at;
+const notOver = (duty) => { if (duty?.off_at) throw refuse('CALLED_OFF', 'This day was called off and its homes were told. The crew can open another day.'); };
 
 /** Writes what stands for a date. `change(duty)` answers the new one, or null to leave it; asked again when the day changed meanwhile. */
 async function write(dayId, date, change) {
   for (let left = 5; left > 0; left -= 1) {
     /* eslint-disable no-await-in-loop -- again only when something else was written */
-    const day = await store.getDay(dayId, { kind: 'offer' });
+    const day = await store.getDay(dayId);
     if (!day) throw new CrewDayError(404, 'NOT_FOUND', 'We couldn\'t find that Crew Day.');
     const next = change(dutyOf(day, date), day);
     if (!next) return { day, changed: false };
@@ -61,77 +74,134 @@ async function write(dayId, date, change) {
 const event = (day, userId, role, kind, data) => store.addEvent({ day, actorUserId: userId, actorRole: role, kind, data, visibleTo: 'operator' });
 const notices = () => require('./notices');
 
-/** Refuses a Saturday nobody is on duty for. When a crew asks, staff hear that it wants one, once. */
+/** Staff hear once that this date is wanted. `day`: a day, or a street's request with an offer for that date. */
+async function want(day, date) {
+  if (!pilot.needsDuty(date) || pilot.dutyStands(day, date)) return day;
+  const { day: now, changed } = await write(day.id, date, (duty) => (duty ? null : { wanted_at: nowIso() }));
+  if (changed) {
+    await event(now, null, 'system', 'duty_wanted', { date });
+    await notices().dutyWanted(now, date, leastUntil(date, now.timezone).toUTC().toISO()).catch((err) => logger.warn('crewDay.duty_untold', { crewDayId: day.id, error: err.message }));
+  }
+  return now;
+}
+/** Refuses a date that not both are on duty for. When a crew asks, staff hear that it wants one, once. */
 async function must(day, date, reader = 'crew', kind = 'visit') {
   if (pilot.dutyStands(day, date)) return;
-  if (reader === 'crew' && day.id) {
-    const { day: now, changed } = await write(day.id, date, (duty) => (duty ? null : { wanted_at: nowIso() }));
-    if (changed) {
-      await event(now, null, 'system', 'duty_wanted', { date });
-      await notices().dutyWanted(now, date).catch((err) => logger.warn('crewDay.duty_untold', { crewDayId: day.id, error: err.message }));
-    } else if (pilot.dutyStands(now, date)) return;
-  }
-  throw refuse('NEEDS_DUTY', reader === 'crew' ? pilot.DUTY_TEXT[kind] : pilot.DUTY_TEXT.home);
+  if (reader === 'crew' && day.id && pilot.dutyStands(await want(day, date), date)) return;
+  require('./checks').refused({ day, gate: 'people' });
+  throw refuse('NEEDS_DUTY', pilot.dutyText(reader === 'crew' ? kind : 'home', date));
+}
+/** The same for a visit that is reserved already: refused only where it may not move first (./pilot.js mayMoveTo). */
+async function mayMove(day, date, reader = 'crew', kind = 'visit') {
+  if (!pilot.mayMoveTo(day, date)) return must(day, date, reader, kind);
+  return want(day, date).catch((err) => { logger.warn('crewDay.duty_unasked', { crewDayId: day.id, error: err.message }); });
+}
+/** The people who accepted for a street's offer are the ones of the day it becomes. */
+async function handOver(request, day, date) {
+  const duty = dutyOf(await store.getDay(request.id) || request, date);
+  if (!duty?.user_id && !duty?.backup) return;
+  const { day: saved } = await write(day.id, date, () => duty);
+  await event(saved, null, 'system', 'duty_from_request', { date, user_id: duty.user_id || null, backup_user_id: duty.backup?.user_id || null });
 }
 
-/** POST /api/admin/street-days/:id/duty { action: name | accept | decline | withdraw | call_off, date?, user_id?, until?, note? } */
+const NAMES = { primary: 'on duty', backup: 'the backup' };
+/** What a street's offers go by: a crew's time to answer runs only while both are there. */
+async function retime(day, date) {
+  if (day.kind === 'request') await require('./offers').dutyChanged(day, date).catch((err) => logger.warn('crewDay.offer_time_later', { requestId: day.id, error: err.message }));
+}
+/** POST /api/admin/street-days/:id/duty { action: name | accept | decline | withdraw | call_off, role?: primary | backup, date?, user_id?, until?, note? } */
 async function act(dayId, userId, body = {}) {
-  const day = await store.getDay(dayId, { kind: 'offer' });
+  const day = await store.getDay(dayId);
   if (!day) throw new CrewDayError(404, 'NOT_FOUND', 'We couldn\'t find that Crew Day.');
-  const date = String(body.date || day.service_date);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !pilot.needsDuty(date)) throw invalid('Pick the Saturday.', 'date');
-  if (date < rules.todayIn(day.timezone)) throw invalid('That Saturday is over.', 'date');
+  const date = String(body.date || day.service_date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !pilot.needsDuty(date)) throw invalid('Pick the date.', 'date');
+  if (date < rules.todayIn(day.timezone)) throw invalid('That date is over.', 'date');
+  if (body.role !== undefined && !ROLES.includes(body.role)) throw invalid('Say whether this person is first or the backup.', 'role');
   const note = require('./bookings').text(body.note, 300) || null;
-  if (body.action === 'name') {
-    const to = (await require('./caseFile').staff()).find((one) => String(one.id) === String(body.user_id || ''));
-    if (!to) throw invalid('Pick somebody on staff.', 'user_id');
-    const until = body.until ? DateTime.fromISO(String(body.until), { zone: day.timezone }) : leastUntil(date, day.timezone);
-    if (!until.isValid || until < leastUntil(date, day.timezone)) throw invalid(`On duty until Monday noon at least, ${rules.formatDeadline(leastUntil(date, day.timezone).toUTC().toISO(), day.timezone)}.`, 'until');
-    if (until > DateTime.fromISO(date, { zone: day.timezone }).plus({ days: LONGEST_DAYS })) throw invalid('Pick a time in the week after.', 'until');
-    const next = { id: crypto.randomUUID(), user_id: to.id, name: to.name, until: until.toUTC().toISO(), named_at: nowIso(), named_by: userId };
-    const { day: saved, changed } = await write(day.id, date, (duty) => {
-      notOver(duty);
-      const asked = standing(duty) ? (duty.user_id === next.user_id ? duty : duty.next) : duty;
-      if (asked?.user_id === next.user_id && asked.until === next.until && !asked.withdrawn_at) return null;
-      // Whoever is on duty stays it until the next one has accepted.
-      return standing(duty) && duty.user_id !== next.user_id ? { ...duty, next } : next;
-    });
-    if (changed) {
-      await event(saved, userId, 'operator', 'duty_named', { date, user_id: to.id, name: to.name, until: next.until });
-      if (String(to.id) !== String(userId)) await notices().dutyAsked(saved, date, next).catch(() => {});
-    }
-    return saved;
-  }
+  if (body.action === 'name') return name(day, date, body.role || 'primary', userId, body);
   if (body.action === 'call_off') {
     if (!note || note.length < 5) throw invalid('Say why, in a few words.', 'note');
     return callOff(day.id, date, { userId, note });
   }
   if (!['accept', 'decline', 'withdraw'].includes(body.action)) throw invalid('Name somebody, accept, decline, withdraw or call it off.', 'action');
-  const isNext = (duty) => standing(duty) && String(duty.next?.user_id) === String(userId);
-  const mine = (duty) => {
-    if (!duty?.user_id || duty.withdrawn_at) throw refuse('NOT_NAMED', 'Nobody is named for this Saturday.');
-    if (String(duty.user_id) !== String(userId)) throw new CrewDayError(403, 'NOT_YOURS', `Only ${duty.name} can say this.`);
+  // Whoever answers is in one of the two places, or was asked to take one over: which one is looked up, and never two.
+  const isNext = (duty, role) => standing(slot(duty, role)) && String(slot(duty, role).next?.user_id) === String(userId);
+  const isIn = (duty, role) => String(slot(duty, role)?.user_id) === String(userId);
+  const roleIn = (duty) => (body.role ? [body.role] : [...ROLES.filter((role) => isNext(duty, role)), ...ROLES.filter((role) => isIn(duty, role) && !slot(duty, role).withdrawn_at), ...ROLES.filter((role) => isIn(duty, role)), 'primary'])[0];
+  const mine = (one) => {
+    if (!one?.user_id || one.withdrawn_at) throw refuse('NOT_NAMED', 'Nobody is named for this date.');
+    if (String(one.user_id) !== String(userId)) throw new CrewDayError(403, 'NOT_YOURS', `Only ${one.name} can say this.`);
   };
+  let role = 'primary';
   if (body.action === 'accept') {
     let stood = false;
-    const { day: saved, changed } = await write(day.id, date, (duty) => { notOver(duty); stood = standing(duty); if (isNext(duty)) return { ...duty.next, accepted_at: nowIso() }; mine(duty); return duty.accepted_at ? null : { ...duty, accepted_at: nowIso() }; });
+    const { day: saved, changed } = await write(day.id, date, (duty) => {
+      notOver(duty);
+      role = roleIn(duty);
+      stood = both(duty);
+      const one = slot(duty, role);
+      if (isNext(duty, role)) return put(duty, role, { ...one.next, accepted_at: nowIso() });
+      mine(one);
+      const { next: _next, ...rest } = role === 'primary' ? Object.fromEntries(Object.entries(one).filter(([key]) => !(key in ofDate(duty)))) : one;
+      return one.accepted_at ? null : put(duty, role, { ...rest, accepted_at: nowIso() });
+    });
     if (changed) {
-      await event(saved, userId, 'operator', 'duty_accepted', { date, until: dutyOf(saved, date).until });
-      if (!stood) await notices().dutyStands(saved, date).catch(() => {});
+      await event(saved, userId, 'operator', 'duty_accepted', { date, role, until: slot(dutyOf(saved, date), role).until });
+      if (!stood && both(dutyOf(saved, date))) {
+        await retime(saved, date);
+        if (saved.kind !== 'request') await notices().dutyStands(saved, date).catch(() => {});
+      }
     }
     return saved;
   }
   let onlyNext = false;
   const { day: saved, changed } = await write(day.id, date, (duty) => {
-    onlyNext = isNext(duty);
-    if (onlyNext) { const { next: _next, ...rest } = duty; return rest; }
-    if (standing(duty) && String(duty.user_id) === String(userId) && DateTime.now() >= decideBy(date, day.timezone)) throw refuse('TOO_LATE', 'Friday noon is over. Name somebody else and let them accept first, or call the day off with a reason.');
-    if (duty?.withdrawn_at && String(duty.user_id) === String(userId)) return null; mine(duty); return { ...duty, withdrawn_at: nowIso(), ...(note ? { note } : {}) };
+    role = roleIn(duty);
+    const one = slot(duty, role);
+    onlyNext = isNext(duty, role);
+    if (onlyNext) { const { next: _next, ...rest } = one; return role === 'backup' ? put(duty, role, rest) : rest; }
+    // After that noon the date goes on without them, and why is written down.
+    const decided = standing(one) && isIn(duty, role) && DateTime.now() >= decideBy(date, day.timezone);
+    if (decided && (!note || note.length < 5)) throw invalid('Say why, in a few words. The day goes on without you.', 'note');
+    if (one?.withdrawn_at && isIn(duty, role)) return null;
+    mine(one);
+    const gone = { ...one, withdrawn_at: nowIso(), ...(note ? { note } : {}) };
+    const left = role === 'backup' ? put(duty, role, gone) : gone;
+    // Both stood at noon, also when the clock hadn't come by yet. Each time somebody drops out after it is a thing of its own (./alarms.js).
+    return decided && (duty.decided_at || both(duty)) ? { ...left, decided_at: duty.decided_at || nowIso(), lost_at: nowIso() } : left;
   });
-  if (changed && onlyNext) await event(saved, userId, 'operator', 'duty_declined', { date, ...(note ? { note } : {}) });
+  if (changed && onlyNext) await event(saved, userId, 'operator', 'duty_declined', { date, role, ...(note ? { note } : {}) });
   else if (changed) {
-    await event(saved, userId, 'operator', dutyOf(saved, date).accepted_at ? 'duty_withdrawn' : 'duty_declined', { date, ...(note ? { note } : {}) });
-    await notices().dutyGone(saved, date, await reservedOn(saved.id, date)).catch(() => {});
+    const now = dutyOf(saved, date);
+    await event(saved, userId, 'operator', slot(now, role).accepted_at ? 'duty_withdrawn' : 'duty_declined', { date, role, ...(note ? { note } : {}) });
+    const left = slot(now, other(role));
+    await retime(saved, date);
+    await notices().dutyGone(saved, date, await reservedOn(saved.id, date), { left: standing(left) ? left.name : null, decided: Boolean(now.decided_at) }).catch(() => {});
+    if (now.decided_at) require('./alarms').soon();
+  }
+  return saved;
+}
+/** Names one of the two. Somebody who stands stays on duty until the new one has accepted. */
+async function name(day, date, role, userId, body) {
+  const to = (await require('./caseFile').staff()).find((one) => String(one.id) === String(body.user_id || ''));
+  if (!to) throw invalid('Pick somebody on staff.', 'user_id');
+  const least = leastUntil(date, day.timezone);
+  const until = body.until ? DateTime.fromISO(String(body.until), { zone: day.timezone }) : least;
+  if (!until.isValid || until < least) throw invalid(`On duty until ${rules.formatDeadline(least.toUTC().toISO(), day.timezone)} at least.`, 'until');
+  if (until > DateTime.fromISO(date, { zone: day.timezone }).plus({ days: LONGEST_DAYS })) throw invalid('Pick a time in the week after.', 'until');
+  const next = { id: crypto.randomUUID(), user_id: to.id, name: to.name, until: until.toUTC().toISO(), named_at: nowIso(), named_by: userId };
+  const { day: saved, changed } = await write(day.id, date, (duty) => {
+    notOver(duty);
+    const there = slot(duty, other(role));
+    if (there && !there.withdrawn_at && [there.user_id, there.next?.user_id].some((id) => String(id) === String(to.id))) throw invalid(`${to.name} is already ${NAMES[other(role)]}. The two have to be different people.`, 'user_id');
+    const one = slot(duty, role);
+    const asked = standing(one) ? (one.user_id === next.user_id ? one : one.next) : one;
+    if (asked?.user_id === next.user_id && asked.until === next.until && !asked.withdrawn_at) return null;
+    return standing(one) && one.user_id !== next.user_id ? (role === 'backup' ? put(duty, role, { ...one, next }) : { ...duty, next }) : put(duty, role, next);
+  });
+  if (changed) {
+    await event(saved, userId, 'operator', 'duty_named', { date, role, user_id: to.id, name: to.name, until: next.until });
+    if (String(to.id) !== String(userId)) await notices().dutyAsked(saved, date, { ...next, role }).catch(() => {});
   }
   return saved;
 }
@@ -139,12 +209,12 @@ async function act(dayId, userId, body = {}) {
 /** Return visits of this day's homes that were agreed, or offered, for a date. */
 const returnsOn = (rows, date) => rows.filter((b) => { const { return: visit, offer } = b.proposal?.case || {}; return b.problem_status === 'open' && ((visit?.status === 'booked' && visit.date === date) || (offer?.status === 'open' && offer.kind === 'finish' && offer.date === date)); });
 
-/** Nothing takes place on this Saturday any more. `note`: a person decided it; else nobody accepted in time. Once for each date. */
+/** Nothing takes place on this date any more. `note`: a person decided it; else not both had accepted in time. Once for each date. */
 async function callOff(dayId, date, { userId = null, note = null } = {}) {
   const { day, changed } = await write(dayId, date, (duty) => {
-    if (duty?.off_at || (!note && standing(duty))) return null;
-    const { next: _next, ...rest } = duty || {};
-    return { ...rest, off_at: nowIso(), ...(standing(duty) ? { withdrawn_at: nowIso() } : {}), ...(note ? { note, off_by: userId } : {}) };
+    if (duty?.off_at || (!note && (both(duty) || duty?.decided_at))) return null;
+    const gone = (one) => { const { next: _next, ...rest } = one || {}; return { ...rest, ...(standing(one) ? { withdrawn_at: nowIso() } : {}) }; };
+    return { ...gone(duty), ...(duty?.backup ? { backup: gone(duty.backup) } : {}), off_at: nowIso(), ...(note ? { off_note: note, off_by: userId } : {}) };
   });
   // Whoever wrote it tells everybody. Only when that server stopped halfway are the homes that are still there told by the next run.
   if (!changed && !(Date.now() - Date.parse(dutyOf(day, date)?.off_at) > TELLING_MS)) return day;
@@ -153,7 +223,7 @@ async function callOff(dayId, date, { userId = null, note = null } = {}) {
   const theirs = rows.filter((b) => ((b.service_date === date && rules.ON_ROUTE.includes(b.status)) || (b.status === 'new_dates' && b.proposal?.dates?.some((d) => d.date === date))) && !b.started_at);
   const back = returnsOn(rows, date);
   const rain = day.pilot?.rain_date;
-  const usable = rain && date === day.service_date && rain.date !== date && rain.date > rules.todayIn(day.timezone) && pilot.dutyStands(day, rain.date) && !(await require('./days').rainClashes(day)).length;
+  const usable = rain && date === day.service_date && rain.date !== date && rain.date > rules.todayIn(day.timezone) && pilot.mayMoveTo(day, rain.date) && !(await require('./days').rainClashes(day)).length;
   const dates = usable ? [{ date: rain.date, window_start: rules.hhmm(rain.window_start), window_end: rules.hhmm(rain.window_end) }] : [];
   const proposal = { id: crypto.randomUUID(), reason: 'unsure', dates, note: null, sent_at: nowIso(), deadline_at: dates.length ? changes.deadlineFor(day, dates) : DateTime.now().plus({ hours: ANSWER_HOURS }).toUTC().toISO() };
   let saved = day;
@@ -181,9 +251,9 @@ async function callOff(dayId, date, { userId = null, note = null } = {}) {
   return endWhenEmpty(saved);
 }
 /** Once no home is left on a day whose own Saturday was called off, it ends, as called off by Pantopus. One that a home moved from, and that did work for it, finishes as any other. */
-async function endWhenEmpty(day) {
+async function endWhenEmpty(day, known = null) {
   if (!OPENED.includes(day.status) || !pilot.calledOff(day)) return day;
-  const rows = (await store.bookingsByDay([day.id])).get(String(day.id)) || [];
+  const rows = known || (await store.bookingsByDay([day.id])).get(String(day.id)) || [];
   if (rows.some((b) => rules.COMMITTED.includes(b.status) || b.done_at)) return day;
   try {
     const ended = await require('./days').update(day, { status: 'cancelled', cancelled_by: 'operator', cancel_reason: 'It can\'t take place.', cancelled_at: nowIso(), proposed_dates: null }, OPENED);
@@ -210,21 +280,32 @@ async function returnOff(day, home, date) {
   }
 }
 
-/** The clock's run: Saturdays nobody accepted by Friday noon. Answers how many. */
+/** The clock's run: at noon of the day before each date is decided, once. Answers how many don't take place. */
 async function run(now = new Date()) {
-  const { data, error } = await supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').in('status', ['open', 'in_progress', 'done']).not('pilot->duty', 'is', null).limit(200);
+  const { data, error } = await supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').in('status', ['open', 'in_progress', 'done']).eq('pilot->>payout_rules', '1').limit(500);
   if (error) throw store.unavailable('duty_due', error);
+  const rowsOf = await store.bookingsByDay((data || []).map((day) => day.id));
   let off = 0;
   for (const day of data || []) {
-    await endWhenEmpty(day); // eslint-disable-line no-await-in-loop -- few days were ever called off
-    for (const [date, duty] of Object.entries(day.pilot.duty)) {
-      if (date < rules.todayIn(day.timezone, now) || standing(duty) || DateTime.fromJSDate(now) < decideBy(date, day.timezone)) continue; // eslint-disable-line no-continue
-      const rows = (await store.bookingsByDay([day.id])).get(String(day.id)) || []; // eslint-disable-line no-await-in-loop -- few days have one
-      const open = rows.some((b) => (b.service_date === date && rules.ON_ROUTE.includes(b.status) && !b.started_at) || (b.status === 'new_dates' && b.proposal?.dates?.some((d) => d.date === date))) || returnsOn(rows, date).length;
+    const rows = rowsOf.get(String(day.id)) || [];
+    await endWhenEmpty(day, rows); // eslint-disable-line no-await-in-loop -- few days were ever called off
+    // Also a date a home moved to and nobody was ever asked for.
+    const dates = new Set([...Object.keys(day.pilot.duty || {}), ...rows.filter((b) => rules.ON_ROUTE.includes(b.status) && !b.started_at && !b.missed_at).map((b) => b.service_date)]);
+    for (const date of [...dates].filter((one) => pilot.needsDuty(one))) {
+      const duty = dutyOf(day, date);
+      if (date < rules.todayIn(day.timezone, now) || duty?.decided_at || duty?.off_at || DateTime.fromJSDate(now) < decideBy(date, day.timezone)) continue; // eslint-disable-line no-continue
+      /* eslint-disable no-await-in-loop -- few dates are due */
+      if (both(duty)) {
+        const { day: saved, changed } = await write(day.id, date, (one) => (both(one) && !one.decided_at ? { ...one, decided_at: now.toISOString() } : null));
+        if (changed) await event(saved, null, 'system', 'duty_decided', { date });
+        continue; // eslint-disable-line no-continue
+      }
+      const open = rows.some((b) => (b.service_date === date && rules.ON_ROUTE.includes(b.status) && !b.started_at && !b.missed_at) || (b.status === 'new_dates' && b.proposal?.dates?.some((d) => d.date === date))) || returnsOn(rows, date).length;
       // The day itself is off also when no home is on it: it would take its week for nothing.
-      if (!open && (date !== day.service_date || duty.off_at || !OPENED.includes(day.status))) continue; // eslint-disable-line no-continue
-      await callOff(day.id, date); // eslint-disable-line no-await-in-loop
+      if (!open && (date !== day.service_date || !OPENED.includes(day.status))) continue; // eslint-disable-line no-continue
+      await callOff(day.id, date);
       off += 1;
+      /* eslint-enable no-await-in-loop */
     }
   }
   return off;
@@ -235,20 +316,29 @@ async function reservedOn(dayId, date) {
   return rows.filter((b) => b.service_date === date && rules.ON_ROUTE.includes(b.status) && !b.missed_at).length + returnsOn(rows, date).length;
 }
 
-const ORDER = ['withdrawn', 'wanted', 'asked', 'accepted', 'called_off'];
+const ORDER = ['nobody', 'one', 'wanted', 'asked', 'both', 'called_off'];
+const person = (one, timezone) => (one?.user_id ? { state: one.withdrawn_at ? 'withdrawn' : one.accepted_at ? 'accepted' : 'asked', user_id: one.user_id, name: one.name, until: one.until, until_text: rules.formatDeadline(one.until, timezone), note: one.note || null,
+  next: one.next ? { user_id: one.next.user_id, name: one.next.name, until_text: rules.formatDeadline(one.next.until, timezone) } : null } : null);
+/** One date for staff. `state` is about both together; `state` of `primary` and of `backup` about each. */
 function view(day, date, reserved) {
   const duty = dutyOf(day, date);
-  const state = duty.off_at ? 'called_off' : duty.withdrawn_at ? 'withdrawn' : duty.accepted_at ? 'accepted' : duty.user_id ? 'asked' : 'wanted';
-  const until = duty.until ? rules.formatDeadline(duty.until, day.timezone) : null;
+  const [first, backup] = ROLES.map((role) => person(slot(duty, role), day.timezone));
+  const there = [first, backup].filter((one) => one?.state === 'accepted');
+  const gone = [first, backup].some((one) => one?.state === 'withdrawn');
+  const state = duty.off_at ? 'called_off' : there.length === 2 ? 'both' : there.length ? 'one' : gone ? 'nobody' : first || backup ? 'asked' : 'wanted';
   const homes = `${reserved} ${reserved === 1 ? 'home is' : 'homes are'} reserved`;
   const last = rules.formatDeadline(decideBy(date, day.timezone).toUTC().toISO(), day.timezone);
-  const text = { withdrawn: `${duty.name} can't be on duty. ${reserved ? `${homes}. If nobody accepts by ${last}, it doesn't take place.` : 'Name somebody else.'} Nothing new is taken for this day.`, wanted: 'A crew wants this Saturday. Name who is on duty.',
-    asked: `${duty.name} hasn't accepted yet.${reserved ? ` ${homes}. If nobody accepts by ${last}, it doesn't take place.` : ''}`, accepted: `${duty.name} is on duty until ${until}.${duty.next ? ` ${duty.next.name} was asked to take over.` : ''}`, called_off: 'This Saturday was called off. Nobody pays.' }[state];
-  return { crew_day_id: day.id, title: day.title, date, date_text: rules.formatDay(date, { long: true }), state, user_id: duty.user_id || null, name: duty.name || null, until: duty.until || null, until_text: until, reserved, note: duty.note || null, decide_by: decideBy(date, day.timezone).toUTC().toISO(), decide_by_text: last, next: duty.next ? { user_id: duty.next.user_id, name: duty.next.name, until_text: rules.formatDeadline(duty.next.until, day.timezone) } : null, text };
+  const falls = reserved ? ` ${homes}. If not both have accepted by ${last}, the day doesn't take place.` : '';
+  const goesOn = there.length ? `The day goes on with ${there[0].name}. Name somebody else now.` : 'Nobody is on duty. No visit that hasn\'t begun may begin. Name somebody now, or call the rest off.';
+  const each = (one, role) => (!one ? (role === 'backup' ? 'No backup is named.' : 'Nobody is named to be first.') : { accepted: `${one.name} is ${NAMES[role]} until ${one.until_text}.`, asked: `${one.name} hasn't accepted yet to be ${NAMES[role]}.`, withdrawn: `${one.name} can't be ${NAMES[role]}.` }[one.state] + (one.next ? ` ${one.next.name} was asked to take over.` : ''));
+  const text = state === 'called_off' ? `This day doesn't take place.${duty.off_note ? ` ${duty.off_note}` : ''}` : state === 'wanted' ? 'A crew wants this day. Name who is on duty, and a backup.'
+    : [each(first, 'primary'), each(backup, 'backup'), ...(state === 'both' ? [] : [`Nothing new is taken for this day.${duty.decided_at ? ` ${goesOn}` : falls}`])].join(' ');
+  return { crew_day_id: day.id, title: day.title, date, date_text: rules.formatDay(date, { long: true }), state, primary: first, backup, stands: state === 'both', decided: Boolean(duty.decided_at), reserved, on_request: day.kind === 'request', note: duty.off_note || first?.note || backup?.note || null,
+    decide_by: decideBy(date, day.timezone).toUTC().toISO(), decide_by_text: last, least_until_text: rules.formatDeadline(leastUntil(date, day.timezone).toUTC().toISO(), day.timezone), text };
 }
-/** Every Saturday that is wanted, asked for, stands or was given up, the ones without anybody first. For staff. */
+/** Every date that is wanted, asked for, stands or was given up, the ones without anybody first. For staff. */
 async function list() {
-  const { data, error } = await supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').not('pilot->duty', 'is', null).not('status', 'in', '(cancelled,done)').limit(200);
+  const { data, error } = await supabaseAdmin.from('CrewDay').select('*').not('pilot->duty', 'is', null).not('status', 'in', '(cancelled,done,offer_ready,no_crew)').is('fulfilled_by', null).limit(200);
   if (error) throw store.unavailable('duty_list', error);
   const found = (data || []).flatMap((day) => Object.keys(day.pilot.duty).filter((date) => date >= rules.todayIn(day.timezone)).map((date) => ({ day, date })));
   const out = await Promise.all(found.map(async ({ day, date }) => view(day, date, await reservedOn(day.id, date))));
@@ -259,4 +349,4 @@ async function forDay(day) {
   return Promise.all(Object.keys(day.pilot?.duty || {}).sort().map(async (date) => view(day, date, await reservedOn(day.id, date))));
 }
 
-module.exports = { must, act, callOff, run, list, forDay };
+module.exports = { want, must, mayMove, write, handOver, act, callOff, run, list, forDay };

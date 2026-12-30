@@ -488,9 +488,13 @@ async function dateAsked(day, booking, text) {
   const { note, due_at: due } = booking.proposal.date_ask;
   await crew(day, { type: visit('date_asked'), title: 'A home asks for another day', body: `${text}.${note ? ` ${note}` : ''} Answer by ${by(due, day)}. Without an answer the visit stays.`, booking, mail: true, button: 'Answer them' });
 }
+/** Both agreed, and the visit moves once the home's bank has answered. */
+async function dateWaits(day, booking, text) {
+  await household(day, booking, { type: visit('date_waits'), title: `Your visit moves to ${text}`, body: `${await crewName(day)} agreed. Your bank hasn't confirmed yet that the first hold is gone, so your visit stays on ${rules.formatDay(booking.service_date)} until it does. We tell you when it has moved. You don't have to do anything.` });
+}
 async function visitMoved(day, booking) {
   await household(day, booking, { type: visit('visit_moved'), title: `Your visit moved to ${rules.formatDay(booking.service_date)}`,
-    body: `${await crewName(day)} agreed.${booking.proposal?.date_ask?.crew_note ? ` ${booking.proposal.date_ask.crew_note}` : ''} Same work, same ${m(booking.price_cents)}. ${booking.hold_state === 'placed' ? `${m(booking.price_cents)} is held on ${cards.label(booking)}, not charged.` : `We'll hold it on ${cards.label(booking)} before the new date.`}` });
+    body: `${await crewName(day)} agreed.${booking.proposal?.date_ask?.crew_note ? ` ${booking.proposal.date_ask.crew_note}` : ''} Same work, same ${m(booking.price_cents)}. ${booking.hold_state === 'placed' ? `${m(booking.price_cents)} is held on ${cards.label(booking)}, not charged.` : booking.hold_state === 'failed' ? `${cards.label(booking)} couldn't be held. Give us another card to keep the visit.` : `We'll hold it on ${cards.label(booking)} before the new date.`}` });
 }
 async function dateOffered(day, booking, text) {
   await household(day, booking, { type: visit('date_offered'), title: `${await crewName(day)} can come ${text}`, body: `Say yes and your visit moves. Until then it stays as it is. Answer by ${by(booking.proposal.date_ask.due_at, day)}.`, button: 'See the new day' });
@@ -503,8 +507,8 @@ async function dateKept(day, booking) {
   await crew(day, { type: visit('date_kept'), title: 'A home keeps its visit as it is', body: `${day.title}: ${words.visitText(booking)}.`, booking, push: false });
 }
 async function dateAskEnded(day, booking, waitedFor) {
-  await household(day, booking, { type: visit('date_ask_ended'), title: 'Your visit stays as it is', body: waitedFor === 'crew' ? `${await crewName(day)} didn't answer about another day in time.` : 'You didn\'t answer about the other day in time.' });
-  await crew(day, { type: visit('date_ask_ended'), title: 'A visit stays as it is', body: `${day.title}: the question about another day ended without an answer.`, booking, push: false });
+  await household(day, booking, { type: visit('date_ask_ended'), title: 'Your visit stays as it is', body: waitedFor === 'bank' ? 'We couldn\'t finish moving it in time. Nothing was charged.' : waitedFor === 'crew' ? `${await crewName(day)} didn't answer about another day in time.` : 'You didn\'t answer about the other day in time.' });
+  await crew(day, { type: visit('date_ask_ended'), title: 'A visit stays as it is', body: waitedFor === 'bank' ? `${day.title}: we couldn't finish moving it in time.` : `${day.title}: the question about another day ended without an answer.`, booking, push: false });
 }
 async function dateAnswered(day, booking) {
   await crew(day, { type: visit('dates_answered'), title: booking.status === 'booked' ? `A home picked ${rules.formatDay(booking.service_date)}` : 'A home can\'t make the new dates', body: day.title, booking, push: false });
@@ -668,6 +672,7 @@ async function offerForHomes(request, offer, what, { starter, others, crewName: 
     sent: [`${name} offers ${day}`, `${rules.SERVICES[request.service].label} near ${request.street_label}. The offer ends ${by(offer.expires_at, request)}. Choosing it books nothing.`],
     cannot_come: [`${name} can't come ${day}`, `${note ? `${note} ` : ''}Nothing was reserved or charged. You can look at other offers.`],
     no_answer: [`${name} didn't confirm in time`, 'Nothing was reserved or charged. You can look at other offers.'],
+    no_duty: [`${day} can't take place`, `Pantopus had nobody on duty that day, so ${name} couldn't come. Nothing was reserved or charged, and your request stays open.`],
   }[what];
   const shared = { type: visit('offer'), title: said[0], body: said[1], link: requestLink(request), button: 'Compare offers', metadata: { request_id: request.id, offer_id: offer.id }, facts: [request.title] };
   await people(starter, { ...shared, mail: true, why: ASKED });
@@ -688,6 +693,9 @@ async function offerForCrew(request, offer, what) {
   const day = rules.formatDay(offer.service_date);
   const [title, body, mail] = {
     chosen: [`They chose you for ${day}`, `Check your calendar for ${request.street_label}, phone jobs too, and answer by ${by(offer.confirm_by, request)}. The day isn't open and nobody is booked.`, true],
+    chosen_waits: [`They chose you for ${day}`, `Pantopus still looks for somebody on duty that day. Your time to answer for ${request.street_label} begins once somebody is there, and we tell you.`, true],
+    ready: [`${day} can go ahead now`, `Somebody at Pantopus is on duty. Check your calendar for ${request.street_label}, and answer by ${by(offer.confirm_by, request)}.`, true],
+    no_duty: [`${day} couldn't open`, `Pantopus had nobody on duty that day. It doesn't count against you. The homes near ${request.street_label} still look, and you can offer another day.`, true],
     unchosen: ['The homes changed their mind', `Your offer for ${day} near ${request.street_label} isn't chosen any more.`, false],
     asked_again: ['Are you still free?', `Your offer for ${day} near ${request.street_label} ended, and a home asks if you can still come. Send a fresh offer if you can.`, true],
     ran_out: ['Time to confirm ran out', `The homes near ${request.street_label} can look at other offers now. You can offer another day.`, false],
@@ -714,6 +722,18 @@ async function requestQuestion(request, what) {
 // ── Pantopus ───────────────────────────────────────────────────
 
 /** The team hears in the app and by email: the city, ids and a link, never a household's name, address or words. */
+/** An alarm that wasn't sent, or that nobody has taken (./alarms.js): the kind and the case number, to everybody on staff, and nothing else about it. */
+async function alarm({ title, body, link, id, reason }) {
+  const { data, error } = await supabaseAdmin.from('User').select('id').eq('role', 'admin');
+  if (error) logger.error('crewDay.alarm_staff_unread', { error: error.message });
+  const ids = (data || []).map((u) => String(u.id));
+  const key = `crew-day-alarm:${id}:${reason}`;
+  await notify(ids, { type: visit('alarm'), title, body, link, metadata: { alarm_id: id }, push: true, key });
+  queueEmail(async () => {
+    const to = [...new Set([...(await adminAlerts.recipients() || []), ...await addressesOf(ids)].map((address) => address.toLowerCase()))];
+    for (const address of to) await email(address, { subject: `[Pantopus] ${title}`, lead: body, facts: [], button: 'Open the case', link, footer: 'You got this because you run Crew Days at Pantopus.' }); // eslint-disable-line no-await-in-loop -- one at a time
+  });
+}
 async function team(subject, day, { type, body }) {
   const { data } = await supabaseAdmin.from('User').select('id').eq('role', 'admin');
   const ids = (data || []).map((u) => String(u.id));
@@ -724,28 +744,32 @@ async function team(subject, day, { type, body }) {
     for (const address of to) await email(address, { subject: `[Pantopus] ${subject}${where ? `, ${where}` : ''}`, lead: body, facts: [day.title, `Crew Day ${day.id}`], button: 'Open it', link: links.admin(day), footer: 'You got this because you run Crew Days at Pantopus.' }); // eslint-disable-line no-await-in-loop
   });
 }
-/** Saturdays of the pilot (./duty.js). */
-const saturday = (date) => rules.formatDay(date, { long: true });
-async function dutyWanted(day, date) {
-  await team('A crew wants a Saturday', day, { type: visit('duty'), body: `${day.title}, ${saturday(date)}. It needs somebody on duty until Monday noon. Name who.` });
+/** Who is on duty on the pilot's days (./duty.js). */
+const onDate = (date) => rules.formatDay(date, { long: true });
+async function dutyWanted(day, date, until) {
+  await team('A crew wants a day', day, { type: visit('duty'), body: `${day.title}, ${onDate(date)}. It needs somebody on duty until ${by(until, day)}, and a backup. Name both.` });
 }
 /** To the person who was named, alone. */
 async function dutyAsked(day, date, duty) {
-  await notify([String(duty.user_id)], { type: visit('duty'), title: `Can you be on duty on ${saturday(date)}?`, body: `${day.title}. From that day until ${by(duty.until, day)}. It counts only once you accept it.`, link: links.admin(day), metadata: { crew_day_id: day.id } });
+  await notify([String(duty.user_id)], { type: visit('duty'), title: `Can you be ${duty.role === 'backup' ? 'the backup' : 'on duty'} on ${onDate(date)}?`, body: `${day.title}. From that day until ${by(duty.until, day)}. It counts only once you accept it.`, link: links.admin(day), metadata: { crew_day_id: day.id } });
 }
 async function dutyStands(day, date) {
-  await crew(day, { type: visit('duty_ready'), title: `${saturday(date)} works now`, body: `${day.title}: somebody at Pantopus is on duty. ${['open', 'in_progress'].includes(day.status) ? 'You can offer that day.' : 'You can open the day.'}` });
+  await crew(day, { type: visit('duty_ready'), title: `${onDate(date)} works now`, body: `${day.title}: somebody at Pantopus is on duty. ${['open', 'in_progress'].includes(day.status) ? 'You can offer that day.' : 'You can open the day.'}` });
 }
 /** What can't take place, to the crew, once. Why is for staff alone. */
 async function dutyOff(day, date, { homes, returns, offered }) {
   const them = homes === 1 ? '1 home' : `${homes} homes`;
-  await crew(day, { type: visit('day_off'), title: `${saturday(date)} can't take place`, mail: true, body: [`${day.title}. Pantopus had nobody for that day. Nobody pays.`, homes ? (offered ? `We offered ${them} your rain date.` : `Offer ${them} another day.`) : null, returns ? `${returns === 1 ? 'A return visit' : `${returns} return visits`} can't be made that day either: offer another one.` : null, date === day.service_date ? 'You can open another day, also in the same week if it\'s free.' : null].filter(Boolean).join(' ') });
+  await crew(day, { type: visit('day_off'), title: `${onDate(date)} can't take place`, mail: true, body: [`${day.title}. Pantopus had nobody for that day. Nobody pays.`, homes ? (offered ? `We offered ${them} your rain date.` : `Offer ${them} another day.`) : null, returns ? `${returns === 1 ? 'A return visit' : `${returns} return visits`} can't be made that day either: offer another one.` : null, date === day.service_date ? 'You can open another day, also in the same week if it\'s free.' : null].filter(Boolean).join(' ') });
 }
 async function dutyCalledOff(day, date, { homes, returns, note }) {
-  await team('A Saturday was called off', day, { type: visit('duty'), body: `${day.title}, ${saturday(date)}. ${note ? `Decided by hand: ${note}` : 'Nobody had accepted by Friday noon.'} ${homes || returns ? `${homes} ${homes === 1 ? 'home' : 'homes'} and ${returns} ${returns === 1 ? 'return visit' : 'return visits'} were told.` : 'No home was on it.'}` });
+  await team('A day was called off', day, { type: visit('duty'), body: `${day.title}, ${onDate(date)}. ${note ? `Decided by hand: ${note}` : `Not both had accepted by ${require('./pilot').noonBefore(date)}.`} ${homes || returns ? `${homes} ${homes === 1 ? 'home' : 'homes'} and ${returns} ${returns === 1 ? 'return visit' : 'return visits'} were told.` : 'No home was on it.'}` });
 }
-async function dutyGone(day, date, reserved) {
-  await team('Nobody is on duty on a Saturday', day, { type: visit('duty'), body: `${day.title}, ${saturday(date)}. Nothing new is taken. ${reserved ? `${reserved} ${reserved === 1 ? 'home is' : 'homes are'} reserved. Name somebody who accepts by Friday noon, or the day doesn't take place.` : 'Name somebody else.'}` });
+/** One of the two is gone, or both. `left`: who still stands. `decided`: noon of the day before is over, and the day goes on. */
+async function dutyGone(day, date, reserved, { left = null, decided = false } = {}) {
+  const homes = reserved ? `${reserved} ${reserved === 1 ? 'home is' : 'homes are'} reserved. ` : '';
+  const next = decided ? (left ? `The day goes on with ${left}. Name somebody else now.` : 'No visit that hasn\'t begun may begin. Name somebody now, or call the rest off.')
+    : `${left ? `${left} is still there. ` : ''}${reserved ? `Both have to have accepted by ${require('./pilot').noonBefore(date)}, or the day doesn't take place.` : 'Name somebody else.'}`;
+  await team(left ? 'A day has only one person on duty' : 'Nobody is on duty on a day', day, { type: visit('duty'), body: `${day.title}, ${onDate(date)}. Nothing new is taken. ${homes}${next}` });
 }
 async function reviewNeeded(day, { businessName }) {
   await team('Crew Day to approve', day, { type: visit('review_needed'), body: `${businessName || 'A crew'} sent ${day.title}. Its documents aren't verified yet, so the link works once you approve it.` });
@@ -761,11 +785,11 @@ async function problemOpened(day, booking) {
 }
 
 module.exports = {
-  settled, addressNote, linkForGuest, linkAgain, linkRenewed, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed,
-  extraReminder, extraEnded, extraNoted, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, dutyWanted, dutyAsked, dutyStands, dutyOff, dutyCalledOff, dutyGone, homeJoined, walkUpJoined, walkUpOver, noCrewYet,
-  requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding, refundStuck, problemUpdate,
-  caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, dateAsked, visitMoved,
-  dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough,
-  dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder,
-  offerForCrew, interestAnswered, requestQuestion, demandShort, cardStill,
+  dateWaits, settled, addressNote, linkForGuest, linkAgain, linkRenewed, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn,
+  extraProposed, extraReminder, extraEnded, extraNoted, alarm, dutyWanted, dutyAsked, dutyStands, dutyOff, dutyCalledOff, dutyGone, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, homeJoined, walkUpJoined,
+  walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding,
+  refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered,
+  dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn,
+  dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck,
+  problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion, demandShort, cardStill,
 };
