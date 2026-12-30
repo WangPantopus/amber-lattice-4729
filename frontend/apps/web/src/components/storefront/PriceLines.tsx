@@ -1,8 +1,11 @@
 import { Fragment } from 'react';
-import type { BuyerOrder, OrderPreview } from '@pantopus/api/endpoints/storefrontOrders';
+import type { BuyerOrder, OrderPreview, PreviewFulfillment } from '@pantopus/api/endpoints/storefrontOrders';
 
 type Priced = Pick<OrderPreview | BuyerOrder,
-  'subtotal_text' | 'discount_cents' | 'discount_text' | 'tax_cents' | 'tax_text' | 'tip_cents' | 'tip_text' | 'total_text'>;
+  'subtotal_text' | 'discount_cents' | 'discount_text' | 'tax_cents' | 'tax_text' | 'tip_cents' | 'tip_text' | 'total_text'> & {
+  /** What bringing it costs; `tax_known` false: the tax isn't in the total yet. */
+  fulfillment?: Pick<PreviewFulfillment, 'fee_text' | 'tax_known'>;
+};
 
 /** A gift card's part of the total, and what is left for the buyer's card. */
 export interface GiftCardPart { last4: string | null; appliedText: string; dueLabel: string; dueText: string }
@@ -27,15 +30,17 @@ export default function PriceLines({ priced, couponLabel, reward = false, giftCa
       <dd className={`shrink-0 tabular-nums ${tone}`}>{text}</dd>
     </div>
   );
+  const taxOpen = priced.fulfillment?.tax_known === false;
   return (
     <dl className={className} data-testid="price-lines">
       {row('Subtotal', priced.subtotal_text)}
       {priced.discount_cents > 0 && row(reward ? 'Loyalty reward' : couponLabel ? `Coupon (${couponLabel})` : 'Coupon', priced.discount_text.replace(/^-/, '−'), 'text-green-700')}
-      {priced.tax_cents > 0 && row('Tax', priced.tax_text)}
+      {priced.fulfillment && row('Delivery', priced.fulfillment.fee_text)}
+      {taxOpen ? row('Tax', 'Once we know the address') : priced.tax_cents !== null && priced.tax_cents > 0 && priced.tax_text !== null && row('Tax', priced.tax_text)}
       {priced.tip_cents > 0 && row('Tip', priced.tip_text)}
       {feeLine && row('Pantopus fee', '$0.00', 'text-green-700')}
       <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-app-border pt-2.5 text-base font-bold text-app-text">
-        <dt>Total</dt>
+        <dt>{taxOpen ? 'Total before tax' : 'Total'}</dt>
         <dd className="tabular-nums">{priced.total_text}</dd>
       </div>
       {giftCard && row(`Gift card${giftCard.last4 ? ` ending ${giftCard.last4}` : ''}`, `−${giftCard.appliedText.replace(/^-/, '')}`, 'text-green-700')}
