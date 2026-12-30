@@ -7,6 +7,9 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const { fail, notFound, unavailable, isUuid } = require('./errors');
+const homes = require('./homes');
+const { tradeOf } = require('./trades');
 
 async function checked(query, what) {
   const { data, error } = await query;
@@ -51,4 +54,45 @@ async function writeBack({ dispatch: given, actorId }) {
   return answer({ skipped: 'private_receipt', customer });
 }
 
-module.exports = { writeBack };
+function serviceForHome(job) {
+  if (!job.home_id || job.home_log_id || job.dispatch_kind !== 'service' || job.route_mode === 'crew_day'
+    || job.crew_day_group_id || !['confirmed', 'recorded'].includes(job.status)
+    || !['user', 'household'].includes(job.origin_type) || !job.confirmed_at || !job.accepted_fulfiller_id) return null;
+  const trade = tradeOf(job.scope_packet?.category);
+  return trade?.log ? trade : null;
+}
+
+// Separate from completion, settlement and AI tools. The Home and the service
+// come from the job. A client can confirm only what the server just showed.
+async function homeRecord({ user, dispatchId, review = null }) {
+  if (!isUuid(dispatchId) || !user?.id) throw notFound();
+  const { data: job, error } = await supabaseAdmin.from('Dispatch')
+    .select('home_id, scope_packet, status, dispatch_kind, route_mode, crew_day_group_id, origin_type, confirmed_at, accepted_fulfiller_id')
+    .eq('id', dispatchId).eq('origin_user_id', user.id).maybeSingle();
+  if (error) throw unavailable();
+  if (!job) throw notFound();
+  const trade = serviceForHome(job);
+  if (!trade) {
+    throw fail(409, 'HOME_RECORD_UNAVAILABLE', 'This receipt can’t be saved to a Home.');
+  }
+  const denied = () => fail(403, 'HOME_RECORD_DENIED', 'You need permission to view and edit this Home’s maintenance history.');
+  const access = await homes.disclosure(job.home_id, user.id, true);
+  if (!access?.record) throw denied();
+  const { data, error: saveError } = await supabaseAdmin.rpc('dispatch_home_record', {
+    p_dispatch_id: dispatchId, p_actor_id: user.id, p_home_id: job.home_id,
+    p_trade: trade.key, p_title: trade.label, p_category: trade.log, p_review: review,
+  });
+  if (saveError || !data) throw unavailable();
+  if (data.result === 'denied') throw denied();
+  if (data.result === 'changed') {
+    throw fail(409, 'HOME_REVIEW_CHANGED', 'The Home or who can see this entry changed. Review it again before saving.');
+  }
+  if (data.result === 'saved') return { saved: true };
+  if (review !== null || data.result !== 'preview' || !Number.isSafeInteger(data.other_readers) || data.other_readers < 0) {
+    throw unavailable();
+  }
+  return { saved: false, review: data.review, service: data.service, confirmed_at: data.confirmed_at,
+    other_readers: data.other_readers, home_id: job.home_id };
+}
+
+module.exports = { writeBack, homeRecord, serviceForHome };

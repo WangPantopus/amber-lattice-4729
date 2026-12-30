@@ -18,6 +18,7 @@
  *     POST /:id/approve                        pick a quote (with a deposit: the invoice to pay comes back)
  *     POST /:id/access                         give, change or take back how to get in
  *     POST /:id/confirm                        the work is done
+ *     GET and POST /:id/home-save              requester reviews, then saves a Home entry
  *   Either side
  *     POST /:id/attention                      something is wrong: payouts held, the Pantopus team told
  *     POST /:id/cancel
@@ -379,6 +380,24 @@ router.post('/:id/confirm', member, itemsElsewhere, financialWriteLimiter, async
     await sendError(req, res, err, "Couldn't confirm this");
   }
 });
+
+async function homeRecord(req, res) {
+  try {
+    if (businessIdOf(req)) return res.status(404).json(NOT_FOUND);
+    const body = bodyOf(req);
+    const saving = req.method === 'POST';
+    if (saving && (body.save !== true || typeof body.review !== 'string' || !/^[0-9a-f]{64}$/.test(body.review)
+      || Object.keys(body).some((key) => key !== 'save' && key !== 'review'))) {
+      throw refuse('review', 'Review the Home entry and confirm before saving.');
+    }
+    res.json(await v1.homeRecord({ user: req.user, dispatchId: req.params.id, review: saving ? body.review : null }));
+  } catch (err) {
+    await sendError(req, res, err, 'Couldn’t check this Home entry');
+  }
+}
+
+router.get('/:id/home-save', member, itemsElsewhere, homeRecord);
+router.post('/:id/home-save', member, itemsElsewhere, contentCreationLimiter, homeRecord);
 
 router.post('/:id/attention', member, itemsElsewhere, financialWriteLimiter, async (req, res) => {
   try {
