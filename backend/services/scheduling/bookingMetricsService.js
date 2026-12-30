@@ -3,6 +3,7 @@
 // Aggregates directly from the Booking table (no separate event-log table needed for v1).
 // ============================================================
 
+const { createHash } = require('node:crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 // Every booking of the window, however many: the database answers at most 1,000 rows a read, and a report that stopped at
 // a round number read as if that were all of them.
@@ -232,10 +233,43 @@ function monthlyVisits(rows, businessUserId) {
  * intersections with other reports, locations and later revisions of the same month.
  */
 async function getTicketMix({ businessUserId, actorUserId, month }) {
+  const report = await ticketReport({ businessUserId, actorUserId, month });
+  return report?.value ?? null;
+}
+
+// Internal input to the combined comparison only. Never return facts from a route,
+// store them or log them. The caller supplies the complete closed-month range.
+async function readTicketMix({ businessUserId, actorUserId, range }) {
+  if (typeof range?.month !== 'string' || !/^\d{4}-\d{2}$/.test(range.month)) return null;
+  return ticketReport({ businessUserId, actorUserId, month: range.month }, range);
+}
+
+function ticketFact(row, businessUserId) {
+  const band = ticketBand(row);
+  const category = ticketCategory(row, businessUserId);
+  const statusCell = 'booking:status:' + row.status;
+  const ticketCell = statusCell + ':ticket:' + (typeof band === 'number' ? TICKET_FLOORS[band] : band);
+  return {
+    businessUserId,
+    id: row.id,
+    customerId: row.invitee_user_id,
+    at: row.start_at,
+    cells: ['booking:total', statusCell, ticketCell, ticketCell + ':category:' + category],
+    // A price edit inside a band, including offsetting edits, must change the comparison.
+    revision: createHash('sha256').update(JSON.stringify([
+      row.status, row.total_cents, row.price_cents, row.currency, row.quote_id, row.package_credit_id, band, category,
+    ])).digest('hex'),
+  };
+}
+
+async function ticketReport({ businessUserId, actorUserId, month }, requested) {
   await requireFinance(businessUserId, actorUserId);
   const { monthRange } = require('../businessStatement');
-  const range = monthRange(month, await require('../businessInsights').timezoneOf(businessUserId));
-  if (!range) return null;
+  const zone = await require('../businessInsights').timezoneOf(businessUserId, { fresh: true });
+  const range = monthRange(month, zone);
+  if (!range || (requested && (requested.time_zone !== zone || requested.from !== range.from || requested.to !== range.to))) {
+    return null;
+  }
   const result = {
     ...range,
     month_closed: Date.parse(range.to) <= Date.now(),
@@ -249,12 +283,12 @@ async function getTicketMix({ businessUserId, actorUserId, month }) {
     mix: null,
   };
   // Don't let a caller poll a growing cohort for the contribution of the newest booking.
-  if (!result.month_closed) return result;
+  if (!result.month_closed) return requested ? null : { value: result };
 
   let expected;
   const rows = await readAllRows(async (from, to) => {
     const page = await supabaseAdmin.from('Booking')
-      .select('id, created_at, status, invitee_user_id, package_credit_id, quote_id:policy_snapshot->>quote_id, '
+      .select('id, start_at, created_at, status, invitee_user_id, package_credit_id, quote_id:policy_snapshot->>quote_id, '
         + 'currency:policy_snapshot->>currency, total_cents:policy_snapshot->total_cents, price_cents:policy_snapshot->price_cents, '
         + 'event:EventType!event_type_id(owner_type, owner_id, updated_at, '
         + 'item:BusinessCatalogItem!catalog_item_id(business_user_id, updated_at, '
@@ -272,9 +306,11 @@ async function getTicketMix({ businessUserId, actorUserId, month }) {
     throw new Error('Bookings changed while reading the report.');
   }
   if (rows.some((row) => !VISIT_STATUSES.has(row.status))) throw new Error('Unknown booking status.');
-  result.mix = monthlyVisits(rows, businessUserId.toLowerCase());
+  const business = businessUserId.toLowerCase();
+  result.mix = monthlyVisits(rows, business);
   await requireFinance(businessUserId, actorUserId);
-  return result;
+  if (!requested) return { value: result };
+  return { facts: rows.map((row) => ticketFact(row, business)), count: expected, value: result };
 }
 
-module.exports = { getSummary, getNoShowReport, getTeamPerformance, getTicketMix };
+module.exports = { getSummary, getNoShowReport, getTeamPerformance, getTicketMix, readTicketMix };
