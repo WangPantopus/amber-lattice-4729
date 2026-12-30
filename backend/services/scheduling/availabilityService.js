@@ -31,6 +31,7 @@ const logger = require('../../utils/logger');
 const { userFacing } = require('../../utils/userFacingError');
 const { readByIds } = require('../businessMoney/shared');
 const { loadBusinessHours, openWindows } = require('./businessHours');
+const { crewDayBusyIntervals } = require('../crewDay/busy');
 
 const MIN_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -752,7 +753,23 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
       .neq('id', excludeBookingId)
       .or(`cohost_of_booking_id.is.null,cohost_of_booking_id.neq.${excludeBookingId}`);
   }
-  const [bookingRows, tasks] = await Promise.all([bookingsQuery, taskIntervals(memberIds, fromMs, toMs)]);
+  const [bookingRows, tasks, crewDays] = await Promise.all([
+    bookingsQuery,
+    taskIntervals(memberIds, fromMs, toMs),
+    businessHostId ? crewDayBusyIntervals(businessHostId, fromMs, toMs).catch(() => {
+      throw scheduleUnavailable();
+    }) : [],
+  ]);
+
+  // A route without a named team occupies the whole business. Keep these
+  // intervals anonymous, including when a moved visit stands on its own.
+  for (const { startMs, endMs, userIds } of crewDays) {
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs >= endMs
+      || (userIds !== null && (!Array.isArray(userIds) || !userIds.length))) throw scheduleUnavailable();
+    for (const id of memberIds) {
+      if (userIds === null || userIds.includes(id)) busy[id].push({ start: startMs, end: endMs });
+    }
+  }
   for (const { memberId, start, end } of tasks) busy[memberId].push({ start, end });
   const bookings = checked(bookingRows);
   for (const b of bookings || []) {
