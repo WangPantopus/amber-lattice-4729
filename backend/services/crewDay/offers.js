@@ -21,6 +21,8 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const rules = require('./rules');
 const store = require('./store');
+const clock = require('./clock');
+const streetBlocks = require('./streetBlocks');
 const days = require('./days');
 const interest = require('./interest');
 const requests = require('./requests');
@@ -131,6 +133,8 @@ async function forHome(offerId, userId) {
   const starter = String(request.created_by) === String(userId);
   const rows = (await interest.rowsOf([request.id])).get(String(request.id)).filter((row) => String(row.user_id) === String(userId));
   if (!starter && !rows.length) throw notFound();
+  // Across a block it isn't there, whatever the page had shown.
+  if (await streetBlocks.across(userId, offer.business_user_id)) throw notFound();
   return { offer, request, starter, rows, reached: starter || rows.some((row) => interest.suits(row, placeOf(offer, request))) };
 }
 /** An offer as the day it would become, for the pilot's limits. */
@@ -164,14 +168,14 @@ function terms(offer, request) {
 /**
  * A request's offers as a home compares them: the live ones, and the ended ones that can be asked again. `rows`: this
  * person's own interest rows (none for the home that asked). `paid`: whether paid routes are open (paidRoutes.view), since
- * nobody can choose while they aren't.
+ * nobody can choose while they aren't. `busy`: the street has chosen an offer that isn't among these (./streetBlocks.js).
  */
-function forHomes(request, offers, facts, { starter, rows = [], everyone = [], asked = new Set(), untaxed = new Set(), paid, starterKey = null }) {
+function forHomes(request, offers, facts, { starter, rows = [], everyone = [], asked = new Set(), untaxed = new Set(), paid, starterKey = null, busy = false }) {
   const at = publicly.lastTime(request.timezone);
   const own = new Set([starterKey, ...rows.map((row) => row.address_key)]);
   // From two other homes on, by address, without whoever asked for the day, and only at the fixed times: one home's word is never shown.
   const neighborsFor = (id) => new Set(everyone.filter((row) => row.recommends_id === id && !own.has(row.address_key) && publicly.before(row.updated_at, at)).map((row) => row.address_key)).size >= publicly.NEIGHBORS;
-  const checking = offers.find((o) => standing(o) === 'chosen');
+  const checking = busy || offers.find((o) => standing(o) === 'chosen');
   const open = request.status === 'requested';
   const crews = new Set(offers.filter(isLive).map((o) => String(o.business_user_id)));
   const latest = new Map(offers.map((o) => [String(o.business_user_id), o]));
@@ -183,7 +187,7 @@ function forHomes(request, offers, facts, { starter, rows = [], everyone = [], a
     const turn = mayChoose && (starter || !request.created_by || Date.now() >= from.getTime());
     const taken = pilot.within(paid, 'household', dayOf(o, request), null, { duty: false });
     const late = turn && !fits(o, request.timezone, confirmBy(new Date(), request.timezone));
-    const why = !mayChoose ? null : !turn ? `The home that asked chooses first. From ${rules.formatDeadline(from.toISOString(), request.timezone)} any interested home can.`
+    const why = busy && open && status === 'pending' && reached ? 'Another crew is checking its calendar for this street right now.' : !mayChoose ? null : !turn ? `The home that asked chooses first. From ${rules.formatDeadline(from.toISOString(), request.timezone)} any interested home can.`
       : !taken.open ? taken.text : late ? 'It is too late to open this day: homes need time to book.' : null;
     return {
       ...terms(o, request), not_taxed: untaxed.has(o.id), crew: store.publicCrew(facts.get(String(o.business_user_id))), fits_my_home: reached,
@@ -348,9 +352,15 @@ async function choose(offerId, userId) {
   const by = confirmBy(new Date(), request.timezone);
   if (!fits(offer, request.timezone, by)) throw tooLittle(offer, request.timezone, by);
   await end({ request: request.id });
+  await liftBlocked((await rowsOf([request.id])).get(String(request.id)), new Map([[String(request.id), request]]));
   const waits = lacksDuty(offer, request);
   const chosen = await move(offer, ['pending'], { status: 'chosen', chosen_by: userId, chosen_at: nowIso(), confirm_by: (waits ? lastMoment(offer, request.timezone) : by).toUTC().toISO() }, (q) => q.gt('expires_at', nowIso()));
   if (!chosen) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');
+  // A block in this very moment: nobody has heard of the choice yet, so it is as if it never was.
+  if (await streetBlocks.across(userId, offer.business_user_id)) {
+    await move(chosen, ['chosen'], streetBlocks.unchosen(chosen));
+    throw notFound();
+  }
   await store.addEvent({ day: request, actorUserId: userId, actorRole: 'household', kind: 'offer_chosen', data: { offer_id: offer.id, business_user_id: offer.business_user_id }, visibleTo: 'operator' });
   await notices.offerForCrew(request, chosen, waits ? 'chosen_waits' : 'chosen').catch(() => {});
   // Somebody may have accepted, or withdrawn, in this very moment.
@@ -364,12 +374,34 @@ async function changeMind(offerId, userId) {
   const { offer, request, starter } = await forHome(offerId, userId);
   if (!starter && String(offer.chosen_by) !== String(userId)) throw notFound();
   if (standing(offer) !== 'chosen') throw refuse('OFFER_ENDED', 'The crew already answered, or its time ran out.');
-  const still = Date.parse(offer.expires_at) > Date.now();
-  const back = await move(offer, ['chosen'], { status: still ? 'pending' : 'expired', chosen_by: null, chosen_at: null, confirm_by: null, ...(still ? {} : { ended_at: nowIso() }) });
+  const back = await move(offer, ['chosen'], streetBlocks.unchosen(offer));
   if (!back) throw refuse('CHANGED', 'The crew just answered. Refresh and look again.');
   await store.addEvent({ day: request, actorUserId: userId, actorRole: 'household', kind: 'offer_unchosen', data: { offer_id: offer.id }, visibleTo: 'operator' });
   await notices.offerForCrew(request, back, 'unchosen').catch(() => {});
   return offer.request_id;
+}
+
+/**
+ * Takes back each choice of these offers whose home has a block with the crew by now (./streetBlocks.js): how many. The crew reads what it reads whenever homes change
+ * their mind, and nobody reads why. `requestOf`: their requests, by id.
+ */
+async function liftBlocked(offers, requestOf) {
+  const chosen = offers.filter((o) => o.status === 'chosen');
+  if (!chosen.length) return 0;
+  const blocks = await streetBlocks.between(chosen.map((o) => o.chosen_by), chosen.map((o) => o.business_user_id));
+  let lifted = 0;
+  for (const offer of chosen.filter((o) => streetBlocks.isLifted(o, blocks))) {
+    /* eslint-disable no-await-in-loop -- hardly ever one */
+    const request = requestOf.get(String(offer.request_id));
+    // Only this choice: chosen anew meanwhile, it is somebody else's.
+    const back = request && await move(offer, ['chosen'], streetBlocks.unchosen(offer), (q) => q.eq('chosen_by', offer.chosen_by));
+    if (!back) continue; // eslint-disable-line no-continue
+    await store.addEvent({ day: request, actorRole: 'system', kind: 'offer_unchosen', data: { offer_id: offer.id, again: true }, visibleTo: 'operator' });
+    await notices.offerForCrew(request, back, 'unchosen').catch(() => {});
+    lifted += 1;
+    /* eslint-enable no-await-in-loop */
+  }
+  return lifted;
 }
 
 /** POST /offers/:id/recommend { on }: a neighbor's word to the others. It chooses nothing. */
@@ -414,7 +446,8 @@ async function check(offer, request) {
 
 /** GET /offers/:id/calendar: the crew's own day beside this trip, read now. */
 async function calendar(offerId, userId) {
-  const { offer, request } = await forCrew(offerId, userId);
+  const { offer: row, request } = await forCrew(offerId, userId);
+  const [offer] = streetBlocks.afterBlocks([row], await streetBlocks.between([row.chosen_by], [row.business_user_id]));
   const [{ jobs, clash, late }, view] = await Promise.all([check(offer, request), paidRoutes.view('crew')]);
   // Who is on duty stands on the street's request, not on the offer: it is asked apart.
   const paid = pilot.within(view, 'crew', dayOf(offer, request), null, { duty: false });
@@ -431,6 +464,7 @@ async function confirm(offerId, userId, body = {}) {
   const { offer, request } = await forCrew(offerId, userId);
   if (offer.status === 'opened' && offer.crew_day_id) return offer.crew_day_id;
   if (standing(offer) !== 'chosen') throw refuse('OFFER_ENDED', offer.chosen_at ? 'The time to confirm ran out. Offer another day.' : 'Nobody chose this offer.');
+  if (await liftBlocked([offer], new Map([[String(request.id), request]]))) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');
   const { clash, late } = await check(offer, request);
   if (clash) throw refuse('CALENDAR_CLASH', `You have a job then, ${clash.time_text}. Offer another day, or say that you can't come.`);
   if (late) throw tooLittle(offer, request.timezone, DateTime.now());
@@ -521,8 +555,11 @@ async function decline(offerId, userId, body = {}) {
 /** Tells the home that asked, and each home that joined and that the offer reaches. */
 async function tellHomes(request, offer, what, note = null) {
   const rows = (await interest.rowsOf([request.id])).get(String(request.id)).filter((row) => interest.suits(row, placeOf(offer, request)));
-  const starter = request.created_by ? [String(request.created_by)] : [];
-  const others = [...new Set(rows.map((row) => String(row.user_id)))].filter((id) => !starter.includes(id));
+  const asker = request.created_by ? [String(request.created_by)] : [];
+  const blocks = await streetBlocks.between([...asker, ...rows.map((row) => row.user_id)], [offer.business_user_id]);
+  const hears = (id) => !blocks.has(id, offer.business_user_id);
+  const starter = asker.filter(hears);
+  const others = [...new Set(rows.map((row) => String(row.user_id)))].filter((id) => !asker.includes(id) && hears(id));
   const crew = (await store.crewFacts([offer.business_user_id])).get(String(offer.business_user_id));
   await notices.offerForHomes(request, offer, what, { starter, others, crewName: crew?.name || 'The crew', note });
 }
@@ -548,9 +585,29 @@ async function end({ request = null, business = null } = {}) {
   return data.length;
 }
 
+/** What blocks of the last while change on streets that still look: choices are lifted, and words for a crew across a block are taken off, at the fixed times. Answers the first. */
+async function afterNewBlocks() {
+  const chosen = await clock.everyRow(() => supabaseAdmin.from('CrewDayProposal').select('*').eq('status', 'chosen'), 'offers_chosen');
+  const lifted = await liftBlocked(chosen, await store.daysById(chosen.map((o) => o.request_id)));
+  const live = await clock.everyRow(() => supabaseAdmin.from('CrewDayProposal').select('id, request_id, business_user_id').in('status', LIVE), 'offers_live');
+  const words = [...(await interest.rowsOf([...new Set(live.map((o) => o.request_id))])).values()].flat().filter((row) => row.recommends_id);
+  const crewOf = new Map(live.map((o) => [String(o.id), o]));
+  const blocks = await streetBlocks.between(words.map((row) => row.user_id), live.map((o) => o.business_user_id));
+  const requestOf = await store.daysById(words.map((row) => row.request_id));
+  for (const row of words) {
+    const offer = crewOf.get(String(row.recommends_id));
+    const since = offer && blocks.since(row.user_id, offer.business_user_id);
+    const request = requestOf.get(String(row.request_id));
+    if (!since || !request || !publicly.before(since, publicly.lastTime(request.timezone))) continue; // eslint-disable-line no-continue
+    const { error: unwritten } = await supabaseAdmin.from('CrewDayInterest').update({ recommends_id: null }).eq('id', row.id).eq('recommends_id', offer.id); // eslint-disable-line no-await-in-loop -- hardly ever one
+    if (unwritten) logger.warn('crewDay.word_left', { interestId: row.id, error: unwritten.message });
+  }
+  return lifted;
+}
+
 /** The clock's run: what ended, the home that asked reminded halfway, and a yes that a stop of the server left half done. */
 async function run() {
-  const result = { offers_ended: await end(), offers_reminded: 0, offers_repaired: 0 };
+  const result = { offers_ended: await end(), offers_reminded: 0, offers_repaired: 0, offers_lifted: await afterNewBlocks().catch((err) => { logger.warn('crewDay.street_blocks_later', { error: err.message }); return 0; }) };
   const { data, error } = await supabaseAdmin.from('CrewDayProposal').select('*').eq('status', 'pending').is('reminded_at', null).limit(300);
   if (error) throw store.unavailable('offers_open', error);
   const requestOf = await store.daysById(data.map((o) => o.request_id));
@@ -560,7 +617,7 @@ async function run() {
     if (Date.now() < Date.parse(offer.created_at) + (Date.parse(offer.expires_at) - Date.parse(offer.created_at)) * REMIND_AT) continue;
     const request = requestOf.get(String(offer.request_id));
     const mine = await move(offer, ['pending'], { reminded_at: nowIso() }, (q) => q.is('reminded_at', null));
-    if (!mine || request?.status !== 'requested' || reminded.has(request.id)) continue;
+    if (!mine || request?.status !== 'requested' || reminded.has(request.id) || await streetBlocks.across(request.created_by, offer.business_user_id)) continue;
     reminded.add(request.id);
     await notices.offerReminder(request, offer).catch(() => {});
     result.offers_reminded += 1;
