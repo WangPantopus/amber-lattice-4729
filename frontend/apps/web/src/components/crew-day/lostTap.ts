@@ -7,7 +7,7 @@ import { AUTH_SESSION_CHANGE_KEY, getAuthToken, onTokenChange, type crewDays } f
  */
 export interface SentTap {
   /** The number the server knows it by, where the visit says that this tap takes one. */ id: string; numbered: boolean;
-  way: crewDays.CrewDayTapWay; /** What the page speaks of: a payment, a hold on another card, or extra work. */ about: 'pay' | 'hold' | 'extra';
+  way: crewDays.CrewDayTapWay; /** What the page speaks of: a payment, a hold on another card, extra work, or a new date. */ about: 'pay' | 'hold' | 'extra' | 'date';
   /** The server knows how it ended, and says that nothing new may be tapped yet. */ ended: boolean;
   was: string; session: string;
   /** What is stored there, where nobody can read it: which tap it was isn't known any more. It blocks, until somebody has the visit read anew. */ raw?: string;
@@ -28,8 +28,8 @@ const sessionOf = (who: crewDays.CrewDayHousehold) => (who ? 'link' : `account:$
 const standing = (visit: crewDays.CrewDayVisit) => [visit.status, visit.state.title, ...visit.actions.map((action) => action.key).filter((key) => ['looks_good', 'fix_card', 'approve_extra'].includes(key))].join('|');
 
 const forget = (at: string) => { try { window.sessionStorage.removeItem(at); } catch { /* Nothing was kept. */ } };
-const WAYS: SentTap['way'][] = ['pay', 'looks-good', 'problem-answer', 'extra-answer', 'card', 'card-check'];
-const complete = (tap: Partial<SentTap> | null) => Boolean(tap && typeof tap.id === 'string' && tap.id && typeof tap.numbered === 'boolean' && WAYS.includes(tap.way as SentTap['way']) && ['pay', 'hold', 'extra'].includes(String(tap.about)) && typeof tap.ended === 'boolean' && typeof tap.was === 'string' && typeof tap.session === 'string');
+const WAYS: SentTap['way'][] = ['pay', 'looks-good', 'problem-answer', 'extra-answer', 'card', 'card-check', 'ask-answer', 'new-date'];
+const complete = (tap: Partial<SentTap> | null) => Boolean(tap && typeof tap.id === 'string' && tap.id && typeof tap.numbered === 'boolean' && WAYS.includes(tap.way as SentTap['way']) && ['pay', 'hold', 'extra', 'date'].includes(String(tap.about)) && typeof tap.ended === 'boolean' && typeof tap.was === 'string' && typeof tap.session === 'string');
 /** The note as it stands there now, whoever's it is. Something that can't be read, or lacks a part, is never "no note": it comes back with `raw`. */
 const stored = (at: string): SentTap | null => {
   let raw: string | null = null;
