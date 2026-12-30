@@ -90,8 +90,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     ?? { offerDeliveryId: null, wayIn: null, pickup: null, toCar: false, seenCents: null, expectsLess: false, agreedTo: null };
   const places = store?.places ?? [];
   const location = store?.place ?? null;
-  // Only a business with several places to pick up at is asked for one; otherwise it is the business's own.
-  const locationId = places.length > 1 ? location?.id ?? null : null;
+  // Only a business with several places to pick up at is asked for one. A single one is named too where it isn't the main location: the server
+  // would take that, somebody's home for one, and this page shows the other.
+  const locationId = places.length > 1 || location?.is_primary === false ? location?.id ?? null : null;
   const commerce = store ? commerceAt(store.commerce, location) : undefined;
   const refreshStore = store?.refresh;
   const optionOut = store?.optionOut;
@@ -374,6 +375,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     ? `No pickup time fits everything in your bag. Order ${batchNames.length === 1 ? batchNames[0] : 'what has its own pickup time'} by itself.` : 'No pickup times are left for this.';
   const prepaidOk = available?.prepaid ?? commerce.prepaid_available;
   const pickupOk = available?.pay_at_pickup ?? commerce.pay_at_pickup_available;
+  // Another location was just chosen: until its answer is there, the last one is about the place before.
+  const comeTo = (settled ? priced?.pickup_instructions : null) ?? commerce.pickup_instructions;
   const capText = (available?.pay_at_pickup_cap_text ?? commerce.pay_at_pickup_cap_text).replace(/\.00$/, '');
   const pickupProblem = mode === 'pay_at_pickup' && (pickupWarning || reason) ? pickupText(pickupWarning?.code ?? reason, capText, prepaidOk, phoneOk) : null;
   const guest = signedIn === false;
@@ -744,8 +747,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
                 <span>{[location.is_home_based ? null : streetLine(location), [location.city, location.state].filter(Boolean).join(', ')].filter(Boolean).join(', ') || location.label}</span>
               </p>
             )}
-            {!carSide && (priced?.pickup_instructions ?? commerce.pickup_instructions) && (
-              <p className="flex items-start gap-2 text-app-text-secondary"><Store className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> <span>{priced?.pickup_instructions ?? commerce.pickup_instructions}</span></p>
+            {!carSide && comeTo && (
+              <p className="flex items-start gap-2 text-app-text-secondary"><Store className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> <span>{comeTo}</span></p>
             )}
           </div>}
 
