@@ -80,6 +80,7 @@ final class QuoteSendViewModel: Identifiable {
     var depositText = ""
     var taxText = ""
     var note = ""
+    var visits: QuoteVisitTerms?
     var startAt: Date
     /// Minutes; nil for no set length.
     var duration: Int?
@@ -136,10 +137,8 @@ final class QuoteSendViewModel: Identifiable {
 
     /// Something is written: a stray swipe doesn't lose it, only Cancel does.
     var isWritten: Bool {
-        phase == .ready && (!extras.isEmpty || lines.contains { !$0.isBlank })
+        phase == .ready && (visits != nil || !extras.isEmpty || lines.contains { !$0.isBlank })
     }
-
-    // MARK: - Opening
 
     func load() async {
         guard !hasLoaded else { return }
@@ -217,8 +216,6 @@ final class QuoteSendViewModel: Identifiable {
             extras.insert(.goodUntil)
         }
     }
-
-    // MARK: - The draft
 
     /// Services fill the first line while nothing is typed in it.
     var showsServices: Bool {
@@ -365,14 +362,16 @@ final class QuoteSendViewModel: Identifiable {
             return nil
         }
     }
+}
 
-    private func makeDraft() -> Result<SendBusinessQuoteRequest, DraftError> {
+private extension QuoteSendViewModel {
+    func makeDraft() -> Result<SendBusinessQuoteRequest, DraftError> {
         guard let customer else { return .failure(DraftError("Check this quote and try again.")) }
         do {
             let items = try QuoteDraft.items(lines).get()
             let deposit = try QuoteDraft.amount(extras.contains(.deposit) ? depositText : "", named: "deposit").get()
             let tax = try QuoteDraft.amount(extras.contains(.tax) ? taxText : "", named: "sales tax").get()
-            let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let noteProblem { return .failure(DraftError(noteProblem)) }
             let hasTime = extras.contains(.when)
             return .success(SendBusinessQuoteRequest(
                 customerUserId: customer.id,
@@ -382,7 +381,7 @@ final class QuoteSendViewModel: Identifiable {
                 depositCents: deposit,
                 startAt: hasTime ? QuoteTime.text(startAt) : nil,
                 durationMin: hasTime ? duration : nil,
-                note: words.isEmpty ? nil : String(words.prefix(1000)),
+                note: customerNote,
                 expiresAt: extras.contains(.goodUntil) ? QuoteTime.dayText(goodUntil, in: timeZone) : nil,
                 catalogItemId: quotedServiceId,
                 replacesQuoteId: replacing?.id,
@@ -408,6 +407,11 @@ extension QuoteSendViewModel {
             sendError = made.problem
             return nil
         }
+        if let noteProblem {
+            sendError = noteProblem
+            return nil
+        }
+        body.quoteScopeNotes = customerNote
         body.clientRequestId = dispatch.requestId(for: body)
         isSending = true
         defer { isSending = false }
