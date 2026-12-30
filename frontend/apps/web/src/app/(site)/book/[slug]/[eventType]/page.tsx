@@ -4,7 +4,7 @@
 // W0 SlotPicker. Picking a slot hands off to W6 via the …/confirm route.
 
 import type { Metadata } from "next";
-import { dateFromToday } from "@/components/quotes/zonedTime";
+import { dateFromToday, readFinishBy, type FinishParams } from "@/components/quotes/zonedTime";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import type { PublicBookingPage } from "@pantopus/types";
@@ -88,11 +88,12 @@ export default async function PublicSlotPickerPage({
   searchParams,
 }: {
   params: Promise<RouteParams>;
-  searchParams: Promise<DayParams & { host?: string }>;
+  searchParams: Promise<DayParams & { host?: string } & FinishParams>;
 }) {
   const { slug, eventType } = await params;
   const query = await searchParams;
   const { host: requestedHost } = query;
+  const finish = readFinishBy(query);
   const result = await fetchPublicBooking(slug);
   const data = result.data as PublicBookingPage | null;
 
@@ -171,7 +172,8 @@ export default async function PublicSlotPickerPage({
 
       <div className="px-4 py-3">
         <PublicSlotPicker
-          key={JSON.stringify([requestedHost, preferredDay])}
+          key={JSON.stringify([requestedHost, preferredDay, finish])}
+          initialFinish={finish}
           preferredDay={preferredDay}
           requestedHost={requestedHost || null}
           placeTimezone={page.timezone}
