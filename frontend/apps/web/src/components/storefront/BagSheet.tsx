@@ -187,7 +187,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     ...(slot ? { scheduled_for_at: slot.start_at, pickup_window_end_at: slot.end_at } : {}),
   }), [locationId, carSide, mode, ready, tipCents, coupon, wayIn, slot, wantsReward, giftCard]);
   // A bag Pantopus suggested (contract 14, section 5): whether its price moved since. Never with only a part of it.
-  const seen = wayIn === 'assistant' && wrong.length === 0 ? seenCents : null;
+  const seen = (wayIn === 'assistant' || wayIn === 'mcp_agent') && wrong.length === 0 ? seenCents : null;
   const wanted = JSON.stringify(seen === null ? input : { ...input, seen_total_cents: seen });
   const asked = useSettled(wanted, 250);
   const preview = useQuery({

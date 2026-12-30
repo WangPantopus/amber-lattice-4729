@@ -47,6 +47,7 @@ const paidRoutes = require('../services/crewDay/paidRoutes');
 const requests = require('../services/crewDay/requests');
 
 const router = express.Router();
+router.use((req, res, next) => { require('../services/crewDay/pool').ready().then(() => next(), () => next()); });
 router.use(require('../services/crewDay/photoGone').refuseGone);
 
 const limiter = (name, windowMs, limit) => rateLimit({ windowMs, limit, standardHeaders: 'draft-7', legacyHeaders: false, keyGenerator: (req) => `crew-day-${name}:${clientIpKey(req)}`,
@@ -205,6 +206,7 @@ router.post('/requests/:id/offers', verifyToken, answer('offer_send', async (req
 const chooses = (where, fn) => answer(`offer_${where}`, async (req) => requestPage(await fn(req.params.id, req.user.id, req.body || {}), req.user.id));
 router.post('/offers/:id/choose', verifyToken, chooses('choose', offers.choose));
 router.post('/offers/:id/change-mind', verifyToken, chooses('change_mind', offers.changeMind));
+router.post('/offers/:id/works', verifyToken, chooses('works', offers.works));
 router.post('/offers/:id/recommend', verifyToken, chooses('recommend', offers.recommend));
 router.post('/offers/:id/ask-again', verifyToken, chooses('ask_again', offers.askAgain));
 router.get('/offers/:id/calendar', verifyToken, answer('offer_calendar', (req) => offers.calendar(req.params.id, req.user.id)));

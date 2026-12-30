@@ -135,6 +135,7 @@ final class BusinessOrdersViewModel {
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.listen("business:order:new", isNew: true) }
             group.addTask { await self.listen("business:order:updated", isNew: false) }
+            group.addTask { await self.listenForTheEnd() }
             group.addTask { await self.stayInRoom() }
             group.addTask { await self.keepReading() }
         }
@@ -175,9 +176,23 @@ final class BusinessOrdersViewModel {
             state = .loaded
             if tab == .refundAsks { await loadRefundAsks() }
         } catch let failure as StorefrontFailure {
-            guard !Task.isCancelled, state != .loaded else { return }
+            let isShut = Self.isShut(failure)
+            guard !Task.isCancelled, isShut || state != .loaded else { return }
+            if isShut { empty() }
             state = .failed(message: Self.words(for: failure, or: "Couldn't load your orders."))
         } catch {}
+    }
+
+    /// Nothing of a customer stays with somebody who no longer handles the orders.
+    private func empty() {
+        open = []
+        finished = []
+        finishedLoaded = false
+        finishedCursor = nil
+        refundAsks = nil
+        refundAsksCount = 0
+        settings = nil
+        unlock = nil
     }
 
     func refresh() async {
@@ -478,17 +493,4 @@ extension BusinessOrdersViewModel {
     func closeUnlock() {
         unlock = nil
     }
-
-    static func words(for failure: StorefrontFailure, or fallback: String) -> String {
-        if failure.refusal?.status == 403 { return failure.message(or: "You don't have permission to do that here.") }
-        if failure.code == .captureFailed {
-            return failure.message(or: "The card couldn't be charged. Try again, or decline the order.")
-        }
-        return failure.message(or: fallback)
-    }
-}
-
-extension Notification.Name {
-    /// Fewer or more orders wait at a business (its id) than when its queue was opened.
-    static let storefrontQueueMoved = Notification.Name("storefrontQueueMoved")
 }
