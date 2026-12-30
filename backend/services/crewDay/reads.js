@@ -34,6 +34,7 @@ const stops = require('./stops');
 const paidRoutes = require('./paidRoutes');
 const pilot = require('./pilot');
 const brought = require('./brought');
+const publicly = require('./publicly');
 const people = require('./people');
 const cases = require('./cases');
 const links = require('./links');
@@ -82,20 +83,20 @@ function offer(day) {
   };
 }
 
-function availability(day, taken) {
+/** For homes and the public: a day is full from the next of the fixed times on (./publicly.js). Whoever books before that gets the waitlist. */
+function availability(day, rows) {
   if (day.status === 'cancelled') return day.cancel_reason === 'minimum_not_met' ? 'fell_through' : 'cancelled';
   if (day.status === 'done') return 'done';
   if (!bookings.isTaking(day)) return 'closed';
-  return taken >= day.capacity ? 'full' : 'open';
+  return publicly.isFull(day, rows) ? 'full' : 'open';
 }
 
-/** What a neighbor is told about whether it goes ahead. The count only on a conditional day whose crew shows it. */
-function commitmentCard(day, taken) {
-  if (day.confirmed_at) return { tone: 'good', title: 'The crew is coming', body: 'Your booking is guaranteed, even if no one else joins.', progress: null };
-  const more = Math.max(0, (day.min_homes || 0) - taken);
+/** What a neighbor is told about whether it goes ahead: a status, never a count. `progress` stays for apps that look for it, as on a day that shows none. */
+function commitmentCard(day, rows) {
+  const now = publicly.standing(day, rows);
+  if (now.key === 'open') return { tone: 'good', title: 'The crew is coming', body: 'Your booking is guaranteed, even if no one else joins.', progress: null };
   const by = rules.formatDeadline(day.decide_by, day.timezone);
-  if (!day.show_count) return { tone: 'info', title: 'Waiting for the minimum', body: `The day goes ahead with ${day.min_homes} homes by ${by}. If it falls short, you pay nothing.`, progress: null };
-  return { tone: 'info', title: `${taken} of ${day.min_homes} homes committed`, body: `${words.count(more, 'more home')} needed by ${by}. If the day falls through, you pay nothing.`, progress: { committed: taken, needed: day.min_homes } };
+  return { tone: 'info', title: now.label, body: `The day goes ahead with ${day.min_homes} homes by ${by}. If it falls short, you pay nothing.`, progress: null };
 }
 
 const CLOSED_WORDS = {
@@ -107,9 +108,9 @@ const CLOSED_WORDS = {
 };
 
 /** The last moment to book, with its verb: the group's own deadline while it is still forming. */
-function bookBy(day) {
+function bookBy(day, confirmed = Boolean(day.confirmed_at)) {
   if (!bookings.isTaking(day)) return null;
-  const forming = !day.confirmed_at && day.decide_by && Date.parse(day.decide_by) < Date.parse(day.booking_closes_at);
+  const forming = !confirmed && day.decide_by && Date.parse(day.decide_by) < Date.parse(day.booking_closes_at);
   return `${forming ? 'Reserve' : 'Book'} by ${rules.formatDeadline(forming ? day.decide_by : day.booking_closes_at, day.timezone)}`;
 }
 
@@ -127,8 +128,7 @@ async function invitation(code, user = null) {
   }
   const [rowsOf, facts] = await Promise.all([store.bookingsByDay([day.id]), factsOf(day)]);
   const rows = rowsOf.get(String(day.id));
-  const taken = committedIn(rows);
-  const status = availability(day, taken);
+  const status = availability(day, rows);
   let viewer = null;
   if (user?.id) {
     const crew = (await days.crewAccess(day.business_user_id, user.id)).hasAccess;
@@ -137,10 +137,11 @@ async function invitation(code, user = null) {
   }
   const [title, body] = CLOSED_WORDS[status] || [];
   return {
-    ...offer(day), availability: status,
-    card: status === 'open' ? commitmentCard(day, taken) : { tone: 'neutral', title, body, progress: null },
-    spots_left: day.commitment === 'conditional' && day.show_count ? Math.max(0, day.capacity - taken) : null,
-    book_by_line: status === 'full' ? null : bookBy(day), today: await walkUp.invitationView(day, facts?.name || 'The crew'), crew: store.publicCrew(facts), share_url: brought.marked(shareUrl(day), 'neighbor'), viewer, paid_routes: pilot.within(await paidRoutes.view('household'), 'household', day),
+    // When a minimum was reached is a sign of the last home that came: said at the fixed times too.
+    ...offer(day), confirmed: publicly.goesAhead(day, publicly.lastTime(day.timezone)), availability: status, standing: status === 'open' ? publicly.standing(day, rows) : { key: status, label: title, text: body },
+    card: status === 'open' ? commitmentCard(day, rows) : { tone: 'neutral', title, body, progress: null },
+    spots_left: null,
+    book_by_line: status === 'full' ? null : bookBy(day, publicly.goesAhead(day, publicly.lastTime(day.timezone))), today: await walkUp.invitationView(day, facts?.name || 'The crew'), crew: store.publicCrew(facts), share_url: brought.marked(shareUrl(day), 'neighbor'), viewer, paid_routes: pilot.within(await paidRoutes.view('household'), 'household', day),
   };
 }
 
@@ -244,7 +245,7 @@ async function householdPage(booking, given = null) {
       can_change_email: !['cancelled', 'declined'].includes(booking.status), email_change: await links.pending(booking, day), link_text: await linkEnd.text(booking, day) },
     day: { ...offer(day), status: day.status, crew: store.publicCrew(facts), share_url: brought.marked(shareUrl(day), 'neighbor'), can_share: ['open'].includes(day.status) && taking,
       // Whether it goes ahead, as the invitation says it: what a home that reserved can still help with.
-      card: forming ? commitmentCard(day, committedIn(rowsOf.get(String(day.id)) || [])) : null },
+      card: forming ? commitmentCard(day, rowsOf.get(String(day.id)) || []) : null, standing: forming ? publicly.standing(day, rowsOf.get(String(day.id)) || []) : null },
     state: words.household(booking, day, crewName, { closing: !open, paid }),
     paid_routes: paid,
     actions: words.householdActions(booking, day, { near, taking: open, reserving: paid.open, reportable: problems.reportable(booking, day) }),
@@ -262,7 +263,7 @@ async function householdPage(booking, given = null) {
       consent_text: booking.consent_text, card_text: cards.label(booking), card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : again.held(booking) ? `${rules.formatMoney(rules.dueCents(booking))} on hold, not charged` : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged', card_change_text: words.cardChange(booking), holds: holdsOf(booking) } : null,
     extra: extra && { ...extra, hold_text: cards.extraConsent(booking, booking.extra) }, extra_last: extras.last(booking, 'household'),
     // Picking a date is also the yes to hold the card again for it.
-    proposal: booking.status === 'new_dates' ? { ...datesView(booking.proposal, day), card_text: `We'll hold ${rules.formatReceipt(booking.price_cents)} on ${cards.label(booking)} before the new date.` } : null,
+    proposal: booking.status === 'new_dates' ? { ...datesView(booking.proposal, day), card_text: `We'll hold ${rules.formatReceipt(booking.price_cents)} on ${cards.label(booking)} before the new date.${booking.hold_attempts ? askDate.bothText(booking.price_cents, booking.price_cents) : ''}` } : null,
     access: { note: booking.access_note, gate_ready_at: booking.gate_ready_at },
     work: booking.done_at ? { summary: booking.done_note, photos: donePhotos, done_at: booking.done_at, charge_due_at: booking.status === 'done' && booking.charge_due_at && !again.chargesItself(booking) ? null : booking.charge_due_at, received_text: require('./review').receivedText(booking, day) } : null,
     stop: stops.householdView(booking, day), existing_damage: await stops.damageView(booking),
@@ -312,12 +313,12 @@ async function nearby(points, userId, { limit = 10, service = null } = {}) {
   for (const day of near) {
     const rows = rowsOf.get(String(day.id));
     if (out.length >= limit) break;
-    if (dismissed.has(String(day.id)) || committedIn(rows) >= day.capacity) continue;
+    if (dismissed.has(String(day.id)) || publicly.isFull(day, rows)) continue;
     if (userId && rows.some((b) => String(b.household_user_id) === String(userId) && rules.LIVE.includes(b.status))) continue;
     // eslint-disable-next-line no-await-in-loop -- a handful
     if (userId && (await blockService.isBlocked(userId, day.business_user_id) || (await days.crewAccess(day.business_user_id, userId)).hasAccess)) continue;
     const { price_options: _o, add_ons: _a, included: _i, excluded: _e, ...card } = offer(day);
-    out.push({ ...card, crew: store.publicCrew(facts.get(String(day.business_user_id))) });
+    out.push({ ...card, confirmed: publicly.goesAhead(day, publicly.lastTime(day.timezone)), standing: publicly.standing(day, rows), crew: store.publicCrew(facts.get(String(day.business_user_id))) });
   }
   return out;
 }
@@ -489,6 +490,8 @@ async function crewDay(dayId, userId) {
       move: reader.canEdit && Boolean(day.confirmed_at) && (!pilot.binds(day) || Boolean(day.pilot?.rain_date)) && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at), message_all: reader.canEdit && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status)),
       cancel: reader.canEdit && Boolean(words.callOff(day, rows)), repeat: reader.canEdit && ['done', 'cancelled', 'open', 'in_progress'].includes(day.status), share: ['open'].includes(day.status) },
     cancel_text: words.callOff(day, rows), paid_routes: paid, pilot: pilot.view(day.business_user_id, day), address_note_text: reader.canEdit || reader.onRoute ? people.NOTE : null, rain_check: reader.canEdit ? await rainCheck(day) : null,
+    // What a home reads of it now, for the crew's preview.
+    public_standing: day.status === 'open' ? publicly.standing(day, rows) : null,
     past_customers: reader.canEdit ? await hearAgain.count(day) : 0,
     invitations_opened: count || 0,
   };

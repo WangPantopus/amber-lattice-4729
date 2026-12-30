@@ -55,6 +55,25 @@ data class CrewDayLimitsDto(
     @Json(name = "horizon_days") val horizonDays: Int = 120,
 )
 
+/** What the first paid days keep to, so a form can say it before anybody taps. Weekdays: 1 is Monday. Hours as "10:00". */
+@JsonClass(generateAdapter = true)
+data class CrewDayPilotDto(
+    val on: Boolean = false,
+    /** Whether this crew is one of the first. */
+    @Json(name = "takes_part") val takesPart: Boolean = false,
+    val services: List<String> = emptyList(),
+    val days: List<Int> = emptyList(),
+    @Json(name = "days_text") val daysText: String = "",
+    val from: String = "",
+    val to: String = "",
+    @Json(name = "hours_text") val hoursText: String = "",
+    @Json(name = "rain_days") val rainDays: List<Int> = emptyList(),
+    @Json(name = "rain_text") val rainText: String? = null,
+    @Json(name = "max_radius_m") val maxRadiusM: Int = Int.MAX_VALUE,
+    /** Whether this day keeps to it; one opened before doesn't. Null from a server that binds every day. */
+    @Json(name = "binds_day") val bindsDay: Boolean? = null,
+)
+
 /** `GET /api/crew-days/business/:id`. */
 @JsonClass(generateAdapter = true)
 data class CrewDayListDto(
@@ -74,6 +93,8 @@ data class CrewDayListDto(
     @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
     /** Null from a server without templates. */
     val templates: List<CrewDayTemplateDto>? = null,
+    /** Null from a server without the pilot's limits. */
+    val pilot: CrewDayPilotDto? = null,
 )
 
 /** Whether the crew's calendar is free on the rain date, read now. */
@@ -460,13 +481,18 @@ data class CrewDayDetailDto(
     val rain: CrewDayDatesDto? = null,
     @Json(name = "rain_date") val rainDate: CrewDayRainDateDto? = null,
     @Json(name = "rain_check") val rainCheck: CrewDayRainCheckDto? = null,
+    /** Null from a server without the pilot's limits. */
+    val pilot: CrewDayPilotDto? = null,
     val can: CrewDayCanDto = CrewDayCanDto(),
     /** What calling the day off does, said before it is confirmed. */
     @Json(name = "cancel_text") val cancelText: String? = null,
     @Json(name = "past_customers") val pastCustomers: Int = 0,
     @Json(name = "invitations_opened") val invitationsOpened: Int = 0,
     @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
-)
+) {
+    /** The one date rain moves this day to; null for a day from before the pilot, which can go to any other. */
+    val onlyRainDate: CrewDayRainDateDto? get() = rainDate?.takeIf { pilot?.let { it.bindsDay ?: it.on } == true }
+}
 
 /** How many homes a step about the whole day reached. */
 @JsonClass(generateAdapter = true)

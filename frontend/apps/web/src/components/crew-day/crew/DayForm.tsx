@@ -8,6 +8,7 @@ import { apiError, parseDollars } from '@/components/money/money';
 import { OfferTerms } from '../Offers';
 import OfferPreview, { clock } from './OfferPreview';
 import { limitsLine, limitsOf, outside } from './pilot';
+import PriceFor from './PriceFor';
 import TaxSaid, { TAX_ASK, rateOf, taxOpen } from './TaxSaid';
 import { Busy, Card, Choice, DollarInput, Field, Problem, Rows, StateCard, TextArea, TextInput, When, aboveFoot, besidePlus, crewButton, dollars, footBar, inputClass, quietButton, secondaryButton, toFirstMissing } from '../parts';
 
@@ -212,6 +213,10 @@ export default function DayForm({ businessId, start: given, list, editable = nul
     const taken = [...form.busy].sort((a, b) => a.start.localeCompare(b.start)).reduce((sum, job) => sum + Math.max(0, Math.min(to, minutes(job.end)) - Math.max(from, minutes(job.start))), 0);
     return Math.max(0, Math.floor((to - from - taken) / form.minutes_per_home));
   }, [useTime, form.minutes_per_home, form.window_start, form.window_end, form.busy]);
+  // Filling a gap: as many homes as fit in the time that is left, until the crew picks a number itself.
+  const ownHomes = useRef(!fill || Boolean(kept) || saved);
+  const usualHomes = useRef(start.capacity);
+  useEffect(() => { if (!ownHomes.current && date && fits !== null) setForm((now) => ({ ...now, capacity: Math.max(1, Math.min(fits, usualHomes.current)) })); }, [fits, date]);
   const service = list.services.find((s) => s.key === form.service);
   const max = list.limits.capacity;
 
@@ -305,7 +310,8 @@ export default function DayForm({ businessId, start: given, list, editable = nul
               set(own);
               return;
             }
-            set({ service: e.target.value, not_taxed: false, ...(service && JSON.stringify(form.included) === JSON.stringify(service.included) ? { included: next?.included ?? [] } : {}) }); }}>{list.services.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}</Field>
+            // Which homes a price is for was said in the last work's own questions.
+            set({ service: e.target.value, not_taxed: false, price_options: form.price_options.map(({ takes: _takes, ...one }) => one), ...(service && JSON.stringify(form.included) === JSON.stringify(service.included) ? { included: next?.included ?? [] } : {}) }); }}>{list.services.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}</Field>
     </>
   );
   const tripFields = (
@@ -337,7 +343,8 @@ export default function DayForm({ businessId, start: given, list, editable = nul
           )}
     </>
   );
-  const commitment = can('commitment') && (
+  // Around jobs it has anyway the crew comes whoever books, so that isn't asked.
+  const commitment = can('commitment') && !fill && (
     <fieldset className="space-y-2"><legend className="mb-1.5 text-sm font-semibold text-app-text">Are you already coming here?</legend>
       <Choice crew name="crew-day-commitment" checked={form.commitment === 'guaranteed'} onChange={() => set({ commitment: 'guaranteed' })} title="Yes, I have a job nearby" detail="You come whoever books. One home is enough." />
       <Choice crew name="crew-day-commitment" checked={form.commitment === 'conditional'} onChange={() => { const homes = Math.max(2, Math.min(form.min_homes ?? 3, max)); set({ commitment: 'conditional', min_homes: homes, capacity: Math.max(homes, form.capacity) }); }} title="No, it's a separate trip" detail="It goes ahead only with enough homes. If it falls short, nobody pays." /></fieldset>
@@ -352,7 +359,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
     </div></Card>
   );
   const capacity = can('capacity') && (
-    <Pills legend="Maximum homes" name="crew-day-capacity" values={Array.from({ length: max }, (_, i) => i + 1).filter((n) => form.commitment !== 'conditional' || !can('min_homes') || n >= (form.min_homes ?? 2))} value={form.capacity} onPick={(n) => set({ capacity: n })}
+    <Pills legend="Maximum homes" name="crew-day-capacity" values={Array.from({ length: max }, (_, i) => i + 1).filter((n) => form.commitment !== 'conditional' || !can('min_homes') || n >= (form.min_homes ?? 2))} value={form.capacity} onPick={(n) => { ownHomes.current = true; set({ capacity: n }); }}
       hint={fits !== null && form.capacity > fits ? <span className="text-app-error">{fits > 0 ? `Only ${fits} ${fits === 1 ? 'fits' : 'fit'} in the time you have left that day.` : 'Your other jobs take the whole window.'}</span> : 'When the route is full, homes can join a waitlist.'} />
   );
   const rain = can('rain_date') && <RainDate businessId={businessId} form={form} pilot={pilot} wrong={wrong} onChange={(next) => set({ rain_date: next })} />;
@@ -360,7 +367,7 @@ export default function DayForm({ businessId, start: given, list, editable = nul
   const priceRows = (
     <>
         <fieldset className="space-y-3"><legend className="mb-1.5 text-sm font-semibold text-app-text">Kinds of homes</legend>
-          {form.price_options.map((price, i) => <PriceRow key={price.id ?? i} keep={keep} kind="Home" index={i} price={price} usual={list.usual_prices} onChange={(next) => set({ price_options: form.price_options.map((o, j) => (j === i ? next : o)) })} onRemove={form.price_options.length > 1 ? () => set({ price_options: form.price_options.filter((_, j) => j !== i) }) : null} />)}
+          {form.price_options.map((price, i) => <div key={price.id ?? i} className="space-y-2"><PriceRow keep={keep} kind="Home" index={i} price={price} usual={list.usual_prices} onChange={(next) => set({ price_options: form.price_options.map((o, j) => (j === i ? next : o)) })} onRemove={form.price_options.length > 1 ? () => set({ price_options: form.price_options.filter((_, j) => j !== i) }) : null} /><PriceFor service={form.service} index={i} price={price} onChange={(takes) => set({ price_options: form.price_options.map((one, k) => (k === i ? { ...one, takes } : one)) })} /></div>)}
           {form.price_options.length < 6 && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => set({ price_options: [...form.price_options, { label: '', price_cents: null, needs_look: false }] })}><Plus className="h-4 w-4" aria-hidden />Add a kind of home</button>}</fieldset>
         <fieldset className="space-y-3"><legend className="mb-1.5 text-sm font-semibold text-app-text">Extras</legend>
           {form.add_ons.map((price, i) => <PriceRow key={price.id ?? i} keep={keep} kind="Extra" index={i} price={price} usual={[]} onChange={(next) => set({ add_ons: form.add_ons.map((o, j) => (j === i ? next : o)) })} onRemove={() => set({ add_ons: form.add_ons.filter((_, j) => j !== i) })} />)}
