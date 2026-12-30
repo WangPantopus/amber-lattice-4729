@@ -21,6 +21,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const rules = require('./rules');
 const store = require('./store');
+const clock = require('./clock');
 const streetBlocks = require('./streetBlocks');
 const days = require('./days');
 const interest = require('./interest');
@@ -586,11 +587,9 @@ async function end({ request = null, business = null } = {}) {
 
 /** What blocks of the last while change on streets that still look: choices are lifted, and words for a crew across a block are taken off, at the fixed times. Answers the first. */
 async function afterNewBlocks() {
-  const { data: chosen, error } = await supabaseAdmin.from('CrewDayProposal').select('*').eq('status', 'chosen').limit(1000);
-  if (error) throw store.unavailable('offers_chosen', error);
+  const chosen = await clock.everyRow(() => supabaseAdmin.from('CrewDayProposal').select('*').eq('status', 'chosen'), 'offers_chosen');
   const lifted = await liftBlocked(chosen, await store.daysById(chosen.map((o) => o.request_id)));
-  const { data: live, error: unread } = await supabaseAdmin.from('CrewDayProposal').select('id, request_id, business_user_id, chosen_by').in('status', LIVE).limit(1000);
-  if (unread) throw store.unavailable('offers_live', unread);
+  const live = await clock.everyRow(() => supabaseAdmin.from('CrewDayProposal').select('id, request_id, business_user_id').in('status', LIVE), 'offers_live');
   const words = [...(await interest.rowsOf([...new Set(live.map((o) => o.request_id))])).values()].flat().filter((row) => row.recommends_id);
   const crewOf = new Map(live.map((o) => [String(o.id), o]));
   const blocks = await streetBlocks.between(words.map((row) => row.user_id), live.map((o) => o.business_user_id));
