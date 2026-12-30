@@ -130,19 +130,22 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
 /** The visit's hours ended an hour ago or more, nobody tapped Start, and nothing was reported: until midnight, nobody calls it missed. */
 const awaitingReport = (b, day) => rules.ON_ROUTE.includes(b.status) && Boolean(day.confirmed_at) && !b.started_at && !b.missed_at && !b.cant_get_in_at && !rules.skipped(b) && b.hold_state !== 'failed' && !rules.extraOpen(b)
   && rules.localInstant(b.service_date, b.window_end, day.timezone).plus({ hours: 1 }) <= DateTime.now();
+/** What a lost hold was for: the visit without extra work that is held apart, unless that goes with it. */
+const lostCents = (b) => (b.proposal?.letting_go?.also ? b.price_cents : rules.basePart(b).price_cents);
 /** What its card does before a trip is sure. One that is decided by cards that hold has them held before that. */
 const soFar = (b, day) => (again.asksBank(b) ? again.nothing(b)
   : b.hold_state === 'placed' ? `${cards.label(b)} is holding ${m(b.price_cents)}. Nothing has been charged, and if too few homes are in, the hold ends.`
     : rules.byHeldCards(day) ? 'Nothing is held or charged yet.' : 'No charge or hold today.');
 /** Before the work, its hold is lost: first the bank is asked whether anything of it stands, then the household confirms its card again. */
 function lostHold(b, state) {
-  if (b.hold_state === 'failed' && b.hold_failure === again.CONFIRM) return state('card_problem', 'warn', 'Please confirm your new card', `The earlier hold is gone, and nothing was charged. Confirm that we hold ${m(b.price_cents)} on ${cards.label(b)} to keep your spot.`, 'you', b.hold_fix_by, 'Confirm your card by');
-  if (b.hold_state === 'failed' && b.hold_failure === again.LOST) return state('card_problem', 'warn', 'Please confirm your card again', `We couldn't keep the hold of ${m(b.price_cents)} on ${cards.label(b)}. Nothing was charged. Confirm your card to keep your spot.`, 'you', b.hold_fix_by, 'Confirm your card by');
+  const sum = m(lostCents(b));
+  if (b.hold_state === 'failed' && b.hold_failure === again.CONFIRM) return state('card_problem', 'warn', 'Please confirm your new card', `The earlier hold is gone, and nothing was charged. Confirm that we hold ${sum} on ${cards.label(b)} to keep your spot.`, 'you', b.hold_fix_by, 'Confirm your card by');
+  if (b.hold_state === 'failed' && b.hold_failure === again.LOST) return state('card_problem', 'warn', 'Please confirm your card again', `We couldn't keep the hold of ${sum} on ${cards.label(b)}. Nothing was charged. Confirm your card to keep your spot.`, 'you', b.hold_fix_by, 'Confirm your card by');
   if (b.hold_state === 'placed' && again.lookedInto(b) && b.proposal.letting_go.lost) return lookingInto(b, state);
   return b.hold_state === 'placed' && b.proposal?.letting_go?.lost ? checkingHold(b, state) : null;
 }
-const lookingInto = (b, state) => state('confirmed', 'warn', 'We\'re looking into the hold on your card', `Something about the hold of ${m(b.price_cents)} on ${cards.label(b)} doesn't match, and Pantopus is looking into it. No other card is asked meanwhile. You don't have to do anything.`, null);
-const checkingHold = (b, state) => state('confirmed', 'info', 'We\'re checking the hold on your card', `We couldn't confirm the hold of ${m(b.price_cents)} on ${cards.label(b)}, so we're asking your bank. You don't have to do anything yet.`, null);
+const lookingInto = (b, state) => state('confirmed', 'warn', 'We\'re looking into the hold on your card', `Something about the hold of ${m(lostCents(b))} on ${cards.label(b)} doesn't match, and Pantopus is looking into it. No other card is asked meanwhile. You don't have to do anything.`, null);
+const checkingHold = (b, state) => state('confirmed', 'info', 'We\'re checking the hold on your card', `We couldn't confirm the hold of ${m(lostCents(b))} on ${cards.label(b)}, so we're asking your bank. You don't have to do anything yet.`, null);
 /** A late crew, for its home: asked, or it can't come any more. Null when neither holds. For apps that show no questions of their own too. */
 function lateState(b, day, crewName, state) {
   const late = require('./late');
@@ -388,8 +391,10 @@ function crewDay(day, rows) {
     if (rules.byHeldCards(day)) {
       const held = rows.filter((b) => b.status === 'booked' && b.hold_state === 'placed').length;
       const near = rules.hoursUntil(day.service_date, day.window_start, day.timezone) <= rules.holdHours(day);
-      return state('forming', 'Forming', 'info', near ? `${held} of ${day.min_homes} cards hold` : `${committed} of ${day.min_homes} homes committed`,
-        `Decided ${at(day.decide_by)}, by cards that hold. ${more ? `${count(more, 'more home')} needed. ` : ''}${near ? (more ? 'No card is asked before enough homes are in.' : 'A home whose card can\'t is asked in private to fix it.') : `Cards are asked ${rules.holdHours(day)} hours before.`} Or go anyway at the same prices. If it falls short, nobody pays.`);
+      // What the bar under it counts: the same as its title.
+      const progress = { done: Math.min(near ? held : committed, day.min_homes), of: day.min_homes };
+      return { ...state('forming', 'Forming', 'info', near ? `${held} of ${day.min_homes} cards hold` : `${committed} of ${day.min_homes} homes committed`,
+        `Decided ${at(day.decide_by)}, by cards that hold. ${more ? `${count(more, 'more home')} needed. ` : ''}${near ? (more ? 'No card is asked before enough homes are in.' : 'A home whose card can\'t is asked in private to fix it.') : `Cards are asked ${rules.holdHours(day)} hours before.`} Or go anyway at the same prices. If it falls short, nobody pays.`), progress };
     }
     return state('forming', 'Forming', 'info', `${committed} of ${day.min_homes} homes committed`, `${count(more, 'more home')} needed by ${at(day.decide_by)}. Confirm early at the same prices, or wait. If it falls short, nobody pays.`);
   }

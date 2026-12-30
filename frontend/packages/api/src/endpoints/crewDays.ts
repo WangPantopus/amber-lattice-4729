@@ -40,6 +40,8 @@ export interface CrewDayOffer {
   price_from: CrewDayOption | null; price_options: CrewDayOption[]; add_ons: CrewDayOption[];
   /** The date the crew would offer if it rains. Each home still chooses it or cancels free. */
   rain_date?: { date: string; window_start: string; window_end: string; date_text: string; window_text: string; text: string } | null;
+  /** When a home's card is held on this day, as one sentence. Not sent by an older server. */
+  hold_text?: string | null;
 }
 /** Whether a visit still fits while the crew is on the street (`open`), and for which homes. */
 export interface CrewDayToday { open: boolean; title: string; text: string; until_text: string; option_ids: string[] }
@@ -358,7 +360,7 @@ export const withdrawRequest = (requestId: string) => post<{ withdrawn: boolean 
 
 export interface CrewDayCard {
   id: string; code: string; title: string; street_label: string; city: string; service_date: string; date_text: string; window_text: string; status: string;
-  state: { key: string; label: string; tone: Tone; title: string; body: string }; capacity: number; min_homes: number | null; committed: number; needs_reply: number; share_url: string;
+  state: { key: string; label: string; tone: Tone; title: string; body: string; /** What the bar under it counts, as its title does. Left out by an older server. */ progress?: { done: number; of: number } }; capacity: number; min_homes: number | null; committed: number; needs_reply: number; share_url: string;
 }
 /** How a route's time is used, by the crew's own minutes for a home. For the crew alone; the spans add up to `total_minutes`. */
 export interface CrewDayRouteTime {
@@ -397,7 +399,7 @@ export interface CrewDayMoney {
   /** The same sum apart: what Pantopus takes, and the card's fee where the crew bears it. Left out by an older server. */ commission_cents?: number; card_fee_cents?: number; projected_net_cents: number; collected_cents: number; awaiting_payout_cents: number; paid_out_cents: number;
   in_review_cents: number; paused_cents: number; refunded_cents: number; card_problem_cents: number; /** Homes whose work stopped: outside these sums until they have a price. */ stopped_homes?: number;
 }
-export interface CrewDayPriceInput { id?: string; label: string; price_cents: number | null; needs_look: boolean; usual_item_id?: string; usual_price_cents?: number; /** The homes' answers this price is for, by question. Null takes them off; without any the server goes by the name. */ takes?: Record<string, (string | number | boolean)[]> | null }
+export interface CrewDayPriceInput { id?: string; label: string; price_cents: number | null; needs_look: boolean; /** How long this kind of home takes, the way there included. All kinds or none; the day's own number is then the longest. For the crew alone. */ minutes?: number | null; usual_item_id?: string; usual_price_cents?: number; /** The homes' answers this price is for, by question. Null takes them off; without any the server goes by the name. */ takes?: Record<string, (string | number | boolean)[]> | null }
 export interface CrewDayPhone { text: string; number: string }
 /** What the first paid days keep to. Weekdays: 1 is Monday. `takes_part`: whether this crew is one of them. */
 export interface CrewDayPilot {
@@ -432,6 +434,8 @@ export interface CrewDayList {
   templates?: CrewDayTemplate[];
   /** With no street waiting: how one gets here. */
   requests_note: string | null;
+  /** The same for the form, by how the day goes ahead; only for who may set one up. */
+  hold_texts?: { guaranteed: string; conditional: string } | null;
   usual_prices: { id: string; name: string; price_cents: number }[]; services: { key: string; label: string; day_title: string; included: string[] }[];
   limits: { capacity: number; horizon_days: number; decide_before_hours: number };
   paid_routes?: CrewDayPaidRoutes;
