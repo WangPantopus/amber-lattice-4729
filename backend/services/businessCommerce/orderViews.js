@@ -314,6 +314,26 @@ function buyerView({ order, items, payment: paid, business, review = null, gift 
   };
 }
 
+/**
+ * An order as its link alone shows it (guestProof.js): the shop, and how far it is. Nothing of what was bought, what it cost,
+ * its number, when it is for, or where to pick it up.
+ */
+function guestOutline(order, business) {
+  return {
+    id: order.id,
+    status: order.status,
+    status_text: buyerStatusText(order, business?.name),
+    payment_mode: order.payment_mode,
+    placed_at: iso(order.placed_at),
+    accept_deadline_at: order.status === 'placed' ? iso(order.accept_deadline_at) : null,
+    business: { id: order.business_user_id, name: business?.name || 'A business', username: business?.username || null, logo_url: business?.logo_url || null },
+    is_guest: !order.customer_user_id,
+  };
+}
+
+/** A buyer's view without where to pick up: for a guest's page before their email is proven. */
+const withoutPickup = (view) => ({ ...view, business: { ...view.business, location_address: null, latitude: null, longitude: null, pickup_instructions: null } });
+
 /** What a member of the team may do with the order now. `perms`: { manage (orders.manage), refund (finance.manage) }. */
 function allowedActions(order, payment, perms, nowMs = Date.now(), gift = null) {
   const out = [];
@@ -601,7 +621,7 @@ async function businessViews(businessUserId, orders, { perms = {}, payoutReady =
 }
 
 module.exports = {
-  OPEN, CLOSED, RELEASED, NO_SHOW_GRACE_MS, iso, paymentState, buyerView, businessView, buyerViews, businessViews, allowedActions, canRefund,
+  OPEN, CLOSED, RELEASED, NO_SHOW_GRACE_MS, iso, paymentState, buyerView, guestOutline, withoutPickup, businessView, buyerViews, businessViews, allowedActions, canRefund,
   noShowFromMs, scheduleKeys, pickupZones, clock, liveCard,
   itemsOf, paymentsOf, customerCards, businessCards, reviewFor, guestFirstName, verifiedHomes, byIds, itemView, giftOf, dueOf,
 };
