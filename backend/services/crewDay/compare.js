@@ -140,7 +140,9 @@ function way(day, option, stand, crewName) {
   const service = (rules.SERVICES[day.service] || rules.SERVICES.other).label;
   const what = [service, option?.label].filter(Boolean).join(', ');
   const path = same?.item.book_url ? `${new URL(same.item.book_url).pathname}${ahead ? `?preferredDay=${day.service_date}` : ''}` : null;
-  const price = same ? `${m(same.cents)}${same.with_tax ? ' with tax' : ''} by itself. ` : '';
+  // The booking page names the catalog price alone: said here how the two belong together.
+  const plus = same && same.cents > same.item.price_cents ? `: ${m(same.item.price_cents)} and tax` : same?.with_tax ? ', tax included' : '';
+  const price = same ? `${m(same.cents)} by itself${plus}. ` : '';
   return {
     kind: path ? 'book' : 'ask', label: path ? 'Book it by itself' : 'Ask about a visit by itself',
     text: `${price}${path ? `Pick a time with ${crewName}.` : `Write to ${crewName}.`} Nothing is booked yet.`, total_cents: same ? same.cents : null, path,
