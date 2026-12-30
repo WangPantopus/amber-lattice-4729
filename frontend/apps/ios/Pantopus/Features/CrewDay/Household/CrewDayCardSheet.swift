@@ -16,14 +16,12 @@ struct CrewDayCardSheet: View {
         visit.status == "payment_failed"
     }
 
-    /// The page doesn't read itself again behind this sheet, so other terms come only after these were refused.
-    private var terms: CrewDayYesTerms? {
-        visit.yes?.card
+    private var terms: CrewDayCardTerms {
+        model.cardTerms
     }
 
-    /// The earlier hold is being let go: nothing to press until the bank has said so.
-    private var waits: Bool {
-        model.card.refusal == "HOLD_CHANGING"
+    private var isBusy: Bool {
+        model.card.isWorking || terms.isReading
     }
 
     private var total: String? {
@@ -34,19 +32,22 @@ struct CrewDayCardSheet: View {
     var body: some View {
         CrewDaySheet(
             title: isDue ? "Pay with another card" : visit.isAskingCard ? "Try another card" : "Update your card",
-            line: visit.yes == nil ? visit.agreement?.cardChangeText : nil,
-            closes: waits ? "Close" : "Cancel",
+            line: visit.yes == nil && terms.now == nil ? visit.agreement?.cardChangeText : nil,
+            closes: terms.isShut ? "Close" : "Cancel",
             holdsWork: model.card.isChosen,
-            isBusy: model.card.isWorking,
+            isBusy: isBusy,
             onClose: model.close
         ) {
             CrewDayProblemNote(text: model.card.problem)
-            if waits {
+            if terms.isShut {
                 EmptyView()
-            } else if let terms, let yes = CrewDayYes(terms) {
-                asked(terms, yes)
+            } else if terms.isOld {
+                PrimaryButton(title: "Check again", isLoading: isBusy) { await model.readTerms() }
+                    .accessibilityIdentifier("crewDay.card.again")
+            } else if let now = terms.now, let yes = CrewDayYes(now) {
+                asked(now, yes)
             } else {
-                PrimaryButton(title: isDue ? "Pay \(total ?? "")" : "Choose a card", isLoading: model.card.isWorking) {
+                PrimaryButton(title: isDue ? "Pay \(total ?? "")" : "Choose a card", isLoading: isBusy) {
                     await model.changeCard(nil)
                 }
                 .accessibilityIdentifier("crewDay.card.choose")
@@ -67,16 +68,20 @@ struct CrewDayCardSheet: View {
             .frame(maxWidth: .infinity)
             .accessibilityIdentifier("crewDay.card.terms")
         if model.card.isChosen {
-            PrimaryButton(title: isDue ? "Pay \(CrewDayMoney.text(terms.totalCents))" : "Use this card", isLoading: model.card.isWorking) {
+            PrimaryButton(title: isDue ? "Pay \(CrewDayMoney.text(terms.totalCents))" : "Use this card", isLoading: isBusy) {
                 await model.changeCard(yes)
             }
             .accessibilityIdentifier("crewDay.card.use")
-            CrewDayQuietButton(title: "Choose another card") { Task { await model.card.choose(visitId: visit.id) } }
-                .disabled(model.card.isWorking)
+            CrewDayQuietButton(title: "Choose another card") { Task { await choose() } }
+                .disabled(isBusy)
         } else {
-            PrimaryButton(title: "Choose a card", isLoading: model.card.isWorking) { await model.card.choose(visitId: visit.id) }
+            PrimaryButton(title: "Choose a card", isLoading: isBusy) { await choose() }
                 .accessibilityIdentifier("crewDay.card.choose")
             CrewDayWords(text: "Nothing is held or charged yet. You say yes in the next step.", isQuiet: true)
         }
+    }
+
+    private func choose() async {
+        await model.card.choose(visitId: visit.id) { model.sheet == .card }
     }
 }

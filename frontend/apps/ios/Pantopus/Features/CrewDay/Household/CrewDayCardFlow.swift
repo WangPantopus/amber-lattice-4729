@@ -29,20 +29,23 @@ final class CrewDayCardFlow {
     }
 
     /// Only the card, in Stripe's own sheet. Nothing is held or charged.
-    func choose(visitId: String) async {
+    func choose(visitId: String, isWanted: @MainActor () -> Bool = { true }) async {
         guard !isWorking else { return }
         isWorking = true
         let before = saved
         (problem, refusal, saved) = (nil, nil, nil)
         // Closed without another one: the card chosen before stays.
         defer { (isWorking, saved) = (false, saved ?? before) }
-        do { _ = try await card(for: visitId, button: "Save this card") } catch { problem = CrewDayErrors.message(error) }
+        do { _ = try await card(for: visitId, button: "Save this card", isWanted: isWanted) } catch {
+            problem = CrewDayErrors.message(error)
+        }
     }
 
     /// The visit once the card did its work; nil when it didn't, with `problem` saying why (nothing when the person
     /// closed the card sheet).
     func run(
         visitId: String,
+        isWanted: @MainActor () -> Bool = { true },
         send: @MainActor (_ setupIntentId: String) async throws -> CrewDayVisitAnswer
     ) async -> CrewDayVisitDTO? {
         guard !isWorking else { return nil }
@@ -51,7 +54,7 @@ final class CrewDayCardFlow {
         defer { isWorking = false }
         var wasSent = false
         do {
-            guard let setup = try await card(for: visitId) else { return nil }
+            guard let setup = try await card(for: visitId, isWanted: isWanted) else { return nil }
             wasSent = true
             let answer = try await send(setup)
             saved = nil
@@ -76,9 +79,15 @@ final class CrewDayCardFlow {
         (saved, refusal, isUnsure) = (nil, nil, false)
     }
 
-    private func card(for visitId: String, button: String = "Use this card") async throws -> String? {
+    private func card(
+        for visitId: String,
+        button: String = "Use this card",
+        isWanted: @MainActor () -> Bool
+    ) async throws -> String? {
         if let saved { return saved }
         let setup: CrewDayCardSetupDTO = try await APIClient.shared.request(CrewDayEndpoints.cardSetup(visit: visitId))
+        // Closed meanwhile: a form over another page would save a card for nothing.
+        guard isWanted() else { return nil }
         let outcome = await sheet.presentAddCard(
             setupIntentClientSecret: setup.clientSecret,
             // "For this visit only": a card kept for another visit, or the one just declined, is never offered here.

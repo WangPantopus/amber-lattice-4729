@@ -34,6 +34,8 @@ final class CrewDayVisitModel {
     let card = CrewDayCardFlow()
     /// The bank gave no clear answer to a yes. The server finishes it once: nobody is asked to pay again meanwhile.
     private(set) var isPaySettling = false
+    /// What the card sheet asks for: the terms as they were when it opened, and others only after the server refused these.
+    var cardTerms = CrewDayCardTerms()
     /// The reservation opens by itself once, right after a price was asked for.
     private var opensReview: Bool
 
@@ -48,7 +50,7 @@ final class CrewDayVisitModel {
 
     /// A step is on its way, or the person is deciding on what the page said: it doesn't change under them.
     private var isWorking: Bool {
-        busy != nil || card.isWorking || sheet == .reserve || sheet == .card
+        busy != nil || cardTerms.isReading || card.isWorking || sheet == .reserve || sheet == .card
     }
 
     func load() async {
@@ -82,7 +84,16 @@ final class CrewDayVisitModel {
     /// The last step was refused for what was left out: an older server wants a report's words with it.
     @ObservationIgnored private var wantsWordsFirst = false
 
+    /// Nothing is on its way, neither a step nor a card: its answer would come into a sheet opened meanwhile.
+    var isFree: Bool {
+        busy == nil && !card.isWorking
+    }
+
     func open(_ next: Sheet) {
+        if next == .card {
+            guard isFree else { return }
+            cardTerms = CrewDayCardTerms(visit)
+        }
         problem = nil
         card.problem = nil
         // Another opening is for another card: one saved before is never used without asking.
@@ -192,7 +203,7 @@ final class CrewDayVisitModel {
     }
 
     /// "Try again in a few minutes": until then the page reads itself again, and offers no other try.
-    private func settle() {
+    func settle() {
         isPaySettling = true
         Task {
             try? await Task.sleep(for: .seconds(180))
@@ -225,12 +236,15 @@ final class CrewDayVisitModel {
         problem = card.problem
     }
 
-    private func readAgain() async {
+    /// False when nothing came: the page is as old as before.
+    @discardableResult
+    func readAgain() async -> Bool {
         let answer: CrewDayVisitAnswer? = try? await APIClient.shared.request(CrewDayEndpoints.read(visit: id))
         if let answer { show(answer.booking) }
+        return answer != nil
     }
 
-    private func took(_ visit: CrewDayVisitDTO, done: String?) {
+    func took(_ visit: CrewDayVisitDTO, done: String?) {
         show(visit)
         sheet = nil
         if let done { toast = ToastMessage(text: done, kind: .success) }
@@ -263,34 +277,6 @@ final class CrewDayVisitModel {
         if booking != nil { problem = card.problem }
     }
 
-    /// Another card, with the yes to the terms that stood beside the button; none for a server that asks for none.
-    func changeCard(_ yes: CrewDayYes?) async {
-        let visitId = id
-        let booking = await card.run(visitId: visitId) { setupId in
-            try await APIClient.shared.request(CrewDayEndpoints.card(visit: visitId, .init(setupIntentId: setupId, yes: yes)))
-        }
-        if let booking {
-            took(booking, done: nil)
-            problem = card.problem
-        } else if visit?.status == "payment_failed", card.isUnsure {
-            // Nobody can say whether it was paid: no second try stands beside those words.
-            settle()
-            await readAgain()
-            sheet = nil
-            // It went through all the same, or the page itself says now that it is being checked.
-            let isSaid = visit?.status == "paid" || visit?.actions.contains { $0.key == "fix_card" } == false
-            problem = isSaid ? nil : card.problem
-        } else if ["QUOTE_CHANGED", "REVIEW_PAYMENT", "HOLD_CHANGING"].contains(card.refusal ?? "") {
-            // Nothing was asked of the bank. The terms as they are now, for another tap.
-            await readAgain()
-            // Another card isn't offered any more: the page says why.
-            if yes != nil, card.refusal != "HOLD_CHANGING", visit?.yes?.card == nil {
-                sheet = nil
-                problem = card.problem
-            }
-        }
-    }
-
     /// Answers what went wrong, or nil.
     func send(_ text: String) async -> String? {
         do {
@@ -308,6 +294,7 @@ final class CrewDayVisitModel {
             "check_price": .details, "edit_details": .details, "reserve": .reserve, "fix_card": .card, "access": .access,
             "pick_date": .dates, "add_to_report": .report, "leave": .leave, "cancel_dates": .dropDates
         ]
+        if key == "fix_card", visit?.mayChangeCard != true { return nil }
         if let sheet = sheets[key] { return { self.open(sheet) } }
         guard let visit else { return nil }
         switch key {

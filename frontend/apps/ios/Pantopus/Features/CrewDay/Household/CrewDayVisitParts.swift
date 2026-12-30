@@ -137,15 +137,17 @@ struct CrewDayPayPanel: View {
     let model: CrewDayVisitModel
 
     var body: some View {
-        let isFree = model.busy == nil && !model.isPaySettling
+        let isFree = model.isFree && !model.isPaySettling
         CrewDayPanel(identifier: "crewDay.pay") {
             CrewDayPayWords(pay: pay)
             if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
             PrimaryButton(title: pay.button, isLoading: model.busy == "pay", isEnabled: isFree) { await model.pay(pay) }
                 .accessibilityIdentifier("crewDay.pay.button")
-            CrewDayIconButton(title: "Use another card", icon: .creditCard) { model.open(.card) }
-                .disabled(!isFree)
-                .accessibilityIdentifier("crewDay.pay.anotherCard")
+            if model.visit?.mayChangeCard == true {
+                CrewDayIconButton(title: "Use another card", icon: .creditCard) { model.open(.card) }
+                    .disabled(!isFree)
+                    .accessibilityIdentifier("crewDay.pay.anotherCard")
+            }
         }
     }
 }
