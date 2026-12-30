@@ -118,14 +118,14 @@ function reportUntil(order, now = Date.now()) {
   return until > now ? until : null;
 }
 
-/** What was reported missing of an order: { items: [{ line_id, name, quantity }], words, at, asks_money } or null. Taken back: null. */
+/** What was reported missing of an order: { items: [{ line_id, name, quantity }], words, at, asks_money } or null. `words`: what they added in their own; a report without items has its whole sentence. Taken back: null. */
 function reportOf(outcome, items) {
   if (!outcome) return null;
   const asked = outcome.reason === 'missing' && outcome.state !== 'taken_back' ? { ...outcome, at: outcome.asked_at, asks_money: true } : null;
   const one = asked || (outcome.told?.reason === 'missing' ? { ...outcome.told, asks_money: false } : null);
   if (!one) return null;
   const nameOf = new Map((items || []).map((item) => [item.id, item.name_snapshot]));
-  return { items: (one.missing || []).map((m) => ({ line_id: m.line, name: nameOf.get(m.line) || 'An item', quantity: m.quantity })), words: one.words, at: one.at, asks_money: one.asks_money };
+  return { items: (one.missing || []).map((m) => ({ line_id: m.line, name: nameOf.get(m.line) || 'An item', quantity: m.quantity })), words: one.missing ? one.own || null : one.words, at: one.at, asks_money: one.asks_money };
 }
 
 const COUNT = { by: (who, n) => `${who} brought ${n.deliveries} deliveries in the last year. Something was reported missing with ${n.reported}.`,
