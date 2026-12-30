@@ -160,7 +160,7 @@ async function usedRewards(businessUserId, orders) {
 }
 
 /**
- * What became of the reward an order used: { name, state, kept, first, full, stamped, open }, state "used", "ran_out" (used, and by now too old to come
+ * What became of the reward an order used: { name, state, kept, over, first, full, stamped, open }, `over`: the card's rewards have run out by now, state "used", "ran_out" (used, and by now too old to come
  * back) or "back" (knownOf). Null when the card doesn't know it (any more). Throws when it can't be read.
  */
 async function rewardOfOrder({ businessUserId, userId, orderId }) {
@@ -169,7 +169,7 @@ async function rewardOfOrder({ businessUserId, userId, orderId }) {
   if (found.error) throw unavailable();
   const known = knownOf(found.data?.recent_events, orderId);
   if (!program || !known) return null;
-  return { ...known, name: rewardName(program), kept: known.state === 'kept', state: known.state === 'kept' || (known.state === 'used' && ranOut(program, found.data)) ? 'ran_out' : known.state };
+  return { ...known, name: rewardName(program), kept: known.state === 'kept', over: ranOut(program, found.data), state: known.state === 'kept' || (known.state === 'used' && ranOut(program, found.data)) ? 'ran_out' : known.state };
 }
 
 // ── The owner's setup ────────────────────────────────────────

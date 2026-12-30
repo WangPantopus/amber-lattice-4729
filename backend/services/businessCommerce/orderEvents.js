@@ -328,6 +328,14 @@ async function refundChanged(payment) {
   }
 }
 
+// What became of the reward of an order that ended (orderTender.closedReward).
+const REWARD_WORDS = {
+  back: ' Your reward is back on your punch card.',
+  ran_out: ' The reward you used on it has run out since.',
+  unknown: " We couldn't put your reward back on your punch card.",
+  later: ' Your reward is on its way back to your punch card.',
+};
+
 /**
  * The order ended without being picked up. `by`: 'business' (declined, or cancelled after accepting), 'buyer' (they
  * cancelled), 'timeout' (nobody accepted in time), 'checkout' (the buyer never finished paying: nobody is told). `settled`:
@@ -344,9 +352,9 @@ async function closed(order, { by, settled = {} }) {
   const tender = require('./orderTender');
   const gone = giftPart > 0 && await (order.accepted_at ? tender.cardVoided(order) : tender.cardEnded(order).catch(() => false));
   const gift = gone ? 0 : giftPart;
-  const restBack = settled.restBack === true;
-  const rewardBack = !reward ? '' : restBack ? ' Your reward is back on your punch card.' : ' Your reward is on its way back to your punch card.';
-  const giftBack = restBack ? `Your gift card has its ${giftText} back.` : `${giftText} is on its way back to your gift card.`;
+  const giftIsBack = settled.giftBack === true;
+  const rewardBack = !reward ? '' : REWARD_WORDS[settled.reward] || REWARD_WORDS.later;
+  const giftBack = giftIsBack ? `Your gift card has its ${giftText} back.` : `${giftText} is on its way back to your gift card.`;
   // Turned down or run out of time: the card was only held, unless its charge crossed the end.
   const cardBack = settled.card === 'released' ? 'Your card hold was released.' : settled.card === 'refunded' ? 'Your card had been charged, and all of it is being refunded.'
     : "We're still settling your card. Your order shows how it stands.";
@@ -367,10 +375,10 @@ async function closed(order, { by, settled = {} }) {
   }
   if (order.status === 'cancelled') {
     await toBuyer(order, { type: 'order_cancelled', title: `${business.name} cancelled order ${order.order_number}`,
-      body: `${card > 0 ? (gift > 0 ? `Your payment is being refunded; ${giftText} of it ${restBack ? 'is back on' : 'is on its way back to'} your gift card.` : 'Your payment is being refunded.')
-        : gift > 0 ? `${giftText} is ${restBack ? 'back on' : 'on its way back to'} your gift card.` : giftPart > 0 ? 'The gift card that paid for it is no longer active.' : 'Nothing was charged.'}${rewardBack}` });
+      body: `${card > 0 ? (gift > 0 ? `Your payment is being refunded; ${giftText} of it ${giftIsBack ? 'is back on' : 'is on its way back to'} your gift card.` : 'Your payment is being refunded.')
+        : gift > 0 ? `${giftText} is ${giftIsBack ? 'back on' : 'on its way back to'} your gift card.` : giftPart > 0 ? 'The gift card that paid for it is no longer active.' : 'Nothing was charged.'}${rewardBack}` });
     const refunded = [card > 0 ? `Your payment of ${cardText} is being refunded to your card; your bank can take a few days to show it.` : null,
-      gift > 0 ? `${giftText} is ${restBack ? 'back on' : 'on its way back to'} your gift card.` : giftPart > 0 ? `The gift card that paid ${card > 0 ? 'the rest' : 'for it'} is no longer active, so nothing goes back to it.` : null].filter(Boolean).join(' ');
+      gift > 0 ? `${giftText} is ${giftIsBack ? 'back on' : 'on its way back to'} your gift card.` : giftPart > 0 ? `The gift card that paid ${card > 0 ? 'the rest' : 'for it'} is no longer active, so nothing goes back to it.` : null].filter(Boolean).join(' ');
     await emailGuest(order, { subject: `${business.name} cancelled your order ${order.order_number}`,
       // "Refunded" isn't a reason, and the words about the money follow.
       words: `${business.name} cancelled your order ${order.order_number}${order.decline_reason && order.decline_reason !== 'Refunded' ? ` (${order.decline_reason})` : ''}. ${refunded}` });
