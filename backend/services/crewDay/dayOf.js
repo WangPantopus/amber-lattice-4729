@@ -53,7 +53,9 @@ async function order(dayId, userId, body = {}) {
  * be reported after midnight too.
  */
 async function onItsDay(bookingId, userId, { late = false } = {}) {
-  const { booking, day } = await bookings.crewBooking(bookingId, userId);
+  const read = await bookings.crewBooking(bookingId, userId);
+  const { day } = read;
+  let { booking } = read;
   if (!ON_ROUTE.includes(booking.status)) {
     throw new CrewDayError(409, 'NOT_ON_ROUTE', booking.status === 'new_dates' ? 'This home is picking a new date.' : "This home isn't waiting for the crew.");
   }
@@ -61,6 +63,14 @@ async function onItsDay(bookingId, userId, { late = false } = {}) {
   const today = rules.todayIn(day.timezone);
   if (booking.service_date !== today && !(late && booking.started_at && booking.service_date < today)) throw new CrewDayError(409, 'NOT_TODAY', `This home is on ${rules.formatDay(booking.service_date)}.`);
   if (!day.confirmed_at) throw new CrewDayError(409, 'NOT_CONFIRMED', 'Confirm the day first.');
+  // A hold that is being let go is none: the bank is asked once more, and then the card that takes its place. Work that began goes on.
+  if (booking.proposal?.letting_go && !booking.started_at) {
+    const free = booking.proposal.date_ask?.state === 'moving' ? null : await money.letGoForSure(booking);
+    if (!free?.gone) throw new CrewDayError(409, 'HOLD_CHANGING', 'This home\'s card or date is being changed, and its bank hasn\'t answered yet. Please try again in a minute.');
+    ({ booking } = free);
+  }
+  // Our own word for the hold is looked at once more beside its payment, before a crew drives there. No bank is asked for it.
+  if (!booking.started_at && (await money.heldByNothing([booking])).length) booking = await money.correctHold(booking);
   const held = money.covers(booking, day) ? booking : await money.placeHold(booking, day);
   if (held.hold_state !== 'placed') throw new CrewDayError(409, 'CARD_NEEDS_ATTENTION', "This home's card needs attention, so it's off the route. We've asked the household to fix it.");
   return { booking: held, day };
@@ -85,7 +95,7 @@ async function onTheWay(bookingId, userId, body = {}) {
   const moved = booking.status === 'on_the_way';
   if (!moved) mustHaveCover(booking, day);
   const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', eta_start: start.toISO(), eta_end: end.toISO(), eta_updated_at: nowIso(),
-    ...(bound && (booking.proposal?.cant_reach || booking.proposal?.late_ask) ? { proposal: require('./late').inTime(booking) } : {}) });
+    ...(bound && (booking.proposal?.cant_reach || booking.proposal?.late_ask) ? { proposal: require('./late').inTime(booking) } : {}) }, holdStays);
   await startDay(day);
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: moved ? 'eta_changed' : 'on_the_way',
     data: { eta_start: updated.eta_start, eta_end: updated.eta_end }, visibleTo: 'both' });
@@ -100,6 +110,8 @@ const onRoute = (booking, fields) => ({ proposal: { ...(booking.proposal || {}),
 const asRead = (booking) => (q) => q.eq('updated_at', booking.updated_at);
 // Asked in the write itself: a stop sent in the same moment always wins over starting and finishing.
 const notStopped = (q) => q.is('proposal->stop', null);
+// The same for a card or a date that is changed in the same moment: nobody sets off or begins on a hold that is being let go.
+const holdStays = (q) => q.is('proposal->letting_go', null);
 function notStarted(booking) {
   if (booking.started_at) throw new CrewDayError(409, 'ALREADY_STARTED', 'The work has already started here.');
 }
@@ -156,7 +168,7 @@ async function startWork(bookingId, userId) {
   if (booking.started_at) return booking;
   mustHaveCover(booking, day);
   if (rules.skipped(booking)) throw new CrewDayError(409, 'ACCESS_NEEDED', 'You skipped this home. Say that there is a way in first.');
-  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', started_at: nowIso(), cant_get_in_at: null }, notStopped);
+  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', started_at: nowIso(), cant_get_in_at: null }, (q) => holdStays(notStopped(q)));
   await startDay(day);
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_started', visibleTo: 'both' });
   return updated;

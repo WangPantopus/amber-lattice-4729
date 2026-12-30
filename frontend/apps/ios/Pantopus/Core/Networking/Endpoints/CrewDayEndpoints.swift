@@ -79,8 +79,18 @@ enum CrewDayEndpoints {
         Endpoint(method: .get, path: "\(visit(id))/home-save")
     }
 
-    static func saveToHome(visit id: String, showsPrice: Bool) -> Endpoint {
-        Endpoint(method: .post, path: "\(visit(id))/home-save", body: ["show_price": showsPrice])
+    /// `shown`: what the preview said of who can read it and of the price. If either changed since, nothing is saved.
+    static func saveToHome(visit id: String, showsPrice: Bool, shown: String?) -> Endpoint {
+        struct Body: Encodable {
+            let showPrice: Bool
+            let shown: String?
+
+            private enum CodingKeys: String, CodingKey {
+                case shown
+                case showPrice = "show_price"
+            }
+        }
+        return Endpoint(method: .post, path: "\(visit(id))/home-save", body: Body(showPrice: showsPrice, shown: shown))
     }
 
     // MARK: A street's request
@@ -187,6 +197,21 @@ enum CrewDayEndpoints {
     static func answerExtra(visit id: String, extra: CrewDayExtraDTO, approve: Bool, setupIntentId: String? = nil) -> Endpoint {
         let answer = ExtraAnswer(id: extra.id, approve: approve, totalCents: extra.totalCents, setupIntentId: setupIntentId)
         return Endpoint(method: .post, path: "\(visit(id))/extra-answer", body: answer, timeout: 45)
+    }
+
+    /// `POST /visits/:id/ask-answer`: yes or no to another time. A yes that moves the hold may take the bank a while.
+    static func answerAsk(visit id: String, _ body: CrewDayAskAnswerBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/ask-answer", body: body, timeout: 45)
+    }
+
+    /// `POST /visits/:id/ask-end`: the household takes its question back.
+    static func endAsk(visit id: String, ask: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/ask-end", body: ["id": ask])
+    }
+
+    /// `POST /visits/:id/ask-date`: days that would suit a home that has reserved.
+    static func askDate(visit id: String, _ body: CrewDayWishBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/ask-date", body: body)
     }
 
     /// `POST /visits/:id/hear-again`: whether this crew may write when it is back.
