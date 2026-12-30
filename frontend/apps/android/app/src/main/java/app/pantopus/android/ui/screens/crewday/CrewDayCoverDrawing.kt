@@ -69,7 +69,11 @@ internal class CrewDayCoverDrawing(
                 restore = { all ->
                     val steps =
                         all.drop(1).map { step ->
-                            (step as FloatArray).toList().chunked(PARTS) { CrewDayCover(it[0], it[1], it[2], it[3]) }
+                            (step as FloatArray).toList().chunked(PARTS) {
+                                val (x, y) = it
+                                val (w, h) = it.takeLast(2)
+                                CrewDayCover(x, y, w, h)
+                            }
                         }
                     CrewDayCoverDrawing(steps, all.first() as Int)
                 },
