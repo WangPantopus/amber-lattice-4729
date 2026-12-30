@@ -58,6 +58,9 @@ import app.pantopus.android.ui.screens.crewday.CrewDayTimeline
 import app.pantopus.android.ui.screens.crewday.addCrewDayToCalendar
 import app.pantopus.android.ui.screens.crewday.crewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.crewDollars
+import app.pantopus.android.ui.screens.crewday.invite.AskCrew
+import app.pantopus.android.ui.screens.crewday.invite.BothWays
+import app.pantopus.android.ui.screens.crewday.invite.ByItself
 import app.pantopus.android.ui.screens.crewday.loaded
 import app.pantopus.android.ui.screens.crewday.sentences
 import app.pantopus.android.ui.screens.crewday.shareCrewDay
@@ -74,6 +77,8 @@ data class CrewDayVisitActions(
     /** The receipt: the invoice screen the app has. */
     val onOpenInvoice: (invoiceId: String) -> Unit,
     val onOpenBusiness: (businessId: String) -> Unit,
+    /** Null: no way to the crew's chat from here. */
+    val onAskCrew: AskCrew? = null,
 )
 
 /** The steps that open a sheet; the others are done with the tap. */
@@ -228,6 +233,8 @@ fun CrewDayVisitScreen(
                         // Done, and settled for nothing: the photos and words stay readable.
                         Work(page, "The finished work")
                         PriceCard(page)
+                        BothWays(page.quote?.compare)
+                        ByItself(page.byItself, page.day.crew?.name.orEmpty(), actions.onAskCrew)
                         Included(page)
                         PricePhotos(page, viewModel)
                         if (page.canShareAddress) {

@@ -69,6 +69,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
 import app.pantopus.android.data.api.models.crewday.CrewDayUploadResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayWalkUpsBody
+import app.pantopus.android.data.api.models.crewday.CrewDayWorthDto
 import app.pantopus.android.data.api.models.crewday.CrewDaysTodayResponse
 import app.pantopus.android.data.api.models.crewday.MyCrewDaysResponse
 import okhttp3.MultipartBody
@@ -456,6 +457,13 @@ interface CrewDayCrewApi {
         /** The day's own date, when [date] is to be its rain date. */
         @Query("rain_for") rainFor: String? = null,
     ): CrewDayJobsResponse
+
+    /** Whether the discounts of a form are worth it to the crew. It keeps nothing. */
+    @POST("api/crew-days/business/{businessId}/worth")
+    suspend fun worth(
+        @Path("businessId") businessId: String,
+        @Body body: RequestBody,
+    ): CrewDayWorthDto
 
     /** A new day, as a draft or opened now. Route backend/routes/crewDays.js:135 */
     @POST("api/crew-days")

@@ -62,6 +62,15 @@ data class CrewDayOptionDto(
     @Json(name = "usual_price_cents") val usualPriceCents: Int? = null,
     @Json(name = "save_cents") val saveCents: Int? = null,
     @Json(name = "usual_item_id") val usualItemId: String? = null,
+    /** Both ways' totals; null: nothing is said of a saving. */
+    val compare: CrewDayBothWaysDto? = null,
+    /** For whoever sees money at the crew. */
+    val usual: CrewDayUsualDto? = null,
+    val trip: CrewDayTripDto? = null,
+    /** What the crew says now of the same work; null: nothing, and what it said before stays. Only ever sent. */
+    @Transient val said: CrewDaySameWork? = null,
+    /** The crew changed [trip] here: also "nothing" is sent then. */
+    @Transient val tripSaid: Boolean = false,
 )
 
 @JsonClass(generateAdapter = true)
@@ -135,6 +144,8 @@ data class CrewDayRainDateDto(
 /** The offer, the same for everyone: an invitation, the day of a visit, and a day near the person's home. */
 @JsonClass(generateAdapter = true)
 data class CrewDayOfferDto(
+    /** The same work without the street. Null for the crew itself, and where there is no way. */
+    @Json(name = "by_itself") val byItself: CrewDayByItselfDto? = null,
     val id: String = "",
     val code: String = "",
     val title: String = "",
@@ -281,6 +292,8 @@ data class CrewDayWhoSeesDto(
 /** The quote waiting for a yes, or the agreement as it stands: what is paid, for what, and the words that go with it. */
 @JsonClass(generateAdapter = true)
 data class CrewDayTermsDto(
+    /** Both ways' totals beside a price that isn't accepted yet; null: nothing is said of a saving. */
+    val compare: CrewDayBothWaysDto? = null,
     val no: Int = 0,
     @Json(name = "total_cents") val totalCents: Int = 0,
     @Json(name = "tax_cents") val taxCents: Int = 0,
@@ -602,6 +615,8 @@ data class CrewDayCalendarDto(
 /** A household's own page (`GET /api/crew-days/visits/:id`). */
 @JsonClass(generateAdapter = true)
 data class CrewDayVisitDto(
+    /** The same work without the street: beside a price that isn't accepted yet, or once this day is nothing any more. */
+    @Json(name = "by_itself") val byItself: CrewDayByItselfDto? = null,
     val id: String = "",
     val status: String = "",
     val day: CrewDayOfferDto = CrewDayOfferDto(),
@@ -939,6 +954,8 @@ data class CrewDayPublicDto(
     val city: String = "",
     @Json(name = "date_text") val dateText: String = "",
     @Json(name = "price_from") val priceFrom: CrewDayOptionDto? = null,
+    /** It isn't shown longer than that, and read anew. Null from an older server. */
+    val until: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
