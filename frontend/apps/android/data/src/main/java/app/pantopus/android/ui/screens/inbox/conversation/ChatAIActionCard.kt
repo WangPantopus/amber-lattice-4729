@@ -172,6 +172,7 @@ data class ChatAILink(
     val asksIdentity: Boolean get() = url == VERIFY_IDENTITY_URL
 
     companion object {
+        const val PICKUP_SEARCH_URL = "pantopus://pickup"
         const val VERIFY_IDENTITY_URL = "pantopus://assistant/verify"
     }
 }

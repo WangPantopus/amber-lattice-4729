@@ -29,6 +29,7 @@ const BASE_CARDS = [
   'action',
   'state',
   'link',
+  'pickup_search',
   'moment',
   ...(launchFeatures.mailbox && launchFeatures.mailExtras ? ['letter'] : []),
   ...(launchFeatures.mailbox && launchFeatures.holidayCards ? ['christmas_card'] : []),

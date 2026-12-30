@@ -85,6 +85,7 @@ import app.pantopus.android.core.security.rememberAppLockManager
 import app.pantopus.android.data.ai.AIPdfCheck
 import app.pantopus.android.data.chats.ChatMediaPreparation
 import app.pantopus.android.sharein.ShareInShortcuts
+import app.pantopus.android.ui.components.InviteLinks
 import app.pantopus.android.ui.components.KeyboardResizeEffect
 import app.pantopus.android.ui.components.keepsKeyboardWhileScrolling
 import app.pantopus.android.ui.components.sheetKeyboardRules
@@ -430,12 +431,13 @@ fun ChatConversationScreen(
     val identityScope = rememberCoroutineScope()
     val christmasOver by christmasCards.christmasOver.collectAsStateWithLifecycle()
     val aiReplyActions =
-        remember(viewModel, appLock, lockHost, momentsOn, christmasOver) {
+        remember(viewModel, appLock, lockHost, lockContext, momentsOn, christmasOver) {
             ChatAIReplyActions(
                 onAction = viewModel::runAIAction,
                 onDismiss = viewModel::dismissAIAction,
                 onOpenLink = { url ->
                     when {
+                        url == ChatAILink.PICKUP_SEARCH_URL -> ExternalLinks.open(lockContext, InviteLinks.publicPageUrl("/pickup"))
                         !DeepLinkRouter.canRoute(url) -> Unit
                         // "Find it for me" and "Find work for me" under a reply: Back returns to this chat.
                         DeepLinkRouter.isDeal(url) -> DeepLinkRouter.handleFromChat(url)

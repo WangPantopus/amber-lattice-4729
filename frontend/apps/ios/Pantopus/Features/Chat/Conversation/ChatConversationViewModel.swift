@@ -66,7 +66,19 @@ public struct AIChatStreamRequest: Encodable, Sendable {
     /// one order to look at, the same way. `deals`: this app opens "Find work for me" (`deal_agent`); `item_deals`:
     /// "Find it for me".
     public static var supportedCards: [String] {
-        var cards = ["pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch", "new_menu"]
+        var cards = [
+            "pickup_schedule",
+            "action",
+            "link",
+            "state",
+            "memory",
+            "follow_up",
+            "rules",
+            "identity_ask",
+            "dispatch",
+            "new_menu",
+            "pickup_search"
+        ]
         if LaunchFeatures.mailbox, LaunchFeatures.holidayCards { cards.append("card_sheet") }
         if TakenCareOfFlags.isOnAnywhere { cards.append("ask_bar") }
         if FindingThingsFlags.isOnAnywhere { cards += ["idea", "order"] }
