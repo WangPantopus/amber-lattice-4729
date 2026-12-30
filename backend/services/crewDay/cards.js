@@ -90,4 +90,23 @@ function payText(day, booking) {
   return near ? `We hold ${total} on your card now and charge it after the work.` : `Nothing today. We hold ${total} 24 to 48 hours before the visit and charge it after the work.`;
 }
 
-module.exports = { paysAsGuest, setup, chosen, label, consentText, extraConsent, payText };
+/**
+ * Whether a card that is on file already works, asked of its bank without holding anything: before a hold that is good is given up for it. One that was
+ * just saved through the card form has been asked there. Nothing is changed by a no.
+ */
+async function check(booking, card) {
+  let intent;
+  try {
+    intent = await stripe().setupIntents.create({ customer: await customerOf(booking), payment_method: card.payment_method_id, payment_method_types: ['card'], usage: 'off_session', confirm: true,
+      metadata: { type: 'crew_day_card_check', crew_day_booking_id: booking.id } });
+  } catch (err) {
+    if (err.type === 'StripeCardError' && err.code !== 'authentication_required') throw new CrewDayError(402, 'CARD_DECLINED', `${label(card)} didn't go through, so ${label(booking)} still holds your spot. Try another card.`);
+    if (err.code !== 'authentication_required') {
+      require('../../utils/logger').warn('crewDay.card_check_failed', { bookingId: booking.id, error: err.message });
+      throw new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t check your card just now, so nothing changed. Please try again.');
+    }
+  }
+  if (intent?.status !== 'succeeded') throw new CrewDayError(409, 'CARD_NEEDS_BANK', `Your bank wants to ask you about ${label(card)} first. Add it once more as a new card. Until then ${label(booking)} still holds your spot.`);
+}
+
+module.exports = { check, paysAsGuest, setup, chosen, label, consentText, extraConsent, payText };

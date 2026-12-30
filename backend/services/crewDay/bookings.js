@@ -698,7 +698,7 @@ async function useCard(bookingId, who, body = {}) {
   if (![...rules.ON_ROUTE, 'new_dates', 'payment_failed'].includes(booking.status)) throw new CrewDayError(409, 'NOT_EDITABLE', "This visit doesn't need a card now.");
   const card = await cards.chosen(booking, body);
   if (rules.asking(booking)) return walkUp().anotherCard(booking, day, card, who);
-  const result = await money.useCard(booking, day, card);
+  const result = await money.useCard(booking, day, card, { checked: Boolean(body.setup_intent_id) });
   await store.addEvent({ day, booking: result.booking, actorUserId: who.userId, actorRole: 'household', kind: 'card_changed', visibleTo: 'both' });
   return result;
 }

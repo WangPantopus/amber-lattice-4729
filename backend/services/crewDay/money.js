@@ -560,9 +560,9 @@ async function holdExtra(booking, day, { hold, card, fields, guard }) {
  * The household saved another card, or approved one with its bank. Tries what the card is needed for now: the hold, or the
  * charge that failed. Answers { booking, approve }: `approve` opens the bank's own approval when it asks for one.
  */
-async function useCard(booking, day, card) {
+async function useCard(booking, day, card, { checked = false } = {}) {
   if (claimLive(booking.hold_claimed_at) || claimLive(booking.charge_claimed_at)) throw busyNow();
-  if (rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'placed') return swapCard(booking, day, card);
+  if (rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'placed') return swapCard(booking, day, card, checked);
   // Finished work: this card, given now, is the yes to be charged what is due. It stays on record until the bank has answered.
   const yes = booking.status === 'payment_failed' ? { proposal: again.withPay(booking, { approved: { total_cents: rules.dueCents(booking), payment_method_id: card.payment_method_id, at: nowIso() } }) } : {};
   const current = await patch(booking.id, { ...card, ...yes }, (q) => unclaimed('charge_claimed_at')(unclaimed('hold_claimed_at')(q.eq('status', booking.status))));
@@ -586,15 +586,17 @@ async function holdNow(booking, day, { gone = false } = {}) {
 }
 
 /**
- * Another card while a hold stands: { booking, approve }. Never two holds: the first one goes, and only once the bank has said so the new card is asked. While the bank
+ * Another card while a hold stands: { booking, approve }. Never two holds: the new card is checked without one, the first hold goes, and only once the bank has said so the new card is asked. While the bank
  * is silent the first card stays the visit's, the new one waits, and the clock goes on (./askDate.js, finishMoves). A new card that is refused then is repaired as
  * after any refused hold: the visit keeps its place meanwhile.
  */
-async function swapCard(booking, day, card) {
+async function swapCard(booking, day, card, checked) {
   const waits = booking.proposal?.new_card?.payment_method_id;
   if (card.payment_method_id === (waits || booking.payment_method_id)) return { booking, approve: null };
   // Without a hold at the door the crew couldn't begin.
   if (booking.status !== 'booked' || booking.started_at) throw new CrewDayError(409, 'HOLD_STAYS', `The crew is on its way, so the hold on ${cards.label(booking)} stays as it is. You can change your card for the payment after the work if this one doesn't go through.`);
+  // A good hold isn't given up for a card that doesn't work. This asks the bank without holding anything.
+  if (!checked) await cards.check(booking, card);
   const free = await letGoForSure(booking, { card });
   if (!free) throw busyNow();
   // One that is about to move is held for its new time, by the move itself. One far ahead waits for its own time.
