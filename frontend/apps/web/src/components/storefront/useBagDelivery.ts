@@ -1,33 +1,44 @@
 import { useCallback, useState } from 'react';
 import type { DeliveryAddress, DeliverySlot, PreviewFulfillment } from '@pantopus/api/endpoints/storefrontOrders';
 
-/** Why this bag can't be delivered: the server's reason and sentence, and what it said of the shop's delivery then. */
-export interface NotDelivered { reason: string; text: string; said: PreviewFulfillment | null }
+type Way = 'pickup' | 'local_delivery';
+/** What the server said of the shop's delivery with a refusal. */
+type Said = Partial<Pick<PreviewFulfillment, 'min_order_cents' | 'max_miles' | 'to_minimum_cents' | 'blocked_item_ids'>>;
+/** Why this bag can't be delivered: the server's reason, or that they have no home or account it could go to. */
+export interface NotDelivered { reason: string; text: string; said: Said | null }
 
-export const NO_ADDRESS: DeliveryAddress = { recipient: '', street: '', unit: '', city: '', state: '', zip: '', phone: '', way_in: '' };
-const ADDRESS_FIELDS = new Set(['address', ...Object.keys(NO_ADDRESS)]);
-/** Reasons that are about where it goes: the bag itself could be delivered to another address. */
-export const ABOUT_ADDRESS = new Set(['too_far', 'distance_unknown', 'tax_undecided']);
+/** Reasons that are about the home, not the bag: another home might do. */
+export const ABOUT_HOME = new Set(['too_far', 'distance_unknown', 'tax_undecided']);
+/** What is typed beside a home. The rest of it is the home's own. */
+export const TYPED = ['recipient', 'phone', 'way_in'] as const;
+export type Typed = Partial<Record<(typeof TYPED)[number], string>>;
 
 /** The field of the address a refusal is about, or null. */
 export const addressFieldOf = (error: unknown): string | null => {
   const field = (error as { data?: { field?: unknown } } | null)?.data?.field;
-  return typeof field === 'string' && ADDRESS_FIELDS.has(field) ? field : null;
+  return typeof field === 'string' && ['address', 'recipient', 'street', 'unit', 'city', 'state', 'zip', 'phone', 'way_in'].includes(field) ? field : null;
 };
 
+// Only that it is to be brought, for this tab: closing the bag, or signing in on the way, doesn't quietly make it a pickup. Never where to.
+const key = (businessId: string) => `pantopus.bag-way.${businessId}`;
+const keptWay = (businessId: string): Way => { try { return window.sessionStorage.getItem(key(businessId)) === 'local_delivery' ? 'local_delivery' : 'pickup'; } catch { return 'pickup'; } };
+export function keepWay(businessId: string, way: Way): void {
+  try { if (way === 'pickup') window.sessionStorage.removeItem(key(businessId)); else window.sessionStorage.setItem(key(businessId), way); } catch { /* It opens as a pickup, and says so. */ }
+}
+
 /**
- * Whether this bag is picked up or brought, where to, and when. All of it lives only while the bag is open: the address goes to the server
- * with the bag it is priced for and nowhere else. Never into the browser's storage, an address bar, a log or the key of a cached answer: those
- * get `version`, a count that says no more than "another address".
+ * Whether this bag is picked up or brought, to which home, and when. Where it goes lives only while the bag is open and goes to the server with
+ * the bag it is priced for, nowhere else: never into the browser's storage, an address bar, a log or the key of a cached answer. Those get
+ * `version`, a count that says no more than "another one".
  */
-export function useBagDelivery() {
-  const [way, setWay] = useState<'pickup' | 'local_delivery'>('pickup');
+export function useBagDelivery(businessId: string) {
+  const [way, setWay] = useState<Way>(() => keptWay(businessId));
   const [address, keepAddress] = useState<DeliveryAddress | null>(null);
   const [version, setVersion] = useState(0);
-  // What is typed, also while it is put right.
-  const [draft, setDraft] = useState<DeliveryAddress>(NO_ADDRESS);
+  const [typed, setTyped] = useState<Typed>({});
   const [addressProblem, setAddressProblem] = useState<{ field: string; text: string } | null>(null);
-  const [time, setTime] = useState<DeliverySlot | null>(null);
+  // `own`: they picked it. One that was only the soonest is replaced without a word.
+  const [time, setTime] = useState<(DeliverySlot & { own: boolean }) | null>(null);
   const [timeProblem, setTimeProblem] = useState<string | null>(null);
   const [full, setFull] = useState<string[]>([]);
   const [not, setNot] = useState<NotDelivered | null>(null);
@@ -36,21 +47,28 @@ export function useBagDelivery() {
     keepAddress(next);
     setVersion((before) => before + 1);
     setAddressProblem(null);
-    setNot((before) => (before && ABOUT_ADDRESS.has(before.reason) ? null : before));
-    if (next) setDraft(next);
   }, []);
-  /** The server didn't take it: it is put right where it was typed. */
-  const refuseAddress = useCallback((field: string, text: string) => { setAddress(null); setAddressProblem({ field, text }); }, [setAddress]);
-  const loseTime = useCallback((text: string, start?: string) => {
+  /** The server didn't take something of it: it is put right where it was typed. */
+  const refuseAddress = useCallback((field: string, text: string) => setAddressProblem({ field, text }), []);
+  const pickTime = useCallback((next: DeliverySlot, own = true) => { setTime({ ...next, own }); setTimeProblem(null); }, []);
+  /** That time can't be had any more. `text` null: nobody had chosen it, so there is nothing to say. */
+  const loseTime = useCallback((text: string | null, start?: string) => {
     setTime(null);
     setTimeProblem(text);
     if (start) setFull((before) => [...before, start]);
   }, []);
-  const pickTime = useCallback((next: DeliverySlot) => { setTime(next); setTimeProblem(null); }, []);
-  /** It can't be brought after all: the bag is for pickup again, and says why. */
-  const cannot = useCallback((next: NotDelivered) => { setNot(next); setWay('pickup'); }, []);
-  const choose = useCallback((next: 'pickup' | 'local_delivery') => { setWay(next); setNot(null); }, []);
+  const choose = useCallback((next: Way) => { setWay(next); setNot(null); keepWay(businessId, next); }, [businessId]);
+  /** It can't be brought after all: the bag is for pickup, and says why. */
+  const cannot = useCallback((next: NotDelivered) => {
+    setNot(next);
+    setWay('pickup');
+    // Adding a home or signing in brings them back to a delivery.
+    if (next.reason !== 'needs_home' && next.reason !== 'needs_account') keepWay(businessId, 'pickup');
+    if (ABOUT_HOME.has(next.reason)) setAddress(null);
+  }, [businessId, setAddress]);
+  const forgetNot = useCallback(() => { setNot(null); keepWay(businessId, 'pickup'); }, [businessId]);
 
-  return { way, choose, address, setAddress, version, draft, setDraft, addressProblem, refuseAddress, time, pickTime, loseTime, timeProblem, full, not, cannot, forgetNot: useCallback(() => setNot(null), []) };
+  return { way, choose, address, setAddress, version, typed, setTyped, addressProblem, refuseAddress, clearProblem: useCallback(() => setAddressProblem(null), []),
+    time, pickTime, loseTime, timeProblem, full, not, cannot, forgetNot };
 }
 export type BagDelivery = ReturnType<typeof useBagDelivery>;

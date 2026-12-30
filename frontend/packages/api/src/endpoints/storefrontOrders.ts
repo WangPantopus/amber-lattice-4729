@@ -254,6 +254,10 @@ export interface FulfillmentOption {
   total_text: string;
   tax_known: boolean;
   reason: DeliveryReason | (string & {}) | null;
+  /** Of a delivery, about the bag alone: what is missing up to the shop's smallest one, and what of it isn't brought. */
+  to_minimum_cents?: number;
+  min_order_cents?: number | null;
+  blocked_item_ids?: string[];
 }
 
 export interface OrderInput {
