@@ -129,10 +129,9 @@ final class CrewDayVisitModel {
         failedAsk = nil
         askNeedsCard = false
         wantsWordsFirst = false
-        if pays { note(key) }
         defer { busy = nil }
         do {
-            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(endpoint)
+            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(pays ? noted(key, endpoint) : endpoint)
             if pays { answered() }
             // A question that was just asked or answered stands at the top too.
             if answer.booking.state != visit?.state || answer.booking.asks != visit?.asks { stepped += 1 }
@@ -212,11 +211,11 @@ final class CrewDayVisitModel {
         busy = "pay"
         problem = nil
         card.problem = nil
-        note("pay")
         var asksBank = false
         defer { busy = nil }
         do {
-            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.pay(visit: id, shown: shown))
+            let tap = try noted("pay", CrewDayEndpoints.pay(visit: id, shown: shown))
+            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(tap)
             asksBank = answer.approve != nil
             noteBank(answer)
             let booking = try await card.finish(answer, visitId: id)
@@ -246,10 +245,8 @@ final class CrewDayVisitModel {
         let visitId = id
         problem = nil
         let booking = await card.run(visitId: visitId) { setupId in
-            self.note("approve_extra")
-            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(
-                CrewDayEndpoints.answerExtra(visit: visitId, extra: extra, approve: true, setupIntentId: setupId)
-            )
+            let tap = CrewDayEndpoints.answerExtra(visit: visitId, extra: extra, approve: true, setupIntentId: setupId)
+            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(self.noted("approve_extra", tap))
             self.noteBank(answer)
             return answer
         }

@@ -9,6 +9,7 @@
 import Foundation
 
 struct CrewDayUnsure: Codable, Equatable {
+    private(set) var id = UUID()
     /// The tap: `pay`, `card`, `looks_good`, `case_accept` or `approve_extra`.
     let key: String
     let tappedAt: Date
@@ -48,16 +49,18 @@ struct CrewDayUnsure: Codable, Equatable {
 
     // MARK: On this device
 
-    private static let place = "crewDay.unsure"
+    private static let file = PhoneOnlyFile(name: "crew-day-payments")
 
     private static var all: [String: CrewDayUnsure] {
-        get {
-            UserDefaults.standard.data(forKey: place).flatMap { try? JSONDecoder().decode([String: CrewDayUnsure].self, from: $0) } ?? [:]
-        }
-        set {
-            if newValue.isEmpty { return UserDefaults.standard.removeObject(forKey: place) }
-            if let data = try? JSONEncoder().encode(newValue) { UserDefaults.standard.set(data, forKey: place) }
-        }
+        file.read().flatMap { try? JSONDecoder().decode([String: CrewDayUnsure].self, from: $0) } ?? [:]
+    }
+
+    /// False where this device couldn't keep it.
+    @discardableResult
+    private static func write(_ all: [String: CrewDayUnsure]) -> Bool {
+        if all.isEmpty { return file.write(nil) }
+        guard let data = try? JSONEncoder().encode(all) else { return false }
+        return file.write(data)
     }
 
     @MainActor private static var me: String {
@@ -72,46 +75,67 @@ struct CrewDayUnsure: Codable, Equatable {
 
     /// Signing out leaves none, and another account none of the one before.
     static func keepOnly(_ stays: (String) -> Bool) {
-        let left = all.filter { stays($0.value.account) }
-        if left.count != all.count { all = left }
+        let (now, left) = (all, all.filter { stays($0.value.account) })
+        if left.count != now.count { write(left) }
     }
 
-    /// Written before the tap goes out, for an app that is closed meanwhile. Nil once the answer is known.
+    /// True only when it is on this device: the write went through, and what is read back is this very tap.
     @MainActor
-    static func keep(_ mark: CrewDayUnsure?, for visit: String) {
-        // Signed out meanwhile, nothing is written down any more.
-        if let mark, mark.account.isEmpty || mark.account != me { return }
-        guard mark != nil || all[visit] != nil else { return }
-        all[visit] = mark
+    func keep(for visit: String) -> Bool {
+        guard !account.isEmpty, account == Self.me else { return false }
+        var now = Self.all
+        now[visit] = self
+        return Self.write(now) && Self.kept(for: visit)?.id == id
+    }
+
+    static func forget(_ visit: String) {
+        var now = all
+        if now.removeValue(forKey: visit) != nil { write(now) }
+    }
+}
+
+/// The tap never left this device.
+struct CrewDayNotStarted: Error {
+    static let words = "We couldn't start this, so nothing was sent and nothing was paid. Please try again."
+}
+
+extension Endpoint {
+    /// Leaves only while the note of this very tap is on the device, for the person who is signed in. Asked last, right before
+    /// it goes: whoever signed out meanwhile took the note along.
+    func leaves(with note: CrewDayUnsure, of visit: String) -> Endpoint {
+        Endpoint(method: method, path: path, query: query, body: body, headers: headers, timeout: timeout) {
+            guard CrewDayUnsure.kept(for: visit)?.id == note.id else { throw CrewDayNotStarted() }
+        }
     }
 }
 
 extension CrewDayVisitModel {
-    /// Right before a tap that takes money goes out.
-    func note(_ key: String) {
+    /// A tap that takes money, written down first. Nothing goes out where that can't be done.
+    func noted(_ key: String, _ endpoint: Endpoint) throws -> Endpoint {
         let mark = CrewDayUnsure(key: key)
+        guard mark.keep(for: id) else { throw CrewDayNotStarted() }
         noted = mark
-        CrewDayUnsure.keep(mark, for: id)
+        return endpoint.leaves(with: mark, of: id)
     }
 
     /// The bank wants the household itself to approve it: from here on only the payment company knows how it ended.
     func noteBank(_ answer: CrewDayVisitAnswer) {
         guard answer.approve != nil, noted != nil else { return }
         noted?.asksBank = true
-        CrewDayUnsure.keep(noted, for: id)
+        _ = noted?.keep(for: id)
     }
 
     /// Its answer came, whatever it was.
     func answered() {
         noted = nil
-        CrewDayUnsure.keep(nil, for: id)
+        CrewDayUnsure.forget(id)
     }
 
     /// The answer to a tap that takes money got lost: the visit is read, and until that is clear nothing here pays.
     func lost(_ key: String, _ error: (any Error)?, asksBank: Bool = false) async {
         var mark = noted ?? CrewDayUnsure(key: key)
         mark.asksBank = mark.asksBank || asksBank
-        CrewDayUnsure.keep(mark, for: id)
+        _ = mark.keep(for: id)
         problem = nil
         if case .server(503, _) = error as? APIError, let error { unsureWords = CrewDayErrors.message(error) } else { unsureWords = nil }
         unsure = mark

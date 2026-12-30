@@ -46,9 +46,8 @@ extension CrewDayVisitModel {
             visitId: visitId,
             isWanted: { self.sheet == .card },
             send: { setupId in
-                if pays { self.note("card") }
-                let body = CrewDayCardBody(setupIntentId: setupId, yes: yes)
-                let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.card(visit: visitId, body))
+                let tap = CrewDayEndpoints.card(visit: visitId, .init(setupIntentId: setupId, yes: yes))
+                let answer: CrewDayVisitAnswer = try await APIClient.shared.request(pays ? self.noted("card", tap) : tap)
                 self.noteBank(answer)
                 return answer
             }
