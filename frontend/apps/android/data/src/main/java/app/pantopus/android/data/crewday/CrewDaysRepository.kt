@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayChargeOkDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
+import app.pantopus.android.data.api.models.crewday.CrewDayHearAgainBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
 import app.pantopus.android.data.api.models.crewday.CrewDayNewDateBody
@@ -23,6 +24,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayQuoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayQuoteResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayRecommendBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRemindBody
+import app.pantopus.android.data.api.models.crewday.CrewDayReminderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
@@ -56,6 +58,14 @@ open class CrewDaysRepository
         private val counting: CrewDayOpenedApi,
     ) {
         open suspend fun invitation(code: String): NetworkResult<CrewDayOfferDto> = crewDayCall { api.invitation(code) }
+
+        private var askReads = false
+
+        /** A yes holds as long as the app runs; a no is asked again, since the server may be newer by then. */
+        open suspend fun askReadsCrewDays(): Boolean {
+            if (!askReads) askReads = (crewDayCall { api.askReads() } as? NetworkResult.Success)?.data?.crewDayReads == 1
+            return askReads
+        }
 
         /** Never fails the page: only a count for the crew. */
         open suspend fun opened(code: String) {
@@ -213,10 +223,12 @@ open class CrewDaysRepository
 
         open suspend fun homeSave(id: String): NetworkResult<CrewDayHomeSaveDto> = crewDayCall { api.homeSave(id) }
 
+        /** [shown]: the code of what was read before the yes. */
         open suspend fun saveToHome(
             id: String,
             showPrice: Boolean,
-        ): NetworkResult<CrewDayHomeSaveDto> = crewDayCall { api.saveToHome(id, CrewDayHomeSaveBody(showPrice)) }
+            shown: String?,
+        ): NetworkResult<CrewDayHomeSaveDto> = crewDayCall { api.saveToHome(id, CrewDayHomeSaveBody(showPrice, shown)) }
 
         open suspend fun withdrawProblem(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.withdrawProblem(id) }
 
@@ -234,6 +246,17 @@ open class CrewDaysRepository
             id: String,
             on: Boolean,
         ): NetworkResult<CrewDayVisitDto> = visitOf { api.remind(id, CrewDayRemindBody(on)) }
+
+        open suspend fun setReminder(
+            id: String,
+            on: Boolean,
+            months: Int?,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.setReminder(id, CrewDayReminderBody(on, months)) }
+
+        open suspend fun setHearAgain(
+            id: String,
+            on: Boolean,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.setHearAgain(id, CrewDayHearAgainBody(on)) }
 
         /** Sends one JPEG for a price ([forProblem] false) or a report; answers the path a write names it by. */
         open suspend fun uploadPhoto(
@@ -273,6 +296,14 @@ private fun NetworkError.crewDayBody(): JSONObject? =
 /** What was refused, for the app: `QUOTE_CHANGED`, `CARD_DECLINED`, `BOOKING_CLOSED`… */
 val NetworkError.crewDayCode: String?
     get() = crewDayBody()?.optString("code")?.takeIf { it.isNotBlank() }
+
+/** What of a form was refused, by the server's own name for it: `capacity`, `minutes_per_home`… */
+val NetworkError.crewDayField: String?
+    get() = crewDayBody()?.takeUnless { it.isNull("field") }?.optString("field")?.takeIf { it.isNotBlank() }
+
+/** The step a refusal still leaves open: `new_time`, `release`; null for none. */
+val NetworkError.crewDayNext: String?
+    get() = crewDayBody()?.takeUnless { it.isNull("next") }?.optString("next")?.takeIf { it.isNotBlank() }
 
 /** The server's own sentence, else this error's plain words. */
 val NetworkError.crewDayMessage: String

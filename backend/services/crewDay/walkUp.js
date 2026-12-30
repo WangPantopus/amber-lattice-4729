@@ -45,9 +45,9 @@ const mark = (booking) => booking.proposal?.walk_up || null;
 
 // ── The crew's switch ──────────────────────────────────────────
 
-/** It belongs to the date it was switched on for: a day that moves, or is set up again from this one, starts without it. */
-const switchOf = (day) => (day.pilot?.walk_ups?.on === true && day.pilot.walk_ups.date === day.service_date ? day.pilot.walk_ups : null);
-const mayHave = (day) => ['open', 'in_progress'].includes(day.status) && Boolean(day.confirmed_at) && Boolean(day.minutes_per_home) && day.service_date >= rules.todayIn(day.timezone);
+/** It belongs to the date it was switched on for: a day that moves, or is set up again from this one, starts without it. One that Pantopus called off has none. */
+const switchOf = (day) => (!pilot.calledOff(day) && day.pilot?.walk_ups?.on === true && day.pilot.walk_ups.date === day.service_date ? day.pilot.walk_ups : null);
+const mayHave = (day) => !pilot.calledOff(day) && ['open', 'in_progress'].includes(day.status) && Boolean(day.confirmed_at) && Boolean(day.minutes_per_home) && day.service_date >= rules.todayIn(day.timezone);
 
 /** On the day, for its crew. */
 function crewView(day, canEdit) {
@@ -78,6 +78,7 @@ async function setSwitch(dayId, userId, body = {}) {
   if (typeof body.on !== 'boolean') throw new CrewDayError(422, 'VALIDATION', 'Choose on or off.', { field: 'on' });
   const spare = body.spare_minutes ?? null;
   if (spare !== null && !(Number.isInteger(spare) && spare >= 0 && spare <= SPARE_MOST)) throw new CrewDayError(422, 'VALIDATION', `Keep up to ${SPARE_MOST} minutes spare.`, { field: 'spare_minutes' });
+  if (body.on) await require('./alarms').mustBeTested();
   const saved = await writeOn(dayId, (day) => {
     if (body.on && !mayHave(day)) throw new CrewDayError(409, day.minutes_per_home ? 'DAY_NOT_OPEN' : 'NO_MINUTES', crewView(day, true).why || 'This day doesn\'t take homes any more.');
     const was = day.pilot?.walk_ups;
