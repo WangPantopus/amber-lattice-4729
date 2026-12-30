@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -56,6 +57,7 @@ private const val LEAST_CENTS = 50
 
 /** A pickup day can be this many days ahead, today included. */
 private const val DAYS_AHEAD = 89L
+private const val LARGE_TEXT = 1.5f
 private val TERMS = listOf(30, 60, 90)
 private val PICKED_DAY = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
 
@@ -172,15 +174,7 @@ private fun WatchHead(
     enabled: Boolean,
     onOpen: (() -> Unit)?,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s3),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
-    ) {
-        PantopusIconImage(icon = PantopusIcon.Bell, contentDescription = null, size = 18.dp, tint = commercePalette.accent)
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            WatchTitle("Watch this item")
-            WatchSmall("$offer Only you see it, and nothing is bought or held.")
-        }
+    val opener: @Composable () -> Unit = {
         if (onOpen != null) {
             CommerceButton(
                 title = button,
@@ -190,6 +184,20 @@ private fun WatchHead(
                 modifier = Modifier.testTag("storefront.watch.open"),
             )
         }
+    }
+    // Beside it, at the largest text the words would be left a column of one or two each.
+    val isLarge = LocalDensity.current.fontScale >= LARGE_TEXT
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s3),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        PantopusIconImage(icon = PantopusIcon.Bell, contentDescription = null, size = 18.dp, tint = commercePalette.accent)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            WatchTitle("Watch this item")
+            WatchSmall("$offer Only you see it, and nothing is bought or held.")
+            if (isLarge) opener()
+        }
+        if (!isLarge) opener()
     }
 }
 

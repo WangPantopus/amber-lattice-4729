@@ -76,11 +76,17 @@ class ShopWatchesViewModel
         /** For 30 days from now: one that runs goes on longer, one that is over runs again. */
         fun renew(watch: ShopWatchDto) = change(watch.id) { watches.renew(watch.id, SHOP_WATCH_DAYS).problem() }
 
-        fun stop(watch: ShopWatchDto) = change(watch.id) { watches.stop(watch.id).problem() }
+        fun stop(watch: ShopWatchDto) =
+            change(watch.id) {
+                watches.stop(watch.id).problem().also { restsUntil = System.nanoTime() + REST_NANOS }
+            }
 
         fun pauseAll(paused: Boolean) = change(ALL) { watches.pauseAll(paused).problem() }
 
         fun forget(about: String) = _state.update { if (it.problem?.about == about) it.copy(problem = null) else it }
+
+        /** The next watch moves up under the finger that stopped one: a second quick tap isn't meant for it. */
+        private var restsUntil = Long.MIN_VALUE
 
         private suspend fun readNow() {
             val answer = watches.all()
@@ -96,7 +102,7 @@ class ShopWatchesViewModel
             about: String,
             ask: suspend () -> NetworkError?,
         ) {
-            if (_state.value.busy != null) return
+            if (_state.value.busy != null || System.nanoTime() < restsUntil) return
             _state.update { it.copy(busy = about, problem = null) }
             viewModelScope.launch {
                 val error = ask()
@@ -118,6 +124,7 @@ class ShopWatchesViewModel
             const val STARTING = "start"
             const val ALL = "all"
             private const val BAD_REQUEST = 400
+            private const val REST_NANOS = 1_000_000_000L
         }
     }
 
