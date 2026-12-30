@@ -255,7 +255,7 @@ async function householdPage(booking, given = null) {
     id: booking.id, status: booking.status, is_guest: !booking.household_user_id, contact: booking.household_user_id ? null : { name: booking.contact_name, email: booking.contact_email, email_text: links.masked(booking.contact_email),
       verified_text: booking.contact_verified_at ? `Verified ${rules.formatDay(DateTime.fromISO(booking.contact_verified_at, { zone: day.timezone }).toISODate())}` : null,
       can_change_email: !['cancelled', 'declined'].includes(booking.status), email_change: await links.pending(booking, day), link_text: await linkEnd.text(booking, day) },
-    day: { ...offer(day), status: day.status, crew: store.publicCrew(facts), share_url: brought.marked(shareUrl(day), 'neighbor'), can_share: ['open'].includes(day.status) && taking,
+    day: { ...offer(day), status: day.status, crew: store.publicCrew(facts), share_url: brought.marked(shareUrl(day), 'neighbor'), can_share: ['open'].includes(day.status) && taking && !pilot.takesNone(day),
       // Whether it goes ahead, as the invitation says it: what a home that reserved can still help with.
       card: forming ? commitmentCard(day, rowsOf.get(String(day.id)) || []) : null, standing: forming ? publicly.standing(day, rowsOf.get(String(day.id)) || []) : null },
     state: words.household(booking, day, crewName, { closing: !open, paid }),
@@ -506,7 +506,7 @@ async function crewDay(dayId, userId) {
     routes: (await Promise.all(dates.map((date) => routeOn(date, rows, homeOf, day, bookings.isTaking(day) ? null : walk && walk.open)))).filter((r, i) => r.total || r.off_route.length || (i === 0 && !answers.length)),
     rain: answers.length ? { ...datesView(day.proposed_dates, day), accepted: answers.filter((b) => b.new_date_choice && b.new_date_choice.date !== 'cancel').length, waiting: answers.filter((b) => b.status === 'new_dates').length,
       declined: answers.filter((b) => b.status === 'cancelled').length } : null,
-    can: { confirm_early: reader.canEdit && day.status === 'open' && !day.confirmed_at && taken > 0, open: reader.canEdit && pilot.mayOpen(routes, day) && ['draft', 'declined', 'awaiting_crew'].includes(day.status),
+    can: { confirm_early: reader.canEdit && day.status === 'open' && !day.confirmed_at && taken > 0, open: reader.canEdit && !off && pilot.mayOpen(routes, day) && ['draft', 'declined', 'awaiting_crew'].includes(day.status),
       // In the pilot rain moves a day only to the rain date it has (./pilot.js); one home by itself can always be offered another day.
       move: reader.canEdit && Boolean(day.confirmed_at) && (!pilot.binds(day) || Boolean(day.pilot?.rain_date)) && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at), message_all: reader.canEdit && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status)),
       cancel: reader.canEdit && !off && Boolean(words.callOff(day, rows)), repeat: reader.canEdit && ['done', 'cancelled', 'open', 'in_progress'].includes(day.status), share: ['open'].includes(day.status) && !off },
