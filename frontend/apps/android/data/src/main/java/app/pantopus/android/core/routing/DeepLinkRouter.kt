@@ -1452,9 +1452,9 @@ object DeepLinkRouter {
 
     /** `business(es)/:id/crew-days/:groupId`; null for any other page of a business. */
     private fun businessOldCrewDay(segments: List<String>): Destination? {
-        val businessId = segments.getOrNull(1)?.takeIf(MAIL_UUID::matches)
-        val groupId = segments.getOrNull(CREW_DAY_ID_AT - 1)?.takeIf(MAIL_UUID::matches)
-        if (segments.size != CREW_DAY_ID_AT || segments[2] != "crew-days" || businessId == null || groupId == null) return null
+        if (segments.size != CREW_DAY_ID_AT || segments[2] != "crew-days") return null
+        val businessId = segments[1].takeIf(MAIL_UUID::matches) ?: return null
+        val groupId = segments[CREW_DAY_ID_AT - 1].takeIf(MAIL_UUID::matches) ?: return null
         return Destination.DispatchCrewDay(businessId.lowercase(), groupId.lowercase())
     }
 
