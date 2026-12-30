@@ -59,6 +59,14 @@ open class CrewDaysRepository
     ) {
         open suspend fun invitation(code: String): NetworkResult<CrewDayOfferDto> = crewDayCall { api.invitation(code) }
 
+        private var askReads = false
+
+        /** A yes holds as long as the app runs; a no is asked again, since the server may be newer by then. */
+        open suspend fun askReadsCrewDays(): Boolean {
+            if (!askReads) askReads = (crewDayCall { api.askReads() } as? NetworkResult.Success)?.data?.crewDayReads == 1
+            return askReads
+        }
+
         /** Never fails the page: only a count for the crew. */
         open suspend fun opened(code: String) {
             crewDayCall { counting.opened(code) }
