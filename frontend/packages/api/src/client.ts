@@ -6,6 +6,7 @@
 
 import { API_BASE_URL } from '@pantopus/utils';
 import { PROFILE_PARTS, PROFILE_PARTS_HEADER } from './endpoints/profileParts';
+import { noteMarks } from './endpoints/shownMarks';
 import {
   HttpError,
   buildFullPath,
@@ -844,6 +845,7 @@ export async function refreshAuthSession(options?: { trigger?: string }): Promis
 
 function handleResponse<T>(response: HttpResponse<T>): HttpResponse<T> {
   if (requestSessionChanged(response.config)) throw sessionChangedError();
+  noteMarks(response.config.url || '', response.data);
   if (isDev && !isPrivateRequest(response.config.url)) {
     console.info('[API response]', {
       status: response.status,
