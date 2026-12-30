@@ -77,6 +77,14 @@ struct CrewDayOffersView: View {
         if request.offers.isEmpty {
             CrewDayPanel { CrewDayWords(text: "No offers right now. We tell you when a crew sends one.") }.crewDaySection(.leading, 1)
         }
+        if canReserve(request), request.offers.filter({ $0.can?.reserve == true }).count > 1 {
+            CrewDayPanel(title: "Don't want to wait for one crew?") {
+                CrewDayWords(text: "Say which of these days are fine, and Pantopus puts you with one of them.", isQuiet: true)
+                GhostButton(title: "Let Pantopus match me") { open(.crewDay(.reservation(requestId: request.id))) }
+                    .accessibilityIdentifier("crewDay.offers.match")
+            }
+            .crewDaySection(.leading, 1)
+        }
         let running = request.offers.filter { $0.openDay == nil }
         if request.pool != nil, !openDays.isEmpty {
             cards(openDays, of: request, isClosed: false, from: 2)
@@ -91,11 +99,17 @@ struct CrewDayOffersView: View {
         }
     }
 
+    /// One reservation at a time: while one stands, nothing else is offered for reserving.
+    private func canReserve(_ request: CrewDayRequestDTO) -> Bool {
+        request.reservation == nil || request.reservation?.status == "ended"
+    }
+
     private func cards(_ offers: [CrewDayProposalDTO], of request: CrewDayRequestDTO, isClosed: Bool, from order: Int) -> some View {
         ForEach(Array(offers.enumerated()), id: \.element.id) { index, offer in
             CrewDayOfferCard(
                 offer: offer,
                 model: model,
+                requestId: canReserve(request) ? request.id : nil,
                 isClosed: isClosed,
                 isPooled: request.pool != nil,
                 open: open
@@ -109,6 +123,8 @@ struct CrewDayOffersView: View {
 private struct CrewDayOfferCard: View {
     let offer: CrewDayProposalDTO
     let model: CrewDayRequestModel
+    /// Nil while nothing can be reserved here.
+    let requestId: String?
     /// New paid bookings are closed: no crew can be asked now, and the page says so.
     let isClosed: Bool
     let isPooled: Bool
@@ -139,6 +155,11 @@ private struct CrewDayOfferCard: View {
             if let note = offer.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
             if let prep = offer.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
             if !offer.fitsMyHome { CrewDayQuietLine(icon: .info, text: "This day doesn't reach your home, or isn't in a month you chose.") }
+            if let requestId, offer.can?.reserve == true {
+                GhostButton(title: "Reserve") { open(.crewDay(.reservation(requestId: requestId, offerId: offer.id))) }
+                    .accessibilityLabel("Reserve \(name), \(offer.dateText)")
+                    .accessibilityIdentifier("crewDay.offer.reserve")
+            }
             if isPooled {
                 CrewDayWorksForMe(offer: offer, model: model, open: open)
             } else {

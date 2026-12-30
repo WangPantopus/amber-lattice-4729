@@ -299,11 +299,13 @@ struct CrewDaysTabView: View {
 
     /// This crew's offer to the street, and what it can still do about it.
     private func mine(_ offer: CrewDayProposalDTO, askedAgain: Bool) -> some View {
-        CrewDayStateCard(
+        let group = askedAgain ? nil : offer.group
+        return CrewDayStateCard(
             tone: offer.status == "chosen" && !offer.waitsForPantopus ? "warn" : ["pending", "chosen"]
                 .contains(offer.status) ? "info" : "neutral",
-            title: askedAgain ? "They ask if you're still free" : offer.title ?? "Your offer",
-            words: askedAgain ? "Your offer ended. A new one says yes." : offer.text ?? ""
+            title: askedAgain ? "They ask if you're still free" : group?.title ?? offer.title ?? "Your offer",
+            words: askedAgain ? "Your offer ended. A new one says yes." : group?.text ?? offer.text ?? "",
+            deadline: group.flatMap { $0.short?.untilText ?? $0.answerByText }
         ) {
             CrewDayWords(text: "\(offer.dateText), \(offer.windowText)", isQuiet: true)
             if let fits = offer.fitsText, !fits.isEmpty { CrewDayQuietLine(icon: .users, text: fits) }
@@ -313,9 +315,10 @@ struct CrewDaysTabView: View {
                     text: offer.worksText ?? "You read it here once several homes with a listed price say this works."
                 )
             }
+            if let reserved = offer.reservedText, !reserved.isEmpty { CrewDayQuietLine(icon: .users, text: reserved) }
             if let text = offer.openText, !text.isEmpty { CrewDayQuietLine(icon: .info, text: text) }
             let check: @MainActor () -> Void = { open(.crewDay(.calendarCheck(businessId: model.businessId, offerId: offer.id))) }
-            if offer.can?.confirm == true || (offer.canOpen && offer.isEnough) {
+            if offer.can?.confirm == true || group != nil || (offer.canOpen && offer.isEnough) {
                 PrimaryButton(title: offer.canOpen ? "Open this day" : "Check your calendar") { check() }
                     .accessibilityIdentifier("crewDay.street.check")
             } else if offer.canOpen {

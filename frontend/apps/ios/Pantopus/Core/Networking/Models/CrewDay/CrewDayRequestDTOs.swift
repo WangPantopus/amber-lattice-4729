@@ -53,6 +53,19 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
         @Kept var text: String
     }
 
+    /// This home's reservation, for the card on the page; its own page has the rest.
+    struct Reservation: Decodable, Hashable {
+        @Kept var status: String
+        @Kept var title: String
+        @KeptPart var text: String?
+        @KeptPart var bookingId: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case status, title, text
+            case bookingId = "booking_id"
+        }
+    }
+
     /// A street that shares its offers: nobody chooses for the others, and it isn't over when one day opens.
     struct Pool: Decodable, Hashable {
         @Kept var text: String
@@ -66,6 +79,7 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
     @Kept var statusText: String
     /// Nil wherever a request works as it always did.
     @KeptPart var pool: Pool?
+    @KeptPart var reservation: Reservation?
     @KeptPart var lastNo: LastNo?
     /// The best first; empty when there is nothing, or an offer fits.
     @KeptList var alternatives: [Alternative]
@@ -87,7 +101,7 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
     @KeptPart var can: Can?
 
     private enum CodingKeys: String, CodingKey {
-        case id, service, status, crew, offer, months, fit, neighbors, offers, steps, joined, can, alternatives, pool
+        case id, service, status, crew, offer, months, fit, neighbors, offers, steps, joined, can, alternatives, pool, reservation
         case nextWord = "next_word"
         case serviceLabel = "service_label"
         case streetLabel = "street_label"
@@ -156,9 +170,10 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
         }
     }
 
-    /// A home's: works, choose, recommend, change_mind, ask_again. A crew's: withdraw, confirm, decline.
+    /// A home's: works, reserve, choose, recommend, change_mind, ask_again. A crew's: withdraw, confirm, decline.
     struct Can: Decodable, Hashable {
         @Kept var works: Bool
+        @Kept var reserve: Bool
         @Kept var choose: Bool
         @Kept var recommend: Bool
         @Kept var changeMind: Bool
@@ -168,7 +183,7 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
         @Kept var decline: Bool
 
         private enum CodingKeys: String, CodingKey {
-            case works, choose, recommend, withdraw, confirm, decline
+            case works, reserve, choose, recommend, withdraw, confirm, decline
             case changeMind = "change_mind"
             case askAgain = "ask_again"
         }
@@ -214,6 +229,9 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
     @KeptPart var worksText: String?
     /// Enough homes said so for its own minimum.
     @Kept var isEnough: Bool
+    /// "2+ homes have reserved", and the group that is with this crew now.
+    @KeptPart var reservedText: String?
+    @KeptPart var group: CrewDayGroupDTO?
     @Kept var canOpen: Bool
     @KeptPart var openText: String?
     /// To its own crew: where it stands, and the day it became.
@@ -222,8 +240,9 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
     @KeptPart var crewDayId: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, status, crew, included, excluded, note, can, title, text, works
+        case id, status, crew, included, excluded, note, can, title, text, works, group
         case bookingOpen = "booking_open"
+        case reservedText = "reserved_text"
         case bookingText = "booking_text"
         case openDay = "open_day"
         case isPooled = "pooled"
@@ -251,6 +270,65 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
         case chooseText = "choose_text"
         case askedAgain = "asked_again"
         case crewDayId = "crew_day_id"
+    }
+}
+
+/// The homes that reserved and are with a crew for its yes. No name and no address before the day is open.
+struct CrewDayGroupDTO: Decodable, Hashable {
+    struct Work: Decodable, Hashable {
+        @Kept var label: String
+        @Kept var homes: Int
+    }
+
+    struct Short: Decodable, Hashable {
+        @KeptPart var untilText: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case untilText = "until_text"
+        }
+    }
+
+    struct Can: Decodable, Hashable {
+        @Kept var accept: Bool
+        /// Come although too few are left.
+        @Kept var guarantee: Bool
+        @Kept var decline: Bool
+    }
+
+    /// `checking`, or `short` once a home left and nobody took its place.
+    @Kept var state: String
+    @Kept var title: String
+    @KeptPart var text: String?
+    @KeptPart var changedText: String?
+    @Kept var stops: Int
+    @KeptPart var minutesText: String?
+    @KeptList var work: [Work]
+    @Kept var totalCents: Int
+    @KeptPart var netText: String?
+    @KeptPart var answerByText: String?
+    @KeptPart var short: Short?
+    @KeptPart var can: Can?
+
+    private enum CodingKeys: String, CodingKey {
+        case state, title, text, stops, work, short, can
+        case changedText = "changed_text"
+        case minutesText = "minutes_text"
+        case totalCents = "total_cents"
+        case netText = "net_text"
+        case answerByText = "answer_by_text"
+    }
+}
+
+/// The crew's yes to an offer. With a group it names what it just read, so nobody says yes to one that changed meanwhile.
+struct CrewDayOfferYesBody: Encodable {
+    let discoverable: Bool
+    var stops: Int?
+    var totalCents: Int?
+    var guarantee: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case discoverable, stops, guarantee
+        case totalCents = "total_cents"
     }
 }
 

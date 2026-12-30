@@ -30,7 +30,7 @@ final class CrewDayCardFlow {
         problem = nil
         defer { isWorking = false }
         do {
-            guard let setup = try await card(for: visitId) else { return nil }
+            guard let setup = try await card(CrewDayEndpoints.cardSetup(visit: visitId)) else { return nil }
             let answer = try await send(setup)
             saved = nil
             return try await finish(answer, visitId: visitId)
@@ -52,9 +52,23 @@ final class CrewDayCardFlow {
         saved = nil
     }
 
-    private func card(for visitId: String) async throws -> String? {
+    /// Only saves a card and answers its setup: nothing is held with it. Nil when it wasn't saved.
+    func save(_ setup: Endpoint) async -> String? {
+        guard !isWorking else { return nil }
+        isWorking = true
+        problem = nil
+        defer { isWorking = false }
+        do {
+            return try await card(setup)
+        } catch {
+            problem = CrewDayErrors.message(error)
+            return nil
+        }
+    }
+
+    private func card(_ endpoint: Endpoint) async throws -> String? {
         if let saved { return saved }
-        let setup: CrewDayCardSetupDTO = try await APIClient.shared.request(CrewDayEndpoints.cardSetup(visit: visitId))
+        let setup: CrewDayCardSetupDTO = try await APIClient.shared.request(endpoint)
         let outcome = await sheet.presentAddCard(
             setupIntentClientSecret: setup.clientSecret,
             // "For this visit only": a card kept for another visit, or the one just declined, is never offered here.

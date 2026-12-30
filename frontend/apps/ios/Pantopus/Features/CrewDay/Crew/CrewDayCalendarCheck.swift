@@ -32,20 +32,26 @@ final class CrewDayCalendarCheckModel {
     }
 
     /// The crew's yes; answers the day it opened.
-    func confirm(discoverable: Bool) async -> String? {
+    func confirm(discoverable: Bool, group: CrewDayGroupDTO? = nil) async -> String? {
         guard busy == nil else { return nil }
         busy = "confirm"
         problem = nil
         do {
             let answer: CrewDayDetailAnswer = try await APIClient.shared.request(
-                CrewDayCrewEndpoints.confirm(offer: offerId, discoverable: discoverable)
+                CrewDayCrewEndpoints.confirm(offer: offerId, CrewDayOfferYesBody(
+                    discoverable: discoverable,
+                    stops: group?.stops,
+                    totalCents: group?.totalCents,
+                    guarantee: group?.can?.guarantee == true ? true : nil
+                ))
             )
             busy = nil
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             return answer.crewDay.id
         } catch {
             busy = nil
-            problem = CrewDayErrors.message(error)
+            problem = CrewDayErrors.code(error) == "GROUP_CHANGED"
+                ? "The group changed while you looked. This is how it stands now." : CrewDayErrors.message(error)
             // Nothing opened; what changed meanwhile shows under the reason.
             await load()
             return nil
@@ -90,7 +96,7 @@ struct CrewDayCalendarCheckView: View {
             ContentDetailTopBar(title: "Check your calendar", onBack: onBack, action: nil, scalesType: true)
             if let check = model.phase.value {
                 CrewDayColumns(onRefresh: model.load) { sections(check) }
-                if check.offer.can?.confirm == true || opens(check) { dock(check) }
+                if check.offer.can?.confirm == true || opens(check) || check.offer.group != nil { dock(check) }
             } else {
                 CrewDayPhaseNote(phase: model.phase, gone: "This offer isn't here any more") { await model.load() }
             }
@@ -109,12 +115,13 @@ struct CrewDayCalendarCheckView: View {
     @ViewBuilder
     private func sections(_ check: CrewDayCalendarCheckDTO) -> some View {
         let offer = check.offer
-        CrewDayStateCard(
+        if let group = offer.group { CrewDayGroupCard(group: group).crewDaySection(.leading, 0) } else { CrewDayStateCard(
             tone: check.canConfirm || offer.waitsForPantopus ? "info" : "warn",
             title: offer.title ?? "They chose you",
             words: offer.text ?? "The day isn't open and nobody is booked."
         )
         .crewDaySection(.leading, 0)
+        }
         // A yes whose answer was lost on the way: the day is there all the same.
         if let dayId = offer.crewDayId {
             PrimaryButton(title: "Open your Crew Day") { open(.replacing(.crewDay(businessId: businessId, dayId: dayId))) }
@@ -137,7 +144,7 @@ struct CrewDayCalendarCheckView: View {
             CrewDayRows(rows: rows(of: offer))
         }
         .crewDaySection(.trailing, 2)
-        if check.canConfirm {
+        if check.canConfirm, offer.group == nil {
             CrewDayChoice(
                 title: "Also show it to people nearby on Pantopus",
                 detail: "The homes that asked hear about it either way.",
@@ -156,6 +163,30 @@ struct CrewDayCalendarCheckView: View {
     /// A crew that was chosen and is free, or one whose shared offer runs and has no job in its way.
     private func opens(_ check: CrewDayCalendarCheckDTO) -> Bool {
         check.canConfirm || (check.offer.canOpen && check.clash == nil)
+    }
+
+    /// A yes to the group that is on the page, or to coming although too few are left.
+    @ViewBuilder
+    private func groupButtons(_ group: CrewDayGroupDTO) -> some View {
+        if group.can?.accept == true || group.can?.guarantee == true {
+            CrewDayWords(
+                text: "Saying yes opens the day with these homes on it. Their cards are held 24 to 48 hours before.",
+                isQuiet: true
+            )
+            PrimaryButton(
+                title: group.can?.accept == true ? "Yes, I come" : "Come for \(group.stops) all the same",
+                isLoading: model.busy == "confirm",
+                isEnabled: model.busy == nil
+            ) {
+                guard let dayId = await model.confirm(discoverable: false, group: group) else { return }
+                open(.replacing(.crewDay(businessId: businessId, dayId: dayId)))
+            }
+            .accessibilityIdentifier("crewDay.group.accept")
+        }
+        if group.can?.decline == true {
+            GhostButton(title: group.state == "short" ? "Let it go" : "I can't come", isEnabled: model.busy == nil) { isDeclining = true }
+                .accessibilityIdentifier("crewDay.calendarCheck.decline")
+        }
     }
 
     private func rows(of offer: CrewDayProposalDTO) -> [CrewDayRows.Row] {
@@ -177,7 +208,9 @@ struct CrewDayCalendarCheckView: View {
                 )
             }
             CrewDayProblemNote(text: model.problem)
-            if opens(check) {
+            if let group = check.offer.group {
+                groupButtons(group)
+            } else if opens(check) {
                 PrimaryButton(
                     title: check.offer.can?.confirm == true ? "We're free. Open the day" : "Open this day",
                     isLoading: model.busy == "confirm",

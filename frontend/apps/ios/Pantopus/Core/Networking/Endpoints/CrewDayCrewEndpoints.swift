@@ -280,8 +280,8 @@ enum CrewDayCrewEndpoints {
     }
 
     /// The crew's yes: only now a day opens, at the terms it offered.
-    static func confirm(offer id: String, discoverable: Bool) -> Endpoint {
-        Endpoint(method: .post, path: "\(base)/offers/\(id)/confirm", body: ["discoverable": discoverable], timeout: 45)
+    static func confirm(offer id: String, _ body: CrewDayOfferYesBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/offers/\(id)/confirm", body: body, timeout: 45)
     }
 
     static func decline(offer id: String, note: String) -> Endpoint {

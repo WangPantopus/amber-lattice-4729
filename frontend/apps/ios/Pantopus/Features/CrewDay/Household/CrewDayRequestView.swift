@@ -77,6 +77,7 @@ struct CrewDayRequestView: View {
             }
             .crewDaySection(.leading, 1)
         }
+        if let reservation = request.reservation { reserved(reservation, request.id).crewDaySection(.leading, 1) }
         next(request).crewDaySection(.leading, 2)
         if !request.otherWays.isEmpty {
             CrewDayOtherWays(request: request, model: model, open: open).crewDaySection(.leading, 2)
@@ -109,6 +110,18 @@ struct CrewDayRequestView: View {
     private func openDay(_ request: CrewDayRequestDTO) -> CrewDayProposalDTO? {
         let opened = request.offers.filter { $0.openDay != nil }
         return opened.first { $0.openDay?.bookingId == nil } ?? opened.first
+    }
+
+    private func reserved(_ reservation: CrewDayRequestDTO.Reservation, _ requestId: String) -> some View {
+        CrewDayStateCard(tone: reservation.bookingId == nil ? "info" : "good", title: reservation.title, words: reservation.text) {
+            if let visit = reservation.bookingId {
+                PrimaryButton(title: "Open my visit") { open(.crewDay(.visit(id: visit))) }
+                    .accessibilityIdentifier("crewDay.request.visit")
+            } else {
+                GhostButton(title: "See your reservation") { open(.crewDay(.reservation(requestId: requestId))) }
+                    .accessibilityIdentifier("crewDay.request.reservation")
+            }
+        }
     }
 
     private func live(_ request: CrewDayRequestDTO) -> [CrewDayProposalDTO] {
