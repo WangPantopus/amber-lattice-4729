@@ -8,6 +8,7 @@
 
 const { createHash } = require('node:crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const { releasedGig } = require('../gigSides');
 const gigBidList = require('../gigBidList');
 const gigPriceRules = require('../gigPriceRules');
 const gigEligibility = require('../gigEligibility');
@@ -310,7 +311,7 @@ const countWords = (gig, count, now, zone) => {
 };
 
 async function readGig(gigId) {
-  const { data: gig, error } = await supabaseAdmin.from('Gig').select(GIG_FIELDS).eq('id', gigId).maybeSingle();
+  const { data: gig, error } = await releasedGig(gigId, GIG_FIELDS);
   if (error && error.code !== '22P02') throw new Error(`Task read failed: ${error.message}`);
   if (!gig) throw new DealError(404, 'GIG_NOT_FOUND', 'Gig not found');
   return gig;

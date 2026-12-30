@@ -9,7 +9,7 @@
  *  - The code is not in the database: it is worked out here from the order, `pickup_code_version` and the server's key. So nothing the shop's
  *    team can read has it, and no notice, email or log line does either. The buyer's own page shows it once the order is ready.
  *  - Five wrong tries close the order's handover for 15 minutes (hand_over_business_order counts them under the row lock).
- *  - A new code ends the one before. The buyer asks for it on their order; the 15 minutes go on all the same.
+ *  - A new code ends the one before. The buyer may ask for one, and Pantopus support too (routes/adminOrders.js); the 15 minutes go on all the same.
  *  - Money taken at the counter is recorded on its own, once, before the handover (record_counter_payment). Pantopus moves none of it.
  */
 
