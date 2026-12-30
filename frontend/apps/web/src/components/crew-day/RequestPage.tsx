@@ -198,6 +198,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
             <section className="space-y-3" aria-labelledby="crew-day-pool">
               <h2 id="crew-day-pool" className="text-lg font-bold text-app-text">{openDays.length ? 'Other days on your street' : 'Which days work for you?'}</h2>
               <p className="text-sm leading-5 text-app-text-secondary">Say yes to as many as you like. {request.pool?.text} A yes books nothing, holds nothing on a card and costs nothing. When a crew opens its day, you confirm the day, the work and the total yourself.{saidYes ? ' Star the one you like best: it is a wish, not a promise.' : ''}</p>
+              <OffersBeside beside={request.beside} />
               <PoolOffers offers={running} busy={busy} onWorks={works} onFirst={first} />
             </section>
           )}
