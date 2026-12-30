@@ -44,6 +44,8 @@ const pickupCode = require('./pickupCode');
 const views = require('./orderViews');
 const events = require('./orderEvents');
 const slots = require('./pickupSlots');
+const batches = require('./batch');
+const storefront = require('./storefront');
 const { locationZone } = require('../scheduling/businessHours');
 const tender = require('./orderTender');
 const { payWords } = require('./payWords');
@@ -267,17 +269,21 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
   ]);
   const warnings = [...store, ...buyer];
   if (priced.outOfStock.length) {
-    warnings.push({ status: 409, code: 'OUT_OF_STOCK', message: 'Some of your bag just sold out.', details: { items: priced.outOfStock } });
+    warnings.push({ status: 409, code: 'OUT_OF_STOCK', message: soldOutWords(priced.outOfStock), details: { items: priced.outOfStock } });
   }
   // A later pickup time: whether it can still be had (and is not full). The shop being closed now is no refusal then.
   let slot = null;
   let closedNow = false;
   if (want) {
-    const found = await slots.check({ businessUserId, settings: ctx.settings, location, want, prepMinutes: priced.prepMinutes });
+    const found = await slots.check({ businessUserId, settings: ctx.settings, location, want, prepMinutes: priced.prepMinutes, window: priced.window });
     slot = found.slot || null;
     if (found.refusal) warnings.push(found.refusal);
     else if (await slots.isFull({ businessUserId, settings: ctx.settings, location, slot })) warnings.push(slots.SLOT_FULL);
     closedNow = (await openNow(location)) === false;
+  } else {
+    // A batch is picked up in its own window: "as soon as possible" only while that lasts.
+    const refusal = batches.nowRefusal(priced.window, priced.prepMinutes, { later: settingsOf.scheduleView(ctx.settings).scheduled_pickup_enabled });
+    if (refusal) warnings.push(refusal);
   }
   const prepaidOpen = ctx.settings.prepaid_enabled && ctx.payoutReady;
   if (mode === 'prepaid' && !prepaidOpen) warnings.push(CANNOT_RECEIVE);
@@ -290,6 +296,8 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     scheduled_for_at: slot ? slot.scheduled_for_at : null,
     pickup_window_end_at: slot ? slot.pickup_window_end_at : null,
     scheduled_pickup_text: slot ? slot.text : null,
+    // Only for a bag with a batch in it: when all of it can be picked up, and until when it can be ordered.
+    ...(priced.window ? { pickup_window: windowView(priced.window) } : {}),
     estimated_prep_minutes: priced.prepMinutes,
     pickup_instructions: ctx.settings.pickup_instructions,
     payment_mode: mode,
@@ -331,6 +339,12 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     warnings: warnings.map((w) => ({ code: w.code, message: w.message, ...(w.details ? { details: w.details } : {}) })),
   };
 }
+
+/** "Some of your bag just sold out.", or, where all of that is a batch that is over, what became of it. */
+const soldOutWords = (items) => (items.every((item) => item.closed) ? items.map((item) => item.closed).join(' ') : 'Some of your bag just sold out.');
+
+const windowView = (window) => ({ from: window.clash ? null : window.from, until: window.clash ? null : window.until, order_until: window.order_until, timezone: window.tz,
+  text: window.clash ? null : batches.windowText(window), items: window.items.map(({ id, name, text }) => ({ catalog_item_id: id, name, pickup_text: text })) });
 
 /**
  * For a bag that came from Pantopus's own suggestion (`way_in: "assistant"`, 14-ordering-contract.md, section 5): until when it
@@ -601,7 +615,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
 
   const priced = await pricing.price({ businessUserId, settings: ctx.settings, body, viewer, paymentMode: mode, network, locationId: location?.id || null,
     cardOrders: settingsOf.takesCardOrders(ctx) });
-  if (priced.outOfStock.length) throw fail(409, 'OUT_OF_STOCK', 'Some of your bag just sold out.', { details: { items: priced.outOfStock } });
+  if (priced.outOfStock.length) throw fail(409, 'OUT_OF_STOCK', soldOutWords(priced.outOfStock), { details: { items: priced.outOfStock } });
   if (priced.coupon && !priced.coupon.applied) {
     throw fail(409, 'COUPON_INVALID', priced.coupon.error, { details: { reason: priced.coupon.reason } });
   }
@@ -609,9 +623,12 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   // is the database's to say, as the order is placed (SLOT_FULL below).
   let slot = null;
   if (want) {
-    const found = await slots.check({ businessUserId, settings: ctx.settings, location, want, prepMinutes: priced.prepMinutes });
+    const found = await slots.check({ businessUserId, settings: ctx.settings, location, want, prepMinutes: priced.prepMinutes, window: priced.window });
     if (found.refusal) throw refusalError(found.refusal);
     slot = found.slot;
+  } else {
+    const refusal = batches.nowRefusal(priced.window, priced.prepMinutes, { later: settingsOf.scheduleView(ctx.settings).scheduled_pickup_enabled });
+    if (refusal) throw refusalError(refusal);
   }
   try {
     // A reward or a gift card the buyer asked for that can't be used: nothing is placed.
@@ -1184,9 +1201,34 @@ async function cancelPaid(order, words, actorId) {
     ended = (noted.ok && noted.order) || moved.order;
   }
   // What a gift card paid of it goes back on the gift card, and its reward to the buyer's punch card.
-  const restBack = await tender.settleClosed(ended);
-  await events.closed(ended, { by: 'business', settled: { card: 'refunded', restBack } }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
+  const { giftBack, reward } = await tender.settleClosedParts(ended);
+  await events.closed(ended, { by: 'business', settled: { card: 'refunded', giftBack, reward } }).catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
   return ended;
+}
+
+const ENDED_NOTICE = { declined: 'order_declined', expired: 'order_expired', cancelled: 'order_cancelled' };
+
+/**
+ * Orders of the last hour that ended by the shop or by the clock without the buyer having heard: the server stopped between the two. Told now, by
+ * the same steps, with what is known by now of their money. The notice has a key of its own, so nobody hears twice. Not a guest: their email has none.
+ * Answers how many were told.
+ */
+async function sweepUntoldEnds({ now = Date.now() } = {}) {
+  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').in('status', Object.keys(ENDED_NOTICE)).not('placed_at', 'is', null).not('customer_user_id', 'is', null)
+    .gte('closed_at', new Date(now - 60 * 60 * 1000).toISOString()).lte('closed_at', new Date(now - 2 * 60 * 1000).toISOString()).order('closed_at').limit(200);
+  if (error) throw new Error(error.message);
+  // One the buyer called off tells nobody but the shop; one that a refund ended has the refund's own notice.
+  const heard = (data || []).filter((order) => order.status !== 'cancelled' || (order.accepted_at && order.decline_reason !== 'Refunded'));
+  if (!heard.length) return 0;
+  const keyOf = (order) => `${ENDED_NOTICE[order.status]}:${order.id}`;
+  const told = new Set((await shared.readByIds(heard.map(keyOf), (some) => supabaseAdmin.from('Notification').select('idempotency_key').in('idempotency_key', some))).map((row) => row.idempotency_key));
+  const untold = heard.filter((order) => !told.has(keyOf(order)));
+  for (const order of untold) {
+    // eslint-disable-next-line no-await-in-loop -- few, and each settles its money first
+    await events.closed(order, { by: order.status === 'expired' ? 'timeout' : 'business', settled: await payments.settleEnded(order) })
+      .catch((err) => logger.warn('businessOrders.close_events_skipped', { orderId: order.id, error: err.message }));
+  }
+  return untold.length;
 }
 
 /** The buyer calls off their own order, only before the business accepts it. */
@@ -1514,7 +1556,7 @@ const lowStock = (item) => item.track_inventory === true && Number.isSafeInteger
 async function quickOptionToggle(businessUserId, itemId, { option, in_stock: here }, actorId) {
   const { group_id: groupId, option_id: optionId } = option || {};
   if (typeof groupId !== 'string' || typeof optionId !== 'string') throw invalid('option', 'Choose which one is sold out.');
-  for (let tries = 0; tries < 4; tries += 1) {
+  for (let tries = 0; tries < 8; tries += 1) {
     // eslint-disable-next-line no-await-in-loop -- again only when somebody changed the item in between
     const { data: item, error } = await supabaseAdmin.from('BusinessCatalogItem').select(STOCK_COLUMNS)
       .eq('id', itemId).eq('business_user_id', businessUserId).neq('status', 'archived').maybeSingle();
@@ -1550,7 +1592,7 @@ async function quickOptionToggle(businessUserId, itemId, { option, in_stock: her
  * The one-tap sold out / back in stock switch of the order screen (addendum O8). Answers the item as the team sees it. With `option`
  * ({ group_id, option_id }), one of its options instead of the whole item.
  */
-async function quickStockToggle(businessUserId, itemId, body, actorId) {
+async function quickStockToggle(businessUserId, itemId, body, actorId, tries = 0) {
   if (!UUID.test(String(itemId || ''))) throw notFound();
   if (typeof body?.in_stock !== 'boolean') throw invalid('in_stock', 'Choose in stock or sold out.');
   if (body.option) return quickOptionToggle(businessUserId, itemId, body, actorId);
@@ -1560,9 +1602,13 @@ async function quickStockToggle(businessUserId, itemId, body, actorId) {
     throw invalid('stock_quantity', 'Enter how many you have, 0 to 100,000.');
   }
   const { data: item, error } = await supabaseAdmin.from('BusinessCatalogItem')
-    .select('id, track_inventory, stock_quantity, in_stock, modifiers').eq('id', itemId).eq('business_user_id', businessUserId).neq('status', 'archived').maybeSingle();
+    .select('id, track_inventory, stock_quantity, in_stock, modifiers, details, updated_at').eq('id', itemId).eq('business_user_id', businessUserId).neq('status', 'archived').maybeSingle();
   if (error) throw unavailable();
   if (!item) throw notFound();
+  // A batch is so many: back in stock, somebody has to say how many.
+  if (batches.stateOf(item) === 'open' && body.in_stock && (count === null || (!hasCount && !(item.stock_quantity > 0)))) {
+    throw invalid('stock_quantity', 'This is offered as a batch. Enter how many are left.');
+  }
   const next = { in_stock: body.in_stock, updated_at: new Date().toISOString() };
   if (hasCount && count === null) Object.assign(next, { track_inventory: false, stock_quantity: null });
   else if (hasCount) Object.assign(next, { track_inventory: true, stock_quantity: count, in_stock: count > 0 && body.in_stock });
@@ -1571,9 +1617,11 @@ async function quickStockToggle(businessUserId, itemId, body, actorId) {
   if (body.in_stock && nothingToChoose(item.modifiers)) {
     next.modifiers = item.modifiers.map((group) => (nothingToChoose([group]) ? { ...group, options: group.options.map(({ sold_out: _was, ...one }) => one) } : group));
   }
-  const { data: saved, error: saveError } = await supabaseAdmin.from('BusinessCatalogItem').update(next)
-    .eq('id', itemId).eq('business_user_id', businessUserId)
-    .select(STOCK_COLUMNS).maybeSingle();
+  let write = supabaseAdmin.from('BusinessCatalogItem').update(next).eq('id', itemId).eq('business_user_id', businessUserId);
+  // Its options are written with it only as they were read: a size somebody marked in between is looked at again.
+  if (next.modifiers) write = write.eq('updated_at', item.updated_at);
+  const { data: saved, error: saveError } = await write.select(STOCK_COLUMNS).maybeSingle();
+  if (!saveError && !saved && next.modifiers && tries < 5) return quickStockToggle(businessUserId, itemId, body, actorId, tries + 1);
   if (saveError || !saved) throw unavailable("We couldn't save that. Please try again.");
   await require('../businessActing').audit({ businessUserId, actorUserId: actorId, action: saved.in_stock ? 'catalog.back_in_stock' : 'catalog.sold_out',
     targetType: 'BusinessCatalogItem', targetId: itemId, metadata: {} }).catch(() => null);
@@ -1731,16 +1779,37 @@ async function viewForBuyer(order, { giftCards = false, viewerId = null } = {}) 
 
 // ── Pickup times ─────────────────────────────────────────────
 
+/** Whether an item can be ordered for pickup at this location now, by the rules pricing.price refuses it by. */
+function hadHere(item, locationId) {
+  const places = Array.isArray(item.available_at_location_ids) ? item.available_at_location_ids : [];
+  const batch = batches.batchOf(item);
+  return item.status === 'active' && item.is_orderable === true && storefront.inStock(item)
+    && (!locationId || ((!places.length || places.includes(locationId)) && (!batch || batch.place_id === locationId)));
+}
+
 /**
  * The later pickup times a published business offers (wire contract 4.2), for anyone. A business that offers none
- * (its choice, ordering off, paused, or no opening hours) answers the same object with no days.
+ * (its choice, ordering off, paused, or no opening hours) answers the same object with no days. `itemIds`: what is in the bag, for a batch
+ * among it: then only times that all of it can be picked up at, and none while something in it can't be ordered here, as pricing.price would say.
  */
-async function pickupSlots(businessUserId, { locationId = null, days = null, prepMinutes = null } = {}) {
+async function pickupSlots(businessUserId, { locationId = null, days = null, prepMinutes = null, itemIds = [] } = {}) {
   if (locationId !== null && !UUID.test(String(locationId))) throw invalid('location_id', "That pickup location isn't available.");
   const ctx = await context(businessUserId);
   if (!ctx.profile.is_published) throw notFound();
   const location = await pickupLocation(ctx, locationId);
-  return slots.list({ businessUserId, settings: ctx.settings, location, days, prepMinutes });
+  let [window, none, prep] = [null, false, prepMinutes];
+  if (itemIds.length) {
+    const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, name, status, is_orderable, in_stock, track_inventory, stock_quantity, modifiers, prep_minutes, available_at_location_ids, details')
+      .eq('business_user_id', businessUserId).in('id', itemIds);
+    if (error) throw unavailable();
+    const nowMs = Date.now();
+    const rows = data || [];
+    // A batch that is over has no window any more: without this, its bag would get the shop's ordinary times, or another batch's.
+    none = rows.length < new Set(itemIds.map((id) => String(id).toLowerCase())).size || rows.some((item) => !hadHere(item, location?.id));
+    window = batches.sharedWindow(rows, nowMs, ctx.settings.slot_interval_minutes);
+    prep = Math.max(prep || 0, ...rows.map((item) => item.prep_minutes || 0)) || null;
+  }
+  return slots.list({ businessUserId, settings: ctx.settings, location, days, prepMinutes: prep, window, none });
 }
 
 // ── The dashboard and Insights ───────────────────────────────
@@ -1855,6 +1924,7 @@ const REMIND_AFTER_MS = 2 * 60 * 1000;
  * Orders two minutes old that nobody answered: the team is told once more (and texted, where the business asked).
  * An order for a later pickup time may have been placed while the shop was closed, with until its next opening to be
  * answered: its reminder waits until the shop has been able to answer for two minutes, never the middle of the night.
+ * One that has to be answered before the shop opens (a batch of a shop closed until its pickup) is reminded of in its last hour.
  */
 async function sweepReminders({ limit = 50 } = {}) {
   const now = Date.now();
@@ -1872,7 +1942,7 @@ async function sweepReminders({ limit = 50 } = {}) {
       if (order.scheduled_for_at) {
         // Hours that couldn't be read just now are asked again on the next run: nobody is woken on a guess.
         const from = await slots.answerableFrom(order);
-        if (from !== null && now < from + REMIND_AFTER_MS) continue;
+        if (from !== null && now < from + REMIND_AFTER_MS && from + REMIND_AFTER_MS < Date.parse(order.accept_deadline_at)) continue;
       }
       // Marked first, by one conditional write, so two runs never remind twice.
       const { data: mine, error: markError } = await supabaseAdmin.from('BusinessOrder').update({ sms_reminder_sent_at: new Date().toISOString() })
@@ -1992,6 +2062,7 @@ async function sweepUnsettled({ limit = 50, now = Date.now() } = {}) {
       .catch((err) => { logger.warn('businessOrders.unsettled_sweep_failed', { older, error: err.message }); return 0; });
   }
   // Ended orders that carried a reward or a gift card are settled again too (a step that failed is finished now).
+  await sweepUntoldEnds().catch((err) => logger.warn('businessOrders.untold_ends_failed', { error: err.message }));
   await tender.sweepClosed().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
   await tender.sweepAccepted().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
   // And a sale that never reached the buyer's punch card (no gift card on the order, so nothing above finds it).
@@ -2078,6 +2149,7 @@ async function sweepStale({ limit = 50 } = {}) {
 }
 
 module.exports = {
+  sweepUntoldEnds,
   preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, handOver, counterPayment, newPickupCode, decline, buyerCancel, expire, cancelRefunded, refund,
   quickStockToggle, listForBusiness, viewForBusiness, orderOfBusiness, listMine, orderOfBuyer, orderOfReceipt, viewForBuyer, outlineForGuest, readOrder,
   dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepCoupons, sweepScheduledPrep, sweepStale, pickupSlots, context, lowStock,

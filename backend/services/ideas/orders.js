@@ -21,6 +21,7 @@ const storefrontItems = require('../storefrontItems');
 const { money, readByIds } = require('../businessMoney/shared');
 const { loadBusinessHours, locationZone, openWindows } = require('../scheduling/businessHours');
 const { dayAndTime, daysFrom, fullClock, inZone } = require('../ai/plainTimes');
+const batches = require('../businessCommerce/batch');
 const settingsOf = require('../businessCommerce/settings');
 const pickupSlots = require('../businessCommerce/pickupSlots');
 const { placeName } = require('../businessCommerce/soldAt');
@@ -55,7 +56,7 @@ const MAYBE_FOOD = new Set([...FOOD_LOOK, 'other']);
 // Refusals that are the shop's or the person's: nothing else there would do better.
 const WHOLE_SHOP = /^(STORE_|UNPUBLISHED|OWN_BUSINESS|BLOCKED)/;
 const ITEM_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, tags, modifiers, fulfillment_modes, prep_minutes, '
-  + 'available_at_location_ids, sort_order, in_stock, track_inventory, stock_quantity, external_provider, updated_at, section:category_id(name)';
+  + 'available_at_location_ids, sort_order, in_stock, track_inventory, stock_quantity, external_provider, updated_at, details, section:category_id(name)';
 // Places of a shop nobody comes to, and those that are somebody's home.
 const NOT_OFFERED = new Set([INTENT_TO_TYPE.HOME_BASED_PRIVATE, INTENT_TO_TYPE.SERVICE_AREA_ONLY, INTENT_TO_TYPE.MAILING_ONLY]);
 
@@ -162,16 +163,17 @@ async function matching(shops, words) {
   const called = (item) => storefrontItems.textRank(item, words) === 3;
   // "32 oz jam" where just that size is sold out: it's gone, for them.
   const has = (item) => inStock(item) && ![...choicesSaid(item, words).values()].some((option) => option.sold_out === true);
-  const items = (await read(words, false)).filter(has);
+  const items = (await read(words, false)).filter((item) => has(item) || batches.isOver(item));
   if (items.some(called)) return { items, gone: [], words };
-  const gone = (await read(words, true)).filter((item) => !has(item));
+  // Of a batch that is over, that is said (whyNothing), not that it ran out.
+  const gone = (await read(words, true)).filter((item) => !has(item) && !batches.isOver(item));
   if (gone.some(called)) return { items: [], gone: gone.filter(called), words };
   const asked = askedWords(words);
   if (items.length || gone.length || asked.length < 2) return { items, gone, words };
   // A size or another choice isn't in the catalog's index: with any of the words, those that have all of them somewhere.
   const { mostCents } = storefrontItems.priceLimit(words);
   const all = (await read(asked.join(' or '), true)).filter((item) => (mostCents === null || item.price_cents <= mostCents) && mentionsAll([item.name, ...textsOf(item)], words));
-  return { items: all.filter(has), gone: all.filter((item) => !has(item)), words };
+  return { items: all.filter((item) => has(item) || batches.isOver(item)), gone: all.filter((item) => !has(item) && !batches.isOver(item)), words };
 }
 
 /**
@@ -430,6 +432,11 @@ function whyNothing(found, { gone, at, words }, { by, now, most, avoided }) {
     const { choice, shop, cents } = over;
     return { title: `That costs more than ${money(most)}`, line: `${choice.called}, ${choice.asks ? 'from ' : ''}${money(cents)}${shop.settings.tax_rate_bps ? ' with tax' : ''} at ${shop.name}.` };
   }
+  const batch = first('batch');
+  if (batch) {
+    const said = batches.publicView(batch.item, now.toMillis());
+    return { title: `${batch.item.name}: ${said.pickup_line}`, line: `${said.order_line}, on ${batch.shop.name}'s page.` };
+  }
   const closed = first('closed');
   if (closed) return { title: `${closed.shop.name} is closed right now`, line: `It sells ${closed.choice.called} and opens ${opensAt(closed.opens, now)}.` };
   const late = first('late');
@@ -443,6 +450,8 @@ function whyNothing(found, { gone, at, words }, { by, now, most, avoided }) {
     if (at) return { title: `Sold out at ${shops[0]}: ${what}`, line: "To look at other shops nearby, ask without this one's name." };
     return { title: `Sold out: ${what}`, line: shops.length > 1 ? 'At every shop near you that sells it on Pantopus.' : `At ${shops[0]}. No other shop near you has it on Pantopus right now.` };
   }
+  const ended = first('over_batch');
+  if (ended) return { title: batches.overWords(ended.item, now.toMillis()), line: `${ended.shop.name} may offer it again.` };
   if (first('avoid')) return { title: `We left out what mentions ${avoided.named}`, line: 'Nothing else near you fits that right now.' };
   return at ? { title: `We didn't find that at ${at[0].name}`, line: 'It may have another name there. Try other words.' } : null;
 }
@@ -484,7 +493,12 @@ async function toOrder({ user, where, now, until, shown = [], order: asked, shop
     const cents = one.item.price_cents + one.choice.cents;
     const total = cents + Math.round((cents * one.shop.settings.tax_rate_bps) / 10000);
     if (asked.most_cents && total > asked.most_cents) return miss(one, { why: 'over', cents: total });
+    // A batch is had in its own window, which this finder of something for now doesn't choose from: its page does.
+    if (batches.isOver(one.item)) return miss(one, { why: 'over_batch' });
+    if (batches.nowRefusal(batches.sharedWindow([one.item], now.toMillis()), one.item.prep_minutes || one.shop.settings.default_prep_minutes, { nowMs: now.toMillis() })) return miss(one, { why: 'batch' });
     const found = placeFor(one, { now, by });
+    // In its window a batch is had now; a later time would be the shop's, not its own.
+    if (batches.batchOf(one.item)) found.later = false;
     return found.place ? [{ ...one, ...found }] : miss(one, found);
   };
   let seen = false;

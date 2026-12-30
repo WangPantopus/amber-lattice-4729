@@ -15,7 +15,7 @@
 //   - Frame 3 partial-series: warn banner + 'unavailable' rows + dual CTA.
 //   - Frame 4 recap: 34×34 accent tile + repeat icon + session count header + per-row remove.
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -34,6 +34,8 @@ import {
 import clsx from "clsx";
 import type { SlotConflict } from "@pantopus/types";
 import { scheduling } from "@pantopus/api";
+import { dateFromToday, uniqueWallTime, wallTime } from "@/components/quotes/zonedTime";
+import { requestId } from "@/components/money/money";
 import {
   decodeError,
   asSlotConflict,
@@ -48,7 +50,6 @@ import {
   money,
   durationLabel,
   viewerTimezone,
-  tzAbbrev,
 } from "./edgeUtils";
 
 type Interval = "weekly" | "biweekly" | "monthly";
@@ -70,24 +71,53 @@ const WEEKDAY_LABELS = [
   "Saturday",
 ];
 
-function addInterval(d: Date, interval: Interval, steps: number): Date {
-  const next = new Date(d);
-  if (interval === "monthly") next.setMonth(next.getMonth() + steps);
-  else
-    next.setDate(next.getDate() + steps * (interval === "biweekly" ? 14 : 7));
-  return next;
+// Dates belong to the appointment zone. UTC here is only a calendar for
+// counting weekdays. Resolve each date separately before showing or sending it.
+function firstVisit(start: string | null, zone: string) {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    if (!start) return { date: dateFromToday(1, zone), time: "14:00" };
+    const at = new Date(start);
+    if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(start) || !Number.isFinite(at.getTime())) return null;
+    return wallTime(at, zone);
+  } catch {
+    return null;
+  }
 }
 
-/** Shift a date to a given weekday (0=Sun…6=Sat) within the same week. */
-function shiftToWeekday(d: Date, targetDay: number): Date {
-  const result = new Date(d);
-  const current = result.getDay();
-  const diff = targetDay - current;
-  result.setDate(result.getDate() + diff);
-  return result;
+function visitDates(
+  first: ReturnType<typeof firstVisit>,
+  zone: string,
+  weekday: number,
+  interval: Interval,
+  count: number,
+): { visits: Date[]; problem?: string } {
+  if (!first) {
+    return { visits: [], problem: "Open the appointment again to check its time and time zone." };
+  }
+  const anchor = new Date(first.date + "T00:00:00Z");
+  // Choose the next matching date, never one before the requested start.
+  anchor.setUTCDate(anchor.getUTCDate() + (weekday - anchor.getUTCDay() + 7) % 7);
+  const visits: Date[] = [];
+  for (let i = 0; i < count; i++) {
+    const day = new Date(anchor);
+    if (interval === "monthly") {
+      day.setUTCMonth(anchor.getUTCMonth() + i);
+      if (day.getUTCDate() !== anchor.getUTCDate()) {
+        return { visits: [], problem: "That day is missing in a shorter month. Pick a first visit from the 1st to the 28th or change how often you repeat." };
+      }
+    } else {
+      day.setUTCDate(anchor.getUTCDate() + i * (interval === "biweekly" ? 14 : 7));
+    }
+    const date = day.toISOString().slice(0, 10);
+    const instant = uniqueWallTime(date, first.time, zone);
+    if (instant === null) {
+      return { visits: [], problem: `The clocks change on ${formatDay(day.toISOString(), "UTC")}. Pick another day or return to the appointment to choose a different time.` };
+    }
+    visits.push(new Date(instant));
+  }
+  return { visits };
 }
-
-// ─── Occurrence status from server (simulated — real server returns availability) ─
 
 type OccStatus = "open" | "conflict" | "unavailable";
 
@@ -177,23 +207,18 @@ function TimeChip({ time }: { time: string }) {
 }
 
 function OccurrenceRow({
-  date,
+  dayLabel,
   time,
   status,
   onRemove,
 }: {
-  date: Date;
+  dayLabel: string;
   time: string;
   status: OccStatus;
   onRemove?: () => void;
 }) {
   const conflict = status === "conflict";
   const unavail = status === "unavailable";
-  const dayLabel = date.toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
 
   return (
     <div
@@ -276,25 +301,20 @@ function OccurrenceRow({
 // ─── Frame 4 recap row ────────────────────────────────────────────────────────
 
 function RecapRow({
-  date,
+  dayLabel,
   time,
   priceCents,
   currency,
   onRemove,
   last,
 }: {
-  date: Date;
+  dayLabel: string;
   time: string;
   priceCents: number;
   currency: string;
   onRemove: () => void;
   last?: boolean;
 }) {
-  const dayLabel = date.toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
   return (
     <div
       className={clsx(
@@ -349,6 +369,13 @@ function visitResults(
   });
 }
 
+function watchEntry(onChange: () => void) {
+  window.addEventListener("popstate", onChange);
+  return () => window.removeEventListener("popstate", onChange);
+}
+
+const submittedEntry = () => Boolean(window.history.state?.recurringRequest);
+
 export default function RecurringSetup() {
   const owner = useSchedulingOwner();
   const searchParams = useSearchParams();
@@ -365,45 +392,32 @@ export default function RecurringSetup() {
   const priceCents = Number(params.get("price")) || 0;
   const currency = params.get("currency") || "USD";
 
-  // Base start: provided ?start, else the next round hour a day out.
-  const baseStart = useMemo(() => {
-    const fromQuery = params.get("start");
-    if (fromQuery) {
-      const d = new Date(fromQuery);
-      if (!Number.isNaN(d.getTime())) return d;
-    }
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    d.setHours(14, 0, 0, 0);
-    return d;
-  }, [params]);
-
+  const first = useMemo(() => firstVisit(params.get("start"), tz), [params, tz]);
   const [interval, setInterval] = useState<Interval>("weekly");
   const [count, setCount] = useState(6);
-  const [weekday, setWeekday] = useState<number>(baseStart.getDay());
+  const [chosenDay, setWeekday] = useState<number | null>(null);
+  const weekday = chosenDay ?? (first ? new Date(first.date + "T00:00:00Z").getUTCDay() : 0);
   const [pickerOpen, setPickerOpen] = useState(false);
   const sending = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [conflict, setConflict] = useState<SlotConflict | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [receipt, setReceipt] = useState<VisitResult[] | null>(null);
+  const [result, setReceipt] = useState<VisitResult[] | null>(null);
+  // Never reconstruct a submitted series from the URL. The operator may have
+  // removed dates or changed the cadence before confirming.
+  const submitted = useSyncExternalStore(watchEntry, submittedEntry, () => false);
+  const receipt = result ?? (submitted && !submitting ? [] : null);
+
   // Frame 4 recap state
   const [reviewing, setReviewing] = useState(false);
   const [removedIndices, setRemovedIndices] = useState<Set<number>>(new Set());
   // Partial-series (unavailable occurrences — in production these come from the API)
   const [unavailableIndices] = useState<Set<number>>(new Set());
 
-  // Derive base date aligned to selected weekday
-  const alignedStart = useMemo(
-    () => shiftToWeekday(baseStart, weekday),
-    [baseStart, weekday],
+  const { visits: allOccurrences, problem } = useMemo(
+    () => visitDates(first, tz, weekday, interval, count),
+    [first, tz, weekday, interval, count],
   );
-
-  const allOccurrences = useMemo(() => {
-    return Array.from({ length: count }, (_, i) =>
-      addInterval(alignedStart, interval, i),
-    );
-  }, [alignedStart, interval, count]);
 
   // Active occurrences = all minus removed (recap step)
   const activeOccurrences = useMemo(
@@ -424,13 +438,13 @@ export default function RecurringSetup() {
 
   const rangeLabel =
     activeOccurrences.length > 0
-      ? `${activeOccurrences[0].toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${activeOccurrences[activeOccurrences.length - 1].toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
+      ? `${activeOccurrences[0].toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: tz })} – ${activeOccurrences[activeOccurrences.length - 1].toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: tz })}`
       : "";
 
-  const timeLabel = formatTime(alignedStart.toISOString(), tz);
+  const timeLabel = first ? formatTime(first.date + "T" + first.time + ":00Z", "UTC") : "Check time";
 
   const confirm = async () => {
-    if (!eventTypeId || sending.current || receipt) return;
+    if (!eventTypeId || sending.current || receipt || problem || !activeOccurrences.length) return;
     sending.current = true;
     setSubmitting(true);
     setConflict(null);
@@ -438,10 +452,19 @@ export default function RecurringSetup() {
     const sessions = activeOccurrences
       .filter((_, i) => !unavailableIndices.has(i))
       .map((d) => d.toISOString());
+    // Keep only the random attempt ID on this history entry. Back or reload after
+    // a lost reply must not reserve another seat, even against an older server.
+    const attempt = requestId();
     try {
+      if (submittedEntry()) {
+        setReceipt([]);
+        return;
+      }
+      window.history.replaceState({ ...window.history.state, recurringRequest: attempt }, "");
       const res = await scheduling.createRecurringBookings(
         {
           event_type_id: eventTypeId,
+          client_request_id: attempt,
           sessions,
           invitee_timezone: tz,
         },
@@ -450,11 +473,15 @@ export default function RecurringSetup() {
       setReceipt(visitResults(sessions, res));
     } catch (err) {
       const status = (err as { statusCode?: number } | null)?.statusCode;
-      if (!status || status >= 500 || status === 408) {
-        setReceipt(visitResults(sessions));
+      const decoded = decodeError(err);
+      const alreadySent = decoded.kind === "error" && decoded.code === "SERIES_ALREADY_SUBMITTED";
+      if (!status || status >= 500 || status === 408 || alreadySent) {
+        setReceipt(alreadySent ? [] : visitResults(sessions));
         return;
       }
-      const decoded = decodeError(err);
+      if (window.history.state?.recurringRequest === attempt) {
+        window.history.replaceState({ ...window.history.state, recurringRequest: null }, "");
+      }
       const c = asSlotConflict(decoded);
       if (c) setConflict(c);
       else setError(decoded.message);
@@ -485,8 +512,8 @@ export default function RecurringSetup() {
 
   if (receipt) {
     const booked = receipt.filter((row) => row.outcome === "Booked").length;
-    const uncertain = receipt.some((row) => row.outcome === "Check calendar");
-    const complete = booked === receipt.length;
+    const uncertain = !receipt.length || receipt.some((row) => row.outcome === "Check calendar");
+    const complete = booked > 0 && booked === receipt.length;
     const calendar = schedulingHref("/app/scheduling/bookings", owner);
     return (
       <div className="mx-auto max-w-md space-y-4 py-6">
@@ -500,7 +527,9 @@ export default function RecurringSetup() {
             {uncertain ? "Check your calendar" : `${booked} of ${receipt.length} booked`}
           </h2>
           <p className="mt-2 text-sm text-app-text-muted">
-            {uncertain
+            {!receipt.length
+              ? "A series was submitted from this page. Check your bookings before setting up another one."
+              : uncertain
               ? "We couldn’t verify every date. Check your bookings before trying again."
               : complete
                 ? "All dates are confirmed."
@@ -532,7 +561,7 @@ export default function RecurringSetup() {
 
   // ─── Frame 4: Series recap/review (before confirm) ────────────────────────
 
-  if (reviewing) {
+  if (reviewing && !problem) {
     const recapOccurrences = activeOccurrences.filter(
       (_, i) => !unavailableIndices.has(i),
     );
@@ -555,7 +584,7 @@ export default function RecurringSetup() {
         </div>
 
         <p className="text-sm text-app-text-secondary">
-          If a date is unavailable, the other visits can still be booked.
+          Times in {tz}. If a date is unavailable, the other visits can still be booked.
         </p>
 
         {/* Recap card with per-row remove buttons */}
@@ -563,7 +592,7 @@ export default function RecurringSetup() {
           {recapOccurrences.map((d, i) => (
             <RecapRow
               key={d.toISOString()}
-              date={d}
+              dayLabel={formatDay(d.toISOString(), tz)}
               time={timeLabel}
               priceCents={priceCents}
               currency={currency}
@@ -739,43 +768,52 @@ export default function RecurringSetup() {
         </div>
       )}
 
-      {/* Occurrence list */}
-      <div>
-        <p className="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-app-text-muted">
-          {isPartial
-            ? `${openCount} open · ${unavailCount} full`
-            : `${count} ${count === 1 ? "session" : "sessions"}`}
+      {problem ? (
+        <p role="alert" className="rounded-xl border border-app-warning-light bg-app-warning-bg p-3 text-sm text-app-text">
+          {problem}
         </p>
-        <div className="space-y-2">
-          {allOccurrences.map((d, i) => {
-            const status: OccStatus = unavailableIndices.has(i)
-              ? "unavailable"
-              : "open";
-            return (
-              <OccurrenceRow
-                key={d.toISOString()}
-                date={d}
-                time={`${timeLabel} · ${durationLabel(durationMin)}`}
-                status={status}
-              />
-            );
-          })}
-        </div>
-      </div>
+      ) : (
+        <>
+          {/* Occurrence list */}
+          <div>
+            <p className="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-app-text-muted">
+              {isPartial
+                ? `${openCount} open · ${unavailCount} full`
+                : `${count} ${count === 1 ? "session" : "sessions"}`}
+            </p>
+            <div className="space-y-2">
+              {allOccurrences.map((d, i) => {
+                const status: OccStatus = unavailableIndices.has(i)
+                  ? "unavailable"
+                  : "open";
+                return (
+                  <OccurrenceRow
+                    key={d.toISOString()}
+                    dayLabel={formatDay(d.toISOString(), tz)}
+                    time={`${timeLabel} · ${durationLabel(durationMin)}`}
+                    status={status}
+                  />
+                );
+              })}
+            </div>
+          </div>
 
-      {/* Summary chip */}
-      <div className="flex items-center gap-3 rounded-xl border border-app-personal/30 bg-app-personal-bg p-3">
-        <Repeat className="h-4 w-4 shrink-0 text-app-personal" aria-hidden />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-bold text-app-personal">
-            {count} sessions · {timeLabel}
-          </p>
-          <p className="mt-0.5 truncate text-[11px] tabular-nums text-app-text-muted">
-            {rangeLabel}
-            {total > 0 ? ` · ${money(total, currency)} total` : ""}
-          </p>
-        </div>
-      </div>
+          {/* Summary chip */}
+          <div className="flex items-center gap-3 rounded-xl border border-app-personal/30 bg-app-personal-bg p-3">
+            <Repeat className="h-4 w-4 shrink-0 text-app-personal" aria-hidden />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-bold text-app-personal">
+                {count} sessions · {timeLabel}
+              </p>
+              <p className="mt-0.5 truncate text-[11px] tabular-nums text-app-text-muted">
+                {rangeLabel}
+                {total > 0 ? ` · ${money(total, currency)} total` : ""}
+              </p>
+            </div>
+          </div>
+
+        </>
+      )}
 
       {/* Sticky footer */}
       <div className="fixed inset-x-0 bottom-[var(--fab-lift,0px)] z-10 border-t border-app-border bg-app-surface/95 px-4 py-3 backdrop-blur">
@@ -786,6 +824,7 @@ export default function RecurringSetup() {
               <button
                 type="button"
                 onClick={() => setReviewing(true)}
+                disabled={!!problem}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-app-personal-solid px-4 py-3 text-sm font-bold text-white"
               >
                 Book the {openCount} that work
@@ -804,7 +843,7 @@ export default function RecurringSetup() {
             <button
               type="button"
               onClick={() => setReviewing(true)}
-              disabled={count === 0}
+              disabled={!!problem || count === 0}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-app-personal-solid px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
             >
               Review {count} bookings
@@ -813,7 +852,7 @@ export default function RecurringSetup() {
           )}
           <p className="text-center text-[11px] text-app-text-muted">
             {eventName}
-            {hostName ? ` · with ${hostName}` : ""} · times in {tzAbbrev(tz)}
+            {hostName ? ` · with ${hostName}` : ""} · times in {tz}
           </p>
         </div>
       </div>

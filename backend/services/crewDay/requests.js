@@ -257,7 +257,7 @@ const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 function waitingText(request, crew, story, offers = []) {
   if (request.fulfilled_by) return ['The crew is setting up your day', "We'll tell you as soon as it opens."];
   const checking = offers.find((offer) => offer.status === 'chosen');
-  if (checking) return [`${checking.crew?.name || 'The crew'} is checking its calendar`, `Nothing is booked and no money moves. They answer by ${checking.confirm_by_text}.`];
+  if (checking) return [`${checking.crew?.name || 'The crew'} is checking its calendar`, checking.waits_for_pantopus ? 'Nothing is booked and no money moves. Pantopus still looks for somebody on duty that day. Then the crew has a few hours to answer.' : `Nothing is booked and no money moves. They answer by ${checking.confirm_by_text}.`];
   const pending = offers.filter((offer) => offer.status === 'pending');
   const why = pending.some((offer) => offer.can.choose) ? null : pending.find((offer) => offer.choose_text)?.choose_text;
   if (pending.length) return [count(pending.length, 'offer'), why ? `Compare the days and prices. ${why}` : 'Compare the days and prices, then ask one crew to confirm. Every home still books for itself.'];
@@ -697,12 +697,14 @@ async function pages(list, userId) {
     const id = String(r.id);
     const starter = String(r.created_by) === String(userId);
     const own_ = rows.get(id).filter((row) => String(row.user_id) === String(userId));
-    const shown = offersOf.forHomes(r, offers.get(id), facts, { starter, rows: own_, everyone: rows.get(id), asked: again, untaxed, paid, starterKey: keys.get(id) });
+    const fit = (starter ? r.pilot?.fit : own_[0]?.fit) || null;
+    const shown = require('./beside').withPrices(r, offersOf.forHomes(r, offers.get(id), facts, { starter, rows: own_, everyone: rows.get(id), asked: again, untaxed, paid, starterKey: keys.get(id) }), offers.get(id), fit);
     const whole = card(r, facts.get(String(r.business_user_id)) || null, dayOf.get(String(r.fulfilled_by)) || null, stories.get(id), { offers: shown, homes: interest.homesOf([r], interest.seenRows(r, rows), keys).size, no: nos.has(id) ? offersOf.forHomesNo(nos.get(id), r, facts) : null });
     const point = starter || !own_[0] ? { latitude: r.center_latitude, longitude: r.center_longitude } : { latitude: own_[0].latitude, longitude: own_[0].longitude };
     // A page without them is a page all the same.
     whole.alternatives = await alternativesFor(r, { point, userId, months: starter ? r.request_months : own_[0]?.months || ['any'], whole: starter ? whole : { can: {} }, offers: shown }).catch(() => []);
     whole.next_word = words.get(id) || null;
+    whole.beside = require('./beside').of(r, shown, offers.get(id), fit);
     if (starter) return [id, whole];
     const { note: _note, neighbors: _neighbors, fit: _fit, ends_text: _ends, steps, can: _can, months: _months, months_text: _text, answer_note: answerNote, ...theirs } = whole;
     const months = own_[0]?.months || ['any'];

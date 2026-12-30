@@ -11,7 +11,8 @@ import HowWasIt from '@/components/reviews/HowWasIt';
 import { saveBlob } from '@/lib/saveBlob';
 import { authPageHref } from '@/lib/auth-utils';
 import { AnotherDayAsked, AskForAnotherDay, type AskTyped } from './AnotherDay';
-import { AskEnded, AskedOfHome, openAsk } from './Asks';
+import { AskEnded, AskedOfHome, openAsk, openDateAsk } from './Asks';
+import { VisitByItself } from './ByItself';
 import CardForm, { approveWithBank } from './CardForm';
 import { CaseHistory, CaseReport, OfferBody } from './Case';
 import { ExtraAsked, ExtraEnded, TimeLeft } from './Extra';
@@ -27,6 +28,7 @@ import { goneLink, type GoneLink } from './LinkAgain';
 import SeasonReminder from './SeasonReminder';
 import Thread from './Thread';
 import { calendarFile, keepClaim } from './visitExtras';
+import { useShown } from './newest';
 import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, whenIn } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
@@ -44,7 +46,7 @@ const BEFORE_HOLD = ['fix_card', 'leave'];
  * and offers is the server's.
  */
 export default function VisitPage({ first, who, onGone, onToken }: { first: Visit; who: crewDays.CrewDayHousehold; onGone?: (why: GoneLink) => void; /** The visit has another private link from now on. */ onToken?: (token: string) => void }) {
-  const [visit, setVisit] = useState(first);
+  const [visit, setVisit, begin] = useShown(first);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [busy, setBusy] = useState('');
   const [problem, setProblem] = useState('');
@@ -78,18 +80,18 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
 
   const read = useCallback(async () => {
     if (working.current || document.visibilityState !== 'visible') return;
+    const turn = begin();
     try {
       const { booking } = await crewDays.readVisit(id, who);
       if (key.current !== who) return;
       // While the bank is asked, "refused" is only that nobody approved yet: the page stays, unless it was paid or reported.
       if (working.current || (asking.current && booking.status === 'payment_failed' && booking.problem?.status !== 'open')) return;
-      setBank(null);
-      setVisit(booking);
+      if (turn.show(booking)) setBank(null);
     } catch (error) {
       const gone = goneLink(error);
       if (gone && key.current === who && !working.current) onGone?.(gone);
     }
-  }, [id, who, onGone]);
+  }, [id, who, onGone, begin]);
   // From the email "Your crew may not make it today": the step where a visit ends free stands open. Opening ends nothing.
   const asksToLeave = visit.actions.some((action) => action.key === 'leave');
   useEffect(() => {
@@ -120,7 +122,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   useEffect(() => { if (refusedIsOver) { setDateRefused(null); setProblem(''); } }, [refusedIsOver]);
 
   /** Runs one step, shows what the server answered, and says what went wrong where the person is looking. */
-  const run = async (key: string, step: () => Promise<{ booking: Visit }>, done?: string, pays = false) => {
+  const run = async (key: string, step: () => Promise<{ booking: Visit }>, done?: string | ((now: Visit) => string | null), pays = false) => {
     if (busy) return;
     setBusy(key);
     setProblem('');
@@ -129,7 +131,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       const { booking } = await step();
       setVisit(booking);
       setSheet(null);
-      if (done) toast.success(done);
+      const said = typeof done === 'function' ? done(booking) : done;
+      if (said) toast.success(said);
     } catch (error) {
       const gone = who ? goneLink(error) : null;
       if (gone && gone.why !== 'unknown') { onGone?.(gone); return; }
@@ -286,8 +289,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   /** Another card for the extra work alone; the first hold is never touched. */
   const extraOpen = visit.extra && visit.actions.some((action) => action.key === 'approve_extra');
 
-  // Another day this home asked for, still open or agreed to by the crew and waiting for one more yes.
-  const dateAsk = visit.asks?.find((ask) => ask.kind === 'date' && ['open', 'offered'].includes(ask.state)) ?? null;
+  // Another day this home asked for, still open, agreed to by the crew and waiting for one more yes, or waiting for the bank.
+  const dateAsk = openDateAsk(visit.asks);
   const pressDate = (action: string) => {
     if (!dateAsk) return;
     setAnsweredAsk(dateAsk.id);
@@ -299,7 +302,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
         if (apiError(error).code === 'CARD_DECLINED') setDateRefused(dateAsk.id);
         throw error;
       }
-    }, action === 'yes' ? 'Your visit moved.' : 'Your visit stays as it is.');
+    }, (now) => (action !== 'yes' ? 'Your visit stays as it is.' : openDateAsk(now.asks) ? null : 'Your visit moved.'));
   };
   // Where the words about asking the card anew stand; each goes with one tap.
   const payWaits = visit.pay?.with === 'pay' ? visit.pay : null;
@@ -420,6 +423,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
             {dateAsk && <AnotherDayAsked ask={dateAsk} busy={busy} problem={!sheet && answeredAsk === dateAsk.id ? problem : ''} onPress={pressDate} onCard={() => open('card')} />}
             {asked.map((ask) => <AskedOfHome key={ask.id} ask={ask} had={visit.request?.photos ?? []} busy={busy} problem={!sheet && answeredAsk === ask.id ? problem : ''} onTakeOut={(paths) => { setAnsweredAsk(ask.id); void run('photos', () => crewDays.setPhotos(id, paths, who), 'Removed, for the crew too.'); }} upload={(file) => crewDays.uploadVisitPhoto(id, file, 'request', who)} onAnswer={(key, paths) => answerAsk(ask, key, paths)} />)}
             {!answering && main.length > 0 && <div className="space-y-2.5">{buttons(main)}</div>}
+            <VisitByItself visit={visit} />
             {!answering && !quietLast && quiet.length > 0 && <div className="space-y-1">{buttons(quiet)}</div>}
             {day.card && day.can_share && <div className="space-y-1.5"><button type="button" className={main.length ? secondaryButton : primaryButton} onClick={() => setSheet('share')}><Share2 className="h-4 w-4" aria-hidden />Share with a neighbor</button><p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">Sharing shows the public offer, never your visit.</p></div>}
           </div>
@@ -440,7 +444,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
             <Card title="What's included" className="order-5"><Checks items={day.included} />
               <div className="mt-3 space-y-2">{day.excluded.length > 0 && <Term name="Extra">{day.excluded.join('. ')}.</Term>}{day.prep_note && !work && <Term name="Before the visit">{day.prep_note}</Term>}{day.rain_date && !work && <Term name="Rain date">{day.rain_date.text}</Term>}</div></Card>
           )}
-          {visit.asks?.some((ask) => !['open', 'offered'].includes(ask.state)) && <div className="order-2 empty:hidden"><AskEnded asks={visit.asks} /></div>}
+          {visit.asks?.some((ask) => !['open', 'offered', 'moving'].includes(ask.state)) && <div className="order-2 empty:hidden"><AskEnded asks={visit.asks} /></div>}
           {visit.can_share_address && !asked.some((ask) => ask.kind === 'address') && (
             <div className="order-2"><Choice type="checkbox" checked={Boolean(visit.address_shared)} disabled={Boolean(busy)} onChange={() => void run('share_address', () => crewDays.shareAddress(id, !visit.address_shared, who), visit.address_shared ? 'Your address is closed to the crew.' : 'The crew can see your address for this price.')}
               title="Let the crew see my address for this price" detail="It helps them look at your home before they answer. You can turn it off any time." /></div>

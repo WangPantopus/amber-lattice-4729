@@ -140,6 +140,8 @@ const PUBLIC_PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, pric
 // Storefront ordering (Wave D): the catalog's ordering fields, and the dashboard's keys.
 const storefrontPage = require('../services/businessCommerce/storefront');
 const soldAt = require('../services/businessCommerce/soldAt');
+const itemBatch = require('../services/businessCommerce/batch');
+const itemSaves = require('../services/businessCommerce/itemSaves');
 // Pickup times are worked out from the opening hours: a change to them is not answered from the list kept before it.
 const { forget: forgetPickupSlots } = require('../services/businessCommerce/pickupSlots');
 const { pageExtras } = require('../services/businessCommerce/pageExtras');
@@ -3013,6 +3015,8 @@ router.post('/:businessId/catalog/items', verifyToken, validate(createCatalogIte
 
     const { client_request_id: requestId, ...sent } = req.body;
     const fields = { ...sent, ...storefrontPage.itemWrites(sent) };
+    // A batch is offered by its own route alone (services/businessCommerce/batch.js).
+    if (sent.details) [{ details: fields.details }] = await itemBatch.keepOwn(businessId, [{ details: sent.details }]);
     // A new item goes last. The phones don't say where, and the column's own 0 put it among the first.
     if (fields.sort_order === undefined) fields.sort_order = await catalogItems.nextPlace(businessId);
     let created;
@@ -3133,7 +3137,7 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
     if (storefrontPage.KEYS.some((key) => req.body[key] !== undefined) || ['kind', 'price_cents', 'price_max_cents'].some((key) => req.body[key] !== undefined)) {
       const { data: stored, error: storedError } = await supabaseAdmin
         .from('BusinessCatalogItem')
-        .select('kind, price_cents, price_max_cents, is_orderable, track_inventory, stock_quantity, modifiers')
+        .select('kind, price_cents, price_max_cents, is_orderable, track_inventory, stock_quantity, modifiers, updated_at')
         .eq('id', itemId)
         .eq('business_user_id', businessId)
         .maybeSingle();
@@ -3148,13 +3152,9 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
     const placesProblem = await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
     if (placesProblem) return res.status(400).json(placesProblem);
 
-    const { data: item, error } = await supabaseAdmin
-      .from('BusinessCatalogItem')
-      .update({ ...req.body, ...storefrontPage.itemWrites(req.body, before), updated_at: new Date().toISOString() })
-      .eq('id', itemId)
-      .eq('business_user_id', businessId)
-      .select()
-      .maybeSingle();
+    if (req.body.details) [{ details: req.body.details }] = await itemBatch.keepOwn(businessId, [{ id: itemId, details: req.body.details }]);
+    // A size marked sold out while the form was open, or while it is saved, stays marked.
+    const { data: item, error } = await itemSaves.saveForm(businessId, itemId, req.body, before);
 
     if (error) {
       if (error.code === '23514' && error.message === 'CATALOG_CATEGORY_UNAVAILABLE') {
