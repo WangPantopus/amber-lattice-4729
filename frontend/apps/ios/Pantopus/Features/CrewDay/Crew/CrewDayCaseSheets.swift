@@ -185,6 +185,7 @@ struct CrewDayCaseSheet: View {
             hint: agreed.map {
                 isPart ? "Less than \(CrewDayMoney.text($0)), down to $0." : "Agreed: \(CrewDayMoney.text($0)). From that down to $0."
             },
+            takesZero: true,
             identifier: "crewDay.case.total"
         )
         if let cents, let agreed, isPart ? cents < agreed : cents <= agreed {
