@@ -133,7 +133,8 @@ async function getTeamPerformance({ businessUserId, days = 90 }) {
 
 // Internal monthly reporting only. A free visit cannot make one paying customer's ticket safe to show.
 const TICKET_MIN = Math.max(10, K_ANON_MIN);
-const TICKET_FLOORS = [0, 1, 11000, 17500, 25000];
+// Keep the $250 comparison point distinct from tickets above the target range.
+const TICKET_FLOORS = [0, 1, 11000, 17500, 25000, 25001];
 const VISIT_STATUSES = new Set(['pending', 'confirmed', 'completed', 'no_show', 'cancelled', 'declined']);
 
 async function requireFinance(businessUserId, actorUserId) {
@@ -166,16 +167,29 @@ function breakdown(rows, keyOf, summarize) {
   return [...groups.keys()].sort().map((key) => summarize(key, groups.get(key)));
 }
 
+// Database timestamps carry microseconds. Date.parse alone would assign a
+// later edit in the same millisecond to an earlier booking.
+function catalogMicros(value) {
+  if (typeof value !== 'string') return null;
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) return null;
+  const fraction = value.match(/\.(\d+)/)?.[1] || '';
+  return BigInt(ms) * 1000n + BigInt(fraction.padEnd(6, '0').slice(3, 6));
+}
+
 // No historical category snapshot exists. Use only unchanged, same-business catalog links and exact category
 // labels. Never return catalog text, infer from a customer's request or treat "repair" as proof of eligibility.
 function ticketCategory(row, businessUserId) {
   const event = row.event;
   const item = event?.item;
   const category = item?.category;
-  const booked = Date.parse(row.created_at);
   if (event?.owner_type !== 'business' || event.owner_id !== businessUserId
     || item?.business_user_id !== businessUserId || category?.business_user_id !== businessUserId) return 'unavailable';
-  if (![event, item, category].every((link) => Date.parse(link.updated_at) <= booked)) return 'unverified_history';
+  const booked = catalogMicros(row.created_at);
+  for (const link of [event, item, category]) {
+    const updated = catalogMicros(link.updated_at);
+    if (booked === null || updated === null || updated > booked) return 'unverified_history';
+  }
   const name = category.name?.trim().toLowerCase();
   if (['detailing', 'auto detailing', 'car detailing'].includes(name)) return 'detailing';
   if (['yard', 'yard work', 'yard care', 'lawn', 'lawn care', 'lawn and yard care'].includes(name)) return 'yard';
