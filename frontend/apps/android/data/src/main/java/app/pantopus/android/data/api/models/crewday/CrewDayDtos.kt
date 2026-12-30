@@ -977,8 +977,14 @@ object CrewDayVia {
 
     private val ALL = setOf(CREW, NEIGHBOR, NEARBY, REQUEST, INVITE, SEARCH)
 
-    /** [said], as it stood in a link, when it is one of them. */
+    private const val MARK = "via="
+
+    /** [said] when it is one of them. */
     fun known(said: String?): String? = said?.takeIf { it in ALL }
+
+    /** Who passed a link on, by its [query]. Marks that contradict each other say nothing. */
+    fun inLink(query: String): String? =
+        known(query.split('&').filter { it.startsWith(MARK) }.map { it.removePrefix(MARK) }.distinct().singleOrNull())
 }
 
 @JsonClass(generateAdapter = true)

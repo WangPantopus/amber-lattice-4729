@@ -1715,7 +1715,7 @@ object DeepLinkRouter {
             "crew-day" ->
                 segments.getOrNull(1)
                     ?.takeIf { segments.size == 2 && CREW_DAY_CODE.matches(it) }
-                    ?.let { Destination.CrewDayInvitation(it, CrewDayVia.known(Paths.queryParam(queryPart, "via"))) }
+                    ?.let { Destination.CrewDayInvitation(it, CrewDayVia.inLink(queryPart)) }
                     ?: Destination.Unknown(raw)
             "crew-days" -> crewDays(segments, queryPart) ?: Destination.Unknown(raw)
             "pos-connected" -> posConnected(queryPart) ?: Destination.Unknown(raw)
