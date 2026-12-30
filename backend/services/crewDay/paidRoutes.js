@@ -121,7 +121,8 @@ async function standing(now = Date.now()) {
   const stopped = commitment.stops(found, config, now);
   const outstanding = counted.reduce((sum, one) => sum + one.risk_cents, 0);
   const closed = !config.on || config.missing.length > 0;
-  return { config, counted, losses, found, stopped, reviews: seen, outstanding_cents: outstanding, loss_cents: lossCents, ceiling_cents: commitment.ceiling(config),
+  // `woken`: whether somebody at Pantopus can be woken. Not yet, so whoever asks for it (businessMoney/crewDayCommitment.js) stays closed.
+  return { config, counted, losses, woken: false, found, stopped, reviews: seen, outstanding_cents: outstanding, loss_cents: lossCents, ceiling_cents: commitment.ceiling(config),
     state: closed ? 'closed' : stopped.length || outstanding >= commitment.ceiling(config) ? 'paused' : 'open',
     reasons: [...(config.on ? [] : ['The founder hasn\'t opened paid routes.']), ...config.missing.map((what) => `Missing: ${what}.`), ...stopped.map((one) => one.text),
       ...(!closed && outstanding >= commitment.ceiling(config) ? [`${outstanding > commitment.ceiling(config) ? 'More is at risk than there is room for' : 'At risk is all there is room for'}, ${rules.formatReceipt(commitment.ceiling(config))}.`] : [])] };
