@@ -109,8 +109,9 @@ async function approved({ businessId = null, codes = null, near = null, service 
     const [rowsOf, crews] = await Promise.all([store.bookingsByDay(some.map((day) => day.id)), store.crewFacts(some.map((day) => day.business_user_id))]); // eslint-disable-line no-await-in-loop
     for (const day of some) {
       const [rows, crew] = [rowsOf.get(String(day.id)) || [], crews.get(String(day.business_user_id))];
-      // eslint-disable-next-line no-await-in-loop -- days that somebody was offered a price on
-      const inLine = rows.some((b) => b.status === 'waitlisted') || await offeredFromLine(rows.filter((b) => b.status === 'price_offered' && Date.parse(b.quote_expires_at) > now).map((b) => b.id)) > 0;
+      // Who came from the line holds the freed place, with a price or while the crew still works one out.
+      // eslint-disable-next-line no-await-in-loop -- days that somebody asks about
+      const inLine = rows.some((b) => b.status === 'waitlisted') || await offeredFromLine(rows.filter((b) => rules.ASKING.includes(b.status) && !(b.quote_expires_at && Date.parse(b.quote_expires_at) <= now)).map((b) => b.id)) > 0;
       if (!inLine && crew?.published && !publicly.isFull(day, rows, now) && publicly.forNew(day, rows, now).key !== 'closed') said.push({ day, rows, crew });
     }
   }
