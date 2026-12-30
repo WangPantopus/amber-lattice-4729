@@ -401,6 +401,8 @@ export interface QueueDelivery extends DeliveryCore {
   /** Who has it, or had it last. */
   by: { id: string; first_name: string } | null;
   has_address: boolean;
+  /** The customer changed where it goes, and nobody has left with it since. */
+  address_changed?: boolean;
   address_removed_at: string | null;
 }
 
@@ -731,7 +733,7 @@ const guestKeys = (token?: string | null, proof?: string | null) => ({ headers: 
 /** Where the order goes, for its proven buyer, while it is kept. */
 export const getOrderAddress = (orderId: string, guestReceiptToken?: string | null, guestProof?: string | null) =>
   apiRequest<OrderAddressAnswer>('GET', `${order(orderId)}/address`, undefined, { ...PUBLIC_PAGE, ...guestKeys(guestReceiptToken, guestProof) });
-/** Puts it right while it isn't on its way. 422 VALIDATION (with the `field`) or ANOTHER_ZIP, 409 ON_ITS_WAY | ORDER_MOVED_ON | CHANGED_MEANWHILE. */
+/** Puts it right while it isn't on its way. 422 VALIDATION (with the `field`) or ANOTHER_PLACE (another building can be another tax), 409 ON_ITS_WAY | ORDER_MOVED_ON | CHANGED_MEANWHILE. */
 export const changeOrderAddress = (orderId: string, address: OrderAddress, guestReceiptToken?: string | null, guestProof?: string | null) =>
   put<OrderAddressAnswer>(`${order(orderId)}/address`, address, { ...PUBLIC_PAGE, ...guestKeys(guestReceiptToken, guestProof) });
 
@@ -815,6 +817,10 @@ export const showOrderAddress = (businessId: string, orderId: string) => post<Or
 /** What isn't in it: its money goes back, the rest is still brought (orders.manage and finance.manage). The same `client_request_id` finishes the same one. 409 NOTHING_LEFT. */
 export const leaveOutOfOrder = (businessId: string, orderId: string, data: { items: { id: string; quantity: number }[]; client_request_id: string }) =>
   post<{ order: QueueOrder; refund: { status: 'succeeded' | 'pending' | 'refused'; amount_cents: number; amount_text: string; text?: string } | null }>(act(businessId, orderId, 'left-out'), data);
+
+/** What that would come to; nothing is written and nothing goes back. */
+export const previewLeftOut = (businessId: string, orderId: string, data: { items: { id: string; quantity: number }[]; client_request_id: string }) =>
+  post<{ refund: { amount_cents: number; amount_text: string } }>(act(businessId, orderId, 'left-out'), { ...data, preview: true });
 
 /** Also cancels an order already accepted; a paid one is refunded in full, which needs finance.manage. */
 export type DeclineReason = 'sold_out' | 'too_busy' | 'closing_soon' | 'other';

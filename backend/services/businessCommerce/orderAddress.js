@@ -100,7 +100,7 @@ async function correct(order, body) {
   const before = opened(row);
   if (COMPARED.every((key) => (address[key] || '') === (before[key] || ''))) return null;
   if (placeOf(address) !== placeOf(before) && !(await mayMoveTo(order, address))) {
-    throw fail(422, 'ANOTHER_PLACE', 'Another street can change the tax and the way there, so it needs a new order. Ask the shop to call this one off: all of your money goes back.', { field: 'street' });
+    throw fail(422, 'ANOTHER_PLACE', 'Another street can change the tax and the way there, so it needs a new order. Ask the shop to cancel this one: all of your money goes back.', { field: 'street' });
   }
   const { data, error } = await supabaseAdmin.rpc('correct_order_address', { p_order_id: order.id, p_sealed: sealed().seal(JSON.stringify(address), order.id), p_before: row.address_sealed });
   if (error || !data) {

@@ -30,7 +30,8 @@ export default function DeliveryCard({ order, guest }: { order: BuyerOrder; gues
   const queryClient = useQueryClient();
   const [changing, setChanging] = useState(false);
   const delivery = order.delivery!;
-  const over = ['declined', 'expired', 'cancelled'].includes(order.status);
+  // Called for at the shop after all: where it was to go says nothing any more.
+  const over = ['declined', 'expired', 'cancelled'].includes(order.status) || delivery.how === 'collected';
   const key = [...ORDERS_KEY, 'address', order.id];
   const read = useQuery({
     queryKey: key,
@@ -83,7 +84,7 @@ export default function DeliveryCard({ order, guest }: { order: BuyerOrder; gues
       {changing && address && (
         <AddressSheet order={order} address={address} onClose={() => setChanging(false)}
           send={(next) => asMyself(() => storefrontOrders.changeOrderAddress(order.id, next, guest?.token, guest?.proof))}
-          onDone={(next) => { queryClient.setQueryData(key, next); setChanging(false); toast.success(`${order.business.name} sees the new address.`); void queryClient.invalidateQueries({ queryKey: ORDERS_KEY }); }}
+          onDone={(next) => { queryClient.setQueryData(key, next); setChanging(false); toast.success('Your new address is saved.'); void queryClient.invalidateQueries({ queryKey: ORDERS_KEY }); }}
           onStale={() => void queryClient.invalidateQueries({ queryKey: ORDERS_KEY })} />
       )}
     </section>
@@ -136,7 +137,7 @@ function AddressSheet({ order, address, send, onDone, onClose, onStale }: {
           <label htmlFor={`${id}-way_in`} className="mb-1 block text-sm font-semibold text-app-text">Delivery note<span className="font-normal text-app-text-secondary"> (optional)</span></label>
           <textarea id={`${id}-way_in`} rows={2} maxLength={300} value={form.way_in ?? ''} readOnly={busy} placeholder="How to get in, or where to leave it" onChange={(event) => { setForm({ ...form, way_in: event.target.value }); setProblem(null); }} className={`py-2 ${box} border-app-border-strong`} />
         </div>
-        <p className="col-span-2 text-sm text-app-text-secondary">It stays in {address.state} {address.zip.slice(0, 5)}. For another ZIP code, ask {order.business.name} to call this order off, and order again.</p>
+        <p className="col-span-2 text-sm text-app-text-secondary">Another street can change the tax and the way there. Then it needs a new order: ask {order.business.name} to cancel this one, and all your money goes back.</p>
         {problem && <p id={`${id}-problem`} role="alert" className="col-span-2 text-sm text-red-600">{problem.text}</p>}
       </form>
     </BottomSheet>

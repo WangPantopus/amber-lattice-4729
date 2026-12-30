@@ -28,7 +28,7 @@ export default function DeclineSheet({ businessId, order, onClose, onDone, onSta
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-  const money = order.payment_mode !== 'prepaid' ? 'Nothing was charged.' : accepted ? `${order.total_text} goes back to their card.` : 'The hold on their card is released.';
+  const money = order.payment_mode !== 'prepaid' ? 'Nothing was charged.' : accepted ? (order.payment_state === 'partially_refunded' ? 'The rest of the money goes back to them.' : `${order.total_text} goes back to their card.`) : 'The hold on their card is released.';
 
   const send = async () => {
     setBusy(true);
@@ -48,8 +48,10 @@ export default function DeclineSheet({ businessId, order, onClose, onDone, onSta
     }
   };
 
+  // Somebody is on the way with it: they hear so at once.
+  const onTheWay = order.delivery?.state === 'out' && !order.delivery.is_called_off ? ` ${order.delivery.by?.first_name ?? 'Whoever has it'} is told to bring it back.` : '';
   return (
-    <BottomSheet open overTable onClose={() => { if (!busy) onClose(); }} title={accepted ? `Cancel order ${order.order_number}?` : `Can’t take ${order.order_number}?`} subhead={`${order.customer.first_name || 'Your customer'} is told why. ${money}`}
+    <BottomSheet open overTable onClose={() => { if (!busy) onClose(); }} title={accepted ? `Cancel order ${order.order_number}?` : `Can’t take ${order.order_number}?`} subhead={`${order.customer.first_name || 'Your customer'} is told why. ${money}${onTheWay}`}
       footer={(
         <div className="flex gap-3">
           <button type="button" disabled={busy} onClick={onClose} className="h-11 flex-1 rounded-xl border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover">Keep it</button>

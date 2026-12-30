@@ -60,12 +60,15 @@ const isLate = (order, now = Date.now()) => isBrought(order) && OPEN.includes(or
 /** Whether it is being called off at this moment: its money is on its way back, or somebody has yet to see that it couldn't go. */
 const isCalledOff = (order) => Boolean(order.delivery?.called_off_at);
 
+/** Whether the customer changed where it goes, and nobody has left with it since. */
+const isAddressNew = (order) => order.status !== 'placed' && order.delivery?.last?.step === 'address';
+
 /** The one line about where a delivery stands. `null` where the order's own word says it (accepted, being prepared). */
 function statusText(order) {
   if (!isBrought(order)) return null;
   if (order.status === 'completed') return order.delivery?.how === 'collected' ? 'Collected' : 'Delivered';
   if (!OPEN.includes(order.status)) return null;
-  if (isCalledOff(order)) return 'Being called off';
+  if (isCalledOff(order)) return 'Being cancelled';
   const state = stateOf(order);
   if (state === 'out') return 'On its way';
   if (state === 'back') return 'Not delivered yet';
@@ -108,9 +111,12 @@ function buyerKeys(order, items, businessName, { now = Date.now() } = {}) {
   const { state } = out.delivery;
   const open = OPEN.includes(order.status) && !isCalledOff(order);
   const ask = order.customer_user_id ? `Message ${name} about another time, or ask for your money back.` : `Ask ${name} about another time, or for your money back.`;
-  const line = OPEN.includes(order.status) && isCalledOff(order) ? `${name} is calling this order off. Your money is on its way back.` : !open ? null
+  // Put right since it came back: nothing is wrong with it any more, as far as anybody knows.
+  const fixed = state === 'back' && order.delivery.why === 'wrong_address' && isAddressNew(order);
+  const line = OPEN.includes(order.status) && isCalledOff(order) ? `${name} is cancelling this order. Your money is on its way back.` : !open ? null
+    : fixed ? `${name} has your new address. You'll hear when it leaves.`
     : state === 'back' ? { nobody_there: `Nobody was there. ${ask}`, wrong_address: `${name} couldn't find the address. Check it on your order.` }[order.delivery.why] || `${name} couldn't deliver it. ${ask}`
-      : out.delivery.is_late ? `This is later than planned. ${ask}` : null;
+      : out.delivery.is_late ? `${order.pickup_window_end_at ? 'This is later than planned.' : `${name} accepted this more than a day ago and hasn't delivered it yet.`} ${ask}` : null;
   return { delivery: { ...out.delivery, line, can_change_address: (open || order.status === 'placed') && state !== 'out' && Boolean(order.address_sealed) } };
 }
 
@@ -121,7 +127,7 @@ function shopKeys(order, items, { people = new Map(), now = Date.now() } = {}) {
   const d = order.delivery || {};
   return { delivery: { ...out.delivery, rev: d.rev || 0, trips: d.trips || 0,
     by: d.by ? { id: d.by, first_name: people.get(String(d.by)) || 'Somebody on your team' } : null,
-    has_address: Boolean(order.address_sealed), address_removed_at: iso(order.address_cleared_at) } };
+    has_address: Boolean(order.address_sealed), address_changed: OPEN.includes(order.status) && isAddressNew(order), address_removed_at: iso(order.address_cleared_at) } };
 }
 
 /** What a member of the team may do with a delivery now, in place of a pickup's actions. */
@@ -144,9 +150,9 @@ const REFUSED = {
   NOT_ALLOWED: () => fail(403, 'not_allowed', "You can't do this for this shop any more."),
   NOT_A_DELIVERY: () => fail(409, 'NOT_A_DELIVERY', 'This order is picked up, not delivered.'),
   PERSON_NOT_ALLOWED: () => fail(422, 'VALIDATION', "They can't run this shop's orders, so they can't bring it. Choose somebody else.", { field: 'by' }),
-  ORDER_ALREADY_CLOSED: ({ current_status: now, order }) => fail(409, 'ORDER_ALREADY_CLOSED', now === 'cancelled' ? `This order was called off.${order?.delivery?.state === 'out' ? ' Please bring it back to the shop.' : ''}` : now === 'completed' ? 'This order was already delivered.' : 'This order is over.', { details: { current_status: now } }),
+  ORDER_ALREADY_CLOSED: ({ current_status: now, order }) => fail(409, 'ORDER_ALREADY_CLOSED', now === 'cancelled' ? `This order was cancelled.${order?.delivery?.state === 'out' ? ' Please bring it back to the shop.' : ''}` : now === 'completed' ? 'This order was already delivered.' : 'This order is over.', { details: { current_status: now } }),
   DELIVERY_MOVED_ON: () => fail(409, 'DELIVERY_MOVED_ON', 'Somebody on your team was faster. Look at the order again.'),
-  CALLED_OFF: ({ order }) => fail(409, 'ORDER_ALREADY_CLOSED', `This order is being called off, and its money is going back.${order?.delivery?.state === 'out' ? ' Please bring it back to the shop.' : ''}`, { details: { current_status: 'cancelled' } }),
+  CALLED_OFF: ({ order }) => fail(409, 'ORDER_ALREADY_CLOSED', `This order is being cancelled, and its money is going back.${order?.delivery?.state === 'out' ? ' Please bring it back to the shop.' : ''}`, { details: { current_status: 'cancelled' } }),
   NOT_IN_IT: () => fail(409, 'DELIVERY_MOVED_ON', 'Somebody on your team left something out at the same moment. Look at the order again.'),
   WRONG_STEP: () => fail(409, 'DELIVERY_MOVED_ON', 'That doesn’t fit where this order is now. Look at it again.'),
 };
@@ -267,7 +273,10 @@ async function people(businessUserId, readerId) {
   const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
   const ids = [...new Set((await getTeamMembersWithPermissions(businessUserId, ['orders.manage'])).map(String))];
   const names = await shared.personNames(ids);
-  return ids.map((id) => ({ id, first_name: names.get(id)?.first || 'Somebody on your team', is_you: id === String(readerId) })).sort((a, b) => a.first_name.localeCompare(b.first_name));
+  const firsts = ids.map((id) => names.get(id)?.first);
+  // Two of the same first name are told apart by the next letter.
+  const nameOf = (id) => { const { first, short } = names.get(id) || {}; return first ? (firsts.filter((one) => one === first).length > 1 ? short : first) : 'Somebody on your team'; };
+  return ids.map((id) => ({ id, first_name: nameOf(id), is_you: id === String(readerId) })).sort((a, b) => a.first_name.localeCompare(b.first_name));
 }
 
 /** The first names of whoever has these orders now, by user id. */
@@ -305,12 +314,12 @@ function priceOf(order, items, asked) {
   return { items: out, nothingLeft: lines.every((line) => (gone.get(line.id) || 0) >= line.quantity) };
 }
 
-const CALL_IT_OFF = 'Call the order off instead: everything goes back, the delivery fee too.';
+const CALL_IT_OFF = 'Cancel the order instead: everything goes back, the delivery fee too.';
 
 /**
  * Something of this order isn't there: it stands on the order first, under its lock, and then its money goes back. So nobody leaves the same
  * thing out twice, and what the refund doesn't get to, the same request again or the sweeper finishes. `body`: { items: [{ id, quantity }],
- * client_request_id }. Answers { order, refund: { status: succeeded | pending | refused, amount_cents, amount_text, text? } | null }.
+ * client_request_id, preview? }. Answers { order, refund: { status: succeeded | pending | refused, amount_cents, amount_text, text? } | null }.
  */
 async function leaveOut(order, body, { actorId, giftCards = false }) {
   if (!isBrought(order)) throw REFUSED.NOT_A_DELIVERY();
@@ -335,6 +344,8 @@ async function leaveOut(order, body, { actorId, giftCards = false }) {
     if (onCard > 0 && onCard < least) cents += least - onCard;
     // All that is left would be a refund of the whole order, and end it, with something still to bring.
     if (cents > 0 && cents > left.parts - due) throw fail(409, 'NOTHING_LEFT', `That is all the money left to give back for a part of this order. ${CALL_IT_OFF}`);
+    // Only asked what it comes to: nothing is written, and nothing goes back.
+    if (body.preview === true) return { order, refund: { status: 'preview', amount_cents: cents, amount_text: shared.money(cents) } };
     now = (await step(order, 'left_out', { actorId, more: { request, items, cents, known: known.length } })).order;
     entry = now.delivery.left_out.find((one) => one.request === request);
     await events().helpChanged(now).catch(() => null);

@@ -6,6 +6,7 @@ import { Copy, MapPin, Phone, Truck } from 'lucide-react';
 import { storefrontOrders } from '@pantopus/api';
 import type { DeliveryHow, DeliveryWhy, OrderAddress, QueueOrder } from '@pantopus/api/endpoints/storefrontOrders';
 import BottomSheet from '@/components/ui/BottomSheet';
+import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { clockTime, orderProblem } from '@/components/storefront/storeWords';
 import LeaveOutSheet from './LeaveOutSheet';
@@ -17,6 +18,10 @@ const WHY: { key: DeliveryWhy; label: string }[] = [
   { key: 'not_taken', label: 'They didn’t take it' },
   { key: 'other', label: 'Something else' },
 ];
+
+/** The addresses that are open on this page, by order. In memory alone. */
+export type OpenAddresses = Map<string, { address: OrderAddress; changed: number | null }>;
+type Ask = 'who' | 'done' | 'back' | 'missing';
 
 const main = 'flex min-h-[48px] flex-1 basis-40 items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-center text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50';
 const second = 'flex min-h-[48px] items-center justify-center rounded-xl border border-app-border px-4 py-2 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50';
@@ -30,16 +35,17 @@ function About({ order, now }: { order: QueueOrder; now: number }) {
   const said = order.status === 'completed' ? [delivery.how_text ?? 'Delivered', at(delivery.delivered_at)].filter(Boolean).join(' at ')
     : delivery.is_called_off ? (delivery.state === 'out' ? `Its money is going back. ${who} has to bring it back to the shop.` : 'Its money is going back. Don’t deliver it.')
       : delivery.state === 'out' ? `${who} left with it${at(delivery.left_at) ? ` at ${at(delivery.left_at)}` : ''}`
-        : delivery.state === 'back' ? `${delivery.why_text ?? 'It came back'}. ${who} brought it back${at(delivery.back_at) ? ` at ${at(delivery.back_at)}` : ''}`
+        : delivery.state === 'back' ? `${delivery.why_text ?? 'It came back'}. ${who} tried${at(delivery.back_at) ? ` at ${at(delivery.back_at)}` : ''}.`
           : 'Your shop brings this one';
-  const warns = delivery.is_called_off || delivery.state === 'back' || (delivery.is_late && order.status !== 'completed');
+  const warns = delivery.is_called_off || delivery.address_changed || delivery.state === 'back' || (delivery.is_late && order.status !== 'completed');
   return (
-    <div className={`mt-3 flex items-start gap-2 rounded-xl border p-3 text-sm text-app-text ${warns ? 'border-amber-300 bg-amber-50' : 'border-violet-200 bg-violet-50'}`} data-testid="ticket-delivery">
+    <div tabIndex={-1} className={`mt-3 flex items-start gap-2 rounded-xl border p-3 text-sm text-app-text outline-none focus-visible:ring-2 focus-visible:ring-violet-600/40 ${warns ? 'border-amber-300 bg-amber-50' : 'border-violet-200 bg-violet-50'}`} data-testid="ticket-delivery">
       <Truck className={`mt-0.5 h-4 w-4 shrink-0 ${warns ? 'text-amber-700' : 'text-violet-700'}`} aria-hidden />
       <div className="min-w-0">
         <p className="font-bold">Delivery</p>
         <p>{said}</p>
-        {delivery.is_late && !delivery.is_called_off && order.status !== 'completed' && <p className="mt-1 font-semibold">It should be there by now. Tell your customer when it comes.</p>}
+        {delivery.is_late && !delivery.is_called_off && order.status !== 'completed' && <p className="mt-1 font-semibold">It should have been delivered by now.</p>}
+        {delivery.address_changed && <p className="mt-1 font-semibold" data-testid="address-changed">Your customer changed the address. Look before you leave.</p>}
         {delivery.left_out.map((entry, index) => (
           <p key={index} className="mt-1" data-testid="ticket-left-out"><span className="font-semibold">Not in it:</span> {entry.items.map((item) => `${item.quantity} × ${item.name}`).join(', ')}{entry.text && ` · ${entry.text}`}</p>
         ))}
@@ -52,9 +58,11 @@ function About({ order, now }: { order: QueueOrder; now: number }) {
  * What to do next with an order the shop brings: where it goes, on a tap; that it leaves, was delivered or came back; somebody else on the
  * team; something that isn't in it. The server says what this person may do, and refuses a step from a screen that is behind.
  */
-function DeliverySteps({ businessId, order, onChanged, onStale, children }: {
+function DeliverySteps({ businessId, order, seen, onChanged, onStale, children }: {
   businessId: string;
   order: QueueOrder;
+  /** So an open address stays open as its ticket moves to another list. */
+  seen: OpenAddresses;
   onChanged: (change: TicketChange) => void;
   onStale: () => void;
   /** What comes before it leaves: "Packed". */
@@ -62,7 +70,17 @@ function DeliverySteps({ businessId, order, onChanged, onStale, children }: {
 }) {
   const delivery = order.delivery!;
   const [busy, setBusy] = useState(false);
-  const [sheet, setSheet] = useState<'who' | 'done' | 'back' | 'missing' | null>(null);
+  /** Which question is open, and what the order was when it was asked: an answer is for that, never for what a colleague did meanwhile. */
+  const [sheet, setSheet] = useState<{ ask: Ask; rev: number; out: boolean } | null>(null);
+  const open = (ask: Ask) => setSheet({ ask, rev: delivery.rev, out: delivery.state === 'out' });
+  const acting = useRef(false);
+  const [over, setOver] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!sheet || sheet.rev === delivery.rev || acting.current) return;
+    setSheet(null);
+    toast.info(`${order.order_number} just changed. Look at it again.`);
+  }, [sheet, delivery.rev, order.order_number]);
   const may = (action: string) => order.allowed_actions?.includes(action) ?? false;
   const { order_number: number } = order;
   const customer = order.customer.first_name || 'Your customer';
@@ -70,45 +88,52 @@ function DeliverySteps({ businessId, order, onChanged, onStale, children }: {
   const step = async (data: { step: 'leave' | 'hand_on' | 'back' | 'done'; by?: string; why?: DeliveryWhy; how?: DeliveryHow }, done: string) => {
     if (busy) return;
     setBusy(true);
+    acting.current = true;
     try {
-      const answer = await storefrontOrders.moveDelivery(businessId, order.id, { ...data, seen: delivery.rev });
+      const answer = await storefrontOrders.moveDelivery(businessId, order.id, { ...data, seen: sheet?.rev ?? delivery.rev });
       setSheet(null);
+      // Delivered: where it went leaves this screen at once, not with the next reading of the queue.
+      if (data.step === 'done') { seen.delete(order.id); setOver(true); }
       onChanged({ order: answer.order });
       toast.success(done);
+      // The button that was pressed is gone: what it did stands in the box above.
+      // On this ticket, or on the one it became in another list.
+      setTimeout(() => (root.current?.closest('article') ?? document.querySelector(`[data-order="${order.id}"]`))?.querySelector<HTMLElement>('[data-testid=ticket-delivery]')?.focus({ preventScroll: true }), 60);
     } catch (error) {
       const problem = orderProblem(error);
       // A colleague was faster, or it was called off: the ticket shows how it stands.
       if (problem.status === 409) { setSheet(null); toast.info(problem.text); } else toast.error(problem.text);
       onStale();
     } finally {
+      acting.current = false;
       setBusy(false);
     }
   };
-  const slip = () => step({ step: 'back', why: 'not_left' }, `${number} is back to packed. ${customer} hears that it hasn’t left yet.`);
+  const collected = async () => {
+    if (await confirmStore.open({ title: `Did ${customer} collect ${number} at the shop?`, description: 'This finishes the order. You can’t undo it.', confirmLabel: 'Yes, collected', cancelLabel: 'Not yet', givesUp: true })) void step({ step: 'done', how: 'collected' }, `${number} is done.`);
+  };
 
-  const out = delivery.state === 'out';
-  const open = ['accepted', 'preparing', 'ready'].includes(order.status);
-  if (!open) return null;
+  if (over || !['accepted', 'preparing', 'ready'].includes(order.status)) return null;
+  const packed = !may('ready');
   return (
-    <div data-testid="delivery-steps">
-      {delivery.has_address && <Address key={`${order.id}:${delivery.rev}`} businessId={businessId} order={order} />}
+    <div ref={root} data-testid="delivery-steps">
+      {delivery.has_address && <Address key={order.id} businessId={businessId} order={order} seen={seen} />}
       <div className="mt-3 flex flex-wrap gap-2">
         {children}
-        {may('delivery_leave') && <button type="button" disabled={busy} data-testid="delivery-leave" className={main} onClick={() => void step({ step: 'leave' }, `${customer} knows ${number} is on its way.`)}>{busy ? 'One moment…' : delivery.state === 'back' ? 'I’m bringing it again' : 'I’m on my way with it'}</button>}
-        {may('delivery_done') && <button type="button" disabled={busy} data-testid="delivery-done" className={main} onClick={() => setSheet('done')}>Delivered</button>}
-        {may('delivery_back') && <button type="button" disabled={busy} data-testid="delivery-back" className={second} onClick={() => (delivery.is_called_off ? void step({ step: 'back', why: 'other' }, `${number} is back at the shop.`) : setSheet('back'))}>{delivery.is_called_off ? 'It’s back at the shop' : 'Couldn’t deliver'}</button>}
+        {may('delivery_leave') && <button type="button" disabled={busy} data-testid="delivery-leave" className={packed ? main : second} onClick={() => void step({ step: 'leave' }, `${customer} knows ${number} is on its way.`)}>{busy ? 'One moment…' : delivery.state === 'back' ? 'I’m bringing it again' : 'I’m on my way with it'}</button>}
+        {may('delivery_done') && <button type="button" disabled={busy} data-testid="delivery-done" className={main} onClick={() => open('done')}>Delivered</button>}
+        {may('delivery_back') && <button type="button" disabled={busy} data-testid="delivery-back" className={second} onClick={() => (delivery.is_called_off ? void step({ step: 'back', why: 'other' }, `${number} is back at the shop.`) : open('back'))}>{delivery.is_called_off ? 'It’s back at the shop' : 'Couldn’t deliver'}</button>}
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-4">
-        {may('delivery_leave') && <button type="button" disabled={busy} data-testid="delivery-who" className={quiet} onClick={() => setSheet('who')}>Somebody else brings it</button>}
-        {may('delivery_hand_on') && <button type="button" disabled={busy} data-testid="delivery-hand-on" className={quiet} onClick={() => setSheet('who')}>Somebody else has it now</button>}
-        {may('delivery_back') && !delivery.is_called_off && <button type="button" disabled={busy} data-testid="delivery-slip" className={quiet} onClick={() => void slip()}>It hasn’t left yet</button>}
-        {may('delivery_collected') && <button type="button" disabled={busy} data-testid="delivery-collected" className={quiet} onClick={() => void step({ step: 'done', how: 'collected' }, `${number} is done.`)}>{customer} came for it</button>}
-        {may('delivery_leave_out') && order.items.some((line) => leftOf(order, line.id) > 0) && <button type="button" disabled={busy} data-testid="delivery-missing" className={quiet} onClick={() => setSheet('missing')}>Something is missing</button>}
+        {may('delivery_leave') && <button type="button" disabled={busy} data-testid="delivery-who" className={quiet} onClick={() => open('who')}>Somebody else left with it</button>}
+        {may('delivery_hand_on') && <button type="button" disabled={busy} data-testid="delivery-hand-on" className={quiet} onClick={() => open('who')}>Somebody else has it now</button>}
+        {may('delivery_collected') && <button type="button" disabled={busy} data-testid="delivery-collected" className={quiet} onClick={() => void collected()}>{customer} came for it</button>}
+        {may('delivery_leave_out') && order.items.some((line) => leftOf(order, line.id) > 0) && <button type="button" disabled={busy} data-testid="delivery-missing" className={quiet} onClick={() => open('missing')}>Something is missing</button>}
       </div>
 
-      {sheet === 'who' && <WhoSheet businessId={businessId} order={order} busy={busy} onClose={() => setSheet(null)}
-        onPick={(by, name) => void step({ step: out ? 'hand_on' : 'leave', by }, out ? `${name} has ${number} now.` : `${name} brings ${number}. ${customer} knows it is on its way.`)} />}
-      {sheet === 'done' && (
+      {sheet?.ask === 'who' && <WhoSheet businessId={businessId} order={order} out={sheet.out} busy={busy} onClose={() => setSheet(null)}
+        onPick={(by, name) => void step({ step: sheet.out ? 'hand_on' : 'leave', by }, sheet.out ? `${name} has ${number} now.` : `${name} brings ${number}. ${customer} knows it is on its way.`)} />}
+      {sheet?.ask === 'done' && (
         <BottomSheet open overTable onClose={() => { if (!busy) setSheet(null); }} title={`How was ${number} delivered?`} subhead={`${customer} is told.`}>
           <div className="grid gap-2 pb-2 sm:grid-cols-2">
             <button type="button" disabled={busy} data-testid="done-handed" className={main} onClick={() => void step({ step: 'done', how: 'handed' }, `${number} is delivered.`)}>I handed it to somebody</button>
@@ -116,14 +141,15 @@ function DeliverySteps({ businessId, order, onChanged, onStale, children }: {
           </div>
         </BottomSheet>
       )}
-      {sheet === 'back' && (
-        <BottomSheet open overTable onClose={() => { if (!busy) setSheet(null); }} title={`Why couldn’t ${number} be delivered?`} subhead={`${customer} is told. It comes back to the shop, and you can bring it again or cancel it.`}>
+      {sheet?.ask === 'back' && (
+        <BottomSheet open overTable onClose={() => { if (!busy) setSheet(null); }} title={`Why couldn’t ${number} be delivered?`} subhead={`${customer} is told. Bring it back to the shop: then you can bring it again or cancel it.`}>
           <div className="grid gap-2 pb-2 sm:grid-cols-2">
             {WHY.map((why) => <button key={why.key} type="button" disabled={busy} data-testid={`back-${why.key}`} className={second} onClick={() => void step({ step: 'back', why: why.key }, `${customer} knows ${number} couldn’t be delivered.`)}>{why.label}</button>)}
           </div>
+          <button type="button" disabled={busy} data-testid="delivery-slip" className={`${quiet} mb-2`} onClick={() => void step({ step: 'back', why: 'not_left' }, `${number} is back to packed. ${customer} hears that it hasn’t left yet.`)}>It never left the shop. That was a slip.</button>
         </BottomSheet>
       )}
-      {sheet === 'missing' && <LeaveOutSheet businessId={businessId} order={order} onClose={() => setSheet(null)} onStale={onStale}
+      {sheet?.ask === 'missing' && <LeaveOutSheet businessId={businessId} order={order} onClose={() => setSheet(null)} onStale={onStale}
         onDone={(next, words) => { setSheet(null); onChanged({ order: next }); toast.success(words); }} />}
     </div>
   );
@@ -133,17 +159,26 @@ function DeliverySteps({ businessId, order, onChanged, onStale, children }: {
 export const leftOf = (order: QueueOrder, lineId: string): number => (order.items.find((line) => line.id === lineId)?.quantity ?? 0)
   - (order.delivery?.left_out ?? []).flatMap((entry) => entry.items).filter((item) => item.line_id === lineId).reduce((sum, item) => sum + item.quantity, 0);
 
-/** Where it goes: asked for on a tap, each time anew, and shown on this ticket until it is hidden or the order moves. */
-function Address({ businessId, order }: { businessId: string; order: QueueOrder }) {
-  const [address, setAddress] = useState<OrderAddress | null>(null);
+/** Where it goes: asked for on a tap, and shown on this ticket until it is hidden, the customer changes it or the order is over. */
+function Address({ businessId, order, seen }: { businessId: string; order: QueueOrder; seen: OpenAddresses }) {
+  // The step at which the customer changed it, while nobody has left with it since: what was opened before that is the wrong one.
+  const changed = order.delivery?.address_changed ? order.delivery.rev : null;
+  const [opened, setOpened] = useState(seen.get(order.id) ?? null);
+  const keep = (next: { address: OrderAddress; changed: number | null } | null) => {
+    if (next) seen.set(order.id, next); else seen.delete(order.id);
+    setOpened(next);
+  };
+  const address = opened && (changed === null || changed === opened.changed) ? opened.address : null;
   const [state, setState] = useState<'idle' | 'busy' | string>('idle');
   const heading = useRef<HTMLParagraphElement>(null);
-  useEffect(() => { if (address) heading.current?.focus({ preventScroll: true }); }, [address]);
+  const tapped = useRef(false);
+  useEffect(() => { if (address && tapped.current) heading.current?.focus({ preventScroll: true }); }, [address]);
   const show = async () => {
+    tapped.current = true;
     setState('busy');
     try {
       const answer = await storefrontOrders.showOrderAddress(businessId, order.id);
-      setAddress(answer.address);
+      keep(answer.address ? { address: answer.address, changed } : null);
       setState(answer.address ? 'idle' : 'The address isn’t shown for this order any more.');
     } catch (error) {
       setState(orderProblem(error).text);
@@ -175,7 +210,7 @@ function Address({ businessId, order }: { businessId: string; order: QueueOrder 
       <div className="mt-1 flex flex-wrap items-center gap-x-4">
         <button type="button" onClick={() => void copy()} className={`${quiet} inline-flex items-center gap-1.5`}><Copy className="h-4 w-4" aria-hidden /> Copy</button>
         {address.phone && <a href={`tel:${address.phone}`} className={`${quiet} inline-flex items-center gap-1.5`}><Phone className="h-4 w-4" aria-hidden /> Call</a>}
-        <button type="button" onClick={() => setAddress(null)} className={quiet}>Hide</button>
+        <button type="button" onClick={() => keep(null)} className={quiet}>Hide</button>
       </div>
       <p className="mt-1 text-xs text-app-text-secondary">Only for bringing this order. Pantopus notes who looked.</p>
     </div>
@@ -183,12 +218,12 @@ function Address({ businessId, order }: { businessId: string; order: QueueOrder 
 }
 
 /** Who on the team brings it, or has it now. */
-function WhoSheet({ businessId, order, busy, onPick, onClose }: { businessId: string; order: QueueOrder; busy: boolean; onPick: (id: string, name: string) => void; onClose: () => void }) {
-  const out = order.delivery?.state === 'out';
+function WhoSheet({ businessId, order, out, busy, onPick, onClose }: { businessId: string; order: QueueOrder; out: boolean; busy: boolean; onPick: (id: string, name: string) => void; onClose: () => void }) {
   const team = useQuery({ queryKey: ['business-orders', businessId, 'delivery-people'], queryFn: () => storefrontOrders.listDeliveryPeople(businessId), staleTime: 0, retry: false });
   const people = (team.data?.people ?? []).filter((person) => (out ? person.id !== order.delivery?.by?.id : !person.is_you));
   return (
-    <BottomSheet open overTable onClose={() => { if (!busy) onClose(); }} title={out ? `Who has ${order.order_number} now?` : `Who brings ${order.order_number}?`} subhead="They’re told, and can open the address.">
+    <BottomSheet open overTable onClose={() => { if (!busy) onClose(); }} title={out ? `Who has ${order.order_number} now?` : `Who left with ${order.order_number}?`}
+      subhead={out ? 'They’re told, and can open the address.' : `${order.customer.first_name || 'Your customer'} is told now that it’s on its way. Whoever you choose is told too, and can open the address.`}>
       {team.isPending ? <p className="py-4 text-sm text-app-text-secondary">Loading your team…</p>
         : team.isError ? <div className="py-2"><p role="alert" className="text-sm text-red-600">{orderProblem(team.error).text}</p><button type="button" className={quiet} onClick={() => void team.refetch()}>Try again</button></div>
           : people.length === 0 ? <p className="py-4 text-sm text-app-text">Nobody else on your team handles orders. You can change that in Team.</p>

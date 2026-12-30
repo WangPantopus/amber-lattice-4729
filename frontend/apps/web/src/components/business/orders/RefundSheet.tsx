@@ -165,6 +165,9 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
         </div>
         {order.gift_card && <p className="text-sm text-app-text-secondary">A gift card paid {order.gift_card.applied_text} of this. That goes back to the gift card first{order.amount_due_cents ? ', then to their card' : ''}.</p>}
         {!part && order.refund_ask?.refund_note && <p className="text-sm font-semibold text-app-text" data-testid="refund-ends-order">{order.refund_ask.refund_note}</p>}
+        {!part && order.delivery && ['accepted', 'preparing', 'ready'].includes(order.status) && (
+          <p className="text-sm font-semibold text-app-text" data-testid="refund-ends-delivery">This cancels the order.{order.delivery.state === 'out' ? ` ${order.delivery.by?.first_name ?? 'Whoever has it'} is told to bring it back.` : ''}</p>
+        )}
         {part && (
           <div>
             <label htmlFor="order-refund" className="mb-1 block text-xs text-app-text-secondary">Amount. A tip stays with the business.</label>
