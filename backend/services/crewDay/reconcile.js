@@ -49,17 +49,19 @@ function splitTax(left, { base, tax, rate_bp: rate }) {
 
 /**
  * When the home said yes to what this payment is for, in milliseconds. Extra work is a yes of its own: a payment of its own counts from there, and so does the
- * visit's own payment once such work is in it. A price that went down later is no new yes. Without one on record the day of the payment decides.
+ * visit's own payment once such work is in it. `approvals`: every extra it approved, [{ id, at }]; the visit itself keeps the newest alone. A price that went down
+ * later is no new yes. Without one on record the day of the payment decides.
  */
-function saidYes({ payment, booking }) {
+function saidYes({ payment, booking, approvals = [] }) {
   const { extra } = booking || {};
-  const approved = extra?.status === 'approved' ? at(extra.answered_at) : null;
+  const yes = new Map(extra?.status === 'approved' && at(extra.answered_at) !== null ? [[extra.id, at(extra.answered_at)]] : []);
+  for (const one of approvals) yes.set(one.id, Math.max(yes.get(one.id) ?? 0, at(one.at) ?? 0));
   const holds = extra?.holds || [];
   const own = holds.find((h) => h.invoice_id && h.invoice_id === payment.metadata?.invoice_id);
-  // The visit keeps the answer of the newest extra only. For an older one it is when its card was asked.
-  if (own) return (own.id === extra.id ? approved : null) ?? at(payment.created_at) ?? at(payment.captured_at);
-  const first = at(booking?.quote_accepted_at) ?? at(payment.captured_at);
-  return approved !== null && !holds.some((h) => h.id === extra.id) ? Math.max(first ?? approved, approved) : first;
+  if (own) return yes.get(own.id) ?? at(payment.created_at) ?? at(payment.captured_at);
+  // What has no hold of its own is in this payment.
+  const inside = [...yes].filter(([id]) => !holds.some((h) => h.id === id)).map(([, when]) => when);
+  return Math.max(at(booking?.quote_accepted_at) ?? at(payment.captured_at) ?? 0, ...inside) || null;
 }
 
 /** What was agreed for one charge: { total, base, tax, collector (null when the payment says nothing), pct, card, card_by, tip }. */
@@ -230,7 +232,7 @@ function withBank(one, taken, find) {
 
 /**
  * One charge. `one`: { payment, invoice, booking, business_user_id, requests, receipts, returned, recovery, credits, debits, in_wallet, refused_at, bank,
- * tax_from, now }. `bank` is left out when nothing was compared with the bank. `tax_from`: milliseconds, or null while there is no such day. Answers { ids, agreed, now, found }.
+ * approvals, tax_from, now }. `bank` is left out when nothing was compared with the bank. `tax_from`: milliseconds, or null while there is no such day. Answers { ids, agreed, now, found }.
  */
 function transaction(one) {
   const { payment, invoice = null, booking = null } = one;

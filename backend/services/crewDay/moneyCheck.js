@@ -42,11 +42,11 @@ const groupBy = (rows, of) => rows.reduce((map, row) => { const key = String(of(
 const m = rules.formatReceipt;
 const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-async function byIds(ids, table, columns, column, where) {
+async function byIds(ids, table, columns, column, where, kind = null) {
   const wanted = [...new Set(ids.filter(Boolean).map(String))];
   if (!wanted.length) return [];
   // Few of each at a time: an answer has at most a thousand rows, and none may be cut off unseen.
-  const { data, error } = await store.inParts(wanted, 50, (some) => supabaseAdmin.from(table).select(columns).in(column, some).limit(1000));
+  const { data, error } = await store.inParts(wanted, 50, (some) => { const rows = supabaseAdmin.from(table).select(columns).in(column, some); return (kind ? rows.eq('kind', kind) : rows).limit(1000); });
   if (error) throw store.unavailable(where, error);
   return data;
 }
@@ -96,7 +96,9 @@ async function ours() {
     Promise.all(payees.map((id) => clock.everyRow(() => supabaseAdmin.from('Payout').select('*').eq('user_id', id), 'check_payouts'))),
   ]);
   const paidFor = new Set(payments.map((p) => p.metadata.crew_day_booking_id));
-  return { payments, uncaptured, unpaid: visitInvoices.filter((i) => i.status === 'paid' && !i.payment_id && paidFor.has(i.crew_day_booking_id)), homes: [...paidHomes, ...others].map((b) => ({ ...b, proposal: { case: b.case }, business_user_id: b.day?.business_user_id || null })), invoices, requests, receipts, refunds, recoveries, wallets, accounts, transactions: walletRows.flat(), payouts: payouts.flat() };
+  // When each extra was approved: the visit keeps the newest alone. The event has its id, its sum and no word of what it is.
+  const approvals = await byIds([...paidHomes, ...others].filter((b) => b.extra && paidFor.has(b.id)).map((b) => b.id), 'CrewDayEvent', 'booking_id, created_at, id:data->>id', 'booking_id', 'check_extras', 'extra_approved');
+  return { payments, uncaptured, approvals, unpaid: visitInvoices.filter((i) => i.status === 'paid' && !i.payment_id && paidFor.has(i.crew_day_booking_id)), homes: [...paidHomes, ...others].map((b) => ({ ...b, proposal: { case: b.case }, business_user_id: b.day?.business_user_id || null })), invoices, requests, receipts, refunds, recoveries, wallets, accounts, transactions: walletRows.flat(), payouts: payouts.flat() };
 }
 
 /** A payout account the bank can be asked about. A crew without one is said by itself (`no_account`), before and whatever the bank answers. */
@@ -116,6 +118,7 @@ function compare(mine, bank, now, from = taxFrom(process.env, now)) {
   const homeOf = new Map(mine.homes.map((b) => [String(b.id), b]));
   const recoveryOf = new Map(mine.recoveries.map((r) => [String(r.payment_id), r]));
   const balanceOf = new Map(mine.wallets.map((w) => [String(w.user_id), Number(w.balance)]));
+  const approvalsOf = groupBy(mine.approvals || [], (e) => e.booking_id);
   const accountOf = new Map(mine.accounts.filter(isAccount).map((a) => [String(a.user_id), a.stripe_account_id]));
   const byIntent = new Map((bank?.charges || []).map((c) => [c.intent_id, c]));
   const txOfPayment = groupBy(mine.transactions.filter((tx) => tx.payment_id), (tx) => tx.payment_id);
@@ -132,7 +135,7 @@ function compare(mine, bank, now, from = taxFrom(process.env, now)) {
     const rows = txOfPayment.get(id) || [];
     return reconcile.charge({ payment, invoice, booking: homeOf.get(String(payment.metadata.crew_day_booking_id)) || null, business_user_id: invoice?.business_user_id || payment.payee_id, requests: requests.get(id) || [], receipts: receipts.get(id) || [],
       returned: returnedRefunds.standOfAll(refunds.get(id) || []), recovery: recoveryOf.get(id) || null, credits: rows.filter((tx) => tx.direction === 'credit' && INCOME.includes(tx.type)), debits: rows.filter((tx) => tx.direction === 'debit' && tx.type === 'adjustment'),
-      in_wallet: wallet.held.has(id), refused_at: wallet.refused_at, tax_from: from, now, ...(bank ? { bank: byIntent.get(payment.stripe_payment_intent_id) || null } : {}) });
+      in_wallet: wallet.held.has(id), refused_at: wallet.refused_at, approvals: (approvalsOf.get(String(payment.metadata.crew_day_booking_id)) || []).map((e) => ({ id: e.id, at: e.created_at })), tax_from: from, now, ...(bank ? { bank: byIntent.get(payment.stripe_payment_intent_id) || null } : {}) });
   });
   const paidBy = groupBy(mine.payments, (p) => p.metadata.crew_day_booking_id);
   const visits = mine.homes.flatMap((booking) => {
