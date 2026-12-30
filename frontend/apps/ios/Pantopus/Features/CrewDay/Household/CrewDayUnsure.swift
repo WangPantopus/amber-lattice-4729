@@ -23,6 +23,12 @@ struct CrewDayUnsure: Codable, Equatable {
     /// Another tap is allowed, but the refusal that said so carried no visit: the page still shows the old terms. The note goes
     /// with the next visit that comes.
     var waitsForPage = false
+    /// Something is stored, and nobody can say what: no tap that takes money until the person has checked again.
+    private(set) var isUnreadable = false
+    /// Where the whole file couldn't be read: the visits for which somebody has checked again.
+    private var checked: [String]?
+
+    private static let noNumber = UUID(uuidString: "00000000-0000-0000-0000-000000000000") ?? UUID()
 
     /// By the last part of the address each one goes to.
     static let taps = [
@@ -37,6 +43,36 @@ struct CrewDayUnsure: Codable, Equatable {
         isNumbered = tap.map { visit?.tries?.contains($0) == true } ?? false
     }
 
+    private init(id: UUID?, key: String, account: String, isNumbered: Bool, isApproval: Bool) {
+        (self.key, self.account, self.isNumbered, self.isApproval) = (key, account, isNumbered, isApproval)
+        self.id = id ?? Self.noNumber
+    }
+
+    /// An unreadable note is always this one: it has no number of its own, and none is made up.
+    private init(unreadable account: String) {
+        self.init(id: nil, key: "", account: account, isNumbered: false, isApproval: false)
+        isUnreadable = true
+    }
+
+    /// An older form keeps what it says. Its number counts only where it says that the server got it.
+    init(from decoder: any Decoder) throws {
+        let fields = try? decoder.container(keyedBy: CodingKeys.self)
+        func read<Value: Decodable>(_ key: CodingKeys) -> Value? {
+            try? fields?.decodeIfPresent(Value.self, forKey: key)
+        }
+        let number: UUID? = read(.id)
+        let (key, account) = (read(.key) ?? "", read(.account) ?? "")
+        let isNumbered = read(.isNumbered) ?? false
+        guard !key.isEmpty, !account.isEmpty, number != nil || !isNumbered else {
+            self.init(unreadable: account)
+            checked = read(.checked)
+            return
+        }
+        self.init(id: number, key: key, account: account, isNumbered: isNumbered, isApproval: read(.isApproval) ?? false)
+        isOver = read(.isOver) ?? false
+        waitsForPage = read(.waitsForPage) ?? false
+    }
+
     var title: String {
         switch key {
         case "approve_extra": "Check before you approve it again"
@@ -46,6 +82,9 @@ struct CrewDayUnsure: Codable, Equatable {
     }
 
     var words: String {
+        if isUnreadable {
+            return "This phone noted an earlier step here and can't read it any more. \(please) Check how this visit stands first."
+        }
         if waitsForPage { return "This page is from before your last tap. Check again to see how it stands now." }
         if isOver { return "Something about this visit is still being checked. \(please)" }
         return switch key {
@@ -95,10 +134,20 @@ struct CrewDayUnsure: Codable, Equatable {
     /// Read, compared and written in one step, whoever else is at it.
     private static let step = NSLock()
 
-    /// Nil where there is a file that can't be read now. One that says nothing any more counts as none.
+    /// Where a file with broken bytes leaves its one note: it stands for every visit.
+    private static let anyVisit = "*"
+
+    /// Nil where there is a file that can't be read now. Broken bytes are a note that nobody can read, never none.
     private static var all: [String: CrewDayUnsure]? {
         guard let data = file.read() else { return file.isThere ? nil : [:] }
-        return (try? JSONDecoder().decode([String: CrewDayUnsure].self, from: data)) ?? [:]
+        return (try? JSONDecoder().decode([String: CrewDayUnsure].self, from: data)) ?? [anyVisit: CrewDayUnsure(unreadable: "")]
+    }
+
+    /// What stands there for this visit and person.
+    private static func note(in notes: [String: CrewDayUnsure], for visit: String, of account: String) -> CrewDayUnsure? {
+        if let there = notes[visit], there.account == account || (there.isUnreadable && there.account.isEmpty) { return there }
+        guard let any = notes[anyVisit], any.checked?.contains("\(account) \(visit)") != true else { return nil }
+        return CrewDayUnsure(unreadable: "")
     }
 
     /// False where the change isn't wanted for what stands there now, or this device couldn't keep it.
@@ -127,18 +176,20 @@ struct CrewDayUnsure: Codable, Equatable {
 
     @MainActor
     static func kept(for visit: String) -> CrewDayUnsure? {
-        all?[visit].flatMap { $0.isMine ? $0 : nil }
+        guard !me.isEmpty else { return nil }
+        guard let all else { return CrewDayUnsure(unreadable: "") }
+        return note(in: all, for: visit, of: me)
     }
 
     /// Certain that no note of this tap is on the device any more: another page of the visit had its end, with the visit.
     func isGone(from visit: String) -> Bool {
-        Self.all.map { !isSame($0[visit]) } ?? false
+        !isUnreadable && (Self.all.map { !isSame($0[visit]) } ?? false)
     }
 
-    /// Signing out leaves none, and another account none of the one before.
+    /// Signing out leaves none, and another account none of the one before. An unreadable one that doesn't say whose it is stays.
     static func keepOnly(_ stays: (String) -> Bool) {
         change { notes in
-            notes = notes.filter { stays($0.value.account) }
+            notes = notes.filter { ($0.value.isUnreadable && $0.value.account.isEmpty) || stays($0.value.account) }
             return true
         }
     }
@@ -149,7 +200,7 @@ struct CrewDayUnsure: Codable, Equatable {
     func keep(for visit: String, after older: UUID? = nil) -> Bool {
         guard isMine else { return false }
         let isWritten = Self.change { notes in
-            if let there = notes[visit], there.account == account, there.id != older { return false }
+            if let there = Self.note(in: notes, for: visit, of: account), there.isUnreadable || there.id != older { return false }
             notes[visit] = self
             return true
         }
@@ -169,6 +220,21 @@ struct CrewDayUnsure: Codable, Equatable {
         Self.change { notes in
             guard isSame(notes[visit]) else { return false }
             notes[visit] = nil
+            return true
+        }
+    }
+
+    /// An unreadable note goes only this way: the person checked again, and the visit was read after that.
+    @MainActor
+    static func setAside(for visit: String) -> Bool {
+        let person = me
+        return change { notes in
+            guard note(in: notes, for: visit, of: person)?.isUnreadable == true else { return false }
+            if notes[visit]?.isUnreadable == true { notes[visit] = nil }
+            if var any = notes[anyVisit] {
+                any.checked = (any.checked ?? []) + ["\(person) \(visit)"]
+                notes[anyVisit] = any
+            }
             return true
         }
     }

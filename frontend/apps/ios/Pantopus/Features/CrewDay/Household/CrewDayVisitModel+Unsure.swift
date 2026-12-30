@@ -87,7 +87,7 @@ extension CrewDayVisitModel {
         if let there = CrewDayUnsure.kept(for: id), there.id != mark.id {
             (pending, pendingWords) = (there, nil)
         } else {
-            (pending, pendingWords) = mark.isMine ? (mark, text) : (nil, nil)
+            (pending, pendingWords) = mark.isMine || mark.isUnreadable ? (mark, text) : (nil, nil)
         }
     }
 
@@ -160,7 +160,7 @@ extension CrewDayVisitModel {
     /// The visit as the server just said it. Paid is paid. A tap without a number is over once the page doesn't ask for it any
     /// more; one with a number only when the server says so.
     func clearUnsure(_ visit: CrewDayVisitDTO) {
-        guard let mark = pending else { return }
+        guard let mark = pending, !mark.isUnreadable else { return }
         let isPaid = ["paid", "refunded"].contains(visit.status)
         if mark.waitsForPage || isPaid || (!mark.isNumbered && !mark.isOffered(by: visit)) { answered(mark) }
     }
@@ -203,7 +203,12 @@ extension CrewDayVisitModel {
                 : mark.isApproval ? CrewDayEndpoints.cardCheck(visit: id) : CrewDayEndpoints.read(visit: id)
             do {
                 let answer: CrewDayVisitAnswer = try await APIClient.shared.request(endpoint)
-                if mark.asksBankAgain(answer.attempt, answer.booking) {
+                if mark.isUnreadable {
+                    // Whatever it was, the page says now how the visit stands, and another tap while one is open is refused.
+                    if CrewDayUnsure.setAside(for: id) { (pending, pendingWords) = (nil, nil) }
+                    show(answer.booking)
+                    stepped += 1
+                } else if mark.asksBankAgain(answer.attempt, answer.booking) {
                     // The app closed before it asked how the approval went. The bank may have it all the same.
                     show(answer.booking)
                     await checkApproval(mark)
