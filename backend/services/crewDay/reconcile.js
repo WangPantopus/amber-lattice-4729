@@ -428,7 +428,7 @@ const HELD = ['authorized', 'capture_pending'];
 /** Money that was taken in the meantime isn't missing: the charge itself is compared above. */
 const TOOK = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refund_pending', 'refunded_partial', 'refunded_full', 'disputed'];
 /**
- * One hold that a visit says is placed, long before its day: whether a payment stands behind it. `one`: { booking, date_text, hold: { ref, invoice_id, cents, expires_at },
+ * One hold that a visit says is placed, long before its day: whether a payment stands behind it. `one`: { booking, date_text, hold: { ref, invoice_id, cents, expires_at, closed (its invoice is void) },
  * payments (each of ours for that invoice), claimed (its card is being asked or charged this moment), bank_status, now }. Nobody has to wait for anything here, so what isn't
  * there is a difference at once. Only a hold that is being let go, or that ran out, has the usual time to be written down.
  */
@@ -445,10 +445,10 @@ function hold({ booking, date_text: date, hold: h, payments, claimed = false, ba
   if (over) {
     if (!booking.started_at && booking.status !== 'done') find.missing('hold_ended', h.cents, h.expires_at, `${says}, and that hold ran out.`, more);
   } else if (letting) find.missing('hold_letting_go', h.cents, letting.since, `${says}. It is being let go, and the bank hasn't said that it is gone.`, more);
-  else if (!standing) {
+  else if (!standing || h.closed) {
     const last = [...payments].sort((a, b) => (at(b.created_at) || 0) - (at(a.created_at) || 0))[0];
-    const why = !last ? 'no payment for it was ever written down' : last.payment_status === 'canceled' ? 'its payment was canceled' : 'its payment holds nothing';
-    find.unexplained('hold_missing', h.cents, last ? newest(last.updated_at, last.created_at) : null, `${says}, and nothing is: ${why}. Its card has to be asked again before the crew comes.`, more);
+    const why = standing ? 'its invoice was closed, so nothing can be charged by it' : !last ? 'no payment for it was ever written down' : last.payment_status === 'canceled' ? 'its payment was canceled' : 'its payment holds nothing';
+    find.unexplained('hold_missing', h.cents, last ? newest(last.updated_at, last.created_at) : null, `${says}, and ${standing ? '' : 'nothing is: '}${why}. Its card has to be asked again before the crew comes.`, more);
   } else if (atBank && !['requires_capture', 'succeeded', 'processing'].includes(atBank)) {
     find.unexplained('bank_hold_missing', h.cents, null, `${says}, and the bank holds nothing for it. Its card has to be asked again before the crew comes.`, more);
   }
