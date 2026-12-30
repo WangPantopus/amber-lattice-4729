@@ -209,6 +209,7 @@ final class CrewDayFormModel {
                 draft.capacity = max(draft.capacity, draft.minHomes)
             }
         }
+        startAsNextRoute(list.pilot)
         given = terms
     }
 

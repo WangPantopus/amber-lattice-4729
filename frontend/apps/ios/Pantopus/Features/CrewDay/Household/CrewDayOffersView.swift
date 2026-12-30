@@ -34,6 +34,12 @@ struct CrewDayOffersView: View {
         .accessibilityIdentifier("crewDay.offers")
     }
 
+    /// The server's own sentence while the crew's answer waits for Pantopus.
+    private func waiting(_ offer: CrewDayProposalDTO, in request: CrewDayRequestDTO) -> String? {
+        guard offer.waitsForPantopus, let note = request.answerNote, !note.isEmpty else { return nil }
+        return note
+    }
+
     @ViewBuilder
     private func sections(_ request: CrewDayRequestDTO) -> some View {
         let closed = model.phase.value?.paidRoutes?.closedText
@@ -46,7 +52,7 @@ struct CrewDayOffersView: View {
                 CrewDayStateCard(
                     tone: "info",
                     title: "\(checking.crew?.name ?? "The crew") is checking its calendar",
-                    words: "Nothing is booked and no money moves."
+                    words: (waiting(checking, in: request) ?? "Nothing is booked and no money moves.")
                         + (request.offers.count > 1 ? " The other offers stay until they end." : ""),
                     deadline: checking.confirmByText.map { "They answer by \($0)" }
                 )
