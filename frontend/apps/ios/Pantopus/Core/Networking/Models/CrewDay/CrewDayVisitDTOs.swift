@@ -275,13 +275,19 @@ struct CrewDayHomeSaveDTO: Decodable, Hashable {
     }
 
     @Kept var canSave: Bool
+    /// Why it can't be saved, and "age" where a date of birth in the profile would help.
+    @KeptPart var why: String?
+    @KeptPart var whyKey: String?
     @Kept var saved: Bool
     @KeptPart var entry: Entry?
     @KeptPart var priceCents: Int?
     @Kept var readersText: String
+    /// Stands for those readers and that price: it goes back with the save. Nil from an older server.
+    @KeptPart var shown: String?
 
     private enum CodingKeys: String, CodingKey {
-        case saved, entry
+        case saved, entry, shown, why
+        case whyKey = "why_key"
         case canSave = "can_save"
         case priceCents = "price_cents"
         case readersText = "readers_text"

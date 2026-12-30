@@ -79,8 +79,18 @@ enum CrewDayEndpoints {
         Endpoint(method: .get, path: "\(visit(id))/home-save")
     }
 
-    static func saveToHome(visit id: String, showsPrice: Bool) -> Endpoint {
-        Endpoint(method: .post, path: "\(visit(id))/home-save", body: ["show_price": showsPrice])
+    /// `shown`: what the preview said of who can read it and of the price. If either changed since, nothing is saved.
+    static func saveToHome(visit id: String, showsPrice: Bool, shown: String?) -> Endpoint {
+        struct Body: Encodable {
+            let showPrice: Bool
+            let shown: String?
+
+            private enum CodingKeys: String, CodingKey {
+                case shown
+                case showPrice = "show_price"
+            }
+        }
+        return Endpoint(method: .post, path: "\(visit(id))/home-save", body: Body(showPrice: showsPrice, shown: shown))
     }
 
     // MARK: A street's request
