@@ -21,27 +21,29 @@ export default function PilotLink() {
   return <Link href="/app/admin/crew-days/pilot" className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface p-4 hover:bg-app-hover"><span className="min-w-0 flex-1"><span className="block font-semibold leading-6 text-app-text">The pilot&apos;s steps</span><span className="block text-sm leading-5 text-app-text-secondary">Which route is next, what is missing, and what is switched on</span></span><ChevronRight className="h-5 w-5 flex-none text-app-text-muted" aria-hidden /></Link>;
 }
 
-/** One thing staff write down before the next route. What is typed stays in this tab until it is sent. */
-function Write({ steps, name, onSteps }: { steps: Steps; name: Key; onSteps: (steps: Steps) => void }) {
+/** What one checkpoint asks. It belongs to the route it was opened for: when the routes move meanwhile, what was typed stays to be read. */
+function WriteForm({ steps, name, about, onSteps, onDone }: { steps: Steps; name: Key; about: string; onSteps: (steps: Steps) => void; onDone: () => void }) {
   const may = steps.can_write[name];
-  const { title, fields } = steps.fields[name];
-  const [words, setWords, forget] = useKept(`crew-day-pilot-${name}-${may.crew_day_id ?? 'none'}`);
-  const [open, setOpen] = useState(false);
+  const { fields } = steps.fields[name];
+  const moved = !may.ok || may.crew_day_id !== about || Boolean(writtenOn(steps, name));
+  const [words, setWords, forget] = useKept(`crew-day-pilot-${name}-${about}`);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ text: string; field?: string } | null>(null);
   const form = useRef<HTMLFormElement>(null);
+  useEffect(() => { form.current?.querySelector('textarea')?.focus(); }, []);
   const send = async () => {
-    if (busy || !may.crew_day_id) return;
+    if (busy || moved) return;
     const short = Object.keys(fields).find((key) => (words[key] ?? '').trim().length < 10);
-    if (short) { setProblem({ text: 'Answer this in a sentence.', field: short }); toFirstMissing(form.current); return; }
+    if (short) { setProblem({ text: '', field: short }); toFirstMissing(form.current); return; }
     setBusy(true);
     setProblem(null);
     try {
-      const next = await crewDays.adminWriteStep({ ...words, key: name, crew_day_id: may.crew_day_id, ...(name === 'reconciled' ? { payments: may.payments, charged_cents: may.charged_cents } : {}) });
+      const next = await crewDays.adminWriteStep({ ...words, key: name, crew_day_id: about, ...(name === 'reconciled' ? { payments: may.payments, charged_cents: may.charged_cents } : {}) });
       forget();
-      setOpen(false);
       toast.success('Written down. It opens nothing by itself.');
+      onDone();
       onSteps(next);
+      return;
     } catch (error) {
       const field = (error as { data?: { field?: string } })?.data?.field;
       setProblem({ text: said(error), field });
@@ -52,18 +54,35 @@ function Write({ steps, name, onSteps }: { steps: Steps; name: Key; onSteps: (st
     setBusy(false);
   };
   return (
-    <li className="py-4 first:pt-0 last:pb-0"><p className="text-[0.9375rem] font-semibold leading-6 text-app-text">{title}</p>
-      {!may.ok ? <p className="text-sm leading-5 text-app-text-secondary">Not yet. {may.why}</p> : !open ? <button type="button" className={`${secondaryButton} mt-2 !w-auto`} onClick={() => setOpen(true)}>Write it</button> : (
-        <form ref={form} noValidate className="mt-3 space-y-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-          {name === 'reconciled' && <p className="rounded-xl bg-app-surface-sunken p-3 text-sm leading-5 text-app-text">You confirm {may.payments} {may.payments === 1 ? 'payment' : 'payments'}, {formatCents(may.charged_cents ?? 0)} together. <Link href={`/app/admin/crew-days/d/${may.crew_day_id}`} className="font-semibold text-app-link hover:underline">Look at the route</Link></p>}
-          {name === 'after_b' && steps.money && <Rows rows={[{ label: 'At risk now', value: formatCents(steps.money.outstanding_cents) }, { label: 'Lost so far', value: formatCents(steps.money.loss_cents) }, { label: 'Money set aside', value: formatCents(steps.money.funding_cents) }, { label: 'Protected of it', value: steps.money.protected_cents === null ? 'Not set' : formatCents(steps.money.protected_cents) }, { label: 'The most that may be at risk', value: formatCents(steps.money.ceiling_cents) }]} />}
-          {Object.entries(fields).map(([key, question]) => <Field key={key} label={question} error={problem?.field === key ? 'Answer this in a sentence.' : null}>{(p) => <TextArea {...p} rows={3} maxLength={2000} value={words[key] ?? ''} disabled={busy} onChange={(e) => { setProblem(null); setWords({ ...words, [key]: e.target.value }); }} />}</Field>)}
-          <p className="text-sm leading-5 text-app-text-secondary">Leave out names and addresses. It can&apos;t be changed later.</p>
-          {problem && !problem.field && <Problem>{problem.text}</Problem>}
-          <button type="submit" className={primaryButton} disabled={busy}><Busy on={busy}>Write it down</Busy></button>
-          <button type="button" className={`${quietButton} w-full`} disabled={busy} onClick={() => { setProblem(null); setOpen(false); }}>Later</button>
-        </form>
-      )}</li>
+    <form ref={form} noValidate className="mt-3 space-y-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+      {name === 'reconciled' && !moved && <p className="rounded-xl bg-app-surface-sunken p-3 text-sm leading-5 text-app-text">You confirm {may.payments} {may.payments === 1 ? 'payment' : 'payments'}, {formatCents(may.charged_cents ?? 0)} together. <Link href={`/app/admin/crew-days/d/${about}`} className="font-semibold text-app-link hover:underline">Look at the route</Link></p>}
+      {name === 'after_b' && steps.money && <Rows rows={[{ label: 'At risk now', value: formatCents(steps.money.outstanding_cents) }, { label: 'Lost so far', value: formatCents(steps.money.loss_cents) }, { label: 'Money set aside', value: formatCents(steps.money.funding_cents) }, { label: 'Protected of it', value: steps.money.protected_cents === null ? 'Not set' : formatCents(steps.money.protected_cents) }, { label: 'The most that may be at risk', value: formatCents(steps.money.ceiling_cents) }]} />}
+      {Object.entries(fields).map(([key, question]) => <Field key={key} label={question} error={problem?.field === key ? 'Answer this in a sentence.' : null}>{(p) => <TextArea {...p} rows={3} maxLength={2000} value={words[key] ?? ''} disabled={busy} onChange={(e) => { setProblem(null); setWords({ ...words, [key]: e.target.value }); }} />}</Field>)}
+      {moved ? <Problem>The routes changed while you were writing, or somebody else wrote this. Nothing of yours was sent. Copy what you need before you close it.</Problem> : (
+        <><p className="text-sm leading-5 text-app-text-secondary">Leave out names and addresses. It can&apos;t be changed later.</p>
+          {problem?.text && !problem.field && <Problem>{problem.text}</Problem>}
+          <button type="submit" className={primaryButton} disabled={busy}><Busy on={busy}>Write it down</Busy></button></>)}
+      <button type="button" className={`${quietButton} w-full`} disabled={busy} onClick={() => { if (moved) forget(); onDone(); }}>{moved ? 'Close' : 'Later'}</button>
+    </form>
+  );
+}
+
+/** When this was written for the route it is about now, or undefined. */
+const writtenOn = (steps: Steps, name: Key) => steps.written.find((one) => one.key === name && one.crew_day_id === steps.can_write[name].crew_day_id)?.at;
+
+/** One thing staff write down before the next route. What is typed stays in this tab until it is sent. */
+function Write({ steps, name, onSteps }: { steps: Steps; name: Key; onSteps: (steps: Steps) => void }) {
+  const may = steps.can_write[name];
+  const at = writtenOn(steps, name);
+  const [about, setAbout] = useState<string | null>(null);
+  const title = useRef<HTMLParagraphElement>(null);
+  const id = `crew-day-pilot-${name}`;
+  return (
+    <li className="py-4 first:pt-0 last:pb-0"><p ref={title} id={id} tabIndex={-1} className="text-[0.9375rem] font-semibold leading-6 text-app-text">{steps.fields[name].title}</p>
+      {about ? <WriteForm steps={steps} name={name} about={about} onSteps={onSteps} onDone={() => { setAbout(null); requestAnimationFrame(() => title.current?.focus()); }} />
+        : at ? <p className="text-sm leading-5 text-app-text-secondary">Written on {dayOf(at)}.</p>
+          : may.ok && may.crew_day_id ? <button type="button" aria-describedby={id} className={`${secondaryButton} mt-2 !w-auto`} onClick={() => setAbout(may.crew_day_id)}>Write it</button>
+            : <p className="text-sm leading-5 text-app-text-secondary">Nothing to write now. {may.why}</p>}</li>
   );
 }
 
@@ -106,7 +125,7 @@ export function PilotPage() {
             <ul className="-mx-2 divide-y divide-app-border-subtle">{[...routes].reverse().map((route) => (
               <li key={route.number}><Link href={`/app/admin/crew-days/d/${route.crew_day_id}`} className="flex min-h-14 items-center gap-3 rounded-xl px-2 py-2.5 hover:bg-app-hover"><span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold leading-6 text-app-text">{route.number}. {TRIAL[route.trial] === 'Route' ? route.title : `${TRIAL[route.trial] ?? route.trial}, ${route.title}`}</span><Chip tone={route.state === 'active' ? 'info' : 'neutral'}>{route.state === 'active' ? 'Going on' : 'Over'}</Chip></span>
                 <span className="block text-sm leading-5 text-app-text-secondary">{[route.date_text, route.ran ? `${route.homes_paid} ${route.homes_paid === 1 ? 'home' : 'homes'} paid` : route.state === 'over' ? 'No work was done' : null, route.reconciled ? 'reconciled' : null].filter(Boolean).join(', ')}{route.waits_for ? `. ${route.waits_for}` : ''}</span></span><ChevronRight className="h-5 w-5 flex-none text-app-text-muted" aria-hidden /></Link></li>))}</ul>)}</Card>
-          <Card title="To write down"><ul className="divide-y divide-app-border-subtle">{KEYS.filter((key) => steps.can_write[key] && steps.fields[key]).map((key) => <Write key={`${key}${steps.can_write[key].crew_day_id}`} steps={steps} name={key} onSteps={setSteps} />)}</ul></Card>
+          <Card title="To write down"><ul className="divide-y divide-app-border-subtle">{KEYS.filter((key) => steps.can_write[key] && steps.fields[key]).map((key) => <Write key={key} steps={steps} name={key} onSteps={setSteps} />)}</ul></Card>
           {written.length > 0 && <Card title="Written so far"><ul className="space-y-4">{written.map((one) => (
             <li key={`${one.at}${one.key}`}><details><summary className="min-h-6 cursor-pointer text-sm font-semibold leading-6 text-app-text">{steps.fields[one.key]?.title ?? one.key}, {dayOf(one.at)}</summary>
               <dl className="mt-2 space-y-3 text-sm leading-5">{one.payments !== undefined && <div><dt className="font-semibold text-app-text">Confirmed</dt><dd className="text-app-text-strong">{one.payments} {one.payments === 1 ? 'payment' : 'payments'}, {formatCents(one.charged_cents ?? 0)}</dd></div>}{Object.entries(steps.fields[one.key]?.fields ?? {}).map(([key, question]) => <div key={key}><dt className="font-semibold text-app-text">{question}</dt><dd className="whitespace-pre-wrap break-words text-app-text-strong">{String(one[key] ?? '')}</dd></div>)}</dl></details></li>))}</ul></Card>}
