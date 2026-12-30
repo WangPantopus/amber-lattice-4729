@@ -31,6 +31,9 @@
  *   POST  /:orderId/confirm-auth                      the card sheet closed: the order is sent once Stripe says authorized
  *   POST  /:orderId/cancel                            the buyer calls it off, before it is accepted
  *   POST  /:orderId/pickup-code                       a new pickup code; the one before stops working
+ *   GET   /:orderId/reorder-reminder                  { can, reminder }: whether they may be reminded to order this again, and the reminder they set
+ *   POST  /:orderId/reorder-reminder                  { request_id, every_days, ends_on }: their own choice, for one order they picked up
+ *   DELETE /:orderId/reorder-reminder                 stops it
  *   POST  /:orderId/help                              { reason, words?, ask }: asks for the money back, or only tells the shop
  *   DELETE /:orderId/help                             takes that request back, until the shop has answered
  *
@@ -53,6 +56,8 @@ const { actingForBusiness, audit } = require('../services/businessActing');
 const guestCheckout = require('../services/guestCheckout');
 const guestProof = require('../services/guestProof');
 const orders = require('../services/businessCommerce/orders');
+const { reorderReady } = require('../services/businessCommerce/reorderReady');
+const followUps = require('../services/ai/followUps');
 const settingsOf = require('../services/businessCommerce/settings');
 const orderableItems = require('../services/businessCommerce/orderableItems');
 const pickupSlots = require('../services/businessCommerce/pickupSlots');
@@ -529,6 +534,42 @@ buyerRouter.post('/:orderId/pickup-code', knownViewer, tokenLimiter, async (req,
     sendError(res, err, 'Pickup code error');
   }
 });
+
+// ── "Remind me to order this again" (services/ai/followUps.js, reorderReady.js): the buyer's own tap, for one order they picked up. ──
+// A reminder leads back to this order's page. It orders nothing, fills no bag and holds nothing.
+
+/** An order of the person who is signed in, or null (answered): a guest's has nobody to remind. */
+async function ownOrder(req, res) {
+  const order = await orders.orderOfBuyer(req.params.orderId, { userId: req.user.id, guestToken: null });
+  if (!order) res.status(404).json(NOT_FOUND);
+  return order;
+}
+const reminderOf = async (userId, orderId) => (await followUps.listWaiting(userId)).find((one) => one.subject?.type === 'order' && one.subject.id === String(orderId).toLowerCase()) || null;
+const shownReminder = (one) => one && { id: one.id, next_at: one.due_at, every_days: one.subject.every_days, ends_on: one.subject.ends_on };
+const reminderRoute = (work) => async (req, res) => {
+  try {
+    const order = await ownOrder(req, res);
+    if (order) res.json(await work(req, order));
+  } catch (err) {
+    // A follow-up's own refusals carry `status`.
+    sendError(res, err?.status && err.status < 500 && !err.statusCode ? Object.assign(err, { statusCode: err.status }) : err, 'Reorder reminder error');
+  }
+};
+
+buyerRouter.get('/:orderId/reorder-reminder', verifyToken, tokenLimiter, reminderRoute(async (req, order) => {
+  const reminder = shownReminder(await reminderOf(req.user.id, order.id));
+  return { can: Boolean(reminder) || (await reorderReady(req.user.id, order.id)).answer === 'go', reminder };
+}));
+buyerRouter.post('/:orderId/reorder-reminder', verifyToken, tokenLimiter, reminderRoute(async (req, order) => {
+  const { request_id: requestId, every_days: everyDays, ends_on: endsOn } = req.body || {};
+  const { follow_up: set } = await followUps.setForOrder(req.user.id, order.id, { requestId, everyDays, endsOn });
+  return { can: true, reminder: shownReminder(set) };
+}));
+buyerRouter.delete('/:orderId/reorder-reminder', verifyToken, reminderRoute(async (req, order) => {
+  const reminder = await reminderOf(req.user.id, order.id);
+  if (reminder) await followUps.cancel(req.user.id, reminder.id);
+  return { can: (await reorderReady(req.user.id, order.id)).answer === 'go', reminder: null };
+}));
 
 // ── "Something was wrong" (services/businessCommerce/orderHelp.js) ──
 

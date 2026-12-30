@@ -630,6 +630,17 @@ export const newPickupCode = (orderId: string, guestReceiptToken?: string | null
 export const askOrderHelp = (orderId: string, data: { reason: string; words: string | null; ask: boolean }) =>
   post<{ order: BuyerOrder }>(`${order(orderId)}/help`, data, PUBLIC_PAGE);
 /** Until the shop has answered. */
+/** "Remind me to order this again": what was chosen; `next_at`: the next one. */
+export interface ReorderReminder { id: string; next_at: string; every_days: 7 | 14 | 28; ends_on: string }
+/** `can`: whether this order can be ordered again from here at all. */
+export interface ReorderReminderAnswer { can: boolean; reminder: ReorderReminder | null }
+const reorderReminder = (orderId: string) => `${order(orderId)}/reorder-reminder`;
+export const getReorderReminder = (orderId: string) => apiRequest<ReorderReminderAnswer>('GET', reorderReminder(orderId), undefined, PUBLIC_PAGE);
+/** `request_id`: a new one for each choice, sent again unchanged after a lost answer. `ends_on`: YYYY-MM-DD, 90 days ahead at most. */
+export const setReorderReminder = (orderId: string, choice: { request_id: string; every_days: 7 | 14 | 28; ends_on: string }) =>
+  apiRequest<ReorderReminderAnswer>('POST', reorderReminder(orderId), choice, PUBLIC_PAGE);
+export const stopReorderReminder = (orderId: string) => del<ReorderReminderAnswer>(reorderReminder(orderId), undefined, PUBLIC_PAGE);
+
 export const takeBackOrderHelp = (orderId: string) => del<{ order: BuyerOrder }>(`${order(orderId)}/help`, undefined, PUBLIC_PAGE);
 /** "We can't refund this": the customer reads the note. 409 ALREADY_ANSWERED, with the order. */
 export const declineRefundAsk = (businessId: string, orderId: string, note: string | null) =>
