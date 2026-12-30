@@ -1,5 +1,6 @@
 'use client';
 
+import type { GigSchema } from '@pantopus/types';
 import {
   CheckCircle,
   Star,
@@ -80,6 +81,55 @@ function getWorkerAssignedSubtitle(noShowCheck: NoShowCheck | null): string {
     return 'Begin working on this task, or report a no-show if the owner is unresponsive.';
   }
   return 'Begin working on this task. If the owner becomes unresponsive, you can report a no-show later.';
+}
+
+export type WorkerAcknowledgement = Pick<GigSchema,
+  'accepted_by' | 'accepted_at' | 'started_at' | 'blocked' | 'worker_ack_status' |
+  'worker_ack_eta_minutes' | 'worker_ack_note' | 'worker_ack_updated_at'
+>;
+
+/** The poster's last manual update from the current worker, separate from live arrival tracking. */
+export function WorkerAckBanner({ gig }: { gig: WorkerAcknowledgement }) {
+  const { worker_ack_status: status, worker_ack_eta_minutes: minutes, worker_ack_note: note } = gig;
+  if (status !== 'starting_now' && status !== 'running_late') return null;
+  if (!gig.accepted_by || gig.accepted_by === 'assigned' || gig.started_at) return null;
+
+  // An old assignment's message may still be on the task after the worker changes.
+  const updated = Date.parse(gig.worker_ack_updated_at ?? '');
+  if (!Number.isFinite(updated)) return null;
+  const accepted = Date.parse(gig.accepted_at ?? '');
+  if (gig.accepted_at != null && !(updated >= accepted)) return null;
+  // Blocks keep the status and ETA. Only show words verified for this assignment.
+  const showNote = !gig.blocked && updated > accepted;
+
+  const reported = new Date(updated).toLocaleString([], {
+    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+  });
+  if (status === 'starting_now') {
+    return (
+      <div role="status" className="flex items-center gap-3 bg-green-50 border border-green-200 rounded-xl p-4">
+        <CheckCircle className="w-5 h-5 text-green-600 flex-shrink-0" />
+        <div>
+          <p className="text-sm font-medium text-green-800">Worker says they&apos;re starting now</p>
+          <p className="text-xs text-green-600 mt-0.5">Reported {reported}</p>
+        </div>
+      </div>
+    );
+  }
+
+  const hasEstimate = minutes != null && Number.isInteger(minutes) && minutes >= 1 && minutes <= 480;
+  return (
+    <div role="status" className="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-xl p-4">
+      <Clock className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+      <div className="min-w-0 break-words">
+        <p className="text-sm font-medium text-amber-800">
+          Worker is running late{hasEstimate ? ` · ETA: ~${minutes} min` : ''}
+        </p>
+        {showNote && note && <p className="text-xs text-amber-700 mt-1 italic">&ldquo;{note}&rdquo;</p>}
+        <p className="text-xs text-amber-600 mt-0.5">Reported {reported}</p>
+      </div>
+    </div>
+  );
 }
 
 export default function CompletionActionCards({
@@ -170,42 +220,7 @@ export default function CompletionActionCards({
         </div>
       )}
 
-      {/* OWNER: Worker Ack Banners */}
-      {isOwner && gigStatus === 'assigned' && gig?.worker_ack_status === 'starting_now' && (
-        <div className="flex items-center gap-3 bg-green-50 border border-green-200 rounded-xl p-4">
-          <CheckCircle className="w-5 h-5 text-green-600 flex-shrink-0" />
-          <div>
-            <p className="text-sm font-medium text-green-800">
-              Worker says they&apos;re starting now
-            </p>
-            {gig?.worker_ack_updated_at && (
-              <p className="text-xs text-green-600 mt-0.5">
-                Updated {new Date(gig.worker_ack_updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-              </p>
-            )}
-          </div>
-        </div>
-      )}
-
-      {isOwner && gigStatus === 'assigned' && gig?.worker_ack_status === 'running_late' && (
-        <div className="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-xl p-4">
-          <Clock className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
-          <div>
-            <p className="text-sm font-medium text-amber-800">
-              Worker is running late
-              {gig?.worker_ack_eta_minutes ? ` · ETA: ~${gig.worker_ack_eta_minutes} min` : ''}
-            </p>
-            {gig?.worker_ack_note && (
-              <p className="text-xs text-amber-700 mt-1 italic">&ldquo;{gig.worker_ack_note}&rdquo;</p>
-            )}
-            {gig?.worker_ack_updated_at && (
-              <p className="text-xs text-amber-600 mt-0.5">
-                Updated {new Date(gig.worker_ack_updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-              </p>
-            )}
-          </div>
-        </div>
-      )}
+      {isOwner && !isWorker && gigStatus === 'assigned' && gig && <WorkerAckBanner gig={gig} />}
 
       {/* OWNER ACTIONS: Assigned */}
       {isOwner && gigStatus === 'assigned' && (

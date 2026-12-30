@@ -190,35 +190,44 @@ async function sought(shops, said) {
   return some(second) || !some(all) ? second : all;
 }
 
-/** What one shop sells to eat, in its own order; with `everything`, all it sells. */
-async function menuOf(shop, everything = false) {
+/** What one shop sells, in its own order: `part` is what is surely to eat (`isFood`), the `rest`, or `all`. */
+async function menuOf(shop, part) {
+  if (shop.food && part === 'rest') return [];
   const query = sellable(ITEM_COLUMNS).eq('business_user_id', shop.id);
-  const { data, error } = await (shop.food || everything ? query : query.eq('kind', 'menu_item')).order('sort_order').order('id').limit(MOST_ITEMS);
+  const some = shop.food || part === 'all' ? query : part === 'rest' ? query.neq('kind', 'menu_item') : query.eq('kind', 'menu_item');
+  const { data, error } = await some.order('sort_order').order('id').limit(MOST_ITEMS);
   if (error) throw new Error(`Things to order read failed: ${error.message}`);
   return (data || []).filter(priceIsOne);
 }
 
 /**
  * The shops with what they have for this ask, a few shops at a time: with words the best match first, else the nearest. A closed one comes too
- * when something was asked for, so that it can be said. `next()` answers [{ item, shop }], or null after the last. Running out of time is an
- * error: "nothing" would not be true.
+ * when something was asked for, so that it can be said. `anything`: without words, what isn't to eat comes too, after all that is. `next()` answers
+ * [{ item, shop }], or null after the last. Running out of time is an error: "nothing" would not be true.
  */
-async function offersOf(shops, said, now, until) {
+async function offersOf(shops, said, now, until, { anything = false } = {}) {
   const { items, gone, words, at } = said ? await sought(shops, said) : { items: null, gone: [], words: null, at: null };
   const menus = items && new Map();
   for (const item of items || []) menus.set(item.business_user_id, [...(menus.get(item.business_user_id) || []), item]);
   const best = (shop) => Math.max(...menus.get(shop.id).map((item) => storefrontItems.textRank(item, words)));
-  let waiting = menus ? shops.filter((shop) => menus.has(shop.id)).sort((a, b) => best(b) - best(a)) : at || shops;
+  const each = (some, part) => some.map((shop) => ({ shop, part }));
+  let waiting = menus ? each(shops.filter((shop) => menus.has(shop.id)).sort((a, b) => best(b) - best(a)))
+    : at ? each(at, 'all') : [...each(shops, 'food'), ...(anything ? each(shops, 'rest') : [])];
+  // A shop's hours are read once, also when it is looked at for both parts.
+  const looked = new Map();
+  const placesOpen = (shop) => { if (!looked.has(shop.id)) looked.set(shop.id, openPlaces(shop, now)); return looked.get(shop.id); };
   return {
     words, at, gone: gone.map((item) => ({ item, shop: shops.find((shop) => shop.id === item.business_user_id) })),
     left: () => waiting.length > 0,
     async next() {
       if (!waiting.length) return null;
       if (Date.now() > until) throw new Error('Out of time');
-      const batch = waiting.slice(0, AT_ONCE);
-      waiting = waiting.slice(AT_ONCE);
-      const looked = (await Promise.all(batch.map((shop) => openPlaces(shop, now)))).filter((shop) => shop.places.length || (said && shop.closed.length));
-      return (await Promise.all(looked.map(async (shop) => (menus ? menus.get(shop.id) : await menuOf(shop, Boolean(at))).map((item) => ({ item, shop }))))).flat();
+      // What is to eat and what isn't never come together: the first goes first.
+      const batch = waiting.slice(0, AT_ONCE).filter(({ part }) => part === waiting[0].part);
+      waiting = waiting.slice(batch.length);
+      const open = (await Promise.all(batch.map(async ({ shop, part }) => ({ part, shop: await placesOpen(shop) }))))
+        .filter(({ shop }) => shop.places.length || (said && shop.closed.length));
+      return (await Promise.all(open.map(async ({ shop, part }) => (menus ? menus.get(shop.id) : await menuOf(shop, part)).map((item) => ({ item, shop }))))).flat();
     },
   };
 }
@@ -448,9 +457,9 @@ function timeToday(by, now) {
  * One order that could be placed right now.
  * @param {{ words?: string|null, by?: string|null, most_cents?: number|null, avoid?: string[]|null }} ask  as the route checked it
  * @param {object[]|null} shops  only at these (`shopsTakingOrders`)
- * @returns {Promise<{ ideas: object[], more: boolean, seen: boolean, late: boolean, why: { title: string, line: string, dish: boolean }|null }>}  `more`: others are
- *   left to look at; `seen`: there were some, all shown already; `late`: the time they said has passed; `why`: why there is nothing, where
- *   we know, and whether it is about a dish
+ * @returns {Promise<{ ideas: object[], more: boolean, seen: boolean, late: boolean, meal?: boolean, why: { title: string, line: string, dish: boolean }|null }>}  `more`: others are
+ *   left to look at; `seen`: there were some, all shown already; `late`: the time they said has passed; `meal`: the first one is
+ *   surely to eat; `why`: why there is nothing, where we know, and whether it is about a dish
  */
 async function toOrder({ user, where, now, until, shown = [], order: asked, shops = null }) {
   const none = { ideas: [], more: false, seen: false, late: false, why: null };
@@ -459,7 +468,9 @@ async function toOrder({ user, where, now, until, shown = [], order: asked, shop
   const already = new Set(shown);
   const id = ({ item }) => `order:${item.id}`;
   const avoided = avoiding(asked.avoid);
-  const offers = await offersOf(shops || await shopsTakingOrders({ user, where, now }), asked.words, now, until - ROUND_MS);
+  // "What can I pick up for under $40?" is about anything. With a time, or something to avoid, it is about a meal.
+  const anything = Boolean(asked.most_cents && !by && !avoided);
+  const offers = await offersOf(shops || await shopsTakingOrders({ user, where, now }), asked.words, now, until - ROUND_MS, { anything });
   const missed = [];
   const miss = (one, more) => { missed.push({ ...one, ...more }); return []; };
   /** What of these fits the ask, by what is known before it is priced. */
@@ -487,8 +498,9 @@ async function toOrder({ user, where, now, until, shown = [], order: asked, shop
       const shut = new Set(batch.filter((_, i) => tried[i].refused === 'shop').map(({ shop }) => shop.id));
       left = left.slice(PRICED).filter(({ shop }) => !shut.has(shop.id));
       tried.forEach((one, i) => { if (one.why) miss(batch[i], one); });
-      const ideas = tried.filter((one) => !one.refused).map((one) => ideaOf(one, { where, now, by, avoided }));
-      if (ideas.length) return { ...none, ideas, more: left.length > 0 || offers.left() };
+      const good = tried.filter((one) => !one.refused);
+      const ideas = good.map((one) => ideaOf(one, { where, now, by, avoided }));
+      if (ideas.length) return { ...none, ideas, meal: isFood(good[0].item, good[0].shop), more: left.length > 0 || offers.left() };
     }
   }
   if (unread) throw unread;

@@ -319,7 +319,7 @@ businessRouter.post('/:businessId/orders/:orderId/refund', privateAnswer, verify
     try {
       done = await orders.refund(order, { amountCents: amount === undefined || amount === null ? null : Number(amount), reason: req.body?.reason || null,
         note: req.body?.note || null, clientRequestId: req.body?.client_request_id, actorId: req.user.id, askId: req.body?.ask_id || null,
-        expectedRefundedCents: req.body?.expected_refunded_cents ?? null, ...(await giftView(req)) });
+        expectedRefundedCents: req.body?.expected_refunded_cents ?? null, giveRewardBack: req.body?.give_reward_back === true, ...(await giftView(req)) });
     } catch (err) {
       // The request it started from is gone, or was answered, or more was refunded since: the order as it stands goes along.
       const asked = req.body?.ask_id && ['ASK_GONE', 'ALREADY_ANSWERED', 'REFUND_IN_PROGRESS', 'CANT_REFUND'].includes(err.code);
