@@ -191,7 +191,7 @@ export default function BookingDetailPage() {
   }, [occupied, refresh]);
 
   const booking = detail && !detail.participant ? detail.booking : null;
-  const eventName = detail?.eventType?.name || "Booking";
+  const eventName = detail?.eventType?.name || booking?.service_name?.trim() || "Booking";
   const elapsed = booking ? isPast(booking) : false;
 
   const respond = async (status: "going" | "maybe" | "declined") => {

@@ -30,10 +30,13 @@ struct CrewDayFormRain: View {
                         identifier: "crewDay.form.rainDate"
                     )
                     .id("crewDay.form.rainDate")
+                    if let limits = model.limits?.rainText { CrewDayWords(text: limits, isQuiet: true) }
+                    CrewDayProblemNote(text: model.rainDateOutside)
                     CrewDayBeside(spacing: Spacing.s3, alignment: .top) {
                         CrewDayTimeBox(label: "From", time: $model.draft.rainFrom)
                         CrewDayTimeBox(label: "Until", time: $model.draft.rainUntil)
                     }
+                    CrewDayProblemNote(text: model.rainHoursOutside)
                     CrewDayQuietLine(icon: .clock, text: free)
                 } else {
                     CrewDayWords(text: "Pick the date of the visit first.", isQuiet: true)
