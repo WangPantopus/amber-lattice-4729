@@ -13,6 +13,7 @@
 
 const logger = require('../../utils/logger');
 const { assertAuthorizedIntent } = require('../../stripe/gigPaymentProof');
+const again = require('./again');
 const rules = require('./rules');
 const money = require('./money');
 
@@ -81,7 +82,7 @@ async function mustStand(booking) {
   const free = await money.unclaimQuietly(claimed);
   // Extra work held apart that isn't there any more: all of it is let go, and the household confirms the whole at once.
   const after = await money.endLost(free || claimed, { all: answers.slice(1).some((stands) => !stands) });
-  if (after.proposal?.letting_go) throw waits();
+  if (after.proposal?.letting_go) throw again.lookedInto(after) ? new CrewDayError(409, 'HOLD_CHANGING', 'Pantopus is looking into this home\'s payment. Go on to the next home.') : waits();
   throw new CrewDayError(409, 'CARD_NEEDS_ATTENTION', "This home's card needs attention, so it's off the route. We've asked the household to fix it.");
 }
 

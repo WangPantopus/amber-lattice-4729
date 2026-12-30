@@ -131,6 +131,7 @@ const lostCents = (b) => (b.proposal?.letting_go?.also ? b.price_cents : rules.b
 function lostHold(b, state) {
   const sum = m(lostCents(b));
   if (b.hold_state === 'failed' && b.hold_failure === again.LOST) return state('card_problem', 'warn', 'Please confirm your card again', `We couldn't keep the hold of ${sum} on ${cards.label(b)}. Nothing was charged. Confirm your card to keep your spot.`, 'you', b.hold_fix_by, 'Confirm your card by');
+  if (b.hold_state === 'placed' && again.lookedInto(b) && b.proposal.letting_go.lost) return state('confirmed', 'warn', 'We\'re looking into the hold on your card', `Something about the hold of ${sum} on ${cards.label(b)} doesn't match, and Pantopus is looking into it. No other card is asked meanwhile. You don't have to do anything.`, null);
   return b.hold_state === 'placed' && b.proposal?.letting_go?.lost ? state('confirmed', 'info', 'We\'re checking the hold on your card', `We couldn't confirm the hold of ${sum} on ${cards.label(b)}, so we're asking your bank. You don't have to do anything yet.`, null) : null;
 }
 /** A late crew, for its home: asked, or it can't come any more. Null when neither holds. For apps that show no questions of their own too. */
