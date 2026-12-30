@@ -262,13 +262,15 @@ async function endWaiting(booking, day) {
  */
 async function finishMoves() {
   const result = { moves_finished: 0, moves_waiting: 0, moves_ended: 0 };
-  const rows = await require('./clock').everyRow(() => supabaseAdmin.from('CrewDayBooking').select('*').in('status', rules.ON_ROUTE).or('proposal->date_ask->>state.eq.moving,proposal->letting_go.not.is.null'), 'moves_waiting');
+  const rows = await require('./clock').everyRow(() => supabaseAdmin.from('CrewDayBooking').select('*')
+    // A hold that was lost is asked about whatever became of its visit.
+    .or(`and(status.in.(${rules.ON_ROUTE.join(',')}),or(proposal->date_ask->>state.eq.moving,proposal->letting_go.not.is.null)),proposal->letting_go->lost.not.is.null`), 'moves_waiting');
   const days = await store.daysById(rows.map((b) => b.crew_day_id));
   for (const booking of rows) {
     /* eslint-disable no-await-in-loop -- a few, each with its own bank call */
     const day = days.get(String(booking.crew_day_id));
     try {
-      if (!moving(booking)) {
+      if (!moving(booking) || !rules.ON_ROUTE.includes(booking.status)) {
         // Only that the old hold is gone. Whether and when the day it has needs a new one, money.runHolds knows, right after this.
         const free = await money.letGoForSure(booking);
         if (free?.gone) result.moves_finished += 1; else result.moves_waiting += 1;
