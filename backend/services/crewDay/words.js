@@ -128,6 +128,7 @@ const awaitingReport = (b, day) => rules.ON_ROUTE.includes(b.status) && Boolean(
 /** Before the work, its hold is lost: first the bank is asked whether anything of it stands, then the household confirms its card again. */
 function lostHold(b, state) {
   if (b.hold_state === 'failed' && b.hold_failure === again.LOST) return state('card_problem', 'warn', 'Please confirm your card again', `We couldn't keep the hold of ${m(b.price_cents)} on ${cards.label(b)}. Nothing was charged. Confirm your card to keep your spot.`, 'you', b.hold_fix_by, 'Confirm your card by');
+  if (b.hold_state === 'placed' && again.lookedInto(b) && b.proposal.letting_go.lost) return state('confirmed', 'warn', 'We\'re looking into the hold on your card', `Something about the hold of ${m(b.price_cents)} on ${cards.label(b)} doesn't match, and Pantopus is looking into it. No other card is asked meanwhile. You don't have to do anything.`, null);
   return b.hold_state === 'placed' && b.proposal?.letting_go?.lost ? checkingHold(b, state) : null;
 }
 const checkingHold = (b, state) => state('confirmed', 'info', 'We\'re checking the hold on your card', `We couldn't confirm the hold of ${m(b.price_cents)} on ${cards.label(b)}, so we're asking your bank. You don't have to do anything yet.`, null);

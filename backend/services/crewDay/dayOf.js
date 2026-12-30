@@ -52,7 +52,7 @@ async function order(dayId, userId, body = {}) {
  * The home, on its own day, with its card holding: what every step of a visit needs first. `late`: work that was started can
  * be reported after midnight too.
  */
-const changing = (b) => new CrewDayError(409, 'HOLD_CHANGING', b.proposal.letting_go.lost ? 'This home\'s bank hasn\'t answered yet. Go on to the next home, or try again in a minute.'
+const changing = (b) => new CrewDayError(409, 'HOLD_CHANGING', require('./again').lookedInto(b) ? 'Pantopus is looking into this home\'s payment. Go on to the next home.' : b.proposal.letting_go.lost ? 'This home\'s bank hasn\'t answered yet. Go on to the next home, or try again in a minute.'
   : 'This home\'s card or date is being changed, and its bank hasn\'t answered yet. Please try again in a minute.');
 async function onItsDay(bookingId, userId, { late = false } = {}) {
   const read = await bookings.crewBooking(bookingId, userId);
