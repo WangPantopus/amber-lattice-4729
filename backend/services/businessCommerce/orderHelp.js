@@ -284,12 +284,11 @@ function helpView(order, m, request, { name, zone, now: at, on }) {
   }
 }
 
-/** "Picked up at 7:42 AM · $6.25". Nobody who closes an order is noted, and the sweeper closes one a day after (orders.sweepStale). */
+/** "Picked up at 7:42 AM · $6.25", or that nobody said so (orderViews.unconfirmed). */
 function receiptLine(order, { zone, now }) {
   if (order.status !== 'completed' || !order.completed_at) return null;
-  const due = Math.max(...[order.accepted_at, order.pickup_window_end_at].filter(Boolean).map((at) => Date.parse(at)));
   const done = inZone(order.completed_at, zone);
-  if (!(done.toMillis() < due + DAY_MS)) return `Not marked as picked up · ${money(order.total_cents)}`;
+  if (views.unconfirmed(order)) return `Not marked as picked up · ${money(order.total_cents)}`;
   const local = DateTime.fromJSDate(now, { zone });
   return `Picked up ${daysFrom(done, local) === 0 ? `at ${fullClock(done)}` : dayAndTime(done, local)} · ${money(order.total_cents)}`;
 }
@@ -403,6 +402,12 @@ async function standing(order, now = Date.now()) {
   const request = (await requestsOf([order])).get(order.id) || null;
   const m = (await moneyOf([order])).get(order.id);
   return { m, request, state: stateOf(m, request, now) };
+}
+
+/** Whether something about an order's money is still open: a refund on its way or sent back, one asked for, or the bank looking at it. */
+async function moneyIsOpen(order, now = Date.now()) {
+  const { m, state } = await standing(order, now);
+  return Boolean(m.pending) || m.owed > 0 || inDispute(m) || state === 'asked' || m.payment?.payment_status === 'refund_pending';
 }
 
 /** What the customer sent, checked: { reason, words }. */
@@ -730,4 +735,4 @@ async function runOrderHelp({ now = Date.now() } = {}) {
   return { open: rows.length, failed };
 }
 
-module.exports = { KIND, REASONS, isOn, mayUse, forBuyer, forShop, ask, takeBack, decline, startRefund, stopRefund, waitingOf, answersFor, waitingAt, countWords, runOrderHelp };
+module.exports = { KIND, REASONS, isOn, mayUse, forBuyer, forShop, ask, takeBack, decline, startRefund, stopRefund, waitingOf, answersFor, waitingAt, countWords, runOrderHelp, moneyIsOpen };

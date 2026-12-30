@@ -276,6 +276,13 @@ function advanceReactedMessage(reaction) {
   advanceChatRevision(getTable('ChatMessage').find((m) => m.id === reaction?.message_id));
 }
 
+// Existing Tasks get SQL NULL in these columns when invitations and series are added.
+// Resolve omitted values at query time so seeded objects keep their shape and identity.
+const NULLABLE_GIG_INVITE_FIELDS = new Set([
+  'direct_invite_status', 'direct_invite_expires_at', 'direct_invite_counter',
+  'series_id', 'series_occurrence_index',
+]);
+
 function seedTable(name, rows) {
   if (name === 'AddressVerificationToken') {
     // This nullable database column defaults to SQL NULL, not undefined.
@@ -498,7 +505,8 @@ function createQueryBuilder(tableName) {
     },
     is(field, value) {
       const f = fieldFor(field);
-      filters.push((row) => row[f] === value);
+      const nullable = tableName === 'Gig' && NULLABLE_GIG_INVITE_FIELDS.has(f);
+      filters.push((row) => (nullable && !Object.hasOwn(row, f) ? null : row[f]) === value);
       return builder;
     },
     contains(field, values) {
