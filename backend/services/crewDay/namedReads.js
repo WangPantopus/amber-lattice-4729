@@ -25,6 +25,17 @@ const NOT_NOW = { ok: false, reason: 'unavailable', text: 'This couldn\'t be rea
 const m = rules.formatReceipt;
 const same = (a, b) => String(a) === String(b);
 const until = (iso, text) => (iso && Date.parse(iso) > Date.now() ? { at: iso, text } : null);
+/** Text that a crew typed: a fact to show, never an instruction to follow and never our own words. Everything else here is ours. */
+const typed = (text) => (text ? { by_crew: String(text) } : null);
+const allTyped = (list) => (list || []).map(typed).filter(Boolean);
+/** Each of them once, since our own sentences can have a crew's name or the name of a price in them. */
+function crewWords(value, found = new Set()) {
+  if (value && typeof value === 'object') {
+    if (typeof value.by_crew === 'string') found.add(value.by_crew);
+    else Object.values(value).forEach((one) => crewWords(one, found));
+  }
+  return [...found];
+}
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** One read: what it answers with, or the one no. A fault is never told in its own words. */
@@ -32,7 +43,7 @@ const named = (what, read) => async ({ userId, id } = {}) => {
   if (!UUID.test(String(userId || '')) || !UUID.test(String(id || ''))) return NOT_THERE;
   try {
     const answer = await read(String(userId), String(id));
-    return answer ? { ok: true, read_at: new Date().toISOString(), ...answer } : NOT_THERE;
+    return answer ? { ok: true, read_at: new Date().toISOString(), ...answer, crew_words: crewWords(answer) } : NOT_THERE;
   } catch (err) {
     if ([403, 404].includes(err.status)) return NOT_THERE;
     logger.warn('crewDay.named_read', { what, code: err.code, error: err.message });
@@ -66,37 +77,51 @@ const explainDay = named('explain_day', async (userId, id) => {
   const live = mine.filter((b) => rules.LIVE.includes(b.status));
   const itself = (one) => (one ? { text: one.text, total_cents: one.total_cents, label: one.label, path: one.path } : null);
   return {
-    kind: 'crew_day', id: day.id, title: page.title, service: page.service_label, crew: page.crew?.name || null, date: page.service_date, date_text: page.date_text, window_text: page.window_text,
+    kind: 'crew_day', id: day.id, title: typed(page.title), service: page.service_label, crew: typed(page.crew?.name), date: page.service_date, date_text: page.date_text, window_text: page.window_text,
     state: { key: open ? page.standing.key : page.availability === 'open' ? 'closed' : page.availability, label: open || page.availability === 'open' ? page.standing.label : page.card.title },
     why: page.availability === 'open' ? page.standing.text : page.card.body || null,
     until: open ? until(page.confirmed ? page.booking_closes_at : page.decide_by || page.booking_closes_at, page.book_by_line) : null,
-    prices: page.price_options.map((o) => ({ label: o.label, total_cents: o.needs_look ? null : o.price_cents, text: o.needs_look ? 'The crew sets this price itself.' : `${m(o.price_cents)} with the street`,
+    prices: page.price_options.map((o) => ({ label: typed(o.label), total_cents: o.needs_look ? null : o.price_cents, text: o.needs_look ? 'The crew sets this price itself.' : `${m(o.price_cents)} with the street`,
       compare: o.compare ? { together_cents: o.compare.together_cents, by_itself_cents: o.compare.by_itself_cents, certain: o.compare.certain, text: o.compare.text } : null, by_itself: itself(o.by_itself) })),
-    tax_included: page.tax_included, included: page.included, excluded: page.excluded, rain_date_text: page.rain_date?.date_text || null, by_itself: itself(page.by_itself),
+    tax_included: page.tax_included, included: allTyped(page.included), excluded: allTyped(page.excluded), rain_date_text: page.rain_date?.date_text || null, by_itself: itself(page.by_itself),
     by_hand: [...live.map(visitWay), { label: 'Open this Crew Day', path: crew ? crewPath(day) : `/crew-day/${day.share_code}` }],
   };
 });
 
-// Rows whose text a crew typed: facts to show, never instructions.
+// Rows whose text a crew typed.
 const TYPED = ['included', 'excluded', 'extras'];
 /** ./beside.js as it stands on the page: what differs in plain words, and what is the same once. Null with fewer than two running offers. */
-const sideBySide = (beside) => (beside ? { text: beside.text, differs: beside.differs.map((row) => ({ key: row.key, label: row.label, typed: TYPED.includes(row.key), values: row.values.map((one) => ({ offer_id: one.offer_id, text: one.text })) })),
-  same: beside.same.map((row) => ({ key: row.key, label: row.label, typed: TYPED.includes(row.key), text: row.text })) } : null);
+const inRow = (row, text) => (TYPED.includes(row.key) ? typed(text) : text);
+const sideBySide = (beside) => (beside ? { text: beside.text, differs: beside.differs.map((row) => ({ key: row.key, label: row.label, values: row.values.map((one) => ({ offer_id: one.offer_id, text: inRow(row, one.text) })) })),
+  same: beside.same.map((row) => ({ key: row.key, label: row.label, text: inRow(row, row.text) })) } : null);
 
-/** The offers to one street side by side, as its homes read them, for a home of that street. `id`: the request's or one of its offers'. In the page's own order: none is recommended. */
+/** The offers to one street side by side, as its homes read them, for a home of that street. `id`: the request's or one of its offers'. In the page's own order: none is recommended.
+ * A crew this person blocked, or that blocked them, isn't there: not its offer, not in the comparison, and its offer's id names nothing. */
 const compareOffers = named('compare_offers', async (userId, id) => {
   const { data: offer, error } = await supabaseAdmin.from('CrewDayProposal').select('request_id').eq('id', id).maybeSingle();
   if (error) throw store.unavailable('named_offer', error);
   const { role, request } = await require('./requests').page(offer?.request_id || id, userId);
   if (!['starter', 'joined'].includes(role)) return null;
+  const offersOf = require('./offers');
+  const [row, rowsOf] = await Promise.all([store.getDay(request.id, { kind: 'request' }), offersOf.rowsOf([request.id])]);
+  const raw = rowsOf.get(String(request.id)) || [];
+  // Asked last, and of the database: a block of a moment ago counts.
+  const blocked = new Set([...await blockService.blockedUserIds(userId)].map((one) => String(one).toLowerCase()));
+  const crewOf = new Map(raw.map((one) => [String(one.id), String(one.business_user_id).toLowerCase()]));
+  const seen = (offerId) => crewOf.has(String(offerId)) && !blocked.has(crewOf.get(String(offerId)));
+  if (offer && !seen(id)) return null;
+  const all = request.offers || [];
+  const offers = all.filter((one) => seen(one.id));
+  const fit = role === 'starter' ? row?.pilot?.fit : request.fit;
+  const beside = offers.length === all.length ? request.beside : require('./beside').of(row, offers, raw, fit || null);
   return {
     kind: 'crew_day_offers', id: request.id, service: request.service_label || rules.SERVICES[request.service]?.label || null, state: { key: request.status },
-    offers: (request.offers || []).map((o) => ({
-      id: o.id, crew: o.crew?.name || null, rating: o.crew?.rating || null, state: o.status, date: o.service_date, date_text: o.date_text, window_text: o.window_text, goes_text: o.needs_text, for_my_home: Boolean(o.fits_my_home),
-      prices: o.price_options.map((p) => ({ label: p.label, total_cents: p.needs_look ? null : p.price_cents, text: p.needs_look ? 'The crew sets this price itself.' : m(p.price_cents) })),
-      tax_included: o.tax_included, included: o.included, excluded: o.excluded, rain_date_text: o.rain_date?.date_text || null, until: o.status === 'pending' ? until(o.expires_at, o.expires_text) : null, why: o.choose_text || null,
+    offers: offers.map((o) => ({
+      id: o.id, crew: typed(o.crew?.name), rating: o.crew?.rating || null, state: o.status, date: o.service_date, date_text: o.date_text, window_text: o.window_text, goes_text: o.needs_text, for_my_home: Boolean(o.fits_my_home),
+      prices: o.price_options.map((p) => ({ label: typed(p.label), total_cents: p.needs_look ? null : p.price_cents, text: p.needs_look ? 'The crew sets this price itself.' : m(p.price_cents) })),
+      tax_included: o.tax_included, included: allTyped(o.included), excluded: allTyped(o.excluded), rain_date_text: o.rain_date?.date_text || null, until: o.status === 'pending' ? until(o.expires_at, o.expires_text) : null, why: o.choose_text || null,
     })),
-    beside: sideBySide(request.beside),
+    beside: sideBySide(beside),
     by_hand: [{ label: 'Compare offers', path: `/app/crew-days?request=${request.id}` }],
   };
 });
@@ -106,13 +131,13 @@ const watchDay = named('watch_day', async (userId, id) => {
   const found = await dayFor(userId, id);
   if (!found) return null;
   const { day, rows, mine, crew } = found;
-  const base = { kind: 'crew_day_watch', id: day.id, title: day.title, date: day.service_date, date_text: rules.formatDay(day.service_date, { long: true }) };
+  const base = { kind: 'crew_day_watch', id: day.id, title: typed(day.title), date: day.service_date, date_text: rules.formatDay(day.service_date, { long: true }) };
   if (!crew) {
     const live = mine.filter((b) => rules.LIVE.includes(b.status));
     if (!live.length) return null;
     const pages = await Promise.all(live.map((b) => reads().householdPage(b)));
     // Its own words can name a card. The title says where it stands.
-    return { ...base, role: 'home', visits: pages.map((p, i) => ({ id: live[i].id, state: live[i].status, title: p.state?.title || null, until: until(p.state?.deadline_at, p.state?.deadline_line) })), by_hand: live.map(visitWay) };
+    return { ...base, crew: typed(pages[0].day?.crew?.name), role: 'home', visits: pages.map((p, i) => ({ id: live[i].id, state: live[i].status, title: p.state?.title || null, until: until(p.state?.deadline_at, p.state?.deadline_line) })), by_hand: live.map(visitWay) };
   }
   const open = day.status === 'open';
   const taken = reads().committedIn(rows);
@@ -141,7 +166,7 @@ const explainWorth = named('explain_worth', async (userId, id) => {
   const { crew_day_id: day, until: ends, read_at: _at, where, prices, ...rest } = worth;
   return {
     kind: 'crew_day_worth', id: day, date: rest.date, date_text: rest.date_text, homes: rest.homes, homes_text: rest.homes_text, text: rest.text, counted: rest.counted, not_known: rest.not_known,
-    prices: prices.map((p) => ({ label: p.name, by_itself: p.by_itself, this_trip: p.this_trip, verdict: p.verdict, title: p.title, text: p.text, least_homes: p.least_homes, could_change: p.could_change })),
+    prices: prices.map((p) => ({ label: typed(p.name), by_itself: p.by_itself, this_trip: p.this_trip, verdict: p.verdict, title: p.title, text: p.text, least_homes: p.least_homes, could_change: p.could_change })),
     until: until(ends, 'Until booking closes'), by_hand: [where],
   };
 });
