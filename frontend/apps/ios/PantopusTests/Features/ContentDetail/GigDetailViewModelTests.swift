@@ -32,7 +32,11 @@ final class GigDetailViewModelTests: XCTestCase {
     /// Viewer is NOT the owner so `load()` issues exactly two requests:
     /// detail + questions (no owner-only bids fetch).
     private func makeVM() -> GigDetailViewModel {
-        GigDetailViewModel(gigId: "g1", api: makeAPI(), currentUserId: "viewer-1")
+        // Use the fixture's session for worker refreshes, even on a signed-in simulator.
+        let identity: () -> GigStopViewModel.Identity? = {
+            .init(actor: "viewer-1", session: "viewer-session", origin: "synthetic-origin")
+        }
+        return GigDetailViewModel(gigId: "g1", api: makeAPI(), currentUserId: "viewer-1", tipIdentity: identity)
     }
 
     private static func gigEnvelope(saved: Bool) -> String {
