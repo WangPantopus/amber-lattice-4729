@@ -367,6 +367,7 @@ private fun HowManyHomes(
     val most = ui.list.limits.capacity
     CrewDayCard(title = "Homes") {
         val fits = ui.fits
+        ui.route?.let { route -> route.text?.let { if (route.open) CrewDayQuiet(it) else CrewDayCaution(it) } }
         CrewDaySelect(
             "How many homes can you do?",
             (1..most).map { it to if (fits != null && it > fits) "$it (more than fits)" else "$it" },
