@@ -65,7 +65,7 @@ function of(request, shown, offers, fit) {
     ['price', 'For your home', each((o) => priceText(o, rawOf.get(String(o.id)), fit, request.service))],
     ['day', 'Day', each((o) => o.date_text)], ['hours', 'Hours', each((o) => o.window_text)], ['goes', 'Trip', each((o) => o.needs_text)],
     ['included', 'Included', included.values, included.same], ['excluded', 'Not included', excluded.values, excluded.same],
-    ['extras', 'Extras', each(extrasText)],
+    ['extras', 'Extras', each(extrasText), null, 'None listed'],
     ['rain', 'Rain date', each((o) => (o.rain_date ? `${o.rain_date.date_text}, ${o.rain_date.window_text}` : null)), null, 'No date named'],
     ['at_home', 'At home', running.every((o) => o.outside_only) ? each(() => null) : each((o) => (o.outside_only ? 'You don\'t need to be there' : 'Not all of the work is outside'))],
     ['crew', 'Crew', each(crewText)], ['ends', 'Until', each((o) => o.expires_text)],
@@ -76,7 +76,7 @@ function of(request, shown, offers, fit) {
     if (shared) same.push({ key, label, text: shared });
     if (values.every((text) => text === null) || (shared && values.every((text) => text === null || text === 'Nothing more'))) continue; // eslint-disable-line no-continue
     if (!shared && values.every((text) => text !== null && plain(text) === plain(values[0]))) same.push({ key, label, text: values[0] });
-    else differs.push({ key, label, values: running.map((offer, i) => ({ offer_id: offer.id, text: values[i] ?? otherwise })) });
+    else differs.push({ key, label: shared ? `Also ${label.toLowerCase()}` : label, values: running.map((offer, i) => ({ offer_id: offer.id, text: values[i] ?? otherwise })) });
   }
   return {
     text: `${{ 2: 'Both', 3: 'All three' }[running.length] || 'These'} offers are for this street. ${running.some(eachForItself) ? 'Saying that one works for you books nothing.' : 'Asking a crew to confirm books nothing.'}`,
