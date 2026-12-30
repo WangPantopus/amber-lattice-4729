@@ -55,7 +55,7 @@ const { tellOutdated } = require('../services/deals/outdated');
 const dealTalks = require('../services/deals/talk/talks');
 const { gigZone } = require('../services/deals/places');
 const { dealQuestionLimiter, taskProblemLimiter } = require('../middleware/rateLimiter');
-const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster } = require('../services/gigSides');
+const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig } = require('../services/gigSides');
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
 const gigNewPrice = require('../services/gigNewPrice');
@@ -3725,15 +3725,6 @@ router.get('/:id/outreach', verifyToken, async (req, res) => {
   }
 });
 
-// A direct link follows the same publication boundary as discovery. Let
-// PostgreSQL compare the full timestamp, including the last instant of Undo.
-function releasedGig(id, columns) {
-  return supabaseAdmin.from('Gig').select(columns).eq('id', id)
-    .neq('status', 'draft')
-    .or('undo_expires_at.is.null,undo_expires_at.lte.now')
-    .maybeSingle();
-}
-
 // An unreleased task can still be read by its own participants. Check the
 // current assignment and posting rights before any look or discussion read.
 async function gigForViewer(id, columns, viewerId) {
@@ -4043,6 +4034,10 @@ router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, 
   try {
     const { gigId } = req.params;
     const userId = req.user.id;
+    const { data: gig, error: gigError } = await releasedGig(gigId,
+      `id, user_id, status, title, deadline, price, pay_type, engagement_mode, ${SCOPE_COLUMNS}, ${gigEligibility.LICENCE_COLUMNS}`);
+    if (gigError && gigError.code !== '22P02') return res.status(503).json({ error: 'Task is temporarily unavailable. Please retry.' });
+    if (!gig) return res.status(404).json({ error: 'Gig not found' });
     req.body = await dealTalks.bidBody(req.user, gigId, req.body);
 
     const bidAmountRaw = req.body.bid_amount ?? req.body.amount;
@@ -4055,17 +4050,6 @@ router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, 
     }
 
     logger.info('Placing bid', { gigId, userId, bidAmount });
-
-    // Use admin to avoid RLS surprises
-    const { data: gig, error: gigError } = await supabaseAdmin
-      .from('Gig')
-      .select(`id, user_id, status, title, deadline, price, pay_type, engagement_mode, ${SCOPE_COLUMNS}, ${gigEligibility.LICENCE_COLUMNS}`)
-      .eq('id', gigId)
-      .single();
-
-    if (gigError || !gig) {
-      return res.status(404).json({ error: 'Gig not found' });
-    }
 
     if (gigBiddingClosed(gig)) {
       return res.status(400).json({ error: 'This gig is no longer accepting bids' });
@@ -4320,7 +4304,9 @@ router.get('/:gigId/bids/:bidId/counter-draft', verifyToken, scopeRoute(async (r
 
 /** POST /api/gigs/:gigId/bid-preview: what the helper would take home. Nothing is stored and nobody is told. */
 router.post('/:gigId/bid-preview', verifyToken, dealQuestionLimiter, validate(bidPreviewSchema, { hide: ['trip'] }), scopeRoute(async (req, res) => {
-  const gig = await compareBids.readGig(req.params.gigId);
+  const { data: gig, error } = await releasedGig(req.params.gigId, compareBids.GIG_FIELDS);
+  if (error && error.code !== '22P02') throw new DealError(503, 'UNAVAILABLE', 'Task is temporarily unavailable. Please retry.');
+  if (!gig) throw new DealError(404, 'GIG_NOT_FOUND', 'Gig not found');
   if (gigBiddingClosed(gig)) throw new DealError(409, 'GIG_BID_CLOSED', 'This gig is no longer accepting bids');
   if (await blockService.isBlocked(gig.user_id, req.user.id)) throw new DealError(403, 'GIG_BID_BLOCKED', 'Cannot bid on this task');
   const prefs = await dealsOn(req.user) ? await dealStore.helperPrefs(req.user.id) : null;
