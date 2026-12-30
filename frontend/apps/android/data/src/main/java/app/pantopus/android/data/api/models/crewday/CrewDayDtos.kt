@@ -346,7 +346,7 @@ data class CrewDayWorkDto(
 data class CrewDayOfferToSettleDto(
     val id: String = "",
     val kind: String = "",
-    /** `open`, `accepted`, `declined` or `replaced`. */
+    /** `open`, `accepted`, `declined`, `replaced`; to the crew also `checking` and `no_cover`: whether Pantopus has somebody on duty then. */
     val status: String = "",
     /** What is paid in the end, for a lower price. Zero is a real answer: nothing. */
     @Json(name = "total_cents") val totalCents: Int? = null,
@@ -363,6 +363,11 @@ data class CrewDayOfferToSettleDto(
     val pay: CrewDayPayDto? = null,
 ) {
     val isOpen: Boolean get() = status == "open"
+
+    val isChecking: Boolean get() = status == "checking"
+
+    /** Somebody still has to answer it. */
+    val waits: Boolean get() = isOpen || isChecking
 }
 
 /** A sum and a card the household says yes to: [text] stands beside the tap, and only then is the yes sent. */
@@ -427,6 +432,17 @@ data class CrewDayCaseCanDto(
     val withdraw: Boolean = false,
     /** Coming back to put it right; null from an older server. */
     val finish: Boolean? = null,
+)
+
+/** The days a crew may offer for coming back, and the hours it begins with. Null hours: those of the visit. */
+@JsonClass(generateAdapter = true)
+data class CrewDayReturnDaysDto(
+    val first: String = "",
+    /** The last one, included. */
+    val until: String = "",
+    @Json(name = "window_start") val windowStart: String? = null,
+    @Json(name = "window_end") val windowEnd: String? = null,
+    val text: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
