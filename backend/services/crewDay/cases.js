@@ -355,6 +355,7 @@ function moneyText(booking, side) {
   if (booking.status === 'refunded') return you ? 'All of it went back to your card.' : 'All of it went back to the household.';
   if (booking.status === 'paid') return booking.refunded_cents ? `${rules.formatReceipt(booking.refunded_cents)} went back${you ? ' to your card' : ''}. ${you ? 'You paid' : 'The household paid'} ${now} in the end.` : `${you ? 'You paid' : 'The household paid'} ${now}.`;
   if (booking.status === 'payment_failed') return again.line(booking, side);
+  if (again.checking(booking)) return you ? 'We\'re checking the payment. You don\'t have to do anything.' : 'Payment comes after the review.';
   if (!again.chargesItself(booking)) return you ? `${rules.formatReceipt(rules.dueCents(booking))} is due after the review. It waits for approval.` : 'Payment comes after the review.';
   return `${now} is charged after the review.`;
 }
