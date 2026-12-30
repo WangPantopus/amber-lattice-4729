@@ -137,9 +137,9 @@ function DeliverySteps({ businessId, order, seen, onChanged, onStale, onHold, ch
   const leaves = may('delivery_leave') && !delivery.needs_seal;
   const toCheck = delivery.seal?.check ? delivery.seal.number : null;
   const sealed = toCheck === null ? [undefined] : (['unbroken', 'broken'] as const);
-  /** One tap for how it was delivered, and with a seal for how that was, too. */
+  /** One tap for how it was delivered, and with a seal for how that was, too: both answers look alike. */
   const delivered = (words: string, how: DeliveryHow, id: string, look: string) => sealed.map((seal) => (
-    <button key={`${id}-${seal ?? ''}`} type="button" disabled={busy} data-testid={seal ? `${id}-${seal}` : id} className={seal === 'broken' ? second : look} onClick={() => void step({ step: 'done', how, ...(seal ? { seal } : {}) }, `${number} is delivered.`)}>{words}{seal && `. Its seal is ${seal}`}</button>
+    <button key={`${id}-${seal ?? ''}`} type="button" disabled={busy} data-testid={seal ? `${id}-${seal}` : id} className={seal ? second : look} onClick={() => void step({ step: 'done', how, ...(seal ? { seal } : {}) }, `${number} is delivered.`)}>{words}{seal && `. Its seal is ${seal}`}</button>
   ));
   const moved = (words: string) => { setSheet(null); toast.info(words); onStale(); };
   return (

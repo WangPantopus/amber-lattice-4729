@@ -11,14 +11,26 @@ import { useSettling } from '@/components/takenCareOf/useSettling';
 import { useSheetOrder } from './useSheetOrder';
 import { forgetRefund, keepRefund, unsettledRefund, type SentRefund } from './unsettledRefunds';
 
+/**
+ * What a request is about, in cents, where that is less than what is left: they chose what was missing from a sealed order. The sheet starts
+ * with it. Null for a request about the whole order, and for a refund by the shop itself.
+ */
+function askedPart(order: QueueOrder, askId: string | undefined): number | null {
+  const cents = askId ? order.refund_ask?.actions.find(({ kind }) => kind === 'refund')?.amount_cents : null;
+  return cents && order.delivery?.seal && cents < order.total_cents - (order.refunded_cents ?? 0) ? cents : null;
+}
+const inDollars = (cents: number | null | undefined) => (cents == null ? '' : (cents / 100).toFixed(2));
+
 /** Giving money back on a paid order (finance.manage): all that is left, or a part. The money engine says what is possible. */
 export default function RefundSheet({ businessId, order: opened, askId, onClose, onDone, onStale }: { businessId: string; order: QueueOrder; /** The request it answers. */ askId?: string; onClose: () => void; onDone: (order: QueueOrder) => void; onStale: () => void }) {
   /** The order as it is shown here: what somebody else refunded meanwhile comes with the refusal. */
   const [order, setOrder] = useState(opened);
   /** Sent, and its answer never came: nothing else is refunded here before it is known what became of it. */
   const [unsettled, setUnsettled] = useState<SentRefund | null>(() => unsettledRefund(order.id));
-  const [part, setPart] = useState(unsettled?.amount_cents != null);
-  const [amount, setAmount] = useState(unsettled?.amount_cents != null ? (unsettled.amount_cents / 100).toFixed(2) : '');
+  const [asked, setAsked] = useState(() => askedPart(opened, askId));
+  const starts = unsettled ? unsettled.amount_cents : asked;
+  const [part, setPart] = useState(starts != null);
+  const [amount, setAmount] = useState(inDollars(starts));
   const [note, setNote] = useState(unsettled?.note ?? '');
   /** Whether the punch-card reward they used comes back too. */
   const [rewardToo, setRewardToo] = useState(true);
@@ -37,7 +49,7 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
   // Somebody else can deliver it, or leave something out, while this is open. What is sent, lost or changed already is told apart below.
   const { delivery, status: statusNow } = useSheetOrder(businessId, opened, busy || Boolean(unsettled || gone || changed || said) || order !== opened, onClose);
   const cents = part ? parseDollars(amount) : null;
-  const ok = !part || (cents !== null && cents >= 50 && cents <= order.total_cents);
+  const ok = !part || (cents !== null && (cents >= 50 || cents === asked) && cents <= order.total_cents);
   const before = (order.refunded_cents ?? 0) > 0;
   /** Asked only of a refund that brings back all there is. */
   const reward = order.reward_back && (!part || (cents !== null && cents >= order.reward_back.all_back_cents)) ? order.reward_back : null;
@@ -136,7 +148,7 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
         footer={(
           <div {...settling} className="flex flex-wrap gap-2">
             <button type="button" onClick={onClose} className={plain}>Close</button>
-            {over ? null : <button type="button" onClick={() => { acted.current = true; setChanged(null); setProblem(''); setPart(false); setAmount(''); setRewardToo(true); }} data-testid="refund-start-again" className={plain}>Start again</button>}
+            {over ? null : <button type="button" onClick={() => { acted.current = true; const next = askedPart(order, answers ?? undefined); setAsked(next); setChanged(null); setProblem(''); setPart(next !== null); setAmount(inDollars(next)); setRewardToo(true); }} data-testid="refund-start-again" className={plain}>Start again</button>}
           </div>
         )}>
         <p ref={question} tabIndex={-1} role="alert" className="text-[15px] font-semibold leading-6 text-app-text outline-none" data-testid="refund-changed">{changed}
@@ -155,7 +167,7 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
     <BottomSheet open overTable onClose={() => { if (!busy) onClose(); }} title={`Refund ${order.order_number}`} subhead={`${order.customer.first_name || 'Your customer'} paid ${order.total_text}${before && order.refunded_text ? ` · ${order.refunded_text} refunded already` : ''}.`}
       footer={(
         <button {...settling} type="button" disabled={busy || !ok} onClick={() => void send()} data-testid="refund-send" className="h-11 w-full rounded-xl bg-red-600 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">
-          {busy ? 'Refunding…' : part ? 'Refund this amount' : before ? 'Refund the rest' : `Refund ${order.total_text}`}
+          {busy ? 'Refunding…' : part ? (asked !== null && cents === asked ? `Refund ${formatCents(asked)}` : 'Refund this amount') : before ? 'Refund the rest' : `Refund ${order.total_text}`}
         </button>
       )}>
       <div className="space-y-3">
