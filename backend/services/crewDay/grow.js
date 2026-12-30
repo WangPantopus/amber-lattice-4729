@@ -34,8 +34,8 @@ const homesText = (n) => `${n} ${n === 1 ? 'home' : 'homes'}`;
 /** Pure: from finished days [{ day, rows, events }]: { days, minutes_at, minutes_between, failed, back }. What can't be told is null. */
 function learnedFrom(days) {
   const sum = (list) => list.reduce((total, one) => total + one, 0);
-  const at = days.map(({ rows }) => ({ minutes: worth.atHomes(rows), homes: worth.worked(rows).length })).filter((one) => one.minutes !== null);
-  const ways = days.map(({ day, rows }) => worth.between(rows, day.timezone)).filter(Boolean);
+  const at = days.map(({ day, rows }) => ({ minutes: worth.atHomes(rows, day), homes: worth.worked(rows).length })).filter((one) => one.minutes !== null);
+  const ways = days.map(({ day, rows }) => worth.between(rows, day)).filter(Boolean);
   const done = sum(days.map(({ rows }) => worth.worked(rows).length));
   const failed = sum(days.map(({ day, rows, events }) => worth.tries(rows, events, day.timezone).homes));
   const paid = days.flatMap(({ rows }) => rows.filter((b) => b.paid_at));
@@ -83,7 +83,7 @@ async function oneMore(day, rows, knows) {
   const percent = (part) => `${Math.max(1, Math.round(part * 100))}%`;
   return {
     keeps_cents: keeps, per_hour_cents: perHour, minutes: minutes ? Math.round(minutes) : null,
-    text: `One more home would leave you about ${about(keeps)} before your own costs${perHour === null ? '' : `, about ${about(perHour)} for an hour`}.`,
+    text: `One more home would leave you about ${about(keeps)} after ${price.tax_cents ? 'sales tax and ' : ''}fees, before your own costs${perHour === null ? '' : `, about ${about(perHour)} for an hour`}.`,
     rests_on: { days: knows?.days ?? 0, text: knows ? `From your last ${knows.days} finished days of this work.` : null },
     counted: knows ? [whole ? `${Math.round(knows.minutes_at)} minutes at a home and ${Math.round(knows.minutes_between)} to the next` : null, failed ? `You couldn't work at ${percent(failed)} of homes` : null, back ? `${percent(back)} was taken off or went back` : null].filter(Boolean) : [],
     assumes: [
@@ -133,16 +133,20 @@ async function dayOf(day, rows, reader, learnedOf) {
   const quietly = (what, promise, otherwise) => promise.catch((err) => { logger.warn('crewDay.grow_unread', { crewDayId: day.id, what, error: err.message }); return otherwise; });
   const [homes, invitable, knows] = await Promise.all([quietly('interest', wanting(day, rows), 0), reader.canEdit ? require('./hearAgain').count(day) : 0, reader.seesMoney && fits ? quietly('learned', learnedOf(day.service), null) : null]);
   const said = interest.bandText(homes);
+  const canAdd = Boolean(reader.canEdit && waiting && !places && enough && day.capacity < rules.CAPACITY.max);
+  // On a full day free minutes only say something to who could add a place.
+  const time = day.minutes_per_home && (places || canAdd);
   return {
     id: day.id, title: day.title, date: day.service_date, date_text: card.date_text, window_text: card.window_text, state: card.state,
-    places_left: places, places_text: places ? `${places} ${places === 1 ? 'place' : 'places'} left` : 'Full', free_minutes: day.minutes_per_home ? free : null, free_text: day.minutes_per_home ? `${free} minutes free` : null,
+    places_left: places, places_text: places ? `${places} ${places === 1 ? 'place' : 'places'} left` : 'Full', free_minutes: time ? free : null, free_text: time ? `${free} minutes free` : null,
     fits, fits_text: !places ? 'This day is full.' : enough === false ? 'No more homes fit in the time that is free.' : enough ? 'One more home fits.' : null,
     waiting, interest_text: said ? `${said} nearby said they want this work` : null,
     one_more: reader.seesMoney && fits ? await oneMore(day, rows, knows) : null,
+    // What helps most comes first. Past customers are invited only while a home still fits.
     actions: [
+      canAdd ? { key: 'add_place', label: 'Add a place', text: `${homesText(waiting)} ${waiting === 1 ? 'waits' : 'wait'}. Add a place, and the first is asked by itself.`, waiting } : null,
       { key: 'share', label: 'Share the link', text: null, url: card.share_url },
-      reader.canEdit && invitable ? { key: 'invite', label: 'Invite past customers', text: `${homesText(invitable)} nearby said you may tell them about new days.`, homes: invitable } : null,
-      reader.canEdit && waiting && !places && enough && day.capacity < rules.CAPACITY.max ? { key: 'add_place', label: 'Add a place', text: `${homesText(waiting)} ${waiting === 1 ? 'waits' : 'wait'}. Add a place, and the first is asked by itself.`, waiting } : null,
+      reader.canEdit && fits && invitable ? { key: 'invite', label: 'Invite past customers', text: `${homesText(invitable)} nearby said you may tell them about new days.`, homes: invitable } : null,
       reader.canEdit && !day.discoverable ? { key: 'be_found', label: 'Let homes nearby find it', text: 'Only homes with the link see this day now.' } : null,
     ].filter(Boolean),
   };
@@ -153,16 +157,19 @@ async function page(businessId, userId) {
   const { crewAccess } = require('./days');
   if (!/^[0-9a-f-]{36}$/i.test(String(businessId)) || !(await crewAccess(businessId, userId)).hasAccess) throw new CrewDayError(404, 'NOT_FOUND', 'We couldn\'t find that business.');
   const [canEdit, finance, routes] = await Promise.all([crewAccess(businessId, userId, 'profile.edit'), crewAccess(businessId, userId, 'finance.view'), paidRoutes.view('crew')]);
+  // Beside whether anything paid is taken at all: whether this crew takes part.
+  const paid = require('./pilot').forCrew(routes, businessId);
   const reader = { canEdit: canEdit.hasAccess, seesMoney: canEdit.hasAccess || finance.hasAccess };
   const { data, error } = await supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').eq('business_user_id', businessId).eq('status', 'open').gt('booking_closes_at', new Date().toISOString()).order('service_date').order('window_start').limit(50);
   if (error) throw store.unavailable('grow_days', error);
-  const taking = (data || []).filter((day) => require('./bookings').isTaking(day)).slice(0, DAYS_SHOWN);
+  const all = (data || []).filter((day) => require('./bookings').isTaking(day));
+  const taking = all.slice(0, DAYS_SHOWN);
   const rowsOf = await store.bookingsByDay(taking.map((day) => day.id));
   // One look at the past for each kind of work, however many days have it.
   const kept = new Map();
   const learnedOf = (service) => { if (!kept.has(service)) kept.set(service, learned(businessId, service)); return kept.get(service); };
   const days = await Promise.all(taking.map((day) => dayOf(day, rowsOf.get(String(day.id)) || [], reader, learnedOf)));
-  return { days, paid_routes: routes, empty_text: days.length ? null : 'Open a Crew Day, and what you can still do for it shows here.' };
+  return { days, paid_routes: paid, more_text: all.length > DAYS_SHOWN ? `These are your next ${DAYS_SHOWN} days.` : null, empty_text: days.length ? null : 'None of your coming days takes more homes right now. When you open one, what you can still do for it shows here.' };
 }
 
 module.exports = { page, learnedFrom };
