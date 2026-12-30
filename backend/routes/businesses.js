@@ -1933,6 +1933,7 @@ router.delete('/:businessId', verifyToken, async (req, res) => {
       });
     }
 
+    void require('../services/businessCommerce/orderEvents').teamChanged(businessId);
     await require('../services/campaignMoney/settlement').endAllOf(businessId);
     await writeAuditLog(businessId, userId, 'delete_business', 'User', businessId, {});
 
@@ -4668,6 +4669,9 @@ router.get('/:businessId/follow/status', verifyToken, async (req, res) => {
 
 // ============ BUSINESS PRIVATE (LEGAL / FINANCE) ============
 
+// Keep the legal settings response independent of any other preferences stored on the business.
+const BUSINESS_PRIVATE_FIELDS = 'business_user_id, legal_name, tax_id_last4, support_email, banking_info, legal_doc_ids, created_at, updated_at';
+
 /**
  * GET /:businessId/private — Get sensitive business data
  * Requires sensitive.view permission (owner only by default)
@@ -4684,7 +4688,7 @@ router.get('/:businessId/private', verifyToken, async (req, res) => {
 
     const { data: privateData, error } = await supabaseAdmin
       .from('BusinessPrivate')
-      .select('*')
+      .select(BUSINESS_PRIVATE_FIELDS)
       .eq('business_user_id', businessId)
       .single();
 
@@ -4741,7 +4745,7 @@ router.patch('/:businessId/private', verifyToken, async (req, res) => {
         .from('BusinessPrivate')
         .update(updates)
         .eq('business_user_id', businessId)
-        .select()
+        .select(BUSINESS_PRIVATE_FIELDS)
         .single();
       if (error) throw error;
       result = data;
@@ -4749,7 +4753,7 @@ router.patch('/:businessId/private', verifyToken, async (req, res) => {
       const { data, error } = await supabaseAdmin
         .from('BusinessPrivate')
         .insert({ business_user_id: businessId, ...updates })
-        .select()
+        .select(BUSINESS_PRIVATE_FIELDS)
         .single();
       if (error) throw error;
       result = data;

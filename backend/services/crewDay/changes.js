@@ -185,8 +185,8 @@ async function answerDate(bookingId, who, body = {}) {
     new_date_choice: answer, reminder_sent_at: null, route_position: null, missed_at: null, cant_get_in_at: null }, (q) => q.eq('proposal->>id', proposal.id));
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'date_picked', data: { id: proposal.id, ...pick }, visibleTo: 'both' });
   await notices.dateAnswered(day, updated).catch(() => {});
-  // A date within two days is held for now, as at any reservation.
-  if (rules.hoursUntil(pick.date, pick.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS) return (await money.placeHold(updated, day, { yes: agreed }).catch(() => null)) || updated;
+  // A date that is near enough is held for now, as at any reservation (./rules.js, holdHours).
+  if (rules.hoursUntil(pick.date, pick.window_start, day.timezone) <= rules.holdHours(day)) return (await money.placeHold(updated, day, { yes: agreed }).catch(() => null)) || updated;
   return updated;
 }
 

@@ -25,7 +25,11 @@ const m = rules.formatReceipt;
 const TERMS = '2026-12-30';
 const CURRENCY = 'usd';
 
-const near = (b, day) => Boolean(day.confirmed_at) && rules.hoursUntil(b.service_date, b.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS;
+/** Whether its card may be asked by now: each trip has its own hours, and one that is decided by cards that hold asks them before it is sure (./rules.js). None is asked for a date that nobody at Pantopus is there for yet (./pilot.js). */
+const near = (b, day) => rules.holdsCards(day) && !require('./pilot').unsure(day, b.service_date) && rules.hoursUntil(b.service_date, b.window_start, day.timezone) <= rules.holdHours(day);
+const CHARGED = `It's charged after the work, ${cards.WHEN}`;
+/** When a card is held that isn't yet: now, or as soon as enough homes are in (./cards.js, consentText). */
+const from = (day) => (day.confirmed_at ? 'now' : 'as soon as enough homes are in, which can be now');
 
 /** What a new date does to the card a visit has, with the sum and, where it is known, the date. The words of the owner of payments (./cards.js, MOVES). */
 function moves(b, day, to) {
@@ -51,12 +55,13 @@ const WAYS = {
       const cents = rules.dueCents(b);
       return b.problem_status === 'open' || again.checking(b) ? null : { does: 'pay', cents, text: `Pay ${m(cents)} with this card now.` };
     }
-    if (rules.asking(b)) return { does: 'hold', cents: b.price_cents, text: `Hold ${m(b.price_cents)} on this card now, and charge it after the work.` };
+    if (rules.asking(b)) return { does: 'hold', cents: b.price_cents, text: `Hold ${m(b.price_cents)} on this card now. ${CHARGED}` };
     if (![...rules.ON_ROUTE, 'new_dates'].includes(b.status)) return null;
     const { price_cents: cents } = rules.basePart(b);
-    if (b.hold_state === 'placed') return b.status !== 'booked' || b.started_at ? null : { does: 'swap', cents, text: `Hold ${m(cents)} on this card. The hold on ${cards.label(b)} is let go first.` };
-    if (b.hold_state === 'failed' || (b.status === 'booked' && near(b, day))) return { does: 'hold', cents, text: `Hold ${m(cents)} on this card now, and charge it after the work.` };
-    return { does: 'save', cents, text: `Save this card. We hold ${m(cents)} before the visit and charge it after the work.` };
+    if (b.hold_state === 'placed') return b.status !== 'booked' || b.started_at ? null : { does: 'swap', cents, text: `Hold ${m(cents)} on this card. The hold on ${cards.label(b)} is let go first. ${CHARGED}` };
+    if (b.hold_state === 'failed') return { does: 'hold', cents, text: `Hold ${m(cents)} on this card now. ${CHARGED}` };
+    if (b.status === 'booked' && near(b, day)) return { does: 'hold', cents, text: `Hold ${m(cents)} on this card ${from(day)}. ${CHARGED}` };
+    return { does: 'save', cents, text: `Save this card. We hold ${m(cents)} on it before the visit. ${CHARGED}` };
   },
   /** Asking for another date, and, with `to`, saying yes to the one the crew agreed to. */
   date: (b, day, to) => (b.status !== 'booked' || b.started_at || !b.payment_method_id || b.proposal?.letting_go ? null : moves(b, day, to)),
