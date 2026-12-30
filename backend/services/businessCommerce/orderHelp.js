@@ -141,6 +141,8 @@ async function moneyOf(orders) {
       cardPaid, cardBack, given, cardLeft: cardPaid - given,
       giftPaid: gift.paidCents, giftBack: gift.backCents, giftLeft: gift.voided ? 0 : gift.paidCents - gift.backCents,
       paid: inAll, back: cardBack + gift.backCents,
+      // What went back for things that weren't in a delivery is no answer about the rest of it (deliverySteps.js).
+      leftOut: (order.delivery?.left_out || []).filter((one) => one.money === 'back').reduce((sum, one) => sum + one.cents, 0),
       // What the shop could still give back: nothing goes back onto a gift card that was voided since.
       left: cardPaid - given + (gift.voided ? 0 : gift.paidCents - gift.backCents),
       lastBackAt: returnedRefunds.lastReachedAt(mine),
@@ -184,7 +186,7 @@ function answerBy(m, now) {
 function stateOf(m, request, now) {
   if (m.owed > 0) return 'sent_back';
   if (m.pending) return 'agreed';
-  if (m.back > 0) {
+  if (m.back > m.leftOut) {
     if (m.back + m.settled < m.paid) return 'part_back';
     return m.cardPaid > 0 ? 'coming_back' : 'on_gift_card';
   }
@@ -680,6 +682,13 @@ async function answersFor(userId, now = Date.now()) {
   return [...answers.filter(({ order }) => !sentBack.has(order.id)), ...sentBack.values()];
 }
 
+/** Until when the shop's payout waits for a request about this order that is still open (ms), or null. Throws when it can't be read. */
+async function waitingUntil(order) {
+  if (!order.customer_user_id) return null;
+  const [request] = await read('Refund request', supabaseAdmin.from('AgentRequest').select('due_at').eq('id', idOf(order.id)).eq('status', 'waiting'));
+  return request ? Date.parse(request.due_at) + BEFORE_PAYOUT_MS : null;
+}
+
 /** The requests that wait at these businesses: business id → [{ request, order }], the first to end first. */
 async function waitingAt(businessIds, now = Date.now()) {
   const out = new Map();
@@ -699,7 +708,7 @@ const countWords = (count) => `${count} ${count === 1 ? 'refund' : 'refunds'} as
 async function follow({ request, order, m, state }, now) {
   const close = (outcome) => save(order, request, { status: 'done', closed_at: new Date(now).toISOString(), outcome: { ...request.outcome, ...outcome } });
   // Money went back, by whichever way: the customer hears of that already. Also what the bank has sent back since.
-  if (m.given > 0 || m.giftBack > 0) return close({ state: 'refunded' });
+  if (m.given + m.giftBack > m.leftOut) return close({ state: 'refunded' });
   if (state === 'agreed') return null;
   // The shop hears of a refund that failed also when the time is over: the next run ends the request then.
   const { outcome } = request;
@@ -775,4 +784,4 @@ async function runOrderHelp({ now = Date.now() } = {}) {
   return { open: rows.length, failed };
 }
 
-module.exports = { KIND, REASONS, isOn, mayUse, forBuyer, forShop, ask, takeBack, decline, startRefund, stopRefund, waitingOf, answersFor, waitingAt, countWords, runOrderHelp, moneyIsOpen };
+module.exports = { KIND, REASONS, isOn, mayUse, forBuyer, forShop, ask, takeBack, decline, startRefund, stopRefund, waitingUntil, waitingOf, answersFor, waitingAt, countWords, runOrderHelp, moneyIsOpen };

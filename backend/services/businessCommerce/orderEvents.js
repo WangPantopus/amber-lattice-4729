@@ -325,35 +325,49 @@ const BACK = {
 const NOT_BROUGHT = ['Message them about another time, or ask for your money back.', 'Ask the shop about another time, or for your money back.'];
 
 /**
- * One step of a delivery (deliverySteps.move). The buyer hears that it left, that it was delivered, and that it couldn't be: never where to, and no
- * time nobody promised. Whoever is to bring it hears that it is theirs. Each notice has the trip in its key, so a second try is news again.
+ * The step a delivery has just taken (deliverySteps.tell: once for each). The buyer hears that it left, that it was delivered, and that it couldn't
+ * be: never where to, and no time nobody promised. Whoever is to bring it hears that it is theirs, or theirs no longer.
  */
-async function deliveryStep(order, step, { before, actorId }) {
+async function deliveryStep(order) {
   const business = await businessOf(order);
-  const d = order.delivery;
+  const { last: { step, actor, on }, rev, by, from, trips, how, why, state } = order.delivery;
   await toQueue(order);
   toBuyerSockets(order, business.name);
   const tell = async ({ type, title, body, email }) => {
-    await toBuyer(order, { type, title, body, key: String(d.rev) });
+    await toBuyer(order, { type, title, body, key: String(rev) });
     await emailGuest(order, { subject: title, words: email });
   };
-  if (['leave', 'hand_on'].includes(step) && d.by && String(d.by) !== String(actorId)) {
-    const giver = (await shared.personNames([actorId]).catch(() => new Map())).get(String(actorId))?.first;
-    await toCarrier(order, d.by, { type: 'business_delivery_yours', key: 'delivery-yours', title: `Order ${order.order_number} is yours to deliver`, body: `${giver ? `From ${giver}. ` : ''}Open it for the address.` });
+  if (step === 'address') {
+    await toTeam(order, { type: 'business_order_address', key: `order-address:${rev}`, title: `Order ${order.order_number}: the address changed`, body: 'Open the order before you leave.' });
+    return;
   }
-  if (step === 'hand_on' && before?.delivery?.by && ![String(actorId), String(d.by)].includes(String(before.delivery.by))) {
-    await toCarrier(order, before.delivery.by, { type: 'business_delivery_yours', key: 'delivery-not-yours', title: `Order ${order.order_number} went to somebody else`, body: "You don't have to deliver it any more." });
+  if (step === 'call_off') {
+    if (state !== 'out') return;
+    await toCarrier(order, by, on ? { type: 'business_delivery_yours', key: 'delivery-called-off', title: `Don't deliver order ${order.order_number}`, body: 'It was called off. Please bring it back to the shop.' }
+      : { type: 'business_delivery_yours', key: 'delivery-after-all', title: `Order ${order.order_number} is to be delivered after all`, body: "Its money couldn't go back, so it wasn't called off." });
+    return;
   }
-  if (step === 'leave') {
-    const again = d.trips > 1 ? ' again' : '';
+  if (['leave', 'hand_on'].includes(step) && String(by) !== String(actor)) {
+    const giver = (await shared.personNames([actor]).catch(() => new Map())).get(String(actor))?.first;
+    await toCarrier(order, by, { type: 'business_delivery_yours', key: 'delivery-yours', title: `Order ${order.order_number} is yours to deliver`, body: `${giver ? `From ${giver}. ` : ''}Open it for the address.` });
+  }
+  if (step === 'hand_on') {
+    if (from && ![String(actor), String(by)].includes(String(from))) {
+      await toCarrier(order, from, { type: 'business_delivery_yours', key: 'delivery-not-yours', title: `Order ${order.order_number} went to somebody else`, body: "You don't have to deliver it any more." });
+    }
+  } else if (step === 'leave') {
+    const again = trips > 1 ? ' again' : '';
     await tell({ type: 'order_on_its_way', title: `Order ${order.order_number} is on its way${again}`, body: `From ${business.name}`, email: `${business.name} is bringing your order ${order.order_number}. It is on its way${again}.` });
-  } else if (step === 'done' && d.how !== 'collected') {
-    await tell({ type: 'order_delivered', title: `Order ${order.order_number} was delivered`, body: d.how === 'at_door' ? `${business.name} left it at the door. How was it?` : 'How was it?',
-      email: d.how === 'at_door' ? `${business.name} left your order ${order.order_number} at the door.` : `${business.name} delivered your order ${order.order_number}.` });
-  } else if (step === 'done') {
+  } else if (step === 'done' && how === 'collected') {
     await toBuyer(order, { type: 'order_completed', title: `Thanks for coming to ${business.name}!`, body: 'How was it?' });
-  } else if (step === 'back' && d.state === 'back') {
-    const [body, email] = BACK[d.why] || NOT_BROUGHT;
+  } else if (step === 'done') {
+    const door = how === 'at_door';
+    await tell({ type: 'order_delivered', title: `Order ${order.order_number} was delivered`, body: door ? `${business.name} left it at the door. How was it?` : 'How was it?',
+      email: door ? `${business.name} left your order ${order.order_number} at the door.` : `${business.name} delivered your order ${order.order_number}.` });
+  } else if (step === 'back' && order.delivery.called_off_at) {
+    // It came back because it is being called off: they hear of that when it is.
+  } else if (step === 'back' && state === 'back') {
+    const [body, email] = BACK[why] || NOT_BROUGHT;
     await tell({ type: 'order_not_delivered', title: `${business.name} couldn't deliver order ${order.order_number}`, body, email: `${business.name} couldn't deliver your order ${order.order_number}. ${email}` });
   } else if (step === 'back') {
     // They heard that it was on its way, and it isn't.
@@ -382,12 +396,6 @@ async function deliveryLate(order, day) {
   const out = order.delivery?.state === 'out';
   await toTeam(order, { type: 'business_delivery_late', key: `delivery-late:${day}`, title: `Order ${order.order_number} should be delivered by now`,
     body: out ? 'It is on its way. Say how it went, or tell your customer.' : 'It hasn’t been delivered. Bring it, tell your customer, or call it off.' });
-}
-
-/** The buyer put the address right: whoever looks at the order looks again. What it was or is stays on the order. */
-async function addressChanged(order) {
-  await toQueue(order);
-  await toTeam(order, { type: 'business_order_address', key: `order-address:${Date.now()}`, title: `Order ${order.order_number}: the address changed`, body: 'Open the order before you leave.' });
 }
 
 /** A refund was asked for on it, or that changed (orderHelp.js): both sides' open screens read the order again. Nobody is notified from here. */
@@ -497,4 +505,4 @@ async function addressCorrected(order) {
     words: `Pantopus support changed the email address on your order from ${business.name} to this one. Open it to confirm it's you.` });
 }
 
-module.exports = { deliveryStep, calledOffOnTheWay, deliveryLate, addressChanged, addressCorrected, guestOrderLink, helpChanged, refundChanged, giftRefunded, giftRefundStored, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms };
+module.exports = { deliveryStep, calledOffOnTheWay, deliveryLate, addressCorrected, guestOrderLink, helpChanged, refundChanged, giftRefunded, giftRefundStored, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms };

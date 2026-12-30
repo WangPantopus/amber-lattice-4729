@@ -8,8 +8,9 @@
  *  - Only the shop's word says "delivered": no clock, no place, no notice. Nobody signs for somebody who wasn't there; "left at the door"
  *    is said as that.
  *  - What goes wrong has one way out each. It comes back: bring it again, the customer collects it, or it is called off and everything goes
- *    back. Something is missing: it is left out and its money goes back; nothing else is put in its place. A wrong address: the customer puts
- *    it right on the order while it isn't on its way. None of it takes a second payment, and the fee stays what it was.
+ *    back. Something is missing: it stands on the order as left out, then its money goes back; nothing else is put in its place. A wrong
+ *    address: the customer puts it right on the order while it isn't on its way. None of it takes a second payment, and the fee stays.
+ *  - Called off: from that moment it neither leaves nor counts as delivered, and whoever has it hears so before its money goes back.
  *  - The address is never here (orderAddress.js): not in a step, a notice, a log line or an answer of this file.
  *  - Its money is paid out 48 hours after it was delivered, no sooner (orderPayments.payoutTime). One that never arrives isn't paid out.
  */
@@ -52,47 +53,58 @@ const isLate = (order, now = Date.now()) => isBrought(order) && OPEN.includes(or
 
 // ── What both sides read ─────────────────────────────────────
 
+/** Whether it is being called off at this moment: its money is on its way back, or somebody has yet to see that it couldn't go. */
+const isCalledOff = (order) => Boolean(order.delivery?.called_off_at);
+
 /** The one line about where a delivery stands. `null` where the order's own word says it (accepted, being prepared). */
 function statusText(order) {
   if (!isBrought(order)) return null;
   if (order.status === 'completed') return order.delivery?.how === 'collected' ? 'Collected' : 'Delivered';
   if (!OPEN.includes(order.status)) return null;
+  if (isCalledOff(order)) return 'Being called off';
   const state = stateOf(order);
   if (state === 'out') return 'On its way';
   if (state === 'back') return 'Not delivered yet';
   return order.status === 'ready' ? 'Packed' : null;
 }
 
-/** What was left out of it: [{ name, quantity, cents, text }], by the order's own lines. */
+const MONEY = { back: (text) => `${text} back`, due: (text) => `${text} is on its way back`, none: () => 'Its money hasn’t gone back. Pantopus can help.' };
+
+/** What was left out of it: [{ name, quantity, cents, money, text }], by the order's own lines; `cents` is the whole entry's, on its first line. */
 function leftOut(order, items) {
   const nameOf = new Map((items || []).map((item) => [item.id, item.name_snapshot]));
-  return (order.delivery?.left_out || []).map((one) => ({ line_id: one.line, name: nameOf.get(one.line) || 'An item', quantity: one.quantity, cents: one.cents, text: `${shared.money(one.cents)} back` }));
+  return (order.delivery?.left_out || []).map((one) => ({
+    items: one.items.map((item) => ({ line_id: item.line, name: nameOf.get(item.line) || 'An item', quantity: item.quantity })),
+    cents: one.cents, money: one.money, text: one.cents > 0 ? MONEY[one.money](shared.money(one.cents)) : null,
+  }));
 }
 
-/** The `delivery` key both views share, or nothing for every other order. */
+/** The `delivery` key both views share, or nothing for every other order. Once an order is over without being delivered, where it was says nothing. */
 function keys(order, items, { now = Date.now() } = {}) {
   if (!isBrought(order)) return {};
   const d = order.delivery || {};
-  const state = stateOf(order);
+  const open = OPEN.includes(order.status);
+  const state = open || order.status === 'completed' ? stateOf(order) : 'here';
   return { delivery: {
-    state, left_at: iso(d.left_at), back_at: state === 'back' ? iso(d.back_at) : null,
+    state, left_at: state === 'here' ? null : iso(d.left_at), back_at: state === 'back' ? iso(d.back_at) : null,
     why: state === 'back' ? d.why : null, why_text: state === 'back' ? WHY[d.why] || WHY.other : null,
     how: d.how || null, how_text: HOW[d.how] || null, delivered_at: iso(d.done_at),
     is_late: isLate(order, now), left_out: leftOut(order, items),
   } };
 }
 
-/** What the buyer reads on top: one sentence, and whether the address can still be put right. */
+/** What the buyer reads on top: one sentence, and whether the address can still be put right. Asking for the money back here needs an account. */
 function buyerKeys(order, items, businessName, { now = Date.now() } = {}) {
   const out = keys(order, items, { now });
   if (!out.delivery) return {};
   const name = businessName || 'the shop';
   const { state } = out.delivery;
-  const open = OPEN.includes(order.status);
+  const open = OPEN.includes(order.status) && !isCalledOff(order);
+  const ask = order.customer_user_id ? `Message ${name} about another time, or ask for your money back.` : `Ask ${name} about another time, or for your money back.`;
   const line = !open ? null
-    : state === 'back' ? { nobody_there: `Nobody was there. Message ${name} about another time.`, wrong_address: `${name} couldn't find the address. Check it below.` }[order.delivery.why] || `${name} couldn't bring it. Message them about another time.`
-      : out.delivery.is_late ? `This is later than planned. Message ${name}, or ask for your money back.` : null;
-  return { delivery: { ...out.delivery, line, can_change_address: open && state !== 'out' && Boolean(order.address_sealed) } };
+    : state === 'back' ? { nobody_there: `Nobody was there. ${ask}`, wrong_address: `${name} couldn't find the address. Check it on your order.` }[order.delivery.why] || `${name} couldn't deliver it. ${ask}`
+      : out.delivery.is_late ? `This is later than planned. ${ask}` : null;
+  return { delivery: { ...out.delivery, line, can_change_address: (open || order.status === 'placed') && state !== 'out' && Boolean(order.address_sealed) } };
 }
 
 /** The shop's own: who has it, and `rev`, which every step sends back as `seen`. `people`: user id → first name. */
@@ -100,7 +112,7 @@ function shopKeys(order, items, { people = new Map(), now = Date.now() } = {}) {
   const out = keys(order, items, { now });
   if (!out.delivery) return {};
   const d = order.delivery || {};
-  return { delivery: { ...out.delivery, rev: d.rev || 0, trips: d.trips || 0,
+  return { delivery: { ...out.delivery, rev: d.rev || 0, trips: d.trips || 0, is_called_off: OPEN.includes(order.status) && isCalledOff(order),
     by: d.by ? { id: d.by, first_name: people.get(String(d.by)) || 'Somebody on your team' } : null,
     has_address: Boolean(order.address_sealed), address_removed_at: iso(order.address_cleared_at) } };
 }
@@ -109,6 +121,8 @@ function shopKeys(order, items, { people = new Map(), now = Date.now() } = {}) {
 function actions(order, { refund }) {
   if (!OPEN.includes(order.status)) return [];
   const out = isOut(order);
+  // Its money is going back: it only comes back to the shop. The same call-off again finishes one that got stuck.
+  if (isCalledOff(order)) return [...(out ? ['delivery_back'] : []), ...(refund ? ['cancel'] : [])];
   return [
     ...(order.status === 'accepted' ? ['preparing'] : []), ...(['accepted', 'preparing'].includes(order.status) ? ['ready'] : []),
     ...(out ? ['delivery_done', 'delivery_back', 'delivery_hand_on'] : ['delivery_leave', 'delivery_collected']),
@@ -123,19 +137,40 @@ const REFUSED = {
   NOT_ALLOWED: () => fail(403, 'not_allowed', "You can't do this for this shop any more."),
   NOT_A_DELIVERY: () => fail(409, 'NOT_A_DELIVERY', 'This order is picked up, not delivered.'),
   PERSON_NOT_ALLOWED: () => fail(422, 'VALIDATION', "They can't run this shop's orders, so they can't bring it. Choose somebody else.", { field: 'by' }),
-  ORDER_ALREADY_CLOSED: ({ current_status: now }) => fail(409, 'ORDER_ALREADY_CLOSED', now === 'cancelled' ? 'This order was called off. Please bring it back to the shop.' : now === 'completed' ? 'This order was already delivered.' : 'This order is over.', { details: { current_status: now } }),
+  ORDER_ALREADY_CLOSED: ({ current_status: now, order }) => fail(409, 'ORDER_ALREADY_CLOSED', now === 'cancelled' ? `This order was called off.${order?.delivery?.state === 'out' ? ' Please bring it back to the shop.' : ''}` : now === 'completed' ? 'This order was already delivered.' : 'This order is over.', { details: { current_status: now } }),
   DELIVERY_MOVED_ON: () => fail(409, 'DELIVERY_MOVED_ON', 'Somebody on your team was faster. Look at the order again.'),
+  CALLED_OFF: ({ order }) => fail(409, 'ORDER_ALREADY_CLOSED', `This order is being called off, and its money is going back.${order?.delivery?.state === 'out' ? ' Please bring it back to the shop.' : ''}`, { details: { current_status: 'cancelled' } }),
+  NOT_IN_IT: () => fail(409, 'DELIVERY_MOVED_ON', 'Somebody on your team left something out at the same moment. Look at the order again.'),
   WRONG_STEP: () => fail(409, 'DELIVERY_MOVED_ON', 'That doesn’t fit where this order is now. Look at it again.'),
 };
 
-async function step(order, name, { seen, actorId, more = {} }) {
+async function step(order, name, { seen = null, actorId = null, more = {} }) {
   const { data, error } = await supabaseAdmin.rpc('move_order_delivery', { p_order_id: order.id, p_step: name, p_seen: seen, p_actor: actorId, p_more: more });
   if (error || !data) {
     logger.warn('deliverySteps.step_failed', { orderId: order.id, step: name, code: error?.code });
     throw unavailable();
   }
-  if (!data.ok) throw (REFUSED[data.error] || unavailable)(data);
+  if (!data.ok) throw Object.assign((REFUSED[data.error] || unavailable)(data), { refusal: data.error, order: data.order });
   return { order: data.order, changed: data.changed };
+}
+
+/** Tells people about the step an order has just taken: whoever asks first for this step, and nobody a second time. Never throws. */
+async function tell(order) {
+  try {
+    const claimed = await step(order, 'told', { seen: order.delivery.rev });
+    if (claimed.changed) await events().deliveryStep(claimed.order);
+  } catch (err) {
+    logger.warn('deliverySteps.events_skipped', { orderId: order.id, error: err.message });
+  }
+}
+
+const REFUND_TRIES_MS = 5 * 60 * 1000;
+/** Whether the money of an order that is being called off is still on its way back, or may be asked for at this very moment. Unread counts as yes. */
+async function isGoingBack(order) {
+  if (Date.now() - Date.parse(order.delivery.called_off_at) < REFUND_TRIES_MS) return true;
+  if (!order.payment_id) return false;
+  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id').eq('payment_id', order.payment_id).in('status', require('../returnedRefunds').PENDING).limit(1);
+  return Boolean(error) || data.length > 0;
 }
 
 /** One step of a delivery, as the team's screen sends it: { step, seen, by?, why?, how? }. Answers the order as it stands then. */
@@ -151,12 +186,56 @@ async function move(order, body, { actorId }) {
   if (name === 'back' && !WHY[body.why]) throw invalid('why', 'Say what happened.');
   if (name === 'done' && !HOW[body.how]) throw invalid('how', 'Say how it was delivered.');
   const more = { ...(by && ['leave', 'hand_on'].includes(name) ? { by } : {}), ...(name === 'back' ? { why: body.why } : {}), ...(name === 'done' ? { how: body.how } : {}) };
-  const done = await step(order, name, { seen, actorId, more });
-  if (done.changed) {
-    if (name === 'done') await require('./orderPayments').letPayoutRun(done.order);
-    await events().deliveryStep(done.order, name, { before: order, actorId }).catch((err) => logger.warn('deliverySteps.events_skipped', { orderId: order.id, error: err.message }));
+  let done;
+  try {
+    done = await step(order, name, { seen, actorId, more });
+  } catch (err) {
+    // It was called off, but its money couldn't go back and nobody cleared that: then it goes on, and the screen reads it anew.
+    if (err.refusal === 'CALLED_OFF' && !(await isGoingBack(err.order))) {
+      await callOff(err.order, { actorId, on: false });
+      throw REFUSED.DELIVERY_MOVED_ON();
+    }
+    throw err;
   }
+  if (name === 'done') {
+    await require('./orderPayments').letPayoutRun(done.order);
+    if (done.changed) require('./orders').countVisitAgain(done.order);
+  }
+  await tell(done.order);
   return done.order;
+}
+
+/** What could still go back of an order, in cents: { card, gift, all }. */
+async function moneyLeft(order) {
+  const payments = require('./orderPayments');
+  const [payment, back, voided] = await Promise.all([order.payment_id ? payments.readPayment(order.payment_id) : null, tender.refundedOf([order]), tender.cardVoided(order)]);
+  const card = payment && payments.wasTaken(payment.payment_status) ? payment.amount_total - (payment.refunded_amount || 0) : 0;
+  const gift = voided ? 0 : (order.gift_card_applied_cents || 0) - (back.get(order.id) || 0);
+  return { card, gift, all: card + gift };
+}
+
+/** Marks that a delivery is being called off, or that it isn't after all. Whoever has it with them hears so at once. */
+async function callOff(order, { actorId, on }) {
+  const done = await step(order, 'call_off', { actorId, more: { on } });
+  if (done.changed) await tell(done.order);
+  return done.order;
+}
+
+/**
+ * All of a delivery's money is about to go back (`refund`: what asks for it): first it stops leaving and counting as delivered, and whoever has
+ * it hears so. A refund that is refused takes that back; one that is only slow doesn't. Every other order: just the refund.
+ */
+async function whileCalledOff(order, actorId, refund) {
+  if (!isBrought(order) || !OPEN.includes(order.status)) return refund();
+  await callOff(order, { actorId, on: true });
+  try {
+    return await refund();
+  } catch (err) {
+    if (err?.statusCode && err.statusCode < 500 && !err.moneyWentBack && !err.partly && err.code !== 'refund_in_progress') {
+      await callOff(order, { actorId, on: false }).catch((e) => logger.warn('deliverySteps.call_off_kept', { orderId: order.id, error: e.message }));
+    }
+    throw err;
+  }
 }
 
 /** Who on the team can bring an order: [{ id, first_name }]. */
@@ -178,20 +257,17 @@ async function carriersOf(orders) {
 // ── Something isn't in it ────────────────────────────────────
 
 /**
- * What goes back for lines that aren't in it: [{ line, quantity, cents }]. A line's part of the goods after the discount, of their tax, and of
- * its own charge, each shared out once over the whole order, so that all lines together are the order to the cent and two halves of a line are
- * the line. The fee stays: the rest is still brought.
+ * What goes back for lines that aren't in it: { items: [{ line, quantity, cents }], nothingLeft }. A line's part of the goods after the discount and
+ * of their tax, shared out once over the whole order, so that all lines together are the goods to the cent and two halves of a line are the
+ * line. The fee stays: the rest is still brought.
  */
 function priceOf(order, items, asked) {
   const lines = [...items].sort((a, b) => (a.id < b.id ? -1 : 1));
-  const terms = order.tax_terms || {};
-  const taxOf = (key, all) => (Number.isSafeInteger(terms[key]) ? terms[key] : all);
+  const goodsTax = order.tax_terms?.goods_tax_cents;
   const goods = tender.shareOut(order.subtotal_cents - (order.discount_cents || 0), lines.map((line) => line.line_total_cents));
-  const tax = tender.shareOut(taxOf('goods_tax_cents', order.tax_cents || 0), goods);
-  const charges = lines.map((line) => line.fulfillment_charge_cents || 0);
-  const chargeTax = tender.shareOut(taxOf('item_charges_tax_cents', 0), charges);
+  const tax = tender.shareOut(Number.isSafeInteger(goodsTax) ? goodsTax : order.tax_cents || 0, goods);
   const gone = new Map();
-  for (const one of order.delivery?.left_out || []) gone.set(one.line, (gone.get(one.line) || 0) + one.quantity);
+  for (const one of (order.delivery?.left_out || []).flatMap((entry) => entry.items)) gone.set(one.line, (gone.get(one.line) || 0) + one.quantity);
   const out = asked.map(({ id, quantity }) => {
     const i = lines.findIndex((line) => line.id === id);
     if (i < 0) throw invalid('items', "That isn't on this order.");
@@ -199,47 +275,83 @@ function priceOf(order, items, asked) {
     const all = lines[i].quantity;
     if (!Number.isSafeInteger(quantity) || quantity < 1 || before + quantity > all) throw invalid('items', `There ${all - before === 1 ? 'is' : 'are'} only ${all - before} left of ${lines[i].name_snapshot}.`);
     gone.set(id, before + quantity);
-    const upTo = (n) => [goods[i], tax[i], charges[i], chargeTax[i]].reduce((sum, cents) => sum + Math.round((cents * n) / all), 0);
+    const upTo = (n) => Math.round((goods[i] * n) / all) + Math.round((tax[i] * n) / all);
     return { line: id, quantity, cents: upTo(before + quantity) - upTo(before) };
   });
   return { items: out, nothingLeft: lines.every((line) => (gone.get(line.id) || 0) >= line.quantity) };
 }
 
+const CALL_IT_OFF = 'Call the order off instead: everything goes back, the delivery fee too.';
+
 /**
- * Something of this order isn't there: its money goes back, then it stands on the order. `body`: { items: [{ id, quantity }], client_request_id }.
- * The same request again finishes the same refund. Answers { order, refund }.
+ * Something of this order isn't there: it stands on the order first, under its lock, and then its money goes back. So nobody leaves the same
+ * thing out twice, and what the refund doesn't get to, the same request again or the sweeper finishes. `body`: { items: [{ id, quantity }],
+ * client_request_id }. Answers { order, refund: { status: succeeded | pending | refused, amount_cents, amount_text, text? } | null }.
  */
 async function leaveOut(order, body, { actorId, giftCards = false }) {
   if (!isBrought(order)) throw REFUSED.NOT_A_DELIVERY();
   const request = String(body?.client_request_id || '').toLowerCase();
   if (!UUID.test(request)) throw invalid('client_request_id', 'This could not be started. Reload and try again.');
-  const asked = Array.isArray(body.items) ? body.items.slice(0, 50).map((one) => ({ id: String(one?.id || ''), quantity: Number(one?.quantity) })) : [];
-  if (!asked.length || new Set(asked.map((one) => one.id)).size !== asked.length) throw invalid('items', 'Choose what isn’t in it.');
-  if ((order.delivery?.left_out || []).some((one) => one.request === request)) return { order, refund: null };
-  if (!OPEN.includes(order.status)) throw REFUSED.ORDER_ALREADY_CLOSED({ current_status: order.status });
-  const items = (await views().itemsOf([order.id])).get(order.id) || [];
-  const { items: priced, nothingLeft } = priceOf(order, items, asked);
-  if (nothingLeft) throw fail(409, 'NOTHING_LEFT', 'Then nothing is left to bring. Call the order off instead: everything goes back, the delivery fee too.');
-  const cents = priced.reduce((sum, one) => sum + one.cents, 0);
-  // What has gone back so far, so that two people who leave out the same thing at once don't give its money back twice.
-  const [payment, back] = await Promise.all([order.payment_id ? require('./orderPayments').readPayment(order.payment_id) : null, tender.refundedOf([order])]);
-  const names = priced.map((one) => items.find((item) => item.id === one.line).name_snapshot);
-  // Free (a reward covered it all): there is nothing to give back, and it still stands on the order.
-  const done = cents > 0 ? await require('./orders').refund(order, { amountCents: cents, reason: 'other', note: `Not in it: ${names.join(', ')}`.slice(0, 180), clientRequestId: request, actorId, giftCards,
-    expectedRefundedCents: (payment?.refunded_amount || 0) + (back.get(order.id) || 0) }) : null;
-  const kept = await step(order, 'left_out', { seen: null, actorId, more: { request, items: priced } });
-  await events().helpChanged(kept.order).catch(() => null);
-  return { order: kept.order, refund: done?.refund || null };
+  const known = order.delivery?.left_out || [];
+  let entry = known.find((one) => one.request === request);
+  let now = order;
+  if (!entry) {
+    const asked = Array.isArray(body.items) ? body.items.slice(0, 50).map((one) => ({ id: String(one?.id || ''), quantity: Number(one?.quantity) })) : [];
+    if (!asked.length || new Set(asked.map((one) => one.id)).size !== asked.length) throw invalid('items', 'Choose what isn’t in it.');
+    if (!OPEN.includes(order.status)) throw REFUSED.ORDER_ALREADY_CLOSED({ current_status: order.status, order });
+    const { items, nothingLeft } = priceOf(order, (await views().itemsOf([order.id])).get(order.id) || [], asked);
+    if (nothingLeft) throw fail(409, 'NOTHING_LEFT', `Then nothing is left to bring. ${CALL_IT_OFF}`);
+    let cents = items.reduce((sum, one) => sum + one.cents, 0);
+    const left = await moneyLeft(order);
+    // A card can't be given back less than fifty cents, so the least it can is given.
+    const least = require('../businessMoney/refunds').MIN_REFUND_CENTS;
+    const onCard = cents - Math.max(0, left.gift);
+    if (onCard > 0 && onCard < least) cents += least - onCard;
+    // All that is left would be a refund of the whole order, and end it, with something still to bring.
+    if (cents > 0 && cents >= left.all) throw fail(409, 'NOTHING_LEFT', `That is all the money left on this order. ${CALL_IT_OFF}`);
+    now = (await step(order, 'left_out', { actorId, more: { request, items, cents, known: known.length } })).order;
+    entry = now.delivery.left_out.find((one) => one.request === request);
+    await events().helpChanged(now).catch(() => null);
+  }
+  const refund = await payBack(now, entry, { giftCards });
+  now = (await require('./orders').readOrder(order.id)) || now;
+  await events().helpChanged(now).catch(() => null);
+  return { order: now, refund };
+}
+
+// Refusals that say nothing about this refund: another one is on its way, or somebody was faster. It is asked again.
+const ASK_AGAIN = new Set(['refund_in_progress', 'REFUND_STATE_CHANGED', 'request_reused', 'payment_changed']);
+
+/** The money of one entry that was left out, by the request it was made with: any number of times, once. */
+async function payBack(order, entry, { giftCards = false } = {}) {
+  const amount = { amount_cents: entry.cents, amount_text: shared.money(entry.cents) };
+  if (entry.money !== 'due') return entry.cents > 0 ? { status: entry.money === 'back' ? 'succeeded' : 'refused', ...amount } : null;
+  const settle = (how) => step(order, 'left_out_money', { more: { request: entry.request, how } });
+  const names = (await views().itemsOf([order.id])).get(order.id)?.filter((item) => entry.items.some((one) => one.line === item.id)).map((item) => item.name_snapshot) || [];
+  try {
+    await require('./orders').refund(order, { amountCents: entry.cents, reason: 'other', note: `Not in it: ${names.join(', ')}`.slice(0, 180), clientRequestId: entry.request, actorId: entry.actor, giftCards });
+  } catch (err) {
+    if (!err?.statusCode || err.statusCode >= 500 || ASK_AGAIN.has(err.code) || err.partly) {
+      logger.info('deliverySteps.left_out_money_later', { orderId: order.id, code: err?.code });
+      return { status: 'pending', ...amount };
+    }
+    // All of it went back since, by another way.
+    const back = (await moneyLeft(order)).all <= 0;
+    await settle(back ? 'back' : 'none');
+    return back ? { status: 'succeeded', ...amount } : { status: 'refused', ...amount, text: err.message };
+  }
+  await settle('back');
+  return { status: 'succeeded', ...amount };
 }
 
 // ── The address, put right by the customer ───────────────────
 
 /** The customer puts the address right while the order isn't on its way. The same ZIP code only: another one can change the tax and the way. */
 async function changeAddress(order, body) {
-  if (!isBrought(order) || !OPEN.includes(order.status)) throw fail(409, 'ORDER_MOVED_ON', "This order's address can't be changed any more.");
-  if (isOut(order)) throw fail(409, 'ON_ITS_WAY', 'It is on its way, so the address can’t be changed now. Message the shop.');
-  await require('./orderAddress').correct(order, body);
-  await events().addressChanged(order).catch((err) => logger.warn('deliverySteps.events_skipped', { orderId: order.id, error: err.message }));
+  if (!isBrought(order)) throw REFUSED.NOT_A_DELIVERY();
+  const now = await require('./orderAddress').correct(order, body);
+  // The same address again is no news.
+  if (now) await tell(now);
 }
 
 // Which late orders this process has told the team of, and on which day of being late: not worked out again every minute.
@@ -247,32 +359,51 @@ const lateTold = new Set();
 
 // ── The clock ────────────────────────────────────────────────
 
+/** Every order this query finds, page by page, so that however many lie forgotten none is out of reach. */
+async function each(query, act, { size = 200 } = {}) {
+  for (let after = null; ;) {
+    let page = query().order('id').limit(size);
+    if (after) page = page.gt('id', after);
+    const { data, error } = await page; // eslint-disable-line no-await-in-loop -- page by page
+    if (error) throw new Error(error.message);
+    for (const order of data) {
+      try {
+        await act(order); // eslint-disable-line no-await-in-loop -- few
+      } catch (err) {
+        logger.warn('deliverySteps.sweep_item_failed', { orderId: order.id, error: err.message });
+      }
+    }
+    if (data.length < size) return;
+    after = data[data.length - 1].id;
+  }
+}
+
 /**
- * Deliveries that should be there by now: the team hears it once a day, and nobody else is told and nothing is closed. And the payout of one that
- * was delivered while its payment couldn't be written. Answers how many the team heard of.
+ * What a delivery waits for from the clock, each thing once: its team hears once a day that it should be there by now (nobody else is told, and
+ * nothing is closed); a step nobody was told of, as the server stopped in between; the money of something left out that didn't go through; and the
+ * payout of one that was delivered. Answers how many teams heard.
  */
-async function sweep({ now = Date.now(), limit = 200 } = {}) {
-  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').eq('fulfillment_mode', 'local_delivery').not('fulfillment_terms', 'is', null)
-    .in('status', OPEN).or(`pickup_window_end_at.lt."${new Date(now).toISOString()}",and(pickup_window_end_at.is.null,accepted_at.lt."${new Date(now - DAY_MS).toISOString()}")`)
-    .order('accepted_at').limit(limit);
-  if (error) throw new Error(error.message);
+async function sweep({ now = Date.now() } = {}) {
+  const brought = () => supabaseAdmin.from('BusinessOrder').select('*').eq('fulfillment_mode', 'local_delivery').not('fulfillment_terms', 'is', null);
+  const at = (ago) => new Date(now - ago).toISOString();
   if (lateTold.size > 20000) lateTold.clear();
   let told = 0;
-  for (const order of data || []) {
+  await each(() => brought().in('status', OPEN).or(`pickup_window_end_at.lt."${at(0)}",and(pickup_window_end_at.is.null,accepted_at.lt."${at(DAY_MS)}")`), async (order) => {
     // Counted from when it was due, and in the notice's own key, so nobody hears twice in a day, also from two servers.
     const day = Math.floor((now - dueMs(order)) / DAY_MS);
-    if (lateTold.has(`${order.id}:${day}`)) continue;
-    try {
-      // eslint-disable-next-line no-await-in-loop -- few
-      await events().deliveryLate(order, day);
-      lateTold.add(`${order.id}:${day}`);
-      told += 1;
-    } catch (err) {
-      logger.warn('deliverySteps.late_not_told', { orderId: order.id, error: err.message });
-    }
-  }
+    if (isCalledOff(order) || lateTold.has(`${order.id}:${day}`)) return;
+    await events().deliveryLate(order, day);
+    lateTold.add(`${order.id}:${day}`);
+    told += 1;
+  });
+  await each(() => brought().not('delivery', 'is', null).gte('updated_at', at(DAY_MS)).lte('updated_at', at(60 * 1000)), async (order) => {
+    if ((order.delivery.told || 0) < order.delivery.rev) await tell(order);
+  });
+  await each(() => brought().contains('delivery', { left_out: [{ money: 'due' }] }).lte('updated_at', at(2 * 60 * 1000)), async (order) => {
+    for (const entry of (order.delivery.left_out || []).filter((one) => one.money === 'due')) await payBack(order, entry); // eslint-disable-line no-await-in-loop -- few
+  });
   await require('./orderPayments').sweepDeliveredPayouts({ now });
   return told;
 }
 
-module.exports = { OPEN, WHY, HOW, isSent, isBrought, isOut, isLate, dueMs, stateOf, statusText, buyerKeys, shopKeys, actions, move, people, carriersOf, priceOf, leaveOut, changeAddress, sweep };
+module.exports = { OPEN, WHY, HOW, isSent, isBrought, isOut, isLate, isCalledOff, dueMs, stateOf, statusText, buyerKeys, shopKeys, actions, move, people, carriersOf, priceOf, leaveOut, moneyLeft, whileCalledOff, changeAddress, sweep };

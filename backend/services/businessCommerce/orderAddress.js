@@ -70,25 +70,30 @@ async function keep(order, body) {
   if (!data) throw fail(409, 'ORDER_MOVED_ON', 'This order has already moved on.');
 }
 
+const COMPARED = ['recipient', 'street', 'unit', 'city', 'state', 'zip', 'phone', 'way_in'];
 /**
  * The buyer puts it right before it leaves, or after it came back (deliverySteps.changeAddress). The same ZIP code and state only: the tax and
- * how far it is were settled for those. Read and written in one go against the order's state, so it never changes under somebody on the way.
+ * how far it is were settled for those. The database writes it over the very one that was read, and only while nobody is on the way with it.
+ * Answers the order then, or null when it is the same address.
  */
 async function correct(order, body) {
   const address = checked(body);
   const row = await fresh(order.id);
   if (!row?.address_sealed) throw fail(409, 'ORDER_MOVED_ON', "This order's address can't be changed any more.");
   const before = opened(row);
+  if (COMPARED.every((key) => (address[key] || '') === (before[key] || ''))) return null;
   if (address.zip.slice(0, 5) !== before.zip.slice(0, 5) || address.state !== before.state) {
     throw fail(422, 'ANOTHER_ZIP', "Another ZIP code can change the tax and the way there, so it needs a new order. Ask the shop to call this one off: all of your money goes back.", { field: 'zip' });
   }
-  const { data, error } = await supabaseAdmin.from('BusinessOrder').update({ address_sealed: sealed().seal(JSON.stringify(address), order.id) })
-    .eq('id', order.id).in('status', [...BRINGING]).or('delivery.is.null,delivery->>state.is.null,delivery->>state.neq.out').is('address_cleared_at', null).select('id').maybeSingle();
-  if (error) {
-    logger.warn('orderAddress.not_corrected', { orderId: order.id, code: error.code });
+  const { data, error } = await supabaseAdmin.rpc('correct_order_address', { p_order_id: order.id, p_sealed: sealed().seal(JSON.stringify(address), order.id), p_before: row.address_sealed });
+  if (error || !data) {
+    logger.warn('orderAddress.not_corrected', { orderId: order.id, code: error?.code });
     throw fail(503, 'ADDRESS_UNAVAILABLE', "We couldn't keep the address. Please try again in a moment.");
   }
-  if (!data) throw fail(409, 'ON_ITS_WAY', 'It is on its way, so the address can’t be changed now. Message the shop.');
+  if (data.error === 'ON_ITS_WAY') throw fail(409, 'ON_ITS_WAY', 'It is on its way, so the address can’t be changed now. Ask the shop.');
+  if (data.error === 'CHANGED_MEANWHILE') throw fail(409, 'CHANGED_MEANWHILE', 'The address was just changed. Open the order again.');
+  if (!data.ok) throw fail(409, 'ORDER_MOVED_ON', "This order's address can't be changed any more.");
+  return data.order;
 }
 
 // ── Who sees it ──────────────────────────────────────────────

@@ -28,7 +28,7 @@ const EARLIER = 5;
 const KEPT = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full']);
 const HELD = new Set(['authorize_pending', 'authorized', 'capture_pending']);
 const OPEN = ['placed', 'accepted', 'preparing', 'ready'];
-const ORDER = 'id, business_user_id, status, payment_mode, subtotal_cents, discount_cents, tax_cents, tip_cents, fulfillment_fee_cents, item_charges_cents, total_cents, payment_id, gift_card_id, gift_card_applied_cents, placed_at, accepted_at, '
+const ORDER = 'id, business_user_id, status, payment_mode, fulfillment_mode, subtotal_cents, discount_cents, tax_cents, tip_cents, fulfillment_fee_cents, item_charges_cents, total_cents, payment_id, gift_card_id, gift_card_applied_cents, placed_at, accepted_at, '
   + 'completed_at, pickup_window_end_at, created_at, pickup_code_required, pickup_proof, handed_over_by_user_id, counter_paid_at';
 
 /** This batch and the ones before it, the newest first, each with the time its orders came in and, until the next one, its mail: { round, from, until, tz, count, start, end, next }. */
@@ -85,13 +85,14 @@ function moneyByLine(order, payment, giftBack) {
 
 /** One round added up from its lines. */
 function addUp(lines, payments, gifts) {
-  const sum = { sent: false, ordered: 0, open: 0, picked_up: 0, nobody_said: 0, no_show: 0, called_off: 0, card: 0, back: 0, fees: 0, counter: 0, due: 0, gift: 0, waiting: 0, settling: 0 };
+  const sum = { sent: false, brought: false, ordered: 0, open: 0, picked_up: 0, nobody_said: 0, no_show: 0, called_off: 0, card: 0, back: 0, fees: 0, counter: 0, due: 0, gift: 0, waiting: 0, settling: 0 };
   const orders = new Set();
   const moneyOf = new Map();
   for (const { id, quantity, order } of lines) {
     const fate = fateOf(order);
     sum[fate] += quantity;
     if (order.fulfillment_fee_cents || order.item_charges_cents) sum.sent = true;
+    if (['local_delivery', 'shipping'].includes(order.fulfillment_mode)) sum.brought = true;
     if (fate !== 'called_off') { sum.ordered += quantity; orders.add(order.id); }
     if (!moneyOf.has(order.id)) moneyOf.set(order.id, moneyByLine(order, payments.get(order.payment_id) || null, gifts.get(order.id) || 0));
     const mine = moneyOf.get(order.id).get(id);
@@ -157,7 +158,7 @@ async function read(businessUserId, itemId, { finance = false } = {}) {
     rows: [
       ...(round.count === null ? [] : [line('Offered', num(round.count))]),
       line('Ordered', num(sold.ordered), { strong: true, sub: sold.orders ? `In ${plural(sold.orders, 'order')}` : null }),
-      ...some('Picked up', now.picked_up), ...some('Still to be picked up', now.open),
+      ...some(now.brought ? 'Picked up or delivered' : 'Picked up', now.picked_up), ...some(now.brought ? 'Still to be picked up or delivered' : 'Still to be picked up', now.open),
       ...some('Closed after a day', now.nobody_said, 'Nobody marked it as picked up'), ...some('Not picked up', now.no_show),
       ...some('Cancelled or turned down', now.called_off, 'Not in “Ordered”'),
     ],
@@ -165,7 +166,7 @@ async function read(businessUserId, itemId, { finance = false } = {}) {
   if (finance) sections.push({ key: 'money', title: 'Money', rows: moneyRows(now, mail[0]) });
   if (earlier.length) {
     sections.push({ key: 'earlier', title: 'Earlier times', rows: earlier.map((one, i) => line(batches.windowText(one), `${num(before[i].ordered)}${one.count === null ? ' ordered' : ` of ${num(one.count)}`}`,
-      { sub: [finance ? `You kept ${signed(before[i].kept - mail[i + 1])}${before[i].open ? ' so far' : ''}` : null, before[i].open ? `${num(before[i].open)} still to be picked up` : null].filter(Boolean).join(' · ') || null })) });
+      { sub: [finance ? `You kept ${signed(before[i].kept - mail[i + 1])}${before[i].open ? ' so far' : ''}` : null, before[i].open ? `${num(before[i].open)} still to be picked up${before[i].brought ? ' or delivered' : ''}` : null].filter(Boolean).join(' · ') || null })) });
   }
   return { version: 1, sections, note: earlier.length ? 'Weather, season and your other news change sales too, so this doesn’t say why one time went better.' : 'Once you offer it again, the times stand side by side here.' };
 }

@@ -17,7 +17,7 @@
  *   POST  /:businessId/orders/:orderId/delivery       { step: leave | hand_on | back | done, seen, by?, why?, how? } (orders.manage)
  *   GET   /:businessId/delivery-people                who on the team can bring an order (orders.manage)
  *   POST  /:businessId/orders/:orderId/address        where it goes, on a tap, while it is being brought; each look is noted (orders.manage)
- *   POST  /:businessId/orders/:orderId/left-out       { items: [{ id, quantity }], client_request_id }: not in it, its money goes back (finance.manage)
+ *   POST  /:businessId/orders/:orderId/left-out       { items: [{ id, quantity }], client_request_id }: not in it, its money goes back (orders.manage and finance.manage)
  *   POST  /:businessId/orders/:orderId/decline        { reason, note?, sold_out_item_ids? }
  *   POST  /:businessId/orders/:orderId/refund         { amount_cents?, reason?, note?, client_request_id, ask_id? } (finance.manage)
  *   POST  /:businessId/orders/:orderId/refund-ask/decline  { note? }: "We can't refund this" (finance.manage)
@@ -356,7 +356,7 @@ businessRouter.post('/:businessId/orders/:orderId/address', privateAnswer, verif
 
 businessRouter.post('/:businessId/orders/:orderId/left-out', privateAnswer, verifyToken, financialWriteLimiter, async (req, res) => {
   try {
-    if (!(await actingFor(req, res, 'finance.manage'))) return;
+    if (!(await actingFor(req, res, 'orders.manage')) || !(await actingFor(req, res, 'finance.manage'))) return;
     const order = await teamOrder(req, res);
     if (!order) return;
     const done = await deliverySteps.leaveOut(order, req.body || {}, { actorId: req.user.id, ...(await giftView(req)) });

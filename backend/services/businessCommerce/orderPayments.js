@@ -231,7 +231,16 @@ function payoutTime(order, capturedAt = null) {
  */
 async function letPayoutRun(order) {
   if (!delivery().isSent(order) || order.status !== 'completed' || !order.payment_id) return false;
-  const { data, error } = await supabaseAdmin.from('Payment').update({ payout_after: payoutTime(order) }).eq('id', order.payment_id).eq('payout_after', 'infinity')
+  // Asked for the money back while it was on its way: the shop was told until when it can answer, and is paid out after that.
+  let until;
+  try {
+    until = await require('./orderHelp').waitingUntil(order);
+  } catch (err) {
+    logger.warn('orderPayments.payout_not_let_run', { orderId: order.id, error: err.message });
+    return false;
+  }
+  const at = new Date(Math.max(Date.parse(payoutTime(order)), until || 0)).toISOString();
+  const { data, error } = await supabaseAdmin.from('Payment').update({ payout_after: at }).eq('id', order.payment_id).eq('payout_after', 'infinity')
     .is('transfer_completed_at', null).select('id');
   if (error) logger.warn('orderPayments.payout_not_let_run', { orderId: order.id, error: error.message });
   return !error && data.length > 0;

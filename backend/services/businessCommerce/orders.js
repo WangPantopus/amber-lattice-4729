@@ -1183,10 +1183,10 @@ async function cancelPaid(order, words, actorId) {
     const { count: failed, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id', { count: 'exact', head: true })
       .eq('payment_id', payment.id).in('status', ['failed', 'canceled']);
     if (error) throw unavailable();
-    await require('../businessMoney/refunds').refundBusinessPayment({
+    await delivery.whileCalledOff(order, actorId, () => require('../businessMoney/refunds').refundBusinessPayment({
       businessId: order.business_user_id, paymentId: payment.id, amountCents: null, reason: 'other',
       note: `Order ${order.order_number} cancelled`, clientRequestId: `order-cancel:${order.id}:${failed || 0}`, actorId,
-    });
+    }));
   }
   // The refund's own follow-up may have cancelled the order already (orderPayments.onRefundRecorded); either way it
   // is cancelled now, with the reason the business gave.
@@ -1365,6 +1365,13 @@ function hearOfReward(given, wentBack, again) {
   if (given === 'later') throw fail(503, 'refund_pending', "The money went back, but we couldn't give the reward back yet. Try again in a moment; it won't be refunded twice.");
 }
 
+/** One refund. All that is left of a delivery on its way to the customer ends it: then it is called off first (deliverySteps.whileCalledOff). */
+async function refundOnce(order, asked) {
+  const ends = delivery.isBrought(order) && delivery.OPEN.includes(order.status)
+    && (!Number.isSafeInteger(asked.amountCents) || asked.amountCents >= (await delivery.moneyLeft(order)).all);
+  return ends ? delivery.whileCalledOff(order, asked.actorId, () => refundIt(order, asked)) : refundIt(order, asked);
+}
+
 /**
  * What became of the reward after a refund that took the buyer's card along and is through: by the choice that refund was made with, never by
  * the tick of a later try. When that can't be read, only who ticked it hears so (`ticked`). Its own follow-up has asked already (orderPayments.onRefundRecorded); asking again changes nothing.
@@ -1376,7 +1383,7 @@ async function rewardAfterCard(order, payment, ticked) {
   return chosen ? tender.giveRewardBack(order) : 'stays';
 }
 
-async function refundOnce(order, { amountCents = null, reason = null, note = null, clientRequestId, actorId, giftCards = false, expectedRefundedCents = null, giveRewardBack = false }) {
+async function refundIt(order, { amountCents = null, reason = null, note = null, clientRequestId, actorId, giftCards = false, expectedRefundedCents = null, giveRewardBack = false }) {
   // A tick that doesn't fit this order is no error: the reward stays used.
   const rewardBack = giveRewardBack === true && tender.rewardMayComeBack(order);
   // Paid in part or in full with a gift card, and accepted (until then the gift card's money is only held).
@@ -2180,5 +2187,5 @@ module.exports = {
   preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, handOver, counterPayment, newPickupCode, decline, buyerCancel, expire, cancelRefunded, refund,
   quickStockToggle, listForBusiness, viewForBusiness, orderOfBusiness, listMine, orderOfBuyer, orderOfReceipt, viewForBuyer, outlineForGuest, readOrder,
   dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepCoupons, sweepScheduledPrep, sweepStale, pickupSlots, context, lowStock,
-  pickupReason, DECLINE_WORDS, refundedSince,
+  pickupReason, DECLINE_WORDS, refundedSince, countVisitAgain,
 };

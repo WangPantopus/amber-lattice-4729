@@ -80,6 +80,8 @@ const dueOf = (order) => order.total_cents - (order.gift_card_applied_cents || 0
  */
 function unconfirmed(order) {
   if (order.pickup_proof === 'unconfirmed') return true;
+  // Said by its own step, also when whoever said it has left Pantopus since.
+  if (order.delivery?.state === 'done') return false;
   if (order.status !== 'completed' || order.pickup_proof === 'code' || order.handed_over_by_user_id || !order.completed_at) return false;
   // A minute less than the day: the clock that looks and the one that writes the time are two.
   return !(ms(order.completed_at) < Math.max(...[order.accepted_at, order.pickup_window_end_at].filter(Boolean).map(ms)) + DAY_MS - 60 * 1000);
@@ -373,7 +375,7 @@ function buyerView({ order, items, payment: paid, business, review = null, gift 
       location_address: business?.location_address || null,
       latitude: business?.latitude ?? null,
       longitude: business?.longitude ?? null,
-      pickup_instructions: business?.pickup_instructions || null,
+      pickup_instructions: delivery().isBrought(order) ? null : business?.pickup_instructions || null,
     },
     ...delivery().buyerKeys(order, items, business?.name),
     ...back,
