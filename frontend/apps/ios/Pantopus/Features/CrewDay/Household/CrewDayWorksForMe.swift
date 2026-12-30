@@ -22,7 +22,7 @@ struct CrewDayWorksIntro: View {
             text: "Say yes to as many as you like. \(request.pool?.text ?? "") A yes books nothing, holds nothing on a card and costs "
                 + "nothing. When a crew opens its day, you confirm the day, the work and the total yourself."
         )
-        if request.offers.contains(where: { $0.openDay == nil && $0.works != nil }) {
+        if request.offers.contains(where: { $0.openDay == nil && $0.can?.works == true }) {
             CrewDayQuietLine(icon: .star, text: "Star the one you like best: it is a wish, not a promise.")
         }
     }
@@ -44,8 +44,9 @@ struct CrewDayWorksForMe: View {
     var body: some View {
         if let day = offer.openDay { opened(day) } else {
             if offer.bookingOpen == false, let text = offer.bookingText, !text.isEmpty { CrewDayQuietLine(icon: .info, text: text) }
-            if let works = offer.works { said(works) }
             if offer.can?.works == true { buttons.disabled(model.busy != nil).opacity(isSaying ? 0.6 : 1) }
+            // Under the box: it stays where it was tapped.
+            if let works = offer.works { said(works) }
         }
     }
 
