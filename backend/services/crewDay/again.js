@@ -99,6 +99,8 @@ function mark(b, total, { by, said = null }) {
 
 /** Extra work that was charged from its own hold before the rest had to wait, in cents. */
 const apart = (b) => b.price_cents - rules.dueCents(b);
+/** Where the card stands, on the home's own page, while its bank is still being asked about an earlier hold: not "not charged", nobody knows. */
+const CARD_ASKED = 'Being checked';
 const nothing = (b) => (asksBank(b) ? `${lookedInto(b) ? 'Pantopus is looking into' : 'We\'re still asking your bank about'} the earlier hold on your card.` : apart(b) ? `${m(apart(b))} was charged for extra work, and nothing else.` : 'Nothing was charged.');
 
 const dueFor = (b, total) => (total === b.price_cents ? rules.dueCents(b) : total);
@@ -156,4 +158,4 @@ function line(b, side) {
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };

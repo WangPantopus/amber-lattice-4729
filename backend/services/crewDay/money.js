@@ -421,10 +421,12 @@ async function placeHold(row, day, { quiet = false, first = false, yes = false, 
  */
 async function keepHold(day, booking, { invoice, payment }, before, fields = {}) {
   const right = invoice.total_cents === rules.basePart(booking).price_cents;
+  // Only on the visit the card was asked for: the same date, and not missed since.
+  const asAsked = (q) => (booking.missed_at ? q : q.is('missed_at', null)).eq('service_date', booking.service_date);
   const held = right && await patch(booking.id, { ...fields, invoice_id: invoice.id, hold_state: 'placed', hold_expires_at: payment.authorization_expires_at,
-    hold_failure: null, hold_fix_by: null, hold_claimed_at: null }, (q) => (fields.service_date ? q.eq('status', 'booked').is('started_at', null).eq('updated_at', booking.updated_at) : q.in('status', rules.ON_ROUTE)).eq('price_cents', booking.price_cents).eq('hold_claimed_at', booking.hold_claimed_at));
+    hold_failure: null, hold_fix_by: null, hold_claimed_at: null }, (q) => (fields.service_date ? q.eq('status', 'booked').is('started_at', null).eq('updated_at', booking.updated_at) : asAsked(q.in('status', rules.ON_ROUTE))).eq('price_cents', booking.price_cents).eq('hold_claimed_at', booking.hold_claimed_at).is('proposal->letting_go', null));
   if (!held) {
-    // Cancelled, moved or priced anew while the card was being asked: this hold is nobody's.
+    // Cancelled, moved or priced anew while the card was being asked, or its first hold is being let go for another reason: this hold is nobody's.
     await closeInvoice(invoice.id);
     await patch(booking.id, { hold_claimed_at: null, ...(booking.invoice_id === invoice.id ? { invoice_id: null } : {}) }, own(booking));
     return readBooking(booking.id);
@@ -524,6 +526,11 @@ async function finishLost(booking) {
 async function letGoForSure(booking, { card = null, lost = false } = {}) {
   // Its hold is off the visit already, and only the mark is left: also one that wasn't lost, or no card would ever be asked again.
   if (booking.hold_state !== 'placed' && booking.proposal?.letting_go) return finishLost(booking);
+  // The mark is about an earlier hold, and the one that stands is another: only the mark is finished, whatever became of the visit, and this hold isn't touched.
+  if (booking.proposal?.letting_go && booking.proposal.letting_go.invoice_id !== booking.invoice_id) {
+    const rest = await finishLost(booking);
+    return rest && { ...rest, gone: false };
+  }
   if (booking.hold_state !== 'placed' || (!booking.invoice_id && !lost && !booking.proposal?.letting_go?.lost)) return { booking, gone: await allKnown(booking) };
   const invoice = booking.invoice_id;
   let now = booking;
@@ -897,7 +904,9 @@ async function charge(row, { reason = 'due', quiet = false } = {}) {
       if (!mayAsk) return await waitForYes(day, booking, held);
       const asked = await authorize(day, booking);
       if (asked.failure) return await chargeFailed(day, booking, asked.failure, { reason, quiet });
-      if (!await patch(booking.id, { invoice_id: asked.invoice.id, hold_state: 'placed', hold_expires_at: asked.payment.authorization_expires_at }, (q) => q.eq('charge_claimed_at', booking.charge_claimed_at))) {
+      if (!await patch(booking.id, { invoice_id: asked.invoice.id, hold_state: 'placed', hold_expires_at: asked.payment.authorization_expires_at },
+        // Still this very work at this price: waived, or let go for another reason meanwhile, nothing new is taken.
+        (q) => q.eq('charge_claimed_at', booking.charge_claimed_at).in('status', ['done', 'payment_failed']).eq('price_cents', booking.price_cents).is('proposal->letting_go->lost', null))) {
         await closeInvoice(asked.invoice.id);
         return readBooking(booking.id);
       }
