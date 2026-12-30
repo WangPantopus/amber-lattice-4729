@@ -56,9 +56,11 @@ internal val BuyerOrderDto.endedMoneyLine: String?
         when {
             step != null -> null
             // Nobody knows whether it was picked up, so nothing is said of the money.
-            isUnconfirmed -> "Nobody typed your pickup code, so it was closed after a day. If you didn't get it, ask $businessName."
+            isUnconfirmed -> "Nobody marked it as picked up, so it was closed after a day. If you didn't get it, ask $businessName."
             // The bank sent a refund back: why it ended says what became of the money.
             refund != null -> null
+            // The server's words, which its notice says too.
+            !endedText.isNullOrBlank() -> endedText
             // Paid at the counter, or not at all: nothing here knows of money.
             !isPrepaid -> if (status == OrderStatus.NO_SHOW) null else "Nothing was charged."
             paymentState == "partially_refunded" -> "$backText of your payment is on its way back to your card."
@@ -108,7 +110,7 @@ internal val BuyerOrderDto.became: Became
 
 /** It ended, and its card isn't settled yet: worth asking about again. */
 internal val BuyerOrderDto.isSettling: Boolean
-    get() = step == null && isPrepaid && paymentState in setOf("releasing", "paid")
+    get() = step == null && !isUnconfirmed && isPrepaid && paymentState in setOf("releasing", "paid")
 
 internal val BuyerOrderDto.total: String get() = totalText ?: MoneyText.money(totalCents)
 

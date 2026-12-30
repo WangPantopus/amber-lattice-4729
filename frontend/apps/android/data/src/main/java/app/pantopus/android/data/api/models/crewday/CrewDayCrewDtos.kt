@@ -71,6 +71,19 @@ data class CrewDayPilotDto(
     @Json(name = "max_radius_m") val maxRadiusM: Int = Int.MAX_VALUE,
     /** Whether this day keeps to it; one opened before doesn't. Null from a server that binds every day. */
     @Json(name = "binds_day") val bindsDay: Boolean? = null,
+    /** What this crew's next paid day has to be; null: nothing is asked of it. */
+    @Json(name = "next_route") val nextRoute: CrewDayNextRouteDto? = null,
+)
+
+/** Only what isn't null is asked for. Not [open]: such a day can be saved, and not opened yet. */
+@JsonClass(generateAdapter = true)
+data class CrewDayNextRouteDto(
+    val open: Boolean = true,
+    val text: String? = null,
+    /** `guaranteed` or `conditional`. */
+    val commitment: String? = null,
+    val capacity: Int? = null,
+    @Json(name = "min_homes") val minHomes: Int? = null,
 )
 
 /** `GET /api/crew-days/business/:id`. */

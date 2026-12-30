@@ -194,7 +194,7 @@ class CrewDayHomeViewModel
 
         private val _outOfReach = MutableStateFlow(false)
 
-        /** The last "On our way" was refused because the home agreed to earlier hours. */
+        /** The last "On our way" was refused, and the server leaves offering another day open. */
         val outOfReach: StateFlow<Boolean> = _outOfReach.asStateFlow()
 
         fun onTheWay(minutes: Int) {
@@ -202,7 +202,7 @@ class CrewDayHomeViewModel
             stepSaying("on_the_way", { said }) {
                 val sent = repository.arriving(id, minutes)
                 val refused = (sent as? NetworkResult.Failure)?.error
-                _outOfReach.value = refused?.crewDayCode == OUTSIDE_WINDOW
+                _outOfReach.value = refused?.offersAnotherDay == true
                 if (refused?.crewDayCode == HOME_ASKED) {
                     said = refused.crewDayMessage
                     repository.home(id)
