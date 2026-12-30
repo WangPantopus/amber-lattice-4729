@@ -425,7 +425,7 @@ extension StorefrontCheckoutSheet {
                 )
                 .pointerLift()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(WordsStayReadable())
             .disabled(!model.canPlace && !asksTime && !asksDeliveryTime)
             .accessibilityLabel(placeTitle)
             .accessibilityIdentifier("checkout.place")
