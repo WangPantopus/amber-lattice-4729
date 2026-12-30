@@ -423,8 +423,8 @@ async function keepHold(day, booking, { invoice, payment }, before, fields = {})
 async function endLost(booking) {
   return (await letGoForSure(booking, { lost: true }))?.booking || readBooking(booking.id);
 }
-// Three runs of the clock without an answer: that isn't a slow bank any more.
-const SILENT_MS = 30 * 60 * 1000;
+// Three runs of the clock without an answer: that isn't a slow bank any more. And longer than telling staff takes: after that whoever began it has stopped.
+const { SILENT_MS, TELLING_MS } = require('./lostHolds');
 /**
  * Somebody at Pantopus hears of a hold whose bank has taken the money, at once, or hasn't answered for half an hour: once each, with the visit and the sum.
  * Nothing goes back by itself. The visit goes on waiting, and ends by itself once the bank says that nothing is left of it, also after all of it went back.
@@ -437,13 +437,13 @@ async function askAbout(booking, failure) {
   if (!await tellStaff(booking, mark.invoice_id, taken)) return booking;
   return await patch(booking.id, { proposal: { ...booking.proposal, letting_go: { ...mark, told_at: nowIso(), ...(taken ? { taken_cents: taken } : {}) } } }, (q) => q.eq('updated_at', booking.updated_at)) || booking;
 }
-// Longer than telling them takes: after that whoever began it has stopped.
-const TELLING_MS = 2 * 60 * 1000;
 /**
  * Staff hear once for each hold and for what is known of it. Whether they were told, for sure. A server may stop between any two steps, and the next run goes on:
  *  1. the record, under an id of its own, so that two runs never make two;
  *  2. the message, under a key of its own, so that it never arrives twice, and looked for afterwards;
- *  3. the record says that it went out. Only then the email, which has no such key: where the server stops right there, the message in Pantopus stands alone.
+ *  3. the record says that it went out, written only by the run that still owns it: one that took too long finds another in its place, and says nothing more.
+ *     Only then the email, which has no such key: where the server stops right there, the message in Pantopus stands alone.
+ * Without an account on staff nobody was told, whatever email went out: the record stays open, in staff's list and as a reason in the people's gate (./lostHolds.js).
  */
 async function tellStaff(booking, invoiceId, taken) {
   try {
@@ -463,11 +463,17 @@ async function tellStaff(booking, invoiceId, taken) {
       const { data: mine, error } = await events().update({ data }).eq('id', id).eq('data->>telling_at', before.data.telling_at).select('id');
       if (error || !mine.length) throw error || new Error('another run was first');
     }
-    const email = await notices.holdUnknown(await store.getDay(booking.crew_day_id), booking, taken, key);
-    const { error } = await events().update({ data: { ...data, told_at: nowIso() } }).eq('id', id);
+    const email = await notices.holdUnknown(await store.getDay(booking.crew_day_id), booking, taken, key, { first: !before });
+    const { data: said, error } = await events().update({ data: { ...data, told_at: nowIso() } }).eq('id', id).eq('data->>telling_at', data.telling_at).is('data->>told_at', null).select('id');
     if (error) throw error;
-    email();
-    return true;
+    if (said.length) {
+      email();
+      return true;
+    }
+    // Another run took over meanwhile. Whether staff were told is for its record to say.
+    const { data: now, error: gone } = await events().select('data').eq('id', id).maybeSingle();
+    if (gone) throw gone;
+    return Boolean(now?.data.told_at);
   } catch (err) {
     logger.error('crewDay.staff_not_told', { bookingId: booking.id, error: err.message });
     return false;
