@@ -68,6 +68,8 @@ struct CrewDaysTabView: View {
     @State private var declining: CrewDayListDTO.Street?
     /// A report written where the route can't be read.
     @State private var writing: CrewDayWork?
+    /// Stop, where the route can't be read.
+    @State private var isStopping = false
     private let open: CrewDayOpen
 
     init(businessId: String, open: @escaping CrewDayOpen) {
@@ -80,8 +82,11 @@ struct CrewDaysTabView: View {
             if let list = model.phase.value {
                 CrewDayColumns(onRefresh: model.load) { sections(list) }
             } else {
-                CrewDayUnreadPage(phase: model.phase, gone: "Crew Days aren't available here") { writing = $0 } retry: { await model.load()
-                }
+                CrewDayUnreadPage(phase: model.phase, gone: "Crew Days aren't available here") {
+                    writing = $0
+                } onStop: {
+                    isStopping = true
+                } retry: { await model.load() }
             }
         }
         .readsAgain(every: .seconds(45)) { await model.load() }
@@ -93,6 +98,7 @@ struct CrewDaysTabView: View {
         .sheet(item: $writing) { work in
             CrewDayFinishSheet(work: work) { writing = nil }
         }
+        .crewDayStopping($isStopping)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.crewList")
@@ -141,8 +147,8 @@ struct CrewDaysTabView: View {
                     .accessibilityIdentifier("crewDay.fill")
             }
             CrewDayWords(
-                text: "Serve several homes on one trip. Pantopus keeps \(list.feePct.formatted())% of each price before tax, "
-                    + "card processing included.",
+                text: "Serve several homes on one trip. For a customer new to you, Pantopus keeps \(list.feePct.formatted())% of the "
+                    + "price before tax, card processing included. One who paid you before has another rate.",
                 isQuiet: true
             )
         }

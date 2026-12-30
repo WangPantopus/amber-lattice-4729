@@ -193,20 +193,29 @@ final class OrderTrackerModel {
 
 @MainActor
 enum StorefrontReorder {
-    /// Puts an earlier order back in its business's bag, in place of what was there, and opens the business's page.
-    /// What isn't sold any more is named by checkout, which asks the server.
+    /// Opens the business's page, which asks before the order takes the place of what is in the bag there (`openHanded`).
     static func start(_ order: StorefrontOrderDTO) {
-        if fill(from: order) { StorefrontOpening.want(.bag, businessId: order.business.id) }
+        StorefrontOpening.want(.again(lines(of: order)), businessId: order.business.id)
         DeepLinkRouter.shared.handle(path: "/business/\(order.business.id)")
     }
 
-    /// The order's items in its business's bag, in place of what was there; false when none of them can be named.
-    @discardableResult
-    static func fill(from order: StorefrontOrderDTO) -> Bool {
-        let lines = order.items.compactMap { item -> StorefrontBagLine? in
-            guard let itemId = item.catalogItemId else { return nil }
-            return StorefrontBagLine(
-                itemId: itemId,
+    /// The order's items in its business's bag, which that very order just emptied.
+    static func fill(from order: StorefrontOrderDTO) {
+        let lines = Self.lines(of: order).filter { !$0.itemId.hasPrefix(deleted) }
+        guard !lines.isEmpty else { return }
+        StorefrontBags.shared.replace(
+            lines, businessId: order.business.id, businessName: order.business.name, wayIn: StorefrontWayIn.reorder
+        )
+    }
+
+    /// A thing deleted since has no id any more, and is still named.
+    private static let deleted = "gone-"
+
+    /// By the names and at the prices of then.
+    private static func lines(of order: StorefrontOrderDTO) -> [StorefrontBagLine] {
+        order.items.map { item in
+            StorefrontBagLine(
+                itemId: item.catalogItemId ?? deleted + item.id,
                 name: item.name,
                 imageURL: nil,
                 priceCents: item.unitPriceCents,
@@ -217,22 +226,18 @@ enum StorefrontReorder {
                 quantity: item.quantity
             )
         }
-        guard !lines.isEmpty else { return false }
-        StorefrontBags.shared.replace(
-            lines, businessId: order.business.id, businessName: order.business.name, wayIn: StorefrontWayIn.reorder
-        )
-        return true
     }
 }
 
-/// What a business's page opens as soon as it is there: the bag ("Order again", a coupon from Mail), one item (a
-/// Moment, a search, a coupon for that item), or what a link named. Asked once, within a minute.
+/// What a business's page opens as soon as it is there: the bag (a coupon from Mail), one item (a Moment, a search, a coupon
+/// for that item), an earlier order ("Order again"), or what a link named. Asked once, within a minute.
 @MainActor
 enum StorefrontOpening {
     enum Wanted: Equatable {
         case bag
         case item(String)
         case link(StorefrontLink)
+        case again([StorefrontBagLine])
     }
 
     private struct Asked {

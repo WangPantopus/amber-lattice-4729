@@ -271,7 +271,7 @@ function crewActions(b, day, { canEdit, today }) {
     if (rules.extraOpen(b)) out.push(act('withdraw_extra', 'Take back the extra work'));
     // From when the card holds the total. Whoever may not set a price tells someone who does.
     else if (holds && b.hold_state === 'placed' && !canEdit) out.push(act('extra_note', 'Tell a manager about extra work'));
-    else if (holds && b.hold_state === 'placed' && pilot.setting.extras()) out.push(act('extra', 'Propose extra work'));
+    else if (holds && b.hold_state === 'placed' && pilot.setting.extras() && pilot.binds(day)) out.push(act('extra', 'Propose extra work'));
     if (!b.started_at) { out.push(act('new_time', 'Offer another time', b.missed_at ? 'primary' : 'secondary')); edit(act('release', 'Release this home', 'quiet')); }
   }
   if (b.status === 'new_dates') { out.push(act('new_time', 'Change the dates')); edit(act('release', 'Release this home', 'quiet')); }
@@ -376,6 +376,9 @@ function threadLine(event, day, side, { money = true } = {}) {
     case 'charged': return money ? `${m(d.amount_cents)} was charged.` : null;
     case 'refunded': return money ? `${m(d.amount_cents)} was refunded.` : null;
     case 'problem_opened': return `${them} reported a problem${d.note ? `: ${d.note}` : '.'}`;
+    case 'review_not_told': return 'The home couldn\'t be told that the work is done.';
+    case 'review_sent_again': return d.arrived ? 'Staff sent the notice again, and it arrived.' : 'Staff sent the notice again. It didn\'t arrive.';
+    case 'review_reached': return `Staff reached the home another way: ${d.note}`;
     case 'report_late': return 'The report came after midnight, with no start time. Pantopus is checking it.';
     case 'problem_withdrawn': return `${them} took the report back. It was a mistake.`;
     case 'problem_note': return `${them} added: ${d.note}`;
