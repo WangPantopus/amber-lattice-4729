@@ -165,7 +165,10 @@ private val ShopWatchDto.lastDay: String
             ?: instantOf(endsAt)?.let(::dayOf).orEmpty()
 
 internal fun ShopWatchDto.stateWords(now: Instant = Instant.now()): String =
-    when (state) {
+    when (if (resting) "resting" else state) {
+        "resting" ->
+            "Everything is paused, so this watch rests too. Resume in Taken care of. " +
+                "It ends $lastDay either way."
         "told" -> "We told you${instantOf(toldAt)?.let { " on ${dayOf(it)}" }.orEmpty()}, so this watch is over."
         "ended" -> "Ended $lastDay."
         "paused" -> "Paused. It ends $lastDay either way."

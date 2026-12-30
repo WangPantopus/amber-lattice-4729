@@ -17,6 +17,8 @@ data class ShopWatchDto(
     val title: String,
     /** `running | paused | told | ended`. Told: it told what it was for, and is over. */
     val state: String,
+    /** It runs, but its owner has paused everything ("Taken care of"). */
+    val resting: Boolean = false,
     @Json(name = "ends_at") val endsAt: String,
     /** The last check that worked, and whether that is too long ago. */
     @Json(name = "checked_at") val checkedAt: String? = null,
