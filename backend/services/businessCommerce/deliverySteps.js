@@ -57,7 +57,7 @@ const isLate = (order, now = Date.now()) => isBrought(order) && OPEN.includes(or
 
 // ── What both sides read ─────────────────────────────────────
 
-/** Whether it is being called off at this moment: its money is on its way back, or somebody has yet to see that it couldn't go. */
+/** Whether it is being called off at this moment: its money is being given back, or somebody has yet to see that it couldn't go. */
 const isCalledOff = (order) => Boolean(order.delivery?.called_off_at);
 
 /** Whether the customer changed where it goes, and nobody has left with it since. */
@@ -76,7 +76,7 @@ function statusText(order) {
 }
 
 const MONEY = {
-  back: (one) => `${shared.money(one.cents)} back`, due: (one) => `${shared.money(one.cents)} is on its way back`,
+  back: (one) => `${shared.money(one.cents)} back`, due: (one) => `${shared.money(one.cents)} is being given back`,
   part: (one) => `${shared.money(one.given)} of ${shared.money(one.cents)} back. Pantopus can help with the rest.`, none: () => 'Its money hasn’t gone back. Pantopus can help.',
 };
 
@@ -113,7 +113,7 @@ function buyerKeys(order, items, businessName, { now = Date.now() } = {}) {
   const ask = order.customer_user_id ? `Message ${name} about another time, or ask for your money back.` : `Ask ${name} about another time, or for your money back.`;
   // Put right since it came back: nothing is wrong with it any more, as far as anybody knows.
   const fixed = state === 'back' && order.delivery.why === 'wrong_address' && isAddressNew(order);
-  const line = OPEN.includes(order.status) && isCalledOff(order) ? `${name} is cancelling this order. This page says when your money goes back.` : !open ? null
+  const line = OPEN.includes(order.status) && isCalledOff(order) ? `${name} is cancelling this order and giving you your money back.` : !open ? null
     : fixed ? `${name} has your new address. You'll hear when it leaves.`
     : state === 'back' ? { nobody_there: `Nobody was there. ${ask}`, wrong_address: `${name} couldn't find the address. Check it on your order.` }[order.delivery.why] || `${name} couldn't deliver it. ${ask}`
       : out.delivery.is_late ? `${order.pickup_window_end_at ? 'This is later than planned.' : `${name} accepted this more than a day ago and hasn't delivered it yet.`} ${ask}` : null;

@@ -70,7 +70,7 @@ export default function LeaveOutSheet({ businessId, order, onDone, onClose, onSt
     try {
       const { order: next, refund } = await storefrontOrders.leaveOutOfOrder(businessId, order.id, sent);
       unsettled.delete(order.id);
-      onDone(next, !refund ? 'It stands on the order.' : refund.status === 'refused' ? `It stands on the order. Its money didn’t go back: ${refund.text}` : `${refund.amount_text} ${refund.status === 'pending' ? 'is on its way back' : 'went back'} to ${order.customer.first_name || 'your customer'}.`);
+      onDone(next, !refund ? 'It stands on the order.' : refund.status === 'refused' ? `It stands on the order. Its money didn’t go back: ${refund.text}` : `${refund.amount_text} ${refund.status === 'pending' ? 'is being given back' : 'went back'} to ${order.customer.first_name || 'your customer'}.`);
     } catch (error) {
       const said = orderProblem(error);
       const refused = said.status !== undefined && said.status >= 400 && said.status < 500 && said.status !== 408;
