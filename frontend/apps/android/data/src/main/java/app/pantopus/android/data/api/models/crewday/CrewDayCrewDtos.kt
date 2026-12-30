@@ -313,6 +313,9 @@ data class CrewDayHomeDto(
     @Json(name = "has_access_note") val hasAccessNote: Boolean = false,
     /** When they open for this reader ("Opens Wed, Jan 13 at 5 PM"); null once open, or when they won't. */
     @Json(name = "address_opens_text") val addressOpensText: String? = null,
+    /** On a route: about when the crew comes, "About 10:55 AM", and how long it takes there. */
+    @Json(name = "about_text") val aboutText: String? = null,
+    val minutes: Int? = null,
     @Json(name = "access_opens_text") val accessOpensText: String? = null,
     val problem: CrewDayHomeProblemDto? = null,
     val extra: CrewDayExtraDto? = null,
@@ -361,6 +364,29 @@ data class CrewDayGroupDto(
     val homes: List<CrewDayHomeDto> = emptyList(),
 )
 
+/** A part of the route: [kind] `stop`, `busy` (another job of the crew) or `free`. */
+@JsonClass(generateAdapter = true)
+data class CrewDayTimeSpanDto(
+    val kind: String = "",
+    val label: String? = null,
+    val minutes: Int = 0,
+    @Json(name = "from_text") val fromText: String? = null,
+)
+
+/** How a route's time is used, by the crew's own minutes for a home. For the crew alone. */
+@JsonClass(generateAdapter = true)
+data class CrewDayRouteTimeDto(
+    @Json(name = "from_text") val fromText: String? = null,
+    @Json(name = "to_text") val toText: String? = null,
+    val spans: List<CrewDayTimeSpanDto> = emptyList(),
+    @Json(name = "free_text") val freeText: String? = null,
+    /** It doesn't fit: how much is short, in place of [freeText]. */
+    @Json(name = "short_text") val shortText: String? = null,
+    @Json(name = "cards_text") val cardsText: String? = null,
+    @Json(name = "new_homes_text") val newHomesText: String? = null,
+    val note: String? = null,
+)
+
 /** The stops of one date in order, and the homes kept off it until their card is fixed. */
 @JsonClass(generateAdapter = true)
 data class CrewDayRouteDto(
@@ -370,6 +396,8 @@ data class CrewDayRouteDto(
     @Json(name = "off_route") val offRoute: List<CrewDayHomeDto> = emptyList(),
     val done: Int = 0,
     val total: Int = 0,
+    /** Null where nobody said how long a home takes, and from an older server. */
+    val time: CrewDayRouteTimeDto? = null,
 )
 
 /** What a customer costs the crew: one Pantopus brought (`pantopus`, card processing included), or one it had before (`own`). */

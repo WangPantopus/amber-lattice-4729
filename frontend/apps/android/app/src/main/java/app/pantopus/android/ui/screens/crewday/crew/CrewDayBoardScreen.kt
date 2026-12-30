@@ -174,6 +174,7 @@ fun CrewDayBoardScreen(
                 }
             }
             if (page.groups.all { it.homes.isEmpty() } && page.status == "open") NoHomes(page) { open(CrewDayBoardSheet.Share) }
+            route?.let { RouteTime(it, severalDates = page.routes.size > 1) }
             // A day called off before any work has nothing to project.
             page.money?.takeUnless { page.status == "cancelled" && page.committed == 0 }?.let {
                 Money(it, page.confirmed)
@@ -289,6 +290,7 @@ internal fun HomeRow(
             val line = home.state.line.orEmpty()
             CrewDayQuiet(listOfNotNull(home.details, price?.takeUnless { it in line }).filter(String::isNotBlank).joinToString(", "))
             if (line.isNotEmpty()) Text(line, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
+            home.aboutText?.let { about -> home.minutes?.let { CrewDayQuiet("$about, $it minutes") } }
             Row(modifier = Modifier.padding(top = Spacing.s1), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 CrewDayChip(home.state.label, home.state.tone)
                 if (home.unread) CrewDayChip("New message", "info")
