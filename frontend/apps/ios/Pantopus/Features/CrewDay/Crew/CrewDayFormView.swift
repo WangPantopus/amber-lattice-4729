@@ -126,7 +126,7 @@ struct CrewDayFormView: View {
             return "Homes can cancel free any time before you start the work. Their card is held 24 to 48 hours before, and charged "
                 + "after they've seen the work."
         }
-        return "Homes can cancel free any time before you start the work. \(held) They're charged after they've seen the work."
+        return "Homes can cancel free any time before you start the work. \(held) Homes are charged after they've seen the work."
     }
 
     private func commit() {
