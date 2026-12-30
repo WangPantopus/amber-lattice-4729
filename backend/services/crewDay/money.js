@@ -1420,12 +1420,30 @@ async function allKnown(booking, { cents = null, since = null, mine = null, fenc
 const OVER = ['canceled', 'authorization_failed', 'refunded_full'];
 const stands = (payment, booking) => Boolean(booking) && invoicesOf(booking).includes(payment.metadata.invoice_id) && !rules.ENDED.includes(booking.status);
 
+// Held, as far as our own payment knows, or open to a home's approval: its bank may have that already, and nobody told us.
+const MAY_STAND = ['authorized', 'authorize_pending'];
+/**
+ * What of all visits' cards isn't settled, by visit id: [{ invoice_id, cents }]. Holds that our own payment calls authorized, which it does until its bank has said that they are gone,
+ * approvals that are open, and card checks whose answer nobody has. It asks no mark of any visit: whatever let go of something and couldn't write it down, or whoever swallowed its bank's silence, it is here.
+ */
+async function unsettledHolds() {
+  const [held, open] = await Promise.all([
+    clock.everyRow(() => supabaseAdmin.from('Payment').select('id, metadata, amount_total').in('payment_status', MAY_STAND).not('metadata->>crew_day_booking_id', 'is', null), 'unsettled_held'),
+    clock.everyRow(() => supabaseAdmin.from('BusinessInvoice').select('id, total_cents, crew_day_booking_id, payment:payment_id(payment_status)').not('crew_day_booking_id', 'is', null).in('status', ['sent', 'viewed']), 'unsettled_open'),
+  ]);
+  const all = new Map();
+  const add = (visit, invoice, cents) => { const mine = all.get(String(visit)) || new Map(); mine.set(String(invoice), cents); all.set(String(visit), mine); };
+  for (const one of open) if (!one.payment || !OVER.includes(one.payment.payment_status)) add(one.crew_day_booking_id, one.id, one.total_cents);
+  for (const one of held) add(one.metadata.crew_day_booking_id, one.metadata.invoice_id, one.amount_total);
+  return new Map([...all].map(([visit, mine]) => [visit, [...mine].map(([id, cents]) => ({ invoice_id: id, cents }))]));
+}
+
 /** Holds no home points at any more (a release that failed, a run that stopped halfway): let go, the oldest first. */
 async function releaseStrays(now = new Date()) {
   const before = new Date(now.getTime() - 20 * 60 * 1000).toISOString();
   let released = 0;
   try {
-    const held = await clock.everyRow(() => supabaseAdmin.from('Payment').select('id, metadata, updated_at').eq('payment_status', 'authorized')
+    const held = await clock.everyRow(() => supabaseAdmin.from('Payment').select('id, metadata, updated_at').in('payment_status', MAY_STAND)
       .not('metadata->>crew_day_booking_id', 'is', null).lte('updated_at', before), 'strays');
     // Most of these are the holds of the visits to come: their homes are read together, and only what no home points at goes on.
     const homes = await store.inParts([...new Set(held.map((payment) => payment.metadata.crew_day_booking_id))], 100, (some) => supabaseAdmin.from('CrewDayBooking').select('id, status, invoice_id, extra').in('id', some));
@@ -1445,7 +1463,7 @@ async function releaseStrays(now = new Date()) {
       }
       // A bank that doesn't answer is only written to the log there: such a hold still stands, and waits behind the rest.
       const { data: now, error } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', payment.id).maybeSingle();
-      if (error || now?.payment_status === 'authorized') throw error || new Error('the hold still stands');
+      if (error || MAY_STAND.includes(now?.payment_status)) throw error || new Error('the hold still stands');
       released += 1;
     }, { ms: STRAYS_MS, later: later.strays });
   } catch (err) {
@@ -1503,6 +1521,6 @@ async function runCharges({ now = new Date() } = {}) {
 }
 
 module.exports = {
-  marksOf, heldByNothing, correctHold, letGoForSure, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
+  marksOf, unsettledHolds, heldByNothing, correctHold, letGoForSure, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
   approval, checkCard, mayCapture, charge, onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges, enoughHomes, holdDay,
 };
