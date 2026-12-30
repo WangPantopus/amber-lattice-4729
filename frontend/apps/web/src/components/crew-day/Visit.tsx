@@ -90,6 +90,16 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       if (gone && key.current === who && !working.current) onGone?.(gone);
     }
   }, [id, who, onGone]);
+  // From the email "Your crew may not make it today": the step where a visit ends free stands open. Opening ends nothing.
+  const asksToLeave = visit.actions.some((action) => action.key === 'leave');
+  useEffect(() => {
+    const at = new URL(window.location.href);
+    if (at.searchParams.get('step') !== 'leave') return;
+    at.searchParams.delete('step');
+    window.history.replaceState(window.history.state, '', `${at.pathname}${at.search}${at.hash}`);
+    if (asksToLeave) setSheet('leave');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as the page was opened
+  }, []);
   const cardAsked = visit.walk_up?.state === 'asking';
   useEffect(() => {
     const timer = setInterval(() => void read(), cardAsked ? SOON_MS : EVERY_MS);
