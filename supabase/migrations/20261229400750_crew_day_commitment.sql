@@ -11,6 +11,12 @@ SET search_path = pg_catalog, pg_temp AS $$
            p.metadata->>'crew_day_booking_id' AS booking
       FROM public."Payment" p
      WHERE p.metadata->>'crew_day_booking_id' IS NOT NULL OR p.metadata->>'crew_day_link_id' IS NOT NULL
+        -- Requested days also use the older Dispatch payment path. The
+        -- dispatch alone does not change when a payment or recovery changes.
+        OR (p.sold_type = 'dispatch' AND EXISTS (
+          SELECT 1 FROM public."Dispatch" d
+           WHERE d.id = p.sold_id AND d.route_mode = 'crew_day' AND d.price_cents > 0
+        ))
   ), bills AS MATERIALIZED (
     SELECT i.id, i.xmin AS version, i.payment_id, i.crew_day_booking_id
       FROM public."BusinessInvoice" i WHERE i.crew_day_booking_id IS NOT NULL
