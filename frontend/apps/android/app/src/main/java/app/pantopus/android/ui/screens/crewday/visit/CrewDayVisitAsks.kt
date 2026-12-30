@@ -66,12 +66,16 @@ internal fun Asks(
     onCard: () -> Unit,
 ) {
     val otherCard by viewModel.askCard.collectAsStateWithLifecycle()
+    val old by viewModel.termsOld.collectAsStateWithLifecycle()
+    val checking by viewModel.checking.collectAsStateWithLifecycle()
     visit.asks.forEach { ask ->
         CrewDayCard(title = ask.title, modifier = Modifier.testTag("crewDay.ask.${ask.kind}")) {
             CrewDayAskWords(ask, visit.state.body)
             // The card's sentence stands beside the yes that holds it.
-            if (ask.actions.any { it.key == "yes" }) {
-                ask.card?.let { Text(it.text, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
+            val terms = visit.yes?.date?.takeIf { ask.holdsCard && it.isWhole }
+            if (ask.holdsCard && old) TermsAgain(checking, viewModel::checkAgain)
+            if (ask.holdsCard && !old) {
+                (terms?.text ?: ask.card?.text)?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
                 if (visit.takesCard && (otherCard || ask.needsCard)) {
                     CrewDayButton(
                         "Use another card",
@@ -83,14 +87,15 @@ internal fun Asks(
                     )
                 }
             }
-            ask.actions.filter { it.key in ANSWERS || it.key == "send_photo" || it.key == "end" }.forEach { step ->
+            val shown = ask.actions.filterNot { it.key == "yes" && ask.holdsCard && old }
+            shown.filter { it.key in ANSWERS || it.key == "send_photo" || it.key == "end" }.forEach { step ->
                 CrewDayButton(
                     step.label,
                     {
                         when (step.key) {
                             "send_photo" -> onPhoto()
                             "end" -> viewModel.endAsk(ask)
-                            else -> viewModel.answerAsk(ask, step.key)
+                            else -> viewModel.answerAsk(ask, step.key, terms)
                         }
                     },
                     Modifier.testTag("crewDay.ask.${step.key}"),
@@ -102,6 +107,13 @@ internal fun Asks(
         }
     }
 }
+
+/** In the place of a yes to terms from before: what stands now has to be read first. */
+@Composable
+internal fun TermsAgain(
+    checking: Boolean,
+    onCheck: () -> Unit,
+) = CrewDayButton("Check again", onCheck, Modifier.testTag("crewDay.terms.again"), CrewDayButtonStyle.Secondary, busy = checking)
 
 /** The ask a photo can still answer. */
 internal fun CrewDayVisitDto.photoAsk(): CrewDayAskDto? = asks.firstOrNull { ask -> ask.actions.any { it.key == "send_photo" } }
@@ -165,6 +177,10 @@ internal fun AskDateSheet(
     var note by rememberSaveable { mutableStateOf("") }
     val named = days.map { it.substringBefore('|') to it.substringAfter('|') }.filter { it.first.isNotEmpty() }
     val late = named.any { it.first > may.lastDate }
+    val old by viewModel.termsOld.collectAsStateWithLifecycle()
+    val checking by viewModel.checking.collectAsStateWithLifecycle()
+    // While the crew's own day waits for a yes, those terms are for that one.
+    val terms = visit.yes?.date?.takeIf { it.isWhole && visit.asks.none { ask -> ask.holdsCard } }
 
     fun set(
         at: Int,
@@ -180,10 +196,15 @@ internal fun AskDateSheet(
         subhead = "Your visit stays as it is until ${visit.day.crew?.name ?: "the crew"} agrees. Ask by ${may.untilText}.",
         foot = {
             CrewDayProblem(problem ?: "Pick days until ${dayWords(may.lastDate)}.".takeIf { late })
-            if (may.cardText.isNotBlank()) Text(may.cardText, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
+            if (old) {
+                TermsAgain(checking, viewModel::checkAgain)
+                return@CrewDaySheet
+            }
+            val words = terms?.text ?: may.cardText
+            if (words.isNotBlank()) Text(words, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
             CrewDayButton(
                 "Ask for ${if (named.size > 1) "one of these days" else "this day"}",
-                { viewModel.askDate(named.map { (date, part) -> CrewDayNamedDateBody(date, part) }, note) },
+                { viewModel.askDate(named.map { (date, part) -> CrewDayNamedDateBody(date, part) }, note, terms) },
                 Modifier.testTag("crewDay.askDate.send"),
                 busy = busy == CrewDayVisitViewModel.ASK_DATE,
                 enabled = named.isNotEmpty() && !late,

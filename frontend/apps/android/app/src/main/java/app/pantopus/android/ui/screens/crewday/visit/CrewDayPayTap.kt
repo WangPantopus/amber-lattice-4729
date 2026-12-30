@@ -22,6 +22,10 @@ internal enum class CrewDayPayTap(
     /** Another card, for a hold or for a payment that failed. */
     Card("card"),
 
+    /** The yes to the day the crew agreed to, and one of the crew's dates: each can hold the card anew. */
+    AskAnswer("ask-answer"),
+    NewDate("new-date"),
+
     /** The word after the bank's own page has closed. Its note is written before that page opens. */
     Check("card-check"),
 }

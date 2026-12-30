@@ -688,6 +688,10 @@ data class CrewDayVisitDto(
 @JsonClass(generateAdapter = true)
 data class CrewDayYesWaysDto(
     val card: CrewDayYesTermsDto? = null,
+    /** Asking for another day, or, once the crew has agreed to one, the yes to exactly that. */
+    val date: CrewDayYesTermsDto? = null,
+    /** Picking one of the crew's dates: the terms of each, by its date. */
+    @Json(name = "new_date") val newDate: Map<String, CrewDayYesTermsDto>? = null,
 )
 
 /** What one tap agrees to at the bank, as the server says it now. [shown] never goes back without [text] beside the button. */
@@ -1155,6 +1159,10 @@ data class CrewDayNewDateBody(
     @Json(name = "proposal_id") val proposalId: String,
     /** One of the dates, or `cancel`. */
     val choice: String,
+    /** With a date: left out only where the visit has no terms, as from an older server. */
+    val yes: CrewDayYesBody? = null,
+    /** This very tap's number, where the visit's `tries` takes one. */
+    @Json(name = "try_id") val tryId: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -1194,6 +1202,10 @@ data class CrewDayAskAnswerBody(
     val answer: String,
     @Json(name = "photo_paths") val photoPaths: List<String>? = null,
     @Json(name = "card_ok") val cardOk: CrewDayChargeOkDto? = null,
+    /** With a yes that holds a card; [cardOk] is the same for a server from before it. */
+    val yes: CrewDayYesBody? = null,
+    /** This very tap's number, where the visit's `tries` takes one. */
+    @Json(name = "try_id") val tryId: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -1213,6 +1225,7 @@ data class CrewDayAskDateBody(
     val dates: List<CrewDayNamedDateBody>,
     val note: String?,
     @Json(name = "card_ok") val cardOk: CrewDayChargeOkDto?,
+    val yes: CrewDayYesBody? = null,
 )
 
 @JsonClass(generateAdapter = true)
