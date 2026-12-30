@@ -67,7 +67,7 @@ router.get('/public/:code', previewLimiter, optionalAuth, answer('invitation', (
 router.post('/public/:code/opened', previewLimiter, answer('opened', async (req) => { await reads.countOpening(req.params.code); return { ok: true }; }));
 router.post('/public/:code/quote', previewLimiter, optionalAuth, answer('quote', (req) => bookings.quote(req.params.code, req.body, req.user)));
 // The open days a crew chose to be found by, on its page.
-router.get('/public/business/:businessId', previewLimiter, optionalAuth, answer('business_days', async (req) => ({ days: await reads.forBusiness(req.params.businessId, req.user?.id) })));
+router.get('/public/business/:businessId', previewLimiter, optionalAuth, answer('business_days', async (req, res) => { res.set('Cache-Control', 'no-store'); return { days: await reads.forBusiness(req.params.businessId, req.user?.id) }; }));
 
 /** What a household gets back: its page; a guest's comes with its private link's token. */
 async function page(booking, { withToken = false } = {}) {

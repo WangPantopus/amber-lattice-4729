@@ -242,7 +242,7 @@ export const start = (code: string, data: CrewDayStart) => post<CrewDayStarted>(
 export const resendCode = (startId: string) => post<CrewDayStarted>(`${base}/starts/${id(startId)}/resend`, {}, PUBLIC_PAGE);
 export const verifyCode = (startId: string, code: string) => post<Page & { token: string; existing: boolean }>(`${base}/starts/${id(startId)}/verify`, { code }, PUBLIC_PAGE);
 export const forBusiness = (businessId: string) =>
-  get<{ days: { code: string; title: string; city: string; date_text: string; window_text: string; price_from: CrewDayOption | null }[] }>(`${base}/public/business/${id(businessId)}`, undefined, PUBLIC_PAGE);
+  get<{ days: { code: string; title: string; city: string; date_text: string; window_text: string; price_from: CrewDayOption | null; /** Read it anew by then. Left out by an older server. */ until?: string }[] }>(`${base}/public/business/${id(businessId)}`, undefined, PUBLIC_PAGE);
 
 // ---- A household ----
 

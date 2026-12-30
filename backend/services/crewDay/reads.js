@@ -387,9 +387,8 @@ async function today(userId) {
 /** Open days of one crew that it chose to be found by, for its page. */
 async function forBusiness(businessUserId, userId = null) {
   if (!/^[0-9a-f-]{36}$/i.test(String(businessUserId))) return [];
-  if (userId && await blockService.isBlocked(userId, businessUserId)) return [];
-  // The fields a day had here before, for older apps, and beside them what anybody outside may say of it (./facts.js).
-  return (await require('./facts').read({ businessId: businessUserId, limit: 5 })).map(({ day, facts }) => { const o = offer(day); return { ...facts, title: o.title, price_from: o.price_from }; });
+  // Only what anybody outside may say of a day (./facts.js). Older apps put the city behind the title themselves and need both, and read the price in this shape.
+  return (await require('./facts').approved({ businessId: businessUserId, viewerId: userId, limit: 5 })).map((fact) => ({ ...fact, title: fact.service_label, city: fact.city || fact.region || 'Nearby', price_from: fact.price_from && { id: 'from', needs_look: false, ...fact.price_from } }));
 }
 
 // ── The crew ───────────────────────────────────────────────────
