@@ -8,7 +8,7 @@ import { toast } from '@/components/ui/toast-store';
 import CardForm from './CardForm';
 import { NotKnown, tryOf } from './lostTap';
 import { BankRefused, nobodyKnows } from './PayAgain';
-import { becameOf, dropReserveTap, lostReserveTap, noteReserveTap, type ReserveTap } from './reserveTap';
+import { askAbout, dropReserveTap, lostReserveTap, mayAsk, noteReserveTap, onItsWay, type ReserveTap } from './reserveTap';
 import { Busy, Card, Checks, Choice, Problem, Rows, StateCard, Term, When, aboveFoot, besidePlus, dollars, footBar, primaryButton, quietButton, secondaryButton } from './parts';
 
 type Reservable = crewDays.CrewDayReservable;
@@ -146,38 +146,32 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
     const number = tap.numbered ? tap.id : undefined;
     setSending(true);
     try {
-      result.current = (mine ? await crewDays.changeReservation(requestId, { ...data, ...(setupId ? { setup_intent_id: setupId } : {}) }, number) : await crewDays.makeReservation(requestId, { ...data, setup_intent_id: setupId as string }, number)).reservation;
-      dropReserveTap(requestId);
+      result.current = (await onItsWay(tap, () => (mine ? crewDays.changeReservation(requestId, { ...data, ...(setupId ? { setup_intent_id: setupId } : {}) }, number) : crewDays.makeReservation(requestId, { ...data, setup_intent_id: setupId as string }, number)))).reservation;
+      dropReserveTap(requestId, tap);
     } catch (error) {
       // The server's word about this very number counts more than how its answer looks.
       const became = tryOf(error);
       // An error although it went through is looked up as well.
       const open = became?.id === tap.id ? !became.known || became.outcome === 'done' : nobodyKnows(error);
-      if (!open) dropReserveTap(requestId);
+      if (!open) dropReserveTap(requestId, tap);
       if (!here.current) toast.error(open ? "We don't know whether you're reserved. Look at your request before you try again." : `You're not reserved. ${apiError(error).message}`, 10_000);
       else if (open) setLost(tap); else refused(error);
       throw open ? new NotKnown() : error;
     } finally { setSending(false); }
   };
   const done = () => { if (result.current) onDone(result.current); };
-  /** What the server says of the lost yes: by its number, or, where it knows none, by how the reservation stands. */
-  const askAbout = async (tap: ReserveTap) => {
-    if (tap.numbered) try { return await crewDays.settleReservation(requestId, tap.id, tap.home); } catch (error) { if (apiError(error).status !== 404) throw error; }
-    return { ...await crewDays.readReservation(requestId, tap.home), try: undefined };
-  };
   /** After a lost answer: only that ends it. */
   const checkAgain = async () => {
     if (!lost || busy) return;
     setBusy(true);
     try {
-      const { reservation, try: said } = await askAbout(lost);
-      const became = becameOf(lost, reservation.mine, said);
+      const { reservation, said, became } = await askAbout(requestId, lost);
       const stands = Boolean(reservation.mine) && reservation.mine?.status !== 'ended';
-      if (became) { dropReserveTap(requestId); setLost(null); }
+      if (became || lost.raw !== undefined) { dropReserveTap(requestId, lost); setLost(null); }
       if (became === 'went' && stands) onDone(reservation);
       // It never got there: what was read stands here still, to be agreed to once more.
       else if (became === 'not' && !stands) { if (said?.outcome !== 'void') { show(null); load(); } toast.info("It didn't go through, so you're not reserved. You can reserve again.", 10_000); }
-      else if (became) { show(null); load(); toast.info(became === 'over' ? 'Your reservation moved on meanwhile, so it couldn\'t be changed. This is how it stands.' : became === 'not' ? 'It didn\'t go through. This is how your reservation stands.' : 'It went through, and your reservation has ended since. This is how it stands.', 10_000); }
+      else if (became || lost.raw !== undefined) { show(null); load(); toast.info(became === 'over' ? 'Your reservation moved on meanwhile, so it couldn\'t be changed. This is how it stands.' : !became ? 'This is how your reservation stands.' : became === 'not' ? 'It didn\'t go through. This is how your reservation stands.' : 'It went through, and your reservation has ended since. This is how it stands.', 10_000); }
       else setLookedFor(said ? 'It\'s still on its way. Check again in a moment. You can\'t be reserved twice, and nothing is charged now.' : 'Nothing of it has arrived yet. It can still be on its way, so please don\'t reserve again. Check again in a moment. You can\'t be reserved twice, and nothing is charged now.');
     } catch { setLookedFor("We couldn't look just now. Check your connection, then check again."); }
     setBusy(false);
@@ -187,7 +181,10 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
   const look = useRef(checkAgain);
   look.current = checkAgain;
   const lostId = lost?.id;
-  useEffect(() => { if (lostId) void look.current(); }, [lostId]);
+  useEffect(() => {
+    const tap = lostId ? lostReserveTap(requestId) : null;
+    if (tap) void mayAsk(tap).then((may) => { if (may && here.current) void look.current(); });
+  }, [lostId, requestId]);
 
   const back = <button type="button" className={`${quietButton} -ml-3`} disabled={sending} onClick={() => (preview && !unsure ? (show(null), toStep()) : onBack())}><ArrowLeft className="h-4 w-4" aria-hidden />{preview && !unsure ? 'Change my choice' : 'Your street'}</button>;
   const heading = (words: string) => <h1 ref={title} tabIndex={-1} className="mt-1 text-2xl font-bold leading-tight tracking-tight text-app-text outline-none">{words}</h1>;

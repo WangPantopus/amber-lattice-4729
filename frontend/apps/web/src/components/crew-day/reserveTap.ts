@@ -1,10 +1,12 @@
-import { AUTH_SESSION_CHANGE_KEY, getAuthToken, onTokenChange, type crewDays } from '@pantopus/api';
+import { AUTH_SESSION_CHANGE_KEY, crewDays, getAuthToken, onTokenChange } from '@pantopus/api';
+import { apiError } from '@/components/money/money';
 
 /**
  * A yes to a reservation, written down in this tab before it goes out: its answer can get lost, and then nobody may say yes again until it is known what became of it.
  * As lostTap.ts does for a visit; here there is no visit yet. Only which days were picked and how the reservation stood: no card, no sum, no words.
  */
-export interface ReserveTap { /** The number of this very tap, and whether the server takes one. */ id: string; numbered: boolean; way: crewDays.CrewDayReserveTap; /** Which home of theirs on the street. */ home: string; was: string; /** Its time could be started anew then: only a new yes takes that away. */ renew: boolean; session: string }
+export interface ReserveTap { /** The number of this very tap, and whether the server takes one. */ id: string; numbered: boolean; way: crewDays.CrewDayReserveTap; /** Which home of theirs on the street. */ home: string; was: string; /** Its time could be started anew then: only a new yes takes that away. */ renew: boolean; session: string;
+  /** What is stored there, where nobody can read it: which tap it was isn't known any more. It blocks, until somebody has the reservation read anew. */ raw?: string }
 
 const KEY = 'pantopus.crew-day-reserve-tap.';
 const sessionNow = () => { try { return getAuthToken() ? window.localStorage.getItem(AUTH_SESSION_CHANGE_KEY) ?? '' : null; } catch { return null; } };
@@ -12,7 +14,22 @@ const sessionNow = () => { try { return getAuthToken() ? window.localStorage.get
 const standing = (mine: crewDays.CrewDayReserved | null) => (mine ? JSON.stringify([mine.id, mine.mode, mine.card?.label ?? '',
   mine.alternatives.map((one) => [one.offer_id, one.option_id ?? '', [...(one.add_on_ids ?? [])].sort(), one.first]).sort()]) : '');
 
-export function dropReserveTap(requestId: string) { try { window.sessionStorage.removeItem(KEY + requestId); } catch { /* Nothing was kept. */ } }
+const WAYS: ReserveTap['way'][] = ['make', 'change'];
+const complete = (tap: Partial<ReserveTap> | null) => Boolean(tap && [tap.id, tap.home, tap.session].every((part) => typeof part === 'string') && tap.id && tap.home && typeof tap.was === 'string' && typeof tap.numbered === 'boolean' && typeof tap.renew === 'boolean' && WAYS.includes(tap.way as ReserveTap['way']));
+/** The note as it stands there, whoever's it is. Something that can't be read, or lacks a part, is never "no note": it comes back with `raw`. */
+const stored = (requestId: string): ReserveTap | null => {
+  let raw: string | null = null;
+  try { raw = window.sessionStorage.getItem(KEY + requestId); } catch { return null; }
+  if (raw === null) return null;
+  let tap: Partial<ReserveTap> | null = null;
+  try { tap = JSON.parse(raw) as Partial<ReserveTap> | null; } catch { /* Broken. */ }
+  return complete(tap) ? { ...tap as ReserveTap, raw: undefined } : { id: '', numbered: false, way: 'make', home: '', was: '', renew: false, session: '', raw };
+};
+/** Over. The note of a newer tap stays, and another person's: a late answer never touches those. */
+export function dropReserveTap(requestId: string, tap: ReserveTap) {
+  const now = stored(requestId);
+  if (now && now.id === tap.id && now.session === tap.session && now.raw === tap.raw) try { window.sessionStorage.removeItem(KEY + requestId); } catch { /* Nothing was kept. */ }
+}
 /** Writes it and reads it back. Null: nobody is signed in, or this browser keeps nothing, and then nothing may be sent. */
 export function noteReserveTap(requestId: string, way: ReserveTap['way'], home: string, stands: crewDays.CrewDayReservation): ReserveTap | null {
   const session = sessionNow();
@@ -24,13 +41,35 @@ export function noteReserveTap(requestId: string, way: ReserveTap['way'], home: 
 /** The yes nobody has an answer to, also after a reload. Somebody else's, or one from before a sign-out, is thrown away. */
 export function lostReserveTap(requestId: string): ReserveTap | null {
   if (typeof window === 'undefined') return null;
-  try {
-    const tap = JSON.parse(window.sessionStorage.getItem(KEY + requestId) || 'null') as ReserveTap | null;
-    if (!tap) return null;
-    if (tap.session !== sessionNow()) { dropReserveTap(requestId); return null; }
-    return tap;
-  } catch { return null; }
+  const tap = stored(requestId);
+  if (!tap || tap.raw !== undefined || tap.session === sessionNow()) return tap;
+  dropReserveTap(requestId, tap);
+  return null;
 }
+
+// While a yes is on its way nobody asks about it by himself, in no tab of this browser: that would close one whose answer is just coming. The browser lets go of the mark when its tab is gone.
+const sent = new Set<string>();
+export async function onItsWay<T>(tap: ReserveTap, step: () => Promise<T>): Promise<T> {
+  sent.add(tap.id);
+  try { return await (navigator.locks ? navigator.locks.request(KEY + tap.id, step) as Promise<T> : step()); } finally { sent.delete(tap.id); }
+}
+/** Whether the page may ask about it by itself. One that nobody can read is set aside only by hand. */
+export async function mayAsk(tap: ReserveTap) {
+  if (tap.raw !== undefined || sent.has(tap.id)) return false;
+  try { return !(await navigator.locks?.query())?.held?.some((lock) => lock.name === KEY + tap.id); } catch { return true; }
+}
+/** What the server says of it: by its number, or, where it knows none, by how the reservation stands. Throws when it can't be asked. */
+export async function askAbout(requestId: string, tap: ReserveTap) {
+  if (tap.numbered) {
+    try {
+      const { reservation, try: said } = await crewDays.settleReservation(requestId, tap.id, tap.home);
+      return { reservation, said, became: becameOf(tap, reservation.mine, said) };
+    } catch (error) { if (apiError(error).status !== 404) throw error; }
+  }
+  const { reservation } = await crewDays.readReservation(requestId, tap.home || null);
+  return { reservation, said: undefined, became: tap.raw === undefined ? becameOf(tap, reservation.mine) : null };
+}
+
 /**
  * What became of the tap: it went through (`went`), it never will (`not`), the reservation moved on without it (`over`), or null: not known yet.
  * `became`: what the server says of its number, and then nothing else counts. Without numbers the reservation itself decides, once it stands otherwise. No clock ever does: the request can still
