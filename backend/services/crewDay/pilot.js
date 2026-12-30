@@ -48,11 +48,11 @@ const needsDuty = (date) => Boolean(RULES.duty_weekday) && DateTime.fromISO(Stri
 const DUTY_TEXT = {
   day: 'A Saturday needs somebody at Pantopus on duty. Save the day as a draft and open it: we hear of it and look for somebody. Or pick another day.',
   open: 'A Saturday needs somebody at Pantopus on duty. We heard that you want this one, and tell you once somebody is there. The day stays a draft.',
-  opened: 'Nobody at Pantopus is on duty that Saturday right now, so this day takes no new homes. The ones that reserved carry on.',
+  opened: 'This Saturday isn\'t sure yet. You hear by Friday noon. Until then it takes no new homes.',
   guest: 'This day takes no new reservations right now. You can check your price and ask questions. No card is needed.',
   rain: 'Rain can move a day to a Saturday only once somebody at Pantopus is on duty then. Another day needs nobody.',
   visit: 'A Saturday needs somebody at Pantopus on duty. We heard that you want this one, and tell you once somebody is there. Or offer another day.',
-  home: 'That Saturday can\'t be confirmed right now. Your visit stays as it is. Try again later, or pick another day.',
+  home: 'That Saturday isn\'t sure yet, so nothing changed. Try again later, or pick another day.',
 };
 /** Whether a visit of this day may be taken for this date as far as duty goes. */
 function dutyStands(day, date) {
@@ -115,6 +115,9 @@ function within(paid, reader, day, home = null) {
 const takesPart = (businessUserId) => setting.crews().has(String(businessUserId || '').toLowerCase());
 const forCrew = (paid, businessUserId) => (!paid.open || takesPart(businessUserId) ? paid : { open: false, text: whyNot({ business_user_id: businessUserId }).message });
 
+/** A Saturday that homes have and nobody is on duty for. Until Friday noon somebody may still accept (./duty.js). */
+const unsure = (day, date) => binds(day) && !dutyStands(day, date);
+
 /** Refuses another date for a visit. That somebody is on duty on a Saturday is asked apart (./duty.js). */
 function mustFit(day, to, { field = 'service_date' } = {}) {
   if (binds(day) && !fits(to)) throw new CrewDayError(422, 'PILOT_HOURS', whenText(to.date), { field });
@@ -148,4 +151,4 @@ function configured() {
   return { crews, services, extras: setting.extras(), missing: [...(crews.length ? [] : ['No crew is named.']), ...(services.length ? [] : ['No kind of work is named.'])] };
 }
 
-module.exports = { RULES, setting, binds, withinHours, dayEnds, whyNot, mustTake, within, takesPart, forCrew, stillWorking, returnHours, lastHour, hours, hoursText, whenText, isDay, needsDuty, dutyStands, DUTY_TEXT, needsCover, mustFit, mayBeOn, mustAllowExtras, view, configured };
+module.exports = { RULES, setting, binds, withinHours, dayEnds, whyNot, mustTake, within, takesPart, forCrew, stillWorking, returnHours, lastHour, hours, hoursText, whenText, isDay, needsDuty, dutyStands, unsure, DUTY_TEXT, needsCover, mustFit, mayBeOn, mustAllowExtras, view, configured };

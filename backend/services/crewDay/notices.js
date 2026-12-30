@@ -303,8 +303,13 @@ async function extraNoted(day, booking, byUserId) {
 }
 async function newDates(day, booking) {
   const { proposal } = booking;
+  const off = `Your visit on ${rules.formatDay(booking.service_date, { long: true })} can't take place`;
+  if (!proposal.dates.length) {
+    await household(day, booking, { type: visit('new_dates'), title: off, body: `Nobody pays anything. ${await crewName(day)} can offer you another day at the same ${m(booking.price_cents)}, or you can end it free. Without a new day by ${by(proposal.deadline_at, day)} your spot is released, and you pay nothing.` });
+    return;
+  }
   const list = proposal.dates.map((d) => rules.formatDay(d.date));
-  const title = { rain: 'Rain moved your visit', missed: 'A new time for your visit', blocked: 'Let\'s find another time' }[proposal.reason] || 'New dates for your visit';
+  const title = { rain: 'Rain moved your visit', missed: 'A new time for your visit', blocked: 'Let\'s find another time', unsure: off }[proposal.reason] || 'New dates for your visit';
   await household(day, booking, { type: visit('new_dates'), title, facts: [day.title, ...proposal.dates.map((d) => `${rules.formatDay(d.date, { long: true })}, ${rules.formatWindow(d.window_start, d.window_end)}`)],
     body: `${proposal.note ? `${proposal.note} ` : ''}${await crewName(day)} can come ${list.length > 1 ? `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}` : list[0]} at the same ${m(booking.price_cents)}. Answer by ${by(proposal.deadline_at, day)}, or your spot is released and you pay nothing.`, button: 'Pick a date' });
 }
@@ -705,8 +710,16 @@ async function dutyAsked(day, date, duty) {
 async function dutyStands(day, date) {
   await crew(day, { type: visit('duty_ready'), title: `${saturday(date)} works now`, body: `${day.title}: somebody at Pantopus is on duty. ${['open', 'in_progress'].includes(day.status) ? 'You can offer that day.' : 'You can open the day.'}` });
 }
+/** What can't take place, to the crew, once. Why is for staff alone. */
+async function dutyOff(day, date, { homes, returns, offered }) {
+  const them = homes === 1 ? '1 home' : `${homes} homes`;
+  await crew(day, { type: visit('day_off'), title: `${saturday(date)} can't take place`, mail: true, body: [`${day.title}. Nobody pays.`, homes ? (offered ? `We offered ${them} your rain date.` : `Offer ${them} another day.`) : null, returns ? `${returns === 1 ? 'A return visit' : `${returns} return visits`} can't be made that day either: offer another one.` : null].filter(Boolean).join(' ') });
+}
+async function dutyCalledOff(day, date, { homes, returns, note }) {
+  await team('A Saturday was called off', day, { type: visit('duty'), body: `${day.title}, ${saturday(date)}. ${note ? `Decided by hand: ${note}` : 'Nobody had accepted by Friday noon.'} ${homes} ${homes === 1 ? 'home' : 'homes'} and ${returns} ${returns === 1 ? 'return visit' : 'return visits'} were told.` });
+}
 async function dutyGone(day, date, reserved) {
-  await team('Nobody is on duty on a Saturday', day, { type: visit('duty'), body: `${day.title}, ${saturday(date)}. Nothing new is taken. ${reserved ? `${reserved} ${reserved === 1 ? 'home is' : 'homes are'} reserved: name somebody else, or decide with the crew.` : 'Name somebody else.'}` });
+  await team('Nobody is on duty on a Saturday', day, { type: visit('duty'), body: `${day.title}, ${saturday(date)}. Nothing new is taken. ${reserved ? `${reserved} ${reserved === 1 ? 'home is' : 'homes are'} reserved. Name somebody who accepts by Friday noon, or the day doesn't take place.` : 'Name somebody else.'}` });
 }
 async function reviewNeeded(day, { businessName }) {
   await team('Crew Day to approve', day, { type: visit('review_needed'), body: `${businessName || 'A crew'} sent ${day.title}. Its documents aren't verified yet, so the link works once you approve it.` });
@@ -721,5 +734,5 @@ async function problemOpened(day, booking) {
   await team('Crew Day problem to answer', day, { type: visit('problem_opened'), body: `${require('./problems').KINDS[booking.problem_kind]} on ${day.title}. Payment is paused for that home. Answer by ${by(booking.problem_due_at, day)}.` });
 }
 
-module.exports = { dutyWanted, dutyAsked, dutyStands, dutyGone, settled, linkForGuest, linkAgain, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
+module.exports = { dutyWanted, dutyAsked, dutyStands, dutyOff, dutyCalledOff, dutyGone, settled, linkForGuest, linkAgain, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, etaChanged, cantGetIn, extraProposed, extraReminder, extraEnded, extraNoted,
   homeJoined, walkUpJoined, walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered, dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion };

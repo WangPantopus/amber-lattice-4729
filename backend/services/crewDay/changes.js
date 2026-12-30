@@ -228,4 +228,4 @@ async function cancelDay(dayId, actorId, { reason, byOperator }) {
   return cancelled;
 }
 
-module.exports = { parseDates, proposeDates, proposeForHome, answerDate, endHomes, endAfterCallingOff, cancelDay };
+module.exports = { offerHome, deadlineFor, parseDates, proposeDates, proposeForHome, answerDate, endHomes, endAfterCallingOff, cancelDay };

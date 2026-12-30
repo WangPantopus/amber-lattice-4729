@@ -376,6 +376,7 @@ const LINES = {
   return_cover: (d) => (d.on_duty ? 'Pantopus is on duty then. The household was asked.' : `Nobody at Pantopus is on duty then. ${d.note}`),
   problem_offered: (d) => `${d.kind === 'finish' ? `Offered to come back ${visitText(d)}` : `Offered a total of ${rules.formatReceipt(d.total_cents)}`}. ${d.note}`,
   problem_offer_accepted: () => 'Accepted the return visit.',
+  return_off: (d) => `The return visit on ${rules.formatDay(d.date)} can't take place.`,
   problem_offer_declined: () => 'Declined the offer.',
   problem_return_done: (d) => `Came back and finished. ${d.note}`,
   problem_return_declined: () => 'Said it still isn\'t right.',
@@ -417,7 +418,7 @@ async function view(booking, day, side, events, reader = {}) {
   // Reported work, or work that stopped after it began, once support has answered an urgent stop.
   const priceable = settledWork(booking) || (rules.stopped(booking) && Boolean(booking.started_at) && !require('./stops').uncleared(booking));
   const signed = async (paths) => photos.signedUrls(paths || []);
-  const visitView = async (one) => (one ? { status: one.status, visit_text: visitText(one), note: one.note || null, photos: await signed(one.photo_paths) } : null);
+  const visitView = async (one) => (one ? { ...(one.status === 'booked' && require('./pilot').unsure(day, one.date) ? { unsure_text: 'This Saturday isn\'t sure yet. You hear by Friday noon.' } : {}), status: one.status, visit_text: visitText(one), note: one.note || null, photos: await signed(one.photo_paths) } : null);
   const since = events.findLastIndex((e) => ['problem_opened', 'report_late', 'work_stopped'].includes(e.kind));
   return {
     ...require('./caseFile').facts(booking, day, side),

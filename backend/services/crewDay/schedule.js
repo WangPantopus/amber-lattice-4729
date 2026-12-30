@@ -184,6 +184,9 @@ async function runDeadlines({ now = new Date() } = {}) {
     return endFor('missed')(b, day);
   });
 
+  // Saturdays of the pilot nobody accepted by Friday noon.
+  result.saturdays_off = await require('./duty').run(now).catch((err) => { logger.warn('crewDay.saturdays_later', { error: err.message }); return 0; });
+
   // Finished work whose household wasn't told: tried again. Its 24 hours haven't started.
   result.reviews_told = await require('./review').run(now).catch((err) => { logger.warn('crewDay.reviews_later', { error: err.message }); return 0; });
 
