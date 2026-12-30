@@ -111,7 +111,7 @@ export default function Reserve({ requestId, scopes, start, onBack, onDone }: { 
   const show = (next: crewDays.CrewDayReservePreview | null) => { setPreview(next); setWording((n) => n + 1); };
   const read = async () => {
     if (busy || !all) return;
-    if (!ids.length) { setProblem(mode === 'match_me' ? 'Pick at least two days, or reserve one crew.' : 'Pick a crew and its day.'); return; }
+    if (!ids.length) { setProblem(mode === 'match_me' ? 'Pick at least two days, or reserve one crew.' : 'Pick a crew and day first.'); return; }
     if (mode === 'match_me' && ids.length < 2) { setProblem('Pick at least two days, or reserve one crew.'); return; }
     const open = all.offers.find((offer) => picked[offer.offer_id] && !picked[offer.offer_id].option);
     if (open) { setProblem(`Pick what fits your home at ${open.crew.name}.`); return; }
