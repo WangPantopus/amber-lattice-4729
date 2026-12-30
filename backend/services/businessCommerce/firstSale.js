@@ -40,14 +40,15 @@ const read = async (query) => {
  */
 async function isTaken({ businessUserId, userId, order = null, giftCardId = null }) {
   try {
-    // `starting`: a gift card's purchase is stored before its payment is.
+    // `starting`: a gift card's purchase is stored before its payment is. One nobody finished stays there for good, but its code is erased
+    // (giftCards.sweepAbandoned), and without a code it is never paid for. If it has a payment after all, that one is among the payments.
     const [orders, payments, starting] = await Promise.all([
       read(supabaseAdmin.from('BusinessOrder').select('id, order_day, order_number, status, payment:payment_id(payment_status)')
         .eq('business_user_id', businessUserId).eq('customer_user_id', userId).eq('fee_basis', 'pantopus')),
       read(supabaseAdmin.from('Payment').select('payment_status, sold_type, sold_id').eq('payee_id', businessUserId).eq('payer_id', userId).eq('fee_basis', 'pantopus')
         .neq('sold_type', 'catalog_order')),
       read(supabaseAdmin.from('BusinessGiftCard').select('id').eq('business_user_id', businessUserId).eq('purchaser_user_id', userId).eq('status', 'pending_payment')
-        .is('purchase_payment_id', null)),
+        .is('purchase_payment_id', null).not('code_sealed', 'is', null)),
     ]);
     return orders.some((other) => other.id !== order?.id && !cameToNothing(other) && (!order || isBefore(other, order)))
       || payments.some((payment) => !OVER.has(payment.payment_status) && !(giftCardId && payment.sold_id === giftCardId)) || starting.some((card) => card.id !== giftCardId);
