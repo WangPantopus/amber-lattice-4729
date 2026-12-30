@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskHomeBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskIdBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskedDateAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
+import app.pantopus.android.data.api.models.crewday.CrewDayChosenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDamageBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
@@ -15,6 +16,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayDoneBody
 import app.pantopus.android.data.api.models.crewday.CrewDayEtaBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
+import app.pantopus.android.data.api.models.crewday.CrewDayGrowDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayJobDto
@@ -24,19 +26,28 @@ import app.pantopus.android.data.api.models.crewday.CrewDayMyOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
+import app.pantopus.android.data.api.models.crewday.CrewDayOwnCostsBody
+import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReasonBody
+import app.pantopus.android.data.api.models.crewday.CrewDayResultDto
+import app.pantopus.android.data.api.models.crewday.CrewDayResultsDto
+import app.pantopus.android.data.api.models.crewday.CrewDaySeasonsDto
+import app.pantopus.android.data.api.models.crewday.CrewDayStatementDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStepResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayStopBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStopResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayTeamBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
+import app.pantopus.android.data.api.models.crewday.CrewDayWalkUpsBody
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.services.CrewDayCrewApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -128,6 +139,38 @@ open class CrewDayCrewRepository
             service: String,
         ): NetworkResult<Unit> = crewDayCall { api.deleteTemplate(businessId, service).close() }
 
+        /** What can still be done for the coming days. */
+        open suspend fun grow(businessId: String): NetworkResult<CrewDayGrowDto> = crewDayCall { api.grow(businessId) }
+
+        // ── What days brought in ──
+
+        open suspend fun results(
+            businessId: String,
+            before: String?,
+        ): NetworkResult<CrewDayResultsDto> = crewDayCall { api.results(businessId, before) }
+
+        open suspend fun seasons(businessId: String): NetworkResult<CrewDaySeasonsDto> = crewDayCall { api.seasons(businessId) }
+
+        open suspend fun result(dayId: String): NetworkResult<CrewDayResultDto> =
+            crewDayCall { requireNotNull(api.result(dayId).result) { "no result in the answer" } }
+
+        /** An empty [costs] takes them away for good. */
+        open suspend fun setOwnCosts(
+            dayId: String,
+            costs: CrewDayOwnCostsBody,
+        ): NetworkResult<CrewDayResultDto> =
+            crewDayCall { requireNotNull(api.setOwnCosts(dayId, costs).result) { "no result in the answer" } }
+
+        open suspend fun statement(dayId: String): NetworkResult<CrewDayStatementDto> =
+            crewDayCall { requireNotNull(api.statement(dayId).statement) { "no statement in the answer" } }
+
+        /** The spreadsheet's text, read off the main thread. */
+        open suspend fun statementCsv(dayId: String): NetworkResult<String> =
+            crewDayCall {
+                val body = api.statementCsv(dayId)
+                withContext(Dispatchers.IO) { body.use { it.string() } }
+            }
+
         // ── One day ──
 
         open suspend fun day(dayId: String): NetworkResult<CrewDayDetailDto> = crewDayCall { api.day(dayId) }
@@ -167,7 +210,20 @@ open class CrewDayCrewRepository
             text: String,
         ): NetworkResult<CrewDayStep> = stepOf { api.messageAll(dayId, CrewDayTextBody(text)) }
 
-        open suspend fun invitePast(dayId: String): NetworkResult<CrewDayStep> = stepOf { api.invitePast(dayId) }
+        /** Whether homes may join on the day itself, and the minutes kept free after each. */
+        open suspend fun setWalkUps(
+            dayId: String,
+            on: Boolean,
+            spareMinutes: Int,
+        ): NetworkResult<CrewDayStep> = stepOf { api.setWalkUps(dayId, CrewDayWalkUpsBody(on, spareMinutes)) }
+
+        /** Past customers with a yes who may still hear about this day. */
+        open suspend fun pastCustomers(dayId: String): NetworkResult<CrewDayPastCustomersDto> = crewDayCall { api.pastCustomers(dayId) }
+
+        open suspend fun inviteChosen(
+            dayId: String,
+            homeIds: List<String>,
+        ): NetworkResult<CrewDayStep> = stepOf { api.inviteChosen(dayId, CrewDayChosenBody(homeIds)) }
 
         open suspend fun setOrder(
             dayId: String,

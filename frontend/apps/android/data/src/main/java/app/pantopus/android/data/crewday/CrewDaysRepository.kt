@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayChargeOkDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
+import app.pantopus.android.data.api.models.crewday.CrewDayHearAgainBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
 import app.pantopus.android.data.api.models.crewday.CrewDayNewDateBody
@@ -23,6 +24,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayQuoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayQuoteResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayRecommendBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRemindBody
+import app.pantopus.android.data.api.models.crewday.CrewDayReminderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
@@ -234,6 +236,17 @@ open class CrewDaysRepository
             id: String,
             on: Boolean,
         ): NetworkResult<CrewDayVisitDto> = visitOf { api.remind(id, CrewDayRemindBody(on)) }
+
+        open suspend fun setReminder(
+            id: String,
+            on: Boolean,
+            months: Int?,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.setReminder(id, CrewDayReminderBody(on, months)) }
+
+        open suspend fun setHearAgain(
+            id: String,
+            on: Boolean,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.setHearAgain(id, CrewDayHearAgainBody(on)) }
 
         /** Sends one JPEG for a price ([forProblem] false) or a report; answers the path a write names it by. */
         open suspend fun uploadPhoto(

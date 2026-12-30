@@ -81,7 +81,7 @@ function visit(booking, day) {
   const halted = Boolean(booking.proposal?.case?.stopped) && booking.problem_status === 'open' && !(booking.proposal.stop?.reason === 'wrong_home' && !booking.started_at);
   if (halted) out.push(step('visit', 'Crew stopped', at(booking.proposal.stop?.at || booking.problem_opened_at), 'failed'));
   else if (worked) out.push(step('visit', 'Crew came', booking.started_at && booking.started_at !== booking.done_at ? at(booking.started_at) : `Reported ${at(booking.done_at)}`, 'done'));
-  else if (moving) out.push(step('visit', 'Crew arrives', booking.status === 'new_dates' ? 'You\'re picking a new date' : 'Waiting for a new time', 'failed'));
+  else if (moving) out.push(step('visit', 'Crew arrives', booking.status === 'new_dates' && booking.proposal?.dates?.length ? 'You\'re picking a new date' : 'Waiting for a new time', 'failed'));
   else if (booking.started_at) out.push(step('visit', 'Crew arrives', `Here now. Started at ${rules.formatTime(booking.started_at, day.timezone)}`, 'now'));
   else if (rules.skipped(booking)) out.push(step('visit', 'Crew arrives', 'They\'ll try again today', 'now'));
   else if (words.awaitingReport(booking, day)) out.push(step('visit', 'Crew came?', 'Waiting for their report', 'now'));
