@@ -41,7 +41,8 @@ CREATE TABLE public."CrewDayReservation" (
   ended_reason text CHECK (ended_reason IS NULL OR char_length(ended_reason) <= 60),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT crew_day_reservation_assigned CHECK ((status IN ('assigned', 'visit')) = (assigned_option_id IS NOT NULL)),
+  -- A visit stands by itself: it may outlive the offer it came of (see crew_day_reservation_option_gone).
+  CONSTRAINT crew_day_reservation_assigned CHECK (CASE status WHEN 'assigned' THEN assigned_option_id IS NOT NULL WHEN 'visit' THEN true ELSE assigned_option_id IS NULL END),
   CONSTRAINT crew_day_reservation_ended CHECK ((status = 'ended') = (ended_at IS NOT NULL)),
   CONSTRAINT crew_day_reservation_card CHECK ((status = 'ended') = (payment_method_id IS NULL)
     AND (status <> 'ended' OR (card_customer_id IS NULL AND card_brand IS NULL AND card_last4 IS NULL)))
@@ -77,6 +78,24 @@ CREATE INDEX crew_day_reservation_option_proposal_idx ON public."CrewDayReservat
 ALTER TABLE public."CrewDayReservation" ADD CONSTRAINT crew_day_reservation_assigned_fkey
   FOREIGN KEY (assigned_option_id, id) REFERENCES public."CrewDayReservationOption"(id, reservation_id) DEFERRABLE INITIALLY DEFERRED;
 
+-- A street's request may be taken back, and an account deleted, whatever others have reserved there: its offers go, and with them these alternatives.
+-- A home that was in such a trip waits again with what is left to it. One that has its visit keeps it.
+CREATE FUNCTION public.crew_day_reservation_option_gone()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  UPDATE public."CrewDayReservation" SET status = CASE status WHEN 'visit' THEN 'visit' ELSE 'open' END, assigned_option_id = NULL, assigned_at = NULL,
+    protected_until = NULL, updated_at = now() WHERE id = OLD.reservation_id AND assigned_option_id = OLD.id;
+  RETURN NULL;
+END;
+$$;
+CREATE TRIGGER crew_day_reservation_option_gone
+  AFTER DELETE ON public."CrewDayReservationOption"
+  FOR EACH ROW EXECUTE FUNCTION public.crew_day_reservation_option_gone();
+REVOKE ALL ON FUNCTION public.crew_day_reservation_option_gone() FROM PUBLIC, anon, authenticated;
+
 ALTER TABLE public."CrewDayReservation" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."CrewDayReservationOption" ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public."CrewDayReservation", public."CrewDayReservationOption" FROM PUBLIC, anon, authenticated;
@@ -111,7 +130,7 @@ DECLARE
 BEGIN
   -- The rest of what stands: still the same trip.
   IF TG_OP = 'UPDATE' AND OLD.status IN ('assigned', 'visit') AND NEW.status IN ('assigned', 'visit') THEN
-    IF NEW.assigned_option_id = OLD.assigned_option_id AND NOT (OLD.status = 'visit' AND NEW.status = 'assigned') THEN RETURN NEW; END IF;
+    IF (NEW.assigned_option_id = OLD.assigned_option_id OR (NEW.status = 'visit' AND NEW.assigned_option_id IS NULL)) AND NOT (OLD.status = 'visit' AND NEW.status = 'assigned') THEN RETURN NEW; END IF;
     -- Never straight from one trip into another.
     RAISE EXCEPTION 'CREW_DAY_ALREADY_ASSIGNED' USING ERRCODE = 'P0001';
   END IF;

@@ -194,6 +194,14 @@ data class CrewDayJobsResponse(
     val jobs: List<CrewDayJobDto> = emptyList(),
 )
 
+/** How a day is doing, for homes: a status and never a number of homes. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStandingDto(
+    val key: String = "",
+    val label: String = "",
+    val text: String? = null,
+)
+
 @JsonClass(generateAdapter = true)
 data class CrewDayHomeProblemDto(
     /** `open`, or `resolved` once it is settled. */
@@ -449,7 +457,8 @@ data class CrewDayDetailDto(
     @Json(name = "min_homes") val minHomes: Int? = null,
     @Json(name = "decide_by") val decideBy: String? = null,
     @Json(name = "decide_by_text") val decideByText: String? = null,
-    @Json(name = "show_count") val showCount: Boolean = false,
+    /** What homes read of how the day is doing; null while it isn't open. */
+    @Json(name = "public_standing") val publicStanding: CrewDayStandingDto? = null,
     val discoverable: Boolean = false,
     @Json(name = "minutes_per_home") val minutesPerHome: Int? = null,
     val busy: List<CrewDayBusyDto>? = null,
