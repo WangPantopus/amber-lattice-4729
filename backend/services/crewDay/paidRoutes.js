@@ -95,7 +95,7 @@ async function taken() {
  */
 async function promised() {
   const waiting = rules.COMMITTED.filter((status) => status !== 'paid');
-  const columns = 'id, crew_day_id, status, price_cents, tax_cents, line_items, proposal, extra, hold_state, invoice_id, day:crew_day_id(business_user_id)';
+  const columns = 'id, crew_day_id, status, price_cents, tax_cents, line_items, proposal, extra, hold_state, invoice_id, quote_accepted_at, hold_attempts, charge_attempts, day:crew_day_id(business_user_id)';
   const [homes, standing] = await Promise.all([clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(columns)
     .or(`status.in.(${waiting.join(',')}),proposal->claim.not.is.null,proposal->walk_unsure.not.is.null,extra->claim.not.is.null,proposal->letting_go->lost.not.is.null,proposal->late_holds.not.is.null`), 'exposure_promised'),
   require('./money').unsettledHolds()]);
@@ -117,11 +117,16 @@ async function promised() {
     const all = new Map((standing.get(String(b.id)) || []).map((one) => [one.invoice_id, one.cents]));
     for (const one of [...(mark?.invoice_id ? [mark] : []), ...(b.proposal?.late_holds || [])]) if (!all.has(one.invoice_id)) all.set(one.invoice_id, one.cents ?? cents);
     for (const one of extras) all.delete(one.invoice_id);
-    // The visit's own line is for one of them: the hold it names, or the one it is about.
-    const own = [committed && b.hold_state === 'placed' ? b.invoice_id : null, mark?.invoice_id, b.invoice_id, ...[...all.keys()].sort((x, y) => all.get(y) - all.get(x))].find((id) => id && all.has(id));
+    // The visit's own line is for one of them, and only where something says so: its name on the visit, the mark that lets its hold go, or the bill's own id (money.billOf). Never its sum.
+    // What nothing says counts beside it. Too much for a moment is right here; too little never is.
+    const bill = (what, mark) => require('./money').billOf(b, what, mark);
+    const said = committed && b.hold_state === 'placed' ? [b.invoice_id, bill('charge')] : committed ? [mark?.taken_cents ? null : mark?.invoice_id, b.invoice_id, bill('hold'), bill('charge')] : claim ? [] : [mark?.invoice_id];
+    const own = said.find((id) => id && all.has(id));
     // A visit to come counts with what it will hold; one that is over with what may still stand.
-    if (home && own) { home.cents = committed || claim ? Math.max(home.cents, all.get(own)) : all.get(own); all.delete(own); }
-    if (adding) for (const [id, sum] of all) if (sum === b.extra.amount_cents) { all.delete(id); break; }
+    if (home && own) { home.cents = committed ? Math.max(home.cents, all.get(own)) : all.get(own); all.delete(own); }
+    // Extra work that is being approved has a line of its own: only the bill that was written for this very extra, under its claim, is the same.
+    const extraBill = adding ? [adding.mark, ...(adding.marks || [])].map((one) => bill('extra', one)).find((id) => id && all.has(id)) : null;
+    if (extraBill) all.delete(extraBill);
     return [...(home ? [of({ key: `home:${b.id}`, kind: 'visit', ...home })] : []),
       ...[...all].map(([id, sum]) => of({ key: `late:${id}`, kind: 'visit', cents: sum, why: 'A hold beside this visit\'s own, and the bank hasn\'t said yet that it is gone' })),
       ...extras.map((hold) => of({ key: `extra:${hold.id}`, kind: 'extra', cents: hold.amount_cents, why: 'Extra work, not paid' })),
