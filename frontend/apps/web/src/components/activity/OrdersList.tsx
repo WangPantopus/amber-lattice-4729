@@ -20,6 +20,8 @@ export function OrderRow({ order }: { order: BuyerOrder }) {
   const router = useRouter();
   const open = !CLOSED.has(order.status);
   const badge = badgeOf(order);
+  // What the badge doesn't say already: for one the shop brings, only when something is to be known or done.
+  const words = !open ? order.receipt_line ?? '' : headline(order) !== badge.text ? headline(order) : order.delivery?.line ?? '';
   const things = order.items.map((line) => `${line.quantity}× ${line.name}`).join(', ');
   const placed = order.placed_at ? new Date(order.placed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : null;
   return (
@@ -43,9 +45,9 @@ export function OrderRow({ order }: { order: BuyerOrder }) {
         </span>
         <ChevronRight className="h-4 w-4 shrink-0 text-app-text-muted" aria-hidden />
       </Link>
-      {(open || order.business.username || order.receipt_line) && (
+      {(words || (!open && order.business.username)) && (
         <div className="flex items-center justify-between gap-3 border-t border-app-border-subtle px-4 py-2.5 text-sm">
-          <span className="min-w-0 truncate text-app-text-secondary">{open ? headline(order) : order.receipt_line ?? ''}</span>
+          <span className="min-w-0 truncate text-app-text-secondary">{words}</span>
           {!open && order.business.username && (
             <button type="button" onClick={() => { reorder(order); router.push(`/b/${encodeURIComponent(order.business.username!)}?bag=1`); }} className="font-semibold text-violet-700 hover:underline">Order again</button>
           )}
