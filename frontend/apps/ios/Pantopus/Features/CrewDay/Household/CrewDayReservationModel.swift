@@ -41,6 +41,8 @@ final class CrewDayReservationModel {
     private(set) var mode = Mode.thisCrew
     private(set) var homeId: String?
     private(set) var picks: [String: Pick] = [:]
+    /// What was picked for a day that was let go: tapped again it comes back with its work and extras.
+    private var letGo: [String: Pick] = [:]
     private(set) var first: String?
     /// Something new is picked, or what stands is being changed. Otherwise the page shows the reservation there is.
     private(set) var isPicking = false
@@ -153,6 +155,7 @@ final class CrewDayReservationModel {
         self.mode = mode
         if mode == .thisCrew, picks.count > 1 {
             let kept = first ?? offers.first { picks[$0.id] != nil }?.id
+            letGo.merge(picks) { $1 }
             picks = picks.filter { $0.key == kept }
         }
         if mode == .thisCrew { first = nil }
@@ -162,7 +165,7 @@ final class CrewDayReservationModel {
     func use(home id: String) async {
         guard id != homeId else { return }
         homeId = id
-        (picks, first) = ([:], nil)
+        (picks, letGo, first) = ([:], [:], nil)
         await load()
     }
 
@@ -172,17 +175,21 @@ final class CrewDayReservationModel {
         if picks[offer.id] != nil {
             // The one crew stays picked, with its work and extras.
             guard mode == .matchMe else { return }
+            letGo[offer.id] = picks[offer.id]
             picks[offer.id] = nil
             if first == offer.id { first = nil }
             return
         }
         guard offer.can?.reserve == true, !offer.options.isEmpty else { return }
-        if mode == .thisCrew { picks = [:] }
+        if mode == .thisCrew {
+            letGo.merge(picks) { $1 }
+            picks = [:]
+        }
         guard picks.count < most else {
             problem = "Pick \(most) at most."
             return
         }
-        picks[offer.id] = Pick(optionId: offer.fitting?.id)
+        picks[offer.id] = letGo[offer.id] ?? Pick(optionId: offer.fitting?.id)
         if mode == .matchMe, offer.works?.isFirst == true, first == nil { first = offer.id }
     }
 
@@ -209,7 +216,7 @@ final class CrewDayReservationModel {
         begin()
         mode = mine.mode == Mode.matchMe.rawValue ? .matchMe : .thisCrew
         homeId = mine.homeId ?? homeId
-        (picks, first) = ([:], nil)
+        (picks, letGo, first) = ([:], [:], nil)
         for one in mine.alternatives where one.state != "over" {
             guard let offer = offers.first(where: { $0.id == one.id }), offer.can?.reserve == true else { continue }
             // What isn't known is asked again. Filling something in would quietly change what this home reserved.
@@ -362,7 +369,7 @@ final class CrewDayReservationModel {
 
     private func took(_ page: CrewDayReservationPageDTO, done: String) {
         phase = .loaded(page)
-        (picks, first) = ([:], nil)
+        (picks, letGo, first) = ([:], [:], nil)
         (isPicking, preview, hasAgreed) = (page.mine == nil, nil, false)
         toast = ToastMessage(text: done, kind: .success)
         NotificationCenter.default.post(name: .crewDaysChanged, object: nil)

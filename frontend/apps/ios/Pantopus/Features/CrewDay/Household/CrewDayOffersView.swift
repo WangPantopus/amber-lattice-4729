@@ -212,17 +212,20 @@ private struct CrewDayOfferCard: View {
 
     /// The same lines in the same order on every offer, so they can be compared.
     private var rows: [CrewDayRows.Row] {
-        var rows = (offer.priceOptions + offer.addOns.map(extra)).map { price in
-            CrewDayRows.Row(label: price.label, value: price.priceCents.map(CrewDayMoney.text) ?? "Private price", isStrong: false)
-        }
-        if offer.priceOptions.contains(where: { $0.priceCents != nil }) {
-            rows.append(.init(label: "Tax", value: tax))
-        }
+        // This home is on that day: what it pays stands with its visit, and may be more than the list says.
+        var rows = offer.openDay?.bookingId == nil ? prices : []
         rows.append(.init(label: "Needs", value: offer.needsText))
         if !offer.included.isEmpty { rows.append(.init(label: "Included", value: offer.included.joined(separator: ", "))) }
         rows.append(.init(label: "Not included", value: offer.excluded.isEmpty ? "Nothing named" : offer.excluded.joined(separator: ", ")))
         rows.append(.init(label: "Rain date", value: offer.rainDate.map { "\($0.dateText), \($0.windowText)" } ?? "None offered"))
         return rows
+    }
+
+    private var prices: [CrewDayRows.Row] {
+        let rows = (offer.priceOptions + offer.addOns.map(extra)).map { price in
+            CrewDayRows.Row(label: price.label, value: price.priceCents.map(CrewDayMoney.text) ?? "Private price", isStrong: false)
+        }
+        return offer.priceOptions.contains { $0.priceCents != nil } ? rows + [.init(label: "Tax", value: tax)] : rows
     }
 
     private func extra(_ price: CrewDayProposalDTO.Price) -> CrewDayProposalDTO.Price {
