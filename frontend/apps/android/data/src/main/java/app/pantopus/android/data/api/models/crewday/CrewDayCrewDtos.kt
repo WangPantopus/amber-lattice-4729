@@ -206,6 +206,8 @@ data class CrewDayHomeProblemDto(
     val offer: CrewDayOfferToSettleDto? = null,
     /** The agreed return visit. */
     @Json(name = "return") val comingBack: CrewDayReturnDto? = null,
+    /** While the crew may offer to come back; null from an older server. */
+    @Json(name = "return_days") val returnDays: CrewDayReturnDaysDto? = null,
     /** The case's number, as support finds it. */
     @Json(name = "case_no") val caseNo: String? = null,
     /** Whose turn it is; null once the case is closed. */
@@ -502,6 +504,10 @@ data class CrewDayReachDto(
     val sent: Int = 0,
     val invited: Int = 0,
     val moved: Int = 0,
+    /** Running late: the homes that can't be reached any more in the hours they agreed to, by id. */
+    val outside: List<String> = emptyList(),
+    /** What is to be done about them, in the server's words. */
+    val text: String? = null,
 )
 
 /** Every step on a day answers the day as it is now. */

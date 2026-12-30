@@ -169,7 +169,7 @@ private fun LateSheet(
     onLate: (Int) -> Unit,
     onClose: () -> Unit,
 ) {
-    CrewDaySheet("Running late", onClose, "crewDay.late", subhead = "Every home still waiting on this route hears the new time.") {
+    CrewDaySheet("Running late", onClose, "crewDay.late", subhead = "Every home still waiting on this route hears about it.") {
         LATE.forEach { minutes ->
             val key = "${CrewDayBoardViewModel.LATE}$minutes"
             CrewDayButton(

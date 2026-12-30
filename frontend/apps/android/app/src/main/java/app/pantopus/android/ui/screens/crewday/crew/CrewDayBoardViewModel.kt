@@ -11,6 +11,7 @@ import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.CrewDayStep
+import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -76,7 +77,16 @@ class CrewDayBoardViewModel
         fun runningLate(
             minutes: Int,
             date: String,
-        ) = act("$LATE$minutes", { "${homes(it.moved)} told." }) { repository.runningLate(dayId, minutes, date) }
+        ) = act("$LATE$minutes", { late ->
+            _outOfReach.value = late.outside.takeIf { it.isNotEmpty() }?.let { CrewDayOutOfReach(late.text, it) }
+            // With homes out of reach the page says what comes next, and it stays there.
+            if (late.outside.isEmpty()) "${homes(late.moved)} told." else null
+        }) { repository.runningLate(dayId, minutes, date) }
+
+        private val _outOfReach = MutableStateFlow<CrewDayOutOfReach?>(null)
+
+        /** After "Running late" or "On our way": homes that need another day, until the next one of these. */
+        val outOfReach: StateFlow<CrewDayOutOfReach?> = _outOfReach.asStateFlow()
 
         fun invitePast() =
             act(
@@ -113,7 +123,12 @@ class CrewDayBoardViewModel
         fun onTheWay(
             homeId: String,
             minutes: Int,
-        ) = atHome(ARRIVING, CrewDayHomeViewModel.TOLD) { repository.arriving(homeId, minutes) }
+        ) = atHome(ARRIVING, CrewDayHomeViewModel.TOLD) {
+            repository.arriving(homeId, minutes).also { sent ->
+                val outside = (sent as? NetworkResult.Failure)?.error?.crewDayCode == OUTSIDE_WINDOW
+                _outOfReach.value = if (outside) CrewDayOutOfReach(null, listOf(homeId)) else null
+            }
+        }
 
         fun startWork(homeId: String) = atHome(START, null) { repository.startWork(homeId) }
 

@@ -12,12 +12,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayOfferToSettleDto
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.ui.screens.crewday.CrewDayAppealSheet
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayCaseFile
+import app.pantopus.android.ui.screens.crewday.CrewDayCaution
 import app.pantopus.android.ui.screens.crewday.CrewDayComingBack
 import app.pantopus.android.ui.screens.crewday.CrewDayField
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
@@ -75,19 +77,12 @@ internal fun HomeCase(
             CrewDayQuiet("Pantopus support has this. Message the household if you can put it right.")
         }
     }
-    report.offer?.let { offer ->
-        CrewDayCard(
-            title = if (offer.isOpen) "Your offer, waiting for an answer" else "Your last offer",
-            modifier = Modifier.testTag("crewDay.case.offer"),
-        ) {
-            CrewDaySettleOffer(offer, report.originalTotalCents)
-        }
-    }
+    report.offer?.let { LastOffer(it, report.originalTotalCents) }
     report.comingBack?.let { CrewDayComingBack(it) }
     if (can.finishDone) CrewDayButton("Report the return visit done", { onStep(DONE) }, Modifier.testTag("crewDay.case.done"))
     if (can.propose) {
         CrewDayCard(
-            title = if (report.offer?.isOpen == true) "Offer something else" else "Your answer",
+            title = if (report.offer?.waits == true) "Offer something else" else "Your answer",
             modifier = Modifier.testTag("crewDay.case.answer"),
         ) {
             if (home.mayComeBack()) {
@@ -120,6 +115,29 @@ internal fun HomeCase(
         }, Modifier.testTag("crewDay.case.appeal"), CrewDayButtonStyle.Quiet)
     }
     CrewDayHistory(report.history)
+}
+
+/** What this crew offered last, and whose turn that makes it. */
+@Composable
+private fun LastOffer(
+    offer: CrewDayOfferToSettleDto,
+    original: Int?,
+) {
+    CrewDayCard(
+        title =
+            when {
+                offer.isOpen -> "Your offer, waiting for an answer"
+                offer.isChecking -> "Your offer, waiting for Pantopus"
+                else -> "Your last offer"
+            },
+        modifier = Modifier.testTag("crewDay.case.offer"),
+    ) {
+        CrewDaySettleOffer(offer, original)
+        when (offer.status) {
+            "checking" -> CrewDayQuiet("The household sees it once Pantopus has somebody on duty then.")
+            "no_cover" -> CrewDayCaution("Nobody at Pantopus is on duty then. Offer another day, and the household is asked.")
+        }
+    }
 }
 
 @Composable
@@ -173,9 +191,11 @@ private fun ComeBackSheet(
     problem: String?,
     onClose: () -> Unit,
 ) {
+    val days = home.problem?.returnDays
+    val last = runCatching { LocalDate.parse(days?.last.orEmpty()) }.getOrNull()
     var date by rememberSaveable { mutableStateOf("") }
-    var start by rememberSaveable { mutableStateOf(home.day?.windowStart ?: "09:00") }
-    var end by rememberSaveable { mutableStateOf(home.day?.windowEnd ?: "11:00") }
+    var start by rememberSaveable { mutableStateOf(days?.windowStart ?: home.day?.windowStart ?: "09:00") }
+    var end by rememberSaveable { mutableStateOf(days?.windowEnd ?: home.day?.windowEnd ?: "11:00") }
     var note by rememberSaveable { mutableStateOf("") }
     CrewDaySheet(
         "Offer to come back",
@@ -193,7 +213,15 @@ private fun ComeBackSheet(
             )
         },
     ) {
-        CrewDayDateField("When", date, { date = it }, earliest = LocalDate.now(), hint = "Within the next three weeks.")
+        CrewDayDateField(
+            "When",
+            date,
+            { date = it },
+            earliest = runCatching { LocalDate.parse(days?.first.orEmpty()) }.getOrNull() ?: LocalDate.now(),
+            latest = last,
+            hint = last?.let { "By ${dayWords(it.toString())}." } ?: "Within the next three weeks.",
+        )
+        days?.text?.let { CrewDayQuiet(it) }
         CrewDayHours(start, end) { from, until ->
             start = from
             end = until
