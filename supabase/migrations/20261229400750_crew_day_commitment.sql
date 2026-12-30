@@ -1,3 +1,4 @@
+-- Backwards compatible: yes. Two new service-only calls. No existing caller, table or switch changes.
 -- The service reads this revision before running the existing pilot accounting
 -- rules, then presents it under the shared lock. No row details leave PostgreSQL.
 -- The version of each relevant row matters, including claims released while a
