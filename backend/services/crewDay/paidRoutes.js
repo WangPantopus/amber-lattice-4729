@@ -113,9 +113,10 @@ async function promised() {
     const home = committed ? { cents, why: 'Reserved, not paid' } : claim ? { cents, ...open(claim, 'Is reserving right now') }
       : mark?.lost ? { cents: mark.cents ?? cents, why: 'Its hold was lost, and the bank hasn\'t said yet that nothing was taken' } : null;
     const extras = committed ? rules.extraHolds(b) : [];
-    // What stands or may stand, each once: what the bank was asked for, its bill is there before that, and what the visit remembers although our payment knows nothing of it.
+    // What stands or may stand, each once: the bank was asked for it, its bill is there before that, and it is here until its bank has said that it is gone. Besides that only the hold
+    // that is being let go: its money may have been taken, and then somebody at Pantopus decides. Others that the visit still remembers beside it are settled when they aren't here.
     const all = new Map((standing.get(String(b.id)) || []).map((one) => [one.invoice_id, one.cents]));
-    for (const one of [...(mark?.invoice_id ? [mark] : []), ...(b.proposal?.late_holds || [])]) if (!all.has(one.invoice_id)) all.set(one.invoice_id, one.cents ?? cents);
+    if (mark?.invoice_id && !all.has(mark.invoice_id)) all.set(mark.invoice_id, mark.cents ?? cents);
     for (const one of extras) all.delete(one.invoice_id);
     // The visit's own line is for one of them, and only where something says so: its name on the visit, the mark that lets its hold go, or the bill's own id (money.billOf). Never its sum.
     // What nothing says counts beside it. Too much for a moment is right here; too little never is.
