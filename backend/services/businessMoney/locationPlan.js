@@ -46,17 +46,27 @@ function featuresFor(tier, reason) {
   }));
 }
 
-// Reconcile the latest *verified* snapshot per contract. A restored purchase may be seen by
-// several products. Never stack copies or guess the winner between competing channels.
+// A contract identifies one independently billed location line on its channel, not a
+// customer or a multi-location invoice. Resolve its latest verified version before
+// assigning the benefit. After a move, a restore at the old location is still stale.
+const contractKey = term => JSON.stringify([term.channel, term.contract]);
+const belongsTo = (term, location) => term.businessId === location.business_user_id && term.locationId === location.id;
+
+// Never stack copies from several products or guess the winner between channels.
 // Milliseconds are UTC. A provider retry, cancellation or failed renewal cannot extend a term.
-function coverage(terms, now) {
+function coverage(location, terms, now, confirmed) {
+  const relevant = new Set(terms.filter(term => belongsTo(term, location)).map(contractKey));
+  if (!relevant.size) return { reason: 'core' };
+  if (!confirmed) return { reason: 'unverified' };
   const latest = new Map();
   const conflicts = new Set();
   for (const term of terms) {
-    if (!term.contract || !term.channel || !Number.isSafeInteger(term.version) || term.version < 0) {
+    const key = contractKey(term);
+    if (!relevant.has(key)) continue;
+    if (typeof term.contract !== 'string' || !term.contract.trim() || typeof term.channel !== 'string'
+      || !term.channel.trim() || !Number.isSafeInteger(term.version) || term.version < 0) {
       return { reason: 'unverified' };
     }
-    const key = JSON.stringify([term.channel, term.contract]);
     const previous = latest.get(key);
     if (!previous || previous.version < term.version) {
       latest.set(key, term);
@@ -69,6 +79,7 @@ function coverage(terms, now) {
   const current = [];
   const inactive = new Set();
   for (const term of latest.values()) {
+    if (!belongsTo(term, location)) continue;
     if (['revoked', 'refunded', 'canceled', 'paused', 'pending'].includes(term.state)) {
       inactive.add(term.state);
       continue;
@@ -89,14 +100,14 @@ function coverage(terms, now) {
 }
 
 /**
- * Internal projection for a verified source or an offline reconciliation. Use the business and
- * location from the authorized operation. Never feed request data or member-editable metadata
- * into this calculation. No product-specific override and no auto-resume after a pause.
+ * Internal projection for a verified source or an offline reconciliation. Include all
+ * revisions of each relevant contract, including transfers out. Use the business and
+ * location from the authorized operation. Never feed request data or member-editable
+ * metadata into this calculation. No product override or automatic resume after a pause.
  */
 function projectLocationPlan(location, { approved, terms, now, billing }) {
-  const matching = terms.filter((term) => term.businessId === location.business_user_id && term.locationId === location.id);
   const confirmed = location.id && location.business_user_id && approved === true && Number.isSafeInteger(now);
-  const { term, reason } = matching.length && !confirmed ? { reason: 'unverified' } : coverage(matching, now);
+  const { term, reason } = coverage(location, terms, now, confirmed);
   const tier = term?.tier || 'core';
   const cancel = term?.cancelAtPeriodEnd === true;
   return {
