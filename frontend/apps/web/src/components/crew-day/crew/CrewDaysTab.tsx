@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CalendarDays, CalendarPlus, ChevronRight, Clock, FileText, Pencil, Plus, Truck, Wallet } from 'lucide-react';
+import { CalendarDays, CalendarPlus, ChartColumn, ChevronRight, Clock, FileText, Pencil, Plus, Truck, Wallet } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError } from '@/components/money/money';
@@ -91,7 +91,7 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="text-xl font-bold text-app-text">Crew Days</h2><p className="text-sm leading-5 text-app-text-secondary">Serve several homes on one trip. From a new customer, Pantopus keeps {list.fee_pct}% of the price before tax, card processing included.</p></div>
+        <div><h2 className="text-xl font-bold text-app-text">Crew Days</h2><p className="text-sm leading-5 text-app-text-secondary">Serve several homes on one trip. From a customer new to you, Pantopus keeps {list.fee_pct}% of the price before tax and pays the card&apos;s fee. One who paid you before has another rate.</p></div>
         {list.can_edit && list.readiness.ready && (
           <div className="flex w-full flex-wrap gap-2.5 sm:w-auto">
             <Link href={`/app/businesses/${businessId}/crew-days/new`} className={`${crewButton} !w-auto min-w-[min(12rem,100%)] flex-1`}><Plus className="h-4 w-4" aria-hidden />Create a Crew Day</Link>
@@ -104,6 +104,7 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
           <Link href={`/app/businesses/${businessId}/crew-days/calendar`} className={quietButton}><CalendarDays className="h-4 w-4" aria-hidden />Your calendar</Link>
           {list.templates && <Link href={`/app/businesses/${businessId}/crew-days/templates`} className={quietButton}><FileText className="h-4 w-4" aria-hidden />Templates</Link>}
           <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className={quietButton}><Wallet className="h-4 w-4" aria-hidden />Payouts</Link>
+          {list.past.length > 0 && <Link href={`/app/businesses/${businessId}/crew-days/results`} className={quietButton}><ChartColumn className="h-4 w-4" aria-hidden />Results</Link>}
         </div>
       )}
       {!list.readiness.ready && list.can_edit && (

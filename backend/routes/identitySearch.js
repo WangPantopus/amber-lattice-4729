@@ -30,6 +30,7 @@ const { findPersonCandidates, checkedSearchPeople } = require('../services/perso
 const { mayFind } = require('../utils/shownNames');
 const storefrontItems = require('../services/storefrontItems');
 const publicItemSearch = require('../services/businessDiscovery/publicItemSearch');
+const saleOrigin = require('../services/businessCommerce/saleOrigin');
 
 router.use(requireIdentityFirewallEnabled);
 
@@ -445,7 +446,8 @@ async function itemsBeside({ query, text, viewerId }) {
   };
   try {
     const { items, total } = await Promise.race([read(), tooSlow]);
-    return { items, items_total: total };
+    // With each shop its mark for this person, as the item search itself gives it.
+    return { items: saleOrigin.marked(items, { channel: 'global_search', userId: viewerId }), items_total: total };
   } catch (err) {
     logger.warn('identity.search.items_skipped', { error: err.message });
     return { items: [], items_total: 0 };
@@ -455,6 +457,8 @@ async function itemsBeside({ query, text, viewerId }) {
 }
 
 router.get('/search', verifyToken, identitySearchLimiter, async (req, res) => {
+  // Found for this person, and a shop's mark in it is theirs: never kept by a cache.
+  res.set('Cache-Control', 'private, no-store');
   try {
     const queryText = String(req.query.q || '').trim().slice(0, MAX_QUERY_LENGTH);
     const scope = String(req.query.scope || 'all');

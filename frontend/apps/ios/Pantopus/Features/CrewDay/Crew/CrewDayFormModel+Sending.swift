@@ -30,6 +30,8 @@ extension CrewDayFormModel {
         fields.minutesPerHome = .some(draft.hasOtherWork ? draft.minutesPerHome : nil)
         fields.replyHours = draft.replyHours
         fields.taxRateBp = taxRateBp ?? 0
+        // Left out where nothing was said and nothing is taken back.
+        fields.notTaxed = draft.isNotTaxed ? true : original.isNotTaxed ? false : nil
         fields.included = Self.words(draft.included)
         fields.excluded = Self.words(draft.excluded)
         fields.outsideOnly = draft.isOutside
@@ -44,6 +46,25 @@ extension CrewDayFormModel {
         fields.priceOptions = draft.prices
         fields.addOns = draft.addOns
         return fields
+    }
+
+    // MARK: The tax, said by the crew and never assumed
+
+    var isTaxSaid: Bool {
+        draft.isNotTaxed || (taxRateBp ?? 0) > 0
+    }
+
+    /// What was said, in the words the day's page has for it later.
+    var taxWords: String? {
+        if draft.isNotTaxed { return "You said that this work isn't taxed." }
+        guard let rate = taxRateBp, rate > 0 else { return nil }
+        return "Sales tax of \((Double(rate) / 100).formatted())% is inside your prices. You report and pay it."
+    }
+
+    /// A rate takes the word back, and the word clears the rate.
+    func say(notTaxed: Bool) {
+        draft.isNotTaxed = notTaxed
+        if notTaxed { draft.tax = "" }
     }
 
     /// The deadline as it was saved, to the minute; six in the evening of a day picked here.

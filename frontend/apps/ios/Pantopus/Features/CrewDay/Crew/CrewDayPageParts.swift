@@ -19,7 +19,7 @@ struct CrewDayNextStop: View {
 
     /// One large step that changes as the visit goes: on our way, start, report.
     private var next: CrewDayActionDTO? {
-        home.steps.first { $0.style == "primary" && ["on_the_way", "start", "done"].contains($0.key) }
+        home.steps.first { $0.style == "primary" && CrewDayPageModel.steps.contains($0.key) }
     }
 
     var body: some View {
@@ -49,6 +49,13 @@ struct CrewDayNextStop: View {
                     .controlSize(.large)
                     .accessibilityIdentifier("crewDay.next.\(next.key)")
             }
+            if let here = home.actions.first(where: { $0.key == "here" }) {
+                CrewDayIconButton(title: here.label, icon: .mapPin, isBusy: model.busy == here.key) {
+                    Task { await model.tap(here.key, home: home.id) }
+                }
+                .disabled(model.busy != nil)
+                .accessibilityIdentifier("crewDay.next.here")
+            }
             CrewDayBeside(alignment: .center) {
                 if let address = home.address {
                     MapsAsk { ask in
@@ -73,6 +80,7 @@ struct CrewDayNextStop: View {
         switch next.key {
         case "on_the_way": await model.atStop(next.key, CrewDayHomeModel.onTheWay(home: home.id, minutes: minutes))
         case "start": await model.atStop(next.key, CrewDayCrewEndpoints.start(home: home.id))
+        case "access_restored": await model.tap(next.key, home: home.id)
         default: onOpen(.report)
         }
     }
@@ -312,7 +320,8 @@ struct CrewDayMoneyCard: View {
             CrewDayRows(rows: [
                 .init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents)),
                 .init(
-                    label: money.feePct > 0 ? "Pantopus fee (\(money.feePct.formatted())% before tax)" : "Pantopus fee",
+                    // One percent isn't true for homes that pay different rates.
+                    label: money.feePct > 0 && !money.feeMixed ? "Pantopus fee (\(money.feePct.formatted())% before tax)" : "Pantopus fee",
                     value: CrewDayMoney.text(-money.feeCents)
                 )
             ])

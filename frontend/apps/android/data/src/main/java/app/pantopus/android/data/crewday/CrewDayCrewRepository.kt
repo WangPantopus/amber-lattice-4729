@@ -2,6 +2,9 @@
 
 package app.pantopus.android.data.crewday
 
+import app.pantopus.android.data.api.models.crewday.CrewDayAskHomeBody
+import app.pantopus.android.data.api.models.crewday.CrewDayAskIdBody
+import app.pantopus.android.data.api.models.crewday.CrewDayAskedDateAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDamageBody
@@ -228,6 +231,22 @@ open class CrewDayCrewRepository
         ): NetworkResult<CrewDayHomeDto> = homeOf { api.appealProblem(homeId, CrewDayNoteBody(note)) }
 
         open suspend fun withdrawExtra(homeId: String): NetworkResult<CrewDayHomeDto> = homeOf { api.withdrawExtra(homeId) }
+
+        open suspend fun askHome(
+            homeId: String,
+            kind: String,
+            note: String?,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.askHome(homeId, CrewDayAskHomeBody(kind, note)) }
+
+        open suspend fun endAsk(
+            homeId: String,
+            askId: String,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.endAsk(homeId, CrewDayAskIdBody(askId)) }
+
+        open suspend fun answerAskedDate(
+            homeId: String,
+            body: CrewDayAskedDateAnswerBody,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.answerAskedDate(homeId, body) }
 
         open suspend fun offerTime(
             homeId: String,

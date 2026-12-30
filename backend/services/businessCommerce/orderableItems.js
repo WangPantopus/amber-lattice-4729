@@ -57,13 +57,26 @@ async function addressPrivate(businessId) {
   return data.length > 0 && data.every((row) => toPublicBusinessLocation(row).address === null);
 }
 
+const webBase = () => String(process.env.PUBLIC_WEB_URL || process.env.APP_URL || 'https://pantopus.com').trim().replace(/\/+$/, '');
+
+/** The address of its public page, which an item's own link starts from: null while it isn't published, undefined when that couldn't be read. */
+async function pageUrl(businessId) {
+  const [user, profile] = await Promise.all([
+    supabaseAdmin.from('User').select('username').eq('id', businessId).maybeSingle(),
+    supabaseAdmin.from('BusinessProfile').select('is_published').eq('business_user_id', businessId).maybeSingle(),
+  ]);
+  if (user.error || profile.error) return undefined;
+  return profile.data?.is_published && user.data?.username ? `${webBase()}/b/${encodeURIComponent(user.data.username)}` : null;
+}
+
 /**
- * The settings as the team sees them, with those counts while the business takes orders (only then do they matter), and
- * what its customers meet: `address_private`, and `pay_at_pickup_needs`, what somebody must have confirmed to pay there.
+ * The settings as the team sees them, with those counts while the business takes orders (only then do they matter),
+ * `page_url`, and what its customers meet: `address_private`, and `pay_at_pickup_needs`, what somebody must have confirmed to
+ * pay there.
  */
 async function withCounts(businessId, view) {
-  const [counted, address] = await Promise.all([view.ordering_enabled ? counts(businessId) : null, addressPrivate(businessId)]);
-  return { ...view, ...counted, ...(address === null ? {} : { address_private: address }),
+  const [counted, address, page] = await Promise.all([view.ordering_enabled ? counts(businessId) : null, addressPrivate(businessId), pageUrl(businessId)]);
+  return { ...view, ...counted, ...(address === null ? {} : { address_private: address }), ...(page === undefined ? {} : { page_url: page }),
     pay_at_pickup_needs: require('../accountPhone').ready() ? 'phone_or_home' : 'home' };
 }
 

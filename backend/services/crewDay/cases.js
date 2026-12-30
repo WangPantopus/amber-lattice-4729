@@ -351,7 +351,7 @@ async function view(booking, day, side, events, reader = {}) {
   const open = isOpen(booking);
   const { offer, return: visit } = now;
   const works = side === 'crew' && (reader.canEdit || reader.onRoute);
-  const answerBy = booking.problem_due_at ? `Pantopus support answers by ${rules.formatDeadline(booking.problem_due_at, day.timezone)} if nothing is agreed.` : null;
+  const answerBy = rules.caseOverdue(booking) ? rules.OVERDUE.theirs : booking.problem_due_at ? `Pantopus support answers by ${rules.formatDeadline(booking.problem_due_at, day.timezone)} if nothing is agreed.` : null;
   const showMoney = side !== 'crew' || reader.seesMoney;
   // Reported work, or work that stopped after it began, once support has answered an urgent stop.
   const priceable = settledWork(booking) || (rules.stopped(booking) && Boolean(booking.started_at) && !require('./stops').uncleared(booking));
@@ -389,4 +389,4 @@ async function view(booking, day, side, events, reader = {}) {
   };
 }
 
-module.exports = { propose, returned, answer, agreed, withdraw, lateCase, acceptLate, appealByHousehold, appealByCrew, view, caseOf };
+module.exports = { propose, returned, answer, agreed, withdraw, lateCase, acceptLate, mayAppeal, appealByHousehold, appealByCrew, view, caseOf };

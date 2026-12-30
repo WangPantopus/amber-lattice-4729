@@ -27,7 +27,8 @@ const add = (list, key) => list.reduce((sum, one) => sum + (one[key] || 0), 0);
 const homesText = (n) => (n === 1 ? '1 home' : `${n} homes`);
 
 /** Where the money of one home is: { key, text, at }. It never says when a bank will show it. */
-function payoutOf(payments, day) {
+const LOOKED_AT = 'Waits for Pantopus';
+function payoutOf(payments, day, b) {
   const dayText = (at) => rules.formatDay(at.slice(0, 10));
   const local = (iso) => DateTime.fromISO(iso, { zone: day.timezone }).toISODate();
   if (!payments.length) return { key: 'none', text: 'Not paid yet', at: null };
@@ -40,7 +41,7 @@ function payoutOf(payments, day) {
     return { key: 'sent', text: at ? `Sent ${dayText(local(at))}` : 'Sent', at };
   }
   if (waits.some((p) => views.payoutState(p) === 'disputed')) return { key: 'disputed', text: 'Waits for the bank\'s decision', at: null };
-  if (waits.some((p) => String(p.payout_after) === 'infinity')) return { key: 'paused', text: 'Waits for the case', at: null };
+  if (waits.some((p) => String(p.payout_after) === 'infinity')) return { key: 'paused', text: b.problem_status === 'open' ? 'Waits for the case' : LOOKED_AT, at: null };
   if (waits.every((p) => p.in_wallet)) return { key: 'waiting', text: 'On its way to your payout account', at: null };
   const times = waits.flatMap((p) => [p.cooling_off_ends_at, p.payout_after]).map((at) => Date.parse(at)).filter(Number.isFinite);
   const at = times.length ? new Date(Math.max(...times)).toISOString() : null;
@@ -54,19 +55,20 @@ function homeOf(b, index, day, share, payments) {
   if (!paid && b.started_at && b.proposal?.case?.stopped && b.problem_status === 'open') return { ...base, state: 'No price agreed yet', payout: { key: 'none', text: 'Not paid yet', at: null } };
   if (b.status === 'refunded') {
     const total = add(payments, 'amount_total');
-    return { ...base, state: 'Refunded', paid_cents: total, refunded_cents: total, fee_cents: 0, card_fee_cents: 0, net_cents: 0, final: true, counted: true, payout: payoutOf(payments, day) };
+    return { ...base, state: 'Refunded', paid_cents: total, refunded_cents: total, fee_cents: 0, card_fee_cents: 0, net_cents: 0, final: true, counted: true, payout: payoutOf(payments, day, b) };
   }
   if (!share) return null;
   const total = paid ? add(payments, 'amount_total') : b.price_cents;
   return { ...base, state: paid ? 'Paid' : words.crewHome(b, day, { money: false }).label, paid_cents: total, refunded_cents: total - share.pays_cents, fee_cents: share.fee_cents - share.card_fee_cents, card_fee_cents: share.card_fee_cents, net_cents: share.net_cents,
     // After a refund the tax isn't worked out anew yet, so nothing is said about it.
-    tax_cents: total === share.pays_cents ? b.tax_cents : null, final: Boolean(share.taken), counted: paid, payout: payoutOf(paid ? payments : [], day) };
+    tax_cents: total === share.pays_cents ? b.tax_cents : null, final: Boolean(share.taken), counted: paid, payout: payoutOf(paid ? payments : [], day, b) };
 }
 
 const DELAYED = ['paused', 'disputed'];
 const waitsFor = (late) => {
   const banks = late.filter((one) => one.payout.key === 'disputed').length;
-  return [late.length > banks ? 'a case' : null, banks ? 'a bank\'s dispute' : null].filter(Boolean).join(' and ');
+  const looked = late.filter((one) => one.payout.text === LOOKED_AT).length;
+  return [late.length > banks + looked ? 'a case' : null, banks ? 'a bank\'s dispute' : null, looked ? 'a look by Pantopus' : null].filter(Boolean).join(' and ');
 };
 /** Either can end with money going back, so nothing here says that what waits is the crew's. */
 const untilSettled = (late, held) => {
@@ -104,24 +106,39 @@ function statementOf(day, homes) {
     title: day.title, visit_text: rules.formatDay(day.service_date, { long: true }), state: { key, title: nobodyPaid ? 'Estimated payout' : 'Your payout', amount_cents: net, text: when },
     lines: [...lines, { key: 'net', label: nobodyPaid ? 'You\'d get' : 'You get', amount_cents: net }],
     tax: taxed.length ? { amount_cents: add(taxed, 'tax_cents'), text: `${m(add(taxed, 'tax_cents'))} of sales tax is inside this. You report and pay it.${counted.some((one) => one.refunded_cents > 0) ? ' Homes that got money back aren\'t in it.' : ''}` } : null,
-    delayed: late.length ? { amount_cents: held, text: `${m(held)} waits for ${waitsFor(late)}. ${counted.length > late.length ? 'The other homes aren\'t affected.' : ''}`.trim(), homes: late.map((one) => one.id) } : null,
+    delayed: late.length ? { amount_cents: held, text: `${m(held)} waits for ${waitsFor(late)}. ${counted.length > late.length && !late.some((one) => one.payout.text === LOOKED_AT) ? 'The other homes aren\'t affected.' : ''}`.trim(), homes: late.map((one) => one.id) } : null,
     open: open.length ? { homes: open.length, amount_cents: add(open, 'paid_cents'), text: `${homesText(open.length)} ${open.length === 1 ? 'hasn\'t' : 'haven\'t'} paid yet, and ${open.length === 1 ? 'isn\'t' : 'aren\'t'} counted here.` } : null,
     homes,
   };
 }
 
-async function read(dayId, userId) {
-  const day = await store.getDay(dayId, { kind: 'offer' });
-  const days = require('./days');
-  await days.requireRoute(day, userId);
-  const may = await Promise.all(['profile.edit', 'finance.view'].map((permission) => days.crewAccess(day.business_user_id, userId, permission)));
+async function mustSeeMoney(businessId, userId) {
+  const { crewAccess } = require('./days');
+  if (!/^[0-9a-f-]{36}$/i.test(String(businessId)) || !(await crewAccess(businessId, userId)).hasAccess) throw new CrewDayError(404, 'NOT_FOUND', 'We couldn\'t find that business.');
+  const may = await Promise.all(['profile.edit', 'finance.view'].map((permission) => crewAccess(businessId, userId, permission)));
   if (!may.some((one) => one.hasAccess)) throw new CrewDayError(403, 'NOT_ALLOWED', 'You can\'t see money here. Ask the owner if you need to.');
-  const rows = (await store.bookingsByDay([day.id])).get(String(day.id));
+}
+/** The day, for somebody who may see its money. */
+async function openFor(dayId, userId) {
+  const day = await store.getDay(dayId, { kind: 'offer' });
+  await require('./days').requireRoute(day, userId);
+  await mustSeeMoney(day.business_user_id, userId);
+  return day;
+}
+
+/** The statement of a day whose homes are read already. */
+async function of(day, rows) {
   const { payments, shares } = await money.sharesOf(day, rows);
-  const of = (b) => payments.get(String(b.id)) || [];
+  const paidBy = (b) => payments.get(String(b.id)) || [];
   await require('../businessStatement').markInWallet(day.business_user_id, [...payments.values()].flat());
-  const homes = rows.map((b, index) => (rules.COMMITTED.includes(b.status) || (b.status === 'refunded' && of(b).length) ? homeOf(b, index, day, shares.get(String(b.id)), of(b)) : null)).filter(Boolean);
-  return { day, statement: statementOf(day, homes) };
+  const homes = rows.map((b, index) => (rules.COMMITTED.includes(b.status) || (b.status === 'refunded' && paidBy(b).length) ? homeOf(b, index, day, shares.get(String(b.id)), paidBy(b)) : null)).filter(Boolean);
+  return { ...statementOf(day, homes), payout_note: await require('./payouts').noteFor(day, [...payments.values()].flat()) };
+}
+
+async function read(dayId, userId) {
+  const day = await openFor(dayId, userId);
+  const rows = (await store.bookingsByDay([day.id])).get(String(day.id));
+  return { day, rows, statement: await of(day, rows) };
 }
 
 const dollars = (cents) => (cents === null ? '' : `${cents < 0 ? '-' : ''}${Math.floor(Math.abs(cents) / 100)}.${String(Math.abs(cents) % 100).padStart(2, '0')}`);
@@ -136,4 +153,4 @@ function csvOf({ day, statement }) {
   return { name: `crew-day-${day.service_date}.csv`, text: `${rows.map((row) => row.map(cell).join(',')).join('\r\n')}\r\n` };
 }
 
-module.exports = { read, statementOf, csvOf };
+module.exports = { read, of, mustSeeMoney, statementOf, csvOf };

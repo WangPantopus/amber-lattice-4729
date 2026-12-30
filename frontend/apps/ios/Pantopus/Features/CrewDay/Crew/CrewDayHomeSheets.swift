@@ -53,7 +53,7 @@ struct CrewDayHomeSheet: View {
             title: title,
             holdsWork: text != startText || step == .newTime,
             isBusy: model.busy != nil,
-            detents: [.newTime, .quote].contains(step) ? [.large] : [.medium, .large],
+            detents: [.newTime, .quote, .cantGetIn].contains(step) ? [.large] : [.medium, .large],
             onClose: model.close
         ) {
             content
@@ -95,11 +95,25 @@ struct CrewDayHomeSheet: View {
             CrewDayArrivalPicker(minutes: $minutes)
             send("Tell this home", CrewDayHomeModel.onTheWay(home: home.id, minutes: minutes), done: "They know when to expect you.")
         case .cantGetIn:
-            box(
-                "Message",
-                hint: "Only this household gets it. If it stays blocked, offer another time. Never report unfinished work as done."
-            )
-            send("Ask the household", CrewDayCrewEndpoints.cantGetIn(home: home.id, note: words), isReady: !words.isEmpty)
+            box("Message", hint: "Only this household gets it. You don't see their number.")
+            send("Tell the home we're outside", CrewDayCrewEndpoints.cantGetIn(home: home.id, note: words), isReady: !words.isEmpty)
+            noAnswer
+        }
+    }
+
+    /// What a blocked home leaves to do, each only where the server offers it.
+    private var noAnswer: some View {
+        CrewDayPanel(title: "No answer?") {
+            CrewDayWords(text: "Go on to your next stop, and come back if they open. Never report work here that wasn't done.")
+            ForEach(home.actions.filter { ["skip", "new_time"].contains($0.key) }) { action in
+                CrewDayIconButton(
+                    title: action.label,
+                    icon: action.key == "skip" ? .skipForward : .calendar,
+                    isBusy: model.busy == action.key
+                ) { model.perform(action.key)?() }
+                    .disabled(model.busy != nil)
+                    .accessibilityIdentifier("crewDay.blocked.\(action.key)")
+            }
         }
     }
 

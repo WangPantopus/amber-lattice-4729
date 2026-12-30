@@ -69,6 +69,11 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
     private val _done = MutableSharedFlow<CrewDayDone>(extraBufferCapacity = 4)
     val done: SharedFlow<CrewDayDone> = _done.asSharedFlow()
 
+    private val _unread = MutableStateFlow(false)
+
+    /** The last read got no answer: what the page shows may be from another day. */
+    val unread: StateFlow<Boolean> = _unread.asStateFlow()
+
     protected abstract suspend fun read(): NetworkResult<T>
 
     /** Whether a quiet read may replace the page now (not while something is typed that it would change). */
@@ -89,12 +94,15 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         val turn = ++asked
         when (val result = read()) {
             is NetworkResult.Success -> {
+                _unread.value = false
                 // A read that began before a step can't put back the page from before it, nor cut in while one runs.
                 val first = _state.value !is CrewDayUiState.Loaded
                 if (turn > shown && (first || mayRefresh)) put(turn, result.data)
             }
-            is NetworkResult.Failure ->
+            is NetworkResult.Failure -> {
+                _unread.value = result.error.code.let { it == null || it > REFUSALS.last }
                 if (_state.value !is CrewDayUiState.Loaded) _state.value = CrewDayUiState.Error(result.error)
+            }
         }
     }
 

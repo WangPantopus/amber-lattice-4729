@@ -14,6 +14,7 @@ const rules = require('./rules');
 const cards = require('./cards');
 const again = require('./again');
 const asks = require('./asks');
+const pilot = require('./pilot');
 
 const m = rules.formatMoney;
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -26,6 +27,7 @@ const ENDED_WORDS = {
   new_dates_declined: 'The new dates didn\'t work, so your visit was cancelled.',
   no_new_date: 'No new date was picked in time, so your visit was cancelled.',
   quote_expired: 'The price wasn\'t accepted in time, so your request closed.',
+  walk_up_not_held: 'Your card wasn\'t held in time, so there was no visit. Nothing was charged.',
   price_not_ready: 'The crew didn\'t get to your price before booking closed.',
   no_spot: 'Booking closed before a spot opened.',
   card_not_fixed: 'Your card wasn\'t updated in time, so your spot was released.',
@@ -62,6 +64,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
         ? state('reply_late', 'warn', `${crewName} is late with your price`, 'You can keep waiting, ask about another day, or close your request. You haven\'t reserved a spot and no card was used.', 'crew')
         : state('price_pending', 'info', 'Price requested', 'You haven\'t reserved a spot or added a card.', 'crew', b.reply_due_at, `${crewName} answers by`);
     case 'price_offered':
+      if (closing) return state('price_ready', 'neutral', `Your price was ${m(b.price_cents)}. Not reserved.`, 'This day isn\'t taking more homes. You pay nothing.', null);
       if (paid && !paid.open) return state('price_ready', 'good', `Your price is ${m(b.price_cents)}. Not reserved yet.`, paid.text, null, b.quote_expires_at, 'Price good until');
       return state('price_ready', 'good', `Your price is ${m(b.price_cents)}. Not reserved yet.`, `${b.tax_cents ? 'Including tax. ' : ''}${waiting ? `The day goes ahead with ${minimum}. If it falls short, you pay nothing.` : 'Reserve to take your spot. No payment today.'}`, 'you', b.quote_expires_at, 'Reserve by');
     case 'new_dates': {
@@ -69,6 +72,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       return state('new_dates', 'warn', why, `${b.proposal?.note ? `${b.proposal.note} ` : ''}Pick a date at the same ${m(b.price_cents)}, or cancel free. Without an answer your spot is released and you pay nothing.`, 'you', b.proposal?.deadline_at, 'Pick a date by');
     }
     case 'booked':
+      if (rules.asking(b)) return state('walk_up_asking', 'info', ...require('./walkUp').askingWords(b), b.hold_state === 'failed' ? 'you' : null);
       if (stopSeen(b)) return stopState(b, crewName, state);
       if (rules.skipped(b)) return state('skipped', 'warn', `${crewName} will try again today`, 'They went on to the next home for now. Tell them when the gate is ready, and they send a new arrival time. Nothing is charged.', 'you');
       if (awaitingReport(b, day)) return reportState(crewName, state);
@@ -121,6 +125,11 @@ const stopState = (b, crewName, state) => state('stopped', 'warn', b.started_at 
 const extraState = (b, state) => state('extra', 'warn', 'Extra work proposed', `${b.extra.description}, ${m(b.extra.amount_cents)} more${b.extra.minutes ? ` and about ${b.extra.minutes} more minutes` : ''}. Your original ${m(b.price_cents)} agreement stands unless you approve.`, 'you', rules.extraExpiresAt(b.extra), 'Answer by');
 /** A reported problem, for its household: whose move it is now. */
 function problemState(b, day, state, paused) {
+  const said = problemWords(b, day, state, paused);
+  if (!said.deadline_at || !rules.caseOverdue(b)) return said;
+  return { ...said, deadline_at: null, deadline_line: null, body: `${said.body} ${/^We'll/.test(said.deadline_line) ? rules.OVERDUE.ours : rules.OVERDUE.theirs}` };
+}
+function problemWords(b, day, state, paused) {
   const onItsWay = require('./giveBack').text(b, 'household');
   if (onItsWay) return state('refunding', 'info', 'Your money is on its way back', onItsWay, null);
   const { offer, return: visit } = b.proposal?.case || {};
@@ -169,6 +178,8 @@ function householdActions(b, day, { near = false, taking = false, reserving = tr
   }
   if (b.status === 'price_offered') out.push(...(taking ? [...(reserving ? [act('reserve', `Review and reserve for ${m(b.price_cents)}`, 'primary')] : []), act('edit_details', 'Change my details')] : []), act('leave', 'Decline', 'quiet'));
   if (b.status === 'new_dates') out.push(act('pick_date', 'Pick a date', 'primary'), act('cancel_dates', 'None of these, cancel free', 'quiet'));
+  // At the truck, while its card is asked: nothing of a visit, for there is none.
+  if (rules.asking(b)) return [...(b.hold_state === 'failed' ? [act('fix_card', 'Try another card', 'primary')] : []), leave];
   if (rules.ON_ROUTE.includes(b.status)) {
     if (b.hold_state === 'failed') out.push(act('fix_card', 'Update my card', 'primary'));
     if (rules.extraOpen(b)) out.push(act('approve_extra', `Approve new total of ${m(b.extra.total_cents)}`, 'primary'), act('decline_extra', 'Keep the original'), ...(b.hold_state === 'failed' ? [] : [act('fix_card', 'Use another card', 'quiet')]));
@@ -259,7 +270,8 @@ function crewActions(b, day, { canEdit, today }) {
     if (!b.started_at && day.confirmed_at && b.service_date < rules.todayIn(day.timezone)) out.push(act('done', 'Send a late report', 'secondary'));
     if (rules.extraOpen(b)) out.push(act('withdraw_extra', 'Take back the extra work'));
     // From when the card holds the total. Whoever may not set a price tells someone who does.
-    else if (holds && b.hold_state === 'placed') out.push(canEdit ? act('extra', 'Propose extra work') : act('extra_note', 'Tell a manager about extra work'));
+    else if (holds && b.hold_state === 'placed' && !canEdit) out.push(act('extra_note', 'Tell a manager about extra work'));
+    else if (holds && b.hold_state === 'placed' && pilot.setting.extras()) out.push(act('extra', 'Propose extra work'));
     if (!b.started_at) { out.push(act('new_time', 'Offer another time', b.missed_at ? 'primary' : 'secondary')); edit(act('release', 'Release this home', 'quiet')); }
   }
   if (b.status === 'new_dates') { out.push(act('new_time', 'Change the dates')); edit(act('release', 'Release this home', 'quiet')); }

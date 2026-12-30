@@ -151,6 +151,7 @@ internal fun StorefrontItemSheet(
                         removes = false,
                     )
                 }
+                HowToGetHere(item, overBag = before != null, overMoment = businessName != null)
                 val total = MoneyText.money(line.totalCents)
                 if (onBuyNow != null) {
                     CommerceButton(

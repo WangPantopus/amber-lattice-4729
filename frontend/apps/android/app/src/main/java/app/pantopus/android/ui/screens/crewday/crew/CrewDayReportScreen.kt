@@ -350,11 +350,14 @@ private fun Arrived(
 
 /** Reports that are only on this phone, over the crew's other pages: also while those can't be read. */
 @Composable
+@Suppress("CyclomaticComplexMethod")
 internal fun CrewDayUnsentReports(
     onOpen: (businessId: String, homeId: String) -> Unit,
     /** Only this business's, or this home's. */
     businessId: String? = null,
     homeId: String? = null,
+    /** False: only stops nobody is known to have heard of. */
+    withReports: Boolean = true,
     viewModel: CrewDayUnsentReportsViewModel = hiltViewModel(),
 ) {
     val stops by viewModel.stops.collectAsStateWithLifecycle(emptyList())
@@ -370,7 +373,7 @@ internal fun CrewDayUnsentReports(
     }
     val all by viewModel.unsent.collectAsStateWithLifecycle(emptyList())
     val shown = all.filter { (businessId == null || it.businessId == businessId) && (homeId == null || it.homeId == homeId) }
-    if (shown.isEmpty()) return
+    if (shown.isEmpty() || !withReports) return
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(top = Spacing.s3).testTag("crewDay.unsent")) {
         CrewDayCard {
             shown.forEach { report ->

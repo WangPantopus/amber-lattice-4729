@@ -3711,6 +3711,20 @@ router.delete('/hidden-categories/:category', verifyToken, async (req, res) => {
 
 // -------------------- PARAM ROUTES (MUST COME AFTER STATIC) --------------------
 
+/** Current personal poster only. A suggestion neither contacts a business nor holds a time. */
+router.get('/:id/outreach', verifyToken, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const { businessChoices } = require('../services/gig/outreach');
+    const view = await businessChoices(req.params.id, req.user.id);
+    if (!view) return res.status(404).json({ error: 'No business suggestions for this task.' });
+    const scope = getRequestSessionScope(req);
+    return res.json({ ...view, gigId: req.params.id, actorId: scope.actor_id, sessionScope: scope.session_scope });
+  } catch {
+    return res.status(503).json({ error: 'Could not check for local businesses. Try again.' });
+  }
+});
+
 /**
  * GET /api/gigs/:id
  * Get a single gig by ID. optionalAuth resolves the viewer from a Bearer token (native) or the web
