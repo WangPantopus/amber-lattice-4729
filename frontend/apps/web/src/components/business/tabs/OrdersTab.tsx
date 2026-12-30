@@ -125,9 +125,10 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
     if (row && chosen) row.scrollTo?.({ left: chosen.offsetLeft - row.offsetLeft - 16 });
   }, [shownView]);
 
-  // Nor does an address that was open come back with the next answer.
   const barred = mayNotSee(queue.error);
-  useEffect(() => { if (barred) addresses.current.clear(); }, [barred]);
+  // The orders went from this screen, with a role that ended: an address that was open goes in the same moment, before any answer.
+  const nothingRead = barred || !queue.data;
+  useEffect(() => { if (nothingRead) addresses.current.clear(); }, [nothingRead]);
 
   const refresh = () => { void live.readAgain(); };
   const onChanged = ({ order, offerCards: offer }: TicketChange) => {
