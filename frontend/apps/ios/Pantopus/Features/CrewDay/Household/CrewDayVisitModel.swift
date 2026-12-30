@@ -64,7 +64,7 @@ final class CrewDayVisitModel {
         }
         if opensReview, let visit {
             opensReview = false
-            if visit.quote != nil, visit.actions.contains(where: { $0.key == "reserve" }) { open(.reserve) }
+            if visit.canReserve { open(.reserve) }
         }
     }
 
@@ -229,8 +229,8 @@ final class CrewDayVisitModel {
             took(booking, done: nil)
         } else if card.problem != nil {
             await readAgain()
-            // Nothing is left to reserve (the last spot went, or the crew answered): the page says why.
-            if visit?.quote == nil {
+            // Nothing is left to reserve (the last spot went, nothing fits today, or the crew answered): the page says why.
+            if visit?.canReserve != true {
                 sheet = nil
                 problem = card.problem
             }

@@ -81,9 +81,14 @@ private struct CrewDayReserveSheet: View {
         }
     }
 
+    /// Joining today: the card is held at once, and its own words say so.
+    private var walk: CrewDayWalkUpDTO? {
+        visit.walkUp.flatMap { $0.state == "price" ? $0 : nil }
+    }
+
     private var review: some View {
         CrewDaySheet(
-            title: "Review and reserve",
+            title: walk == nil ? "Review and reserve" : "Hold today's visit",
             closes: isReviewing ? "Back" : "Cancel",
             isBusy: model.card.isWorking,
             detents: [.large],
@@ -105,7 +110,7 @@ private struct CrewDayReserveSheet: View {
             }
             if let prep = visit.day.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
             CrewDayLabelled(label: "Canceling:", text: quote.cancelText)
-            if let rain = visit.day.rainDate { CrewDayLabelled(label: "Rain date:", text: rain.text) }
+            if walk == nil, let rain = visit.day.rainDate { CrewDayLabelled(label: "Rain date:", text: rain.text) }
             if let short = quote.ifShortText, !short.isEmpty { CrewDayLabelled(label: "If it falls short:", text: short) }
         }
         if !quote.cardSteps.isEmpty {
@@ -115,7 +120,7 @@ private struct CrewDayReserveSheet: View {
         }
         CrewDayQuietLine(icon: .creditCard, text: "You add your card in the next step. It's saved for this visit only.")
         CrewDayChoice(
-            title: quote.consentText,
+            title: walk?.consentText ?? quote.consentText,
             isBox: true,
             isSentence: true,
             isMissing: pressed && !agrees,
@@ -128,7 +133,7 @@ private struct CrewDayReserveSheet: View {
 
     @ViewBuilder private var payment: some View {
         CrewDayProblemNote(text: pressed && !agrees ? "Tick the box above first. It says how your card is used." : model.card.problem)
-        if let paying = quote.payText, !paying.isEmpty {
+        if let paying = walk?.text ?? quote.payText, !paying.isEmpty {
             Text(paying)
                 .scaledFont(14, weight: .semibold)
                 .foregroundStyle(Theme.Color.appText)
@@ -136,7 +141,12 @@ private struct CrewDayReserveSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
         }
-        CrewDayReserveButton(total: quote.totalCents, isWorking: model.card.isWorking, consent: agrees ? nil : Self.consent) {
+        CrewDayReserveButton(
+            total: quote.totalCents,
+            holdsNow: walk != nil,
+            isWorking: model.card.isWorking,
+            consent: agrees ? nil : Self.consent
+        ) {
             pressed = true
             if agrees { await model.reserve(quote, mayArrange: isReviewing ? mayArrange : nil) }
         }
@@ -145,7 +155,13 @@ private struct CrewDayReserveSheet: View {
     private var rows: [CrewDayRows.Row] {
         var rows: [CrewDayRows.Row] = [.init(label: "Crew", value: visit.day.crew?.name ?? "The crew")]
         if let address = visit.address { rows.append(.init(label: "Home", value: address.short)) }
-        rows.append(.init(label: "Arrives", value: visit.visit.text))
+        if let walk, let arrives = walk.arrivesText {
+            // The crew's estimate, as the server works it out.
+            rows.append(.init(label: "Crew arrives", value: arrives))
+            if let done = walk.doneByText { rows.append(.init(label: "Done by", value: done)) }
+        } else {
+            rows.append(.init(label: "Arrives", value: visit.visit.text))
+        }
         return rows + CrewDayPriceRows.rows(items: quote.items, total: quote.totalCents, tax: quote.taxCents)
     }
 }
@@ -153,6 +169,7 @@ private struct CrewDayReserveSheet: View {
 /// Reserves, or without the tick shows the whole consent: nobody agrees to words they can't see.
 private struct CrewDayReserveButton: View {
     let total: Int
+    var holdsNow = false
     let isWorking: Bool
     /// The consent's place while it isn't given.
     let consent: String?
@@ -160,7 +177,10 @@ private struct CrewDayReserveButton: View {
     @Environment(\.crewDayShowAtTop) private var showAtTop
 
     var body: some View {
-        PrimaryButton(title: "Reserve for \(CrewDayMoney.text(total))", isLoading: isWorking) {
+        PrimaryButton(
+            title: holdsNow ? "Hold \(CrewDayMoney.text(total)) and book" : "Reserve for \(CrewDayMoney.text(total))",
+            isLoading: isWorking
+        ) {
             await perform()
             if let consent { showAtTop(consent) }
         }
@@ -184,7 +204,7 @@ private struct CrewDayCardSheet: View {
 
     var body: some View {
         CrewDaySheet(
-            title: isDue ? "Pay with another card" : "Update your card",
+            title: isDue ? "Pay with another card" : visit.isAskingCard ? "Try another card" : "Update your card",
             line: visit.agreement?.cardChangeText,
             isBusy: model.card.isWorking,
             onClose: model.close
