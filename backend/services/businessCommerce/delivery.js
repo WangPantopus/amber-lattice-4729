@@ -7,7 +7,7 @@
  *
  *  - What it costs is worked out in fulfillmentPrice.js alone, for an order and for the example on the settings screen.
  *  - A stored value that isn't right is never guessed at: the shop then doesn't deliver, and is asked to look at it.
- *  - Nobody can turn it on yet (`notYet`), and no customer sees anything of it: no public view reads this.
+ *  - Nobody can turn it on yet (`stillMissing`), and no customer sees anything of it: no public view reads this.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -67,13 +67,8 @@ function resolve(stored) {
  */
 const taxOnFeeKnown = () => false;
 
-/** What Pantopus itself still lacks to deliver anything, in the shop's words. */
-function notYet() {
-  const missing = [];
-  if (!addressConfig.isProviderAvailable('google')) missing.push('Pantopus can’t check delivery addresses');
-  if (!taxOnFeeKnown()) missing.push('sales tax on a delivery fee isn’t settled');
-  return missing.length ? `You can’t turn delivery on yet: ${missing.join(', and ')}. You can fill this in and save it. Customers don’t see it.` : null;
-}
+/** What Pantopus itself still has to set up before anything can be delivered. */
+const stillMissing = () => [...(addressConfig.isProviderAvailable('google') ? [] : ['the address check']), ...(taxOnFeeKnown() ? [] : ['sales tax on delivery fees'])];
 
 /** The place the shop delivers from, its main one: { id, point } with `point` null when it isn't on the map; null without one. Never leaves the server. */
 async function placeOf(businessUserId) {
@@ -89,27 +84,39 @@ async function placeOf(businessUserId) {
 
 /** Why this shop can't turn it on, in its words, or null. */
 async function cannotTurnOn(businessUserId) {
-  const ours = notYet();
-  if (ours) return ours;
+  const ours = stillMissing();
+  if (ours.length) {
+    return `You can’t turn delivery on yet. Pantopus still has to set up ${ours.join(' and ')}. There’s nothing you need to do for that. You can fill this in and save it; customers don’t see it.`;
+  }
   return (await placeOf(businessUserId))?.point ? null : 'Add your shop’s address in Locations & Hours first: how far you deliver is counted from there.';
 }
 
-/** Whether a shop delivers: it turned it on, everything it saved is right, and Pantopus can do its part. */
-function delivers(stored) {
+/** Whether what the shop saved stands: it is on, and every part of it is there and right. */
+function stands(stored) {
   const now = resolve(stored);
-  return now.enabled === true && !now.wrong.length && !now.unset.length && now.times.length > 0
-    && notYet() === null && fulfillmentPrice.waysOf(stored).local_delivery !== null;
+  return now.enabled === true && !now.wrong.length && !now.unset.length && now.times.length > 0 && fulfillmentPrice.waysOf(stored).local_delivery !== null;
+}
+
+/** Whether customers can have something delivered by this shop: what it saved stands, Pantopus can do its part, the shop is on the map and takes orders. */
+async function delivers(businessUserId, stored) {
+  return stands(stored) && stored.ordering_enabled === true && await cannotTurnOn(businessUserId) === null;
 }
 
 /** What the shop's team sees and can change. */
 async function teamView(businessUserId, stored) {
   const { unset, wrong, ...now } = resolve(stored);
-  const why = await cannotTurnOn(businessUserId);
+  const cannot = await cannotTurnOn(businessUserId);
+  const on = now.enabled === true;
+  const works = await delivers(businessUserId, stored);
+  // On, and still nobody can have anything delivered: said, never silent.
+  const waits = !on || works ? null
+    : cannot ? 'Delivery is on, but customers can’t get it right now. '
+      + (stillMissing().length ? 'Pantopus has to set something up again; there’s nothing you need to do.' : 'Add your shop’s address in Locations & Hours: how far you deliver is counted from there.')
+      : stands(stored) ? 'Delivery is on. It starts when you take orders.' : 'Delivery is on, but customers can’t get it: something below isn’t right.';
   return {
-    ...now, enabled: now.enabled === true,
-    // Never saved: the numbers are only what the screen starts with.
-    saved: unset.length < KEYS.length || wrong.length > 0,
-    wrong, delivers: delivers(stored), can_turn_on: why === null, why_not: why,
+    ...now, enabled: on,
+    // Never saved: numbers to start with. Not right as saved: null.
+    unset, wrong, delivers: works, can_turn_on: cannot === null, why_not: on ? waits : cannot,
   };
 }
 
@@ -151,9 +158,9 @@ const EXAMPLE_OFFER = 400;
 /**
  * "Try it on an order": one example order with these settings, before they are saved. Every number is the server's: the way's price from
  * fulfillmentPrice, Pantopus's part from priceSale as a real order takes it, card processing from the same estimate.
- * `keeps`: whether this person may see what the shop keeps.
+ * `taxBps`: the shop's sales tax on what it sells; `keeps`: whether this person may see what the shop keeps.
  */
-async function example({ businessUserId, settings, withOffer = true, keeps = false }) {
+async function example({ businessUserId, settings, taxBps = 0, withOffer = true, keeps = false }) {
   const { fee_cents: fee, free_from_cents: line, min_order_cents: least } = settings;
   for (const key of ['fee_cents', 'free_from_cents', 'min_order_cents']) {
     const ok = CHECKS[key](settings[key]);
@@ -179,9 +186,10 @@ async function example({ businessUserId, settings, withOffer = true, keeps = fal
   if (!keeps) return out;
   const stripe = require('../../stripe/stripeService');
   const [own, brought] = await Promise.all(['own', 'pantopus'].map((basis) => stripe.priceSale({ businessUserId, soldType: 'catalog_order', amountCents: sale, basis })));
-  // Pantopus's part is of the sale alone; the card company's is of everything that is charged.
-  const card = stripe.estimateCardFeeCents(way.total_cents);
-  const more = fee - (stripe.estimateCardFeeCents(way.total_cents + fee) - card);
+  // Pantopus's part is of the sale alone; the card company's is of everything that is charged, the shop's sales tax too.
+  const charged = way.total_cents + Math.round((sale * taxBps) / 10000);
+  const card = stripe.estimateCardFeeCents(charged);
+  const more = fee - (stripe.estimateCardFeeCents(charged + fee) - card);
   return {
     ...out,
     keeps: {
@@ -189,7 +197,7 @@ async function example({ businessUserId, settings, withOffer = true, keeps = fal
       you_keep_text: money(way.total_cents - own.platformFeeCents - card),
       delivery_note: !way.is_free ? `The ${way.fee_text} goes to you, less its share of card processing. Pantopus takes nothing from it.`
         : more > 0 ? `You cover the delivery. If you charged for it, you’d keep about ${money(more)} more on this order.` : 'You cover the delivery.',
-      brought_note: `That’s for your own customers. On an order from somebody Pantopus brought you, it takes ${brought.feePct}%, card processing included.`,
+      brought_note: `These numbers are for your own customers. On an order from somebody Pantopus brought you, it takes ${brought.feePct}%, card processing included.`,
     },
   };
 }
@@ -197,16 +205,16 @@ async function example({ businessUserId, settings, withOffer = true, keeps = fal
 // ── How far ──────────────────────────────────────────────────
 
 /**
- * Whether the shop delivers to a point, counted in a straight line from its own place: { within, miles }; null when either isn't known, which
- * is never "yes". `to`: { latitude, longitude }, from the check of the address, which is still to be built. Only `within` is for the customer:
- * a shop can keep its street private, and distances from a few addresses would give it away.
+ * Whether the shop delivers to a point, counted in a straight line from its own place: true or false; null when either isn't known, or the shop
+ * never said how far, which is never "yes". `to`: { latitude, longitude }, from the check of the address, which is still to be built. The answer
+ * is only that, never the miles or the place: a shop can keep its street private. (Enough addresses along its edge would still tell where the
+ * middle is, so what asks this for customers needs a limit, and a rounded place for a private one.)
  */
-async function reach({ businessUserId, stored, to }) {
-  const { max_miles: most } = resolve(stored);
+async function reaches({ businessUserId, stored, to }) {
+  const { max_miles: most, unset } = resolve(stored);
+  if (!most || unset.includes('max_miles') || !Number.isFinite(to?.latitude) || !Number.isFinite(to?.longitude)) return null;
   const from = (await placeOf(businessUserId))?.point;
-  if (!from || !most || !Number.isFinite(to?.latitude) || !Number.isFinite(to?.longitude)) return null;
-  const miles = haversineMiles(from.latitude, from.longitude, to.latitude, to.longitude);
-  return { within: miles <= most, miles: Math.round(miles * 10) / 10 };
+  return from ? haversineMiles(from.latitude, from.longitude, to.latitude, to.longitude) <= most : null;
 }
 
-module.exports = { MONEY_KEYS, resolve, check, moneyKey, merged, mayStand, delivers, teamView, example, reach };
+module.exports = { MONEY_KEYS, resolve, check, moneyKey, merged, mayStand, delivers, teamView, example, reaches };

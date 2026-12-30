@@ -28,20 +28,22 @@ const span = ({ from, to }: DeliveryTime) => {
   const half = !(from >= '07:00' && to <= '18:59' && Number(to.slice(0, 2)) - Number(from.slice(0, 2)) < 12);
   return `${clock(from, half)}–${clock(to, half)}`;
 };
+/** The hours while a time is being typed anew are no hours. */
+const full = ({ from, to }: DeliveryTime) => Boolean(from && to);
 const daysText = (times: DeliveryTime[]) => {
   const all = WEEK.flatMap(([day, name]) => times.filter((one) => one.day === day).map((one) => ({ name, one })));
   if (all.length === 0) return 'Choose days';
-  if (all.length === 1) return `${all[0].name}, ${span(all[0].one)}`;
-  const same = all.every(({ one }) => one.from === all[0].one.from && one.to === all[0].one.to);
+  if (all.length === 1) return full(all[0].one) ? `${all[0].name}, ${span(all[0].one)}` : all[0].name;
+  const same = all.every(({ one }) => full(one) && one.from === all[0].one.from && one.to === all[0].one.to);
   return `${all.map(({ name }) => name.slice(0, 3)).join(', ')}${same ? `, ${span(all[0].one)}` : ''}`;
 };
 
 const dollars = (cents: number | null) => (cents === null ? '' : formatCents(cents));
 type Problem = { field: string; text: string };
 
-function Toggle({ label, checked, disabled, describedBy, onChange }: { label: string; checked: boolean; disabled?: boolean; describedBy?: string; onChange: (on: boolean) => void }) {
+function Toggle({ label, checked, disabled, describedBy, field, onChange }: { label: string; checked: boolean; disabled?: boolean; describedBy?: string; field?: string; onChange: (on: boolean) => void }) {
   return (
-    <button type="button" role="switch" aria-checked={checked} aria-label={label} aria-describedby={describedBy} disabled={disabled} onClick={() => onChange(!checked)}
+    <button type="button" role="switch" aria-checked={checked} aria-label={label} aria-describedby={describedBy} data-field={field} disabled={disabled} onClick={() => onChange(!checked)}
       className={`relative h-[30px] w-[50px] shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${checked ? 'bg-green-700' : 'bg-gray-400 dark:bg-gray-600'}`}>
       <span aria-hidden className={`absolute left-0.5 top-0.5 h-[26px] w-[26px] rounded-full bg-white transition-transform motion-reduce:transition-none ${checked ? 'translate-x-5' : ''}`} />
     </button>
@@ -135,10 +137,10 @@ function Days({ times, disabled, onChange }: { times: DeliveryTime[]; disabled: 
               {name}
             </label>
             {one && (
-              <span className="flex min-w-0 max-w-xs flex-1 basis-56 items-center gap-2 text-sm text-app-text">
-                <input type="time" aria-label={`${name}, from`} value={one.from} disabled={disabled} onChange={(e) => change({ from: e.target.value })} className="h-11 min-w-0 flex-1 rounded-lg border border-app-border bg-app-surface px-2 text-base sm:text-sm" />
+              <span className="flex max-w-xs flex-1 basis-56 flex-wrap items-center gap-2 text-sm text-app-text">
+                <input type="time" aria-label={`${name}, from`} value={one.from} disabled={disabled} onChange={(e) => change({ from: e.target.value })} className="h-11 min-w-[8rem] flex-1 rounded-lg border border-app-border bg-app-surface px-2 text-base sm:text-sm" />
                 to
-                <input type="time" aria-label={`${name}, until`} value={one.to} disabled={disabled} onChange={(e) => change({ to: e.target.value })} className="h-11 min-w-0 flex-1 rounded-lg border border-app-border bg-app-surface px-2 text-base sm:text-sm" />
+                <input type="time" aria-label={`${name}, until`} value={one.to} disabled={disabled} onChange={(e) => change({ to: e.target.value })} className="h-11 min-w-[8rem] flex-1 rounded-lg border border-app-border bg-app-surface px-2 text-base sm:text-sm" />
               </span>
             )}
           </div>
@@ -192,7 +194,8 @@ function Form({ businessId, settings, delivery }: { businessId: string; settings
     if (money && (fee === null || fee > 10000)) found.push({ field: 'fee_cents', text: 'Enter $0 to $100, like 5.00.' });
     if (!(miles >= 1 && miles <= 50)) found.push({ field: 'max_miles', text: 'Enter 1 to 50 whole miles.' });
     if (money && (least === undefined || (least ?? 0) > 1000000)) found.push({ field: 'min_order_cents', text: 'Enter an amount up to $10,000, or leave it empty.' });
-    if (draft.times.some((one) => !one.from || !one.to || one.from >= one.to)) found.push({ field: 'times', text: 'Let each day end later than it starts.' });
+    const upside = WEEK.find(([day]) => draft.times.some((one) => one.day === day && (!full(one) || one.from >= one.to)));
+    if (upside) found.push({ field: 'times', text: `Let ${upside[1]} end later than it starts.` });
     else if (draft.enabled && draft.times.length === 0) found.push({ field: 'times', text: 'Choose at least one day.' });
     if (money && (line === undefined || (line ?? 0) > 1000000)) found.push({ field: 'free_from_cents', text: draft.line === null ? 'Choose when delivery is free, or Never.' : 'Enter an amount up to $10,000.' });
     if (found.length) { show(found); return; }
@@ -200,7 +203,7 @@ function Form({ businessId, settings, delivery }: { businessId: string; settings
     const wanted: Required<DeliverySettingsPatch> = { enabled: draft.enabled, fee_cents: fee, free_from_cents: line as number | null, min_order_cents: least as number | null, max_miles: miles, times: draft.times };
     const mine = money ? ['enabled', 'fee_cents', 'free_from_cents', 'min_order_cents', 'max_miles', 'times'] as const : ['max_miles', 'times'] as const;
     // Only what changed: something a colleague just changed isn't put back. The first time all of it, as it stands on the screen.
-    const change = Object.fromEntries(mine.filter((key) => !before.saved || broken(key) || (key === 'times' ? byDay(wanted.times) !== byDay(before.times) : wanted[key] !== before[key]))
+    const change = Object.fromEntries(mine.filter((key) => before.unset.includes(key) || broken(key) || (key === 'times' ? byDay(wanted.times) !== byDay(before.times) : wanted[key] !== before[key]))
       .map((key) => [key, wanted[key]])) as DeliverySettingsPatch;
     if (Object.keys(change).length === 0) { toast.success('Saved.'); return; }
     setBusy(true);
@@ -219,16 +222,18 @@ function Form({ businessId, settings, delivery }: { businessId: string; settings
     }
   };
 
-  const said = (field: string) => problems.find((one) => one.field === field)?.text ?? (broken(field) ? 'This wasn’t saved right. Choose it again.' : null);
+  const said = (field: string) => problems.find((one) => one.field === field)?.text ?? (broken(field) && (money || (edit && ['max_miles', 'times'].includes(field))) ? 'This wasn’t saved right. Choose it again.' : null);
   const wrong = (field: string) => (said(field) ? <p id={`${id}-${field}`} role="alert" className="mt-1 text-sm text-red-600 dark:text-red-400">{said(field)}</p> : null);
   const about = (field: string) => ({ 'data-field': field, 'aria-invalid': Boolean(said(field)) || undefined, 'aria-describedby': said(field) ? `${id}-${field}` : undefined });
   const chip = (value: number | 'never' | 'other', label: string) => (
     <label key={value} className={`inline-flex h-11 items-center rounded-full border px-3 text-sm font-bold has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-violet-600 ${money ? 'cursor-pointer' : 'opacity-60'} ${draft.line === value ? 'border-violet-600 bg-violet-600 text-white' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`}>
-      <input type="radio" name={`${id}-line`} className="sr-only" checked={draft.line === value} disabled={!money} onChange={() => set('free_from_cents', { line: value })} {...(value === (draft.line ?? LINES[0]) ? { 'data-field': 'free_from_cents' } : {})} />
+      <input type="radio" name={`${id}-line`} className="sr-only" checked={draft.line === value} disabled={!money} onChange={() => set('free_from_cents', { line: value })} {...(value !== 'other' && value === (draft.line ?? LINES[0]) ? { 'data-field': 'free_from_cents' } : {})} />
       {label}
     </label>
   );
-  const cannot = !delivery.can_turn_on && !draft.enabled ? before.why_not : null;
+  // While it was on, it can always be turned off, and on again before that is saved.
+  const locked = !before.can_turn_on && !before.enabled;
+  const note = said('enabled') ?? before.why_not;
 
   return (
     <div ref={root}>
@@ -239,10 +244,12 @@ function Form({ businessId, settings, delivery }: { businessId: string; settings
               <h3 id={`${id}-own`} className="font-bold text-app-text">Local delivery</h3>
               <p className="text-sm text-app-text-secondary">You or your staff bring it</p>
             </div>
-            <Toggle label="Local delivery" checked={draft.enabled} disabled={!money || Boolean(cannot)} describedBy={cannot || said('enabled') ? `${id}-enabled` : undefined} onChange={(enabled) => set('enabled', { enabled })} />
+            <Toggle label="Local delivery" checked={draft.enabled} disabled={!money || locked || busy} field="enabled" describedBy={note ? `${id}-enabled` : undefined} onChange={(enabled) => set('enabled', { enabled })} />
           </div>
-          {(cannot || said('enabled')) && <p id={`${id}-enabled`} role="status" className="mt-4 rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text" data-testid="delivery-why-not">{said('enabled') ?? cannot}</p>}
-          <div className="mt-4 grid grid-cols-2 items-start gap-x-2.5 gap-y-4">
+          {note && <p id={`${id}-enabled`} role="status" className="mt-4 rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text" data-testid="delivery-why-not">{note}</p>}
+          {edit && !money && <p className="mt-4 text-sm text-app-text-secondary" data-testid="delivery-no-money">You can change how far and when. Only someone who manages the money can change prices or turn this on.</p>}
+          <fieldset disabled={busy} className="mt-4 grid grid-cols-2 items-start gap-x-2.5 gap-y-4">
+          <legend className="sr-only">What you charge, how far and when</legend>
             <div>
               <label htmlFor={`${id}-fee`} className={LABEL}>You charge</label>
               <input id={`${id}-fee`} inputMode="decimal" placeholder="$0.00" value={draft.fee} disabled={!money} onChange={(e) => set('fee_cents', { fee: e.target.value })} onBlur={() => { if (fee !== null) set('fee_cents', { fee: formatCents(fee) }); }} className={FIELD} {...about('fee_cents')} />
@@ -263,15 +270,15 @@ function Form({ businessId, settings, delivery }: { businessId: string; settings
             </div>
             <div>
               <span id={`${id}-days`} className={LABEL}>Days</span>
-              <button type="button" aria-labelledby={`${id}-days ${id}-days-now`} aria-expanded={daysOpen} onClick={() => setDaysOpen((open) => !open)} className={`${FIELD} truncate text-left`} {...about('times')}>
+              <button type="button" aria-labelledby={`${id}-days ${id}-days-now`} aria-expanded={daysOpen} onClick={() => setDaysOpen((open) => !open)} className={`${FIELD.replace('h-11', 'min-h-11')} py-2 text-left leading-tight`} {...about('times')}>
                 <span id={`${id}-days-now`} className={draft.times.length ? '' : 'text-app-text-secondary'}>{daysText(draft.times)}</span>
               </button>
               {!daysOpen && wrong('times')}
             </div>
             {daysOpen && <div className="col-span-2"><Days times={draft.times} disabled={!edit} onChange={(times) => set('times', { times })} />{wrong('times')}</div>}
-          </div>
+          </fieldset>
           <p className="mt-2 text-sm text-app-text-secondary">Miles are counted in a straight line from your shop.</p>
-          <fieldset className="mt-4">
+          <fieldset disabled={busy} className="mt-4">
             <legend className={LABEL}>Free delivery from</legend>
             <div className="flex flex-wrap gap-1.5 sm:gap-2">
               {LINES.map((cents) => chip(cents, `$${cents / 100}`))}

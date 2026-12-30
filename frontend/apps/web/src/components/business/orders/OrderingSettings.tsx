@@ -61,20 +61,21 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
   const [tablesBefore] = useState(settings.table_requests_off !== true);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ field?: string; text: string } | null>(null);
-  const set = (change: Partial<typeof draft>) => { setDraft((now) => ({ ...now, ...change })); setProblem(null); };
+  const set = (change: Partial<typeof draft>) => { setDraft((now) => ({ ...now, ...change })); setTouched(true); setProblem(null); };
   const edit = settings.can_edit;
   const money = settings.can_edit && settings.can_edit_money;
   // What its gift cards still hold: read before card orders are turned off. Asked once, as this opens; without it nothing is said.
   const [openCards, setOpenCards] = useState<string | null>(null);
   // The way to its own delivery stands here once a shop can have it.
-  const [delivery, setDelivery] = useState<'on' | 'off' | null>(null);
+  const [delivery, setDelivery] = useState<'on' | 'stuck' | 'off' | null>(null);
+  const [touched, setTouched] = useState(false);
   useEffect(() => {
     let here = true;
     if (edit) {
       storefrontOrders.getCommerceSettings(businessId).then(({ commerce_settings: { gift_cards_note: note, delivery: own } }) => {
         if (!here) return;
         setOpenCards(note ?? null);
-        setDelivery(own && (own.can_turn_on || own.enabled) ? (own.delivers ? 'on' : 'off') : null);
+        setDelivery(own && (own.can_turn_on || own.enabled) ? (own.delivers ? 'on' : own.enabled ? 'stuck' : 'off') : null);
       }).catch(() => {});
     }
     return () => { here = false; };
@@ -190,8 +191,9 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
           </div>
         )}
         {delivery && (
-          <Link href={`${businessTabHref(businessId, 'orders')}&panel=delivery`} onClick={onClose} data-testid="open-delivery-settings" className="flex items-center justify-between gap-4 py-3 hover:bg-app-hover">
-            <span><span className="block text-sm font-semibold text-app-text">Your own delivery</span><span className="mt-0.5 block text-xs text-app-text-secondary">{delivery === 'on' ? 'On. What you charge, how far and when.' : 'Off. Choose what you charge, how far and when.'}</span></span>
+          <Link href={`${businessTabHref(businessId, 'orders')}&panel=delivery`} data-testid="open-delivery-settings"
+            onClick={(event) => { if (touched) { event.preventDefault(); setProblem({ text: 'Save your changes first, or close this to drop them.' }); } else onClose(); }} className="flex items-center justify-between gap-4 py-3 hover:bg-app-hover">
+            <span><span className="block text-sm font-semibold text-app-text">Your own delivery</span><span className="mt-0.5 block text-xs text-app-text-secondary">{delivery === 'on' ? 'On. What you charge, how far and when.' : delivery === 'stuck' ? 'On, but customers can’t get it right now. See why.' : 'Off. Choose what you charge, how far and when.'}</span></span>
             <ChevronRight className="h-5 w-5 shrink-0 text-app-text-secondary" aria-hidden />
           </Link>
         )}

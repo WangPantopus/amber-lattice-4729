@@ -19,7 +19,7 @@
  *   POST  /:businessId/orders/:orderId/refund-ask/decline  { note? }: "We can't refund this" (finance.manage)
  *   GET   /:businessId/commerce-settings              the ordering settings (orders.manage or catalog.edit)
  *   PATCH /:businessId/commerce-settings              change them (catalog.manage; see services/businessCommerce/settings.js)
- *   POST  /:businessId/commerce-settings/delivery-example   one example order with delivery settings not saved yet
+ *   GET   /:businessId/commerce-settings/delivery-example   one example order with delivery settings not saved yet
  *   POST  /:businessId/catalog/items/orderable        let people order these items: { item_ids } (catalog.edit)
  *   PATCH /:businessId/catalog/items/:itemId/stock    { in_stock, stock_quantity? } (orders.manage or catalog.edit)
  *   GET   /:businessId/catalog/items/:itemId/batch    its batch, what was ordered of it, and what customers see (catalog.edit)
@@ -403,14 +403,17 @@ businessRouter.patch('/:businessId/commerce-settings', privateAnswer, verifyToke
   }
 });
 
-// "Try it on an order": what one example order would cost a customer and leave the shop, with delivery settings not saved yet.
-businessRouter.post('/:businessId/commerce-settings/delivery-example', privateAnswer, verifyToken, async (req, res) => {
+// "Try it on an order": what one example order would cost a customer and leave the shop, with delivery settings not saved yet. A read, asked again
+// at each pause in typing: whole cents, or "none" for no free line and no smallest order.
+businessRouter.get('/:businessId/commerce-settings/delivery-example', privateAnswer, verifyToken, async (req, res) => {
   try {
     if (!(await actingFor(req, res, ['orders.manage', 'catalog.edit']))) return;
-    const { fee_cents, free_from_cents, min_order_cents, with_offer } = req.body || {};
-    const perms = await permsOf(req);
-    res.json({ example: await delivery.example({ businessUserId: req.params.businessId, settings: { fee_cents, free_from_cents, min_order_cents },
-      withOffer: with_offer !== false, keeps: perms.finance || perms.refund }) });
+    const cents = (key) => (req.query[key] === 'none' ? null : /^\d{1,9}$/.test(req.query[key]) ? Number(req.query[key]) : undefined);
+    const [perms, { settings }] = await Promise.all([permsOf(req), settingsOf.read(req.params.businessId)]);
+    res.json({ example: await delivery.example({
+      businessUserId: req.params.businessId, settings: { fee_cents: cents('fee_cents'), free_from_cents: cents('free_from_cents'), min_order_cents: cents('min_order_cents') },
+      taxBps: settings.tax_rate_bps, withOffer: req.query.with_offer !== '0', keeps: perms.finance || perms.refund,
+    }) });
   } catch (err) {
     sendError(res, err, 'Delivery example error');
   }

@@ -138,13 +138,13 @@ export interface DeliverySettings {
   min_order_cents: number | null;
   max_miles: number | null;
   times: DeliveryTime[] | null;
-  /** False: nothing was ever saved, these are only numbers to start with. */
-  saved: boolean;
+  /** The keys that were never saved: what stands there is only something to start with. */
+  unset: string[];
   wrong: string[];
   /** Whether customers can have something delivered now. */
   delivers: boolean;
   can_turn_on: boolean;
-  /** Why it can't be turned on, in words. */
+  /** Why it can't be turned on; while it is on, why customers can't get it. In words. */
   why_not: string | null;
 }
 
@@ -880,7 +880,9 @@ export const updateCommerceSettings = (businessId: string, data: CommerceSetting
 
 /** Writes nothing. 400 VALIDATION with `field` ("delivery.fee_cents") for an amount that can't be. */
 export const getDeliveryExample = (businessId: string, data: Pick<DeliverySettings, 'fee_cents' | 'free_from_cents' | 'min_order_cents'> & { with_offer: boolean }) =>
-  post<{ example: DeliveryExample }>(`/api/businesses/${encodeURIComponent(businessId)}/commerce-settings/delivery-example`, data);
+  get<{ example: DeliveryExample }>(`/api/businesses/${encodeURIComponent(businessId)}/commerce-settings/delivery-example`, {
+    fee_cents: data.fee_cents, free_from_cents: data.free_from_cents ?? 'none', min_order_cents: data.min_order_cents ?? 'none', with_offer: data.with_offer ? 1 : 0,
+  });
 
 // ---- Live (Socket.IO) ----
 
