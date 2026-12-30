@@ -218,7 +218,8 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   };
   const agreedTo = new Set(held ? mine?.alternatives.map((one) => one.offer_id) : []);
   // In a pool a day that opened comes first: there is something to do there, and only there.
-  const openDays = request.pool ? offers.filter((offer) => offer.open_day) : [];
+  // The visit that came of a reservation stands at the top already.
+  const openDays = request.pool ? offers.filter((offer) => offer.open_day && !(reservation?.booking_id && offer.open_day.booking_id === reservation.booking_id)) : [];
   // Once a crew comes, this home isn't looking any more.
   const running = request.pool && reservation?.status !== 'visit' && (!held || mine) ? offers.filter((offer) => !offer.open_day && !agreedTo.has(offer.id)) : [];
   const reserved = openDays.some((offer) => offer.open_day?.booking_id);
