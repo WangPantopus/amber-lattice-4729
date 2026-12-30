@@ -2055,17 +2055,38 @@ router.get('/event-types/:id/waitlist', asyncHandler(async (req, res) => {
   res.json({ waitlist });
 }));
 
-router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(async (req, res) => {
+// Review and send use the same live calendar. An invitation is never a reservation.
+const reviewedOpening = Joi.object({
+  event_type_id: Joi.string().uuid().required(),
+  start_at: Joi.string().isoDate().required(),
+  end_at: Joi.string().isoDate().required(),
+  price_cents: Joi.number().integer().min(0).required(),
+  currency: Joi.string().valid('USD').required(),
+  service_name: Joi.string().required(),
+  timezone: Joi.string().required(),
+}).strict();
+
+async function checkWaitlistOpening(req, res, next) {
+  res.set('Cache-Control', 'private, no-store');
+  const expected = req.method === 'POST' ? req.body?.opening : undefined;
+  if (expected !== undefined && reviewedOpening.validate(expected).error) {
+    return res.status(400).json({ error: 'BAD_OPENING', message: 'Check the opening again.' });
+  }
   const { data: entry, error: readError } = await supabaseAdmin.from('SchedulingWaitlist').select('*').eq('id', req.params.id).maybeSingle();
   if (readError) throw readError;
   if (!entry) return res.status(404).json({ error: 'NOT_FOUND' });
   await assertCanManageOwner(entry.owner_type, entry.owner_id, req.user.id, 'edit');
   const unavailable = () => res.status(409).json({ error: 'WAITLIST_UNAVAILABLE', message: 'This request is no longer available.' });
+  // Older clients sent just the entry ID. Honor an explicit calendar on every client.
+  if (req.params.homeId || req.body?.owner_type || req.query.owner_type) {
+    const { ownerType, ownerId } = resolveOwner(req);
+    if (entry.owner_type !== ownerType || entry.owner_id !== ownerId) return unavailable();
+  }
   const now = Date.now();
-  if (entry.status !== 'waiting' || (entry.desired_to && Date.parse(entry.desired_to) <= now)) return unavailable();
+  if (entry.notified_at || entry.status !== 'waiting' || (entry.desired_to && Date.parse(entry.desired_to) <= now)) return unavailable();
 
   const et = await bookingService.getEventTypeById(entry.event_type_id);
-  if (!et?.is_active || et.owner_id !== entry.owner_id || et.owner_type !== entry.owner_type) return unavailable();
+  if (!et?.is_active || isVisitType(et) || et.owner_id !== entry.owner_id || et.owner_type !== entry.owner_type) return unavailable();
   const { data: page, error: pageError } = await supabaseAdmin.from('BookingPage').select('timezone, slug')
     .eq('id', et.page_id).eq('owner_type', et.owner_type).eq('owner_id', et.owner_id)
     .eq('is_live', true).eq('is_paused', false).maybeSingle();
@@ -2080,26 +2101,6 @@ router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(async (re
   } catch (err) {
     if (err.code === 'UNABLE_TO_BOOK') return unavailable();
     throw err;
-  }
-
-  // A notice invites the customer to choose. It never reserves the opening.
-  const lengths = waitlistLengths(et);
-  // An individual opening can always fit the shortest length. Class seats
-  // can require a specific duration to join an existing session.
-  let available = false;
-  for (const durationMin of et.assignment_mode === 'group' ? lengths : lengths.slice(0, 1)) {
-    const slots = await availabilityService.computeSlots({
-      ownerType: et.owner_type, ownerId: et.owner_id, eventType: et, durationMin, viewerTimezone: page.timezone,
-      from: entry.desired_from || new Date(now).toISOString(),
-      to: entry.desired_to || new Date(now + (et.max_horizon_days || 60) * 86400000).toISOString(),
-    });
-    if (slots.length) {
-      available = true;
-      break;
-    }
-  }
-  if (!available) {
-    return res.status(409).json({ error: 'NO_OPENING', message: 'No opening fits this request right now.' });
   }
 
   if (!entry.invitee_user_id) {
@@ -2117,15 +2118,68 @@ router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(async (re
     if (err.code === 'PER_BOOKER_CAP_REACHED' || err.code === 'TOO_MANY_BOOKINGS_FOR_EMAIL') return unavailable();
     throw err;
   }
+  const terms = {
+    event_type_id: et.id,
+    service_name: et.name,
+    price_cents: et.price_cents,
+    currency: et.currency?.toUpperCase(),
+    timezone: validTimezone(page.timezone),
+  };
+  if (expected && Object.keys(terms).some(key => expected[key] !== terms[key])) return unavailable();
+  const lengths = waitlistLengths(et);
+  const from = Math.max(now, entry.desired_from ? Date.parse(entry.desired_from) : now);
+  const to = entry.desired_to ? Date.parse(entry.desired_to) : now + (et.max_horizon_days || 60) * 86400000;
+  if (expected && (Date.parse(expected.start_at) < from || Date.parse(expected.end_at) > to
+    || !lengths.includes((Date.parse(expected.end_at) - Date.parse(expected.start_at)) / 60000))) {
+    return unavailable();
+  }
+
+  // A class can have a seat at only one duration. For an individual service,
+  // prefer the usual duration, falling back to a shorter advertised option.
+  const durations = expected
+    ? [(Date.parse(expected.end_at) - Date.parse(expected.start_at)) / 60000]
+    : [...new Set([et.default_duration, ...lengths])].filter(n => lengths.includes(n));
+  let opening;
+  for (const durationMin of durations) {
+    const slots = await availabilityService.computeSlots({
+      ownerType: et.owner_type, ownerId: et.owner_id, eventType: et, durationMin, viewerTimezone: page.timezone,
+      from: expected?.start_at || new Date(from).toISOString(),
+      to: expected?.end_at || new Date(to).toISOString(),
+    });
+    const match = slots.find(slot => !expected || (slot.start === expected.start_at && slot.end === expected.end_at));
+    if (match) {
+      opening = { ...terms, start_at: match.start, end_at: match.end };
+      break;
+    }
+  }
+  if (!opening || Date.parse(opening.start_at) <= Date.now()) {
+    return res.status(409).json({ error: 'NO_OPENING', message: 'No opening fits this request right now.' });
+  }
   await assertCanManageOwner(entry.owner_type, entry.owner_id, req.user.id, 'edit');
+  if (req.method !== 'POST') {
+    if (reviewedOpening.validate(opening).error) return unavailable();
+    return res.json({ opening });
+  }
+  res.locals.waitlist = { entry, page, et };
+  next();
+}
+
+router.get('/waitlist/:id/opening', requireSchedulingOn, asyncHandler(checkWaitlistOpening));
+router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(checkWaitlistOpening), asyncHandler(async (req, res) => {
+  const { entry, page, et } = res.locals.waitlist;
   const { title, body, link, html } = waitlistNotice(page.slug, et.slug);
   // Two operators may see the same opening. Only one may send this notice.
   const at = new Date().toISOString();
-  const { data: claimed, error } = await supabaseAdmin.from('SchedulingWaitlist')
+  let claim = supabaseAdmin.from('SchedulingWaitlist')
     .update({ status: 'promoted' }).eq('id', entry.id).eq('status', 'waiting')
-    .is('notified_at', null).or(`desired_to.is.null,desired_to.gt.${at}`).select('id').maybeSingle();
+    .eq('event_type_id', et.id).eq('owner_id', et.owner_id).eq('owner_type', et.owner_type)
+    .is('notified_at', null).or(`desired_to.is.null,desired_to.gt.${at}`);
+  for (const field of ['invitee_user_id', 'invitee_email', 'desired_from', 'desired_to']) {
+    claim = entry[field] == null ? claim.is(field, null) : claim.eq(field, entry[field]);
+  }
+  const { data: claimed, error } = await claim.select('id').maybeSingle();
   if (error) throw error;
-  if (!claimed) return unavailable();
+  if (!claimed) return res.status(409).json({ error: 'WAITLIST_UNAVAILABLE', message: 'Check the waitlist again.' });
 
   // Claim before dispatch. A missing receipt might still mean a send, so don't blindly retry it.
   let sent = false;
