@@ -183,12 +183,22 @@ fun CrewDayBoardScreen(
 private val CrewDayDetailDto.onTheDay: Boolean
     get() = status == "in_progress" || routes.any { route -> route.stops.any { it.address != null } }
 
+/** Read before the first address is opened: whoever opens one leaves a note. */
+@Composable
+internal fun AddressNote(day: CrewDayDetailDto) {
+    // Only for whoever can open one: its planners and the people on the route, not somebody who only sees its money.
+    day.addressNoteText?.takeIf { day.canEdit || day.onRoute }?.let {
+        CrewDayIconLine(PantopusIcon.Lock, it, style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary)
+    }
+}
+
 @Composable
 private fun BoardHead(day: CrewDayDetailDto) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         CrewDayHeading(day.title, style = PantopusTextStyle.h2)
         CrewDayIconLine(PantopusIcon.CalendarDays, "${day.dateText}, ${day.windowText}")
         CrewDayChip(day.state.label, day.state.tone)
+        AddressNote(day)
     }
     val needed = day.minHomes?.takeIf { day.state.key == "forming" }
     CrewDayStateCard(
