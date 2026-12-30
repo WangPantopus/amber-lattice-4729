@@ -17,7 +17,15 @@
  * needs [{id, household, outcome, incremental, provider, source, firstForProvider, introductionConfirmed, paidMail}]
  * charges [{id, need, basis, netPaid, earnedFee, settled}] (id = captured payment, not webhook)
  * locations [{location, tier, state, channel, collected, sales, matched, sellerCosts, coreSales, coreCosts, minutes, coreMinutes}]
- *   sales exclude tax and tips, sellerCosts exclude the plan. Only compare equivalent periods.
+ *   tier is the billed tier for this month even if access has since changed. Sales exclude
+ *   tax and tips, sellerCosts exclude the plan. Only compare equivalent periods.
+ * Optional planReview {month, paymentCount, collected, payments} to match those final
+ * location bills against business software payments across channels. One allocation
+ * per payment for this service month only. Use the payment id, not a product, device,
+ * restoration or webhook id. Each row is {id, month, location, channel, contract, tier,
+ * kind, state, charged, refunded}. Refunds are cumulative. Use settled monthly payments
+ * and their settled upgrade differences. A failed attempt has zero charged and refunded.
+ * Keep Home+, advertising and physical orders out of both sides of this comparison.
  * payouts [{id, account, volume, settled}] and payoutRates {account, event, volume_bps}
  * costs [{id, kind, amount}] excluding the bank events above, plus settledMail, recoveries and fixed.
  * Mark reconciled and aiReconciled true only after matching all ledgers, including unpaid activity.
@@ -86,10 +94,47 @@ function payoutComparison(events, rates) {
     current, directCeiling, fourWeeks: current - (paid.length - weeklyEvents) * rates.event };
 }
 
-// One reconciled bill per location for the month across all products. Supply the
-// final collected amount including any upgrade difference, less refunds. Overlapping
-// channels must be resolved upstream, never added together or picked by timestamp.
-function locationTotals(rows) {
+// Reconcile actual payments separately from access. A restored purchase has the
+// original payment id. A second monthly payment, even for the same amount or on
+// another channel, needs review. No price or current entitlement implies collection.
+function reconcilePlans(review, bills, sales) {
+  check(/^\d{4}-(0[1-9]|1[0-2])$/.test(key(review.month)), 'Invalid plan month');
+  const payments = once(review.payments);
+  const orders = new Set(sales.map((sale) => sale.id));
+  check(payments.length === review.paymentCount, 'Incomplete plan ledger');
+  const locations = new Map(bills.map((bill) => [bill.location, { bill, net: 0 }]));
+  let failed = 0;
+  for (const payment of payments) {
+    check(!orders.has(payment.id), 'Payment already counted as a sale');
+    const entry = locations.get(key(payment.location));
+    check(entry && payment.month === review.month, 'Unmatched location or month');
+    const net = amount(payment.charged) - amount(payment.refunded);
+    check(net >= 0 && ['growth', 'pro'].includes(payment.tier), 'Invalid plan payment');
+    if (payment.state === 'failed' && payment.charged === 0) {
+      failed += 1;
+      continue;
+    }
+    check(payment.state === 'settled' && payment.charged > 0, 'Unresolved plan payment');
+    check(key(payment.channel) === entry.bill.channel, 'Competing plan channels');
+    const contract = key(payment.contract);
+    check(!entry.contract || entry.contract === contract, 'Competing plan contracts');
+    entry.contract = contract;
+    check(['monthly', 'upgrade'].includes(payment.kind) && !entry[payment.kind], 'Duplicate or unknown plan charge');
+    entry[payment.kind] = payment.tier;
+    entry.net = amount(entry.net + net);
+  }
+  for (const { bill, monthly, upgrade, net } of locations.values()) {
+    check(!upgrade || (monthly === 'growth' && upgrade === 'pro'), 'Unmatched upgrade');
+    check(!monthly || (upgrade || monthly) === bill.tier, 'Plan and payment disagree');
+    check(net === bill.collected, 'Unreconciled location bill');
+  }
+  check(amount(review.collected) === sum(bills, (bill) => bill.collected), 'Plan collections disagree');
+  return { payments: payments.length - failed, failed };
+}
+
+// One reconciled bill per location across all products, including any upgrade
+// difference and refunds. Count the paid month once, independent of sales.
+function locationTotals(rows, review, sales) {
   const bills = once(rows, (bill) => bill.location);
   for (const bill of bills) {
     check(['core', 'growth', 'pro'].includes(bill.tier), 'Unknown plan');
@@ -98,12 +143,14 @@ function locationTotals(rows) {
       key(bill.channel);
     }
   }
+  const verified = review === undefined ? null : reconcilePlans(review, bills, sales);
   const collected = sum(bills, (bill) => bill.collected);
   const comparisons = bills.filter((bill) => bill.matched === true);
   const saved = sum(comparisons, (b) => b.coreMinutes) - sum(comparisons, (b) => b.minutes);
   const added = sum(comparisons, (b) => b.sales) - sum(comparisons, (b) => b.sellerCosts)
     - sum(comparisons, (b) => b.collected) - sum(comparisons, (b) => b.coreSales) + sum(comparisons, (b) => b.coreCosts);
   return {
+    ...(verified ? { ledger: verified } : {}),
     locations: bills.length, paidMonths: bills.filter((bill) => bill.collected > 0).length,
     collected, matched: comparisons.length, grossSales: sum(bills, (bill) => bill.sales),
     marginOverCore: comparisons.length ? added : null, staffMinutesSaved: comparisons.length ? saved : null,
@@ -198,7 +245,7 @@ function monthly(statement) {
   const aiCost = unknown.has('ai') || statement.aiReconciled !== true ? null : costs.ai;
   const usage = statement.aiReview ? activity(statement.aiReview, byNeed, aiCost) : null;
   if (usage && !usage.reconciled) unknown.add('ai');
-  const plans = locationTotals(statement.locations);
+  const plans = locationTotals(statement.locations, statement.planReview, charges);
   const payouts = payoutComparison(statement.payouts, statement.payoutRates);
   const fees = sum(charges, (row) => row.earnedFee);
   const revenue = amount(fees + plans.collected + amount(statement.settledMail));
