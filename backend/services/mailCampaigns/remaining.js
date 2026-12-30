@@ -254,8 +254,8 @@ function sectionOf({ campaign, item, sold, base, weeks, spent, margin, early }) 
   // Goods cost their share of the full price whatever the discount was, as in the profit estimate.
   const left = (x) => Math.round((x.full * margin) / 100) - x.discount;
   let callout = null;
-  // Only while all of these days' orders are known to be picked up: the earlier ones are all over, and may be from before that was written down.
-  if (base && margin && !early && !sold.open && !sold.unsettled && !sold.unsaid && !base.unsaid && !base.unsettled) {
+  // Only once every order of these days and of the earlier ones is over and settled, with somebody's word where that is written down.
+  if (base && margin && !early && !sold.open && !sold.unsettled && !sold.unsaid && !base.open && !base.unsaid && !base.unsettled) {
     const more = left(sold) - left(base) - spent;
     rows.push(line('More than in those days, after costs', more < 0 ? `− ${cash(-more)}` : cash(more),
       { strong: true, tone: more < 0 ? 'error' : 'success', sub: 'After discounts, goods and labor, and this mail' }));

@@ -598,7 +598,7 @@ function salesSection(c) {
   const withAmount = uses - sales.missing;
   return {
     key: 'sales', icon: 'dollar', title: 'Sales and cost', intro: null, callout: null,
-    summary: !sales.net && sales.waiting.cents > 0 && !sales.unsaid.count && !sales.unsettled.count && !sales.missing ? 'Nothing picked up yet' : !sales.net && sales.apart > 0 ? '$0 recorded' : withAmount > 0 ? `${least(short(sales.net))} recorded${!sales.missing && uses > 1 && !sales.apart ? ` · all ${num(uses)} uses have an amount` : ''}` : 'No amounts yet',
+    summary: !sales.net && sales.waiting.cents > 0 && !sales.unsaid.count && !sales.unsettled.count && !sales.missing && !sales.refunded ? 'Nothing picked up yet' : !sales.net && sales.apart > 0 ? '$0 recorded' : withAmount > 0 ? `${least(short(sales.net))} recorded${!sales.missing && uses > 1 && !sales.apart ? ` · all ${num(uses)} uses have an amount` : ''}` : 'No amounts yet',
     rows: [
       used,
       line('Recorded sales', withAmount > 0 ? (sales.net ? least(cash(sales.net)) : cash(0)) : 'No amount yet', { strong: true, sub: sales.apart ? 'After the discount, once picked up' : sales.missing ? `After the discount, from ${num(withAmount)} of ${plural(uses, 'use')}` : 'After the discount' }),
