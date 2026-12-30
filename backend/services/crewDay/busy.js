@@ -25,6 +25,9 @@ function spanOf(date, start, end, timezone) {
   return { startMs: Math.min(...at), endMs: Math.max(...at) };
 }
 
+/** A visit within its day's own hours takes no time beside it. Any other stands by itself, also when its day is over or called off. */
+const inside = (visit, day) => visit.service_date === day.service_date && visit.window_start >= day.window_start && visit.window_end <= day.window_end;
+
 /**
  * [{ startMs, endMs, userIds }] of everything that touches fromMs up to, not including, toMs; each span whole and half-open too, the earliest
  * first. `userIds`: the team named on the day, or null when it takes the whole business. Throws when anything can't be read.
@@ -41,7 +44,7 @@ async function crewDayBusyIntervals(businessId, fromMs, toMs) {
         .eq('business_user_id', businessId).eq('kind', 'offer').in('status', ['open', 'in_progress'])
         .gte('service_date', first).lte('service_date', last).order('id').range(from, to)),
       readAllRows((from, to) => supabaseAdmin.from('CrewDayBooking')
-        .select('id, service_date, window_start, window_end, day:crew_day_id!inner(service_date, timezone, assigned_user_ids, business_user_id)', { count: 'exact' })
+        .select('id, service_date, window_start, window_end, day:crew_day_id!inner(service_date, window_start, window_end, timezone, assigned_user_ids, business_user_id)', { count: 'exact' })
         .eq('day.business_user_id', businessId).in('status', rules.ON_ROUTE)
         .gte('service_date', first).lte('service_date', last).order('id').range(from, to)),
     ]);
@@ -55,8 +58,7 @@ async function crewDayBusyIntervals(businessId, fromMs, toMs) {
       spans.set(JSON.stringify(one), one);
     };
     days.forEach((day) => add(day, day));
-    // A visit on its day's own date is inside that day. One that moved away stands by itself, also when its day is over or called off.
-    visits.filter((visit) => visit.service_date !== visit.day.service_date).forEach((visit) => add(visit, visit.day));
+    visits.filter((visit) => !inside(visit, visit.day)).forEach((visit) => add(visit, visit.day));
     return [...spans.values()].sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
   } catch (err) {
     throw store.unavailable('busy', err);
