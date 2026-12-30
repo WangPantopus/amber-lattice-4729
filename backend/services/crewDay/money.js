@@ -27,6 +27,7 @@ const clock = require('./clock');
 const notices = require('./notices');
 const cards = require('./cards');
 const again = require('./again');
+const tries = require('./tries');
 
 const { CrewDayError } = rules;
 // A claim older than this belongs to a run that died; the next run may take the home again.
@@ -44,10 +45,13 @@ async function readBooking(id) {
   return data || null;
 }
 
-async function patch(bookingId, fields, guard = (q) => q) {
-  const { data, error } = await guard(supabaseAdmin.from('CrewDayBooking').update({ ...fields, updated_at: nowIso() }).eq('id', bookingId))
+async function patch(bookingId, given, guard = (q) => q) {
+  // A tap with a number writes only while the visit still notes it (./tries.js).
+  const { fields, still, wrote } = tries.fenced(bookingId, given);
+  const { data, error } = await still(guard(supabaseAdmin.from('CrewDayBooking').update({ ...fields, updated_at: nowIso() }).eq('id', bookingId)))
     .select('*').maybeSingle();
   if (error) throw store.unavailable('money_write', error);
+  wrote(data);
   return data || null;
 }
 
@@ -337,9 +341,11 @@ const unclaim = (booking) => patch(booking.id, { hold_claimed_at: null }, own(bo
 /** The claim to let go of something of this visit, whatever its status: the visit as it is now, or null while somebody asks one of its cards. */
 const claimToLetGo = (bookingId) => quietPatch(bookingId, { hold_claimed_at: nowIso() }, (q) => unclaimed('charge_claimed_at')(unclaimed('hold_claimed_at')(q)));
 /** Such a claim changes nothing of the visit, so its time stamp stays: whoever read it before may still write what it was about to. */
-async function quietPatch(bookingId, fields, guard) {
-  const { data, error } = await guard(supabaseAdmin.from('CrewDayBooking').update(fields).eq('id', bookingId)).select('*').maybeSingle();
+async function quietPatch(bookingId, given, guard) {
+  const { fields, still, wrote } = tries.fenced(bookingId, given);
+  const { data, error } = await still(guard(supabaseAdmin.from('CrewDayBooking').update(fields).eq('id', bookingId))).select('*').maybeSingle();
   if (error) throw store.unavailable('money_claim', error);
+  wrote(data);
   return data || null;
 }
 const unclaimQuietly = (booking) => quietPatch(booking.id, { hold_claimed_at: null }, own(booking));
@@ -399,7 +405,7 @@ async function placeHold(row, day, { quiet = false, first = false, yes = false }
 }
 
 /** What of a visit's bank is still asked, for whoever writes `proposal` anew: it goes on, whatever becomes of the visit. */
-const marksOf = (booking) => Object.fromEntries(['letting_go', 'late_holds'].filter((key) => booking.proposal?.[key]).map((key) => [key, booking.proposal[key]]));
+const marksOf = (booking) => Object.fromEntries(['letting_go', 'late_holds', 'try'].filter((key) => booking.proposal?.[key]).map((key) => [key, booking.proposal[key]]));
 /** Another hold beside the one that `letting_go` is about, once each. */
 const besides = (booking, one) => [...(booking.proposal?.late_holds || []).filter((other) => other.invoice_id !== one.invoice_id), one];
 
