@@ -1321,7 +1321,11 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
     payment ? supabaseAdmin.from('PaymentRefundRequest').select('id').eq('id', refunds.requestIdFor(payment.id, clientRequestId)).maybeSingle() : { data: null },
   ]);
   if (earlier.error || prior.error) throw unavailable();
-  const sameRequest = (earlier.data || []).filter((row) => row.idempotency_key === giftKey || row.idempotency_key.startsWith(`${giftKey}:split:`));
+  // All of what was left went to the gift card, and the shop chose to give the reward they used back too: kept in the line itself,
+  // so whoever finishes this refund knows it. Never two lines for one request: the second would be more than the order paid.
+  const rewardKey = `${giftKey}${tender.WITH_REWARD}`;
+  const toGiftAlone = (row) => row?.idempotency_key === giftKey || row?.idempotency_key === rewardKey;
+  const sameRequest = (earlier.data || []).filter((row) => toGiftAlone(row) || row.idempotency_key.startsWith(`${giftKey}:split:`));
   earlier.data = sameRequest[0] || null;
   const giftBack = back.get(order.id) || 0;
   const giftLeft = voided ? 0 : order.gift_card_applied_cents - giftBack;
@@ -1334,7 +1338,7 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   const splitKey = `${giftKey}:split:${all ? 'all' : amountCents}`;
   const reusedRefund = () => fail(409, 'REFUND_REQUEST_REUSED', `This refund was already made: ${shared.money(earlier.data.amount_cents)} went back to the gift card. To refund another amount, start a new refund.`);
   if (sameRequest.length > 1) throw reusedRefund();
-  if (earlier.data && !prior.data && (earlier.data.idempotency_key === giftKey
+  if (earlier.data && !prior.data && (toGiftAlone(earlier.data)
     // All of it went to the gift card: again it asks for that same amount (nothing more or less of the card), and
     // "all" only when the gift card had all it could take back.
     ? cardPart !== 0 || (all && giftLeft > 0)
@@ -1342,7 +1346,7 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   // What was refunded when they looked, for a refund that isn't known yet, or whose card part never started: that much, and
   // its own gift card part, is all that may have gone back.
   const started = earlier.data ? earlier.data.amount_cents : 0;
-  if (expectedRefundedCents !== null && !prior.data && earlier.data?.idempotency_key !== giftKey
+  if (expectedRefundedCents !== null && !prior.data && !toGiftAlone(earlier.data)
     && (payment?.refunded_amount || 0) + giftBack !== expectedRefundedCents + started) {
     throw fail(409, 'REFUND_STATE_CHANGED', started > 0 ? `${shared.money(started)} went back to the gift card. More was refunded on this order since, so nothing went to the card. Look at the order again.`
       : 'More was refunded on this order since you opened it. Check what was refunded and try again.', { partly: started > 0 });
@@ -1367,12 +1371,11 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   }
   const tellGift = (more = '') => events.giftRefunded(order, { cents: giftPart, key: giftKey, more })
     .catch((err) => logger.warn('businessOrders.refund_notice_skipped', { orderId: order.id, error: err.message }));
-  // All of the refund goes to the gift card, and with what this request says had gone back before, that is all they paid: the
-  // reward comes back here. With a part for their card, that refund carries the choice and ends when the bank says so.
-  const before = expectedRefundedCents ?? (earlier.data ? null : giftBack + (payment?.refunded_amount || 0));
-  const rewardHere = rewardBack && !refundCard && before !== null && before + giftPart === order.gift_card_applied_cents + (cardTaken ? payment.amount_total : 0);
+  // All of the refund goes to the gift card, and nothing is left then: the reward comes back here, by the choice this refund was
+  // first made with. With a part for their card, that refund carries the choice and ends when the bank says so.
+  const rewardHere = earlier.data ? earlier.data.idempotency_key === rewardKey : rewardBack && !refundCard && giftPart === giftLeft && cardLeft === 0;
   if (giftPart > 0 && !earlier.data) {
-    const credited = await tender.creditBack(order, giftPart, cardPart > 0 ? splitKey : giftKey, { actorId });
+    const credited = await tender.creditBack(order, giftPart, cardPart > 0 ? splitKey : rewardHere ? rewardKey : giftKey, { actorId });
     if (!credited.ok) {
       // Two people at once: the other one's refund is there already.
       const since = credited.reason === 'card_voided' ? 0 : ((await tender.refundedOf([order]).catch(() => new Map())).get(order.id) || 0) - giftBack;
@@ -1419,7 +1422,7 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   if (rewardHere) {
     const given = await tender.giveRewardBack(now);
     await tellGift(await tender.rewardBackWords(now));
-    // Nobody else would try again: the same refund, sent again, finishes it.
+    // The same refund, sent again, finishes it, and so does the sweeper (orderTender.sweepRewardsBack).
     if (!given) throw fail(503, 'refund_pending', "The money went back, but we couldn't give the reward back yet. Try again in a moment; it won't be refunded twice.");
   }
   const amount = giftPart + (refundCard ? result.refund?.amountCents ?? cardPart : 0);
