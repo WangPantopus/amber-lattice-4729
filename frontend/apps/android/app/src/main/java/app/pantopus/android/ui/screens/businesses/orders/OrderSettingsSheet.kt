@@ -103,8 +103,9 @@ internal data class OrderSettingsForm(
     val parkMissing: Boolean get() = car && parkAt.isBlank()
 
     val valid: Boolean
-        get() = (!payAtPickup || capCents != null) && taxBps != null && (!sms || phoneDigits != null) && (!scheduling || !perWindowWrong) &&
-            !parkMissing
+        get() =
+            (!payAtPickup || capCents != null) && taxBps != null && (!sms || phoneDigits != null) && (!scheduling || !perWindowWrong) &&
+                !parkMissing
 
     fun changes(saved: CommerceSettingsDto): Map<String, Any?> {
         val before = OrderSettingsForm(saved)
