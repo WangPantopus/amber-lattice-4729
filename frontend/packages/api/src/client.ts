@@ -329,8 +329,12 @@ function redactSensitive(value: any): any {
     // A deal's own terms: a limit, a minimum and travel numbers are their owner's alone.
     'terms',
     'trip',
-    // Where a delivery goes.
+    // Where a delivery goes, the number of its seal, and how near the address its photo was taken: also in the order itself and in lists of orders.
     'address',
+    'seal',
+    'proof',
+    // A person's own home, as the mailbox's drawers name it.
+    'address_line',
   ]);
 
   const result: Record<string, any> = {};
