@@ -26,8 +26,10 @@ const fits = require('./fits');
 const interest = require('./interest');
 const pilot = require('./pilot');
 const pool = require('./pool');
+const publicly = require('./publicly');
 const rules = require('./rules');
 const store = require('./store');
+const streetBlocks = require('./streetBlocks');
 const switches = require('./switches');
 
 const { CrewDayError } = rules;
@@ -93,8 +95,10 @@ async function about(requestId, userId) {
   const homes = onceEach(await pool.homesOf(street, userId));
   if (!homes.length) throw notFound();
   const rows = await offers().rowsOf(street.map((one) => one.id));
+  // A crew across a block isn't there for this home (./streetBlocks.js).
+  const blocks = await streetBlocks.between([userId], [...rows.values()].flat().map((offer) => offer.business_user_id));
   const askedOf = new Map(street.map((one) => [String(one.id), one]));
-  const list = [...rows].flatMap(([id, some]) => some.map((offer) => ({ offer, asked: askedOf.get(String(id)) })));
+  const list = [...rows].flatMap(([id, some]) => some.filter((offer) => !blocks.has(userId, offer.business_user_id)).map((offer) => ({ offer, asked: askedOf.get(String(id)) })));
   const [facts, paid, places] = await Promise.all([store.crewFacts(list.map(({ offer }) => offer.business_user_id)), require('./paidRoutes').view('household'), placesOf(list.map(({ offer }) => offer))]);
   return { request, homes, list, facts, paid, places };
 }
@@ -153,7 +157,7 @@ function whyNot({ offer, asked }, home, { facts, paid, places, kept = new Set() 
 /** What this home agreed to whose day opened meanwhile and still has a place for it: a change can keep it. */
 async function keptBy(mine, userId) {
   if (!mine || mine.status !== 'open' || String(mine.user_id) !== String(userId)) return new Set();
-  return new Set([...(await standOf(mine.options)).values()].filter((one) => one.state === 'possible' && one.offer.status === 'opened').map((one) => String(one.offer.id)));
+  return new Set([...(await standOf(mine.options, [mine])).values()].filter((one) => one.state === 'possible' && one.offer.status === 'opened').map((one) => String(one.offer.id)));
 }
 /** What stands on the page of a street: { can, why, most, homes, offers, mine }. */
 async function view(requestId, userId, homeId = null) {
@@ -381,17 +385,19 @@ function stateOf(offer, day, full) {
   return full ? over('Full') : { state: 'possible', state_text: null };
 }
 /** For each option: its offer, its day and where it stands. */
-async function standOf(options) {
+/** `whose`: the reservations these belong to. An alternative of a crew that has a block with its home by now is over for it. */
+async function standOf(options, whose = []) {
   const { data, error } = options.length ? await store.inParts(options.map((o) => o.proposal_id), 50, (some) => supabaseAdmin.from('CrewDayProposal').select('*').in('id', some)) : { data: [], error: null };
   if (error) throw store.unavailable('reservation_offers', error);
   const offerOf = new Map(data.map((o) => [String(o.id), o]));
   const dayIds = data.map((o) => o.crew_day_id).filter(Boolean);
-  const [days, rows, asked] = await Promise.all([store.daysById(dayIds), store.bookingsByDay(dayIds), store.daysById(data.map((o) => o.request_id))]);
+  const homeOf = new Map(whose.map((one) => [String(one.id), one.user_id]));
+  const [days, rows, asked, blocks] = await Promise.all([store.daysById(dayIds), store.bookingsByDay(dayIds), store.daysById(data.map((o) => o.request_id)), streetBlocks.between([...homeOf.values()], data.map((o) => o.business_user_id))]);
   return new Map(options.map((o) => {
     const offer = offerOf.get(String(o.proposal_id));
     const day = days.get(String(offer?.crew_day_id)) || null;
     const full = Boolean(day) && (rows.get(String(day.id)) || []).filter((b) => rules.COMMITTED.includes(b.status)).length >= day.capacity;
-    return [String(o.id), { offer, day, asked: asked.get(String(offer?.request_id)), ...(offer ? stateOf(offer, day, full) : { state: 'over', state_text: 'Ended' }) }];
+    return [String(o.id), { offer, day, asked: asked.get(String(offer?.request_id)), ...(offer && !blocks.has(homeOf.get(String(o.reservation_id)), offer.business_user_id) ? stateOf(offer, day, full) : { state: 'over', state_text: 'Ended' }) }];
   }));
 }
 /** The newest thing that became of an alternative since the home last said yes, as a sentence. */
@@ -406,7 +412,7 @@ async function mineView(mine, { facts }) {
     const [title, text] = ENDED[mine.ended_reason] || ENDED.no_crew;
     return { ...base, title, text, ended_reason: mine.ended_reason };
   }
-  const [stand, last, visit] = await Promise.all([standOf(mine.options), lastText(mine), mine.status === 'visit' ? visitOf(mine) : null]);
+  const [stand, last, visit] = await Promise.all([standOf(mine.options, [mine]), lastText(mine), mine.status === 'visit' ? visitOf(mine) : null]);
   const more = await store.crewFacts([...stand.values()].filter((one) => one.offer && !facts.has(String(one.offer.business_user_id))).map((one) => one.offer.business_user_id));
   const name = (offer) => nameOf(facts.has(String(offer.business_user_id)) ? facts : more, offer);
   const assigned = mine.options.find((o) => String(o.id) === String(mine.assigned_option_id)) || null;
@@ -473,16 +479,23 @@ async function mustStillFit(service, addressKey, userId, fit) {
   if (!switches.on('reserve_first') || !addressKey) return;
   const mine = (await ofHomes([addressKey], service)).get(addressKey);
   if (!mine || !['open', 'assigned'].includes(mine.status) || String(mine.user_id) !== String(userId)) return;
-  const stand = await standOf(mine.options);
+  const stand = await standOf(mine.options, [mine]);
   const wrong = mine.options.find((o) => { const option = (stand.get(String(o.id)).offer?.price_options || []).find((one) => one.id === o.option_id); return option && fits.against(fit, option, service); });
   if (wrong) throw refuse('RESERVED', `You reserved "${wrong.line_items[0].label}", and that is for other homes. Change your reservation or leave it first.`);
 }
 /** For an offer's crew: how many homes reserved it, as a band. One home alone says nothing. Map of offer id → text or null. */
-async function bandsFor(offerIds) {
-  if (!switches.on('reserve_first') || !offerIds.length) return new Map();
-  const { data, error } = await store.inParts(offerIds, 50, (some) => supabaseAdmin.from('CrewDayReservationOption').select('proposal_id, reservation:reservation_id!inner(address_key, status)').in('proposal_id', some).in('reservation.status', ['open', 'assigned']).limit(1000));
+async function bandsFor(list, zoneOf) {
+  if (!switches.on('reserve_first') || !list.length) return new Map();
+  const { data, error } = await store.inParts(list.map((offer) => offer.id), 50, (some) => supabaseAdmin.from('CrewDayReservationOption').select('proposal_id, reservation:reservation_id!inner(address_key, status, user_id)').in('proposal_id', some).in('reservation.status', ['open', 'assigned']).limit(1000));
   if (error) throw store.unavailable('reservation_bands', error);
-  return new Map(offerIds.map((id) => { const homes = new Set(data.filter((o) => String(o.proposal_id) === String(id)).map((o) => o.reservation.address_key)).size; const text = interest.bandText(homes); return [String(id), text ? `${text} have reserved` : null]; }));
+  // As with every number of a crew: a home with a block between them goes at the next fixed time.
+  const blocks = await streetBlocks.between(data.map((o) => o.reservation.user_id), list.map((offer) => offer.business_user_id));
+  return new Map(list.map((offer) => {
+    const at = publicly.lastTime(zoneOf(offer));
+    const counts = ({ user_id: person }) => { const since = blocks.since(person, offer.business_user_id); return !since || !publicly.before(since, at); };
+    const text = interest.bandText(new Set(data.filter((o) => String(o.proposal_id) === String(offer.id) && counts(o.reservation)).map((o) => o.reservation.address_key)).size);
+    return [String(offer.id), text ? `${text} have reserved` : null];
+  }));
 }
 
 // ── Into a trip, and into a visit ──────────────────────────────
@@ -537,7 +550,7 @@ async function release(reservation, { text = null, tell = true, from = ['assigne
   }
   const request = data.request_id ? await store.getDay(data.request_id, { kind: 'request' }) : null;
   if (text && request) await store.addEvent({ day: request, actorRole: 'system', kind: OVER, data: { reservation_id: data.id, text }, visibleTo: 'operator' });
-  const stand = await standOf(data.options);
+  const stand = await standOf(data.options, [data]);
   if (![...stand.values()].some((one) => one.state === 'possible')) return endAsUnable(data, request);
   if (await elsewhere(data, stand, tried)) return null;
   if (tell && text && request) await notices().reservationAgain(request, data, text).catch(() => {});
@@ -546,7 +559,7 @@ async function release(reservation, { text = null, tell = true, from = ['assigne
 async function endIfNoneLeft(reservation) {
   const { data, error } = await supabaseAdmin.from('CrewDayReservationOption').select('*').eq('reservation_id', reservation.id);
   if (error) throw store.unavailable('reservation_left_over', error);
-  if (![...(await standOf(current({ ...reservation, options: data }))).values()].some((one) => one.state === 'possible')) await endAsUnable(reservation, await store.getDay(reservation.request_id, { kind: 'request' }));
+  if (![...(await standOf(current({ ...reservation, options: data }), [reservation])).values()].some((one) => one.state === 'possible')) await endAsUnable(reservation, await store.getDay(reservation.request_id, { kind: 'request' }));
 }
 async function endAsUnable(reservation, request) {
   if (!await finish(reservation, 'no_crew', ['open'])) return null;
@@ -608,7 +621,10 @@ async function waitingFor(offerId) {
   // A database from before the table has nobody waiting.
   if (error && NO_TABLE.includes(error.code) && !switches.on('reserve_first')) return [];
   if (error) throw store.unavailable('reservation_waiting', error);
-  const list = data.map(({ reservation, ...option }) => ({ reservation, option })).filter(({ reservation, option }) => (reservation.status === 'open' ? Date.parse(option.consent_at) === Date.parse(reservation.consent_at) : String(reservation.assigned_option_id) === String(option.id)));
+  // Nobody is taken into the trip of a crew it has a block with. One that is in its group already is given back by itself (./tripGroups.js).
+  const crew = data.length ? (await offers().load(offerId))?.business_user_id : null;
+  const blocks = await streetBlocks.between(data.map(({ reservation }) => reservation.user_id), [crew]);
+  const list = data.filter(({ reservation }) => reservation.status !== 'open' || !blocks.has(reservation.user_id, crew)).map(({ reservation, ...option }) => ({ reservation, option })).filter(({ reservation, option }) => (reservation.status === 'open' ? Date.parse(option.consent_at) === Date.parse(reservation.consent_at) : String(reservation.assigned_option_id) === String(option.id)));
   return [...list.filter((one) => one.reservation.status === 'assigned').sort(byTurn), ...list.filter((one) => one.reservation.status === 'open').sort(byTurn)];
 }
 const WHY = { DAY_FULL: (name) => `${name}'s day filled up before it was your turn.`, PAID_ROUTES_PAUSED: (name, date) => `${name} on ${date} couldn't take another home.` };
@@ -715,7 +731,7 @@ async function run(now = Date.now()) {
   result.reservations_deleted = count || 0;
   const data = await require('./clock').everyRow(() => supabaseAdmin.from('CrewDayReservation').select('*, options:CrewDayReservationOption!CrewDayReservationOption_reservation_id_fkey(*)').in('status', LIVE), 'reservation_run');
   for (const one of data) if (one.status === 'open') Object.assign(one, { had: one.options.length, options: current(one) });
-  const stand = await standOf(data.flatMap((one) => one.options));
+  const stand = await standOf(data.flatMap((one) => one.options), data);
   for (const one of data) {
     /* eslint-disable no-await-in-loop -- one home after the other */
     try {

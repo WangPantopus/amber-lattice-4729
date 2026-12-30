@@ -25,6 +25,7 @@ const groups = require('./groups');
 const pool = require('./pool');
 const rules = require('./rules');
 const store = require('./store');
+const streetBlocks = require('./streetBlocks');
 const switches = require('./switches');
 
 const { CrewDayError } = rules;
@@ -143,6 +144,19 @@ async function send(offer, asked, members, now) {
 }
 
 // ── While the crew checks ──────────────────────────────────────
+
+/** Homes of this group that have a block with its crew by now are given back before the crew's yes counts for them. Nobody is told why: to the crew it is a home that left. */
+async function withoutBlocked(offer) {
+  const members = await membersOf(offer);
+  const blocks = await streetBlocks.between(members.map(({ reservation }) => reservation.user_id), [offer.business_user_id]);
+  let gone = 0;
+  for (const { reservation, option } of members.filter((one) => blocks.has(one.reservation.user_id, offer.business_user_id))) {
+    // eslint-disable-next-line no-await-in-loop -- hardly ever one
+    await reservations().release(reservation, { tell: false, from: ['assigned'], tried: [String(offer.id)], without: option.id });
+    gone += 1;
+  }
+  if (gone) await homeLeft(offer.id);
+}
 
 /** A home left this group. Another that agreed to this very offer takes its place, or the crew hears that it is short. */
 async function homeLeft(offerId) {
@@ -275,6 +289,7 @@ async function forCrew(list, requestOf) {
 
 /** The crew's yes is to exactly the group it read. Answers whether it comes for fewer than it said. */
 async function mustBeRead(offer, request, body = {}) {
+  await withoutBlocked(offer);
   const now = await view(offer, request);
   if (body.version !== now.version || body.stops !== now.stops || body.total_cents !== now.total_cents) throw refuse('GROUP_CHANGED', 'Look at the homes once more before you say yes.', { group: now });
   if (now.state === 'short' && body.guarantee !== true) throw refuse('GROUP_SHORT', now.text, { group: now });
@@ -287,6 +302,7 @@ async function mustBeRead(offer, request, body = {}) {
 async function settle(offer) {
   const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('id').eq('kind', KINDS.sent).eq('data->>offer_id', String(offer.id)).gte('created_at', offer.chosen_at).limit(1);
   if (error) throw store.unavailable('groups_sent', error);
+  await withoutBlocked(offer);
   const members = await membersOf(offer);
   if (data.length) {
     if (!members.length) await over(offer, await store.getDay(offer.request_id, { kind: 'request' }), 'left');
