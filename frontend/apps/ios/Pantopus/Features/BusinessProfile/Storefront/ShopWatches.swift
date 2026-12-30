@@ -30,6 +30,8 @@ final class ShopWatches {
     private(set) var isUnread = false
     /// What is being changed; one thing at a time.
     private(set) var busy: String?
+    /// The next watch moves up under the finger that stopped one: a second quick tap isn't meant for it.
+    private var restsUntil = Date.distantPast
     private(set) var problem: Problem?
     private let api: APIClient
 
@@ -79,6 +81,7 @@ final class ShopWatches {
             let _: EmptyResponse = try await StorefrontAPI.send(ItemSearchEndpoints.delete(id: watch.id), api: self.api)
             SavedChange.tell("item_search", watch.id, saved: false)
         }
+        restsUntil = Date().addingTimeInterval(0.8)
     }
 
     func pauseAll(_ paused: Bool) async {
@@ -92,7 +95,7 @@ final class ShopWatches {
     }
 
     private func change(_ about: String, said: String, _ ask: () async throws -> Void) async {
-        guard busy == nil else { return }
+        guard busy == nil, Date() > restsUntil else { return }
         busy = about
         problem = nil
         do {

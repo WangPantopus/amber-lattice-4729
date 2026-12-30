@@ -30,6 +30,7 @@ struct StorefrontWatchItem<Choices: View>: View {
     @State private var wrong: String?
     @State private var wasThere = false
     @State private var showsAll = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private static var terms: [Int] {
         [30, 60, 90]
@@ -100,6 +101,23 @@ struct StorefrontWatchItem<Choices: View>: View {
 
     // MARK: - What it is
 
+    private var opener: some View {
+        Button { isOpen = true } label: {
+            Text(mine.contains { !$0.isOver } ? "Add another" : "Watch")
+                .scaledFont(13, weight: .semibold)
+                .foregroundStyle(Theme.Color.business)
+                .padding(.horizontal, Spacing.s3)
+                .frame(minHeight: 34)
+                .background(Theme.Color.businessBg, in: Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
+                .hitArea(horizontal: 4, vertical: 5)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .disabled(watches.list == nil && !watches.isUnread)
+        .accessibilityIdentifier("storefront.watch.open")
+    }
+
     private var head: some View {
         HStack(alignment: .top, spacing: Spacing.s3) {
             Icon(.bell, size: 18, color: Theme.Color.business)
@@ -110,24 +128,11 @@ struct StorefrontWatchItem<Choices: View>: View {
                     .foregroundStyle(Theme.Color.appText)
                     .accessibilityAddTraits(.isHeader)
                 small("\(offer) Only you see it, and nothing is bought or held.")
+                // Beside it the words would be left a column of one or two each.
+                if !isOpen, typeSize.isAccessibilitySize { opener.padding(.top, Spacing.s2) }
             }
             Spacer(minLength: Spacing.s0)
-            if !isOpen {
-                Button { isOpen = true } label: {
-                    Text(mine.contains { !$0.isOver } ? "Add another" : "Watch")
-                        .scaledFont(13, weight: .semibold)
-                        .foregroundStyle(Theme.Color.business)
-                        .padding(.horizontal, Spacing.s3)
-                        .frame(minHeight: 34)
-                        .background(Theme.Color.businessBg, in: Capsule())
-                        .pointerHighlight(cornerRadius: Radii.pill)
-                        .hitArea(horizontal: 4, vertical: 5)
-                }
-                .buttonStyle(.plain)
-                .fixedSize()
-                .disabled(watches.list == nil && !watches.isUnread)
-                .accessibilityIdentifier("storefront.watch.open")
-            }
+            if !isOpen, !typeSize.isAccessibilitySize { opener }
         }
         .padding(.vertical, Spacing.s3)
     }
