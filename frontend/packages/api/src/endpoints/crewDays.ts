@@ -113,6 +113,11 @@ export interface CrewDayStatement {
   tax: { amount_cents: number; text: string } | null; delayed: { amount_cents: number; text: string; homes: string[] } | null; /** Homes that haven't paid, in no line. */ open: { homes: number; amount_cents: number; text: string } | null; homes: CrewDayStatementHome[];
 }
 /** What a home needs to ask for another day; null when it can't. `card_text` stands beside that tap. */
+/** One of them, at the same total. `consent` and `card_ok` go back exactly as they were shown. */
+export interface CrewDayOtherDay {
+  code: string; date: string; date_text: string; window_start: string; window_end: string; window_text: string; total_cents: number; price_text: string; same_price: boolean;
+  /** What becomes of a hold: it stays, is asked again, now, or later. */ hold: string; card_text: string; card_ok: { total_cents: number; card_last4: string | null } | null; text: string;
+}
 export interface CrewDayCanAskDate { /** Which days a crew of the pilot can take; null: any. */ days_text?: string | null; hours_text?: string | null; until_text: string; first_date: string; last_date: string; card_text: string; total_cents: number; card_last4: string | null }
 /** What is being done about a report, as this reader may see it. */
 export interface CrewDayCase {
@@ -160,7 +165,7 @@ export interface CrewDayVisit {
   agreement: { total_cents: number; tax_cents: number; items: CrewDayLine[]; scope: string | null; accepted_at: string | null; consent_text: string | null; card_text: string; card_status: string; card_change_text: string;
     /** The first hold and each extra's own. */ holds?: { label: string; amount_cents: number; state_text: string }[] } | null;
   extra: (CrewDayExtra & { hold_text: string }) | null; extra_last?: CrewDayExtraLast | null;
-  /** What was asked as a step of its own, open ones first. */ asks?: CrewDayAsk[] | null; can_ask_date?: CrewDayCanAskDate | null;
+  /** What was asked as a step of its own, open ones first. */ asks?: CrewDayAsk[] | null; can_ask_date?: CrewDayCanAskDate | null; /** Other open days of the same crew this home may take in place of its own: three at most. */ instead?: CrewDayOtherDay[] | null;
   proposal: (CrewDayDates & { /** What picking a date does to the card. */ card_text?: string | null }) | null;
   /** Null while the hold that stands can be taken; left out by an older server. */ pay?: CrewDayPay | null;
   access: { note: string | null; gate_ready_at: string | null };
@@ -311,6 +316,9 @@ export interface CrewDayStopEmails { stopped: boolean; title: string; text: stri
 export const readStopEmails = (token: string) => get<CrewDayStopEmails>(`${base}/hear-again/stop`, undefined, as(token));
 /** It only ever stops, and says the same the second time. */
 export const stopEmails = (token: string) => post<CrewDayStopEmails>(`${base}/hear-again/stop`, { token }, PUBLIC_PAGE);
+/** This home's own yes to another open day of its crew. `approve`: the bank asks the household itself first. */
+export const takeOtherDay = (bookingId: string, day: CrewDayOtherDay, who: CrewDayHousehold = null) => post<CardResult>(`${visit(bookingId)}/instead`, { code: day.code, consent: { date: day.date, window_start: day.window_start, window_end: day.window_end, total_cents: day.total_cents }, ...(day.card_ok ? { card_ok: day.card_ok } : {}) }, as(who));
+export const hideOtherDay = (bookingId: string, code: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/instead-no`, { code }, as(who));
 export const remindNextSeason = (bookingId: string, on: boolean, who: CrewDayHousehold = null) => patch<Page>(visit(bookingId), { remind_next_season: on }, as(who));
 
 const upload = (url: string, file: File, fields: Record<string, string>, config: Record<string, unknown>) => {
@@ -428,6 +436,7 @@ export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add
   /** Left out by an older server. */ walk_ups?: CrewDayWalkUps | null; pilot?: CrewDayPilot | null; /** What each choice of "running late" would do; null when no home waits. */ running_late?: { choices: { minutes: number; told: number; asked: number; cannot: number; text: string }[] } | null; /** That Pantopus keeps a note of who opened an address: said to everybody who may open one, before they do. */ address_note_text?: string | null;
   routes: { date: string; date_text: string; /** Null or left out where nobody said how long a home takes. */ time?: CrewDayRouteTime | null; stops: CrewDayHome[]; off_route: CrewDayHome[]; done: number; total: number }[];
   rain: (CrewDayDates & { accepted: number; waiting: number; declined: number }) | null;
+  /** Another open day of this crew that has room for homes that need one. Nobody is moved by it. */ could_go?: { homes: number; date: string; text: string } | null;
   /** Whom a worker on the route calls. Null for anybody else, and without a number on the business's page. */ manager_phone?: CrewDayPhone | null;
   can: { confirm_early: boolean; open: boolean; move: boolean; message_all: boolean; cancel: boolean; repeat: boolean; share: boolean }; cancel_text: string | null; past_customers: number; invitations_opened: number;
   paid_routes?: CrewDayPaidRoutes;

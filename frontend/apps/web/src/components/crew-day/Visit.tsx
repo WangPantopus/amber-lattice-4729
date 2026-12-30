@@ -11,6 +11,7 @@ import HowWasIt from '@/components/reviews/HowWasIt';
 import { saveBlob } from '@/lib/saveBlob';
 import { authPageHref } from '@/lib/auth-utils';
 import { AnotherDayAsked, AskForAnotherDay, type AskTyped } from './AnotherDay';
+import OtherDays from './OtherDays';
 import { AskEnded, AskedOfHome, openAsk } from './Asks';
 import CardForm, { approveWithBank } from './CardForm';
 import { CaseHistory, CaseReport, OfferBody } from './Case';
@@ -301,6 +302,58 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       }
     }, action === 'yes' ? 'Your visit moved.' : 'Your visit stays as it is.');
   };
+  // Another open day of the same crew (V5). Its own page part says what went wrong.
+  const instead = visit.instead ?? [];
+  const [otherDayProblem, setOtherDayProblem] = useState('');
+  // Its own day is off, was missed or can't be reached: these days are part of the answer then.
+  const needsDay = visit.status === 'new_dates' || ['missed', 'blocked'].includes(state.key);
+  /** Whether the question is over. An answer that was lost is looked up before anything is said. */
+  const moveTo = async (to: crewDays.CrewDayOtherDay) => {
+    if (busy) return false;
+    setBusy('instead');
+    setOtherDayProblem('');
+    const there = async (booking: Visit, approve?: crewDays.CrewDayApprove | null) => {
+      setVisit(booking);
+      if (approve) {
+        try { setVisit(await approveWithBank(id, approve, who)); } catch {
+          await crewDays.readVisit(id, who).then((r) => setVisit(r.booking)).catch(() => {});
+          toast.info(`Your visit is on ${to.date_text} now. Your bank hasn't approved the card yet.`, 10_000);
+          showStanding();
+          return;
+        }
+      }
+      toast.success(`Your visit is on ${to.date_text} now.`);
+      showStanding();
+    };
+    let over = true;
+    try {
+      const { booking, approve } = await crewDays.takeOtherDay(id, to, who);
+      await there(booking, approve);
+    } catch (error) {
+      const { message, code } = apiError(error);
+      const gone = who ? goneLink(error) : null;
+      if (gone && gone.why !== 'unknown') { onGone?.(gone); return true; }
+      const now = await crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null);
+      if (now && now.day.code === to.code) await there(now);
+      else {
+        if (now) setVisit(now);
+        // This server's own words say that nothing moved; without them it is only known from the page read again.
+        const known = code === 'HOLD_UNSURE' || !nobodyKnows(error);
+        setOtherDayProblem(known ? message : now ? "We didn't get an answer. Your visit hasn't moved. Please try again." : "We don't know whether your visit moved. Check your connection and look at this page again before you try once more.");
+        over = !(known && !now);
+      }
+    }
+    setBusy('');
+    return over;
+  };
+  const hideDay = async (day: crewDays.CrewDayOtherDay) => {
+    if (busy) return;
+    setBusy(`hide_${day.code}`);
+    setOtherDayProblem('');
+    try { setVisit((await crewDays.hideOtherDay(id, day.code, who)).booking); toast.success(`We don't show ${day.date_text} any more.`); } catch (error) { setOtherDayProblem(apiError(error).message); }
+    setBusy('');
+  };
+  const otherDays = (instead.length > 0 || otherDayProblem) && !visit.walk_up ? <OtherDays days={instead} crewName={crewName} stands={!needsDay} busy={busy} problem={otherDayProblem} onAsk={() => setOtherDayProblem('')} onMove={moveTo} onHide={(day) => void hideDay(day)} /> : null;
   // Where the words about asking the card anew stand; each goes with one tap.
   const payWaits = visit.pay?.with === 'pay' ? visit.pay : null;
   const besideGood = visit.pay?.with === 'looks_good' ? visit.pay : null;
@@ -423,6 +476,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
             {!answering && !quietLast && quiet.length > 0 && <div className="space-y-1">{buttons(quiet)}</div>}
             {day.card && day.can_share && <div className="space-y-1.5"><button type="button" className={main.length ? secondaryButton : primaryButton} onClick={() => setSheet('share')}><Share2 className="h-4 w-4" aria-hidden />Share with a neighbor</button><p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">Sharing shows the public offer, never your visit.</p></div>}
           </div>
+          {needsDay && otherDays && <div className="order-2">{otherDays}</div>}
           {visit.stop && <Card title="When they stopped" className="order-2"><p className="text-sm leading-5 text-app-text-strong">{visit.stop.at_text}{visit.problem?.offer || !visit.stop.reason_text || visit.state.body.includes(visit.stop.reason_text) ? '' : `. ${visit.stop.reason_text}`}</p>{visit.stop.hold_text && <p className="mt-1 text-sm leading-5 text-app-text-secondary">{visit.stop.hold_text}</p>}</Card>}
           {visit.existing_damage && <Card title="Damage the crew found first" className="order-3"><div className="space-y-3"><p className="text-[0.8125rem] leading-5 text-app-text-secondary">Noted before they started. Something not right about it? Write to them below.</p><p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">{visit.existing_damage.note}</p><Photos photos={visit.existing_damage.photos} label="Photo of the damage" /></div></Card>}
           {visit.problem && (
@@ -468,6 +522,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
           {visit.hear_again && <div className="order-4"><Choice type="checkbox" checked={visit.hear_again.on} onChange={() => void hear(!visit.hear_again?.on)} title={visit.hear_again.title} detail={visit.hear_again.text} />{unheard && <div className="mt-2"><Problem>{unheard}</Problem></div>}</div>}
           {settled && visit.status === 'paid' && !who && <div className="order-4"><HomeSave bookingId={id} /></div>}
           {settled && quiet.length > 0 && <Card title="Something wrong?" className="order-4"><p className="mb-3 text-sm leading-5 text-app-text-secondary">Tell Pantopus support about this visit. {crewName === 'the crew' ? 'The crew' : crewName} sees it too, so they can put it right.</p><div className="space-y-2">{quiet.map((action) => button({ ...action, style: 'secondary' }))}</div></Card>}
+          {!needsDay && otherDays && <div className="order-8">{otherDays}</div>}
           {visit.who_sees && visit.who_sees.length > 0 && !settled && !cardAsked && <WhoSees lines={visit.who_sees} className="order-5" />}
           <div id="crew-day-thread" className="order-6 scroll-mt-4"><Card title={`Messages with ${crewName}`}>
             <Thread items={visit.thread} plainQuotes={cardAsked || over} side="household" other={crewName} canWrite={visit.can_message} onSend={async (text) => setVisit((await crewDays.sendMessage(id, text, who)).booking)} />
