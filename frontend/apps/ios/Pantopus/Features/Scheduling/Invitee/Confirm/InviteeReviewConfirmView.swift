@@ -65,9 +65,9 @@ struct InviteeReviewConfirmView: View {
         switch viewModel.state {
         case .loading:
             loadingScroll
-        case .ready, .confirming:
+        case .ready, .confirming, .termsChanged:
             reviewScroll
-        case .checkOriginal, .providerChanged:
+        case .checkOriginal, .providerChanged, .invitationChanged:
             recovery
         case let .error(message):
             errorState(message)
@@ -76,7 +76,10 @@ struct InviteeReviewConfirmView: View {
 
     private var footer: some View {
         ConfirmFooter(underTrailingColumn: hasPaymentColumn) {
-            if viewModel.state == .confirming {
+            if viewModel.state == .termsChanged {
+                ConfirmPrimaryButton(label: "Review service and times", accent: viewModel.accent) { dismiss() }
+                    .accessibilityIdentifier("scheduling.inviteeReviewConfirm.reviewChanges")
+            } else if viewModel.state == .confirming {
                 ConfirmShimmerButton(label: viewModel.asksApproval ? "Sending your request" : "Confirming your booking")
             } else if viewModel.slotTakenActive {
                 ConfirmPrimaryButton(label: "See other times", accent: viewModel.accent) { viewModel.presentSlotTaken() }
@@ -91,7 +94,7 @@ struct InviteeReviewConfirmView: View {
                 }
                 .accessibilityIdentifier("scheduling.inviteeReviewConfirm.cta")
             }
-            if viewModel.showsPaidSurfaces {
+            if viewModel.showsPaidSurfaces, viewModel.state != .termsChanged {
                 HStack(spacing: Spacing.s1) {
                     Icon(.info, size: 11, color: Theme.Color.appTextMuted)
                     Text("We'll confirm once payment clears.")
@@ -329,15 +332,16 @@ struct InviteeReviewConfirmView: View {
 private extension InviteeReviewConfirmView {
     var recovery: some View {
         let check = viewModel.state == .checkOriginal
-        let bookings = check && BookingPlace.isSignedIn
+        let bookings = check && viewModel.attempt.signedIn && !viewModel.otherRecipient
+        let changed = viewModel.state == .invitationChanged ? "The offered time changed" : "This provider is no longer available"
         let original = bookings
             ? "Check My bookings before trying again. We couldn’t verify this appointment."
-            : "Check your confirmation email before trying again. We couldn’t verify this appointment."
+            : "Check the booking email before trying again. We couldn’t verify this appointment."
         return ScrollView {
             ConfirmBanner(
                 tone: .warning,
                 icon: .alertTriangle,
-                title: check ? "Check your original booking" : "This provider is no longer available",
+                title: check ? "Check your original booking" : changed,
                 message: check ? original : "Review who’s available and choose a time again."
             )
             .padding(Spacing.s4)
@@ -439,7 +443,7 @@ private extension InviteeReviewConfirmView {
     }
 
     var confirming: Bool {
-        viewModel.state == .confirming
+        viewModel.state == .confirming || viewModel.state == .termsChanged
     }
 
     /// A banner sits above the booking summary.

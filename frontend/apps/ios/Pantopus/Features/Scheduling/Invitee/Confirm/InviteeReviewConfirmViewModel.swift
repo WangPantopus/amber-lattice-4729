@@ -25,6 +25,8 @@ final class InviteeReviewConfirmViewModel {
         case confirming
         case checkOriginal
         case providerChanged
+        case invitationChanged
+        case termsChanged
         case error(message: String)
     }
 
@@ -169,11 +171,11 @@ final class InviteeReviewConfirmViewModel {
             hostName: page?.title,
             pillarTitle: ConfirmPillar.title(forOwnerType: page?.ownerType),
             dateLine: ConfirmFormat.dayAndTime(startUTC: bookingStart, endUTC: endAtISO, tz: tz),
-            tzLabel: ConfirmFormat.tzChipLabel(tz: tz),
+            tzLabel: ConfirmFormat.tzChipLabel(tz: tz, at: SchedulingTime.parseUTC(bookingStart) ?? Date()),
             locationTitle: place.title,
             locationSub: draft.address.isEmpty ? place.sub : draft.address,
             locationIcon: place.icon,
-            attendeePrimary: "\(draft.fullName) (you)",
+            attendeePrimary: otherRecipient ? draft.fullName : "\(draft.fullName) (you)",
             attendeeSecondary: guests.isEmpty ? nil : "+ \(guests.joined(separator: ", "))",
             answers: answerPairs()
         )
@@ -238,6 +240,8 @@ final class InviteeReviewConfirmViewModel {
             draft = context.draft
             host = context.host
             state = .ready
+        } else if slug == OneOffBooking.slug {
+            stopForReview(.invitationChanged)
         } else {
             await fetchContext()
         }
@@ -271,7 +275,8 @@ final class InviteeReviewConfirmViewModel {
     // MARK: - Confirm
 
     func confirm() async {
-        guard attempt.current, state == .ready, !slotTakenActive, let event = eventType, !needsDetails else { return }
+        guard attempt.current, state == .ready, !slotTakenActive, let event = eventType,
+              !needsDetails, canSubmit(event) else { return }
         inlineBanner = nil
         asksAgain = false
         guard !cannotBePaidHere else { return sayItCannotBePaidHere() }
@@ -294,6 +299,8 @@ final class InviteeReviewConfirmViewModel {
             address: event.addressNeeded == true ? draft.address : nil
         )
         request.requestedHostId = host?.id
+        request.expectedActorId = attempt.expectedActorId
+        request.termsRevision = event.termsRevision
         if usesCredit {
             request.creditId = credit?.id
         } else {
@@ -325,9 +332,12 @@ final class InviteeReviewConfirmViewModel {
             heardNothing()
         }
     }
+}
 
-    private func handle(_ error: SchedulingError) {
+private extension InviteeReviewConfirmViewModel {
+    func handle(_ error: SchedulingError) {
         state = .ready
+        if reviewRequired(after: error) { return }
         if usesCredit, let code = error.code, Self.creditRefusals.contains(code) {
             creditRefused(error.userMessage)
             return
@@ -338,7 +348,7 @@ final class InviteeReviewConfirmViewModel {
         case .unknown("HOST_NOT_OFFERED", _), .conflict("HOST_UNAVAILABLE", _):
             stopForReview(.providerChanged)
         case let .slotConflict(_, message, alternatives):
-            slotTakenAlternatives = alternatives
+            slotTakenAlternatives = slug == OneOffBooking.slug ? [] : alternatives
             slotTakenMessage = message
             slotTakenActive = true
             returnToPicker(.taken(bookingStart))
@@ -377,9 +387,7 @@ final class InviteeReviewConfirmViewModel {
             refuse(title: "Couldn't confirm your booking", message: error.userMessage)
         }
     }
-}
 
-private extension InviteeReviewConfirmViewModel {
     func refuse(title: String, message: String?) {
         inlineBanner = InlineBanner(tone: .error, icon: .alertTriangle, title: title, message: message)
     }
@@ -389,9 +397,9 @@ private extension InviteeReviewConfirmViewModel {
         asksAgain = true
         refuse(
             title: "Couldn't confirm your booking",
-            message: BookingPlace.isSignedIn
+            message: attempt.signedIn && !otherRecipient
                 ? "We couldn't hear back. Try again: you won't be booked twice."
-                : "We couldn't hear back. If you've just booked it, it's in your email."
+                : "We couldn't hear back. Check the booking email before trying again."
         )
     }
 }
@@ -409,7 +417,8 @@ extension InviteeReviewConfirmViewModel {
 
     /// A time row updates the review. Only the separate confirmation button can book it.
     func selectAlternative(_ alternative: SchedulingSlotAlternative) {
-        guard attempt.current, showSlotTakenSheet, slotTakenActive, state == .ready, unpaidToken == nil, !settles,
+        guard slug != OneOffBooking.slug, attempt.current, showSlotTakenSheet, slotTakenActive,
+              state == .ready, unpaidToken == nil, !settles,
               slotTakenAlternatives.contains(alternative), let eventType else { return }
         guard let start = SchedulingTime.parseUTC(alternative.start), start > Date(),
               let end = SchedulingTime.parseUTC(alternative.end),
@@ -438,8 +447,8 @@ extension InviteeReviewConfirmViewModel {
     }
 
     var slotTakenBannerBody: String {
-        if BookingPlace.isSignedIn { return "This attempt didn’t book or charge you. Choose another time." }
-        return slotTakenMessage ?? "If you just booked this time, check your email before choosing another."
+        if attempt.signedIn, !otherRecipient { return "This attempt didn’t book or charge you. Choose another time." }
+        return slotTakenMessage ?? "If you just booked this time, check the booking email before choosing another."
     }
 }
 

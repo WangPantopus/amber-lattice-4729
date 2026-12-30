@@ -119,9 +119,10 @@ struct DiscoverySlotPickerView: View {
                     monthAnchor: viewModel.monthAnchor,
                     selectedDate: viewModel.selectedDate,
                     availableDays: viewModel.availableDays,
-                    selectedSlotStart: viewModel.selectedSlotStart,
+                    selectedSlotStart: viewModel.oneOffToken == nil ? viewModel.selectedSlotStart : nil,
                     dstHint: viewModel.dstHint,
                     opensDaysWithNoTimes: true,
+                    showsFinishTimes: viewModel.oneOffToken != nil,
                     onSelectDate: { viewModel.selectDate($0) },
                     onSelectSlot: { viewModel.selectSlot($0) },
                     onChangeMonth: { delta in Task { await viewModel.changeMonth(delta) } },
@@ -273,6 +274,16 @@ struct DiscoverySlotPickerView: View {
 }
 
 extension DiscoverySlotPickerViewModel {
+    var summaryDetail: String? {
+        guard let eventType else { return nil }
+        let minutes = oneOffToken == nil ? openingMinutes ?? eventType.defaultDuration ?? eventType.durations?.first : nil
+        let duration = minutes.map(EdgeFormat.duration)
+        let trailing = hostName.map { "with \($0)" }
+            ?? DiscoveryLocation.label(mode: eventType.locationMode, detail: eventType.locationDetail)
+        let details = [duration, trailing].compactMap { $0 }
+        return details.isEmpty ? nil : details.joined(separator: " · ")
+    }
+
     var missingHost: BookingHostDTO? {
         guard let host, !hosts.contains(where: { $0.id == host.id }) else { return nil }
         return host

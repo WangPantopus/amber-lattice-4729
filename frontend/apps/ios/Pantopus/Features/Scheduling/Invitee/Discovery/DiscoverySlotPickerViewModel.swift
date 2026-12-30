@@ -48,7 +48,7 @@ final class DiscoverySlotPickerViewModel {
     private var opened = false
     /// Bumped on every fetch; stale completions (overlapping nav taps) are dropped.
     private var fetchGeneration = 0
-    private var openingMinutes: Int?
+    private(set) var openingMinutes: Int?
 
     /// Host name + pillar, fetched from the booking page (the slots route carries
     /// neither) — drives the "with {host}" summary line and the pillar accent.
@@ -134,14 +134,6 @@ final class DiscoverySlotPickerViewModel {
             if availableDays.isEmpty { return .noAvailability }
             return daySlots.isEmpty ? .dayFull : .loaded
         }
-    }
-
-    var summaryDetail: String? {
-        guard let eventType else { return nil }
-        let duration = (openingMinutes ?? eventType.defaultDuration ?? eventType.durations?.first).map(EdgeFormat.duration)
-        let trailing = hostName.map { "with \($0)" }
-            ?? DiscoveryLocation.label(mode: eventType.locationMode, detail: eventType.locationDetail)
-        return [duration, trailing].compactMap { $0 }.joined(separator: " · ")
     }
 
     // MARK: - Loading
@@ -246,8 +238,11 @@ final class DiscoverySlotPickerViewModel {
                 )
                 guard generation == fetchGeneration else { return }
                 eventType = view.eventType
-                InviteeBookingDraftStore.shared.keep(view.eventType, slug: slug, eventTypeSlug: eventTypeSlug)
-                rangeSlots = view.slots
+                rangeSlots = view.slots.filter { OneOffBooking.selectedService(view.eventType, for: $0) != nil }
+                guard view.slots.isEmpty || !rangeSlots.isEmpty else {
+                    phase = .error(message: "These times no longer match the service. Check the invitation with the provider.")
+                    return
+                }
                 offer(view.hosts)
                 phase = .ready
             } else {
@@ -344,14 +339,17 @@ extension DiscoverySlotPickerViewModel {
 
     func selectSlot(_ slot: SlotDTO) {
         guard phase == .ready, let eventType, daySlots.contains(slot) else { return }
-        if openingMinutes != nil, (SchedulingTime.parseUTC(slot.start) ?? .distantPast) <= Date() {
+        let invitation = oneOffToken == nil ? nil : OneOffBooking.selectedService(eventType, for: slot)
+        if let oneOffToken, slug != OneOffBooking.slug || oneOffToken != eventTypeSlug || invitation == nil { return }
+        let minutes = invitation?.selectedDuration ?? openingMinutes
+        if minutes != nil, (SchedulingTime.parseUTC(slot.start) ?? .distantPast) <= Date() {
             markSlotTaken(slot.start)
             return
         }
         selectedSlotStart = slot.start
         takenSlotStart = nil
         attempt = InviteeBookingDraftStore.shared.pick(
-            .init(eventID: eventType.id, host: host, minutes: openingMinutes),
+            .init(eventID: eventType.id, host: host, minutes: minutes, invitation: invitation),
             slug: slug,
             eventTypeSlug: eventTypeSlug,
             start: slot.start

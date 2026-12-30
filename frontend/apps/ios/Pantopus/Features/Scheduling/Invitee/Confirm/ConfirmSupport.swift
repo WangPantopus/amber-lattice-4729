@@ -47,6 +47,12 @@ enum ConfirmFormat {
             return formatter(tz, format: "h:mm a").string(from: start)
         }
         let cal = calendar(tz)
+        let sameDay = cal.isDate(start, inSameDayAs: end)
+        if !sameDay || cal.timeZone.secondsFromGMT(for: start) != cal.timeZone.secondsFromGMT(for: end) {
+            let from = formatter(tz, format: "h:mm a z").string(from: start)
+            let until = formatter(tz, format: sameDay ? "h:mm a z" : "EEE, MMM d h:mm a z").string(from: end)
+            return "\(from) – \(until)"
+        }
         let sameMeridiem = (cal.component(.hour, from: start) < 12) == (cal.component(.hour, from: end) < 12)
         let startStr = formatter(tz, format: sameMeridiem ? "h:mm" : "h:mm a").string(from: start)
         let endStr = formatter(tz, format: "h:mm a").string(from: end)
@@ -194,8 +200,6 @@ final class InviteeBookingDraftStore {
     private var contexts: [String: InviteeReviewContext] = [:]
     /// Each service's own questions, as they came with its times.
     private var questions: [String: [EventTypeQuestionDTO]] = [:]
-    /// What a one-off link books, as it came with its times: no page lists it.
-    private var oneOffs: [String: PublicEventTypeView] = [:]
 
     private init() {}
 
@@ -204,6 +208,7 @@ final class InviteeBookingDraftStore {
         let eventID: String
         let host: BookingHostDTO?
         let minutes: Int?
+        var invitation: PublicEventTypeView?
 
         func matches(_ event: PublicEventTypeView) -> Bool {
             eventID == event.id && (minutes.map { event.offers(minutes: $0) } ?? true)
@@ -220,6 +225,8 @@ final class InviteeBookingDraftStore {
         contexts[key] = nil
         picks[key] = choice
         let attempt = InviteeBookingAttempt()
+        // An unresolved sign-in is not an explicit guest review.
+        attempt.superseded = attempt.expectedActorId == nil
         attempts[key] = attempt
         return attempt
     }
@@ -234,14 +241,6 @@ final class InviteeBookingDraftStore {
 
     func pick(slug: String, eventTypeSlug: String, start: String) -> SlotChoice? {
         picks[Self.key(slug: slug, eventTypeSlug: eventTypeSlug, start: start)]
-    }
-
-    func keep(_ eventType: PublicEventTypeView, slug: String, eventTypeSlug: String) {
-        oneOffs["\(slug)|\(eventTypeSlug)"] = eventType
-    }
-
-    func oneOff(slug: String, eventTypeSlug: String) -> PublicEventTypeView? {
-        slug == OneOffBooking.slug ? oneOffs["\(slug)|\(eventTypeSlug)"] : nil
     }
 
     func keep(_ questions: [EventTypeQuestionDTO]?, slug: String, eventTypeSlug: String) {
@@ -283,12 +282,23 @@ final class InviteeBookingAttempt {
     }
 
     let signedIn = BookingPlace.isSignedIn
+    let expectedActorId = InviteeBookingAttempt.reviewer
     private let session = AuthManager.shared.requestSessionGeneration
     var superseded = false
     var returning: Reason?
 
+    private static var reviewer: JSONValue? {
+        switch AuthManager.shared.state {
+        case let .signedIn(user):
+            UUID(uuidString: user.id).map { .string($0.uuidString.lowercased()) }
+        case .signedOut: .null
+        case .unknown, .resumable: nil
+        }
+    }
+
     var current: Bool {
-        !superseded && session == AuthManager.shared.requestSessionGeneration && signedIn == BookingPlace.isSignedIn
+        !superseded && session == AuthManager.shared.requestSessionGeneration &&
+            signedIn == BookingPlace.isSignedIn && expectedActorId == Self.reviewer
     }
 
     func checkDispatch() throws {
@@ -734,6 +744,10 @@ extension PublicEventTypeView {
     var priceLine: String? {
         let parts = [payNowText == nil ? priceText : nil, payText].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    var chargesAtBooking: Bool {
+        (payNowCents ?? priceCents ?? 0) > 0
     }
 
     func offers(minutes: Int) -> Bool {

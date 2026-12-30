@@ -61,3 +61,19 @@ enum BookingSlotAsk {
         }
     }
 }
+
+extension OneOffBooking {
+    /// The invitation can offer a different length per time. Never substitute today's service default.
+    static func selectedService(_ event: PublicEventTypeView, for slot: SlotDTO) -> PublicEventTypeView? {
+        guard let start = SchedulingTime.parseUTC(slot.start), let end = SchedulingTime.parseUTC(slot.end),
+              let minutes = Int(exactly: end.timeIntervalSince(start) / 60), (5...1440).contains(minutes) else { return nil }
+        if let durations = event.durations {
+            guard durations.contains(minutes) else { return nil }
+        } else if let only = event.defaultDuration, only != minutes {
+            return nil
+        }
+        var selected = event
+        selected.selectedDuration = minutes
+        return selected
+    }
+}

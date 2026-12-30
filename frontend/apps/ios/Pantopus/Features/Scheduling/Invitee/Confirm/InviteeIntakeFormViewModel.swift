@@ -84,8 +84,6 @@ final class InviteeIntakeFormViewModel {
     private var didLoad = false
     private var isFetching = false
 
-    /// Designated, test-injectable initializer. No default arguments (Xcode 16.4
-    /// crashes on default-argument `@MainActor` view-model initializers).
     init(
         slug: String,
         eventTypeSlug: String,
@@ -133,7 +131,7 @@ final class InviteeIntakeFormViewModel {
     }
 
     var tzChipLabel: String {
-        ConfirmFormat.tzChipLabel(tz: selectedTz)
+        ConfirmFormat.tzChipLabel(tz: selectedTz, at: SchedulingTime.parseUTC(start) ?? Date())
     }
 
     /// Textarea ("What should we cover?") placeholder — interpolates the host's
@@ -182,7 +180,11 @@ final class InviteeIntakeFormViewModel {
         isFetching = true
         defer { isFetching = false }
         state = .loading
-        if let event = InviteeBookingDraftStore.shared.oneOff(slug: slug, eventTypeSlug: eventTypeSlug) {
+        if slug == OneOffBooking.slug {
+            guard let event = choice?.invitation, event.selectedDuration != nil else {
+                state = .unavailable(title: "Check the invitation", message: "Go back and choose an offered time again.")
+                return
+            }
             eventType = event
             applyPrefill()
             state = .ready
@@ -258,13 +260,11 @@ final class InviteeIntakeFormViewModel {
 
     // MARK: - Prefill chip
 
-    /// A business's booking is the account's own: it's in their My bookings, and only its account can pay for it.
+    /// Payment stays with the reviewer. Free invitations can still name another recipient.
     var canBookAsSomeoneElse: Bool {
-        page?.ownerType?.lowercased() != "business"
+        page?.ownerType?.lowercased() != "business" && eventType?.chargesAtBooking != true
     }
 
-    /// Signed in and booking a business: the booking goes with the account's own email, whatever else they type (an
-    /// account with no name yet types one).
     var usesAccountEmail: Bool {
         prefill != nil && !canBookAsSomeoneElse
     }
