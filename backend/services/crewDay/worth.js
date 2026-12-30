@@ -23,19 +23,24 @@ const THERE = ['crew_here', 'visit_skipped', 'cant_get_in'];
 const RETURNED = 'problem_return_done';
 const KINDS = [...THERE, RETURNED];
 
-/** Homes whose work was done, and whose start was tapped too. Without the tap the start is the report's own time. */
 const worked = (rows) => rows.filter((b) => b.done_at);
-const timed = (b) => Boolean(b.started_at) && Date.parse(b.started_at) < Date.parse(b.done_at);
+/**
+ * Whether the time between start and report can be the work. Without a tap the start is the report's own time, and who taps both one
+ * after the other says nothing either: less than five minutes, or than a third of what the crew set for a home, isn't a time.
+ */
+const LEAST_MINUTES = 5;
+const timed = (b, day) => Boolean(b.started_at) && span(b.started_at, b.done_at) >= Math.max(LEAST_MINUTES, (day.minutes_per_home || 0) / 3);
 
 /** Minutes at the homes, together. Null unless each of them was started and reported in the app: a part would make an hour look better than it was. */
-function atHomes(rows) {
+function atHomes(rows, day) {
   const done = worked(rows);
-  return done.length && done.every(timed) ? done.reduce((sum, b) => sum + span(b.started_at, b.done_at), 0) : null;
+  return done.length && done.every((b) => timed(b, day)) ? done.reduce((sum, b) => sum + span(b.started_at, b.done_at), 0) : null;
 }
 /** Minutes from one home's report to the next one's start on the same date, and over how many ways. Null when it can't be told. */
-function between(rows, timezone) {
+function between(rows, day) {
   const done = worked(rows);
-  if (done.length < 2 || !done.every(timed)) return null;
+  if (done.length < 2 || !done.every((b) => timed(b, day))) return null;
+  const { timezone } = day;
   const dates = new Map();
   for (const b of done) {
     const date = DateTime.fromISO(b.started_at, { zone: timezone }).toISODate();
@@ -80,7 +85,7 @@ function given(rows) {
  */
 function ofDay(day, rows, events, money) {
   const { statement, estimate, before, homes, left, costs, minutes } = money;
-  const way = between(rows, day.timezone);
+  const way = between(rows, day);
   const tried = tries(rows, events, day.timezone);
   const back = { discount: (one) => `${m(one.cents)} taken off for ${homesText(one.homes)}`, refund: (one) => `${m(one.cents)} went back to ${homesText(one.homes)}` };
   const fees = new Map();
@@ -89,19 +94,21 @@ function ofDay(day, rows, events, money) {
   const spent = said ? before - left : null;
   const each = said && homes ? Math.round((before - (costs.work_cents || 0)) / homes) : null;
   const perHour = (cents, time) => (time ? Math.round((cents * 60) / time) : null);
-  const compare = estimate || !said || !homes ? null : [
+  const compare = estimate || !said ? null : [
     { key: 'route', cents: left, per_hour_cents: perHour(left, minutes), text: `The whole day: ${signed(left)}` },
-    { key: 'one_stop', cents: each, per_hour_cents: perHour(each, minutes && minutes / homes), text: `Each home added about ${signed(each)}. The trip isn't taken off again.` },
+    // Nothing to say of one home when all of it went back.
+    homes ? { key: 'one_stop', cents: each, per_hour_cents: perHour(each, minutes && minutes / homes), text: `Each home added about ${signed(each)}. The trip isn't taken off again.` } : null,
     { key: 'stay_home', cents: 0, per_hour_cents: null, text: spent ? `Staying home: $0.00, and the ${m(spent)} the day cost you would have stayed` : 'Staying home: $0.00' },
-  ];
+  ].filter(Boolean);
   return {
     tries: tried.homes || tried.returns ? { ...tried, text: [tried.homes ? `${homesText(tried.homes)} you were at and couldn't work` : null, tried.returns ? `${tried.returns} free return ${tried.returns === 1 ? 'visit' : 'visits'}` : null].filter(Boolean).join('. ') } : null,
     between: way ? { minutes: way.minutes, text: `${minutesText(way.minutes)} between homes: driving, waiting and breaks` } : null,
     given: given(rows).map((one) => ({ ...one, text: back[one.key](one) })),
-    fees: [...fees].map(([text, count]) => ({ text, homes: count })),
+    // In a list of homes, so nobody reads that Pantopus paid the crew before.
+    fees: [...fees].map(([text, count]) => ({ text: text.replace(/^Paid you before/, 'Homes that paid you before').replace(/^New to you/, 'Homes new to you'), homes: count })),
     compare, compare_text: compare || estimate ? null : 'Add what the day cost you to compare it with staying home.',
     assumed: [
-      costs?.minutes == null ? (minutes === null ? 'There are no hours for this day: not every home was started in the app, and you didn\'t say them.' : `Your hours aren't in it: you didn't say them. The time is ${way ? 'at the homes and between them' : 'at the homes'}, as the app measured it.`) : null,
+      costs?.minutes == null ? (minutes === null ? 'There are no hours for this day: not every home was started and reported in the app as it happened, and you didn\'t say them.' : `Your hours aren't in it: you didn't say them. The time is ${way ? 'at the homes and between them' : 'at the homes'}, as the app measured it.`) : null,
       costs?.minutes == null && minutes !== null && !way && worked(rows).length > 1 ? 'The time between homes isn\'t in it.' : null,
       !said ? 'Your own costs aren\'t in it: you didn\'t say them.' : costs.work_cents === null ? 'What the work cost you isn\'t in it: you didn\'t say it.' : costs.trip_cents === null ? 'What the trip cost you isn\'t in it: you didn\'t say it.' : null,
     ].filter(Boolean),
@@ -109,9 +116,9 @@ function ofDay(day, rows, events, money) {
 }
 
 /** Minutes for a day the crew said no hours for: at the homes, and between them where that is known. */
-function measured(rows, timezone) {
-  const at = atHomes(rows);
-  return at === null ? null : at + (between(rows, timezone)?.minutes || 0);
+function measured(rows, day) {
+  const at = atHomes(rows, day);
+  return at === null ? null : at + (between(rows, day)?.minutes || 0);
 }
 
 module.exports = { KINDS, atHomes, between, tries, given, measured, ofDay, worked };

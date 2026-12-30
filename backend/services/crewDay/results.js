@@ -98,7 +98,7 @@ function resultOf(day, rows, statement, costs, events = []) {
   const spent = costs && (costs.work_cents !== null || costs.trip_cents !== null) ? (costs.work_cents || 0) + (costs.trip_cents || 0) : null;
   const before = net - tax;
   const left = spent === null ? null : before - spent;
-  const minutes = costs?.minutes ?? worth.measured(rows, day.timezone);
+  const minutes = costs?.minutes ?? worth.measured(rows, day);
   const kept = left ?? before;
   const gone = rows.filter((b) => b.status === 'cancelled' && b.cancelled_by === 'household' && b.cancelled_at && day.confirmed_at && b.cancelled_at > day.confirmed_at).length;
   const paid = statement.homes.filter((h) => h.counted).length;
@@ -115,7 +115,7 @@ function resultOf(day, rows, statement, costs, events = []) {
     own_costs: { work_cents: costs?.work_cents ?? null, trip_cents: costs?.trip_cents ?? null, minutes: costs?.minutes ?? null, note: costs?.note ?? null, text: PRIVATE },
     left_cents: left, result_cents: kept, result_text: signed(kept),
     result_line: left === null ? `${tax ? 'after sales tax, ' : ''}before your own costs` : lineOf(left, costs),
-    crew_minutes: minutes, minutes_text: minutes === null ? null : costs?.minutes != null ? 'Hours for the crew' : worth.between(rows, day.timezone)?.minutes ? 'Time at the homes and between them' : 'Time at the homes',
+    crew_minutes: minutes, minutes_text: minutes === null ? null : costs?.minutes != null ? 'Hours for the crew' : worth.between(rows, day)?.minutes ? 'Time at the homes and between them' : 'Time at the homes',
     per_hour_cents: minutes ? Math.round((kept * 60) / minutes) : null, notes,
     ...worth.ofDay(day, rows, events, { statement, estimate, before, homes: inside.filter((h) => h.net_cents > 0).length, left, costs, minutes }),
   };
