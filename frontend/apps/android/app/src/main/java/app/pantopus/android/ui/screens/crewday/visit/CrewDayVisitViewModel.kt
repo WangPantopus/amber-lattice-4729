@@ -209,6 +209,8 @@ class CrewDayVisitViewModel
             note: CrewDayPayNote?,
         ) {
             if (note == null || !now.isPaid || !note.isSame(notes.of(id))) return
+            // Another tap has paid. This one is still on its way from another page, and only its own answer ends it.
+            if (notes.isUnderWay(note)) return
             notes.forget(id, note)
             _payNote.value = notes.of(id)
             clearProblem()
