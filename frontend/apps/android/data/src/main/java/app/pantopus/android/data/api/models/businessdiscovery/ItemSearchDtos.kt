@@ -56,8 +56,12 @@ data class ItemSearchHitDto(
     @Json(name = "in_stock") val inStock: Boolean? = null,
     /** The shop counted it by hand a while ago, and it may have run out since. */
     @Json(name = "stock_unsure") val stockUnsure: Boolean? = null,
-    /** Searched with a time ("quiche by 5 pm"): when it can be picked up, in words. */
+    /** By the rule of the shop's own page; how many they are is never told. */
+    @Json(name = "low_stock") val lowStock: Boolean? = null,
+    /** Searched with a time or a day ("quiche by 5 pm", "bread on Saturday"): when it can be picked up, in words. */
     @Json(name = "ready_text") val readyText: String? = null,
+    /** With it, until when it can be ordered for then: "Order before 3:45 PM on Saturday". */
+    @Json(name = "order_by_text") val orderByText: String? = null,
     val bookable: Boolean? = null,
     @Json(name = "can_ask_quote") val canAskQuote: Boolean? = null,
     val business: ItemSearchBusinessDto,
