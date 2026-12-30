@@ -346,7 +346,7 @@ final class CrewDayFormModel {
                     businessId: businessId,
                     fields: fields,
                     note: note.isEmpty ? nil : note,
-                    days: isForPool ? draft.offerDays : nil
+                    days: isForPool ? min(draft.offerDays, offerDays.first ?? 14) : nil
                 )
                 let answer: CrewDayProposalAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.offer(toRequest: offered, body))
                 changed()

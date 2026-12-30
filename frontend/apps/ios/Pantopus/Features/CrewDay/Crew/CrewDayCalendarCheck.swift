@@ -60,6 +60,7 @@ final class CrewDayCalendarCheckModel {
                     discoverable: discoverable,
                     stops: group?.stops,
                     totalCents: group?.totalCents,
+                    version: group?.version,
                     guarantee: group?.can?.guarantee == true ? true : nil
                 ))
             )
@@ -226,7 +227,8 @@ struct CrewDayCalendarCheckView: View {
         CrewDayDock {
             if opens(check), check.offer.can?.confirm != true {
                 CrewDayWords(
-                    text: "Check your phone jobs too. " + (check.offer.reserved.isPossible
+                    // Where the calendar card says so already, once is enough.
+                    text: (check.text.contains("phone jobs") ? "" : "Check your phone jobs too. ") + (check.offer.reserved.isPossible
                         ? "Homes that reserved this day are on it at once. Homes that only said it works hear it now, and confirm for "
                         + "themselves."
                         : "Opening it books nobody: homes that said yes hear it now, and each one confirms the work and the total for "

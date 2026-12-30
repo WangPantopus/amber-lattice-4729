@@ -25,8 +25,17 @@ extension CrewDayFormModel {
 
     /// The street this offer is for shares its offers: each home says what works for it, so an offer stands for days.
     var isForPool: Bool {
-        guard let id = offered else { return false }
-        return list?.requests.first { $0.id == id }?.pool != nil
+        pool != nil
+    }
+
+    /// How long the offer may stand, the longest first.
+    var offerDays: [Int] {
+        guard let days = pool?.days, days.least > 0, days.usual >= days.least else { return [14, 10, 7, 5, 3] }
+        return Set([14, 10, 7, 5, 3].filter { (days.least...days.usual).contains($0) } + [days.least, days.usual]).sorted(by: >)
+    }
+
+    private var pool: CrewDayRequestDTO.Pool? {
+        offered.flatMap { id in list?.requests.first { $0.id == id } }?.pool
     }
 
     /// Only the time left is offered: the jobs of that date fill the busy hours in, where the crew has other work.

@@ -60,6 +60,7 @@ struct CrewDayGroupReadAgain: View {
 extension CrewDayGroupDTO {
     /// Everything a yes is given to. Its deadline and its sentences may move without making it another group.
     var whatCounts: [String] {
-        [state, String(stops), minutesText ?? "", String(totalCents), netText ?? ""] + work.map { "\($0.homes) \($0.label)" }.sorted()
+        [state, String(stops), version ?? "", minutesText ?? "", String(totalCents), netText ?? ""] + work.map { "\($0.homes) \($0.label)" }
+            .sorted()
     }
 }

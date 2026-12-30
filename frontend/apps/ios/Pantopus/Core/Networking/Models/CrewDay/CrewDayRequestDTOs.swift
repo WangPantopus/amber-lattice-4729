@@ -75,7 +75,14 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
 
     /// A street that shares its offers: nobody chooses for the others, and it isn't over when one day opens.
     struct Pool: Decodable, Hashable {
+        struct Days: Decodable, Hashable {
+            @Kept var least: Int
+            @Kept var usual: Int
+        }
+
         @Kept var text: String
+        /// To a crew: how long its offer there may stand.
+        @KeptPart var days: Days?
     }
 
     @Kept var id: String
@@ -329,6 +336,8 @@ struct CrewDayGroupDTO: Decodable, Hashable {
     @KeptPart var text: String?
     @KeptPart var changedText: String?
     @Kept var stops: Int
+    /// Which group it is: a yes names the one that was read.
+    @KeptPart var version: String?
     @KeptPart var minutesText: String?
     @KeptList var work: [Work]
     @Kept var totalCents: Int
@@ -338,7 +347,7 @@ struct CrewDayGroupDTO: Decodable, Hashable {
     @KeptPart var can: Can?
 
     private enum CodingKeys: String, CodingKey {
-        case state, title, text, stops, work, short, can
+        case state, title, text, stops, version, work, short, can
         case changedText = "changed_text"
         case minutesText = "minutes_text"
         case totalCents = "total_cents"
@@ -352,10 +361,11 @@ struct CrewDayOfferYesBody: Encodable {
     let discoverable: Bool
     var stops: Int?
     var totalCents: Int?
+    var version: String?
     var guarantee: Bool?
 
     private enum CodingKeys: String, CodingKey {
-        case discoverable, stops, guarantee
+        case discoverable, stops, version, guarantee
         case totalCents = "total_cents"
     }
 }
