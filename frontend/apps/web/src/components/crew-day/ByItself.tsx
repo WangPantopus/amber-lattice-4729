@@ -4,11 +4,13 @@ import Link from 'next/link';
 import { crewDays } from '@pantopus/api';
 import { authPageHref } from '@/lib/auth-utils';
 import { launchFeatures, webFeatureFlags } from '@/lib/featureFlags';
-import { primaryButton, quietButton } from './parts';
+import { primaryButton } from './parts';
+
+const textLink = 'inline-flex min-h-11 items-center justify-center rounded-lg px-3 text-sm font-semibold text-app-link hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500';
 
 /** Both ways' totals in the server's own line. Nothing where there is nothing to compare: a home isn't told why. */
-export function BothWays({ price }: { price: Pick<crewDays.CrewDayOption, 'compare'> | null }) {
-  return price?.compare ? <p className="text-[0.9375rem] leading-6 text-app-text-strong">{price.compare.text}</p> : null;
+export function BothWays({ price, of = null }: { price: Pick<crewDays.CrewDayOption, 'compare'> | null; /** Which price it is, where there are several. */ of?: string | null }) {
+  return price?.compare ? <p className="text-[0.9375rem] leading-6 text-app-text-strong">{of && `${of}: `}{price.compare.text}</p> : null;
 }
 
 /**
@@ -24,8 +26,8 @@ export default function ByItself({ way, back, signedIn, main = false }: { way: c
   const asksInstead = way.kind === 'book' && !books;
   return (
     <div className="text-center">
-      <Link href={href} className={main ? primaryButton : quietButton}>{asksInstead ? 'Ask about a visit by itself' : way.label}</Link>
-      <p className="mt-1 text-sm leading-5 text-app-text-secondary">{asksInstead ? 'You write to the crew. Nothing is booked yet.' : way.text}{!books && !signedIn ? ' You sign in first.' : ''}</p>
+      <Link href={href} className={main ? primaryButton : textLink}>{asksInstead ? 'Ask about a visit by itself' : way.label}</Link>
+      <p className={`${main ? 'mt-2' : ''} text-sm leading-5 text-app-text-secondary`}>{asksInstead ? 'You write to the crew. Nothing is booked yet.' : way.text}{!books && !signedIn ? ' You sign in first.' : ''}</p>
     </div>
   );
 }
