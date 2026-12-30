@@ -41,7 +41,7 @@ const AT_ONCE = 50;
 // Those that can't be told don't take a place from the others; when nothing gets through, a run ends all the same.
 const FAILS_AT_ONCE = 200;
 const [FROM_HOUR, TO_HOUR] = [9, 18];
-const VISIT = 'id, crew_day_id, household_user_id, contact_email, home_id, address_key, latitude, longitude, service_date, status, price_cents, refunded_cents, remind_next_season, day:crew_day_id!inner(id, business_user_id, service, timezone)';
+const VISIT = 'id, crew_day_id, household_user_id, contact_email, home_id, address_key, address_state, latitude, longitude, service_date, status, price_cents, refunded_cents, remind_next_season, day:crew_day_id!inner(id, business_user_id, service, timezone)';
 const PAGE = 1000;
 // A delivery that says nothing for this long isn't waited for any more: the others are to hear too.
 const RULES = { no_answer_ms: 60 * 1000, lost_after_ms: 10 * 60 * 1000 };
@@ -170,17 +170,21 @@ async function hadItSince(booking) {
   return (data || []).some((b) => (!b.address_key || !booking.address_key || b.address_key === booking.address_key) && (b.service_date > booking.service_date || String(b.id) > String(booking.id)));
 }
 
-/** The next day of the same crew and work near that home which takes new homes, still has room and which anybody may see. */
+/**
+ * The next day of the same crew and work near that home that its letter may name: one anybody may see, and whose own page would take this home now. The letter
+ * goes out once, so it asks all that the page asks: booking is open, new homes are taken, nothing is paused, and it isn't full, on the page or in truth.
+ */
 async function nextDay(booking) {
   const { data, error } = await supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').eq('status', 'open').eq('discoverable', true).eq('business_user_id', booking.day.business_user_id).eq('service', booking.day.service)
     .gt('booking_closes_at', new Date().toISOString()).order('service_date').limit(100);
   if (error) throw store.unavailable('season_days', error);
   const near = (data || []).filter((day) => rules.inArea(day, booking) && require('./bookings').isTaking(day));
   if (!near.length) return null;
-  const rows = await store.bookingsByDay(near.map((day) => day.id));
-  // What its own page would say: a letter goes out once, and must not lead to a day that takes nobody new.
-  const publicly = require('./publicly');
-  return near.find((day) => { const homes = rows.get(String(day.id)); return publicly.forNew(day, homes).key !== 'closed' && homes.filter((b) => rules.COMMITTED.includes(b.status) || rules.doneFree(b)).length < day.capacity; }) || null;
+  const [rows, routes] = await Promise.all([store.bookingsByDay(near.map((day) => day.id)), require('./paidRoutes').view('household')]);
+  const [publicly, pilot] = [require('./publicly'), require('./pilot')];
+  const takes = (day, homes) => pilot.within(routes, 'household', day, booking).open && publicly.forNew(day, homes).key !== 'closed' && !publicly.isFull(day, homes)
+    && homes.filter((b) => rules.COMMITTED.includes(b.status) || rules.doneFree(b)).length < day.capacity;
+  return near.find((day) => takes(day, rows.get(String(day.id)))) || null;
 }
 
 /** Whether a reminder is to go out at this moment: its time has come, isn't long gone, and it is daytime at that home. */
@@ -240,9 +244,8 @@ async function remind(id, clock) {
   if (!before || !await claim(before.booking)) return 'skipped';
   let now; let day;
   try {
-    day = await nextDay(before.booking);
-    // The last thing before it goes out.
-    now = await wanted(id, clock());
+    // The last thing before it goes out: whether its home still wants it, and which day still takes it.
+    [day, now] = await Promise.all([nextDay(before.booking), wanted(id, clock())]);
   } catch (err) {
     await giveBack(before.booking);
     throw err;
