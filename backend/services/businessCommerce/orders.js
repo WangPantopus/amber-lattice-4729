@@ -50,7 +50,7 @@ const batches = require('./batch');
 const storefront = require('./storefront');
 const { locationZone } = require('../scheduling/businessHours');
 const tender = require('./orderTender');
-const delivery = require('./deliverySteps');
+const steps = require('./deliverySteps');
 const { payWords } = require('./payWords');
 const delivery = require('./orderDelivery');
 const orderAddress = require('./orderAddress');
@@ -1121,7 +1121,7 @@ async function updateStatus(order, to, { actorId = null } = {}) {
   if (!['preparing', 'ready', 'completed', 'no_show'].includes(to)) throw invalid('status', 'Choose the next step.');
   if (order.status === to) return order;
   // "Picked up" isn't "delivered": one that is brought or sent ends by its own step alone (deliverySteps.js), and the database holds to that.
-  if (['completed', 'no_show'].includes(to) && delivery.isSent(order)) throw fail(409, 'DELIVERY_STEPS', 'Open this order in the newest version of Pantopus to say how the delivery went.');
+  if (['completed', 'no_show'].includes(to) && steps.isSent(order)) throw fail(409, 'DELIVERY_STEPS', 'Open this order in the newest version of Pantopus to say how the delivery went.');
   if (to === 'completed' && order.pickup_code_required) throw pickupCode.codeNeeded(order);
   if (to === 'no_show') {
     if (order.payment_mode !== 'pay_at_pickup' || order.status !== 'ready') throw closedError(order.status);
@@ -1265,7 +1265,7 @@ async function cancelPaid(order, words, actorId) {
     if (error) throw unavailable();
     // A payment that can't be refunded at all calls nobody back: the refund says why.
     const goes = require('../businessMoney/refunds').refundableOf(payment).can_refund || payment.payment_status === 'refund_pending';
-    const ended = (refund) => (goes ? delivery.whileCalledOff(order, actorId, refund) : refund());
+    const ended = (refund) => (goes ? steps.whileCalledOff(order, actorId, refund) : refund());
     await ended(() => require('../businessMoney/refunds').refundBusinessPayment({
       businessId: order.business_user_id, paymentId: payment.id, amountCents: null, reason: 'other',
       note: `Order ${order.order_number} cancelled`, clientRequestId: `order-cancel:${order.id}:${failed || 0}`, actorId,
@@ -1278,7 +1278,7 @@ async function cancelPaid(order, words, actorId) {
     if (moved.error === 'ORDER_NOT_FOUND') throw notFound();
     // A colleague said "picked up" (or "didn't come") while the refund was on its way. Its own code: under ORDER_ALREADY_CLOSED the apps say only that
     // the order moved on, and whoever called it off has to know that its money is with the customer again.
-    const said = { completed: delivery.isSent(order) ? 'delivered' : 'picked up', no_show: 'not picked up' }[moved.current_status];
+    const said = { completed: steps.isSent(order) ? 'delivered' : 'picked up', no_show: 'not picked up' }[moved.current_status];
     throw fail(409, 'ORDER_CLOSED_AND_REFUNDED', `${said ? `Somebody marked this order as ${said} at the same moment.` : 'This order moved on at the same moment.'} The card payment has already gone back to your customer.`,
       { details: { current_status: moved.current_status } });
   }
@@ -1450,7 +1450,7 @@ function hearOfReward(given, wentBack, again) {
 
 /** One refund. All that is left of a delivery on its way to the customer ends it: then it is called off first (deliverySteps.whileCalledOff). */
 async function refundOnce(order, asked) {
-  return await delivery.endsIt(order, asked) ? delivery.whileCalledOff(order, asked.actorId, () => refundIt(order, asked)) : refundIt(order, asked);
+  return await steps.endsIt(order, asked) ? steps.whileCalledOff(order, asked.actorId, () => refundIt(order, asked)) : refundIt(order, asked);
 }
 
 /**
