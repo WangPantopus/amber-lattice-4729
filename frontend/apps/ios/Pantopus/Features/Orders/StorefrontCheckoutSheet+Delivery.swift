@@ -307,7 +307,7 @@ private struct WhyNotDelivered: View {
     }
 }
 
-/// A button drawn as its label says, also while it can't be tapped.
+/// A button drawn as its label says, also while it can't be tapped: the plain style would pale its words once more.
 struct WordsStayReadable: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
