@@ -507,7 +507,7 @@ async function dateKept(day, booking) {
   await crew(day, { type: visit('date_kept'), title: 'A home keeps its visit as it is', body: `${day.title}: ${words.visitText(booking)}.`, booking, push: false });
 }
 async function dateAskEnded(day, booking, waitedFor) {
-  await household(day, booking, { type: visit('date_ask_ended'), title: 'Your visit stays as it is', body: waitedFor === 'bank' ? 'We couldn\'t finish moving it in time. Nothing was charged.' : waitedFor === 'crew' ? `${await crewName(day)} didn't answer about another day in time.` : 'You didn\'t answer about the other day in time.' });
+  await household(day, booking, { type: visit('date_ask_ended'), title: 'Your visit stays as it is', body: waitedFor === 'bank' ? `We couldn't finish moving it in time. ${again.nothing(booking)}` : waitedFor === 'crew' ? `${await crewName(day)} didn't answer about another day in time.` : 'You didn\'t answer about the other day in time.' });
   await crew(day, { type: visit('date_ask_ended'), title: 'A visit stays as it is', body: waitedFor === 'bank' ? `${day.title}: we couldn't finish moving it in time.` : `${day.title}: the question about another day ended without an answer.`, booking, push: false });
 }
 async function dateAnswered(day, booking) {
