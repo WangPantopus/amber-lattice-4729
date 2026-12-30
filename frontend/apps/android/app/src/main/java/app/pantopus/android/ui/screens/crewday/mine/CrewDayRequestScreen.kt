@@ -196,14 +196,18 @@ fun CrewDayRequestScreen(
     ) { page ->
         val request = page.request
         val can = request.can
-        CrewDayColumn(stands = "${request.status}${page.role}") {
+        // The offer whose sheet was open ran out or was taken back, before or with the tap: its sheet is gone, and the page says so.
+        val lost = choosing != null && request.offers.none { it.id == choosing }
+        CrewDayColumn(stands = "${request.status}${page.role}$lost") {
             val reserved = request.liveReservation
             request.reservation?.let { ReservationLine(it) { onReserve(request.id, null, it.homeId) } }
             RequestHead(request)
             request.lastNo?.takeIf { it.text.isNotBlank() }?.let { no ->
                 CrewDayStateCard("neutral", no.text, no.note?.takeIf(String::isNotBlank)?.let { "\u201C$it\u201D" })
             }
-            if (choosing == null && !answering && viewModel.said == null) CrewDayProblem(problem)
+            if ((choosing == null || lost) && !answering && viewModel.said == null) {
+                CrewDayProblem(problem ?: "This offer isn't open any more.".takeIf { lost })
+            }
             request.offer?.let { opened ->
                 CrewDayButton("See the day and check my price", { onOpenInvitation(opened.code) }, Modifier.testTag("crewDays.request.day"))
             }
