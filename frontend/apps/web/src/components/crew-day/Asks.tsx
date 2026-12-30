@@ -7,11 +7,13 @@ import { Busy, Card, Problem, primaryButton, quietButton, secondaryButton } from
 
 type Ask = crewDays.CrewDayAsk;
 const look = (action: crewDays.CrewDayAction) => (action.style === 'primary' ? primaryButton : action.style === 'secondary' ? secondaryButton : `${quietButton} w-full`);
+/** Another day that was asked for and isn't settled: it waits for an answer, or for the bank. */
+export const openDateAsk = (asks: Ask[] | null | undefined) => asks?.find((ask) => ask.kind === 'date' && ['open', 'offered', 'moving'].includes(ask.state)) ?? null;
 export const openAsk = (asks: Ask[] | null | undefined, kind: Ask['kind']) => asks?.find((ask) => ask.kind === kind && ask.state === 'open') ?? null;
 
 /** How the last one of a kind ended, in the server's words. */
 export function AskEnded({ asks }: { asks: Ask[] | null | undefined }) {
-  const ended = (asks ?? []).filter((ask) => !['open', 'offered'].includes(ask.state) && ask.answer_text);
+  const ended = (asks ?? []).filter((ask) => !['open', 'offered', 'moving'].includes(ask.state) && ask.answer_text);
   if (!ended.length) return null;
   return <ul className="space-y-1">{ended.map((ask) => <li key={ask.id} className="text-sm leading-5 text-app-text-secondary">{ask.answer_text}{ask.kind === 'date' && ask.state === 'answered' && ask.crew_note && <span className="block whitespace-pre-wrap break-words text-app-text-strong">“{ask.crew_note}”</span>}</li>)}</ul>;
 }

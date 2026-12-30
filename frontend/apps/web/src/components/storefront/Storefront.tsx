@@ -67,12 +67,14 @@ function takeStorefrontLink() {
   // the price that was shown. Without its mark, neither is read.
   const suggested = url.searchParams.get('source') === 'assistant'
     ? { location: url.searchParams.get('location'), seen: /^\d{1,7}$/.test(url.searchParams.get('seen') ?? '') ? Number(url.searchParams.get('seen')) : null } : null;
+  // Named beside something sold out at another shop (./Elsewhere.tsx).
+  const elsewhere = url.searchParams.get('source') === 'elsewhere';
   if (!order && !bag && !offer && !prefill) return null;
-  for (const key of ['order', 'bag', 'offer_delivery_id', 'prefill', 'pickup_at', ...(suggested ? ['source', 'location', 'seen'] : [])]) url.searchParams.delete(key);
+  for (const key of ['order', 'bag', 'offer_delivery_id', 'prefill', 'pickup_at', ...(suggested ? ['source', 'location', 'seen'] : elsewhere ? ['source'] : [])]) url.searchParams.delete(key);
   try {
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
   } catch { /* The address keeps it; asking twice does no harm. */ }
-  return { order, bag, offer, itemId, prefill, pickupAt, suggested };
+  return { order, bag, offer, itemId, prefill, pickupAt, suggested, elsewhere };
 }
 
 type StorefrontLink = NonNullable<ReturnType<typeof takeStorefrontLink>>;
@@ -174,7 +176,8 @@ export default function StorefrontProvider({ business, username, commerce: seen,
   // Pantopus suggested ordering here: a bag started on this visit says so, and the thing it suggested goes on to the bag.
   // (`at`: the place it was suggested at, for a bag that begins with it. An empty bag keeps nothing.)
   const suggested = useRef<{ itemId: string | null; at?: string | null } | null>(null);
-  const wayIn = useCallback((): OrderWayIn => (suggested.current ? 'assistant' : wayInOf(getSource())), [getSource]);
+  const elsewhere = useRef(false);
+  const wayIn = useCallback((): OrderWayIn => (suggested.current ? 'assistant' : elsewhere.current ? 'elsewhere' : wayInOf(getSource())), [getSource]);
   const put = useCallback((item: PublicCatalogItem, quantity: number, optionIds: string[], note: string) => {
     const before = bagOf(businessId);
     const at = before.lines.length ? null : suggested.current?.at;
@@ -235,12 +238,13 @@ export default function StorefrontProvider({ business, username, commerce: seen,
         return;
       }
       const item = sold.find((one) => one.id.toLowerCase() === asked[0]);
-      if (!item?.is_orderable || item.in_stock === false) {
+      if (!item?.is_orderable) {
         toast.info(`${item?.name ?? 'That'} isn’t available any more.`);
         next(null);
         return;
       }
-      next(item.id);
+      // Sold out, its own sheet says so, and what can be done.
+      next(item.in_stock === false ? null : item.id);
       setChoosing(item);
       return;
     }
@@ -254,6 +258,14 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     if (!lines.length && lost?.is_orderable && lost.in_stock !== false && lost.modifiers?.length) {
       onOrderLink();
       next(lost.id);
+      setChoosing(lost);
+      return;
+    }
+    // All they ordered was this, and it is sold out: its own sheet says so and what can be done, not a word that fades.
+    if (!lines.length && lost?.is_orderable && lost.in_stock === false) {
+      onOrderLink();
+      next(null);
+      if (offer) setCoupon(businessId, offer);
       setChoosing(lost);
       return;
     }
@@ -348,6 +360,7 @@ export default function StorefrontProvider({ business, username, commerce: seen,
       return;
     }
     if (link.suggested) suggested.current = { itemId: null };
+    elsewhere.current = link.elsewhere;
     if (link.suggested || link.prefill || again) {
       void openHanded(link, again);
       return;
