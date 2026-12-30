@@ -52,7 +52,12 @@ There is no switch: once merged and released it is available, and it does nothin
    a newcomer gets a price only when a spot is free beyond the line.
 12. **One charge, for the total agreed.** A hold is only ever taken for exactly the current total, by the card the page names.
    A charge that keeps failing for something other than the card is tried less often, and Pantopus is told.
-13. **A saving is shown only** against the crew's own published catalog price for the same work.
+13. **A saving is shown only** against the crew's own published catalog price for the same work, both totals as a home would pay
+    them. The crew confirms once for each price that it is the same work and whether sales tax is in the catalog price, and is
+    asked again when a price, its words, the work or the tax change. It is read anew each time, said as "if the day goes ahead"
+    until that is sure, and not at all while the day takes no new homes. Homes aren't told why a saving is missing; the crew is.
+    The visit by itself stays possible whatever becomes of the day: the crew's own booking page, or a message nobody has sent
+    yet. Neither books or holds anything (`backend/services/crewDay/compare.js`).
 14. **A request that names no crew goes to the crews that can take it.** Every published business within 25 miles whose
     categories, name, description or catalog say it does the work (or work that goes with it) finds the street in its Crew
     Days and on Business Home. The twelve that fit best also get a notice and an email, three new streets a day at most.
