@@ -688,6 +688,12 @@ async function leftStreet(requestId, userId, homeId = null) {
 
 // ── The clock ──────────────────────────────────────────────────
 
+/** Whether this reservation was once saved whole: `make` writes that down last. */
+async function wasSaved(reservation) {
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('id').eq('kind', 'reservation_made').eq('data->>reservation_id', String(reservation.id)).limit(1);
+  if (error) throw store.unavailable('reservation_saved', error);
+  return data.length > 0;
+}
 /** Ends what lasted too long or can't take place any more, goes on where a server stopped, and deletes what ended thirty days ago. Runs also while it is off. */
 async function run(now = Date.now()) {
   const at = (days) => new Date(now - days * DAY_MS).toISOString();
@@ -698,7 +704,7 @@ async function run(now = Date.now()) {
   if (error) throw store.unavailable('reservation_delete', error);
   result.reservations_deleted = count || 0;
   const data = await require('./clock').everyRow(() => supabaseAdmin.from('CrewDayReservation').select('*, options:CrewDayReservationOption!CrewDayReservationOption_reservation_id_fkey(*)').in('status', LIVE), 'reservation_run');
-  for (const one of data) if (one.status === 'open') one.options = current(one);
+  for (const one of data) if (one.status === 'open') Object.assign(one, { had: one.options.length, options: current(one) });
   const stand = await standOf(data.flatMap((one) => one.options));
   for (const one of data) {
     /* eslint-disable no-await-in-loop -- one home after the other */
@@ -706,6 +712,10 @@ async function run(now = Date.now()) {
       const request = async () => (one.request_id ? store.getDay(one.request_id, { kind: 'request' }) : null);
       if (one.status === 'open' && one.consent_at <= at(KEPT_DAYS)) {
         if (await finish(one, 'too_long', ['open'])) { result.reservations_ended += 1; const asked = await request(); if (asked) await notices().reservationEnded(asked, one, ...ENDED.too_long).catch(() => {}); }
+      } else if (one.status === 'open' && !one.had && (!one.request_id || await wasSaved(one))) {
+        // Its only days went away with somebody's request: nothing went wrong, and no crew can come.
+        await endAsUnable(one, await request());
+        result.reservations_ended += 1;
       } else if (one.status === 'open' && !one.options.length) {
         // Its yes, or a change of it, was cut in half and never sent again.
         if (now - Date.parse(one.updated_at) > UNFINISHED_MS && await finish(one, 'unfinished', ['open'])) { result.reservations_ended += 1; const asked = await request(); if (asked) await notices().reservationEnded(asked, one, ...ENDED.unfinished).catch(() => {}); }
