@@ -254,7 +254,7 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
   const ctx = await context(businessUserId);
   const location = await pickupLocation(ctx, body.location_id || null);
   const want = slots.asked(body);
-  const bring = bringing(ctx, body, location);
+  const bring = bringing(ctx, body, location, viewer);
   const priced = await pricing.price({ businessUserId, settings: ctx.settings, body, viewer, paymentMode: mode, network, locationId: location?.id || null,
     cardOrders: settingsOf.takesCardOrders(ctx), ...(bring ? { bring: bring.pricer } : {}) });
   // What paying at pickup would come to: the bag with no tip (and no coupon, which is the card's).
@@ -354,12 +354,12 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
 }
 
 /** The parts of a request for a bag that is brought: { way, address, pricer }, or null for pickup. Refused where the shop brings nothing now. */
-function bringing(ctx, body, location, { addressNeeded = false } = {}) {
+function bringing(ctx, body, location, viewer, { addressNeeded = false } = {}) {
   if (delivery.asked(body) === 'pickup') return null;
   if (!location || !delivery.isOpen(ctx)) throw refusalError(delivery.refusal('closed'));
   const address = addressNeeded || body.address ? orderAddress.checked(body.address) : null;
   const way = delivery.wayOf(ctx);
-  return { way, address, pricer: delivery.pricer({ ctx, way, location, address, day: dayIn(location.timezone) }) };
+  return { way, address, pricer: delivery.pricer({ ctx, way, location, address, day: dayIn(location.timezone), userId: viewer?.id || null }) };
 }
 
 /** Keeps the address of an order that has none yet. A copy of the request that names another one is another order. */
@@ -656,7 +656,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   const location = await pickupLocation(ctx, body.location_id || null);
   const refusals = [...await storeRefusals(ctx, location, { scheduled: Boolean(want) }), ...await buyerRefusals(ctx, viewer)];
   if (refusals.length) throw refusalError(refusals[0]);
-  const bring = bringing(ctx, body, location, { addressNeeded: true });
+  const bring = bringing(ctx, body, location, viewer, { addressNeeded: true });
 
   const priced = await pricing.price({ businessUserId, settings: ctx.settings, body, viewer, paymentMode: mode, network, locationId: location?.id || null,
     cardOrders: settingsOf.takesCardOrders(ctx), ...(bring ? { bring: bring.pricer } : {}) });

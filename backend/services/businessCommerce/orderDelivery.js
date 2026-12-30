@@ -5,9 +5,9 @@
  * tax, and what is stored with the order. fulfillmentPrice.js adds up, orderAddress.js keeps the address, shared.orderTaxTerms checks the
  * tax; this puts them together for orders.js and decides nothing they decide.
  *
- * Closed, and closed twice. Two answers have no source yet: how much tax and who collects it (taxDecision), and whether the
- * shop goes as far as an address (reaches). Until both are given, and while no key keeps an address, no such order can be placed. Nothing here takes a
- * missing answer for a yes, for zero, or for near enough.
+ * Closed, and closed twice. Two answers are needed: how much tax and who collects it (taxDecision), which has no source yet, and whether the
+ * shop goes as far as an address (reaches), known for the person's own home alone. Until both are given, and while no key keeps an address, no
+ * such order can be placed. Nothing here takes a missing answer for a yes, for zero, or for near enough.
  *
  * The shop's settings are `delivery` in commerce_settings: { enabled, fee_cents, free_from_cents, min_order_cents, max_miles,
  * times: [{ day: 0 (Sunday) to 6, from: '11:00', to: '13:00' }], notice_minutes }, the last one a day where it isn't set.
@@ -28,9 +28,16 @@ const fail = (status, code, message, extra = {}) => Object.assign(new Error(mess
 /**
  * The two answers that come from elsewhere. Each gets what it needs and answers null for "not known".
  *  taxDecision({ order, lines, destination }) - the shared contract's decision for exactly this order, with its tax_cents and total_cents.
- *  reaches({ businessUserId, stored, location, address }) - whether the shop goes that far from its own place: true or false, never the miles.
+ *  reaches({ businessUserId, stored, address, userId }) - whether the shop goes that far from its own place: true or false, never the miles.
+ *    Known for the person's own home (addressPoint.js); any other address isn't, yet.
  */
-const sources = { taxDecision: async () => null, reaches: async () => null };
+const sources = {
+  taxDecision: async () => null,
+  reaches: async ({ businessUserId, stored, address, userId }) => {
+    const to = await require('./addressPoint').ofOwnHome(userId, address);
+    return to ? require('./delivery').reaches({ businessUserId, stored, to }) : null;
+  },
+};
 
 /** Which way a request asks for: 'pickup' or 'local_delivery'. Shipping isn't offered. */
 function asked(body) {
@@ -116,7 +123,7 @@ function check({ want, ...rest }) {
  * What pricing.price() asks for a bag that is brought: { feeCents, chargesCents, taxCents, taxKnown, terms, taxTerms, price, refusal }.
  * `address`: checked, or null while nobody has given one. Without a decision about the tax there is none (taxKnown false), never zero.
  */
-function pricer({ ctx, way, location, address, day }) {
+function pricer({ ctx, way, location, address, day, userId = null }) {
   return async ({ lines, subtotalCents, discountCents, saleCents, tipCents }) => {
     const price = fulfillment.priceWay({ mode: MODE, way, lines, saleCents, taxCents: 0, tipCents });
     const out = { feeCents: price.fee_cents, chargesCents: price.big_items_cents, taxCents: 0, taxKnown: false, taxTerms: null, price, refusal: null,
@@ -126,7 +133,7 @@ function pricer({ ctx, way, location, address, day }) {
         : refusal('item_not_deliverable', way, [...new Set(lines.filter((l) => price.blocked_item_ids.includes(l.catalog_item_id)).map((l) => l.name))]);
     }
     if (!address) return out;
-    const near = await sources.reaches({ businessUserId: ctx.business.id, stored: ctx.profile.commerce_settings, location, address }).catch(() => null);
+    const near = await sources.reaches({ businessUserId: ctx.business.id, stored: ctx.profile.commerce_settings, address, userId }).catch(() => null);
     if (near !== true && near !== false) { out.refusal = out.refusal || refusal('distance_unknown'); return out; }
     if (!near) { out.refusal = out.refusal || refusal('too_far', way); return out; }
     // A new number for every decision: another bag, discount, tip or address never meets an earlier one.
@@ -149,16 +156,16 @@ function pricer({ ctx, way, location, address, day }) {
 async function stillFits(orderId, address) {
   const supabaseAdmin = require('../../config/supabaseAdmin');
   const [{ data: order, error }, { data: lines, error: linesError }] = await Promise.all([
-    supabaseAdmin.from('BusinessOrder').select('id, business_user_id, location_id, order_day, payment_mode, fulfillment_mode, subtotal_cents, discount_cents, '
+    supabaseAdmin.from('BusinessOrder').select('id, business_user_id, customer_user_id, location_id, order_day, payment_mode, fulfillment_mode, subtotal_cents, discount_cents, '
       + 'fulfillment_fee_cents, item_charges_cents, tip_cents, tax_cents, total_cents, tax_terms').eq('id', orderId).maybeSingle(),
     supabaseAdmin.from('BusinessOrderItem').select('catalog_item_id, name_snapshot, quantity, unit_price_cents, modifiers_cents, line_total_cents').eq('order_id', orderId),
   ]);
   if (error || linesError || !order?.tax_terms || order.fulfillment_mode !== MODE) return false;
   const { data: profile } = await supabaseAdmin.from('BusinessProfile').select('commerce_settings').eq('business_user_id', order.business_user_id).maybeSingle();
   if (!profile) return false;
-  const near = await sources.reaches({ businessUserId: order.business_user_id, stored: profile.commerce_settings, location: { id: order.location_id }, address }).catch(() => null);
+  const near = await sources.reaches({ businessUserId: order.business_user_id, stored: profile.commerce_settings, address, userId: order.customer_user_id }).catch(() => null);
   if (near !== true) return false;
-  const { id: _id, tax_terms: before, ...amounts } = order;
+  const { id: _id, customer_user_id: _buyer, tax_terms: before, ...amounts } = order;
   const asking = { ...amounts, quote_id: crypto.randomUUID() };
   const { tax_cents: _tax, total_cents: _total, ...open } = asking;
   const decision = await sources.taxDecision({ order: open, lines: (lines || []).map(({ name_snapshot: name, ...line }) => ({ ...line, name })), destination: address }).catch(() => null);
