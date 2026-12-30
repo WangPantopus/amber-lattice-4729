@@ -19,7 +19,7 @@ export function AskForAnotherDay({ can, crewName, typed, busy, problem, onEdit, 
   const set = (i: number, change: Partial<Wish>) => { setDates(dates.map((d, j) => (j === i ? { ...d, ...change } : d))); };
   return (
     <form noValidate className="space-y-4 pb-4" onSubmit={(e) => { e.preventDefault(); if (dates.some((d) => !d.date)) { setPressed(true); e.currentTarget.querySelector<HTMLInputElement>('input[type="date"]:not([data-set])')?.focus(); return; } onAsk(dates, note.trim()); }}>
-      <p className="text-sm leading-5 text-app-text-strong">Your visit stays as it is until {crewName} agrees to a day you name here. No answer changes nothing. You can ask until {can.until_text}.</p>
+      <p className="text-sm leading-5 text-app-text-strong">Your visit stays as it is until {crewName} agrees to a day you name here. No answer changes nothing. You can ask until {can.until_text}.{can.days_text && ` For now this crew comes ${can.days_text}${can.hours_text ? `, ${can.hours_text}` : ''}.`}</p>
       {dates.map((d, i) => (
         <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2.5">
           <Field label={dates.length > 1 ? `Day ${i + 1}` : 'Day'} error={pressed && !d.date ? 'Pick a day.' : null}>{(p) => <TextInput {...p} type="date" data-set={d.date ? true : undefined} min={can.first_date} max={can.last_date} value={d.date} onChange={(e) => set(i, { date: e.target.value })} />}</Field>
@@ -47,8 +47,9 @@ export function AnotherDayAsked({ ask, busy, problem, onPress, onCard }: { ask: 
     <Card title={ask.title}><div className="space-y-3">
       {ask.crew_note && <p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">“{ask.crew_note}”</p>}
       {ask.state === 'open' && <NamedDays ask={ask} />}
-      {ask.text && <p className="text-sm leading-5 text-app-text-strong">{ask.text}</p>}
-      {ask.ends_text && <p className="text-[0.8125rem] leading-5 text-app-text-secondary">{ask.ends_text}</p>}
+      {/* Asked by a crew that runs late: the page's first card has said it already. */}
+      {ask.by !== 'crew' && ask.text && <p className="text-sm leading-5 text-app-text-strong">{ask.text}</p>}
+      {ask.by !== 'crew' && ask.ends_text && <p className="text-[0.8125rem] leading-5 text-app-text-secondary">{ask.ends_text}</p>}
       <Problem>{problem}</Problem>
       {ask.card && <p className="text-sm font-medium leading-5 text-app-text">{ask.card.text}</p>}
       <div className="space-y-2.5">

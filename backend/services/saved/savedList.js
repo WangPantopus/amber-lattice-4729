@@ -17,6 +17,8 @@ const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 const { releasedGig, releasedGigs } = require('../gigSides');
 const blockService = require('../blockService');
 const { searchWords, watchEnds, watchIsOver } = require('../marketplace/savedSearchWords');
+const { itemLink } = require('../marketplace/exactWatches');
+const { readByIds } = require('../businessMoney/shared');
 const { setListingSaved } = require('./listingSaves');
 const { directoryOnlyTaskSearch } = require('../../utils/clinicalDirectory');
 const { undoToken } = require('./savedUndo');
@@ -50,7 +52,7 @@ const GONE = {
 // What each row says it is, before when it was saved.
 const WORD = {
   post: 'Post', plan: 'Plan', task: 'Task', item: 'Item', product: 'Product or service', business: 'Business', offer: 'Offer', place: 'Place',
-  steps: 'Saved steps', card: 'Field card', task_search: 'Task search', item_search: 'Item search',
+  steps: 'Saved steps', card: 'Field card', task_search: 'Task search', item_search: 'Item search', item_watch: 'Watch',
 };
 
 const fail = (status, code, message) => Object.assign(new Error(message), { statusCode: status, code });
@@ -178,7 +180,8 @@ async function searchKeys(userId) {
   ]);
   return [
     ...tasks.map((row) => ({ kind: 'task_search', category: 'searches', id: row.id, saved_at: row.created_at, row })),
-    ...items.map((row) => ({ kind: 'item_search', category: 'searches', id: row.id, saved_at: row.created_at, row })),
+    // A watch on one exact item of a shop isn't a search: an app that doesn't know it lists it and opens nothing.
+    ...items.map((row) => ({ kind: row.filters?.exact ? 'item_watch' : 'item_search', category: 'searches', id: row.id, saved_at: row.created_at, row })),
   ];
 }
 
@@ -419,7 +422,16 @@ const searchLink = (path, words) => {
   return params ? `${path}?${params}` : path;
 };
 
-const searchRows = async () => (key) => {
+const watchLine = (row, ends, off) => (watchIsOver(row) ? 'Not watching any more' : row.notify_new_matches
+  ? `Watching until ${ends.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles' })}` : off);
+
+const searchRows = async (keys) => {
+  const watched = keys.filter((key) => key.kind === 'item_watch').map((key) => key.row.filters.exact.shop);
+  const names = new Map((await readByIds(watched, (ids) => supabaseAdmin.from('User').select('id, username').in('id', ids))).map((shop) => [shop.id, shop.username]));
+  return (key) => searchRow(key, names);
+};
+
+function searchRow(key, names) {
   const { row } = key;
   if (key.kind === 'task_search') {
     if (directoryOnlyTaskSearch(row)) return null;
@@ -439,12 +451,18 @@ const searchRows = async () => (key) => {
   // Without a distance (saved before there was one) it tells of nothing.
   const within = row.radius_miles == null ? null : Number(row.radius_miles);
   const ends = watchEnds(row);
+  if (key.kind === 'item_watch') {
+    const { shop, item } = filters.exact;
+    return {
+      title: clip(name, 140), subtitle: joined(...details.map((detail) => clip(detail, 60)), watchLine(row, ends, 'Paused')),
+      image_url: null, business_id: shop, item_id: item, link: itemLink(names.get(shop), item),
+    };
+  }
   if (ends) {
-    const over = watchIsOver(row);
     return {
       title: clip(name, 140) || 'Items for sale',
       subtitle: joined(...details.map((detail) => clip(detail, 60)), within ? `Within ${within} mi` : null,
-        over ? 'Not watching any more' : row.notify_new_matches ? `Watching until ${ends.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles' })}` : 'Alerts off'),
+        watchLine(row, ends, 'Alerts off')),
       image_url: null, query: row.query || '', filters: within ? { radius_miles: within } : {},
       link: searchLink('/app/discover', { scope: 'items', q: row.query }),
     };
@@ -459,7 +477,7 @@ const searchRows = async () => (key) => {
       min_price: filters.min_price, max_price: filters.max_price, within,
     }),
   };
-};
+}
 
 const DRAW = { posts: postRows, plans: planRows, tasks: taskRows, items: itemRows, products: productRows, businesses: businessRows, offers: offerRows, places: placeRows, guide: guideRows, searches: searchRows };
 
@@ -493,6 +511,7 @@ async function draw(keys, user) {
       ...(key.kind === 'business' && key.row.followed ? { following: true } : {}),
       ...(row?.delivery_id ? { delivery_id: row.delivery_id } : {}),
       ...(row?.business_id ? { business_id: row.business_id } : {}),
+      ...(row?.item_id ? { item_id: row.item_id } : {}),
       ...(row?.query !== undefined ? { query: row.query } : {}),
       ...(row?.filters ? { filters: row.filters } : {}),
       ...(row?.latitude !== undefined ? { latitude: row.latitude, longitude: row.longitude } : {}),
@@ -557,7 +576,7 @@ const OWN = {
   post: ['PostSave', 'post_id'], plan: ['PostSave', 'post_id'], task: ['GigSave', 'gig_id'], place: ['SavedPlace', 'id'],
   product: ['BusinessCatalogItemSave', 'item_id'],
   steps: ['PostAnswer', 'id'], card: ['PostAnswer', 'id'], offer: ['OfferRedemption', 'id'],
-  task_search: ['GigSavedSearch', 'id'], item_search: ['SavedSearch', 'id'],
+  task_search: ['GigSavedSearch', 'id'], item_search: ['SavedSearch', 'id'], item_watch: ['SavedSearch', 'id'],
 };
 
 /** Takes one thing off a person's Saved, whether or not they can still open it. Answers what undoes it. */
