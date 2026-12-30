@@ -199,9 +199,15 @@ public struct BookingResponse: Decodable, Sendable, Hashable {
     }
 }
 
-/// `POST /bookings/recurring` → `{ bookings }`.
+/// The server can save some visits and decline others in the same response.
 public struct RecurringBookingsResponse: Decodable, Sendable, Hashable {
-    public let bookings: [BookingDTO]
+    public struct Failure: Decodable, Sendable, Hashable {
+        public let start: String
+        public let error: String
+    }
+
+    public let created: [BookingDTO]
+    public let failed: [Failure]
 }
 
 /// `POST /bookings/:id/apply-credit` → `{ ok, remaining }`.

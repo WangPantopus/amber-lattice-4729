@@ -53,6 +53,19 @@ final class RecurringSetupViewModel {
 
     private(set) var state: State = .loading
     private(set) var eventType: EventTypeDTO?
+    private(set) var receipt: [VisitResult] = []
+
+    struct VisitResult: Identifiable {
+        enum Outcome: String {
+            case confirmed = "Booked"
+            case pending = "Pending approval"
+            case unavailable = "Unavailable"
+            case uncertain = "Check calendar"
+        }
+
+        let id: String
+        let outcome: Outcome
+    }
 
     // Pattern configuration (observed → drives the live preview).
     var weekdayIndex: Int = 2 // 0=Sun … 6=Sat (default Tuesday, matching the design)
@@ -227,6 +240,7 @@ final class RecurringSetupViewModel {
 
     /// Remove / restore a single occurrence on the recap step.
     func toggleRemoved(index: Int) {
+        guard state != .confirming else { return }
         if removedIndices.contains(index) {
             removedIndices.remove(index)
         } else {
@@ -244,6 +258,8 @@ final class RecurringSetupViewModel {
 
     /// Back out of the recap to keep adjusting the pattern.
     func backToConfigure() {
+        guard state != .confirming else { return }
+        removedIndices.removeAll()
         state = .configuring
     }
 
@@ -257,7 +273,7 @@ final class RecurringSetupViewModel {
 
     func confirm() async {
         let isos = sessionISOs
-        guard !isos.isEmpty else { return }
+        guard !isos.isEmpty, state != .confirming, receipt.isEmpty else { return }
         state = .confirming
         let request = RecurringBookingRequest(
             eventTypeId: eventTypeId,
@@ -268,17 +284,23 @@ final class RecurringSetupViewModel {
             let response: RecurringBookingsResponse = try await client.request(
                 SchedulingEndpoints.createRecurringBookings(owner: owner, request)
             )
-            state = .booked(count: response.bookings.count)
+            recordVisits(isos, response: response)
         } catch let error as SchedulingError {
             if let conflict = SlotConflictItem(error: error) {
                 slotConflict = conflict
                 conflictHint = true
                 state = .configuring
+                removedIndices.removeAll()
             } else {
-                state = .error(message: error.userMessage ?? "We couldn't book your series.")
+                switch error {
+                case .transport, .decoding, .server:
+                    recordVisits(isos, response: nil)
+                default:
+                    state = .error(message: error.userMessage ?? "We couldn't book your series.")
+                }
             }
         } catch {
-            state = .error(message: "We couldn't book your series.")
+            recordVisits(isos, response: nil)
         }
     }
 
@@ -320,7 +342,7 @@ final class RecurringSetupViewModel {
         eventType?.name ?? "Series"
     }
 
-    /// State-aware occurrence overline ("All 6 open"). Conflict/full counts are
+    /// Planned dates have not yet been checked for availability. Conflict/full counts are
     /// reserved for when availability data can mark individual weeks.
     var occurrenceOverline: String {
         let open = occurrences.filter { $0.status == .open }.count
@@ -328,9 +350,9 @@ final class RecurringSetupViewModel {
         let full = occurrences.filter { $0.status == .unavailable }.count
         var parts: [String] = []
         if conflict == 0 && full == 0 {
-            return "All \(open) open"
+            return "\(open) planned"
         }
-        if open > 0 { parts.append("\(open) open") }
+        if open > 0 { parts.append("\(open) planned") }
         if conflict > 0 { parts.append("\(conflict) needs a new time") }
         if full > 0 { parts.append("\(full) full") }
         return parts.joined(separator: " · ")
@@ -389,6 +411,32 @@ final class RecurringSetupViewModel {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
         return calendar.date(bySettingHour: 14, minute: 0, second: 0, of: Date()) ?? Date()
+    }
+}
+
+extension RecurringSetupViewModel {
+    /// The two lists omit different dates. Match instants, including fractional
+    /// timestamps, and keep any missing reply out of the confirmed count.
+    private func recordVisits(_ starts: [String], response: RecurringBookingsResponse?) {
+        receipt = starts.map { start in
+            VisitResult(id: start, outcome: outcome(for: start, response: response))
+        }
+        state = .booked(count: receipt.filter { $0.outcome == .confirmed }.count)
+    }
+
+    private func outcome(for start: String, response: RecurringBookingsResponse?) -> VisitResult.Outcome {
+        guard let response, let time = SchedulingTime.parseUTC(start) else { return .uncertain }
+        let booking = response.created.first { $0.startAt.flatMap(SchedulingTime.parseUTC) == time }
+        let failure = response.failed.first { SchedulingTime.parseUTC($0.start) == time }
+        if let failure {
+            let unavailable = ["SLOT_UNAVAILABLE", "SLOT_TAKEN", "SLOT_FULL", "HOST_UNAVAILABLE"]
+            return booking == nil && unavailable.contains(failure.error) ? .unavailable : .uncertain
+        }
+        switch booking?.status {
+        case "confirmed": return .confirmed
+        case "pending": return .pending
+        default: return .uncertain
+        }
     }
 }
 

@@ -64,10 +64,18 @@ final class RecurringSetupViewModelTests: XCTestCase {
     }
 
     func testConfirmSuccessBooks() async {
-        let booked = #"{"bookings":[{"id":"b1","status":"confirmed"},{"id":"b2","status":"confirmed"}]}"#
-        SequencedURLProtocol.sequence = [.status(200, body: eventTypeJSON), .status(201, body: booked)]
+        SequencedURLProtocol.sequence = [.status(200, body: eventTypeJSON)]
         let viewModel = makeViewModel()
         await viewModel.load()
+        viewModel.setCount(2)
+        let starts = viewModel.sessionISOs
+        let booked = """
+        {"created":[
+          {"id":"b1","status":"confirmed","start_at":"\(starts[0])"},
+          {"id":"b2","status":"confirmed","start_at":"\(starts[1])"}
+        ],"failed":[]}
+        """
+        SequencedURLProtocol.sequence = [.status(201, body: booked)]
         await viewModel.confirm()
         guard case let .booked(count) = viewModel.state else { return XCTFail("expected booked, got \(viewModel.state)") }
         XCTAssertEqual(count, 2)

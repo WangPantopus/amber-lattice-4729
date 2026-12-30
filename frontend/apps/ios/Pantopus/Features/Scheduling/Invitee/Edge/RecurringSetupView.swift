@@ -87,7 +87,7 @@ struct RecurringSetupView: View {
             // Where the screen holds two phone-wide columns: the weekday, time and count on the left, the dates
             // they make on the right; elsewhere one column in this order.
             WideColumns {
-                Text("Book the whole series in one go. We'll find the same time each week and flag any that's taken.")
+                Text("Review your dates first. Each visit is checked separately when you confirm.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -128,7 +128,14 @@ struct RecurringSetupView: View {
             // Where the screen holds two phone-wide columns: the series on the left, the totals on the right.
             WideColumns {
                 recapHeader.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
-                recapCard.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    Text("If a date is unavailable, the other visits can still be booked.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    recapCard
+                }
+                .disabled(viewModel.state == .confirming)
+                .schedulingSection(.leading, order: 1, spacing: Spacing.s3)
                 recapTotalRow.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
             }
             .wideColumnsMargins()
@@ -141,7 +148,10 @@ struct RecurringSetupView: View {
                     title: "Confirm \(viewModel.bookableCount) bookings",
                     isLoading: viewModel.state == .confirming
                 ) { await viewModel.confirm() }
-                GhostButton(title: "Adjust the series") { viewModel.backToConfigure() }
+                GhostButton(title: viewModel.removedIndices.isEmpty ? "Adjust the series" : "Reset dates and adjust the series") {
+                    viewModel.backToConfigure()
+                }
+                .disabled(viewModel.state == .confirming)
             }
         }
     }
@@ -452,7 +462,7 @@ struct RecurringSetupView: View {
                 }
             }
 
-            Text("We'll find \(viewModel.timeLabel) each week and flag any that's taken.")
+            Text("Availability at \(viewModel.timeLabel) is checked when you confirm.")
                 .font(.system(size: 10.5))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -564,7 +574,7 @@ struct RecurringSetupView: View {
 
     private func occurrenceTileIcon(_ status: RecurringSetupViewModel.OccurrenceStatus) -> PantopusIcon {
         switch status {
-        case .open: .calendarCheck
+        case .open: .clock
         case .conflict: .alertCircle
         case .unavailable: .calendarX
         }
@@ -572,7 +582,7 @@ struct RecurringSetupView: View {
 
     private func occurrenceTileFg(_ status: RecurringSetupViewModel.OccurrenceStatus) -> Color {
         switch status {
-        case .open: Theme.Color.success
+        case .open: Theme.Color.appTextSecondary
         case .conflict: Theme.Color.warning
         case .unavailable: Theme.Color.appTextMuted
         }
@@ -580,7 +590,7 @@ struct RecurringSetupView: View {
 
     private func occurrenceTileBg(_ status: RecurringSetupViewModel.OccurrenceStatus) -> Color {
         switch status {
-        case .open: Theme.Color.successBg
+        case .open: Theme.Color.appSurfaceSunken
         case .conflict: Theme.Color.warningBg
         case .unavailable: Theme.Color.appSurfaceSunken
         }
@@ -599,16 +609,16 @@ struct RecurringSetupView: View {
         switch status {
         case .open:
             HStack(spacing: Spacing.s1) {
-                Icon(.check, size: 10, strokeWidth: 3, color: Theme.Color.success)
-                Text("Open")
+                Icon(.clock, size: 10, strokeWidth: 3, color: Theme.Color.appTextSecondary)
+                Text("Planned")
                     .font(.system(size: 10, weight: .bold))
                     .textCase(.uppercase)
-                    .foregroundStyle(Theme.Color.success)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
             }
             .padding(.horizontal, Spacing.s2)
             .padding(.vertical, 2)
-            .background(Theme.Color.successBg)
-            .overlay(Capsule().stroke(Theme.Color.successLight, lineWidth: 1))
+            .background(Theme.Color.appSurfaceSunken)
+            .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
             .clipShape(Capsule())
         case .conflict:
             HStack(spacing: Spacing.s1) {
@@ -667,25 +677,47 @@ struct RecurringSetupView: View {
     // MARK: - Booked
 
     private func booked(count: Int) -> some View {
-        VStack(spacing: Spacing.s4) {
-            Spacer(minLength: 0)
-            EdgeIconHalo(icon: .checkCircle, tone: .success, size: 84)
-            VStack(spacing: Spacing.s2) {
-                Text("Your series is booked")
-                    .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(Theme.Color.appText)
-                Text("\(count) \(count == 1 ? "session" : "sessions") confirmed. We've sent the details along.")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 250)
+        let complete = count == viewModel.receipt.count
+        let uncertain = viewModel.receipt.contains { $0.outcome == .uncertain }
+        return ScrollView {
+            WideColumns {
+                VStack(spacing: Spacing.s3) {
+                    EdgeIconHalo(icon: complete ? .checkCircle : .clock, tone: complete ? .success : .warning, size: 84)
+                    Text(uncertain ? "Check your calendar" : "\(count) of \(viewModel.receipt.count) booked")
+                        .font(.headline)
+                        .foregroundStyle(Theme.Color.appText)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(uncertain ? "We couldn’t verify every date. Check your bookings before trying again."
+                        : "Only visits marked Booked are confirmed.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    ForEach(viewModel.receipt) { visit in
+                        VStack(alignment: .leading, spacing: Spacing.s1) {
+                            Text(EdgeFormat.dayTime(visit.id, tz: TimeZone.current.identifier) ?? visit.id)
+                                .font(.body)
+                                .foregroundStyle(Theme.Color.appText)
+                            Text(visit.outcome.rawValue)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(visit.outcome == .confirmed ? Theme.Color.success : Theme.Color.appTextSecondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                        Divider()
+                    }
+                }
+                .schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
             }
-            Spacer(minLength: 0)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
-        .padding(.horizontal, Spacing.s5)
-        .centeredClearOfFold()
+        .wideColumnsScreen()
         .safeAreaInset(edge: .bottom) {
-            EdgeDock { PrimaryButton(title: "Done") { dismiss() } }
+            EdgeDock(underTrailingColumn: true) { PrimaryButton(title: "Done") { dismiss() } }
         }
     }
 
