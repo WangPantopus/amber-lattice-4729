@@ -89,11 +89,14 @@ async function taken() {
   });
 }
 
+/** The holds that stand beside a visit's own. `counted`: the visit counts for itself, and a mark of a hold that isn't its own comes on top while its own holds. */
+const tooLate = (b, counted) => [...(counted && b.hold_state === 'placed' && b.proposal?.letting_go?.cents && b.proposal.letting_go.invoice_id !== b.invoice_id ? [b.proposal.letting_go] : []), ...(b.proposal?.late_holds || [])];
+
 /** Homes that reserved and haven't paid, claims that nobody has settled, and extra work, each charge for itself. */
 async function promised() {
   const waiting = rules.COMMITTED.filter((status) => status !== 'paid');
-  const homes = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id, status, price_cents, tax_cents, line_items, proposal, extra, day:crew_day_id(business_user_id)')
-    .or(`status.in.(${waiting.join(',')}),proposal->claim.not.is.null,proposal->walk_unsure.not.is.null,extra->claim.not.is.null,proposal->letting_go->lost.not.is.null`), 'exposure_promised');
+  const homes = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id, status, price_cents, tax_cents, line_items, proposal, extra, hold_state, invoice_id, day:crew_day_id(business_user_id)')
+    .or(`status.in.(${waiting.join(',')}),proposal->claim.not.is.null,proposal->walk_unsure.not.is.null,extra->claim.not.is.null,proposal->letting_go->lost.not.is.null,proposal->late_holds.not.is.null`), 'exposure_promised');
   return homes.flatMap((b) => {
     const of = (more) => ({ booking_id: b.id, day_id: b.crew_day_id, business_user_id: b.day?.business_user_id || null, ...more });
     const committed = waiting.includes(b.status);
@@ -102,7 +105,9 @@ async function promised() {
     const open = (one, why) => ({ claim: { waits_for_bank: one.state === 'asking', since: one.since }, why: one.state === 'asking' ? 'The bank hasn\'t said yet whether it holds anything' : why });
     return [...(committed ? [of({ key: `home:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, why: 'Reserved, not paid' })]
       : claim ? [of({ key: `home:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, ...open(claim, 'Is reserving right now') })]
-        : b.proposal?.letting_go?.lost ? [of({ key: `home:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, why: 'Its hold was lost, and the bank hasn\'t said yet that nothing was taken' })] : []),
+        : b.proposal?.letting_go?.lost ? [of({ key: `home:${b.id}`, kind: 'visit', cents: b.proposal.letting_go.cents ?? rules.basePart(b).price_cents, why: 'Its hold was lost, and the bank hasn\'t said yet that nothing was taken' })] : []),
+    // Given by the bank when the visit couldn't take it any more: beside what the visit itself promises, until the bank has said that it is gone.
+    ...tooLate(b, committed || claim).map((one) => of({ key: `late:${one.invoice_id}`, kind: 'visit', cents: one.cents, why: 'A hold that came too late, and the bank hasn\'t said yet that it is gone' })),
     ...(committed ? rules.extraHolds(b).map((hold) => of({ key: `extra:${hold.id}`, kind: 'extra', cents: hold.amount_cents, why: 'Extra work, not paid' })) : []),
     ...(adding ? [of({ key: `extra:${b.extra.id}`, kind: 'extra', cents: b.extra.amount_cents, ...open(adding, 'Extra work is being approved right now') })] : [])];
   });
