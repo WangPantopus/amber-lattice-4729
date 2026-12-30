@@ -237,14 +237,14 @@ async function lookAfter(watch, changes, clock) {
   }
 }
 
-/** The same for the ones on an exact item: a page of them, whose items are read together. */
+/** The same for the ones on an exact item: a page of them, whose items and shops are read together. */
 async function pageOfExact(page) {
   const exactWatches = require('./exactWatches');
-  const items = await exactWatches.itemsOf(page);
+  const facts = await exactWatches.factsOf(page);
   return async (read, clock) => {
     const watch = await settled(read);
     if (!watch || hasEnded(watch, clock())) return false;
-    return exactWatches.tell(watch, items.get(watch.filters.exact.item), clock);
+    return exactWatches.tell(watch, facts(watch), clock);
   };
 }
 
