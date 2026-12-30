@@ -420,8 +420,12 @@ public enum GigsEndpoints {
     /// `running_late` (+ optional `eta_minutes` 1–480, `note`). Only
     /// while the gig is `assigned` and not yet started. Route
     /// `backend/routes/gigs.js:5840`.
-    public static func workerAck(gigId: String, body: WorkerAckBody) -> Endpoint {
-        Endpoint(method: .post, path: "/api/gigs/\(gigId)/worker-ack", body: body)
+    public static func workerAck(
+        gigId: String,
+        body: WorkerAckBody,
+        dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil
+    ) -> Endpoint {
+        Endpoint(method: .post, path: "/api/gigs/\(gigId)/worker-ack", body: body, dispatchGuard: dispatchGuard)
     }
 
     /// `POST /api/gigs/:gigId/start` — the **assigned worker** starts
@@ -651,8 +655,10 @@ public struct WorkerAckBody: Encodable, Sendable {
     public let status: String
     public let etaMinutes: Int?
     public let note: String?
+    public let expectedAssignment: Assignment?
 
-    public init(status: String = "starting_now", etaMinutes: Int? = nil, note: String? = nil) {
+    public init(status: String = "starting_now", etaMinutes: Int? = nil, note: String? = nil, expectedAssignment: Assignment? = nil) {
+        self.expectedAssignment = expectedAssignment
         self.status = status
         self.etaMinutes = etaMinutes
         self.note = note
@@ -661,6 +667,37 @@ public struct WorkerAckBody: Encodable, Sendable {
     enum CodingKeys: String, CodingKey {
         case status, note
         case etaMinutes = "eta_minutes"
+        case expectedAssignment = "expected_assignment"
+    }
+
+    /// Preserve fractional seconds and offsets. A missing value is an explicit null, including on the first update.
+    public struct Assignment: Encodable, Equatable, Sendable {
+        let acceptedAt: String?
+        let scheduledStart: String?
+        let status: String?
+        let updatedAt: String?
+
+        init(_ gig: GigDTO) {
+            acceptedAt = gig.acceptedAt
+            scheduledStart = gig.scheduledStart
+            status = gig.workerAckStatus
+            updatedAt = gig.workerAckUpdatedAt
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case acceptedAt = "accepted_at"
+            case scheduledStart = "scheduled_start"
+            case status = "worker_ack_status"
+            case updatedAt = "worker_ack_updated_at"
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var values = encoder.container(keyedBy: CodingKeys.self)
+            try values.encode(acceptedAt, forKey: .acceptedAt)
+            try values.encode(scheduledStart, forKey: .scheduledStart)
+            try values.encode(status, forKey: .status)
+            try values.encode(updatedAt, forKey: .updatedAt)
+        }
     }
 }
 

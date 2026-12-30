@@ -27,7 +27,8 @@ const { CrewDayError } = rules;
 const RULES = { minutes: true, calendar: true, asked: false };
 /** While the pilot runs, a crew that takes part in it: one team. */
 const inPilot = (businessUserId) => RULES.minutes && require('./switches').RULES.in_pilot && pilot.takesPart(businessUserId);
-const keyOf = (job) => `${job.id}:${job.start}-${job.end}`;
+// Homes that moved to the same hours are one job, known as long as one of those that were there stands.
+const keysOf = (job) => (job.ids || [job.id]).map((id) => `${id}:${job.start}-${job.end}`);
 const nowOf = (day) => day?.pilot?.places || {};
 /** Places for somebody new, given how many homes have one. */
 const leftOf = (day, committed) => (nowOf(day).none ? 0 : Math.max(0, day.capacity - committed));
@@ -70,7 +71,7 @@ async function atOpening(day, { asSent = false } = {}) {
     return {};
   }
   const jobs = await jobsOf(day);
-  if (!inPilot(day.business_user_id)) return { places: { known: jobs.map(keyOf) } };
+  if (!inPilot(day.business_user_id)) return { places: { known: jobs.flatMap(keysOf) } };
   const fits = fitting(day, jobs);
   // An offer that a home chose already: it opens with what it said, and the number goes down by itself.
   if (day.capacity > fits && !asSent) throw new CrewDayError(422, 'VALIDATION', `${fits ? `Only ${homes(fits)} of ${day.minutes_per_home} minutes ${fits === 1 ? 'fits' : 'fit'} that day.` : `No home of ${day.minutes_per_home} minutes fits that day.`}${because(jobs)}`, { field: 'capacity' });
@@ -85,8 +86,8 @@ async function worked(day) {
   const [jobs, rows] = await Promise.all([jobsOf(day), store.bookingsByDay([day.id]).then((all) => (all.get(String(day.id)) || []).filter((b) => rules.COMMITTED.includes(b.status)))]);
   const was = nowOf(day);
   // A day from before this was kept: what stands on the calendar now was there.
-  const known = was.known || (pilot.binds(day) ? [] : jobs.map(keyOf));
-  const later = jobs.filter((job) => !known.includes(keyOf(job)));
+  const known = was.known || (pilot.binds(day) ? [] : jobs.flatMap(keysOf));
+  const later = jobs.filter((job) => !keysOf(job).some((key) => known.includes(key)));
   const wanted = was.wanted || day.capacity;
   const [here, away] = [rows.filter((b) => b.service_date === day.service_date), rows.filter((b) => b.service_date !== day.service_date)];
   // A home that moved to another date keeps its place in the count, and takes no time here.
