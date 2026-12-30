@@ -12,6 +12,8 @@ import UIKit
 struct CrewDayCover: Hashable {
     static let least: CGFloat = 0.02
     static let middle = CrewDayCover(x: 0.4, y: 0.4, w: 0.2, h: 0.2)
+    /// Points on the screen.
+    static let finger: CGFloat = 24
 
     var x: CGFloat
     var y: CGFloat
@@ -33,14 +35,15 @@ struct CrewDayCover: Hashable {
         CGRect(x: x * size.width, y: y * size.height, width: w * size.width, height: h * size.height)
     }
 
-    /// The box between two points of a photo drawn at `size`; nil for a tap, which is none.
-    static func between(_ first: CGPoint, _ last: CGPoint, in size: CGSize) -> CrewDayCover? {
-        guard size.width > 0, size.height > 0 else { return nil }
-        let part = { (value: CGFloat, whole: CGFloat) in min(1, max(0, value / whole)) }
-        let (left, right) = (part(min(first.x, last.x), size.width), part(max(first.x, last.x), size.width))
-        let (top, bottom) = (part(min(first.y, last.y), size.height), part(max(first.y, last.y), size.height))
-        guard right - left >= least || bottom - top >= least else { return nil }
-        return CrewDayCover(x: left, y: top, w: right - left, h: bottom - top).changed()
+    /// The box around a finger's way over a photo drawn at `size`, never thinner than the finger. Nil for a tap, which is none.
+    static func around(_ way: CGRect, in size: CGSize) -> CrewDayCover? {
+        guard size.width > 0, size.height > 0, max(way.width, way.height) >= 8 else { return nil }
+        let wide = way.insetBy(dx: min(0, (way.width - finger) / 2), dy: min(0, (way.height - finger) / 2))
+        let box = wide.intersection(CGRect(origin: .zero, size: size))
+        guard !box.isNull, box.width > 0, box.height > 0 else { return nil }
+        return CrewDayCover(
+            x: box.minX / size.width, y: box.minY / size.height, w: box.width / size.width, h: box.height / size.height
+        ).changed()
     }
 
     /// The photo as it is seen, with its boxes, as a new picture. Nil when this phone couldn't make it.

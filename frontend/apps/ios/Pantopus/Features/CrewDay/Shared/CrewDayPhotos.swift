@@ -44,10 +44,18 @@ final class CrewDayPhotoTray {
     private(set) var isSending = false
     var isReceiving = false
     private(set) var problem: String?
+    /// One of the last ones picked couldn't be read, and isn't among those that wait.
+    private(set) var isUnread = false
+    static let unread = "One picture couldn't be read, so it isn't here."
+    /// Has the server delete one that went up and isn't wanted any more.
+    private let forget: (@MainActor (String) async -> Void)?
 
     init(place: CrewDayPhotoPlace, most: Int, kept: [CrewDayPhotoDTO] = []) {
         self.most = most
         store = { try await MultipartUploader.shared.uploadCrewDayPhoto($0, to: place) }
+        forget = { path in
+            _ = try? await APIClient.shared.request(CrewDayEndpoints.leftOut(path, of: place), as: EmptyResponse.self)
+        }
         photos = kept.map { Photo(path: $0.path, url: $0.url) }
     }
 
@@ -55,6 +63,7 @@ final class CrewDayPhotoTray {
     init(most: Int, kept: [Photo], store: @escaping @MainActor (Data) async throws -> String) {
         self.most = most
         self.store = store
+        forget = nil
         photos = kept
     }
 
@@ -84,11 +93,11 @@ final class CrewDayPhotoTray {
     func read(_ count: Int, isJustTaken: Bool = false, _ read: (Int) async -> Data?) async {
         guard !isMoving, count > 0 else { return }
         isReading = true
-        problem = nil
+        (problem, isUnread) = (nil, false)
         defer { isReading = false }
         for index in 0..<min(count, room) {
             guard let data = await read(index), let jpeg = PlanPhotoPrep.jpeg(from: data), let preview = UIImage(data: jpeg) else {
-                problem = "That picture couldn't be read."
+                isUnread = true
                 continue
             }
             waiting.append(Waiting(jpeg: jpeg, preview: preview, takenAt: isJustTaken ? Date() : Self.takenAt(data)))
@@ -133,7 +142,8 @@ final class CrewDayPhotoTray {
             } catch {
                 photos.removeAll { $0.id == photo.id }
                 waiting.insert(next, at: 0)
-                problem = error is NoRoom ? "This device has no room left for the photo." : CrewDayErrors.message(error)
+                let why = error is NoRoom ? "This device has no room left for it." : CrewDayErrors.message(error)
+                problem = (waiting.count == 1 ? "1 photo wasn't added. " : "\(waiting.count) photos weren't added. ") + why
                 break
             }
         }
@@ -157,6 +167,9 @@ final class CrewDayPhotoTray {
 
     func remove(_ photo: Photo) {
         photos.removeAll { $0.id == photo.id }
+        // It stays while something of the visit still names it.
+        guard let path = photo.path, let forget else { return }
+        Task { await forget(path) }
     }
 }
 
@@ -168,6 +181,7 @@ struct CrewDayPhotoPicker: View {
     var tag: String?
     /// The tray changed by the person's hand, once a photo is up or gone.
     var onChange: (@MainActor () -> Void)?
+    @Environment(\.appSceneID) private var sceneID
     @State private var picked: [PhotosPickerItem] = []
     @State private var takesPhoto = false
     /// Also while it goes away.
@@ -186,6 +200,8 @@ struct CrewDayPhotoPicker: View {
                     ForEach(Array(tray.photos.enumerated()), id: \.element.id) { index, photo in tile(photo, number: index + 1) }
                 }
             }
+            // Above the button that looks at them again: under it, it could stand behind the tab bar.
+            CrewDayProblemNote(text: tray.problem ?? (tray.isUnread && tray.waiting.isEmpty ? CrewDayPhotoTray.unread : nil))
             if !tray.waiting.isEmpty, !tray.isMoving {
                 // The page to look at them closed, or one couldn't go up.
                 CrewDayIconButton(
@@ -211,15 +227,13 @@ struct CrewDayPhotoPicker: View {
                 }
                 .disabled(tray.isMoving)
             }
-            CrewDayProblemNote(text: tray.problem)
         }
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
             Task {
                 await tray.read(items.count) { try? await items[$0].loadTransferable(type: Data.self) }
                 picked = []
-                // The system's own page to pick from has to be gone first.
-                try? await Task.sleep(for: .milliseconds(500))
+                await pickerIsGone()
                 look()
             }
         }
@@ -254,6 +268,20 @@ struct CrewDayPhotoPicker: View {
                 looks = false
             }
             .sheetLeavesScreenColumn()
+        }
+    }
+
+    /// A page that opens while the system's own page to pick from still goes away gets no margins, and lies under the clock.
+    private func pickerIsGone() async {
+        for _ in 0..<50 {
+            var page = sceneID.flatMap(AppScenes.scene(withID:))?.keyWindow?.rootViewController
+            var isLeaving = false
+            while let now = page {
+                isLeaving = isLeaving || now.isBeingDismissed
+                page = now.presentedViewController
+            }
+            if !isLeaving { return }
+            try? await Task.sleep(for: .milliseconds(100))
         }
     }
 

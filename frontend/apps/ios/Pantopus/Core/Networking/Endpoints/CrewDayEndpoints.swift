@@ -298,6 +298,16 @@ enum CrewDayEndpoints {
         Endpoint(method: .put, path: "\(visit(id))/photos", body: ["photo_paths": paths])
     }
 
+    /// `POST /visits/:id/uploads/left-out`, or a crew's `/homes/:id/…`: a photo that isn't wanted any more goes from the
+    /// storage, unless something of the visit still names it a while later.
+    static func leftOut(_ path: String, of place: CrewDayPhotoPlace) -> Endpoint {
+        let whose = switch place {
+        case let .price(id), let .report(id): visit(id)
+        case let .work(id), let .extra(id), let .answer(id): "\(base)/homes/\(id)"
+        }
+        return Endpoint(method: .post, path: "\(whose)/uploads/left-out", body: ["path": path])
+    }
+
     /// `POST /visits/:id/reminder`: one reminder, in half a year or a year. Route `backend/routes/crewDays.js`.
     static func remind(visit id: String, isOn: Bool, months: Int) -> Endpoint {
         Endpoint(method: .post, path: "\(visit(id))/reminder", body: Remind(on: isOn, months: months))
