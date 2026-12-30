@@ -211,11 +211,11 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
                       {booking && item.booking?.on && <span className="text-emerald-700"> · Booked online{item.booking.pay_text && <span className="hidden sm:inline">, {item.booking.pay_text}</span>}</span>}
                     </div>
                     {item.batch && <div className={`text-xs ${item.batch.state === 'open' ? 'text-app-strong' : 'text-app-muted'}`} data-testid={`batch-line-${item.id}`}>
-                      Batch · {item.batch.pickup_line} · {item.batch.state === 'off' ? 'taken back' : item.batch.order_line}</div>}
+                      <span className="block">Batch: {item.batch.pickup_line}</span><span className="block">{item.batch.state === 'off' ? 'Orders stopped' : item.batch.order_line}</span></div>}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
                     {price && <span className="text-sm font-semibold text-app-strong">{price}</span>}
-                    {!picking && !archived.shown && stock && item.is_orderable && (
+                    {!picking && !archived.shown && stock && item.is_orderable && (!item.batch || item.batch.state === 'open') && (
                       <StockSwitch item={item} busy={stock.saving === item.id} onToggle={(inStock) => {
                         // A batch is so many: back in stock, it asks how many.
                         if (inStock && onBatch && item.batch?.state === 'open' && !((item.stock_quantity ?? 0) > 0)) onBatch(item);
