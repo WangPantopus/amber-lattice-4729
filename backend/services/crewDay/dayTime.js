@@ -59,7 +59,8 @@ function stretches(blocks, opens, closes) {
 }
 
 /** What booking really does for a home that comes now: by the places and the closing time, never by the minutes. */
-function newHomes(day, { taking, places, longest }) {
+function newHomes(day, { taking, places, longest, joining = null }) {
+  if (joining !== null) return { new_homes_text: joining ? 'Can join today' : 'No visit fits any more', note: null };
   if (!taking) return { new_homes_text: 'Booking is closed', note: null };
   if (!places) return { new_homes_text: 'Offered the waitlist', note: 'This day is full.' };
   const note = longest >= day.minutes_per_home ? null
@@ -71,7 +72,7 @@ function newHomes(day, { taking, places, longest }) {
  * `rows`: the homes on the route that date, in its order. Answers { time, homes }: `time` for the route, `homes` a map of
  * { minutes, about_text } by booking. Both empty when the crew never said how long a home takes.
  */
-function routeTime(date, rows, day, { taking, places, shortText = null, nowMs = Date.now() }) {
+function routeTime(date, rows, day, { taking, places, joining = null, shortText = null, nowMs = Date.now() }) {
   if (!day.minutes_per_home) return { time: null, homes: new Map() };
   const own = date === day.service_date;
   const windows = [...(own ? [day] : []), ...rows];
@@ -94,10 +95,31 @@ function routeTime(date, rows, day, { taking, places, shortText = null, nowMs = 
       spans: spans.map((s) => ({ kind: s.kind, home_id: s.home_id || null, label: s.label || null, minutes: s.to - s.from, from_text: clock(s.from) })),
       free_minutes: free, free_text: said(free), short_text: short,
       cards_text: `${rows.filter((b) => b.hold_state === 'placed' || rules.workDone(b)).length} of ${rows.length}`,
-      ...(own ? newHomes(day, { taking: taking && !over, places, longest: short ? 0 : Math.max(0, ...ahead) }) : { new_homes_text: null, note: null }),
+      ...(own ? newHomes(day, { joining: over ? null : joining, taking: taking && !over, places, longest: short ? 0 : Math.max(0, ...ahead) }) : { new_homes_text: null, note: null }),
     },
     homes: new Map(stops.map((s) => [s.b.id, { minutes: planned(s.b, day), about_text: s.done || s.begun || s.b.status === 'on_the_way' || over ? null : `About ${clock(Math.round(s.from / 5) * 5)}` }])),
   };
 }
 
-module.exports = { routeTime, agreedMinutes, toldAt };
+/**
+ * What is left of a day once everything on `rows` is done: [{ from, minutes }] after the last stop and between the crew's other
+ * jobs, `from` as an instant. A stop that runs over takes its time from here, as it will on the road.
+ */
+function stretchesAfter(date, rows, day, nowMs = Date.now()) {
+  const local = DateTime.fromMillis(nowMs, { zone: day.timezone });
+  const now = local.hour * 60 + local.minute;
+  const closes = minutesOf(rules.hhmm(day.window_end));
+  const busy = (day.busy || []).map((job) => ({ from: minutesOf(rules.hhmm(job.start)), to: minutesOf(rules.hhmm(job.end)) })).sort((a, b) => a.from - b.from);
+  const stops = layout(rows.slice().sort((a, b) => (a.route_position ?? 1e6) - (b.route_position ?? 1e6) || String(a.created_at).localeCompare(String(b.created_at))), day, busy, now);
+  let at = Math.max(now, minutesOf(rules.hhmm(day.window_start)), ...stops.filter((s) => !s.done).map((s) => s.to));
+  const out = [];
+  for (const job of [...busy, { from: closes, to: closes }]) {
+    if (job.from > at) out.push({ at, minutes: Math.min(job.from, closes) - at });
+    at = Math.max(at, job.to);
+    if (at >= closes) break;
+  }
+  const midnight = DateTime.fromISO(date, { zone: day.timezone });
+  return out.filter((one) => one.minutes > 0).map((one) => ({ from: midnight.set({ hour: Math.floor(one.at / 60), minute: one.at % 60 }).toMillis(), minutes: one.minutes }));
+}
+
+module.exports = { stretchesAfter, routeTime, agreedMinutes, toldAt };

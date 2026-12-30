@@ -75,8 +75,7 @@ router.get('/items/search', verifyToken, searchLimiter, async (req, res) => {
     });
     // With each shop its mark for this person (saleOrigin): it goes back with an order, so the answer is theirs alone.
     res.set('Cache-Control', 'private, no-store');
-    return res.json({ ...found, items: found.items.map((item) => ({ ...item, business: { ...item.business,
-      origin_mark: saleOrigin.markFor({ businessId: item.business.id, channel: 'search', userId, locationId: item.business.location?.id }) } })) });
+    return res.json({ ...found, items: saleOrigin.marked(found.items, { channel: 'search', userId }) });
   } catch (err) {
     if (err?.code === 'BLOCK_CHECK_UNAVAILABLE' || err?.statusCode === 503 || err?.status === 503) {
       return res.status(503).json({ error: "We couldn't search right now. Please try again.", code: 'UNAVAILABLE' });

@@ -85,6 +85,7 @@ internal fun CrewDayHomeSheet(
                 viewModel::cantGetIn,
             )
         in CASE_SHEETS -> CaseSheet(step, home, viewModel, working, problem, onClose)
+        in ASK_SHEETS -> AskSheet(step, home, viewModel, working, problem, onClose)
         in STOP_SHEETS -> StopWorkSheet(step, home, viewModel, working, problem, onClose)
         "new_time" ->
             CrewDaySheet("Offer another time", onClose, "crewDay.newTime") {

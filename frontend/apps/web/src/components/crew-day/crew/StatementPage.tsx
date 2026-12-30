@@ -23,9 +23,9 @@ function HomeRows({ home }: { home: Home }) {
     <Rows rows={[
       { label: home.counted ? 'They paid' : 'They pay', value: dollars(home.paid_cents) },
       ...(home.refunded_cents ? [{ label: 'Went back', value: dollars(-home.refunded_cents) }] : []),
-      ...(home.fee_cents ? [{ label: <>Pantopus fee{home.basis_text && <span className="block text-[0.8125rem]">{home.basis_text}</span>}</>, value: dollars(-home.fee_cents), wide: true }] : []),
+      ...(home.fee_cents ? [{ label: 'Pantopus fee', value: dollars(-home.fee_cents) }] : []),
       ...(home.card_fee_cents ? [{ label: 'Card fee', value: dollars(-home.card_fee_cents) }] : []),
-      { label: net, value: dollars(home.net_cents), strong: true },
+      { label: <>{net}{home.basis_text && <span className="block text-[0.8125rem] font-normal leading-5">{home.basis_text}</span>}</>, value: dollars(home.net_cents), strong: true, wide: true },
     ]} />
   );
 }
@@ -72,6 +72,7 @@ export default function StatementPage({ businessId, dayId }: { businessId: strin
               <h2 className="text-sm font-semibold text-white/85">{state.title}</h2>
               <p className="mt-0.5 text-[2.25rem] font-bold leading-none tabular-nums tracking-tight">{dollars(state.amount_cents)}</p>
               <p className="mt-2 text-sm leading-5 text-white/85">{state.text}</p>
+              {now.payout_note && <p className="mt-2 text-sm font-medium leading-5 text-white">{now.payout_note}</p>}
             </section>
             {delayed && <StateCard tone="warn" title={delayed.text}><div className="flex flex-wrap gap-2">{delayed.homes.map((id) => <Link key={id} href={`${dayHref}?home=${id}`} className={`${secondaryButton} !w-auto`}>Open {homes.find((home) => home.id === id)?.label ?? 'the home'}</Link>)}</div></StateCard>}
             <Card title="Every dollar">
@@ -89,6 +90,7 @@ export default function StatementPage({ businessId, dayId }: { businessId: strin
               </li>))}</ul></Card>
             <div className="space-y-2.5">
               <a href={crewDays.statementCsvPath(dayId)} download className={state.key === 'estimate' ? secondaryButton : crewButton}><Download className="h-4 w-4" aria-hidden />Download as a spreadsheet</a>
+              <Link href={`/app/businesses/${businessId}/crew-days/results?day=${dayId}`} className={secondaryButton}>What&apos;s left after your costs</Link>
               <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className={`${quietButton} -ml-3`}>Fees and payouts</Link>
             </div>
           </div>
