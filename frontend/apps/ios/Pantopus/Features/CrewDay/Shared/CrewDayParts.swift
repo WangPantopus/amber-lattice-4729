@@ -58,6 +58,12 @@ enum CrewDayErrors {
         MoneyErrorBody.from(error)?.code
     }
 
+    /// The step the server names as the way on, where a refusal has one.
+    static func next(_ error: any Error) -> String? {
+        struct Body: Decodable { let next: String? }
+        return MoneyErrorBody.rawBody(of: error).flatMap { try? JSONDecoder().decode(Body.self, from: Data($0.utf8)) }?.next
+    }
+
     static func isGone(_ error: any Error) -> Bool {
         if case .notFound = error as? APIError { return true }
         return false

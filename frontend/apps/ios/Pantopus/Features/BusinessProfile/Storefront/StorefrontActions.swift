@@ -23,9 +23,9 @@ struct StorefrontActions {
     /// What that took from further down the menu than the page has.
     var further: [StorefrontItem] = []
 
-    /// Tapping the item opens its sheet.
+    /// Tapping the item opens its sheet; one that is sold out can be watched there.
     func opens(_ item: StorefrontItem) -> Bool {
-        item.canOrder && item.inStock && canBuy
+        item.canOrder && canBuy
     }
 }
 
