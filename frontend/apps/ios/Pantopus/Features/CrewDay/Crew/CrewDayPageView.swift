@@ -304,7 +304,8 @@ struct CrewDayPageView: View {
     }
 
     private func factRows(_ day: CrewDayDetailDTO) -> [CrewDayRows.Row] {
-        var rows: [CrewDayRows.Row] = [.init(label: "Spots", value: "\(day.card.committed) of \(day.capacity) filled")]
+        let spots = "\(day.card.committed) of \(day.capacity) filled"
+        var rows = [CrewDayRows.Row(label: "Spots", value: spots, under: day.form.places?.text)]
         // Not of a day that was called off, nor of one that isn't sure yet.
         if day.status != "cancelled", !["called_off", "unsure"].contains(day.card.state.key) { rows.append(.init(
             label: "Goes ahead",

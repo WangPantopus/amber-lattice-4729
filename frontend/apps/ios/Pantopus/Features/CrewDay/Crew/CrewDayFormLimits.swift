@@ -19,6 +19,16 @@ extension CrewDayFormModel {
         limits.map { "For now, Crew Days run \($0.daysText), \($0.hoursText), up to \($0.maxRadiusM) meters from the street." }
     }
 
+    /// In the pilot a day and an offer need the minutes one home takes: no more homes are taken than fit.
+    var asksMinutes: Bool {
+        limits != nil && can("minutes_per_home")
+    }
+
+    /// The minutes stand in the form and are sent. Outside the pilot only beside other work.
+    var saysMinutes: Bool {
+        draft.hasOtherWork || asksMinutes
+    }
+
     /// A blank day starts on the hours it may have.
     func startInsideHours(_ pilot: CrewDayPilotDTO?) {
         guard let pilot, pilot.isOn, pilot.takesPart else { return }
