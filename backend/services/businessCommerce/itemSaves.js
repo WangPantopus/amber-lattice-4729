@@ -1,0 +1,80 @@
+'use strict';
+
+/**
+ * Writing an item's options without losing what the shop said meanwhile. "Sold out" on one size is a mark on the option itself, in the same JSON that the
+ * item's form, a register's sync and an import write whole. Read, changed and written back, a mark set in between would be gone. So each of these writes
+ * only if the item is still as it was read (`updated_at`), and else reads it again and keeps what it finds then.
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const storefront = require('./storefront');
+
+const TABLE = 'BusinessCatalogItem';
+const TRIES = 8;
+const AT_ONCE = 8;
+
+/**
+ * Reads the item, asks `write` what to change, and writes that if nobody changed the item in between; else once more.
+ * `write(row)`: the columns to write, or null for nothing. `seen`: the row where it was read already (with `updated_at`).
+ * Answers { data, error } as an update does: `data` null when the item isn't there; `error.code` 'ITEM_BUSY' when somebody else was faster each time.
+ */
+async function saveUnchanged({ businessUserId, itemId, columns, write, seen = null, select = '*' }) {
+  for (let tries = 0; tries < TRIES; tries += 1) {
+    let row = tries === 0 ? seen : null;
+    if (!row) {
+      // eslint-disable-next-line no-await-in-loop -- again only when somebody changed the item in between
+      const read = await supabaseAdmin.from(TABLE).select(`${columns}, updated_at`).eq('id', itemId).eq('business_user_id', businessUserId).maybeSingle();
+      if (read.error || !read.data) return { data: null, error: read.error || null };
+      row = read.data;
+    }
+    const change = write(row);
+    if (!change) return { data: row, error: null, unchanged: true };
+    // eslint-disable-next-line no-await-in-loop
+    const saved = await supabaseAdmin.from(TABLE).update({ ...change, updated_at: new Date().toISOString() })
+      .eq('id', itemId).eq('business_user_id', businessUserId).eq('updated_at', row.updated_at).select(select).maybeSingle();
+    if (saved.error || saved.data) return saved;
+  }
+  return { data: null, error: { code: 'ITEM_BUSY', message: 'The item was changed each time in between' } };
+}
+
+/** The item's form: `body` as it was checked against `stored`. Only a form that sends options needs the care; any other is written as it is. */
+async function saveForm(businessUserId, itemId, body, stored) {
+  const fields = (row) => ({ ...body, ...storefront.itemWrites(body, row) });
+  if (body.modifiers === undefined) {
+    return supabaseAdmin.from(TABLE).update({ ...fields(stored), updated_at: new Date().toISOString() })
+      .eq('id', itemId).eq('business_user_id', businessUserId).select().maybeSingle();
+  }
+  return saveUnchanged({ businessUserId, itemId, columns: 'modifiers', write: fields, seen: stored?.updated_at ? stored : null });
+}
+
+/** The options a register sends for an item, with the shop's own marks. Answers whether anything was written; throws when it couldn't be. */
+async function saveRegisterOptions(businessUserId, itemId, options, same) {
+  const { error, unchanged } = await saveUnchanged({ businessUserId, itemId, columns: 'modifiers', select: 'id',
+    write: (row) => { const next = storefront.keepSoldOut(options, row.modifiers); return same(row.modifiers, next) ? null : { modifiers: next }; } });
+  if (error) throw new Error(error.message);
+  return !unchanged;
+}
+
+/** An import's rows: new items as they are, and those that are here already one by one, with the batch and the marks they have by then. Throws when one couldn't be written. */
+async function saveImported(businessUserId, rows) {
+  const { readByIds } = require('../businessMoney/shared');
+  const batches = require('./batch');
+  const there = new Set((await readByIds(rows.map(({ id }) => id), (some) => supabaseAdmin.from(TABLE).select('id').in('id', some))).map(({ id }) => id));
+  const fresh = rows.filter(({ id }) => !there.has(id));
+  if (fresh.length) {
+    const { error } = await supabaseAdmin.from(TABLE).upsert(fresh, { onConflict: 'id' });
+    if (error) throw error;
+  }
+  const known = rows.filter(({ id }) => there.has(id));
+  for (let i = 0; i < known.length; i += AT_ONCE) {
+    // eslint-disable-next-line no-await-in-loop -- a few at a time
+    await Promise.all(known.slice(i, i + AT_ONCE).map(async ({ id, business_user_id: _own, updated_at: _at, ...row }) => {
+      const { data, error } = await saveUnchanged({ businessUserId, itemId: id, columns: 'details, modifiers', select: 'id',
+        write: (now) => ({ ...row, modifiers: storefront.keepSoldOut(row.modifiers, now.modifiers), details: batches.ownDetails(row.details, now.details) }) });
+      if (error) throw error;
+      if (!data) throw new Error('An item of this import is gone');
+    }));
+  }
+}
+
+module.exports = { saveForm, saveRegisterOptions, saveImported };

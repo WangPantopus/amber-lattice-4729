@@ -357,16 +357,19 @@ class CrewDayVisitViewModel
             viewModelScope.launch { (repository.homeSave(id) as? NetworkResult.Success)?.let { _homeSave.value = it.data } }
         }
 
-        fun saveToHome(showPrice: Boolean) =
-            step(HOME_SAVE, "Saved to your home.") {
-                when (val saved = repository.saveToHome(id, showPrice)) {
-                    is NetworkResult.Success -> {
-                        _homeSave.value = saved.data
-                        repository.visit(id)
-                    }
-                    is NetworkResult.Failure -> saved
+        /** [read]: what stood on the sheet. When somebody else can read it by now, or the price changed, it is read again first. */
+        fun saveToHome(
+            read: CrewDayHomeSaveDto,
+            showPrice: Boolean,
+        ) = step(HOME_SAVE, "Saved to your home.") {
+            when (val saved = repository.saveToHome(id, showPrice, read.shown)) {
+                is NetworkResult.Success -> {
+                    _homeSave.value = saved.data
+                    repository.visit(id)
                 }
+                is NetworkResult.Failure -> saved.also { readHomeSave() }
             }
+        }
 
         fun remind(on: Boolean) = step("remind") { repository.remindNextSeason(id, on) }
 

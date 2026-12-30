@@ -1556,7 +1556,7 @@ const lowStock = (item) => item.track_inventory === true && Number.isSafeInteger
 async function quickOptionToggle(businessUserId, itemId, { option, in_stock: here }, actorId) {
   const { group_id: groupId, option_id: optionId } = option || {};
   if (typeof groupId !== 'string' || typeof optionId !== 'string') throw invalid('option', 'Choose which one is sold out.');
-  for (let tries = 0; tries < 4; tries += 1) {
+  for (let tries = 0; tries < 8; tries += 1) {
     // eslint-disable-next-line no-await-in-loop -- again only when somebody changed the item in between
     const { data: item, error } = await supabaseAdmin.from('BusinessCatalogItem').select(STOCK_COLUMNS)
       .eq('id', itemId).eq('business_user_id', businessUserId).neq('status', 'archived').maybeSingle();
@@ -1592,7 +1592,7 @@ async function quickOptionToggle(businessUserId, itemId, { option, in_stock: her
  * The one-tap sold out / back in stock switch of the order screen (addendum O8). Answers the item as the team sees it. With `option`
  * ({ group_id, option_id }), one of its options instead of the whole item.
  */
-async function quickStockToggle(businessUserId, itemId, body, actorId) {
+async function quickStockToggle(businessUserId, itemId, body, actorId, tries = 0) {
   if (!UUID.test(String(itemId || ''))) throw notFound();
   if (typeof body?.in_stock !== 'boolean') throw invalid('in_stock', 'Choose in stock or sold out.');
   if (body.option) return quickOptionToggle(businessUserId, itemId, body, actorId);
@@ -1602,7 +1602,7 @@ async function quickStockToggle(businessUserId, itemId, body, actorId) {
     throw invalid('stock_quantity', 'Enter how many you have, 0 to 100,000.');
   }
   const { data: item, error } = await supabaseAdmin.from('BusinessCatalogItem')
-    .select('id, track_inventory, stock_quantity, in_stock, modifiers, details').eq('id', itemId).eq('business_user_id', businessUserId).neq('status', 'archived').maybeSingle();
+    .select('id, track_inventory, stock_quantity, in_stock, modifiers, details, updated_at').eq('id', itemId).eq('business_user_id', businessUserId).neq('status', 'archived').maybeSingle();
   if (error) throw unavailable();
   if (!item) throw notFound();
   // A batch is so many: back in stock, somebody has to say how many.
@@ -1617,9 +1617,11 @@ async function quickStockToggle(businessUserId, itemId, body, actorId) {
   if (body.in_stock && nothingToChoose(item.modifiers)) {
     next.modifiers = item.modifiers.map((group) => (nothingToChoose([group]) ? { ...group, options: group.options.map(({ sold_out: _was, ...one }) => one) } : group));
   }
-  const { data: saved, error: saveError } = await supabaseAdmin.from('BusinessCatalogItem').update(next)
-    .eq('id', itemId).eq('business_user_id', businessUserId)
-    .select(STOCK_COLUMNS).maybeSingle();
+  let write = supabaseAdmin.from('BusinessCatalogItem').update(next).eq('id', itemId).eq('business_user_id', businessUserId);
+  // Its options are written with it only as they were read: a size somebody marked in between is looked at again.
+  if (next.modifiers) write = write.eq('updated_at', item.updated_at);
+  const { data: saved, error: saveError } = await write.select(STOCK_COLUMNS).maybeSingle();
+  if (!saveError && !saved && next.modifiers && tries < 5) return quickStockToggle(businessUserId, itemId, body, actorId, tries + 1);
   if (saveError || !saved) throw unavailable("We couldn't save that. Please try again.");
   await require('../businessActing').audit({ businessUserId, actorUserId: actorId, action: saved.in_stock ? 'catalog.back_in_stock' : 'catalog.sold_out',
     targetType: 'BusinessCatalogItem', targetId: itemId, metadata: {} }).catch(() => null);
@@ -1797,7 +1799,7 @@ async function pickupSlots(businessUserId, { locationId = null, days = null, pre
   const location = await pickupLocation(ctx, locationId);
   let [window, none, prep] = [null, false, prepMinutes];
   if (itemIds.length) {
-    const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, name, status, is_orderable, in_stock, track_inventory, stock_quantity, prep_minutes, available_at_location_ids, details')
+    const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, name, status, is_orderable, in_stock, track_inventory, stock_quantity, modifiers, prep_minutes, available_at_location_ids, details')
       .eq('business_user_id', businessUserId).in('id', itemIds);
     if (error) throw unavailable();
     const nowMs = Date.now();
