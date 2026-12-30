@@ -25,6 +25,7 @@ import app.pantopus.android.data.api.models.gigs.GigReportReason
 import app.pantopus.android.data.api.models.gigs.PlaceBidBody
 import app.pantopus.android.data.api.models.gigs.StartGigBody
 import app.pantopus.android.data.api.models.gigs.ViewerBidStatus
+import app.pantopus.android.data.api.models.gigs.WorkerAckAssignment
 import app.pantopus.android.data.api.models.gigs.WorkerCompletionReceipt
 import app.pantopus.android.data.api.models.offers.BidDto
 import app.pantopus.android.data.api.models.offers.UpdateBidBody
@@ -2455,8 +2456,7 @@ class GigDetailViewModel
             val assignment: Long,
             val actor: String,
             val session: String,
-            val previousStatus: String?,
-            val previousUpdate: String?,
+            val expectedAssignment: WorkerAckAssignment,
         )
 
         private var arrivalSession = 0L
@@ -2468,7 +2468,9 @@ class GigDetailViewModel
             val gig = gigSnapshot() ?: return null
             val actor = currentUserId() ?: return null
             if (actor != gig.acceptedBy || !awaitingStart(gig)) return null
-            return ArrivalTarget(arrivalSession, actor, checkoutIdentities.scopeMarker(), gig.workerAckStatus, gig.workerAckUpdatedAt)
+            // Keep the server strings unchanged, including sub-millisecond assignment and update times.
+            val expected = WorkerAckAssignment(gig.acceptedAt, gig.workerAckStatus, gig.workerAckUpdatedAt)
+            return ArrivalTarget(arrivalSession, actor, checkoutIdentities.scopeMarker(), expected)
         }
 
         private suspend fun currentStepScope(
@@ -2495,7 +2497,7 @@ class GigDetailViewModel
             currentStepScope(target.actor, target.session) && arrivalSession == target.assignment
 
         fun workerAck(target: ArrivalTarget) {
-            if (target.previousStatus.isNullOrEmpty()) sendArrival(target, "starting_now")
+            if (target.expectedAssignment.workerAckStatus.isNullOrEmpty()) sendArrival(target, "starting_now")
         }
 
         fun workerRunningLate(
@@ -2512,7 +2514,7 @@ class GigDetailViewModel
             note: String? = null,
             onResult: (Boolean) -> Unit = {},
         ) {
-            if (arrivalInFlight || target != arrivalTarget() || target.previousStatus == "running_late") {
+            if (arrivalInFlight || target != arrivalTarget() || target.expectedAssignment.workerAckStatus == "running_late") {
                 onResult(false)
                 return
             }
@@ -2547,17 +2549,18 @@ class GigDetailViewModel
             silentRefetch()
             detailRead?.join()
             if (!currentArrival(target) || refetchInFlight || target != arrivalTarget()) return false
-            val result = repo.workerAck(gigId, status, etaMinutes, note)
+            val result = repo.workerAck(gigId, target.expectedAssignment, status, etaMinutes, note)
             if (!currentArrival(target)) return false
             silentRefetch()
             detailRead?.join()
             if (!currentArrival(target) || refetchInFlight || result !is NetworkResult.Success) return false
             val receipt = result.data
-            val savedAt = parseEpochMillis(receipt.workerAckUpdatedAt) ?: return false
+            val savedAt = receipt.workerAckUpdatedAt ?: return false
             val gig = gigSnapshot() ?: return false
+            val refreshedAt = gig.workerAckUpdatedAt ?: return false
             return receipt.success == true && receipt.workerAckStatus == status &&
                 gig.workerAckStatus == status && gig.workerAckEtaMinutes == etaMinutes &&
-                parseEpochMillis(gig.workerAckUpdatedAt) == savedAt
+                runCatching { Instant.parse(refreshedAt) == Instant.parse(savedAt) }.getOrDefault(false)
         }
 
         private var startSequence = 0L

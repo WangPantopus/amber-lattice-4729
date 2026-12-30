@@ -62,6 +62,14 @@ data class GigInstantAcceptResponse(
         )
 }
 
+/** The assignment and prior acknowledgement the helper saw, including explicit nulls. */
+@JsonClass(generateAdapter = true)
+data class WorkerAckAssignment(
+    @Json(name = "accepted_at") val acceptedAt: String?,
+    @Json(name = "worker_ack_status") val workerAckStatus: String?,
+    @Json(name = "worker_ack_updated_at") val workerAckUpdatedAt: String?,
+)
+
 /**
  * Body for `POST /api/gigs/:gigId/worker-ack`
  * (`backend/routes/gigs.js:5838`). `status` is `starting_now` or
@@ -70,6 +78,7 @@ data class GigInstantAcceptResponse(
 @JsonClass(generateAdapter = true)
 data class WorkerAckBody(
     val status: String,
+    @Json(name = "expected_assignment") val expectedAssignment: WorkerAckAssignment,
     @Json(name = "eta_minutes") val etaMinutes: Int? = null,
     val note: String? = null,
 )

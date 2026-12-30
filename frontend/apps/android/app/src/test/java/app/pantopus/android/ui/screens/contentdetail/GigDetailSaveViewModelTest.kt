@@ -31,6 +31,7 @@ import app.pantopus.android.data.api.models.gigs.MarkCompletedResponse
 import app.pantopus.android.data.api.models.gigs.MyGigDto
 import app.pantopus.android.data.api.models.gigs.NoShowCheckResponse
 import app.pantopus.android.data.api.models.gigs.StartGigBody
+import app.pantopus.android.data.api.models.gigs.WorkerAckAssignment
 import app.pantopus.android.data.api.models.gigs.WorkerAckResponse
 import app.pantopus.android.data.api.models.gigs.WorkerCompletionReceipt
 import app.pantopus.android.data.api.models.homes.FileUploadResponse
@@ -519,7 +520,9 @@ class GigDetailSaveViewModelTest {
     @Test
     fun worker_running_late_gate_and_endpoint() =
         runTest {
-            val gig = assignedGig(acceptedBy = "viewer-1")
+            val acceptedAt = "2026-09-15T12:00:00.123456+00:00"
+            val gig = assignedGig(acceptedBy = "viewer-1").copy(acceptedAt = acceptedAt)
+            val expected = WorkerAckAssignment(acceptedAt, null, null)
             val vm = lifecycleVm(gig, checkoutIdentity = { "viewer-1" to "worker-session" })
             val panel = vm.activeTask.value!!
             assertTrue("Assigned worker may flag running late", panel.showRunningLate)
@@ -529,12 +532,12 @@ class GigDetailSaveViewModelTest {
             val saved = gig.copy(workerAckStatus = "running_late", workerAckUpdatedAt = savedAt, workerAckEtaMinutes = 25)
             coEvery { repo.detail("g1") } returnsMany
                 listOf(NetworkResult.Success(GigDetailResponse(gig)), NetworkResult.Success(GigDetailResponse(saved)))
-            coEvery { repo.workerAck("g1", "running_late", 25, "stuck in traffic") } returns
+            coEvery { repo.workerAck("g1", expected, "running_late", 25, "stuck in traffic") } returns
                 NetworkResult.Success(WorkerAckResponse(success = true, workerAckStatus = "running_late", workerAckUpdatedAt = savedAt))
             var ok = false
             vm.workerRunningLate(vm.arrivalTarget()!!, 25, "stuck in traffic") { ok = it }
             assertTrue(ok)
-            coVerify(exactly = 1) { repo.workerAck("g1", "running_late", 25, "stuck in traffic") }
+            coVerify(exactly = 1) { repo.workerAck("g1", expected, "running_late", 25, "stuck in traffic") }
         }
 
     @Test
