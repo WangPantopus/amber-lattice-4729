@@ -49,7 +49,7 @@ const batches = require('./batch');
 const storefront = require('./storefront');
 const { locationZone } = require('../scheduling/businessHours');
 const tender = require('./orderTender');
-const delivery = require('./orderDelivery');
+const delivery = require('./deliverySteps');
 const { payWords } = require('./payWords');
 const { patientRpc: orderRpc } = require('./patientRpc');
 
@@ -1055,7 +1055,7 @@ async function afterAccepted(order, actorId, { auto = false } = {}) {
 async function updateStatus(order, to, { actorId = null } = {}) {
   if (!['preparing', 'ready', 'completed', 'no_show'].includes(to)) throw invalid('status', 'Choose the next step.');
   if (order.status === to) return order;
-  // "Picked up" isn't "delivered": one that is brought or sent ends by its own step alone (orderDelivery.js), and the database holds to that.
+  // "Picked up" isn't "delivered": one that is brought or sent ends by its own step alone (deliverySteps.js), and the database holds to that.
   if (['completed', 'no_show'].includes(to) && delivery.isSent(order)) throw fail(409, 'DELIVERY_STEPS', 'Open this order in the newest version of Pantopus to say how the delivery went.');
   if (to === 'completed' && order.pickup_code_required) throw pickupCode.codeNeeded(order);
   if (to === 'no_show') {
@@ -2150,7 +2150,7 @@ async function sweepCoupons({ size = 200, page = 500, now = Date.now() } = {}) {
  * Orders accepted a day ago that nobody closed (the bag was handed over and "Picked up" never tapped): marked picked
  * up, quietly. Left open they would count against the buyer for good: towards the two they may have to pay for at
  * pickup, and against closing their account. An order placed for a later pickup time is often accepted days before it:
- * its day starts when its pickup window ends. Never one that is brought or sent: a clock doesn't know that it arrived (orderDelivery.sweep). Answers
+ * its day starts when its pickup window ends. Never one that is brought or sent: a clock doesn't know that it arrived (deliverySteps.sweep). Answers
  * how many were closed.
  */
 async function sweepStale({ limit = 50 } = {}) {

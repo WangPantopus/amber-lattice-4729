@@ -23,7 +23,7 @@ const { pickupNames } = require('./soldAt');
 const shared = require('../businessMoney/shared');
 const views = require('./orderViews');
 
-const delivery = () => require('./orderDelivery');
+const delivery = () => require('./deliverySteps');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_ROOMS_PER_SOCKET = 5;
@@ -325,7 +325,7 @@ const BACK = {
 const NOT_BROUGHT = ['Message them about another time, or ask for your money back.', 'Ask the shop about another time, or for your money back.'];
 
 /**
- * One step of a delivery (orderDelivery.move). The buyer hears that it left, that it was delivered, and that it couldn't be: never where to, and no
+ * One step of a delivery (deliverySteps.move). The buyer hears that it left, that it was delivered, and that it couldn't be: never where to, and no
  * time nobody promised. Whoever is to bring it hears that it is theirs. Each notice has the trip in its key, so a second try is news again.
  */
 async function deliveryStep(order, step, { before, actorId }) {

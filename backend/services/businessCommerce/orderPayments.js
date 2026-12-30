@@ -35,7 +35,7 @@ const stripeService = () => require('../../stripe/stripeService');
 const coupons = () => require('../coupons/offerRedemptions');
 const orders = () => require('./orders');
 const slots = () => require('./pickupSlots');
-const delivery = () => require('./orderDelivery');
+const delivery = () => require('./deliverySteps');
 const tender = () => require('./orderTender');
 
 const PRE_CAPTURE = new Set([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.AUTHORIZED]);

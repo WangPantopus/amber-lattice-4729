@@ -131,7 +131,7 @@ const REFUSED = {
 async function step(order, name, { seen, actorId, more = {} }) {
   const { data, error } = await supabaseAdmin.rpc('move_order_delivery', { p_order_id: order.id, p_step: name, p_seen: seen, p_actor: actorId, p_more: more });
   if (error || !data) {
-    logger.warn('orderDelivery.step_failed', { orderId: order.id, step: name, code: error?.code });
+    logger.warn('deliverySteps.step_failed', { orderId: order.id, step: name, code: error?.code });
     throw unavailable();
   }
   if (!data.ok) throw (REFUSED[data.error] || unavailable)(data);
@@ -154,7 +154,7 @@ async function move(order, body, { actorId }) {
   const done = await step(order, name, { seen, actorId, more });
   if (done.changed) {
     if (name === 'done') await require('./orderPayments').letPayoutRun(done.order);
-    await events().deliveryStep(done.order, name, { before: order, actorId }).catch((err) => logger.warn('orderDelivery.events_skipped', { orderId: order.id, error: err.message }));
+    await events().deliveryStep(done.order, name, { before: order, actorId }).catch((err) => logger.warn('deliverySteps.events_skipped', { orderId: order.id, error: err.message }));
   }
   return done.order;
 }
@@ -239,7 +239,7 @@ async function changeAddress(order, body) {
   if (!isBrought(order) || !OPEN.includes(order.status)) throw fail(409, 'ORDER_MOVED_ON', "This order's address can't be changed any more.");
   if (isOut(order)) throw fail(409, 'ON_ITS_WAY', 'It is on its way, so the address can’t be changed now. Message the shop.');
   await require('./orderAddress').correct(order, body);
-  await events().addressChanged(order).catch((err) => logger.warn('orderDelivery.events_skipped', { orderId: order.id, error: err.message }));
+  await events().addressChanged(order).catch((err) => logger.warn('deliverySteps.events_skipped', { orderId: order.id, error: err.message }));
 }
 
 // Which late orders this process has told the team of, and on which day of being late: not worked out again every minute.
@@ -268,7 +268,7 @@ async function sweep({ now = Date.now(), limit = 200 } = {}) {
       lateTold.add(`${order.id}:${day}`);
       told += 1;
     } catch (err) {
-      logger.warn('orderDelivery.late_not_told', { orderId: order.id, error: err.message });
+      logger.warn('deliverySteps.late_not_told', { orderId: order.id, error: err.message });
     }
   }
   await require('./orderPayments').sweepDeliveredPayouts({ now });

@@ -70,7 +70,7 @@ const pickupSlots = require('../services/businessCommerce/pickupSlots');
 const giftCards = require('../services/businessCommerce/giftCards');
 const { dueOf } = require('../services/businessCommerce/orderTender');
 const orderHelp = require('../services/businessCommerce/orderHelp');
-const orderDelivery = require('../services/businessCommerce/orderDelivery');
+const deliverySteps = require('../services/businessCommerce/deliverySteps');
 const orderAddress = require('../services/businessCommerce/orderAddress');
 const catalogItems = require('../services/businessCatalogItems');
 const batches = require('../services/businessCommerce/batch');
@@ -313,7 +313,7 @@ const atTheCounter = (path, act, line) => businessRouter.post(`/:businessId/orde
 atTheCounter('hand-over', (order, body, by) => orders.handOver(order, body.code, by), 'Order handover error');
 atTheCounter('counter-payment', (order, body, by) => orders.counterPayment(order, body.paid, by), 'Counter payment error');
 
-// ── An order the shop brings (services/businessCommerce/orderDelivery.js) ──
+// ── An order the shop brings (services/businessCommerce/deliverySteps.js) ──
 // A step that comes too late carries the order as it stands, so the screen shows what a colleague did.
 businessRouter.post('/:businessId/orders/:orderId/delivery', privateAnswer, verifyToken, financialWriteLimiter, async (req, res) => {
   try {
@@ -322,7 +322,7 @@ businessRouter.post('/:businessId/orders/:orderId/delivery', privateAnswer, veri
     if (!order) return;
     const view = async (one) => orders.viewForBusiness(one, await permsOf(req), await giftView(req));
     try {
-      res.json({ order: await view(await orderDelivery.move(order, req.body || {}, { actorId: req.user.id })) });
+      res.json({ order: await view(await deliverySteps.move(order, req.body || {}, { actorId: req.user.id })) });
     } catch (err) {
       if (!['DELIVERY_MOVED_ON', 'ORDER_ALREADY_CLOSED'].includes(err.code)) throw err;
       const now = await orders.readOrder(order.id).then((one) => (one ? view(one) : null)).catch(() => null);
@@ -336,7 +336,7 @@ businessRouter.post('/:businessId/orders/:orderId/delivery', privateAnswer, veri
 businessRouter.get('/:businessId/delivery-people', privateAnswer, verifyToken, async (req, res) => {
   try {
     if (!(await actingFor(req, res, 'orders.manage'))) return;
-    res.json({ people: await orderDelivery.people(req.params.businessId) });
+    res.json({ people: await deliverySteps.people(req.params.businessId) });
   } catch (err) {
     sendError(res, err, 'Delivery people error');
   }
@@ -359,7 +359,7 @@ businessRouter.post('/:businessId/orders/:orderId/left-out', privateAnswer, veri
     if (!(await actingFor(req, res, 'finance.manage'))) return;
     const order = await teamOrder(req, res);
     if (!order) return;
-    const done = await orderDelivery.leaveOut(order, req.body || {}, { actorId: req.user.id, ...(await giftView(req)) });
+    const done = await deliverySteps.leaveOut(order, req.body || {}, { actorId: req.user.id, ...(await giftView(req)) });
     res.json({ order: await orders.viewForBusiness(done.order, await permsOf(req), await giftView(req)), refund: done.refund });
   } catch (err) {
     sendError(res, err, 'Order left out error');
@@ -647,7 +647,7 @@ const ownAddress = (act) => async (req, res) => {
 };
 buyerRouter.get('/:orderId/address', knownViewer, tokenLimiter, ownAddress((order) => orderAddress.forBuyer(order.id, { mine: true })));
 buyerRouter.put('/:orderId/address', knownViewer, tokenLimiter, ownAddress(async (order, req) => {
-  await orderDelivery.changeAddress(order, req.body || {});
+  await deliverySteps.changeAddress(order, req.body || {});
   return orderAddress.forBuyer(order.id, { mine: true });
 }));
 

@@ -71,7 +71,7 @@ async function keep(order, body) {
 }
 
 /**
- * The buyer puts it right before it leaves, or after it came back (orderDelivery.changeAddress). The same ZIP code and state only: the tax and
+ * The buyer puts it right before it leaves, or after it came back (deliverySteps.changeAddress). The same ZIP code and state only: the tax and
  * how far it is were settled for those. Read and written in one go against the order's state, so it never changes under somebody on the way.
  */
 async function correct(order, body) {

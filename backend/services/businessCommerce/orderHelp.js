@@ -30,7 +30,7 @@ const shared = require('../businessMoney/shared');
 const views = require('./orderViews');
 const returnedRefunds = require('../returnedRefunds');
 
-const delivery = () => require('./orderDelivery');
+const delivery = () => require('./deliverySteps');
 
 const KIND = 'refund_ask';
 const SWITCH = 'order_help';

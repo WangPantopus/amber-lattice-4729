@@ -42,7 +42,7 @@ const discountText = (cents) => (cents > 0 ? `-${money(cents)}` : money(0));
 const ms = (at) => (at ? Date.parse(at) : NaN);
 const pickupSlots = () => require('./pickupSlots');
 const tender = () => require('./orderTender');
-const delivery = () => require('./orderDelivery');
+const delivery = () => require('./deliverySteps');
 // The zone a location's pickup times are worked out in, so its words are always in that same one.
 const locationZone = (location) => require('../scheduling/businessHours').locationZone(location);
 
@@ -417,7 +417,7 @@ const withoutPickup = (view) => ({ ...view, business: { ...view.business, locati
 function allowedActions(order, payment, perms, nowMs = Date.now(), gift = null) {
   const out = [];
   if (!perms.manage) return out;
-  // One the shop brings has its own steps (orderDelivery.js); before it is accepted it is answered like any other.
+  // One the shop brings has its own steps (deliverySteps.js); before it is accepted it is answered like any other.
   if (delivery().isBrought(order) && order.status !== 'placed') return [...delivery().actions(order, perms), ...(canRefund(order, payment, perms, gift) ? ['refund'] : [])];
   const prepaid = order.payment_mode === 'prepaid';
   const coded = order.pickup_code_required === true;
