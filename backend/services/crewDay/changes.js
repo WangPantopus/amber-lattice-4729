@@ -166,7 +166,7 @@ async function answerDate(bookingId, who, body = {}) {
   if (booking.new_date_choice?.proposal_id === body.proposal_id && booking.new_date_choice?.date === body.choice) return booking;
   if (booking.status !== 'new_dates' || !proposal) throw new CrewDayError(409, 'NO_PROPOSAL', 'There are no new dates to answer.');
   if (body.proposal_id !== proposal.id) throw new CrewDayError(409, 'CHANGED', 'The crew changed the dates. Refresh and pick again.');
-  if (Date.now() >= Date.parse(proposal.deadline_at)) throw new CrewDayError(409, 'DEADLINE_PASSED', 'The time to pick a new date has passed. Nothing was charged.');
+  if (Date.now() >= Date.parse(proposal.deadline_at)) throw new CrewDayError(409, 'DEADLINE_PASSED', `The time to pick a new date has passed. ${require('./again').nothing(booking)}`);
   const answer = { proposal_id: proposal.id, date: body.choice, answered_at: nowIso() };
   if (body.choice === 'cancel') {
     const left = await bookings().end(day, booking, { by: 'household', reason: proposal.dates.length ? 'new_dates_declined' : 'day_off', actorUserId: who.userId, fields: { new_date_choice: answer },
@@ -185,8 +185,8 @@ async function answerDate(bookingId, who, body = {}) {
     new_date_choice: answer, reminder_sent_at: null, route_position: null, missed_at: null, cant_get_in_at: null }, (q) => q.eq('proposal->>id', proposal.id));
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'date_picked', data: { id: proposal.id, ...pick }, visibleTo: 'both' });
   await notices.dateAnswered(day, updated).catch(() => {});
-  // A date that is near enough is held for now, as at any reservation (./rules.js, holdHours).
-  if (rules.hoursUntil(pick.date, pick.window_start, day.timezone) <= rules.holdHours(day)) return (await money.placeHold(updated, day, { yes: agreed }).catch(() => null)) || updated;
+  // A date that is near enough is held for now, as at any reservation, once enough homes are in (./money.js, holdsNow). Else the clock does it.
+  if (await money.holdsNow(updated, day).catch(() => false)) return (await money.placeHold(updated, day, { yes: agreed }).catch(() => null)) || updated;
   return updated;
 }
 
