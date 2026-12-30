@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.invitee.customer
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,19 +16,30 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -65,16 +77,18 @@ fun RecurringSetupScreen(
     val occurrences by viewModel.occurrences.collectAsStateWithLifecycle()
     val submit by viewModel.submit.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { viewModel.start() }
+    val isReviewing = submit is RecurringSubmitState.Reviewing
+    BackHandler(enabled = isReviewing) { viewModel.backFromReview() }
 
     Column(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag(RECURRING_SETUP_TAG)) {
-        TopBar(onBack = onBack)
+        TopBar(onBack = if (isReviewing) viewModel::backFromReview else onBack)
         when (val l = load) {
             is RecurringLoadState.Loading -> SchedulingLoadingSkeleton(modifier = Modifier.weight(1f), rows = 4)
             is RecurringLoadState.Empty ->
                 EmptyState(
                     icon = PantopusIcon.Calendar,
-                    headline = "Create an event type first",
-                    subcopy = "Recurring series book one of your event types every week. Add one to get started.",
+                    headline = "No active event types",
+                    subcopy = "Create or activate an event type with a duration to plan repeat visits.",
                     modifier = Modifier.weight(1f),
                 )
             is RecurringLoadState.Error ->
@@ -89,7 +103,10 @@ fun RecurringSetupScreen(
                     occurrences = occurrences,
                     submit = submit,
                     rangeLabel = viewModel.rangeLabel(),
-                    weekdayShort = viewModel.weekdayShort(),
+                    weekdayShort = viewModel.patternLabel(),
+                    services = l,
+                    zoneLabel = viewModel.zoneLabel,
+                    onService = viewModel::selectService,
                     timeLabel = viewModel.timeLabel(),
                     modifier = Modifier.weight(1f),
                     onRepeat = viewModel::setRepeat,
@@ -151,10 +168,14 @@ fun RecurringBody(
     onDone: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    services: RecurringLoadState.Loaded? = null,
+    zoneLabel: String = "",
+    onService: (RecurringService) -> Unit = {},
 ) {
+    val details = listOfNotNull(services?.selected?.label, zoneLabel.takeIf { it.isNotBlank() }).joinToString(" · ")
     when {
         submit is RecurringSubmitState.Result -> {
-            ResultBody(result = submit, occurrences = occurrences, modifier = modifier, onDone = onDone)
+            ResultBody(details = details, result = submit, occurrences = occurrences, modifier = modifier, onDone = onDone)
             return
         }
         submit is RecurringSubmitState.Reviewing -> {
@@ -163,6 +184,7 @@ fun RecurringBody(
                 weekdayShort = weekdayShort,
                 timeLabel = timeLabel,
                 onRemove = onRemoveOccurrence,
+                details = details,
                 onBack = onBackFromReview,
                 onConfirm = onConfirm,
                 modifier = modifier,
@@ -183,13 +205,22 @@ fun RecurringBody(
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
             Text(
-                text = "Book the whole series in one go. We'll find the same time each week and flag any that's taken.",
+                text = "Review your dates first. Each visit is checked separately when you confirm.",
                 style = PantopusTextStyle.caption,
                 color = PantopusColors.appTextSecondary,
             )
+            if (services != null) {
+                FieldLabel("Event type")
+                ChoiceRow(
+                    label = services.selected?.label ?: "Choose an event type",
+                    options = services.services,
+                    optionLabel = { it.label },
+                    onSelect = onService,
+                )
+            }
             ConfigCard(
                 config = config,
-                weekdayShort = weekdayShort,
+                zoneLabel = zoneLabel,
                 timeLabel = timeLabel,
                 onRepeat = onRepeat,
                 onWeekday = onWeekday,
@@ -197,6 +228,7 @@ fun RecurringBody(
                 onSetCount = onSetCount,
                 onStepCount = onStepCount,
             )
+            config.dateProblem?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.error) }
             if (occurrences.isNotEmpty()) {
                 // Frame 3: warn banner when some weeks are fully booked (Unavailable).
                 if (isPartial) {
@@ -206,7 +238,7 @@ fun RecurringBody(
                 val overlineText =
                     when {
                         unavailableCount > 0 -> "$openCount OPEN · $unavailableCount FULL"
-                        failedCount == 0 -> "ALL ${occurrences.size} OPEN"
+                        failedCount == 0 -> "${occurrences.size} PLANNED"
                         else -> "$openCount OPEN · $failedCount NEEDS A NEW TIME"
                     }
                 Text(text = overlineText, style = PantopusTextStyle.overline, color = PantopusColors.appTextSecondary)
@@ -219,36 +251,41 @@ fun RecurringBody(
                     rangeLabel = rangeLabel,
                 )
             }
-            (submit as? RecurringSubmitState.Error)?.let {
-                Text(text = it.message, style = PantopusTextStyle.small, color = PantopusColors.error)
-            }
         }
-        Column(
-            modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface).padding(Spacing.s4),
-            verticalArrangement = Arrangement.spacedBy(Spacing.s2),
-        ) {
-            when {
-                submit is RecurringSubmitState.Error -> {
-                    PrimaryButton(title = "Try again", onClick = onRetry)
-                }
-                isPartial -> {
-                    // Frame 3 CTAs: "Book the N that work" (primary) + "Adjust the series" (ghost).
-                    PrimaryButton(
-                        title = "Book the $openCount that work",
-                        onClick = onReview,
-                        isEnabled = openCount > 0,
-                    )
-                    GhostButton(title = "Adjust the series", onClick = { /* navigates back to configure — already on configure */ })
-                }
-                else -> {
-                    PrimaryButton(
-                        title = "Review ${occurrences.size} bookings",
-                        onClick = onReview,
-                        isLoading = submit is RecurringSubmitState.Saving,
-                        isEnabled = occurrences.isNotEmpty(),
-                    )
-                }
-            }
+        ReviewAction(
+            submit = submit,
+            count = if (isPartial) openCount else occurrences.size,
+            hasService = services?.selected != null,
+            onReview = onReview,
+            onRetry = onRetry,
+        )
+    }
+}
+
+@Composable
+private fun ReviewAction(
+    submit: RecurringSubmitState,
+    count: Int,
+    hasService: Boolean,
+    onReview: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface).padding(Spacing.s4)) {
+        if (submit is RecurringSubmitState.Error) {
+            Text(
+                text = submit.message,
+                style = PantopusTextStyle.small,
+                color = PantopusColors.error,
+                modifier = Modifier.padding(bottom = Spacing.s2).semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            PrimaryButton(title = "Edit dates", onClick = onRetry)
+        } else {
+            PrimaryButton(
+                title = if (count == 0) "Review dates" else "Review $count bookings",
+                onClick = onReview,
+                isLoading = submit is RecurringSubmitState.Saving,
+                isEnabled = count > 0 && hasService && submit == RecurringSubmitState.Idle,
+            )
         }
     }
 }
@@ -256,7 +293,7 @@ fun RecurringBody(
 @Composable
 private fun ConfigCard(
     config: RecurringConfig,
-    weekdayShort: String,
+    zoneLabel: String,
     timeLabel: String,
     onRepeat: (RecurrenceRepeat) -> Unit,
     onWeekday: (Int) -> Unit,
@@ -278,14 +315,14 @@ private fun ConfigCard(
         // current value label + chevron-down. No segmented chips; no Daily option.
         // (recurring-frames.jsx lines 92-103)
         FieldLabel("Repeats")
-        RepeatsDropdownRow(value = config.repeat)
-        FieldLabel("On")
+        ChoiceRow(config.repeat.label, RecurrenceRepeat.entries, { it.label }, onRepeat)
+        FieldLabel(if (config.repeat == RecurrenceRepeat.Monthly) "First visit" else "On")
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s1), modifier = Modifier.fillMaxWidth()) {
-            listOf("S", "M", "T", "W", "T", "F", "S").forEachIndexed { i, d ->
+            listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday").forEachIndexed { i, d ->
                 WeekdayChip(label = d, selected = i == config.weekdayIndex, modifier = Modifier.weight(1f)) { onWeekday(i) }
             }
         }
-        FieldLabel("Time")
+        FieldLabel(if (zoneLabel.isBlank()) "Time" else "Time · $zoneLabel")
         Stepper(value = timeLabel, onMinus = { onStepTime(-30) }, onPlus = { onStepTime(30) })
         FieldLabel("How many")
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -304,7 +341,7 @@ private fun ConfigCard(
             }
         }
         Text(
-            text = "We'll find $timeLabel each $weekdayShort and flag any that's taken.",
+            text = "Availability at $timeLabel is checked when you confirm.",
             style = PantopusTextStyle.caption,
             color = PantopusColors.appTextSecondary,
         )
@@ -317,30 +354,47 @@ private fun ConfigCard(
  * (recurring-frames.jsx lines 92-103)
  */
 @Composable
-private fun RepeatsDropdownRow(value: RecurrenceRepeat) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(Radii.md))
-                .background(PantopusColors.appSurface)
-                .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.md))
-                .padding(horizontal = Spacing.s3, vertical = Spacing.s2),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-    ) {
-        PantopusIconImage(icon = PantopusIcon.ArrowsRepeat, contentDescription = null, size = 15.dp, tint = ACCENT)
-        Text(
-            text =
-                when (value) {
-                    RecurrenceRepeat.Weekly -> "Weekly"
-                },
-            style = PantopusTextStyle.small,
-            fontWeight = FontWeight.SemiBold,
-            color = PantopusColors.appText,
-            modifier = Modifier.weight(1f),
-        )
-        PantopusIconImage(icon = PantopusIcon.ChevronDown, contentDescription = null, size = 16.dp, tint = PantopusColors.appTextMuted)
+private fun <T> ChoiceRow(
+    label: String,
+    options: List<T>,
+    optionLabel: (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(Radii.md))
+                    .background(PantopusColors.appSurface)
+                    .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.md))
+                    .clickable(role = Role.Button) { expanded = true }
+                    .padding(horizontal = Spacing.s3, vertical = Spacing.s2),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+        ) {
+            PantopusIconImage(icon = PantopusIcon.ArrowsRepeat, contentDescription = null, size = 15.dp, tint = ACCENT)
+            Text(
+                text = label,
+                style = PantopusTextStyle.small,
+                fontWeight = FontWeight.SemiBold,
+                color = PantopusColors.appText,
+                modifier = Modifier.weight(1f),
+            )
+            PantopusIconImage(icon = PantopusIcon.ChevronDown, contentDescription = null, size = 16.dp, tint = PantopusColors.appTextMuted)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(optionLabel(option)) },
+                    onClick = {
+                        expanded = false
+                        onSelect(option)
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -388,12 +442,13 @@ private fun WeekdayChip(
                 .clip(RoundedCornerShape(Radii.md))
                 .background(if (selected) ACCENT else PantopusColors.appSurface)
                 .border(1.dp, if (selected) ACCENT else PantopusColors.appBorder, RoundedCornerShape(Radii.md))
-                .clickable(onClick = onClick)
+                .semantics { contentDescription = label }
+                .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
                 .padding(vertical = Spacing.s2),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = label,
+            text = label.take(1),
             style = PantopusTextStyle.small,
             fontWeight = FontWeight.Bold,
             color = if (selected) PantopusColors.appTextInverse else PantopusColors.appTextSecondary,
@@ -500,7 +555,8 @@ private fun SeriesStrip(occurrences: List<RecurrenceOccurrence>) {
 
 @Composable
 private fun OccurrenceRow(occ: RecurrenceOccurrence) {
-    val failed = occ.status == OccurrenceStatus.Failed
+    val confirmed = occ.status == OccurrenceStatus.Confirmed
+    val failed = occ.status == OccurrenceStatus.Failed || occ.status == OccurrenceStatus.Unknown
     val unavailable = occ.status == OccurrenceStatus.Unavailable
     Row(
         modifier =
@@ -515,7 +571,7 @@ private fun OccurrenceRow(occ: RecurrenceOccurrence) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
-        // Icon tile: success green for open, warn amber for conflict, sunken for unavailable.
+        // Only a confirmed visit gets a check mark.
         Box(
             modifier =
                 Modifier
@@ -525,7 +581,8 @@ private fun OccurrenceRow(occ: RecurrenceOccurrence) {
                         when {
                             failed -> PantopusColors.warningBg
                             unavailable -> PantopusColors.appSurfaceSunken
-                            else -> PantopusColors.successBg
+                            confirmed -> PantopusColors.successBg
+                            else -> PantopusColors.appSurfaceSunken
                         },
                     ),
             contentAlignment = Alignment.Center,
@@ -536,7 +593,8 @@ private fun OccurrenceRow(occ: RecurrenceOccurrence) {
                         failed -> PantopusIcon.AlertCircle
                         // Design Frame 3 OccurrenceRow unavailable: calendar-x icon.
                         unavailable -> PantopusIcon.CalendarX
-                        else -> PantopusIcon.CalendarCheck
+                        confirmed -> PantopusIcon.CalendarCheck
+                        else -> PantopusIcon.Clock
                     },
                 contentDescription = null,
                 size = 15.dp,
@@ -544,7 +602,8 @@ private fun OccurrenceRow(occ: RecurrenceOccurrence) {
                     when {
                         failed -> PantopusColors.warning
                         unavailable -> PantopusColors.appTextMuted
-                        else -> PantopusColors.success
+                        confirmed -> PantopusColors.success
+                        else -> PantopusColors.appTextSecondary
                     },
             )
         }
@@ -558,51 +617,24 @@ private fun OccurrenceRow(occ: RecurrenceOccurrence) {
                 color = if (unavailable) PantopusColors.appTextMuted else PantopusColors.appText,
             )
             Text(
-                text =
-                    when {
-                        failed -> "That time is taken"
-                        unavailable -> "Fully booked"
-                        else -> occ.timeLabel
-                    },
+                text = occ.timeLabel,
                 style = PantopusTextStyle.caption,
                 color = if (failed) PantopusColors.warning else PantopusColors.appTextSecondary,
             )
         }
-        when {
-            failed -> {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-                    Text(text = "PICK ANOTHER", style = PantopusTextStyle.overline, color = ACCENT)
-                    PantopusIconImage(icon = PantopusIcon.ChevronRight, contentDescription = null, size = 13.dp, tint = ACCENT)
-                }
-            }
-            unavailable -> {
-                // Design Frame 3: "Full" badge in a neutral sunken pill at 0.6 opacity via parent.
-                Text(
-                    text = "Full",
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = PantopusColors.appTextMuted,
-                    modifier =
-                        Modifier
-                            .clip(RoundedCornerShape(Radii.pill))
-                            .background(PantopusColors.appSurfaceSunken)
-                            .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.pill))
-                            .padding(horizontal = Spacing.s2, vertical = Spacing.s1),
-                )
-            }
-            else -> {
-                Text(
-                    text = "OPEN",
-                    style = PantopusTextStyle.overline,
-                    color = PantopusColors.success,
-                    modifier =
-                        Modifier
-                            .clip(RoundedCornerShape(Radii.pill))
-                            .background(PantopusColors.successBg)
-                            .padding(horizontal = Spacing.s2, vertical = Spacing.s1),
-                )
-            }
-        }
+        Text(
+            text =
+                when (occ.status) {
+                    OccurrenceStatus.Confirmed -> "Booked"
+                    OccurrenceStatus.Pending -> "Pending approval"
+                    OccurrenceStatus.Unknown -> "Check calendar"
+                    OccurrenceStatus.Failed, OccurrenceStatus.Unavailable -> "Unavailable"
+                    OccurrenceStatus.Open -> "Planned"
+                },
+            style = PantopusTextStyle.caption,
+            fontWeight = FontWeight.Bold,
+            color = if (confirmed) PantopusColors.success else PantopusColors.appTextSecondary,
+        )
     }
 }
 
@@ -713,6 +745,7 @@ private fun GhostButton(
  */
 @Composable
 private fun ReviewBody(
+    details: String,
     reviewing: RecurringSubmitState.Reviewing,
     weekdayShort: String,
     timeLabel: String,
@@ -758,6 +791,12 @@ private fun ReviewBody(
                     )
                 }
             }
+            Text(details, style = PantopusTextStyle.small, color = PantopusColors.appText)
+            Text(
+                text = "If a date is unavailable, the other visits can still be booked.",
+                style = PantopusTextStyle.small,
+                color = PantopusColors.appTextSecondary,
+            )
             // RecapRow list inside a card.
             Column(
                 modifier =
@@ -792,6 +831,7 @@ private fun ReviewBody(
             modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface).padding(Spacing.s4),
         ) {
             PrimaryButton(title = "Confirm ${occs.size} bookings", onClick = onConfirm)
+            GhostButton(title = "Edit dates", onClick = onBack)
         }
     }
 }
@@ -858,12 +898,14 @@ private fun RecapRow(
 
 @Composable
 private fun ResultBody(
+    details: String,
     result: RecurringSubmitState.Result,
     occurrences: List<RecurrenceOccurrence>,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val partial = result.failed.isNotEmpty()
+    val partial = result.created != result.requested
+    val uncertain = occurrences.any { it.status == OccurrenceStatus.Unknown }
     Column(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Spacing.s4),
@@ -872,14 +914,15 @@ private fun ResultBody(
             EdgeHalo(
                 tone = if (partial) EdgeTone.Warn else EdgeTone.Success,
                 icon = if (partial) PantopusIcon.AlertCircle else PantopusIcon.CalendarCheck,
-                title = if (partial) "We booked ${result.created} of ${result.requested}" else "Your series is booked",
+                title = if (uncertain) "Check your calendar" else "${result.created} of ${result.requested} booked",
                 body =
-                    if (partial) {
-                        "Some weeks were full. The ones that worked are confirmed."
+                    if (uncertain) {
+                        "We couldn’t verify every date. Check your bookings before trying again."
                     } else {
-                        "All ${result.created} sessions are confirmed."
+                        "Only visits marked Booked are confirmed."
                     },
             )
+            if (details.isNotEmpty()) Text(details, style = PantopusTextStyle.small, color = PantopusColors.appText)
             occurrences.forEach { OccurrenceRow(it) }
         }
         Column(modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface).padding(Spacing.s4)) {

@@ -208,9 +208,14 @@ fun BusinessProfileScreen(
     bagViewModel: StorefrontBagViewModel = hiltViewModel(),
     productSaves: SavedProductsViewModel = hiltViewModel(),
 ) {
+    // "Order again" brings its order through the bag, not through the page's address.
+    @Suppress("NAME_SHADOWING")
+    val opening = remember(opening) { bagViewModel.with(opening) }
     val productSavesUi by productSaves.ui.collectAsStateWithLifecycle()
     val savedProducts = remember(productSavesUi) { SavedProducts(productSavesUi.ids, productSavesUi.notice, productSaves::toggle) }
     var marked by rememberSaveable { mutableStateOf<String?>(null) }
+    // What of an order isn't sold any more, said on the page when nothing went into the bag.
+    var goneWords by remember { mutableStateOf<String?>(null) }
     val bag by bagViewModel.bag.collectAsStateWithLifecycle()
     var choosing by rememberSaveable { mutableStateOf<String?>(null) }
     var showsBag by rememberSaveable { mutableStateOf(false) }
@@ -292,12 +297,13 @@ fun BusinessProfileScreen(
         val shown = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.takeIf { it.businessId == businessId }
         val step = shown?.storefront?.suggestedStep(opening) as? SuggestedStep.Bag
         val place = shown?.storefront?.placeOf(opening.suggested)
-        val took = step != null && bagViewModel.takeSuggested(businessId, step, place, orderWayIn, linkOwner)
+        val from = if (opening.again == null) orderWayIn else StorefrontBag.REORDER
+        val took = step != null && bagViewModel.takeSuggested(businessId, step, place, from, linkOwner)
         if (took) {
             askedPickupAt = opening.pickupAt
             linkMissing = step?.missing
         } else {
-            viewModel.showToast("That didn't go in your bag. Open the link again.")
+            viewModel.showToast("That didn't go in your bag. Please open it again.")
         }
         return took
     }
@@ -310,7 +316,7 @@ fun BusinessProfileScreen(
         linkOwner = linkOwner ?: bagViewModel.account
         if (loaded.storefront == null) {
             // One service found by name, at a business that takes no orders: its services, not the top of the page.
-            if (opening.suggested != null) {
+            if (opening.bringsOrder) {
                 opened = true
                 viewModel.showToast("${loaded.header.displayName} isn't taking orders on Pantopus right now.")
                 return@LaunchedEffect
@@ -336,7 +342,10 @@ fun BusinessProfileScreen(
             val sold = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.storefront ?: loaded.storefront
             val step = sold.suggestedStep(opening)
             // With a bag it is said in the bag, which covers the page.
-            if (step !is SuggestedStep.Bag) step.missing?.let(viewModel::showToast)
+            if (step !is SuggestedStep.Bag) {
+                goneWords = step.missing
+                step.missing?.let(viewModel::showToast)
+            }
             when (step) {
                 is SuggestedStep.Menu -> Unit
                 is SuggestedStep.Choose -> choosing = step.item.id
@@ -354,9 +363,10 @@ fun BusinessProfileScreen(
             return@LaunchedEffect
         }
         val item = loaded.storefront.item(opening.itemId)
-        if (item?.inStock == false) viewModel.showToast("${item.name} is sold out right now.")
+        // A batch says in its own sheet why it can't be ordered: sold out, too late or stopped.
+        if (item?.inStock == false && !item.opensByLink) viewModel.showToast("${item.name} is sold out right now.")
         opening.offerDeliveryId?.let { bagViewModel.useCoupon(it, BusinessBeaconSource.MailCoupon.key) }
-        if (item?.canAdd == true) {
+        if (item?.opensByLink == true) {
             choosing = item.id
         } else if ((opening.itemId == null || item != null) && opensBag(loaded.businessId)) {
             // An item that isn't on the page comes before the bag, which waits until it is known.
@@ -397,9 +407,9 @@ fun BusinessProfileScreen(
                     if (choosing == wanted) choosing = null
                 }
                 opening.marksItem -> Unit
-                found?.inStock == false -> viewModel.showToast("${found.name} is sold out right now.")
+                found?.inStock == false && found.batch == null -> viewModel.showToast("${found.name} is sold out right now.")
                 // Never over something they opened meanwhile.
-                found?.canAdd == true && !showsBag && choosing == null -> choosing = found.id
+                found?.opensByLink == true && !showsBag && choosing == null -> choosing = found.id
             }
             if (wanted == toMark) marked = wanted
             val wasLinked = wanted == opening.itemId && !opening.marksItem
@@ -417,7 +427,7 @@ fun BusinessProfileScreen(
     LaunchedEffect(Unit) { review.posted.collect { viewModel.reviewPosted() } }
     LaunchedEffect(toast) {
         if (toast != null) {
-            delay(toastDurationMillis(toast.orEmpty(), minimumMillis = 2_000))
+            delay(toastDurationMillis(toast.orEmpty(), minimumMillis = if (toast == goneWords) GONE_WORDS_MILLIS else 2_000))
             viewModel.dismissToast()
         }
     }
@@ -992,6 +1002,9 @@ private const val MENU_VIEW = 0.7f
 /** How often an item that isn't on the page is asked for before the person is, and how long between. */
 private const val FIND_TRIES = 3
 private const val FIND_AGAIN_MILLIS = 2_000L
+
+/** As long as on the iPhone: it is all the page says when nothing of an order is left. */
+private const val GONE_WORDS_MILLIS = 6_000L
 
 /** Whether it is known if they sell it: it is on the page then, or it isn't for sale now. */
 private suspend fun BusinessProfileViewModel.findsOut(itemId: String): Boolean {

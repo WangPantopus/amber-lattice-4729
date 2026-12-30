@@ -191,13 +191,6 @@ export default function SchedulingHub() {
     [patchPage],
   );
 
-  const handleTurnOn = useCallback(() => {
-    void patchPage(
-      { is_live: true, is_paused: false },
-      "Your booking page is live",
-    );
-  }, [patchPage]);
-
   const handleRegenerate = useCallback(async () => {
     if (!owner || !canEdit) return;
     const generation = loadGeneration.current;
@@ -335,35 +328,53 @@ export default function SchedulingHub() {
                 pillar={pillar}
                 eventTypes={eventTypes}
                 readOnly={!canEdit}
-                onShare={canEdit ? () => router.push(schedulingHref(`${BASE}/booking-page`, owner)) : undefined}
+                onShare={canEdit && page.is_live ? () => router.push(schedulingHref(`${BASE}/booking-page`, owner)) : undefined}
               />
             )}
-            <BookingLinkCard
-              page={page}
-              pillar={pillar}
-              name={page.title || ownerName}
-              role={page.tagline || "Book time"}
-              readOnly={!canEdit}
-              eventTypeSlug={eventTypes.find((type) => type.is_active)?.slug}
-              onTurnOn={handleTurnOn}
-              onRegenerate={handleRegenerate}
-            />
-            <AcceptingBookingsCard
-              page={page}
-              pillar={pillar}
-              busy={busy}
-              readOnly={!canEdit}
-              onTogglePause={handleTogglePause}
-            />
+            {page.is_live ? (
+              <>
+                <BookingLinkCard
+                  page={page}
+                  pillar={pillar}
+                  name={page.title || ownerName}
+                  role={page.tagline || "Book time"}
+                  readOnly={!canEdit}
+                  eventTypeSlug={eventTypes.find((type) => type.is_active)?.slug}
+                  onRegenerate={handleRegenerate}
+                />
+                <AcceptingBookingsCard
+                  page={page}
+                  pillar={pillar}
+                  busy={busy}
+                  readOnly={!canEdit}
+                  onTogglePause={handleTogglePause}
+                />
+              </>
+            ) : (
+              <section className="rounded-2xl border border-app-border bg-app-surface p-4 shadow-sm">
+                <h2 className="font-semibold text-app-text">Booking page is a draft</h2>
+                <p className="mt-1 text-sm text-app-text-secondary">
+                  Customers can’t book through this link yet. Existing bookings stay on your calendar.
+                </p>
+                {canEdit && (
+                  <Link
+                    href={schedulingHref(`${BASE}/booking-page`, owner)}
+                    className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-app-text-strong underline underline-offset-4"
+                  >
+                    Review booking page
+                  </Link>
+                )}
+              </section>
+            )}
             <AgendaSection
               bookings={bookings}
               eventTypes={eventTypes}
               tz={page.timezone}
-              paused={page.is_paused}
+              paused={page.is_live && page.is_paused}
               readOnly={!canEdit}
             />
             <ManageRows items={manageItems} readOnly={!canEdit} />
-            {canEdit && <HubFooterCTA
+            {canEdit && page.is_live && <HubFooterCTA
               pillar={pillar}
               paused={page.is_paused}
               onShare={() => router.push(schedulingHref(`${BASE}/booking-page`, owner))}

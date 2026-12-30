@@ -249,9 +249,9 @@ struct BlockOffTimeView: View {
         case .date:
             DayPickerSheet(title: "Date", date: $viewModel.date) { activePicker = nil }
         case .start:
-            BlockTimePickerSheet(title: "Start time", time: $viewModel.startTime) { activePicker = nil }
+            SchedulingTimePickerSheet(title: "Start time", time: $viewModel.startTime) { activePicker = nil }
         case .end:
-            BlockTimePickerSheet(title: "End time", time: $viewModel.endTime) { activePicker = nil }
+            SchedulingTimePickerSheet(title: "End time", time: $viewModel.endTime) { activePicker = nil }
         }
     }
 
@@ -314,8 +314,8 @@ struct BlockOffTimeView: View {
     }
 }
 
-/// Time picker sheet opened from the block-off "Starts" / "Ends" field buttons.
-private struct BlockTimePickerSheet: View {
+/// Shared time wheel for schedule blocks and repeat visits.
+struct SchedulingTimePickerSheet: View {
     let title: String
     @Binding var time: TimeOfDay
     let onDone: () -> Void
