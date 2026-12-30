@@ -369,7 +369,7 @@ const engine = () => require('./nudges/engine');
 async function sentToday(userId, zone) {
   const midnight = DateTime.now().setZone(zoneOr(zone)).startOf('day').toUTC().toISO();
   const { count, error } = await supabaseAdmin.from('Notification').select('id', { count: 'exact', head: true })
-    .eq('user_id', userId).eq('type', 'assistant_nudge').eq('metadata->>kind', 'follow_up').gte('created_at', midnight);
+    .eq('user_id', userId).in('type', ['assistant_nudge', engine().ORDER_REMINDER]).eq('metadata->>kind', 'follow_up').gte('created_at', midnight);
   if (error) throw new Error(`Day count failed: ${error.message}`);
   return count || 0;
 }
@@ -457,17 +457,16 @@ async function checkOrder(row, now) {
     return false;
   }
   if (answer !== 'go') return false;
-  // The app may have stopped this while the bag or conversation was being read.
+  // The app may have stopped this while the order or delivery preferences were being read.
   const stillRequested = async () => {
     const current = await ownFollowUp(userId, row.id);
     return current?.status === 'waiting' && current.due_at === row.due_at && current.subject?.id === subject.id
       && !(await pauses.isPaused(userId)) && !isAssistantOff() && Date.now() - started < 90000;
   };
-  const result = await engine().sendNudge({
-    userId, kind: 'follow_up', requested: true, subject: { type: 'person', id: userId },
+  const result = await engine().sendOrderReminder({
+    userId, orderId: subject.id, stillRequested,
     checkpoint: `${row.id.replaceAll('-', '')}-${Math.floor(due / 86400000)}`,
-    title: 'Your reminder', body: 'Open Pantopus to take a look.', stillRequested,
-    link: `pantopus://order/${subject.id}`, expiresAt: new Date(Math.min(due + ORDER_WINDOW, end.toMillis())),
+    expiresAt: new Date(Math.min(due + ORDER_WINDOW, end.toMillis())),
   });
   if (result.sent || result.reason === 'duplicate') {
     await advanceOrder(row, now, result.sent ? { notification_id: result.notificationId } : { duplicate: true });

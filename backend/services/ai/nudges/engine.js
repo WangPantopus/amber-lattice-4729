@@ -63,6 +63,9 @@ const KINDS = ['brief', ...NUDGE_KINDS];
 // The brief is about the person's day: its subject is the person.
 const SUBJECT_TYPES = ['plan', 'post', 'home', 'task', 'person'];
 const TYPES = { brief: 'assistant_brief', nudge: 'assistant_nudge' };
+// A personal order reminder has a normal destination on all clients. An
+// assistant_nudge would be hidden on web and open a conversation on mobile.
+const ORDER_REMINDER = 'order_reminder';
 const typeOf = (kind) => (kind === 'brief' ? TYPES.brief : TYPES.nudge);
 // Per person, per local day.
 const DAILY_CAP = { [TYPES.brief]: 1, [TYPES.nudge]: 2 };
@@ -157,8 +160,7 @@ function normalize(params) {
   if (requested && target.kind !== 'follow_up') throw new TypeError('sendNudge: only follow-ups are requested');
   // Where the notification opens: the assistant's conversation, unless the caller names one of the apps' screens.
   const link = typeof params.link === 'string' && params.link.startsWith('pantopus://') ? params.link : null;
-  const stillRequested = requested && typeof params.stillRequested === 'function' ? params.stillRequested : null;
-  return { ...target, title, body, message, expiresAt, cards, pickup, requested, link, stillRequested };
+  return { ...target, title, body, message, expiresAt, cards, pickup, requested, link };
 }
 
 // ─── Checks ────────────────────────────────────────────────────────────────
@@ -188,7 +190,7 @@ async function sentToday(userId, type, timeZone) {
   const { data, error } = await supabaseAdmin.from('Notification')
     .select('id')
     .eq('user_id', userId)
-    .eq('type', type)
+    .in('type', type === TYPES.nudge ? [type, ORDER_REMINDER] : [type])
     .gte('created_at', localMidnight(timeZone).toISOString())
     .order('created_at', { ascending: true })
     .order('id', { ascending: true })
@@ -239,8 +241,6 @@ async function check(nudge, { now = new Date() } = {}) {
   // The brief goes at the time they chose: only quiet hours of their own hold it.
   const window = await heldPushes.pushWindow(nudge.userId, { fallbackTz: DEFAULT_TIMEZONE, now, ownOnly: nudge.kind === 'brief' });
   const type = typeOf(nudge.kind);
-  // A stock check cannot be saved up for the end of quiet hours.
-  if (nudge.stillRequested && window.until) return { ok: false, reason: 'quiet' };
   // A requested nudge isn't held back by the cap, but its row counts toward it for later suggestions.
   if (!nudge.requested && (await sentToday(nudge.userId, type, window.timeZone)).length >= DAILY_CAP[type]) return { ok: false, reason: 'cap' };
   if (!(await subjectReadable(nudge.subject, nudge.userId))) return { ok: false, reason: 'unreadable' };
@@ -449,8 +449,6 @@ async function pausedSince(row) {
 async function heldPushDropped(row) {
   if (!(Date.parse(row.metadata?.expires_at) > Date.now())) return true;
   if (await pausedSince(row)) return true;
-  // Quiet hours could have begun during delivery. Never replay a time-sensitive order reminder.
-  if (row.metadata?.kind === 'follow_up' && row.link?.startsWith('pantopus://order/')) return true;
   // About the person's own data, a rule they turned on, or asked for by them (a follow-up): neither Suggestions
   // nor a mute drops it, only its expiry.
   if (row.type === MEMORY_REVIEW_TYPE || row.type === RULE_TYPE || row.metadata?.requested === true) return false;
@@ -534,9 +532,6 @@ async function deliver(nudge, { window }) {
     return { sent: false, reason };
   };
 
-  if (nudge.stillRequested && (!(await nudge.stillRequested().catch(() => false)) || nudge.expiresAt.getTime() <= Date.now())) {
-    return undo('stopped');
-  }
   const row = await notificationService.createNotification({
     id: notificationId,
     userId,
@@ -591,12 +586,8 @@ async function deliver(nudge, { window }) {
 
   let pushed = 'sent';
   try {
-    if (nudge.stillRequested && (!(await nudge.stillRequested()) || nudge.expiresAt.getTime() <= Date.now())) {
-      pushed = 'dropped';
-    } else {
-      const { heldUntil } = await heldPushes.pushOrHold(row, { send: pushNudge, fallbackTz: window.timeZone, ownOnly: kind === 'brief' });
-      if (heldUntil) pushed = 'held';
-    }
+    const { heldUntil } = await heldPushes.pushOrHold(row, { send: pushNudge, fallbackTz: window.timeZone, ownOnly: kind === 'brief' });
+    if (heldUntil) pushed = 'held';
   } catch (err) {
     // The row and the message stand; only the push is lost.
     logger.warn('nudge.push_failed', { userId, kind, error: err.message });
@@ -607,6 +598,41 @@ async function deliver(nudge, { window }) {
     id: requestId, userId, conversationId: conversation.id, kind, subject, notificationId, cards, notify: type, pushed,
   });
   return { sent: true, notificationId };
+}
+
+// A buyer's explicit reminder uses the normal order link. No assistant conversation,
+// waiting push or follow-on action is created. A late or uncertain push is skipped.
+async function sendOrderReminder({ userId, orderId, checkpoint, expiresAt, stillRequested }) {
+  if (!isUuid(orderId) || typeof stillRequested !== 'function') return { sent: false, reason: 'unreadable' };
+  const nudge = normalize({
+    userId, checkpoint, expiresAt, requested: true, kind: 'follow_up', subject: { type: 'person', id: userId },
+    title: 'Your reminder', body: 'Open Pantopus to take a look.',
+  });
+  const verdict = await check(nudge);
+  if (!verdict.ok) return { sent: false, reason: verdict.reason };
+  if (verdict.window.until) return { sent: false, reason: 'quiet' };
+  if (!(await stillRequested()) || expiresAt.getTime() <= Date.now()) return { sent: false, reason: 'stopped' };
+  const key = nudgeKey(nudge);
+  const row = await notificationService.createNotification({
+    userId, context: 'personal', type: ORDER_REMINDER, title: nudge.title, body: nudge.body,
+    link: `/order/${orderId}`, idempotencyKey: key, sendPush: false,
+    metadata: {
+      kind: nudge.kind, requested: true, order_id: orderId, deep_link: `pantopus://order/${orderId}`,
+      expires_at: expiresAt.toISOString(),
+    },
+  });
+  if (!row) return { sent: false, reason: await alreadySent(key) ? 'duplicate' : 'error' };
+  try {
+    const quiet = await heldPushes.pushWindow(userId, { fallbackTz: verdict.window.timeZone });
+    if (!quiet.until && await stillRequested() && expiresAt.getTime() > Date.now()) {
+      if (await heldPushes.claim(row, { push_sent_at: new Date().toISOString() })) {
+        await pushNudge({ ...row, link: row.metadata.deep_link });
+      }
+    }
+  } catch {
+    logger.warn('follow_up.push_skipped');
+  }
+  return { sent: true, notificationId: row.id };
 }
 
 /**
@@ -736,6 +762,8 @@ async function fewerLikeThis(userId, notificationId) {
 
 module.exports = {
   sendNudge,
+  sendOrderReminder,
+  ORDER_REMINDER,
   sendBrief,
   canNudge,
   nudgeCard,

@@ -479,6 +479,11 @@ async function worded(page, now) {
     // Who ticked it off isn't known, so nobody is named.
     if (run.kind === homeAsks.KIND) return out(run.kind, 'The bins are out', time);
     if (run.origin === 'follow_up') {
+      if (run.kind === 'order_reminder' && isUuid(run.subject?.id)) {
+        const sent = done && isUuid(run.outcome?.notification_id);
+        return out('check_back', 'Order reminders ended', sent ? `Last reminder at ${time}` : 'No more reminders scheduled.',
+          `pantopus://order/${run.subject.id}`);
+      }
       const about = clip(run.summary, 140);
       if (done) return out('check_back', `Checked back: ${about}`, `You got a notification at ${time}`, opened);
       return out('check_back', `Check back: ${about}`, run.outcome?.error === 'paused' ? 'Not checked. You had paused.' : "Couldn't be checked");
