@@ -8,6 +8,8 @@
  * again, what came in the meantime isn't told of.
  */
 
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const { readByIds } = require('../businessMoney/shared');
 const { searchWords, wishWords, watchEnds, hasEnded, WATCH_DAYS } = require('./savedSearchWords');
 const { MOST, isHeld, takesPlace, watchesOf, pause: wait, changeExactly, start } = require('./watchPlaces');
 const shopWatches = require('./shopWatches');
@@ -36,8 +38,8 @@ function checkedAt(watch, looked) {
   return typeof watch.filters.seen === 'string' && !watch.filters.look ? new Date(began).toISOString() : null;
 }
 
-/** A watch as its owner sees it. */
-function viewOf(watch, looked) {
+/** A watch as its owner sees it. `shop`: the shop as it is named now. */
+function viewOf(watch, looked, shop) {
   const { exact, days, told, wait: isSo } = watch.filters;
   const state = stateOf(watch);
   const checked = checkedAt(watch, looked);
@@ -54,24 +56,36 @@ function viewOf(watch, looked) {
     ...(exact ? {
       wish: exact.wish, wish_text: wishWords(exact), max_total_cents: exact.cents ?? null, pickup_day: exact.day || null,
       item_id: exact.item, option_ids: exact.options, options_text: exact.picked || null, location_id: exact.at,
-      business_id: exact.shop, business_name: exact.shop_name || null, told_at: told || null,
+      business_id: exact.shop, business_name: shop?.name || shop?.username || exact.shop_name || null, told_at: told || null,
+      link: shop?.username ? `/b/${encodeURIComponent(shop.username)}?item=${exact.item}` : null,
       // It was so already when it went on: only the next time is told of.
       so_already: isSo === true,
-    } : { radius_miles: watch.radius_miles == null ? null : Number(watch.radius_miles) }),
+    } : {
+      radius_miles: watch.radius_miles == null ? null : Number(watch.radius_miles),
+      link: `/app/discover?${new URLSearchParams({ scope: 'items', q: watch.query })}`,
+    }),
   };
 }
 
+async function viewsOf(watches) {
+  const [looked, shops] = await Promise.all([
+    shopWatches.lastLooked(),
+    readByIds(watches.map((watch) => watch.filters.exact?.shop), (ids) => supabaseAdmin.from('User').select('id, name, username').in('id', ids)),
+  ]);
+  const shopOf = new Map(shops.map((shop) => [shop.id, shop]));
+  return watches.map((watch) => viewOf(watch, looked, shopOf.get(watch.filters.exact?.shop)));
+}
+const viewNow = async (watch) => (await viewsOf([watch]))[0];
+
 /** { watches, places, places_taken }, newest first. One that never got its place isn't there. */
 async function list(userId) {
-  const [all, looked] = await Promise.all([watchesOf(userId), shopWatches.lastLooked()]);
+  const all = await watchesOf(userId);
   return {
-    watches: all.filter((watch) => !isHeld(watch)).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).map((watch) => viewOf(watch, looked)),
+    watches: await viewsOf(all.filter((watch) => !isHeld(watch)).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))),
     places: MOST,
     places_taken: all.filter((watch) => takesPlace(watch)).length,
   };
 }
-
-const viewNow = async (watch) => viewOf(watch, await shopWatches.lastLooked());
 
 async function changePause(read, paused) {
   let watch = read;
