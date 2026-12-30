@@ -54,9 +54,10 @@ public enum CrewDayVia: String, Hashable, Sendable {
     /// crew's own page.
     case nearby, request, invite, search
 
-    /// The one mark of a link. Marks that contradict each other say nothing, and neither does a word we don't know.
+    /// The one mark of a link. Marks that contradict each other say nothing, one without a word among them included, and neither
+    /// does a word we don't know.
     static func inLink(_ query: [URLQueryItem]?) -> CrewDayVia? {
-        let marks = Set((query ?? []).filter { $0.name == "via" }.compactMap(\.value))
+        let marks = Set((query ?? []).filter { $0.name == "via" }.map { $0.value ?? "" })
         return marks.count == 1 ? marks.first.flatMap(CrewDayVia.init(rawValue:)) : nil
     }
 }
