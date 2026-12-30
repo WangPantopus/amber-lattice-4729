@@ -48,8 +48,8 @@ export function AnotherDayAsked({ ask, busy, problem, onPress, onCard }: { ask: 
       {ask.crew_note && <p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">“{ask.crew_note}”</p>}
       {ask.state === 'open' && <NamedDays ask={ask} />}
       {/* Asked by a crew that runs late: the page's first card has said it already. */}
-      {ask.by !== 'crew' && ask.text && <p className="text-sm leading-5 text-app-text-strong">{ask.text}</p>}
-      {ask.by !== 'crew' && ask.ends_text && <p className="text-[0.8125rem] leading-5 text-app-text-secondary">{ask.ends_text}</p>}
+      {(ask.by !== 'crew' || ask.state === 'moving') && ask.text && <p className="text-sm leading-5 text-app-text-strong">{ask.text}</p>}
+      {(ask.by !== 'crew' || ask.state === 'moving') && ask.ends_text && <p className="text-[0.8125rem] leading-5 text-app-text-secondary">{ask.ends_text}</p>}
       <Problem>{problem}</Problem>
       {ask.card && <p className="text-sm font-medium leading-5 text-app-text">{ask.card.text}</p>}
       <div className="space-y-2.5">

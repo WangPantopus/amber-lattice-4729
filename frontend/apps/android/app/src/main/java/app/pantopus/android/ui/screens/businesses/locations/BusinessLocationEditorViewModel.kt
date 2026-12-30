@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessAccessDto
 import app.pantopus.android.data.api.models.businesses.BusinessLocationAreaDto
 import app.pantopus.android.data.api.models.businesses.BusinessLocationDto
+import app.pantopus.android.data.api.models.businesses.BusinessLocationRemovedResponse
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.data.api.models.businesses.BusinessSpecialHoursDto
 import app.pantopus.android.data.api.models.businesses.CreateBusinessLocationRequest
@@ -99,6 +100,8 @@ data class LocationEditorUi(
     val showsHours: Boolean = false,
     val saving: Boolean = false,
     val savingHours: Boolean = false,
+    /** What a location just removed leaves to be done, said before the editor closes. */
+    val leftToDo: String? = null,
     val error: String? = null,
     val hoursError: String? = null,
 ) {
@@ -338,13 +341,40 @@ class BusinessLocationEditorViewModel
                 isPrimary = location.isPrimary == true,
             )
 
+        /** In the web's words; null when nothing is left to do. */
+        private fun leftToDo(gone: BusinessLocationRemovedResponse): String? {
+            val waiting = gone.openOrders
+            val unsold = gone.itemsSoldNowhere ?: 0
+            val orders =
+                when {
+                    waiting == null -> "We couldn’t check whether orders are still to be picked up at this location. Look in Orders."
+                    waiting == 1 ->
+                        "1 open order is still to be picked up at this location. Its buyer still sees this address. " +
+                            "Hand it over there, or cancel in Orders."
+                    waiting > 1 ->
+                        "$waiting open orders are still to be picked up at this location. Their buyers still see this address. " +
+                            "Hand them over there, or cancel in Orders."
+                    else -> null
+                }
+            val items =
+                when {
+                    unsold == 1 -> "1 item was sold only there. Choose where in Catalog, or archive it."
+                    unsold > 1 -> "$unsold items were sold only there. Choose where in Catalog, or archive them."
+                    else -> null
+                }
+            return listOfNotNull(orders, items).joinToString("\n\n").ifEmpty { null }
+        }
+
         fun remove() {
             val id = locationId ?: return
             if (_ui.value.saving) return
             _ui.update { it.copy(saving = true, error = null) }
             viewModelScope.launch {
                 when (val result = businesses.deleteLocation(businessId, id)) {
-                    is NetworkResult.Success -> _closed.emit(Unit)
+                    is NetworkResult.Success -> {
+                        val left = leftToDo(result.data)
+                        if (left == null) _closed.emit(Unit) else _ui.update { it.copy(leftToDo = left) }
+                    }
                     is NetworkResult.Failure ->
                         _ui.update {
                             it.copy(
