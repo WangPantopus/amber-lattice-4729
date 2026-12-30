@@ -795,9 +795,9 @@ function dayBrief(day, nowMs) {
     const { start_at, end_at } = visit || {};
     const begin = instant(start_at);
     const end = instant(end_at);
-    // Overnight visits count on both days. A visit already underway isn't next.
+    // Overnight visits count on both days. Only a future start on the selected day is next.
     if (!(begin < end && begin < to && end > from)) return null;
-    if (begin > nowMs && begin < nextStart) {
+    if (begin >= from && begin > nowMs && begin < nextStart) {
       next = { start_at, end_at };
       nextStart = begin;
     }
