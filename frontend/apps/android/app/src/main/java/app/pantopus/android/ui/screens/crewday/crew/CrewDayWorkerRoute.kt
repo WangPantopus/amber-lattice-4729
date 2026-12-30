@@ -60,6 +60,7 @@ internal fun CrewDayWorkerRoute(
             AddressNote(day)
         }
         CrewDayProblem(problem)
+        OutOfReach(day, viewModel, actions)
         when {
             day.status in OVER -> CrewDayStateCard(day.state.tone, day.state.title, null)
             !day.onRoute -> {

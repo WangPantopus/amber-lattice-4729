@@ -31,11 +31,13 @@ const SEVERITY = {
  * @param {string} opts.message - Detailed alert message
  * @param {object} [opts.metadata] - Additional context (paymentId, count, etc.)
  * @param {string} [opts.dedup_key] - Deduplication key for PagerDuty
+ * @param {string} [opts.routing_key] - Server-selected paging destination for this incident.
  * @param {boolean} [opts.report] - Return { slack, pagerDuty } instead of undefined.
  * Each result is disabled, skipped, accepted, failed or unknown. Acceptance is only a
  * provider receipt. It cannot confirm delivery, acknowledgment or incident resolution.
  */
-async function sendAlert({ severity, title, message, metadata = {}, dedup_key, report = false }) {
+async function sendAlert(opts) {
+  const { severity, title, message, metadata = {}, dedup_key, report = false } = opts;
   if (!ALERTS_ENABLED) {
     logger.info('[alerting] Alert suppressed (ALERTS_ENABLED=false)', { severity, title });
     return report ? { slack: 'disabled', pagerDuty: 'disabled' } : undefined;
@@ -46,7 +48,7 @@ async function sendAlert({ severity, title, message, metadata = {}, dedup_key, r
   // Keep channel failures independent. Existing callers still receive no result.
   const [slack, pagerDuty] = await Promise.allSettled([
     SLACK_WEBHOOK_URL ? sendSlackAlert({ severity, title, message, metadata }) : 'disabled',
-    severity === SEVERITY.CRITICAL ? sendPagerDutyAlert({ title, message, metadata, dedup_key }) : 'skipped',
+    severity === SEVERITY.CRITICAL ? sendPagerDutyAlert({ title, message, metadata, dedup_key }, routeFor(opts)) : 'skipped',
   ]);
   if (report) return { slack: outcome(slack), pagerDuty: outcome(pagerDuty) };
 }
@@ -105,9 +107,16 @@ async function sendSlackAlert({ severity, title, message, metadata }) {
   }
 }
 
-async function sendPagerDutyAlert({ title, message, metadata, dedup_key }) {
-  if (!PAGERDUTY_ROUTING_KEY) return 'disabled';
-  return pagerDutyEvent('trigger', dedup_key || `pantopus-${title.replace(/\s+/g, '-').toLowerCase()}-${Date.now()}`, {
+// Only callers that omit the destination use the general alert channel.
+// A missing dedicated route must never send or resolve a page elsewhere.
+function routeFor(opts) {
+  const route = Object.hasOwn(opts, 'routing_key') ? opts.routing_key : PAGERDUTY_ROUTING_KEY;
+  return typeof route === 'string' ? route.trim() : '';
+}
+
+async function sendPagerDutyAlert({ title, message, metadata, dedup_key }, route) {
+  if (!route) return 'disabled';
+  return pagerDutyEvent(route, 'trigger', dedup_key || `pantopus-${title.replace(/\s+/g, '-').toLowerCase()}-${Date.now()}`, {
     summary: `[Pantopus] ${title}: ${message}`,
     severity: 'critical',
     source: 'pantopus-backend',
@@ -116,15 +125,17 @@ async function sendPagerDutyAlert({ title, message, metadata, dedup_key }) {
 }
 
 /** Resolve only the original alert. Never derive a new key or send a second trigger. */
-async function resolvePagerDutyAlert({ dedup_key } = {}) {
-  if (!ALERTS_ENABLED || !PAGERDUTY_ROUTING_KEY) return 'disabled';
+async function resolvePagerDutyAlert(opts = {}) {
+  const { dedup_key } = opts;
+  const route = routeFor(opts);
+  if (!ALERTS_ENABLED || !route) return 'disabled';
   if (typeof dedup_key !== 'string' || !dedup_key.trim()) return 'failed';
-  return pagerDutyEvent('resolve', dedup_key);
+  return pagerDutyEvent(route, 'resolve', dedup_key);
 }
 
-async function pagerDutyEvent(action, key, details) {
+async function pagerDutyEvent(route, action, key, details) {
   const payload = {
-    routing_key: PAGERDUTY_ROUTING_KEY,
+    routing_key: route,
     event_action: action,
     dedup_key: key,
     ...(details ? { payload: details } : {}),
@@ -151,5 +162,6 @@ async function pagerDutyEvent(action, key, details) {
 module.exports = {
   sendAlert,
   resolvePagerDutyAlert,
+  takesRoutingKey: true,
   SEVERITY,
 };

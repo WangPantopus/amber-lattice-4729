@@ -6,6 +6,7 @@
 // ============================================================
 
 const { createHash } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const express = require('express');
 const Joi = require('joi');
 
@@ -20,6 +21,7 @@ const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
+const { IANAZone } = require('luxon');
 const availabilityService = require('../services/scheduling/availabilityService');
 const { customerAddress, describeBookings, forTeam, serviceNameOf } = require('../services/scheduling/bookingPlace');
 const { moneyFor, moneyShown, waitingToBePaid, cancelText, canCollect, payLinkFor, collectBalance, standingBill, priceOf, cancelOutcome } = require('../services/scheduling/bookingMoney');
@@ -673,34 +675,44 @@ const blockSchema = Joi.object({
 
 // The person's own blocked time that still counts: what hasn't ended, and what repeats. Nobody else ever reads it.
 router.get('/availability/blocks', asyncHandler(async (req, res) => {
-  const { data, error } = await supabaseAdmin
-    .from('AvailabilityBlock')
-    .select('*')
+  res.set('Cache-Control', 'private, no-store');
+  const now = new Date().toISOString();
+  const blocks = await readAllRows((from, to) => supabaseAdmin.from('AvailabilityBlock')
+    .select('*', { count: 'exact' })
     .eq('user_id', req.user.id)
-    .or(`end_at.gte.${new Date().toISOString()},recurrence_rule.not.is.null`)
-    .order('start_at', { ascending: true })
-    .limit(200);
-  if (error) throw error;
-  res.json({ blocks: data || [] });
+    .or(`end_at.gte.${now},recurrence_rule.not.is.null`)
+    .order('start_at').order('id').range(from, to));
+  res.json({ blocks });
 }));
 
 router.post('/availability/blocks', validate(blockSchema), asyncHandler(async (req, res) => {
+  if (!(Date.parse(req.body.end_at) > Date.parse(req.body.start_at))) {
+    return res.status(400).json({ error: 'BAD_INTERVAL', message: 'Choose an end time after the start.' });
+  }
+  if (req.body.timezone && !IANAZone.isValidZone(req.body.timezone)) {
+    return res.status(400).json({ error: 'BAD_TIMEZONE', message: 'Choose a valid time zone.' });
+  }
   // Persist the zone the block was authored in so a RECURRING block expands at the intended
   // wall-clock time across DST (migration 167 §5). Default: the creator's default schedule's
   // timezone — the zone their working hours already live in.
   let timezone = req.body.timezone || null;
   if (!timezone) {
-    const { data: sched } = await supabaseAdmin
+    const { data: sched, error } = await supabaseAdmin
       .from('AvailabilitySchedule')
       .select('timezone')
       .eq('user_id', req.user.id)
       .eq('is_default', true)
       .maybeSingle();
+    if (error) throw error;
     timezone = (sched && sched.timezone) || 'UTC';
+  }
+  const repeat = req.body.recurrence_rule?.trim() || null;
+  if (repeat && !availabilityService.validBlockRepeat(repeat, timezone, req.body.start_at)) {
+    return res.status(400).json({ error: 'BAD_RECURRENCE', message: 'Check the repeat schedule and time zone.' });
   }
   const { data, error } = await supabaseAdmin
     .from('AvailabilityBlock')
-    .insert({ ...req.body, timezone, user_id: req.user.id })
+    .insert({ ...req.body, recurrence_rule: repeat, timezone, user_id: req.user.id })
     .select('*')
     .single();
   if (error) throw error;
@@ -708,9 +720,11 @@ router.post('/availability/blocks', validate(blockSchema), asyncHandler(async (r
 }));
 
 router.delete('/availability/blocks/:blockId', asyncHandler(async (req, res) => {
-  const { data } = await supabaseAdmin.from('AvailabilityBlock').select('user_id').eq('id', req.params.blockId).maybeSingle();
-  if (!data || data.user_id !== req.user.id) return res.status(404).json({ error: 'NOT_FOUND' });
-  await supabaseAdmin.from('AvailabilityBlock').delete().eq('id', req.params.blockId);
+  if (Joi.string().uuid().validate(req.params.blockId).error) return res.status(404).json({ error: 'NOT_FOUND' });
+  const { data, error } = await supabaseAdmin.from('AvailabilityBlock')
+    .delete().eq('user_id', req.user.id).eq('id', req.params.blockId).select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) return res.status(404).json({ error: 'NOT_FOUND' });
   res.json({ ok: true });
 }));
 
@@ -1899,6 +1913,86 @@ router.get('/my-packages', asyncHandler(async (req, res) => {
     return null;
   }));
   res.json({ credits: await packages.describeCredits(shown.filter(Boolean)) });
+}));
+
+// A person's own business day. Even a manager cannot ask for someone else's.
+const dayQuery = Joi.object({
+  owner_type: Joi.string().valid('business').required(),
+  owner_id: Joi.string().uuid().required(),
+  visit_id: Joi.string().uuid(),
+  date: Joi.string().length(10).required(),
+  tz: Joi.string().max(128).pattern(/^[A-Za-z]/).required(),
+});
+
+// Resolve one stop on demand. A business admin looking at their own day
+// follows the same assignment and end-time checks as any other worker.
+async function dayDestination(visit, businessId, workerId, stillOnTeam) {
+  const read = () => supabaseAdmin.from('Booking')
+    .select('id, owner_type, owner_id, host_user_id, cohost_of_booking_id, event_type_id, location_mode, location_detail')
+    .eq('owner_type', 'business').eq('owner_id', businessId).eq('status', 'confirmed')
+    .eq('start_at', visit.start_at).eq('end_at', visit.end_at);
+  const { data, error } = await read().eq('id', visit.id).is('cohost_of_booking_id', null).maybeSingle();
+  if (error) throw error;
+  const places = data && await describeBookings([data], { viewer: 'business' });
+  // Resolve the primary and shadow together after the location lookup. A
+  // cancellation, changed time or lost assignment retires the old stop.
+  const [allowed, current] = await Promise.all([
+    stillOnTeam(), read().or(`id.eq.${visit.id},cohost_of_booking_id.eq.${visit.id}`),
+  ]);
+  if (!allowed) throw Object.assign(new Error('Forbidden'), { statusCode: 403, code: 'FORBIDDEN' });
+  if (current.error) throw current.error;
+  const primary = current.data.find((row) => row.id === visit.id && !row.cohost_of_booking_id);
+  if (!data || !primary || data.event_type_id !== primary.event_type_id ||
+      data.location_mode !== primary.location_mode || data.location_detail !== primary.location_detail ||
+      !current.data.some((row) => row.host_user_id === workerId && row.event_type_id === primary.event_type_id)) return null;
+  return places.get(visit.id)?.where_text || null;
+}
+
+router.get('/my-day', withOwner('view'), asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const { ownerType, ownerId } = req.scheduling;
+  if (ownerType !== 'business' || Object.keys(req.body || {}).length || dayQuery.validate(req.query).error) {
+    return res.status(400).json({ error: 'BAD_DAY' });
+  }
+  const businessId = ownerId.toLowerCase();
+  const workerId = req.user.id;
+  const membership = () => getActiveMembership(businessId, workerId, { throwOnError: true });
+  const seat = businessId !== workerId && await membership();
+  if (!seat?.id || getRoleRank(seat.role_base) < getRoleRank('staff')) {
+    return res.status(403).json({ error: 'FORBIDDEN' });
+  }
+  const stillOnTeam = async () => {
+    const current = await membership();
+    return current?.id === seat.id && current.role_base === seat.role_base;
+  };
+  const { date, tz } = req.query;
+  // A summary is optional. Never give the reader a stop, branch, or worker
+  // from the request. Read the manual calendar last so it wins any race.
+  let brief = null;
+  if (!req.query.visit_id && typeof availabilityService.dayBrief === 'function') {
+    try {
+      const { readWorkerDay } = require('../services/ai/readToolsSchedule');
+      brief = await readWorkerDay?.({
+        userId: workerId, businessId, membershipId: seat.id, role: seat.role_base, purpose: 'my_day',
+      }, { date, tz });
+    } catch {
+      // The independently authorized calendar remains available.
+    }
+  }
+  const day = await availabilityService.myDay({ businessId, workerId, date, tz });
+  if (!day) return res.status(400).json({ error: 'BAD_DAY' });
+  const visit = day.visits.find((v) => v.id === req.query.visit_id?.toLowerCase());
+  if (visit && Date.parse(visit.end_at) > Date.now()) {
+    const where = await dayDestination(visit, businessId, workerId, stillOnTeam);
+    if (where && Date.parse(visit.end_at) > Date.now()) visit.where_text = where;
+  } else if (!(await stillOnTeam())) {
+    return res.status(403).json({ error: 'FORBIDDEN' });
+  }
+  if (brief) {
+    const current = availabilityService.dayBrief(day, Date.now());
+    if (current && isDeepStrictEqual(brief, current)) day.brief = current;
+  }
+  res.json(day);
 }));
 
 // ============================================================

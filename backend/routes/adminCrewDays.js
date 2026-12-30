@@ -59,6 +59,8 @@ router.post('/money-check/confirm', answer('admin_money_confirm', (req) => check
 router.get('/journey', answer('admin_journey', (req) => checks.journey({ from: req.query.from, to: req.query.to })));
 router.post('/costs', answer('admin_cost', (req) => checks.addCost(req.user.id, req.body || {})));
 router.get('/risk', answer('admin_risk', () => checks.risk()));
+// It writes nothing. A POST because staff may type the company's own figures, which must not stand in an address or in a log.
+router.post('/what-if', answer('admin_what_if', (req) => checks.whatIf(req.body || {})));
 router.post('/exposure/review', answer('admin_exposure_review', (req) => paidRoutes.review(req.user.id, req.body || {})));
 // Who is woken, and until when nobody has it.
 router.get('/alarms', answer('admin_alarms', () => alarms.page()));
