@@ -7,8 +7,16 @@ import { crewDays } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 import { Busy, Card, Choice, Problem, Rows, dollars, secondaryButton } from './parts';
 
-/** A paid visit kept in the home's own record, once its household says so and has read who can see it. Nothing is kept by itself. */
+/** What is left of a preview for somebody who may not save: the reason, and nobody's name, work or price. */
+const refused = (error: unknown): crewDays.CrewDayHomeSave => ({ can_save: false, saved: false, why: apiError(error).message, why_key: (error as { data?: { why_key?: string | null } })?.data?.why_key ?? null, entry: null, price_cents: null, readers_text: null });
+
+/** Another visit is another card: nothing of the one before stays, and an answer that comes late for it finds nobody. */
 export default function HomeSave({ bookingId }: { bookingId: string }) {
+  return <SaveCard key={bookingId} bookingId={bookingId} />;
+}
+
+/** A paid visit kept in the home's own record, once its household says so and has read who can see it. Nothing is kept by itself. */
+function SaveCard({ bookingId }: { bookingId: string }) {
   const [now, setNow] = useState<crewDays.CrewDayHomeSave | null>(null);
   const [open, setOpen] = useState(false);
   const [price, setPrice] = useState(false);
@@ -23,12 +31,13 @@ export default function HomeSave({ bookingId }: { bookingId: string }) {
     setBusy(true);
     setProblem('');
     try { setNow(await crewDays.saveToHome(bookingId, price, now.shown)); setOpen(false); follow(); } catch (error) {
-      setProblem(apiError(error).message);
+      // Not allowed any more: who can read it, the work and the price go at once, whatever the next look says or whether it comes at all.
+      const no = apiError(error).code === 'NOT_ALLOWED';
+      if (no) { setNow(refused(error)); setPrice(false); setOpen(false); follow(); } else setProblem(apiError(error).message);
       // Somebody else can read it by now, or the price changed: what stands there is new, and so is the yes to it.
       const next = (error as { data?: { preview?: crewDays.CrewDayHomeSave } })?.data?.preview;
       if (apiError(error).code === 'CHANGED' && next) { setNow(next); setPrice(false); follow(); }
-      // Not allowed any more: the page says why, and what would help.
-      if (apiError(error).code === 'NOT_ALLOWED') await crewDays.homeSave(bookingId).then((now) => { setNow(now); setOpen(false); follow(); }).catch(() => {});
+      if (no) await crewDays.homeSave(bookingId).then(setNow).catch(() => {});
     }
     setBusy(false);
   };
