@@ -28,6 +28,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOwnCostsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPilotDayDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
@@ -75,6 +76,14 @@ open class CrewDayCrewRepository
             businessId: String,
             date: String,
         ): NetworkResult<List<CrewDayJobDto>> = crewDayCall { api.jobs(businessId, date).jobs }
+
+        /** What the pilot says about [date], for a day of its own or the rain date of the one on [rainFor]; null: nothing. */
+        open suspend fun pilotDay(
+            businessId: String,
+            date: String,
+            dayId: String?,
+            rainFor: String?,
+        ): NetworkResult<CrewDayPilotDayDto?> = crewDayCall { api.jobs(businessId, date, dayId, rainFor).pilotDay }
 
         /** A new day from [form]; [open]: opened for booking now, else kept as a draft. */
         open suspend fun create(

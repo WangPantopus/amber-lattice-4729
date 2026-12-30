@@ -491,7 +491,7 @@ async function toOrder({ user, where, now, until, shown = [], order: asked, shop
     if (asked.most_cents && total > asked.most_cents) return miss(one, { why: 'over', cents: total });
     // A batch is had in its own window, which this finder of something for now doesn't choose from: its page does.
     if (batches.isOver(one.item)) return miss(one, { why: 'over_batch' });
-    if (batches.nowRefusal(batches.sharedWindow([one.item], now.toMillis()), one.item.prep_minutes || one.shop.settings.default_prep_minutes, now.toMillis())) return miss(one, { why: 'batch' });
+    if (batches.nowRefusal(batches.sharedWindow([one.item], now.toMillis()), one.item.prep_minutes || one.shop.settings.default_prep_minutes, { nowMs: now.toMillis() })) return miss(one, { why: 'batch' });
     const found = placeFor(one, { now, by });
     // In its window a batch is had now; a later time would be the shop's, not its own.
     if (batches.batchOf(one.item)) found.later = false;
