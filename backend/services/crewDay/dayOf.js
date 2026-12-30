@@ -52,6 +52,8 @@ async function order(dayId, userId, body = {}) {
  * The home, on its own day, with its card holding: what every step of a visit needs first. `late`: work that was started can
  * be reported after midnight too.
  */
+const changing = (b) => new CrewDayError(409, 'HOLD_CHANGING', b.proposal.letting_go.lost ? 'This home\'s bank hasn\'t answered yet. Go on to the next home, or try again in a minute.'
+  : 'This home\'s card or date is being changed, and its bank hasn\'t answered yet. Please try again in a minute.');
 async function onItsDay(bookingId, userId, { late = false } = {}) {
   const read = await bookings.crewBooking(bookingId, userId);
   const { day } = read;
@@ -66,11 +68,12 @@ async function onItsDay(bookingId, userId, { late = false } = {}) {
   // A hold that is being let go is none: the bank is asked once more, and then the card that takes its place. Work that began goes on.
   if (booking.proposal?.letting_go && !booking.started_at) {
     const free = booking.proposal.date_ask?.state === 'moving' ? null : await money.letGoForSure(booking);
-    if (!free?.gone) throw new CrewDayError(409, 'HOLD_CHANGING', 'This home\'s card or date is being changed, and its bank hasn\'t answered yet. Please try again in a minute.');
+    if (!free?.gone) throw changing(booking);
     ({ booking } = free);
   }
   // Our own word for the hold is looked at once more beside its payment, before a crew drives there. No bank is asked for it.
   if (!booking.started_at && (await money.heldByNothing([booking])).length) booking = await money.correctHold(booking);
+  if (booking.proposal?.letting_go && !booking.started_at) throw changing(booking);
   const held = money.covers(booking, day) ? booking : await money.placeHold(booking, day);
   if (held.hold_state !== 'placed') throw new CrewDayError(409, 'CARD_NEEDS_ATTENTION', "This home's card needs attention, so it's off the route. We've asked the household to fix it.");
   return { booking: held, day };
