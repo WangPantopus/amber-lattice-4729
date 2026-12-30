@@ -236,8 +236,8 @@ export function Steps({ steps }: { steps: crewDays.CrewDayStep[] }) {
       {steps.map((step, i) => (
         <li key={step.key ?? i} aria-current={step.state === 'now' ? 'step' : undefined} className="relative flex gap-3 pb-4 last:pb-0">
           {i < steps.length - 1 && <span aria-hidden className={`absolute left-[0.6875rem] top-6 h-[calc(100%-1.5rem)] w-0.5 ${step.state === 'done' ? 'bg-app-success-solid' : 'bg-app-border'}`} />}
-          <span aria-hidden className={`grid h-6 w-6 flex-none place-items-center rounded-full border-2 ${DOTS[step.state][0]}`}>{step.state === 'done' ? <Check className="h-3.5 w-3.5 text-white" /> : step.state === 'failed' ? <X className="h-3.5 w-3.5 text-app-error" /> : step.state === 'now' ? <span className="h-2 w-2 rounded-full bg-primary-600" /> : null}</span>
-          <span className="min-w-0"><span className="sr-only">{DOTS[step.state][1]}</span><span className={`block text-sm leading-6 ${step.state === 'next' ? 'text-app-text-strong' : 'font-semibold text-app-text'}`}>{step.title}</span>{step.text && <span className="block text-[0.8125rem] leading-5 text-app-text-secondary">{step.text}</span>}</span>
+          <span aria-hidden className={`grid h-6 w-6 flex-none place-items-center rounded-full border-2 ${(DOTS[step.state] ?? DOTS.next)[0]}`}>{step.state === 'done' ? <Check className="h-3.5 w-3.5 text-white" /> : step.state === 'failed' ? <X className="h-3.5 w-3.5 text-app-error" /> : step.state === 'now' ? <span className="h-2 w-2 rounded-full bg-primary-600" /> : null}</span>
+          <span className="min-w-0"><span className="sr-only">{(DOTS[step.state] ?? DOTS.next)[1]}</span><span className={`block text-sm leading-6 ${step.state === 'next' ? 'text-app-text-strong' : 'font-semibold text-app-text'}`}>{step.title}</span>{step.text && <span className="block text-[0.8125rem] leading-5 text-app-text-secondary">{step.text}</span>}</span>
         </li>
       ))}
     </ol>
