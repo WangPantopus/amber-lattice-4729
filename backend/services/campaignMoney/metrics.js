@@ -78,20 +78,22 @@ async function notSoldYet(campaignId) {
     return order.pickup_proof && views.unconfirmed(order) ? out.unsaid : null;
   };
   for (const { order_total_cents: total, payment } of uses) {
-    if (payment.payment_status === 'refunded_full') continue;
     const order = orderOf.get(payment.id) || null;
     const part = partOf(order, payment);
     if (!part) continue;
-    part.count += 1;
-    // What mail_campaign_counts has counted of it, which is what comes off again.
-    if (order?.gift_card_id && order.gift_card_applied_cents > 0) {
+    // What mail_campaign_counts has counted of it, which is what comes off again: nothing, where all of it went back.
+    let counted;
+    if (order?.gift_card_id && order.gift_card_applied_cents > 0 && !views.RELEASED.includes(order.status)) {
       const { card, gift } = tender.goodsOf(order, payment, gifts.get(order.id) || 0);
-      part.cents += card.left + gift.left;
+      counted = card.left + gift.left;
     } else {
-      const back = payment.amount_total > 0 ? Math.min(1, (payment.refunded_amount || 0) / payment.amount_total) : 0;
+      const back = payment.payment_status === 'refunded_full' ? 1 : payment.amount_total > 0 ? Math.min(1, (payment.refunded_amount || 0) / payment.amount_total) : 0;
       // The database divides to sixteen places and rounds that: a hair under the half goes down.
-      part.cents += (total || 0) - Math.round((total || 0) * back - 1e-9);
+      counted = (total || 0) - Math.round((total || 0) * back - 1e-9);
     }
+    if (counted <= 0) continue;
+    part.count += 1;
+    part.cents += counted;
   }
   return out;
 }
@@ -134,12 +136,16 @@ async function rollupCampaign(campaignId) {
 const LATER_MS = 10 * 60 * 1000;
 const AT_A_TIME = 200;
 let laterReadAt = 0;
+// Up to when disputes and refunds under way were looked for. After a start, or a while without a look: the last days.
+let movedReadTo = 0;
+const MOVED_BACK_MS = 3 * 24 * 60 * 60 * 1000;
 // Where each of the reads below goes on: with more of them than one run takes, all of them get their turn.
 const reached = {};
 
 async function countedLater() {
   if (Date.now() - laterReadAt < LATER_MS) return [];
-  laterReadAt = Date.now();
+  const now = Date.now();
+  laterReadAt = now;
   const some = async (key, of) => {
     let query = of(supabaseAdmin.from('AdCampaign').select('id')).eq('metrics_dirty', false).or(shared.OURS).order('id').limit(AT_A_TIME);
     if (reached[key]) query = query.gt('id', reached[key]);
@@ -147,16 +153,24 @@ async function countedLater() {
     reached[key] = rows.length === AT_A_TIME ? rows[rows.length - 1].id : null;
     return rows.map((row) => row.id);
   };
-  // A dispute, or a refund that has only begun: whatever of them moved since the last look, and a while longer.
-  const moved = async () => must(await supabaseAdmin.from('OfferRedemption').select('campaign_id, payment:payment_id!inner(id)').eq('status', 'redeemed').not('campaign_id', 'is', null)
-    .gte('payment.updated_at', new Date(Date.now() - 6 * LATER_MS).toISOString()).or('dispute_id.not.is.null,payment_status.eq.refund_pending', { referencedTable: 'payment' })
-    .order('id').limit(1000), 'rollup.moved').map((row) => row.campaign_id);
+  // A dispute, or a refund that has only begun: whatever of them moved since the last look, and one look longer.
+  const since = movedReadTo ? movedReadTo - LATER_MS : now - MOVED_BACK_MS;
+  const moved = async () => {
+    const { readAllRows } = require('../businessMoney/shared');
+    const rows = await readAllRows((from, to) => supabaseAdmin.from('OfferRedemption').select('id, campaign_id, payment:payment_id!inner(id)', { count: 'exact' })
+      .eq('status', 'redeemed').not('campaign_id', 'is', null).gte('payment.updated_at', new Date(since).toISOString())
+      .or('dispute_id.not.is.null,payment_status.eq.refund_pending', { referencedTable: 'payment' }).order('id').range(from, to));
+    movedReadTo = now;
+    return rows.map((row) => row.campaign_id);
+  };
+  // One that can't be read is asked again next time, and holds nothing else up.
+  const orNone = (read) => read.catch((err) => { logger.warn('campaignMoney.later_unread', { error: err.message }); return []; });
   const ids = await Promise.all([
-    some('booked', (query) => query.gt('booked_open_cents', 0)),
-    some('unsold', (query) => query.or('results_counts->unsold->waiting->count.gt.0,results_counts->unsold->unsettled->count.gt.0')),
+    orNone(some('booked', (query) => query.gt('booked_open_cents', 0))),
+    orNone(some('unsold', (query) => query.or('results_counts->unsold->waiting->count.gt.0,results_counts->unsold->unsettled->count.gt.0'))),
     // Counted before what isn't a sale yet stood apart.
-    some('before', (query) => query.gt('redeemed_online_count', 0).is('results_counts->unsold', null)),
-    moved(),
+    orNone(some('before', (query) => query.gt('redeemed_online_count', 0).is('results_counts->unsold', null))),
+    orNone(moved()),
   ]);
   return [...new Set(ids.flat())].map((id) => ({ id }));
 }
@@ -352,11 +366,11 @@ const salesOf = (row) => resultsPage.soldOf(row).net;
 /**
  * The third coupon or more to the same homes in 90 days, over, and with no more uses or sales than the one before:
  * { times, days, reminded }, or null. One still running, with uses that had no amount, or with orders
- * still to be picked up or settled can't be said to have sold no more.
+ * still to be picked up or settled, or that nobody marked, can't be said to have sold no more.
  */
 async function sameHomesAs(campaign) {
-  const { waiting, unsettled } = resultsPage.soldOf(campaign);
-  if (!['settling', 'completed'].includes(campaign.status) || Number(campaign.missing_amount_count) > 0 || waiting.count || unsettled.count) return null;
+  const { waiting, unsaid, unsettled } = resultsPage.soldOf(campaign);
+  if (!['settling', 'completed'].includes(campaign.status) || Number(campaign.missing_amount_count) > 0 || waiting.count || unsaid.count || unsettled.count) return null;
   const from = new Date(new Date(campaign.starts_at).getTime() - SAME_HOMES_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const rows = must(await supabaseAdmin.from('AdCampaign').select('id, audience_mode, audience_segment, business_location_id, target_zipcodes, creative_payload, starts_at, redeemed_online_count, redeemed_instore_count, attributed_sales_cents, results_counts')
     .eq('business_user_id', campaign.business_user_id).eq('format', 'coupon').not('dispatch_completed_at', 'is', null).neq('id', campaign.id)

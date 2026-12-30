@@ -1509,6 +1509,11 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
       throw fail(409, 'NOT_REFUNDABLE', credited.reason === 'card_voided' ? "The gift card this order was paid with is no longer active, so its part can't go back to it."
         : "We couldn't put the refund back on the gift card. Please try again.");
     }
+    // What a mail coupon brought in is less now, and the card's payment doesn't show it.
+    if (payment) {
+      await require('../coupons/offerRedemptions').saleChanged(payment)
+        .catch((err) => logger.warn('businessOrders.campaign_not_counted_again', { orderId: order.id, error: err.message }));
+    }
     // The card's part has its own notice (businessMoney/refunds.tellPayer).
     if (!rewardHere) await tellGift();
   }
