@@ -325,6 +325,15 @@ fun BusinessCatalogScreen(
         }
     }
 
+    LaunchedEffect(places) { batches.know(places) }
+    val ordinary by batches.ordinary.collectAsStateWithLifecycle()
+    LaunchedEffect(ordinary) {
+        ordinary?.let {
+            batches.heard()
+            viewModel.showNotice("$it is sold without a batch again.")
+            viewModel.refresh()
+        }
+    }
     OfferBatchSheet(
         viewModel = batches,
         items = (state as? BusinessCatalogUiState.Loaded)?.content?.items.orEmpty(),

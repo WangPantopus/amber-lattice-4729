@@ -73,7 +73,7 @@ extension StorefrontPresenter {
             // what can be done, not a word that fades.
             if asked.count == 1, let item = storefront.item(asked[0]), item.canOrder {
                 let hasChanged = link?.entries.isEmpty == false
-                suggested = !item.inStock ? nil : Suggested(
+                suggested = item.whyNot != nil ? nil : Suggested(
                     itemId: item.id,
                     locationId: place,
                     said: hasChanged ? "\(item.name) has other choices now, so the price may be another one." : nil
@@ -182,16 +182,19 @@ extension StorefrontPresenter {
     /// What can't go in the bag as the link asks, by name where the shop still shows it, or where the earlier order had one (`names`).
     private static func words(gone: [String], in storefront: Storefront, names: [String: String] = [:]) -> String {
         let shown = gone.compactMap(storefront.item)
-        let changed = shown.filter { $0.canOrder && $0.inStock }.map(\.name)
-        let soldOut = shown.filter { $0.canOrder && !$0.inStock }.map(\.name)
+        let changed = shown.filter { $0.canOrder && $0.whyNot == nil }.map(\.name)
+        let soldOut = shown.filter { $0.canOrder && $0.whyNot == .soldOut }.map(\.name)
+        // A batch whose orders closed, or were stopped, didn't run out.
+        let closed = shown.filter { $0.canOrder && ($0.whyNot == .closed || $0.whyNot == .off) }.map(\.name)
         let off = gone.compactMap { id in
             storefront.item(id).map { $0.canOrder ? nil : $0.name } ?? names[id]
         }
-        let unnamed = gone.count - changed.count - soldOut.count - off.count
+        let unnamed = gone.count - changed.count - soldOut.count - closed.count - off.count
         var words: [String] = []
         if !soldOut.isEmpty {
             words.append("\(listed(soldOut)) \(soldOut.count > 1 ? "are" : "is") sold out right now.")
         }
+        if !closed.isEmpty { words.append("\(listed(closed)) can\u{2019}t be ordered right now.") }
         if !off.isEmpty {
             let verb = off.count + unnamed > 1 ? "aren\u{2019}t" : "isn\u{2019}t"
             words.append("\(listed(off, unnamed: unnamed)) \(verb) available any more.")

@@ -110,14 +110,16 @@ private fun StorefrontContent.missingWords(
     then: List<BagLine>,
 ): String {
     val changed = gone.mapNotNull(::named).filter { it.canAdd }.map { it.name }
-    val soldOut = gone.mapNotNull(::named).filter { it.isSoldOut }.map { it.name }
+    val (over, out) = gone.mapNotNull(::named).filter { it.isSoldOut }.partition { it.batch?.isOpen == false }
     val off =
         gone.mapNotNull { id ->
             val item = named(id)
             if (item?.canAdd == true || item?.isSoldOut == true) null else item?.name ?: then.firstOrNull { it.itemId == id }?.name
         }
-    val unnamed = gone.size - changed.size - soldOut.size - off.size
-    val out = if (soldOut.isEmpty()) null else "${listed(soldOut)} ${if (soldOut.size > 1) "are" else "is"} sold out right now."
+    val unnamed = gone.size - changed.size - over.size - out.size - off.size
+    val soldOut = if (out.isEmpty()) null else "${listed(out.map { it.name })} ${if (out.size > 1) "are" else "is"} sold out right now."
+    // A batch whose orders closed, or were stopped, didn't run out.
+    val closed = if (over.isEmpty()) null else "${listed(over.map { it.name })} can't be ordered right now."
     val lost =
         when {
             off.isNotEmpty() -> "${listed(off, unnamed)} ${if (off.size + unnamed > 1) "aren't" else "isn't"} available any more."
@@ -132,7 +134,7 @@ private fun StorefrontContent.missingWords(
             1 -> "${changed.single()} has other choices now. Add it from the menu."
             else -> "${listed(changed)} have other choices now. Add them from the menu."
         }
-    return listOfNotNull(out, lost, other).joinToString(" ")
+    return listOfNotNull(soldOut, closed, lost, other).joinToString(" ")
 }
 
 /** "Jam", "Jam and eggs", "Jam, eggs and 2 more": the first three by name, the rest counted. */

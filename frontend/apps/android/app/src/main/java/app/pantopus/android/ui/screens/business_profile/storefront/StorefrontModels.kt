@@ -54,8 +54,8 @@ data class StorefrontItem(
                 else -> "Sold out".takeUnless { inStock }
             }
 
-    /** Sold here, and gone for now. */
-    val isSoldOut: Boolean get() = orderable && !inStock && priceCents != null
+    /** Sold here, and not to be had for now: sold out, or its batch is over. */
+    val isSoldOut: Boolean get() = orderable && whyNot != null && priceCents != null
 
     fun line(
         optionIds: Set<String>,

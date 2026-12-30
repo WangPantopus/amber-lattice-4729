@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.orders.PickupDayDto
 import app.pantopus.android.data.api.models.orders.PickupSlotDto
+import app.pantopus.android.data.api.models.orders.PickupWindowDto
 import app.pantopus.android.data.orders.commerceInstant
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.businesses.money.MoneySegmented
@@ -81,7 +82,14 @@ data class PickupTimeUi(
      * order for now.
      */
     val dropped: Boolean = false,
+    /** Why there is no time to choose, for a bag with a batch in it. */
+    val noneWords: String? = null,
+    /** Beside the batches there is something else in the bag: with no time for all of it, one has to go. */
+    val mixed: Boolean = false,
 ) {
+    /** No time fits everything in the bag. */
+    val noneFits: Boolean get() = mixed && owesTime && days.isEmpty() && !loading && !failed
+
     /** For later, with no window chosen yet. */
     val owesTime: Boolean get() = later && slot == null && !apart
 
@@ -91,24 +99,32 @@ data class PickupTimeUi(
     val shownDay: PickupDayDto? get() = days.firstOrNull { it.date == day } ?: days.firstOrNull()
 
     /** Whether what was chosen stands while the page is read again: [offered] says that the store takes orders for later. */
-    fun stands(offered: Boolean): Boolean = this.offered && (offered || batchBag.isNotEmpty())
+    fun stands(offered: Boolean): Boolean = dropped || (this.offered && (offered || batchBag.isNotEmpty()))
 
-    /** Begun anew for a bag whose batches ([items]) are others by now; empty for none. */
-    fun forBag(
+    /**
+     * As the server's [window] has it: the times are read anew for a bag whose things ([items]) are others by now, empty without a batch.
+     * The time that was chosen stays until those say that it can't be had.
+     */
+    fun within(
+        window: PickupWindowDto?,
         items: List<String>,
         offered: Boolean,
-        must: Boolean,
         apart: Boolean,
-    ): PickupTimeUi =
-        PickupTimeUi(
-            offered = offered,
-            later = must || (offered && later),
+    ): PickupTimeUi {
+        val must = window?.isAhead == true
+        val same = items == batchBag
+        val before = if (same) this else PickupTimeUi(offered = offered, slot = slot.takeIf { offered }, day = day)
+        return before.copy(
+            later = must || (before.offered && later),
             batchBag = items,
             mustChoose = must,
             apart = apart,
+            noneWords = window?.noTimesWords(items.size),
+            mixed = window != null && window.items.size < items.size,
             // Chosen while a batch was in the bag, and no time can be chosen any more.
-            dropped = !offered && (chosen != null || dropped),
+            dropped = if (same) dropped else !offered && (chosen != null || dropped),
         )
+    }
 
     /** The store's windows as just read: the chosen one stays only while it is still offered. */
     fun reading(
@@ -122,7 +138,18 @@ data class PickupTimeUi(
         val shown =
             open.firstOrNull { it.date == day }
                 ?: open.firstOrNull { day -> day.slots.orEmpty().any { it.available != false } }
-        return copy(days = open, timezone = zone, loading = false, failed = false, slot = kept, day = shown?.date, lost = stillLost)
+        // What they chose isn't offered any more: said, not dropped unseen.
+        val said = if (chosen != null && kept == null) TIME_GONE else gone
+        return copy(
+            days = open,
+            timezone = zone,
+            loading = false,
+            failed = false,
+            slot = kept,
+            day = shown?.date,
+            lost = stillLost,
+            gone = said,
+        )
     }
 
     /** The window that starts at [startAt] was refused: drawn full ([full]) or left out until [until]. */
@@ -229,7 +256,7 @@ internal fun PickupTimeCard(
             }
             pickup.days.isEmpty() ->
                 Text(
-                    if (pickup.batchBag.size > 1) NO_COMMON_TIME else "There are no pickup times to choose from right now.",
+                    pickup.noneWords ?: "There are no pickup times to choose from right now.",
                     color = palette.textSecondary,
                     fontSize = 13.5.sp,
                     modifier = Modifier.testTag("checkout.pickupTime.none"),
@@ -343,7 +370,7 @@ private fun WindowPicker(
     Text("Choose a time to place your order.", color = palette.textSecondary, fontSize = 12.5.sp)
 }
 
-private const val NO_COMMON_TIME = "No pickup time fits everything in your bag. Order what has its own pickup time by itself."
+private const val TIME_GONE = "That pickup time is no longer available. Choose another time."
 
 /** A long day's windows are drawn this many at a time. */
 private const val SLOTS_AT_ONCE = 12

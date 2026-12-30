@@ -38,7 +38,8 @@ data class BatchTimes(
         now: LocalDateTime = LocalDateTime.now(zone),
     ): BatchTimes {
         val moved = orderUntil.plusDays(ChronoUnit.DAYS.between(day, new))
-        return copy(day = new, orderUntil = if (moved.isAfter(now)) moved else maxOf(orderUntil, now))
+        val today = now.toLocalDate()
+        return copy(day = new, orderUntil = if (moved.toLocalDate() < today) today.atTime(moved.toLocalTime()) else moved)
     }
 
     fun request(): ItemBatchRequest =

@@ -114,6 +114,9 @@ data class StorefrontCheckoutUi(
     val notHere: List<BagLine> get() = bag.lines.filterNot { places.isSold(it.itemId, place) }
     val here: List<BagLine> get() = bag.lines.filter { places.isSold(it.itemId, place) }
 
+    /** Something in it can still be ordered. */
+    val hasSomething: Boolean get() = here.any { line -> soldOut.none { it.itemId == line.itemId && (it.available ?: 0) <= 0 } }
+
     val modes get() = preview?.paymentModesAvailable
     val takesCards: Boolean get() = modes?.prepaid == true
     val takesPickupPay: Boolean get() = modes?.payAtPickup == true
@@ -469,12 +472,19 @@ class StorefrontCheckoutViewModel
                             _ui.update {
                                 val read = it.pickup.reading(result.data.days.orEmpty(), result.data.timezone)
                                 it.copy(
-                                    pickup = if (off) PickupTimeUi() else read.copy(offered = true).asking(asked, WINDOW_GONE),
+                                    // A time that was chosen, and a store that takes none for later any more: only a yes makes it for now.
+                                    pickup =
+                                        if (off) {
+                                            PickupTimeUi(dropped = before.chosen != null)
+                                        } else {
+                                            read.copy(offered = true).asking(asked, WINDOW_GONE)
+                                        },
                                     // A link's time at a store that takes none for later: said, not dropped unseen.
                                     notice = if (off && asked != null) NO_LATER else it.notice,
                                 )
                             }
                             askedPickupAt = null
+                            if (off) storeOffersLater = false
                             // The window chosen changed with them, or the store stopped taking orders for later.
                             val sameWindow = before.chosen?.startAt == _ui.value.pickup.chosen?.startAt
                             if (!sameWindow || (before.later && off)) price()
@@ -500,14 +510,9 @@ class StorefrontCheckoutViewModel
             val time = _ui.value.pickup
             val apart = preview.warnings.orEmpty().any { it.code == CommerceCode.NO_SHARED_TIME }
             val items = if (window == null) emptyList() else _ui.value.here.map { it.itemId }.distinct().sorted()
-            if (items == time.batchBag) {
-                _ui.update { it.copy(pickup = it.pickup.copy(apart = apart, mustChoose = window?.isAhead == true)) }
-                return
-            }
-            val offered = storeOffersLater || items.isNotEmpty()
-            val must = window?.isAhead == true
-            _ui.update { it.copy(pickup = time.forBag(items, offered, must, apart)) }
-            if (_ui.value.pickup.later) readPickupTimes()
+            _ui.update { it.copy(pickup = time.within(window, items, offered = storeOffersLater || items.isNotEmpty(), apart = apart)) }
+            val now = _ui.value.pickup
+            if (now.later && (items != time.batchBag || !time.later)) readPickupTimes()
         }
 
         /** Yes to picking it up as soon as it is ready, instead of at the time that is gone. */
@@ -699,7 +704,7 @@ class StorefrontCheckoutViewModel
                 return windowGone(gone.message ?: WINDOW_GONE, full = gone.code == CommerceCode.SLOT_FULL)
             }
             val other = preview.paymentModesAvailable?.let { otherWay(current.isPrepaid, it) }
-            val warning = preview.warnings.orEmpty().firstOrNull { it.code != null && blocks(it, other ?: current.payMode) }
+            val warning = inTheWay(preview, other ?: current.payMode)
             val cardGone = preview.giftCard?.applied == false && preview.giftCard.reason in GONE_GIFT_CARD_REASONS
             val rejectedCardId = current.bag.giftCardId?.takeIf { cardGone }
             val refreshCards = rejectedCardId != null && current.giftCards?.any { it.id == rejectedCardId } == true
@@ -733,6 +738,14 @@ class StorefrontCheckoutViewModel
             price()
         }
 
+        /** What stands in the way: what is wrong with the bag itself before the store's being closed, which a later time gets around. */
+        private fun inTheWay(
+            preview: OrderPreviewDto,
+            mode: String,
+        ): OrderWarningDto? {
+            val all = preview.warnings.orEmpty().filter { it.code != null && blocks(it, mode) }
+            return all.firstOrNull { it.code == CommerceCode.NO_SHARED_TIME || it.code == CommerceCode.OUT_OF_STOCK } ?: all.firstOrNull()
+        }
 
         /** Pay at pickup's own refusals are drawn beside that choice, and don't stop a card. */
         private fun blocks(
@@ -743,7 +756,7 @@ class StorefrontCheckoutViewModel
                 in CommerceCode.PICKUP_ONLY -> false
                 CommerceCode.CANNOT_RECEIVE -> mode == OrderPaymentMode.PREPAID
                 // Closed now is no matter to an order for later; its window is still to be chosen.
-                CommerceCode.STORE_CLOSED -> !_ui.value.pickup.owesTime
+                CommerceCode.STORE_CLOSED -> !_ui.value.pickup.owesTime && !_ui.value.pickup.apart
                 // A time in a batch's window is still to be chosen: the button says so.
                 CommerceCode.PICKUP_TIME_NEEDED -> !_ui.value.pickup.owesTime
                 else -> true
@@ -883,7 +896,7 @@ class StorefrontCheckoutViewModel
                 // No answer at all: it may have been placed. The same tap again finds that order, it never makes a second.
                 null -> refusedWith(if (unheard) LastOrder.MAYBE_PLACED else problem.message)
                 // Its options changed while the bag was up: the price says which line it is.
-                else -> refusedWith(problem.message, repriced = problem.chooseAgain != null)
+                else -> refusedWith(problem.message, repriced = problem.chooseAgain != null || problem.code == CommerceCode.NO_SHARED_TIME)
             }
         }
 

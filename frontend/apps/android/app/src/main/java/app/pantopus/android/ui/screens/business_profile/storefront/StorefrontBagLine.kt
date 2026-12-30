@@ -38,7 +38,7 @@ internal data class BagLineState(
     val notHere: String? = null,
     /** Its options aren't what they were: which is gone, or that they changed. */
     val changed: String? = null,
-    /** "Sat, Jan 2, 9:00 AM – 12:00 PM": the window it is picked up in, for a batch. */
+    /** "Pickup Sat, Jan 2, 9:00 AM – 12:00 PM", for a batch. */
     val batchPickup: String? = null,
     /** The things in the bag share no time: a batch can be taken out. */
     val parted: Boolean = false,
@@ -103,7 +103,7 @@ private fun LineWords(
         Text(it, color = palette.textSecondary, fontSize = 12.5.sp)
     }
     state.batchPickup?.takeIf { state.gone == null }?.let {
-        Text("Pickup $it", color = palette.textSecondary, fontSize = 12.5.sp, modifier = Modifier.testTag("checkout.line.batch"))
+        Text(it, color = palette.textSecondary, fontSize = 12.5.sp, modifier = Modifier.testTag("checkout.line.batch"))
     }
     Text(MoneyText.money(line.totalCents), color = palette.textSecondary, fontSize = 13.sp)
 }
@@ -135,7 +135,14 @@ private fun LineTrouble(
     }
     state.gone?.takeIf { state.notHere == null }?.let {
         val left = it.available ?: 0
-        val over = if (it.closed != null) "Not offered any more" else "Sold out"
+        val closed = it.closed
+        val over =
+            when {
+                closed == null -> "Sold out"
+                // The server's sentence says which: "Orders for Country loaf closed …", or "… isn't offered right now."
+                closed.startsWith("Orders for ") -> "Orders closed"
+                else -> "Not offered right now"
+            }
         CommercePill(if (left > 0) "Only $left left" else over, CommerceTone.Bad)
     }
 }

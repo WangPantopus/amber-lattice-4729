@@ -20,6 +20,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -28,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -94,10 +96,13 @@ internal fun OfferBatchSheet(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     if (!ui.open) return
     val offered = items.filter { it.canBeBatch }
+    // While it is being saved the sheet stays: swiped out of sight, it would still be over the catalog.
+    val saving by rememberUpdatedState(ui.busy)
+    val stays = remember { { value: SheetValue -> value != SheetValue.Hidden || !saving } }
     ModalBottomSheet(
         modifier = Modifier.sheetKeyboardRules(),
         onDismissRequest = { if (!ui.busy) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = stays),
         containerColor = commercePalette.background,
     ) {
         BackHandler { if (!viewModel.back()) onDismiss() }
@@ -298,7 +303,7 @@ private fun When(
         Heading("Where people pick it up")
         val chosen = ui.place(places)?.id
         places.forEach { place ->
-            Choice(place.name, place.id == chosen, "offerBatch.place.${place.id}") { viewModel.edit { it.copy(placeId = place.id) } }
+            Choice(place.name, place.id == chosen, "offerBatch.place.${place.id}") { viewModel.pickUpAt(place) }
         }
     }
     Times(ui.times, viewModel)
@@ -446,7 +451,8 @@ private fun Look(
                 seen.pickupLine?.let { Text(it, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                 seen.orderLine?.let { Text(it, color = palette.text, fontSize = 14.sp) }
                 placeWords(ui, places)?.let { Text(it, color = palette.text, fontSize = 14.sp) }
-                if (seen.lowStock == true) CommercePill("Few left", CommerceTone.Wait)
+                ui.item?.description?.takeIf { it.isNotBlank() }?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp) }
+                if (seen.lowStock == true) CommercePill("Only a few left", CommerceTone.Wait)
             }
         }
         if (look.pickupTimes.isNotEmpty()) {
@@ -499,7 +505,7 @@ private fun Live(
     }
     Column {
         Text(batch.pickupWords, color = palette.text, fontSize = 14.sp)
-        Text(batch.orderWords, color = palette.text, fontSize = 14.sp)
+        if (batch.state != ItemBatchDto.OFF) Text(batch.closedOrOpenWords, color = palette.text, fontSize = 14.sp)
         placeWords(ui, places)?.let { Text(it, color = palette.text, fontSize = 14.sp) }
     }
     if (ui.goesOn) {
@@ -526,7 +532,7 @@ private fun stands(
     now: ItemBatchResponse,
 ): Pair<String, CommerceTone> =
     when {
-        !ui.goesOn && ui.batch?.stateNow() == ItemBatchDto.OFF -> "You stopped orders" to CommerceTone.Plain
+        !ui.goesOn && ui.batch?.state == ItemBatchDto.OFF -> "You stopped orders" to CommerceTone.Plain
         !ui.goesOn -> "Orders are closed" to CommerceTone.Plain
         now.isBlocked -> "Nobody can order this yet" to CommerceTone.Wait
         now.left == 0 -> "All ordered" to CommerceTone.Plain

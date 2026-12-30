@@ -106,9 +106,9 @@ struct StorefrontItemSheet: View {
             pageHeight: fillsAPage ? height + barHeight : nil
         ))
         .dismissesKeyboardOnTapOutside()
-        .keepsTypedWords(isTyping)
+        .keepsTypedWords(note != before?.note ?? "")
         .accessibilityIdentifier("storefront.itemSheet")
-        .closesOnEscape("Cancel", enabled: !isTyping) { dismiss() }
+        .closesOnEscape("Cancel", enabled: note == before?.note ?? "") { dismiss() }
         // Its last moment to order passes while the sheet is open.
         .task { hasPassed = await item.batch?.closes() == true }
     }
@@ -116,10 +116,6 @@ struct StorefrontItemSheet: View {
     /// On a shop's own page; over the bag and over a Moment it is said there.
     private var isSoldOut: Bool {
         shop != nil && before == nil && (item.whyNot != nil || hasPassed)
-    }
-
-    private var isTyping: Bool {
-        note != before?.note ?? ""
     }
 
     // MARK: - One column, or the photo beside the choices

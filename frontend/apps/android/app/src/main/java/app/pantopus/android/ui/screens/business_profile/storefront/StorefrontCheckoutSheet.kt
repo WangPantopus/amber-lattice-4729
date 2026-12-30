@@ -125,7 +125,8 @@ internal fun StorefrontCheckoutSheet(
                 EmptyBag(ui, onDismiss)
                 return@Column
             }
-            PickupTimeCard(ui.pickup, enabled = !ui.placing, viewModel = viewModel)
+            // Of a bag with nothing left to order, no time is asked for.
+            if (ui.hasSomething) PickupTimeCard(ui.pickup, enabled = !ui.placing, viewModel = viewModel)
             BagLines(ui, viewModel, onChooseAgain)
             // A coupon comes off a card order only, so a store that takes no cards has no box for one.
             if (ui.modes?.prepaid != false || ui.bag.offerDeliveryId != null || ui.bag.couponCode != null) CouponCard(ui, viewModel)
@@ -290,12 +291,7 @@ private fun BagLines(
                         gone = ui.soldOut.firstOrNull { it.itemId == line.itemId },
                         notHere = "Not sold here. $elsewhere.".takeUnless { here },
                         changed = again?.let { it.soldOut?.let { name -> "$name is sold out" } ?: "Its options changed" },
-                        batchPickup =
-                            ui.preview
-                                ?.pickupWindow
-                                ?.items
-                                ?.firstOrNull { it.itemId == line.itemId }
-                                ?.pickupText,
+                        batchPickup = ui.preview?.pickupWindow?.pickupWords(line.itemId),
                         parted = ui.pickup.apart,
                     ),
                 enabled = !ui.placing,
@@ -669,7 +665,8 @@ private fun placeTitle(
     when {
         ui.couponOut -> "Review the new total to go on"
         ui.notHere.isNotEmpty() -> "Fix what's marked above to go on"
-        ui.pickup.apart -> "Take one out to go on"
+        ui.pickup.apart || ui.pickup.noneFits -> "Take one out to go on"
+        ui.soldOut.isNotEmpty() -> "Fix what's marked above to go on"
         ui.pickup.dropped -> "Look at your pickup time to go on"
         ui.pickup.owesTime -> "Choose a pickup time"
         total == null -> "Place order"

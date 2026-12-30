@@ -24,8 +24,8 @@ data class ItemBatchDto(
     @Json(name = "pickup_from") val pickupFrom: String,
     @Json(name = "pickup_until") val pickupUntil: String,
     val timezone: String? = null,
-    /** "Order until Fri, Jan 1, 12:00 PM", or "Orders closed Fri, Jan 1, 12:00 PM". */
-    @Json(name = "order_line") val orderLine: String,
+    /** "Order until Fri, Jan 1, 12:00 PM", or "Orders closed Fri, Jan 1, 12:00 PM"; null once its shop stopped it. */
+    @Json(name = "order_line") val orderLine: String? = null,
     /** "Pickup Sat, Jan 2, 9:00 AM – 12:00 PM". */
     @Json(name = "pickup_line") val pickupLine: String,
     /** Where it is picked up, to the shop's own team only. */
@@ -37,19 +37,14 @@ data class ItemBatchDto(
 
     val isOpen: Boolean get() = stateNow() == OPEN
 
-    val pickupWords: String get() = pickupLine + elsewhere(pickupFrom)
-    val orderWords: String get() = orderLine + elsewhere(orderUntil)
+    val pickupWords: String get() = pickupLine + clockOf(timezone, pickupFrom)
+    val orderWords: String get() = orderLine?.let { it + clockOf(timezone, orderUntil) }.orEmpty()
 
     /** "Orders closed Fri, Jan 1, 12:00 PM", also where the page still has the words from before. */
     val closedWords: String get() = orderWords.replaceFirst("Order until", "Orders closed")
 
-    /** " (Pacific Time)", for somebody whose phone reads another clock then. */
-    private fun elsewhere(at: String): String {
-        val zone = timezone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: return ""
-        val then = commerceInstant(at) ?: return ""
-        val same = zone.rules.getOffset(then) == ZoneId.systemDefault().rules.getOffset(then)
-        return if (same) "" else " (${zone.getDisplayName(TextStyle.FULL, Locale.US)})"
-    }
+    /** Whichever of the two is so by now. */
+    val closedOrOpenWords: String get() = if (isOpen) orderWords else closedWords
 
     companion object {
         const val OPEN = "open"
@@ -58,13 +53,38 @@ data class ItemBatchDto(
     }
 }
 
+/** " (Pacific Time)", the shop's clock [at] that time, for somebody whose phone reads another one then. */
+private fun clockOf(
+    timezone: String?,
+    at: String?,
+): String {
+    val zone = timezone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: return ""
+    val then = commerceInstant(at) ?: return ""
+    val same = zone.rules.getOffset(then) == ZoneId.systemDefault().rules.getOffset(then)
+    return if (same) "" else " (${zone.getDisplayName(TextStyle.FULL, Locale.US)})"
+}
+
 /** `pickup_window` of a priced bag: there only while a batch is in it. */
 @JsonClass(generateAdapter = true)
 data class PickupWindowDto(
     /** When it begins; null where the things in the bag share no time. */
     val from: String? = null,
+    /** The first last moment to order among them. */
+    @Json(name = "order_until") val orderUntil: String? = null,
+    val timezone: String? = null,
     val items: List<PickupWindowItemDto> = emptyList(),
 ) {
+    /** "Pickup Sat, Jan 2, 9:00 AM – 12:00 PM (Pacific Time)" for this item; null when it isn't one of them. */
+    fun pickupWords(itemId: String): String? =
+        items.firstOrNull { it.itemId == itemId }?.pickupText?.let { "Pickup $it${clockOf(timezone, from ?: orderUntil)}" }
+
+    /** Why there is no time to choose, for a bag of [many] different things. */
+    fun noTimesWords(many: Int): String {
+        if (items.size >= many) return "No pickup times are left for this."
+        val name = items.singleOrNull()?.name ?: "what has its own pickup time"
+        return "No pickup time fits everything in your bag. Order $name by itself."
+    }
+
     /** Before it begins there is nothing to have as soon as possible. */
     val isAhead: Boolean get() = commerceInstant(from)?.isAfter(Instant.now()) == true
 }

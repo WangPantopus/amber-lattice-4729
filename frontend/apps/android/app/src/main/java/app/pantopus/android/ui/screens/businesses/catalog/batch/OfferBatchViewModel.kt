@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.ZoneId
 import java.util.UUID
 import javax.inject.Inject
 
@@ -59,7 +60,8 @@ data class OfferBatchUi(
     /** There is a step before this one: the form, the batch itself, or the list of items. */
     val goesBack: Boolean get() = step == BatchStep.Look || (step == BatchStep.When && (batch != null || !startsWithItem))
 
-    val goesOn: Boolean get() = batch?.isOpen == true
+    /** As it was last read, not by this phone's clock: one that closed while its form is open is refused, never offered anew by mistake. */
+    val goesOn: Boolean get() = batch?.state == ItemBatchDto.OPEN
 
     /** People can order it any day now. */
     val isEveryday: Boolean
@@ -89,6 +91,11 @@ class OfferBatchViewModel
         private val _ui = MutableStateFlow(OfferBatchUi())
         val ui: StateFlow<OfferBatchUi> = _ui.asStateFlow()
 
+        /** The item is sold without a batch again, by name; the list says so and reads itself anew. */
+        private val _ordinary = MutableStateFlow<String?>(null)
+        val ordinary: StateFlow<String?> = _ordinary.asStateFlow()
+        private var places: List<StorefrontPlace> = emptyList()
+
         /** One key per intended item and per intended change, reused while the same is sent again. */
         private var pendingItem: Pair<BusinessCatalogItemRequest, String>? = null
         private var sending: Pair<ItemBatchRequest, String>? = null
@@ -103,8 +110,32 @@ class OfferBatchViewModel
                     row.batch == null -> BatchStep.When
                     else -> BatchStep.Live
                 }
-            _ui.value = OfferBatchUi(open = true, step = step, startsWithItem = row != null, item = row)
+            // What was sent from the sheet before is over: the same again is another batch.
+            pendingItem = null
+            sending = null
+            val fresh = OfferBatchUi(open = true, step = step, startsWithItem = row != null, item = row)
+            _ui.value = fresh.copy(times = firstTimes(fresh))
             if (step == BatchStep.Live) read()
+        }
+
+        /** Where the business sells: its times are typed by the clock of the place where it is picked up. */
+        fun know(places: List<StorefrontPlace>) {
+            this.places = places
+        }
+
+        private fun zoneOf(ui: OfferBatchUi): ZoneId? = ui.place(places)?.timezone?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+
+        private fun firstTimes(ui: OfferBatchUi): BatchTimes = zoneOf(ui)?.let { BatchTimes.first(it) } ?: BatchTimes.first()
+
+        /** Another place: the same days and times, by its clock. */
+        fun pickUpAt(place: StorefrontPlace) =
+            edit { ui ->
+                val there = ui.copy(placeId = place.id)
+                there.copy(times = there.times.copy(zone = zoneOf(there) ?: there.times.zone))
+            }
+
+        fun heard() {
+            _ordinary.value = null
         }
 
         fun close() {
@@ -134,7 +165,7 @@ class OfferBatchViewModel
         /** The form as it opens: a first batch, the one that is open, or the same again a week on. */
         fun fill() =
             _ui.update {
-                val times = it.batch?.let { batch -> BatchTimes.of(batch, again = !it.goesOn) } ?: BatchTimes.first()
+                val times = it.batch?.let { batch -> BatchTimes.of(batch, again = !it.goesOn) } ?: firstTimes(it)
                 it.copy(
                     step = BatchStep.When,
                     times = times,
@@ -283,9 +314,13 @@ class OfferBatchViewModel
                 when (val answer = orders.stopBatch(businessId, item.id, ordinary)) {
                     is NetworkResult.Failure -> failed(answer.error)
                     is NetworkResult.Success -> {
+                        sending = null
                         take(answer.data)
                         when {
-                            ordinary -> _ui.value = OfferBatchUi()
+                            ordinary -> {
+                                _ui.value = OfferBatchUi()
+                                _ordinary.value = item.name
+                            }
                             answer.data.partial -> readNow()
                         }
                     }
