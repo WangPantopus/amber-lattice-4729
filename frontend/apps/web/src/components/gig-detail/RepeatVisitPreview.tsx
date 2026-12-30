@@ -162,6 +162,10 @@ function VisitEditor({ name, zone, minutes }: { name: string; zone: string; minu
   const following = dates?.[skip];
   const cutoff = chosen ? chosen.start - DAY : undefined;
   const skipped = cutoff !== undefined && now < cutoff ? chosen : null;
+  // A skip changes which visits would happen, never the original numbering or term.
+  const kept = dates?.filter(visit => visit !== skipped) ?? [];
+  const firstKept = kept[0];
+  const lastKept = kept[kept.length - 1];
 
   // Re-evaluate a simulated skip at its exact boundary, including after returning to this tab.
   useEffect(() => {
@@ -278,9 +282,9 @@ function VisitEditor({ name, zone, minutes }: { name: string; zone: string; minu
           ) : (
             <div className={card}>
               <div role="status">
-                <p className="font-semibold">{draft.cadence} · {total} visits</p>
-                <p>{first.day} to {result.visits[total - 1].day}</p>
-                <p>First visit · {first.hours}</p>
+                <p className="font-semibold">{draft.cadence} · {skipped ? kept.length + ' of ' : ''}{total} visits</p>
+                <p>{firstKept.day}{lastKept !== firstKept && ` to ${lastKept.day}`}</p>
+                <p>{skipped ? `Visit ${result.visits.indexOf(firstKept) + 1} of ${total}` : 'First visit'} · {firstKept.hours}</p>
                 <p className="mt-1 text-app-text-secondary">The local start time stays the same when clocks change. No automatic renewal.</p>
               </div>
               <label className="block">Try one free skip
@@ -294,9 +298,11 @@ function VisitEditor({ name, zone, minutes }: { name: string; zone: string; minu
                   <div className="space-y-1">
                     <p>Visit {skip} would be free to skip before {chosen.cutoff} if no money is on hold.</p>
                     <p className="font-semibold text-app-text">
-                      {following ? <>The next visit would be {following.day}.</> : 'This is the last visit. No new date would be added.'}
+                      {following
+                        ? <>After the skip, visit {skip + 1} of {total} would be {following.day}, {following.hours}.</>
+                        : <>The last visit would be {lastKept.day}. No new date would be added.</>}
                     </p>
-                    <p>{total === 2 ? '1 visit' : (total - 1) + ' visits'} would remain. The schedule would still end {result.visits[total - 1].day}.</p>
+                    <p>{kept.length === 1 ? '1 visit' : kept.length + ' visits'} would remain. The schedule would still end {result.visits[total - 1].day}.</p>
                   </div>
                 ) : <p>The free skip deadline was {chosen.cutoff}. All dates remain in this preview.</p>
                   : <p>Either person could skip for free more than 24 hours before a visit if no money is on hold.</p>}
