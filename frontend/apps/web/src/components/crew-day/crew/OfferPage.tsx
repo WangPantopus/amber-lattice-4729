@@ -24,7 +24,7 @@ function Group({ group, clash }: { group: crewDays.CrewDayGroup; clash: boolean 
       {group.changed_text && <p className="rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text">{group.changed_text}</p>}
       {clash && <StateCard tone="warn" title="You already have work then" body="You can't say yes to these homes over it. Free that time, or let them know." />}
       {group.work && group.work.length > 0 && <Card title="The work"><Rows rows={group.work.map((one) => ({ label: one.label, value: `${one.homes} ${one.homes === 1 ? 'home' : 'homes'}` }))} />{group.minutes_text && <p className="mt-3 text-sm leading-5 text-app-text-secondary">{group.minutes_text}</p>}</Card>}
-      {group.total_cents !== undefined && <Card title="About the money"><Rows rows={[{ label: 'Homes pay', value: dollars(group.total_cents) }, ...(group.net_cents === undefined ? [] : [{ label: 'Left for you', value: dollars(group.net_cents), strong: true }])]} />{group.net_text && <p className="mt-3 text-sm leading-5 text-app-text-secondary">{group.net_text}. Nothing is paid before the work.</p>}</Card>}
+      {group.total_cents !== undefined && <Card title="About the money"><Rows rows={[{ label: 'Homes pay', value: dollars(group.total_cents) }, ...(group.net_cents === undefined ? [] : [{ label: 'Left for you', value: dollars(group.net_cents), strong: true }])]} /><p className="mt-3 text-sm leading-5 text-app-text-secondary">{group.net_cents === undefined && group.net_text ? `${group.net_text}. ` : 'After fees. '}Nothing is paid before the work.</p></Card>}
     </>
   );
 }
