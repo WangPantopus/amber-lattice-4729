@@ -176,6 +176,12 @@ function shareOut(cents, weights) {
   });
 }
 
+// The bank has decided: what it took is in `refunded_amount`.
+const DECIDED = new Set(['won', 'lost', 'warning_closed', 'charge_refunded', 'prevented']);
+/** Whether nobody can say yet what stays of a payment: a dispute that is open (its status may still say captured or paid out), one the statement holds, or a refund on its way. */
+const isUnsettled = (payment) => Boolean(payment) && (['disputed', 'refund_pending'].includes(payment.payment_status) || Boolean(payment.dispute_id && !DECIDED.has(payment.dispute_status))
+  || require('../businessStatement').lineOf(payment).bucket === 'disputed_held');
+
 // ── Checkout: placing ────────────────────────────────────────
 
 /** What create refuses before anything is placed: a reward or a gift card the buyer asked for that can't be used. */
@@ -961,6 +967,6 @@ async function statementPart(businessUserId, { from, to }) {
 }
 
 module.exports = {
-  MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, goodsOf, shareOut, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardEnded, cardVoided, creditBack,
+  MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, goodsOf, shareOut, isUnsettled, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardEnded, cardVoided, creditBack,
   settleClosed, settleClosedParts, stillHeld, afterAccepted, afterFullRefund, afterSomeRefund, sweepRefundedSales, wasPickedUp, rewardMayComeBack, WITH_REWARD, tellGiftRefund, giveRewardBack, afterRefundWithReward, takeKnownStamp, rewardBackWords, sweepClosed, sweepAccepted, sweepStamps, sweepRewardsBack, balanceChanged, partsOf, statementPart,
 };
