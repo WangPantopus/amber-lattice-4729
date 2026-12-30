@@ -17,6 +17,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayChoice
 import app.pantopus.android.ui.screens.crewday.CrewDayField
+import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
 
@@ -31,13 +32,20 @@ private const val MOST_DIGITS = 3
 internal fun WalkUps(
     day: CrewDayDetailDto,
     busy: String?,
+    problem: String?,
     onSave: (on: Boolean, spare: Int) -> Unit,
 ) {
     val now = day.walkUps?.takeIf { day.canEdit && day.status in RUNS } ?: return
+    // A refusal is said here too: the page's own place for it is far above.
+    var tried by rememberSaveable { mutableStateOf(false) }
+    val save = { on: Boolean, spare: Int ->
+        tried = true
+        onSave(on, spare)
+    }
     CrewDayCard(title = now.title, modifier = Modifier.testTag("crewDay.walkUps")) {
         CrewDayChoice(
             now.on,
-            { onSave(!now.on, now.spareMinutes) },
+            { save(!now.on, now.spareMinutes) },
             "Let homes join on the day",
             Modifier.testTag("crewDay.walkUps.switch"),
             detail = now.text,
@@ -63,7 +71,7 @@ internal fun WalkUps(
             if (minutes != now.spareMinutes) {
                 CrewDayButton(
                     "Save",
-                    { minutes?.let { onSave(true, it) } },
+                    { minutes?.let { save(true, it) } },
                     Modifier.testTag("crewDay.walkUps.save"),
                     CrewDayButtonStyle.Secondary,
                     busy = busy == CrewDayBoardViewModel.WALK_UPS,
@@ -71,5 +79,6 @@ internal fun WalkUps(
                 )
             }
         }
+        CrewDayProblem(problem.takeIf { tried })
     }
 }
