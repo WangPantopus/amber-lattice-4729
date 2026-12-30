@@ -642,11 +642,11 @@ async function businessViews(businessUserId, orders, { perms = {}, payoutReady =
     customerCards(businessUserId, orders), pickupZones(orders), giftOf(orders), pickupNames(businessUserId)]);
   const asked = perms.refund ? await require('./orderHelp').forShop(orders, customers) : new Map();
   const usedOne = perms.refund ? orders.filter(require('./orderTender').rewardMayComeBack) : [];
-  const rewards = await require('./loyalty').usedRewards(businessUserId, usedOne.map((o) => o.customer_user_id));
+  const rewards = await require('./loyalty').usedRewards(businessUserId, usedOne);
   return orders.map((order) => ({ ...businessView({
     order, items: items.get(order.id) || [], payment: payments.get(order.payment_id) || null, customer: customers.get(order.id), perms, payoutReady,
     timeZone: zones.get(order.location_id) || null, pickupPlace: places.get(order.location_id) || null,
-    gift: gifts.get(order.id) || null, giftCards, reward: usedOne.includes(order) ? rewards.get(order.customer_user_id) || null : null,
+    gift: gifts.get(order.id) || null, giftCards, reward: rewards.get(order.id) || null,
   }), ...(asked.has(order.id) ? { refund_ask: asked.get(order.id) } : {}) }));
 }
 

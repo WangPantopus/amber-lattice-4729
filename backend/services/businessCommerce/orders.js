@@ -1204,8 +1204,10 @@ async function refund(order, { askId = null, ...asked }) {
     await require('./orderEvents').helpChanged(done.order).catch(() => null);
     return done;
   } catch (err) {
+    // The money is back, only the reward isn't: the request was answered.
+    if (err?.moneyWentBack) await require('./orderEvents').helpChanged((await readOrder(order.id).catch(() => null)) || order).catch(() => null);
     // A refusal: nothing went back. After anything else it may have, and the money itself says so.
-    if (err?.statusCode && err.statusCode < 500) await help.stopRefund(order, key);
+    else if (err?.statusCode && err.statusCode < 500) await help.stopRefund(order, key);
     throw err;
   }
 }
@@ -1250,6 +1252,30 @@ async function refundedSince(order, { expected, readerId }) {
   }
 }
 
+/**
+ * The money went back, and the reward the shop wanted to give back with it can't be: the customer's punch card doesn't show this order's
+ * any more. Said as it is, never that it is back. `again`: the same refund sent once more, when nobody knows what the first try did.
+ */
+const rewardNotKnown = (wentBack, again) => fail(409, 'NOT_REFUNDABLE', again ? `${wentBack} We can't see any more whether their reward is back too.`
+  : `${wentBack} Their reward stays used: their punch card doesn't show this order any more, so it can't be given back.`, { partly: true, moneyWentBack: true });
+
+/** Throws what the shop has to hear of the reward (`given`: orderTender.giveRewardBack's answer); nothing when it is back, or stays used as it has run out. */
+function hearOfReward(given, wentBack, again) {
+  if (given === 'unknown' || given === 'unsure') throw rewardNotKnown(wentBack, again || given === 'unsure');
+  if (given === 'later') throw fail(503, 'refund_pending', "The money went back, but we couldn't give the reward back yet. Try again in a moment; it won't be refunded twice.");
+}
+
+/**
+ * What became of the reward after a refund that took the buyer's card along and is through: by the choice that refund was made with, never by
+ * the tick of a later try. When that can't be read, only who ticked it hears so (`ticked`). Its own follow-up has asked already (orderPayments.onRefundRecorded); asking again changes nothing.
+ */
+async function rewardAfterCard(order, payment, ticked) {
+  if (payment?.payment_status !== 'refunded_full' || !tender.rewardMayComeBack(order)) return 'stays';
+  const chosen = await require('../businessMoney/refunds').rewardChosen(payment, order).catch(() => null);
+  if (chosen === null) return ticked ? 'later' : 'stays';
+  return chosen ? tender.giveRewardBack(order) : 'stays';
+}
+
 async function refundOnce(order, { amountCents = null, reason = null, note = null, clientRequestId, actorId, giftCards = false, expectedRefundedCents = null, giveRewardBack = false }) {
   // A tick that doesn't fit this order is no error: the reward stays used.
   const rewardBack = giveRewardBack === true && tender.rewardMayComeBack(order);
@@ -1270,8 +1296,11 @@ async function refundOnce(order, { amountCents = null, reason = null, note = nul
   });
   const after = result.payment;
   const amount = result.refund?.amountCents ?? amountCents ?? payment.amount_total - (payment.refunded_amount || 0);
+  const now = (await readOrder(order.id)) || order;
+  // Through at once: what became of the reward is known now. A slower one is followed when the bank says so (orderPayments.onRefundRecorded).
+  hearOfReward(await rewardAfterCard(now, after, giveRewardBack === true), `${shared.money(amount)} went back to their card.`, true);
   return {
-    order: (await readOrder(order.id)) || order,
+    order: now,
     refund: {
       id: result.refund?.requestId || null,
       status: result.refund?.status || 'succeeded',
@@ -1417,14 +1446,15 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
     // All of it went back: an order not yet picked up is cancelled, and the stamp it earned is taken back (a card
     // refund's own follow-up, orderPayments.onRefundRecorded, may have done both already; each is once).
     if (['accepted', 'preparing', 'ready'].includes(now.status)) now = await cancelRefunded(now);
-    await tender.afterFullRefund(now);
+    // Where a reward may come back too, its stamp goes in an order of its own (orderTender.giveRewardBack): here only one that is still there.
+    if (!rewardHere) await (refundCard && tender.rewardMayComeBack(now) ? tender.takeKnownStamp(now, { orCome: false }) : tender.afterFullRefund(now));
   }
   if (rewardHere) {
-    const given = await tender.giveRewardBack(now);
+    const given = await tender.afterRefundWithReward(now);
     // What this doesn't get to, the same refund sent again finishes, and so does the sweeper (orderTender.sweepRewardsBack).
-    if (given) await tender.tellGiftRefund(now);
-    if (!given) throw fail(503, 'refund_pending', "The money went back, but we couldn't give the reward back yet. Try again in a moment; it won't be refunded twice.");
-  }
+    if (given !== 'later') await tender.tellGiftRefund(now, given);
+    hearOfReward(given, `${shared.money(giftPart)} went back to the gift card.`, Boolean(earlier.data));
+  } else if (full && refundCard) hearOfReward(await rewardAfterCard(now, after, rewardBack), `${shared.money(cardRefunded + giftRefunded)} went back.`, true);
   const amount = giftPart + (refundCard ? result.refund?.amountCents ?? cardPart : 0);
   const total = cardRefunded + giftRefunded;
   return {
