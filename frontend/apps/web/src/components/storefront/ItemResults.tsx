@@ -27,6 +27,9 @@ export function offerWord(item: Offered): string | null {
 export const itemHref = (username: string, item: Offered, source: BusinessPageSource) =>
   businessPagePath(username, source, { item: item.id, ...(item.is_orderable && item.in_stock ? { order: '1' } : {}) });
 
+/** The same for a shop named beside something sold out elsewhere: the link is worth nothing by itself (backend saleOrigin.js, shownElsewhere). */
+export const elsewhereHref = (username: string, itemId: string) => `/b/${encodeURIComponent(username)}?${new URLSearchParams({ item: itemId, order: '1', source: 'elsewhere' }).toString()}`;
+
 /** "Country Sourdough Loaf · $9.00 · Order" under a business the search found by what it sells. */
 export function MatchedItems({ username, items, className = '' }: { username: string; items: MatchedItem[] | undefined; className?: string }) {
   if (!items?.length) return null;
