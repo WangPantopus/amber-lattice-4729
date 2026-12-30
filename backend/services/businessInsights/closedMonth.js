@@ -114,7 +114,7 @@ async function recordClosedComparison({ businessUserId, actorUserId, month }, re
   return again.value;
 }
 
-// A missing or suppressed input must not turn into a smaller comparison. Require both
+// A missing or suppressed input must not turn into a smaller comparison. Require all
 // independent counts, even when one product had no activity. Ticket values describe
 // prices at booking. They are never added to payments or called seller margin.
 function complete(report, range, rows) {
@@ -126,24 +126,32 @@ function complete(report, range, rows) {
 }
 
 /**
- * Internal wiring for the booking and statement readers. Supply the two services on the
+ * Internal wiring for the closed month. Supply all three readers on the
  * server, never a product selector or a callback from a route. One revision covers every
- * location, all product payments (including Crew Day) and the primary booking mix.
+ * location, all product payments (including Crew Day), the primary booking mix and confirmed quotes.
+ * A service dispatch can also have a booking and payments. Keep it a separate
+ * operational count. Confirmation does not establish completion or attribution.
  */
-async function readBusinessMonth({ businessUserId, actorUserId, month }, { readTicketMix, readClosedMonth }) {
+async function readBusinessMonth({ businessUserId, actorUserId, month }, { readTicketMix, readClosedMonth, readDispatchMonth }) {
+  if (![readTicketMix, readClosedMonth, readDispatchMonth].every(read => typeof read === 'function')) return null;
   return recordClosedComparison({ businessUserId, actorUserId, month }, async (range) => {
     const input = { businessUserId, actorUserId, range };
-    const [tickets, money] = await Promise.all([readTicketMix(input), readClosedMonth(input)]);
+    const [tickets, money, dispatch] = await Promise.all([
+      readTicketMix(input), readClosedMonth(input), readDispatchMonth(input),
+    ]);
     const visits = tickets?.value?.mix;
     const payments = money?.value?.payments;
     if (!complete(tickets, range, visits === null ? null : visits?.visits)
       || !complete(money, range, payments === null ? null : payments?.payments)
+      || !complete(dispatch, range, dispatch?.value?.dispatches)
       || tickets.value.month_closed !== true || tickets.value.from !== range.from || tickets.value.to !== range.to
+      || dispatch.value.month_closed !== true || dispatch.value.from !== range.from || dispatch.value.to !== range.to
+      || dispatch.value.counted !== 'confirmed_service_dispatches' || dispatch.value.time_basis !== 'confirmed_at'
       || money.value.counted !== 'payments') return null;
     return {
-      count: tickets.count + money.count,
-      facts: [...tickets.facts, ...money.facts],
-      value: { bookings: tickets.value, statement: money.value },
+      count: tickets.count + money.count + dispatch.count,
+      facts: [...tickets.facts, ...money.facts, ...dispatch.facts],
+      value: { bookings: tickets.value, statement: money.value, dispatch: dispatch.value },
     };
   });
 }
