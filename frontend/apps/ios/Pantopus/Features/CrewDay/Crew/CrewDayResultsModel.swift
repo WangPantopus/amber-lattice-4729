@@ -145,6 +145,7 @@ final class CrewDayResultsModel {
             let answer: CrewDayResultAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.setCosts(day: id, body))
             put(answer.result)
             costs = nil
+            Task { await loadSeasons() }
             toast = ToastMessage(text: body.isEmpty ? "Taken away." : "Saved. Only people who see money here can read it.", kind: .success)
             return nil
         } catch {
