@@ -20,6 +20,8 @@ const rules = require('./rules');
 const store = require('./store');
 
 const { CrewDayError } = rules;
+/** While the pilot runs, a crew that takes part in it: one team, and its minutes are asked. */
+const inPilot = (businessUserId) => require('./switches').RULES.in_pilot && pilot.takesPart(businessUserId);
 const keyOf = (job) => `${job.id}:${job.start}-${job.end}`;
 const nowOf = (day) => day?.pilot?.places || {};
 /** Places for somebody new, given how many homes have one. */
@@ -58,11 +60,11 @@ const seen = (jobs) => jobs.slice(0, 5).map(({ what, start, end }) => ({ what, s
 /** Before a day opens. What it remembers of the calendar. */
 async function atOpening(day, { asSent = false } = {}) {
   if (!day.minutes_per_home) {
-    if (pilot.takesPart(day.business_user_id) && !asSent) mustSayMinutes(day);
+    if (inPilot(day.business_user_id) && !asSent) mustSayMinutes(day);
     return {};
   }
   const jobs = await jobsOf(day);
-  if (!pilot.takesPart(day.business_user_id)) return { places: { known: jobs.map(keyOf) } };
+  if (!inPilot(day.business_user_id)) return { places: { known: jobs.map(keyOf) } };
   const fits = fitting(day, jobs);
   // An offer that a home chose already: it opens with what it said, and the number goes down by itself.
   if (day.capacity > fits && !asSent) throw new CrewDayError(422, 'VALIDATION', `${fits ? `Only ${homes(fits)} of ${day.minutes_per_home} minutes ${fits === 1 ? 'fits' : 'fit'} that day.` : `No home of ${day.minutes_per_home} minutes fits that day.`}${because(jobs)}`, { field: 'capacity' });
@@ -133,4 +135,4 @@ function view(day) {
     text: `You set ${homes(wanted)}. ${room ? `${room} ${room === 1 ? 'fits' : 'fit'} now` : 'None fits now'}.${because(jobs)} Every home that reserved keeps its visit. Nobody new gets a place that doesn't fit.` };
 }
 
-module.exports = { leftOf, jobsOf, fitting, atOpening, mustSayMinutes, keep, change, view };
+module.exports = { inPilot, leftOf, jobsOf, fitting, atOpening, mustSayMinutes, keep, change, view };
