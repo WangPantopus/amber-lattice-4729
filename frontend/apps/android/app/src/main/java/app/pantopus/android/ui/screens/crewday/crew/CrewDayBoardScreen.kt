@@ -112,7 +112,6 @@ fun CrewDayBoardScreen(
     fun open(next: CrewDayBoardSheet?) {
         viewModel.clearProblem()
         if (next == CrewDayBoardSheet.Team) viewModel.loadTeam()
-        if (next == CrewDayBoardSheet.Past) viewModel.loadPast()
         sheet = next
     }
     val route =
