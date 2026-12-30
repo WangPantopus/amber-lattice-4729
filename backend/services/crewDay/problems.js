@@ -36,6 +36,19 @@ function nextBusinessDayFivePm(timezone, now = new Date()) {
   return at.set({ hour: 17, minute: 0, second: 0, millisecond: 0 }).toUTC().toISO();
 }
 
+// Whoever answers a case has it done this long before the hold on the card ends.
+const BEFORE_HOLD_HOURS = 12;
+const LEAST_ANSWER_MS = 60 * 60 * 1000;
+/** When a case is answered: 5 PM on the next business day, or 12 hours before the visit's hold ends when that is earlier. What a home reads never promises later. */
+function dueAt(booking, day, now = new Date()) {
+  const usual = nextBusinessDayFivePm(day.timezone, now);
+  const ends = [...rules.ON_ROUTE, 'done'].includes(booking.status) ? Date.parse(require('./again').endsAt(booking)) : NaN;
+  if (!(ends > now.getTime()) || ends - BEFORE_HOLD_HOURS * 60 * 60 * 1000 >= Date.parse(usual)) return usual;
+  // So little is left that the 12 hours are over already: within the hour, and never after the hold.
+  const at = Math.min(ends, Math.max(ends - BEFORE_HOLD_HOURS * 60 * 60 * 1000, now.getTime() + LEAST_ANSWER_MS));
+  return new Date(Math.floor(at / 60000) * 60000).toISOString();
+}
+
 /** What a case is called: one opened by a late report says so until its household adds words of its own. */
 const labelOf = (booking) => (booking.proposal?.case?.after_report && !booking.problem_note ? 'Being checked' : (booking.proposal?.case?.stopped || booking.proposal?.case?.incident) && !booking.problem_note ? 'Work stopped' : booking.proposal?.case?.late && !booking.problem_note ? 'Report came late' : KINDS[booking.problem_kind]);
 const reportable = (booking, day) => REPORTABLE.includes(booking.status) && booking.service_date <= rules.todayIn(day.timezone)
@@ -66,7 +79,7 @@ async function report(bookingId, who, body = {}) {
   if (!reportable(booking, day)) throw new CrewDayError(409, 'NOT_REPORTABLE', 'You can report a problem from the day of your visit.');
   // The case is open before anything else: the charge asks for it first.
   const updated = await bookings.transition(booking, [booking.status], { problem_status: 'open', problem_kind: kind, problem_note: note, problem_photo_paths: all,
-    problem_opened_at: nowIso(), problem_due_at: nextBusinessDayFivePm(day.timezone), problem_resolved_at: null, problem_resolution: null,
+    problem_opened_at: nowIso(), problem_due_at: dueAt(booking, day), problem_resolved_at: null, problem_resolution: null,
     // A refund support decided on that isn't all back yet stays written down, so it is finished and never made twice.
     proposal: { ...(booking.proposal || {}), case: { original_total_cents: booking.price_cents, ...(giveBack().pending(booking) ? { refund: giveBack().refundOf(booking) } : {}) } } });
   const payoutPaused = updated.status === 'paid' ? await money.pausePayout(updated) : null;
@@ -206,4 +219,4 @@ async function operatorAction(bookingId, operatorId, body = {}) {
   return after;
 }
 
-module.exports = { KINDS, labelOf, reportable, report, gaveBack, operatorAction, nextBusinessDayFivePm };
+module.exports = { KINDS, labelOf, reportable, report, gaveBack, operatorAction, dueAt, nextBusinessDayFivePm };

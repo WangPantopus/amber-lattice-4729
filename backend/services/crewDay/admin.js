@@ -131,7 +131,7 @@ async function list(tab, { userId, find = null } = {}) {
       return asked.map((r) => ({ crews_told: told(r), crews_passed: passed(r), crews_started: started(r), id: r.id, title: r.title, city: r.city, state: r.state, months: r.request_months, note: r.request_note, status: r.status, created_at: r.created_at, next_update: next.get(String(r.id)) || null }));
     },
   };
-  return { tab: chosen, counts: { waiting: waiting.length, problems: troubled.length, payments: risky.length + unpaid.length, open: open.length, requests: asked.filter((r) => r.status === 'requested').length, done: done.length }, items: await items[chosen](), staff: reader.staff, summary: await pilot() };
+  return { duty: await require('./duty').list(), tab: chosen, counts: { waiting: waiting.length, problems: troubled.length, payments: risky.length + unpaid.length, open: open.length, requests: asked.filter((r) => r.status === 'requested').length, done: done.length }, items: await items[chosen](), staff: reader.staff, summary: await pilot() };
 }
 
 /** What the pilot is judged by, over every day so far. */
@@ -166,7 +166,7 @@ async function detail(dayId, operatorId) {
   const [facts, people, totals, staff] = await Promise.all([store.crewFacts([day.business_user_id]), households(rows), money.summary(day, rows), caseFile.staff()]);
   const broughtBy = await require('./brought').of(rows);
   const visits = await Promise.all(rows.map(async (b) => ({ brought_by: broughtBy.get(String(b.id)) || null, ...await whole(b, day, people.get(String(b.household_user_id)), { userId: operatorId, staff }), photos: await photos.signedUrls(b.photo_paths), problem_photos: await photos.signedUrls(b.problem_photo_paths) })));
-  return { day: { ...reads.offer(day), ...reads.dayCard(day, rows), crew: facts.get(String(day.business_user_id)) || null, review_note: day.review_note, pilot: day.pilot }, money: totals, visits, staff };
+  return { duty: await require('./duty').forDay(day), day: { ...reads.offer(day), ...reads.dayCard(day, rows), crew: facts.get(String(day.business_user_id)) || null, review_note: day.review_note, pilot: day.pilot }, money: totals, visits, staff };
 }
 
 /** PATCH /:id/pilot: the minutes a person has to write down. */

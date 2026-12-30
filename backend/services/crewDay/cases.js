@@ -63,7 +63,7 @@ function returnVisit(day, body) {
   }
   const time = /^([01]\d|2[0-3]):[0-5]\d$/;
   // Without hours of its own it is offered in the pilot's.
-  const { window_start: from, window_end: until } = require('./pilot').binds(day) ? require('./pilot').RETURN_HOURS : {};
+  const { window_start: from, window_end: until } = require('./pilot').binds(day) ? require('./pilot').returnHours(date) : {};
   const [start, end] = [String(body.window_start || from || ''), String(body.window_end || until || '')];
   if (!time.test(start) || !time.test(end) || end <= start) throw invalid('Give the hours you come between, like 09:00 to 11:00.', time.test(start) ? 'window_end' : 'window_start');
   if (rules.localInstant(date, end, day.timezone) <= DateTime.now()) throw invalid('Pick hours that are still ahead.', 'window_end');
@@ -87,6 +87,8 @@ async function answerCover(booking, day, operatorId, body = {}) {
   const note = bookings.text(body.note, 500);
   if (!body.on_duty && !note) throw invalid('Say when somebody is there, so that the crew can offer that.', 'note');
   if (rules.localInstant(offer.date, offer.window_end, day.timezone) <= DateTime.now()) throw refuse('OFFER_CLOSED', 'That time is over. The crew can offer another one.');
+  const pilot = require('./pilot');
+  if (body.on_duty && pilot.binds(day) && !pilot.dutyStands(day, offer.date)) throw refuse('NEEDS_DUTY', 'Name who is on duty that Saturday first. Once they have accepted it, say yes here.');
   const sure = (q) => q.eq('proposal->case->offer->>id', offer.id).eq('proposal->case->offer->>status', 'checking').eq('problem_status', 'open');
   const answered = await bookings.transition(booking, [booking.status], { proposal: withCase(booking, { offer: { ...offer, status: body.on_duty ? 'open' : 'no_cover', cover: { by: operatorId, at: nowIso() }, ...(body.on_duty ? { sent_at: nowIso() } : {}) } }) }, sure);
   await store.addEvent({ day, booking: answered, actorUserId: operatorId, actorRole: 'operator', kind: 'return_cover', data: { offer_id: offer.id, on_duty: body.on_duty, ...(note ? { note } : {}) }, visibleTo: 'crew' });
@@ -190,6 +192,8 @@ async function answer(bookingId, who, body = {}) {
     return heard(day, declined, who, 'problem_offer_declined', offer, 'The household declined your offer', 'The report is still open. Make another offer, or Pantopus support answers it.');
   }
   if (offer.kind === 'finish') {
+    const pilot = require('./pilot');
+    if (pilot.binds(day) && !pilot.dutyStands(day, offer.date)) throw refuse('NEEDS_DUTY', pilot.DUTY_TEXT.home);
     const agreed = await bookings.transition(booking, [booking.status], { proposal: withCase(booking, { offer: { ...offer, status: 'accepted', answered_at: nowIso() },
       return: { status: 'booked', date: offer.date, window_start: offer.window_start, window_end: offer.window_end } }) }, sameOffer(offer));
     return heard(day, agreed, who, 'problem_offer_accepted', offer, `Come back ${visitText(offer)}`, 'The household agreed. Payment waits until you report it finished and they say it\'s right.');
@@ -282,7 +286,7 @@ async function appeal(side, booking, day, userId, body = {}) {
   if (!note) throw invalid('Say why the decision should be looked at again.', 'note');
   if (caseOf(booking).appeals?.[side]) throw refuse('ALREADY_APPEALED', 'You already asked for another look. Pantopus support answers it.');
   if (!mayAppeal(booking, side)) throw refuse('NOTHING_DECIDED', booking.problem_status === 'resolved' ? 'The time to appeal this decision has passed.' : 'Pantopus support hasn\'t decided this yet.');
-  const again = await bookings.transition(booking, [booking.status], { problem_status: 'open', problem_due_at: problems.nextBusinessDayFivePm(day.timezone),
+  const again = await bookings.transition(booking, [booking.status], { problem_status: 'open', problem_due_at: problems.dueAt(booking, day),
     proposal: withCase(booking, { appeals: { ...caseOf(booking).appeals, [side]: { note, at: nowIso() } } }) }, (q) => unchanged(booking)(q.eq('problem_status', 'resolved')));
   if (again.status === 'paid') await money.pausePayout(again);
   await store.addEvent({ day, booking: again, actorUserId: userId, actorRole: side, kind: 'problem_appealed', data: { note }, visibleTo: 'both' });
@@ -303,7 +307,7 @@ async function appealByCrew(bookingId, userId, body) {
 /** What opens a case for it: its money waits, and support answers. One its household opened already goes on as it is. */
 function lateCase(booking, day) {
   if (isOpen(booking)) return {};
-  return { problem_status: 'open', problem_kind: 'other', problem_note: null, problem_photo_paths: [], problem_opened_at: nowIso(), problem_due_at: problems.nextBusinessDayFivePm(day.timezone),
+  return { problem_status: 'open', problem_kind: 'other', problem_note: null, problem_photo_paths: [], problem_opened_at: nowIso(), problem_due_at: problems.dueAt(booking, day),
     problem_resolved_at: null, problem_resolution: null, proposal: { ...(booking.proposal || {}), case: { late: true, original_total_cents: booking.price_cents } } };
 }
 
@@ -372,6 +376,7 @@ const LINES = {
   return_cover: (d) => (d.on_duty ? 'Pantopus is on duty then. The household was asked.' : `Nobody at Pantopus is on duty then. ${d.note}`),
   problem_offered: (d) => `${d.kind === 'finish' ? `Offered to come back ${visitText(d)}` : `Offered a total of ${rules.formatReceipt(d.total_cents)}`}. ${d.note}`,
   problem_offer_accepted: () => 'Accepted the return visit.',
+  return_off: (d) => `The return visit on ${rules.formatDay(d.date)} can't take place.`,
   problem_offer_declined: () => 'Declined the offer.',
   problem_return_done: (d) => `Came back and finished. ${d.note}`,
   problem_return_declined: () => 'Said it still isn\'t right.',
@@ -390,9 +395,14 @@ const LINES = {
 /** What the crew may offer for coming back, and what it begins with. */
 function returnDays(day) {
   const today = rules.todayIn(day.timezone);
-  const bound = require('./pilot').binds(day);
-  return { first: today, until: DateTime.fromISO(today).plus({ days: RETURN_WITHIN_DAYS }).toISODate(), ...(bound ? require('./pilot').RETURN_HOURS : { window_start: null, window_end: null }),
-    text: bound ? 'Any day you both agree on. Tuesday to Thursday, 10 AM to 2 PM, the home is asked at once. For another time Pantopus first makes sure somebody is on duty.' : null };
+  const pilot = require('./pilot');
+  const bound = pilot.binds(day);
+  const all = Array.from({ length: RETURN_WITHIN_DAYS + 1 }, (_, i) => DateTime.fromISO(today).plus({ days: i }).toISODate());
+  return { first: today, until: all[all.length - 1], ...(bound ? pilot.returnHours(today) : { window_start: null, window_end: null }),
+    hours: bound ? pilot.hours() : null,
+    // The hours each day begins with, and whether the home is asked at once.
+    dates: bound ? all.map((date) => ({ date, ...pilot.returnHours(date), hours_text: pilot.hoursText(date), at_once: !pilot.needsCover(day, { date, ...pilot.returnHours(date) }) })) : null,
+    text: bound ? 'Any day you both agree on. Wednesday to Friday, in the pilot\'s hours, the home is asked at once. For another time Pantopus first makes sure somebody is on duty.' : null };
 }
 
 /** The case as one side reads it, beside today's fields. `reader`: { canEdit, onRoute, seesMoney } for the crew. */
@@ -408,7 +418,7 @@ async function view(booking, day, side, events, reader = {}) {
   // Reported work, or work that stopped after it began, once support has answered an urgent stop.
   const priceable = settledWork(booking) || (rules.stopped(booking) && Boolean(booking.started_at) && !require('./stops').uncleared(booking));
   const signed = async (paths) => photos.signedUrls(paths || []);
-  const visitView = async (one) => (one ? { status: one.status, visit_text: visitText(one), note: one.note || null, photos: await signed(one.photo_paths) } : null);
+  const visitView = async (one) => (one ? { ...(one.status === 'booked' && require('./pilot').unsure(day, one.date) ? { unsure_text: 'This Saturday isn\'t sure yet. You hear by Friday noon.' } : {}), status: one.status, visit_text: visitText(one), note: one.note || null, photos: await signed(one.photo_paths) } : null);
   const since = events.findLastIndex((e) => ['problem_opened', 'report_late', 'work_stopped'].includes(e.kind));
   return {
     ...require('./caseFile').facts(booking, day, side),
