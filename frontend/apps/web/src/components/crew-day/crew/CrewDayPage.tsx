@@ -117,11 +117,10 @@ function MoneyCard({ money, day }: { money: crewDays.CrewDayMoney; day: Day }) {
   const real = money.collected_cents || money.awaiting_payout_cents || money.paid_out_cents || money.in_review_cents || money.paused_cents || money.refunded_cents || money.card_problem_cents;
   // The server counts a stopped home among the homes and leaves its money out.
   const counted = money.homes - (money.stopped_homes ?? 0);
-  // A percent is named only where it explains the amount beside it: not over homes at different rates, and not for the crew's
-  // own customers, whose rate has the card processing on top. No sum is ever worked out from it.
-  const beforeTax = (money.customer_total_cents * 10000) / (10000 + day.tax_rate_bp);
-  const onePercent = money.fee_pct !== null && !money.fee_mixed && Math.abs(money.fee_cents - (beforeTax * money.fee_pct) / 100) <= counted + 1;
   const rates = money.rates ?? [];
+  // Two different things, each from the server: what Pantopus takes, and the card's fee where the crew bears it.
+  const fees: [string, number][] = money.commission_cents === undefined || money.card_fee_cents === undefined ? [['Pantopus fee and card fees', money.fee_cents]]
+    : [['Pantopus fee', money.commission_cents], ...(money.card_fee_cents > 0 ? [['Card fees', money.card_fee_cents] as [string, number]] : [])];
   // Every home paid: nothing about the amount is a projection any more. What went back is out of both sums already; added
   // here, it could stand in for a home that still has to pay.
   const settled = money.collected_cents > 0 && money.collected_cents >= money.customer_total_cents && !money.stopped_homes && !money.in_review_cents && !money.paused_cents && !money.card_problem_cents;
@@ -130,7 +129,7 @@ function MoneyCard({ money, day }: { money: crewDays.CrewDayMoney; day: Day }) {
       <p className="text-sm font-semibold text-white/85">{settled ? 'Your payout' : 'Projected for you'}</p><p className="mt-0.5 text-[2.25rem] font-bold leading-none tabular-nums tracking-tight">{dollars(money.projected_net_cents)}</p>
       <p className="mt-1.5 text-sm text-white/85">{counted} {counted === 1 ? 'home' : 'homes'} at agreed prices{day.confirmed ? '' : ', if the day goes ahead'}</p>
       <dl className="mt-4 space-y-1.5 border-t border-white/20 pt-3 text-sm tabular-nums">
-        {([['Homes pay', money.customer_total_cents], [rates.length ? 'Pantopus fee and card fees' : onePercent ? `Pantopus fee, ${money.fee_pct}% before tax, card processing included` : 'Pantopus fee, card processing included', -money.fee_cents]] as const).map(([label, cents]) => <div key={label} className="flex justify-between gap-3"><dt className="text-white/85">{label}</dt><dd className="font-semibold">{dollars(cents)}</dd></div>)}
+        {([['Homes pay', money.customer_total_cents], ...fees.map(([label, cents]) => [label, -cents] as [string, number])] as [string, number][]).map(([label, cents]) => <div key={label} className="flex justify-between gap-3"><dt className="text-white/85">{label}</dt><dd className="font-semibold">{dollars(cents)}</dd></div>)}
       </dl>
       {rates.length > 0 && <ul className="mt-2 space-y-1.5 border-l-2 border-white/25 pl-3 text-[0.8125rem] leading-5 text-white/85">{rates.map((rate) => <li key={`${rate.basis}-${rate.fee_pct}`} className="flex justify-between gap-3 tabular-nums"><span>{rates.length > 1 && `${rate.homes} ${rate.homes === 1 ? 'home' : 'homes'}. `}{rate.text}</span>{rates.length > 1 && <span className="flex-none">{dollars(-rate.fee_cents)}</span>}</li>)}</ul>}
       {money.stopped_homes ? <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">{money.stopped_homes} stopped {money.stopped_homes === 1 ? 'home isn\'t' : 'homes aren\'t'} counted until {money.stopped_homes === 1 ? 'it has' : 'they have'} a price.</p> : null}
@@ -256,7 +255,8 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
     <div className={`mx-auto max-w-6xl px-4 py-4 ${besideRound}`}>
       <Link href={businessTabHref(businessId, 'crew-days')} className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />Crew Days</Link>
       <div className="mt-1 flex flex-wrap items-start justify-between gap-4">
-        <div><div className="flex flex-wrap items-center gap-2.5"><h1 className="text-2xl font-bold leading-tight tracking-tight text-app-text">{day.title}</h1>{onDay && day.service_date === new Date().toLocaleDateString('en-CA', { timeZone: day.timezone }) && <Chip tone="info">Today</Chip>}<Chip tone={state.tone}>{state.label}</Chip></div><div className="mt-1.5"><When>{day.date_text}, {day.window_text}</When></div></div>
+        <div><div className="flex flex-wrap items-center gap-2.5"><h1 className="text-2xl font-bold leading-tight tracking-tight text-app-text">{day.title}</h1>{onDay && day.service_date === new Date().toLocaleDateString('en-CA', { timeZone: day.timezone }) && <Chip tone="info">Today</Chip>}<Chip tone={state.tone}>{state.label}</Chip></div><div className="mt-1.5"><When>{day.date_text}, {day.window_text}</When></div>
+          {day.address_note_text && <p className="mt-1.5 flex items-start gap-2 text-sm leading-5 text-app-text-secondary"><Lock className="mt-0.5 h-4 w-4 flex-none" aria-hidden />{day.address_note_text}</p>}</div>
         <div className="flex flex-wrap gap-2">
           {can.share && (day.can_edit || !onDay) && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => open('share')}><QrCode className="h-4 w-4" aria-hidden />Share or print</button>}
           {day.can_edit && day.editable_fields.length > 0 && <Link href={`/app/businesses/${businessId}/crew-days/d/${day.id}/edit`} className={`${secondaryButton} !w-auto`}><Pencil className="h-4 w-4" aria-hidden />Edit</Link>}
