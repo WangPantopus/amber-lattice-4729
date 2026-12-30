@@ -57,6 +57,7 @@ internal fun CrewDayWorkerRoute(
             CrewDayQuiet(
                 listOfNotNull(day.title, route?.total?.takeIf { it > 0 }?.let(::stops), day.windowText).joinToString(", "),
             )
+            AddressNote(day)
         }
         CrewDayProblem(problem)
         when {

@@ -128,7 +128,9 @@ extension StorefrontCheckoutModel {
     }
 
     private func hold(_ payment: StorefrontOrderPlacedResponse.Payment, order: StorefrontOrderDTO) async {
-        let outcome = await checkout.present(PaymentIntentSheetParams(
+        // The sheet's button is the one that orders.
+        let sheet = checkout ?? CheckoutCoordinator(buttonLabel: "Place order \u{00B7} \(order.amountDueText ?? order.totalText)")
+        let outcome = await sheet.present(PaymentIntentSheetParams(
             clientSecret: payment.clientSecret,
             customer: payment.customerId,
             ephemeralKey: payment.ephemeralKey,

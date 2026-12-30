@@ -99,7 +99,7 @@ export interface CommerceSettings {
   scheduled_pickup_enabled?: boolean;
   /** 1 to 14. */
   max_schedule_days?: number;
-  /** 15 to 1440. */
+  /** 15 minutes to 4 days. */
   min_schedule_lead_minutes?: number;
   slot_interval_minutes?: 15 | 30 | 60 | number;
   /** "Stop getting requests like this" (tables); absent until somebody has used it. */
@@ -313,6 +313,11 @@ export interface OrderPreview {
   changed?: { title: string; line: string | null } | null;
   /** For Pantopus's own suggestion, at a business that accepts by itself: "… you can't cancel after you pay." */
   cancel_line?: string | null;
+  /**
+   * What happens with their money, until when the shop answers and whether they can cancel, in the server's words: `bag` beside the bag's
+   * button, `card` where the card is typed. Null while the pickup time they chose can't be had.
+   */
+  before_you_pay?: { bag: string; card: string } | null;
 }
 
 // ---- An order ----

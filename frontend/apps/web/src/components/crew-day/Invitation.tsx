@@ -13,8 +13,8 @@ import HomeDetails, { PriceCard, detailsOf, emptyDraft, type HomeDraft } from '.
 import PublicFrame from './PublicFrame';
 import ShareSheet from './ShareSheet';
 import StreetPicture from './StreetPicture';
-import { Busy, Card, Checks, Chip, CrewLine, Fact, Field, Problem, Progress, Rows, StateCard, Term, TextArea, TextInput, When, aboveFoot, dollars, footBar, primaryButton, quietButton, secondaryButton, toFirstMissing } from './parts';
-import { dropDraft, keepDraft, readDraft } from './visitExtras';
+import { Busy, Card, Checks, Chip, CrewLine, Fact, Field, Problem, Rows, StateCard, Term, TextArea, TextInput, When, aboveFoot, dollars, footBar, primaryButton, quietButton, secondaryButton, toFirstMissing } from './parts';
+import { dropDraft, keepDraft, readDraft, rememberVia, viaOf } from './visitExtras';
 
 type Step = 'offer' | 'price' | 'contact' | 'ask' | 'code';
 const HASH: Record<Step, string> = { offer: '', price: '#price', contact: '#contact', ask: '#ask', code: '#code' };
@@ -57,6 +57,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   }, [code, onTheDay, step]);
 
   useEffect(() => {
+    rememberVia(code);
     void crewDays.opened(code).catch(() => {});
     // Read again as whoever is signed in: their own visit, or their own crew's day.
     if (getAuthToken() !== null) crewDays.invitation(code).then(setDay).catch(() => {});
@@ -104,7 +105,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
     const key = JSON.stringify([what, who]);
     if (attempt.current?.key !== key) attempt.current = { key, id: requestId() };
     try {
-      const result = await crewDays.start(code, { client_request_id: attempt.current.id, ...what, ...who });
+      const result = await crewDays.start(code, { client_request_id: attempt.current.id, ...what, ...who, via: viaOf(code) });
       if (result.booking) { router.push(`/app/crew-days/bookings/${result.booking.id}#reserve`); return; }
       setSent(result.code_sent);
       keepDraft(code, { draft, person, message, sent: result.code_sent });
@@ -128,7 +129,9 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   const joins = Boolean(today?.open);
   const isOpen = joins || day.availability === 'open';
   const canPrice = isOpen || (day.availability === 'full' && !today);
-  const card: Pick<crewDays.CrewDayInvitation['card'], 'tone' | 'title' | 'body' | 'progress'> = today ? { tone: joins ? 'good' : 'warn', title: today.title, body: today.text, progress: null } : day.card;
+  // Nobody outside the crew reads how many homes have joined. A server from before that rule still sends it.
+  const counted = day.card.progress?.needed;
+  const card: Pick<crewDays.CrewDayInvitation['card'], 'tone' | 'title' | 'body'> = today ? { tone: joins ? 'good' : 'warn', title: today.title, body: today.text } : counted ? { ...day.card, title: `Goes ahead with ${counted} homes`, body: `If it falls short${day.decide_by_text ? ` by ${day.decide_by_text}` : ''}, you pay nothing.` } : day.card;
   const options = joins ? day.price_options.filter((one) => today?.option_ids.includes(one.id)) : day.price_options;
   // Nobody can come and look first today.
   const addOns = joins ? day.add_ons.filter((one) => !one.needs_look) : day.add_ons;
@@ -156,7 +159,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   const withTax = day.tax_included ? 'including tax' : '';
   // A card that only reassures is one line beside the price; one that counts homes or says the day is over stands out.
   const calledOff = ['cancelled', 'fell_through'].includes(day.availability);
-  const plain = isOpen && !today && day.card.tone === 'good' && !day.card.progress;
+  const plain = isOpen && !today && day.card.tone === 'good' && !counted;
   const paused = day.paid_routes && !day.paid_routes.open ? day.paid_routes.text : null;
   const actions = (
     <Card className="space-y-3">
@@ -199,7 +202,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
                 {plain && <p className="text-[0.9375rem] font-medium leading-6">{card.title}. {card.body}</p>}
               </div>
               {/* Whether one more fits is nothing to somebody who has a visit or a price already: their own page says how it stands. */}
-              {!plain && !(today && mine) && <StateCard tone={card.tone} title={card.title} body={card.body}>{card.progress && <Progress {...card.progress} />}</StateCard>}
+              {!plain && !(today && mine) && <StateCard tone={card.tone} title={card.title} body={card.body} />}
               {paused && <StateCard tone="neutral" title="Reserving isn't open right now" body={paused} />}
               {day.crew && <CrewLine crew={day.crew} href={day.crew.username ? `/b/${day.crew.username}` : null} />}
             </div>

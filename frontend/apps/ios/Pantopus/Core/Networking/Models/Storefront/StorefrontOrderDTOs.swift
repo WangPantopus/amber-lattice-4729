@@ -151,6 +151,10 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     /// What the buyer's own card pays, beside the gift card; nil from an older server, where that is the total.
     public let amountDueCents: Int?
     public let amountDueText: String?
+    /// Handed over with the customer's four digits, never with a tap. False from an older server.
+    public let needsPickupCode: Bool
+    /// Nobody typed its code for a day, so the clock closed it: no word on whether it was picked up.
+    public let isUnconfirmed: Bool
 
     /// Nothing of it is on the buyer's own card: a gift card, or a reward, covers it.
     public var needsNoCard: Bool {
@@ -170,6 +174,8 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         case giftCard = "gift_card"
         case amountDueCents = "amount_due_cents"
         case amountDueText = "amount_due_text"
+        case needsPickupCode = "pickup_code_required"
+        case pickupProof = "pickup_proof"
         case paymentState = "payment_state"
         case paymentStateText = "payment_state_text"
         case statusText = "status_text"
@@ -238,6 +244,8 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         giftCard = c.lenient(OrderGiftCardDTO.self, forKey: .giftCard)
         amountDueCents = c.lenient(Int.self, forKey: .amountDueCents)
         amountDueText = c.lenient(String.self, forKey: .amountDueText)
+        needsPickupCode = c.lenient(Bool.self, forKey: .needsPickupCode) ?? false
+        isUnconfirmed = c.lenient(String.self, forKey: .pickupProof) == "unconfirmed"
     }
 }
 
@@ -259,6 +267,8 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let receiptLine: String?
     /// The bank sent a refund back: shown in place of the one "Refunded" line.
     public let refund: ReturnedRefundDTO?
+    /// The four digits to say at the counter, once it is ready. Only on the order's own read: never kept, logged or put in a notice.
+    public let pickupCode: String?
 
     public var id: String {
         core.id
@@ -300,6 +310,7 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case business, review, card, help, refund
+        case pickupCode = "pickup_code"
         case paidWith = "paid_with"
         case receiptLine = "receipt_line"
         case canCancel = "can_cancel"
@@ -317,6 +328,7 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         paidWith = c.lenient(String.self, forKey: .paidWith)
         receiptLine = c.lenient(String.self, forKey: .receiptLine)
         refund = c.lenient(ReturnedRefundDTO.self, forKey: .refund)
+        pickupCode = c.lenient(String.self, forKey: .pickupCode)
     }
 }
 

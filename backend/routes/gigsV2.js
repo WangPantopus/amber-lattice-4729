@@ -17,7 +17,7 @@ const crypto = require('crypto');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const { onBusinessSide } = require('../services/chatBusinessAccess');
-const { sideOf, tellPoster } = require('../services/gigSides');
+const { sideOf, tellPoster, releasedGig } = require('../services/gigSides');
 const logger = require('../utils/logger');
 const stripeService = require('../stripe/stripeService');
 const blockService = require('../services/blockService');
@@ -72,12 +72,12 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
     const { gigId } = req.params;
     const helperId = req.user.id;
 
-    // 1. Fetch gig
-    const { data: gig, error: gigErr } = await supabaseAdmin
-      .from('Gig')
-      .select(`id, user_id, status, engagement_mode, price, title, scheduled_start, origin_home_id, accepted_by, updated_at, deadline, ${gigEligibility.LICENCE_COLUMNS}`)
-      .eq('id', gigId)
-      .maybeSingle();
+    // Only a helper recovering their existing assignment can skip publication.
+    const columns = `id, user_id, status, engagement_mode, price, title, scheduled_start, origin_home_id, accepted_by, updated_at, deadline, ${gigEligibility.LICENCE_COLUMNS}`;
+    const released = await releasedGig(gigId, columns);
+    const { data: gig, error: gigErr } = released.error || released.data ? released
+      : await supabaseAdmin.from('Gig').select(columns).eq('id', gigId)
+        .eq('status', 'assigned').eq('accepted_by', helperId).maybeSingle();
 
     if (gigErr) return res.status(503).json({ error: 'Task acceptance is temporarily unavailable' });
     if (!gig) {

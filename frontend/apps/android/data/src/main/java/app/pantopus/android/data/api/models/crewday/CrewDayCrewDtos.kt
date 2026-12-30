@@ -55,6 +55,25 @@ data class CrewDayLimitsDto(
     @Json(name = "horizon_days") val horizonDays: Int = 120,
 )
 
+/** What the first paid days keep to, so a form can say it before anybody taps. Weekdays: 1 is Monday. Hours as "10:00". */
+@JsonClass(generateAdapter = true)
+data class CrewDayPilotDto(
+    val on: Boolean = false,
+    /** Whether this crew is one of the first. */
+    @Json(name = "takes_part") val takesPart: Boolean = false,
+    val services: List<String> = emptyList(),
+    val days: List<Int> = emptyList(),
+    @Json(name = "days_text") val daysText: String = "",
+    val from: String = "",
+    val to: String = "",
+    @Json(name = "hours_text") val hoursText: String = "",
+    @Json(name = "rain_days") val rainDays: List<Int> = emptyList(),
+    @Json(name = "rain_text") val rainText: String? = null,
+    @Json(name = "max_radius_m") val maxRadiusM: Int = Int.MAX_VALUE,
+    /** Whether this day keeps to it; one opened before doesn't. Null from a server that binds every day. */
+    @Json(name = "binds_day") val bindsDay: Boolean? = null,
+)
+
 /** `GET /api/crew-days/business/:id`. */
 @JsonClass(generateAdapter = true)
 data class CrewDayListDto(
@@ -74,6 +93,8 @@ data class CrewDayListDto(
     @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
     /** Null from a server without templates. */
     val templates: List<CrewDayTemplateDto>? = null,
+    /** Null from a server without the pilot's limits. */
+    val pilot: CrewDayPilotDto? = null,
 )
 
 /** Whether the crew's calendar is free on the rain date, read now. */
@@ -171,6 +192,14 @@ data class CrewDayJobDto(
 @JsonClass(generateAdapter = true)
 data class CrewDayJobsResponse(
     val jobs: List<CrewDayJobDto> = emptyList(),
+)
+
+/** How a day is doing, for homes: a status and never a number of homes. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStandingDto(
+    val key: String = "",
+    val label: String = "",
+    val text: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -292,6 +321,9 @@ data class CrewDayHomeDto(
     @Json(name = "has_access_note") val hasAccessNote: Boolean = false,
     /** When they open for this reader ("Opens Wed, Jan 13 at 5 PM"); null once open, or when they won't. */
     @Json(name = "address_opens_text") val addressOpensText: String? = null,
+    /** On a route: about when the crew comes, "About 10:55 AM", and how long it takes there. */
+    @Json(name = "about_text") val aboutText: String? = null,
+    val minutes: Int? = null,
     @Json(name = "access_opens_text") val accessOpensText: String? = null,
     val problem: CrewDayHomeProblemDto? = null,
     val extra: CrewDayExtraDto? = null,
@@ -340,6 +372,29 @@ data class CrewDayGroupDto(
     val homes: List<CrewDayHomeDto> = emptyList(),
 )
 
+/** A part of the route: [kind] `stop`, `busy` (another job of the crew) or `free`. */
+@JsonClass(generateAdapter = true)
+data class CrewDayTimeSpanDto(
+    val kind: String = "",
+    val label: String? = null,
+    val minutes: Int = 0,
+    @Json(name = "from_text") val fromText: String? = null,
+)
+
+/** How a route's time is used, by the crew's own minutes for a home. For the crew alone. */
+@JsonClass(generateAdapter = true)
+data class CrewDayRouteTimeDto(
+    @Json(name = "from_text") val fromText: String? = null,
+    @Json(name = "to_text") val toText: String? = null,
+    val spans: List<CrewDayTimeSpanDto> = emptyList(),
+    @Json(name = "free_text") val freeText: String? = null,
+    /** It doesn't fit: how much is short, in place of [freeText]. */
+    @Json(name = "short_text") val shortText: String? = null,
+    @Json(name = "cards_text") val cardsText: String? = null,
+    @Json(name = "new_homes_text") val newHomesText: String? = null,
+    val note: String? = null,
+)
+
 /** The stops of one date in order, and the homes kept off it until their card is fixed. */
 @JsonClass(generateAdapter = true)
 data class CrewDayRouteDto(
@@ -349,6 +404,8 @@ data class CrewDayRouteDto(
     @Json(name = "off_route") val offRoute: List<CrewDayHomeDto> = emptyList(),
     val done: Int = 0,
     val total: Int = 0,
+    /** Null where nobody said how long a home takes, and from an older server. */
+    val time: CrewDayRouteTimeDto? = null,
 )
 
 /** What a customer costs the crew: one Pantopus brought (`pantopus`, card processing included), or one it had before (`own`). */
@@ -399,6 +456,23 @@ data class CrewDayCanDto(
     val share: Boolean = false,
 )
 
+/** Whether homes may join on the day itself, at the truck. [why]: what is missing before it can be turned on. */
+@JsonClass(generateAdapter = true)
+data class CrewDayWalkUpsDto(
+    val on: Boolean = false,
+    @Json(name = "spare_minutes") val spareMinutes: Int = 0,
+    @Json(name = "can_change") val canChange: Boolean = false,
+    val title: String = "",
+    val text: String = "",
+    val why: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayWalkUpsBody(
+    val on: Boolean,
+    @Json(name = "spare_minutes") val spareMinutes: Int,
+)
+
 /** The whole day for its crew (`GET /api/crew-days/:id/crew`): the offer, its homes by what they need, and the money. */
 @JsonClass(generateAdapter = true)
 data class CrewDayDetailDto(
@@ -428,7 +502,8 @@ data class CrewDayDetailDto(
     @Json(name = "min_homes") val minHomes: Int? = null,
     @Json(name = "decide_by") val decideBy: String? = null,
     @Json(name = "decide_by_text") val decideByText: String? = null,
-    @Json(name = "show_count") val showCount: Boolean = false,
+    /** What homes read of how the day is doing; null while it isn't open. */
+    @Json(name = "public_standing") val publicStanding: CrewDayStandingDto? = null,
     val discoverable: Boolean = false,
     @Json(name = "minutes_per_home") val minutesPerHome: Int? = null,
     val busy: List<CrewDayBusyDto>? = null,
@@ -460,13 +535,22 @@ data class CrewDayDetailDto(
     val rain: CrewDayDatesDto? = null,
     @Json(name = "rain_date") val rainDate: CrewDayRainDateDto? = null,
     @Json(name = "rain_check") val rainCheck: CrewDayRainCheckDto? = null,
+    /** Null from a server without the pilot's limits. */
+    val pilot: CrewDayPilotDto? = null,
+    /** Null from a server where nobody can join at the truck. */
+    @Json(name = "walk_ups") val walkUps: CrewDayWalkUpsDto? = null,
     val can: CrewDayCanDto = CrewDayCanDto(),
     /** What calling the day off does, said before it is confirmed. */
     @Json(name = "cancel_text") val cancelText: String? = null,
     @Json(name = "past_customers") val pastCustomers: Int = 0,
     @Json(name = "invitations_opened") val invitationsOpened: Int = 0,
+    /** That a note is kept of who opened an address, for everybody who may open one. */
+    @Json(name = "address_note_text") val addressNoteText: String? = null,
     @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
-)
+) {
+    /** The one date rain moves this day to; null for a day from before the pilot, which can go to any other. */
+    val onlyRainDate: CrewDayRainDateDto? get() = rainDate?.takeIf { pilot?.let { it.bindsDay ?: it.on } == true }
+}
 
 /** How many homes a step about the whole day reached. */
 @JsonClass(generateAdapter = true)
@@ -474,6 +558,30 @@ data class CrewDayReachDto(
     val sent: Int = 0,
     val invited: Int = 0,
     val moved: Int = 0,
+    /** Of an invitation to past customers: what became of it, in one sentence. */
+    val text: String? = null,
+)
+
+/** A home this crew worked for that said it wants to hear when it is back: a street, the work and a date, never a name or an address. */
+@JsonClass(generateAdapter = true)
+data class CrewDayPastCustomerDto(
+    val id: String = "",
+    @Json(name = "street_text") val streetText: String = "",
+    @Json(name = "service_text") val serviceText: String = "",
+    @Json(name = "last_text") val lastText: String = "",
+)
+
+/** `GET /api/crew-days/:id/past-customers`: who may still hear about this day, or in words why nobody. */
+@JsonClass(generateAdapter = true)
+data class CrewDayPastCustomersDto(
+    val homes: List<CrewDayPastCustomerDto> = emptyList(),
+    @Json(name = "empty_title") val emptyTitle: String? = null,
+    @Json(name = "empty_text") val emptyText: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayChosenBody(
+    val ids: List<String>,
 )
 
 /** Every step on a day answers the day as it is now. */
