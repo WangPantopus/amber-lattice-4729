@@ -1,0 +1,31 @@
+'use client';
+
+import Link from 'next/link';
+import { crewDays } from '@pantopus/api';
+import { authPageHref } from '@/lib/auth-utils';
+import { launchFeatures, webFeatureFlags } from '@/lib/featureFlags';
+import { primaryButton, quietButton } from './parts';
+
+/** Both ways' totals in the server's own line. Nothing where there is nothing to compare: a home isn't told why. */
+export function BothWays({ price }: { price: Pick<crewDays.CrewDayOption, 'compare'> | null }) {
+  return price?.compare ? <p className="text-[0.9375rem] leading-6 text-app-text-strong">{price.compare.text}</p> : null;
+}
+
+/**
+ * The same work without the street: the crew's own booking page, or a message to it that is written but not sent. A quiet
+ * second way while the day takes homes, the main one (`main`) once it doesn't. It books nothing and changes no visit.
+ */
+export default function ByItself({ way, back, signedIn, main = false }: { way: crewDays.CrewDayByItself | null | undefined; /** Where the conversation leads back to. */ back: string; signedIn: boolean; main?: boolean }) {
+  if (!way) return null;
+  const books = way.kind === 'book' && way.path?.startsWith('/book/') && launchFeatures.publicScheduling && webFeatureFlags.scheduling;
+  const talk = `/app/chat/conversation/${encodeURIComponent(way.business_user_id)}?${new URLSearchParams({ start: way.words, returnTo: back }).toString()}`;
+  const href = books ? way.path as string : signedIn ? talk : authPageHref('/login', talk);
+  // Where this website has no booking pages, the question stands in for them, in the server's words for nothing booked.
+  const asksInstead = way.kind === 'book' && !books;
+  return (
+    <div className="text-center">
+      <Link href={href} className={main ? primaryButton : quietButton}>{asksInstead ? 'Ask about a visit by itself' : way.label}</Link>
+      <p className="mt-1 text-sm leading-5 text-app-text-secondary">{asksInstead ? 'You write to the crew. Nothing is booked yet.' : way.text}{!books && !signedIn ? ' You sign in first.' : ''}</p>
+    </div>
+  );
+}
