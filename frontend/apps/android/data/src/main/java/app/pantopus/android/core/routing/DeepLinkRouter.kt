@@ -556,6 +556,9 @@ object DeepLinkRouter {
         /** `/app/businesses/:id/crew-days/d/:dayId?home=:bookingId`: a day for its crew, and one of its homes over it. */
         data class CrewDayBoard(val businessId: String, val dayId: String, val homeId: String? = null) : Destination
 
+        /** `/app/businesses/:id/crew-days/:groupId`: an old group day from Dispatch, for its crew. */
+        data class DispatchCrewDay(val businessId: String, val groupId: String) : Destination
+
         /**
          * `pantopus://pos-connected?business_id=&provider=&result=&ticket=&code=` — Square's or Shopify's page came back
          * (Wave D). The ticket works once, only for the person who began it, and never goes to a log. Any page can open
@@ -1432,6 +1435,7 @@ object DeepLinkRouter {
         query: String,
     ): Destination? =
         businessOrder(segments, query) ?: businessTables(segments) ?: businessDispatch(segments) ?: businessCrewDay(segments, query)
+            ?: businessOldCrewDay(segments)
 
     /** `business(es)/:id/crew-days/d/:dayId[?home=:bookingId]`; null for any other page of a business. */
     private fun businessCrewDay(
@@ -1444,6 +1448,14 @@ object DeepLinkRouter {
         if (!isDay || businessId == null || dayId == null) return null
         val homeId = Paths.queryParam(query, "home")?.takeIf(MAIL_UUID::matches)?.lowercase()
         return Destination.CrewDayBoard(businessId.lowercase(), dayId.lowercase(), homeId)
+    }
+
+    /** `business(es)/:id/crew-days/:groupId`; null for any other page of a business. */
+    private fun businessOldCrewDay(segments: List<String>): Destination? {
+        val businessId = segments.getOrNull(1)?.takeIf(MAIL_UUID::matches)
+        val groupId = segments.getOrNull(CREW_DAY_ID_AT - 1)?.takeIf(MAIL_UUID::matches)
+        if (segments.size != CREW_DAY_ID_AT || segments[2] != "crew-days" || businessId == null || groupId == null) return null
+        return Destination.DispatchCrewDay(businessId.lowercase(), groupId.lowercase())
     }
 
     /** `/crew-days`, `/crew-days/bookings/:id` and `/crew-days/ask[?crew=:id]`; null for any other. */

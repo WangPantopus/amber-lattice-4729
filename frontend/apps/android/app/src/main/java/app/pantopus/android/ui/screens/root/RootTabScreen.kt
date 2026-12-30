@@ -4573,6 +4573,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 navController.openAskForCrewDay(pending.crewId)
                 DeepLinkRouter.consume()
             }
+            is DeepLinkRouter.Destination.DispatchCrewDay -> {
+                // An old group day: its own page, as from one of its requests.
+                navController.navigate(ChildRoutes.crewDay(pending.groupId, pending.businessId))
+                DeepLinkRouter.consume()
+            }
             is DeepLinkRouter.Destination.CrewDayBoard -> {
                 // The crew's day, over Business Mode's Orders and Crew Days, then the home the notice is about over it.
                 val inMode = if (fromChat || overPage) null else bizLinks.business(pending.businessId)
@@ -12929,6 +12934,7 @@ private fun DeepLinkRouter.Destination.leavesBusinessMode(): Boolean =
         is DeepLinkRouter.Destination.BusinessTables,
         is DeepLinkRouter.Destination.BusinessOrder,
         is DeepLinkRouter.Destination.CrewDayBoard,
+        is DeepLinkRouter.Destination.DispatchCrewDay,
         is DeepLinkRouter.Destination.BusinessConversation,
         is DeepLinkRouter.Destination.PosConnected,
         is DeepLinkRouter.Destination.EditBusinessPage,
