@@ -418,6 +418,10 @@ private fun endsDelivery(
     } + order.toldToBringItBack
 }
 
+/** What a request is about, where that is less than what is left: they chose what was missing from a sealed order. */
+private fun BusinessOrderDto.askedPart(left: Int): Int? =
+    refundAsk?.refund?.amountCents?.takeIf { delivery?.seal != null && it in 1 until left }
+
 /** A refund of a paid order, all of it or a part, for whoever may move the business's money. */
 @Composable
 private fun OrderRefundSheet(
@@ -432,8 +436,10 @@ private fun OrderRefundSheet(
     }
     val left = order.totalCents - (order.refundedCents ?: 0)
     // Another figure, another decision: nothing chosen for the last one stays.
-    var part by rememberSaveable(order.id, ui.refundSeen) { mutableStateOf(false) }
-    var amount by rememberSaveable(order.id, ui.refundSeen) { mutableStateOf("") }
+    // A request about what was missing from a sealed order starts with its own amount.
+    val asked = remember(order.id, ui.refundSeen) { order.takeIf { askId != null }?.askedPart(left) }
+    var part by rememberSaveable(order.id, ui.refundSeen) { mutableStateOf(asked != null) }
+    var amount by rememberSaveable(order.id, ui.refundSeen) { mutableStateOf(asked?.let(MoneyText::dollarsField).orEmpty()) }
     // Whether the punch-card reward they used comes back too. The line stays when a live message, which leaves it out, takes the order's place.
     var givesReward by rememberSaveable(order.id, ui.refundSeen) { mutableStateOf(true) }
     val used = remember(order.id, ui.refundSeen) { order.rewardBack }

@@ -16,8 +16,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,7 +25,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -46,10 +43,10 @@ import app.pantopus.android.ui.screens.orders.CommerceBanner
 import app.pantopus.android.ui.screens.orders.CommerceButton
 import app.pantopus.android.ui.screens.orders.CommerceButtonStyle
 import app.pantopus.android.ui.screens.orders.CommerceTone
+import app.pantopus.android.ui.screens.orders.asPicture
 import app.pantopus.android.ui.screens.orders.commercePalette
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
-import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import java.io.File
 
@@ -144,7 +141,7 @@ internal fun DoorPhotoSheet(
                 bitmap = it,
                 contentDescription = "Your photo of the order at the door",
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).clip(RoundedCornerShape(Radii.lg)),
+                modifier = Modifier.asPicture(it.width.toFloat() / it.height, most = 360.dp),
             )
         }
         door.shot.toCheck?.let { SealAtDoor(it, door, viewModel::saySeal) }

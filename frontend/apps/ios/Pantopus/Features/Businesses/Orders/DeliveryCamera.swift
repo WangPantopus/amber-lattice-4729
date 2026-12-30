@@ -49,8 +49,8 @@ struct DeliveryCameraSheet<Below: View, Buttons: View>: View {
                         Image(uiImage: taken.image)
                             .resizable()
                             .scaledToFit()
-                            .frame(maxWidth: .infinity, maxHeight: 380)
                             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                            .frame(maxWidth: .infinity, maxHeight: 380)
                             .accessibilityLabel(photoLabel)
                         below(taken)
                     } else if isUnread {

@@ -53,6 +53,21 @@ struct BusinessOrderRefundSheet: View {
         _order = State(initialValue: start)
         _newest = State(initialValue: start)
         _ask = State(initialValue: opened.refundAsk)
+        let asked = Self.askedPart(start, opened.refundAsk)
+        _isPart = State(initialValue: !asked.isEmpty)
+        _amount = State(initialValue: asked)
+    }
+
+    /// What a request is about, as it is typed, where that is less than what is left: they chose what was missing from a sealed order. The
+    /// sheet starts with it. Empty for a request about the whole order.
+    private static func askedPart(_ order: BusinessOrderDTO, _ ask: OrderRefundAskDTO?) -> String {
+        guard order.delivery?.seal != nil, let cents = ask?.refund?.amountCents, cents > 0, cents < order.leftToRefund else { return "" }
+        return String(format: "%d.%02d", cents / 100, cents % 100)
+    }
+
+    /// Typed or chosen by this person, not by the request.
+    private var hasTyped: Bool {
+        !note.isEmpty || !amount.isEmpty && amount != Self.askedPart(order, ask)
     }
 
     /// What has been refunded since, by somebody else or by the bank: what was picked or typed here counts no more.
@@ -163,10 +178,10 @@ struct BusinessOrderRefundSheet: View {
         } message: { confirm in
             if let line = confirm.line { Text(line) }
         }
-        .keepsTypedWords(!isStopped && (!amount.isEmpty || !note.isEmpty), isBusy: isSending)
+        .keepsTypedWords(!isStopped && hasTyped, isBusy: isSending)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.refundSheet")
-        .closesOnEscape("Cancel", enabled: !isSending && (isStopped || (amount.isEmpty && note.isEmpty))) { dismiss() }
+        .closesOnEscape("Cancel", enabled: !isSending && (isStopped || !hasTyped)) { dismiss() }
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large])
     }
@@ -179,6 +194,8 @@ struct BusinessOrderRefundSheet: View {
                     guard Date().timeIntervalSince(openedAt) > 0.5 else { return }
                     order = newest
                     ask = newest.refundAsk
+                    amount = Self.askedPart(newest, newest.refundAsk)
+                    isPart = !amount.isEmpty
                     (over, reason) = (nil, nil)
                     openedAt = Date()
                 }
