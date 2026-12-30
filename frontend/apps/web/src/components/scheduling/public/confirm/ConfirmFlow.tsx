@@ -621,6 +621,7 @@ export default function ConfirmFlow({
         <button
           type="button"
           aria-label="Back"
+          disabled={submitting}
           onClick={() =>
             !conflict && step === "review" ? setStep("details") : void goBackToPicker()
           }

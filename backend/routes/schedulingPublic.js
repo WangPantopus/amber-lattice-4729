@@ -504,7 +504,7 @@ router.get('/book/o/:token', requireSchedulingOn, previewLimiter, asyncHandler(a
     slots = computed;
   }
   const offered = Boolean(tok.offered_slots && tok.offered_slots.length);
-  res.json({ eventType: await withQuestions(await publicEventType(eventType), eventType.id), single_use: tok.single_use,
+  res.json({ eventType: await withQuestions(await publicEventType(eventType, true), eventType.id), single_use: tok.single_use,
     // Times the business picked itself say nothing of who is free, so there is nobody to choose.
     ...(offered ? { hosts: [], slots } : await withHosts(eventType, slots)) });
 }));
@@ -525,6 +525,20 @@ function checkBookingSession(req, eventType) {
   }
   if (ended) {
     throw new bookingService.BookingError('Sign in again to confirm this booking.', 401, 'SESSION_REFRESH_REQUIRED');
+  }
+}
+
+// The review cannot grant permission or hold a slot. Recheck it before a
+// checkout retry, a coupon, or the claim on a single-use invitation.
+async function assertBookingReview(req, eventType) {
+  checkBookingSession(req, eventType);
+  await bookingService.assertMayBook(eventType, req.user);
+  const reviewed = req.body.terms_revision;
+  if (reviewed && reviewed !== (await publicEventType(eventType, true)).terms_revision) {
+    throw new bookingService.BookingError(
+      'The service changed. Review the current price, terms and available times before booking.',
+      409, 'BOOKING_TERMS_CHANGED',
+    );
   }
 }
 
@@ -556,8 +570,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   });
   const refuse = (err) => res.status(err.statusCode).json({ error: err.code || 'ERROR', message: takenWords(err, eventType, inviteeUserId) });
   try {
-    checkBookingSession(req, eventType);
-    await bookingService.assertMayBook(eventType, req.user);
+    await assertBookingReview(req, eventType);
     host = await chosenHost(eventType, req.body.requested_host_id);
     if (host) await bookingService.assertMayBook(eventType, req.user, host.userId);
     guest = await guestOf(eventType, req);
@@ -653,16 +666,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
 
   let host = null;
   try {
-    checkBookingSession(req, eventType);
-    await bookingService.assertMayBook(eventType, req.user);
-    // A revision is a review check, never authority to book, take a slot or set a price.
-    // Reject before creating a guest checkout or changing an existing coupon or hold.
-    if (req.body.terms_revision && req.body.terms_revision !== (await publicEventType(eventType, true)).terms_revision) {
-      return res.status(409).json({
-        error: 'BOOKING_TERMS_CHANGED',
-        message: 'The service changed. Review the current price, terms and available times before booking.',
-      });
-    }
+    await assertBookingReview(req, eventType);
     const address = addressOr422(eventType, req, res);
     if (address === undefined) return undefined;
     host = await chosenHost(eventType, req.body.requested_host_id);

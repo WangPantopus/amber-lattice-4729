@@ -101,6 +101,7 @@ export default function OneOffLanding({
   const [created, setCreated] = useState<CreatedState | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // This email address has had its share of bookings as a guest: an account books on.
+  const [termsChanged, setTermsChanged] = useState(false);
   const [emailFull, setEmailFull] = useState(false);
   const [tryAgain, setTryAgain] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -161,6 +162,7 @@ export default function OneOffLanding({
       const body = {
         ...buildBookingInput(values, { startAt: slot.start, timezone: tz, questions, addressNeeded }),
         expected_actor_id: actor,
+        ...(eventType.terms_revision ? { terms_revision: eventType.terms_revision } : {}),
         ...(hostId ? { requested_host_id: hostId } : {}),
       };
       // One checkout per time in this tab: a retry, or the same again after a refresh, is the same booking, and a corrected
@@ -188,6 +190,10 @@ export default function OneOffLanding({
       setSubmitting(false);
       if (!current()) return;
       const d = decodeError(err);
+      if (d.kind === "error" && d.code === "BOOKING_TERMS_CHANGED") {
+        setTermsChanged(true);
+        return;
+      }
       if (d.kind === "error" && d.code === "BOOKING_SESSION_CHANGED") {
         setChanged(true);
         return;
@@ -228,6 +234,20 @@ export default function OneOffLanding({
   };
 
   if (changed) return <BookingSessionChanged />;
+
+  if (termsChanged) {
+    return (
+      <div role="alert" className="mx-auto max-w-md px-4 py-16 text-center">
+        <h1 className="text-sm font-semibold text-app-text">This service changed</h1>
+        <p className="mt-1 text-xs text-app-text-secondary">
+          Review the current price, terms and available times before booking.
+        </p>
+        <button type="button" onClick={() => window.location.reload()} className="mt-4 text-sm font-semibold text-app-personal underline">
+          Review invitation
+        </button>
+      </div>
+    );
+  }
 
   if (step === "used") {
     return (

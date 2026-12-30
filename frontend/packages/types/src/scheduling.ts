@@ -704,7 +704,7 @@ export interface PublicOneOff {
 export interface PublicBookingInput {
   /** The account reviewing the booking, even for someone else. Explicit null means signed out. */
   expected_actor_id?: string | null;
-  /** Echo the reviewed service on regular bookings. A change returns 409 BOOKING_TERMS_CHANGED. */
+  /** Echo the reviewed service on regular bookings and one-off invitations. A change returns 409 BOOKING_TERMS_CHANGED. */
   terms_revision?: string;
   start_at: string;
   duration_min?: number;
