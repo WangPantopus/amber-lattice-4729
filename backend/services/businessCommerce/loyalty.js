@@ -445,32 +445,45 @@ async function isNoted({ businessUserId, userId, ref }) {
 }
 
 // From when a refund of a part lowers what a sale counts for: the start of the first server with this. What was earned with money that
-// went back before then stays as it is. Kept with the job's row, so it is one time for every server (jobs/jobLock.js).
+// went back before then stays as it is. One row of its own among the jobs' states, written once and never changed: of servers that
+// begin together, the first to write it decides for all, also after a restart.
 const REFUND_JOB = 'punch-card-refunds';
 let refundsFrom = null;
 async function refundsCountFrom() {
   if (refundsFrom) return refundsFrom;
-  const { readStateOrThrow, writeState } = require('../../jobs/jobLock');
-  const kept = (await readStateOrThrow(REFUND_JOB))?.from;
-  // When this server started, not now: what asks first may be the first refund itself.
-  if (!kept && !await writeState(REFUND_JOB, { from: new Date(Date.now() - process.uptime() * 1000).toISOString() })) throw new Error("the start couldn't be kept");
-  // Read again: of two servers that begin at once, the later one's is kept, a moment apart.
-  const from = kept || (await readStateOrThrow(REFUND_JOB))?.from;
-  if (!from) throw new Error("the start couldn't be read");
+  const { readStateOrThrow } = require('../../jobs/jobLock');
+  let from = (await readStateOrThrow(REFUND_JOB))?.from;
+  if (!from) {
+    const now = Date.now();
+    // When this server started, not now: what asks first may be the first refund itself.
+    const row = { job_name: REFUND_JOB, locked_by: 'state', expires_at: new Date(now).toISOString(), state: { from: new Date(now - process.uptime() * 1000).toISOString() } };
+    const { error } = await supabaseAdmin.from('job_locks').upsert(row, { onConflict: 'job_name', ignoreDuplicates: true });
+    if (error) throw new Error(`the start couldn't be kept: ${error.message}`);
+    // What is kept, whoever wrote it.
+    from = (await readStateOrThrow(REFUND_JOB))?.from;
+  }
+  if (!Number.isFinite(Date.parse(from))) throw new Error("the start couldn't be read");
   refundsFrom = from;
   return from;
 }
 
-/** How much of a payment and, for an order, of its gift card went back since then, in cents. */
-async function backSince({ paymentId = null, orderId = null }) {
-  const from = await refundsCountFrom();
+/**
+ * The refunds that were made, in cents: `since` then, on a payment and, for an order, on its gift card; and `card`, all there ever
+ * were on the payment. Money lost in a dispute is none of them (it raises `Payment.refunded_amount` without a refund).
+ */
+async function refundsMade({ paymentId = null, orderId = null }) {
+  const from = Date.parse(await refundsCountFrom());
   const none = { data: [], error: null };
   const [card, gift] = await Promise.all([
-    paymentId ? supabaseAdmin.from('Refund').select('amount').eq('payment_id', paymentId).eq('refund_status', 'succeeded').gte('refund_succeeded_at', from) : none,
-    orderId ? supabaseAdmin.from('BusinessGiftCardLedger').select('amount_cents').eq('order_id', orderId).eq('entry_kind', 'refund_credit').gte('created_at', from) : none,
+    paymentId ? supabaseAdmin.from('Refund').select('amount, refund_succeeded_at').eq('payment_id', paymentId).eq('refund_status', 'succeeded') : none,
+    orderId ? supabaseAdmin.from('BusinessGiftCardLedger').select('amount_cents, created_at').eq('order_id', orderId).eq('entry_kind', 'refund_credit') : none,
   ]);
   if (card.error || gift.error) throw new Error((card.error || gift.error).message);
-  return card.data.reduce((sum, row) => sum + row.amount, 0) + gift.data.reduce((sum, row) => sum + row.amount_cents, 0);
+  const rows = [...card.data.map((row) => [row.amount, row.refund_succeeded_at]), ...gift.data.map((row) => [row.amount_cents, row.created_at])];
+  return {
+    since: rows.reduce((sum, [cents, at]) => (Date.parse(at) >= from ? sum + cents : sum), 0),
+    card: card.data.reduce((sum, row) => sum + row.amount, 0),
+  };
 }
 
 /**
@@ -481,24 +494,26 @@ async function backSince({ paymentId = null, orderId = null }) {
 async function afterPaymentRefund(payment, { kind, businessUserId }) {
   if (kind !== 'pay_link' || !payment.payer_id || !(payment.refunded_amount > 0)) return true;
   const earned = { businessUserId, userId: payment.payer_id, sourceRef: `payment:${payment.id}` };
-  // By the money, not by the status: one that was paid out or is disputed since is no longer called refunded.
-  if (payment.refunded_amount >= payment.amount_total) return reverse(earned);
+  // As recorded with the refund itself. Afterwards the status may have moved on (paid out, disputed), and a lost dispute is called
+  // the same: then by the refunds made.
+  if (payment.payment_status === 'refunded_full' && payment.dispute_status !== 'lost') return reverse(earned);
   const sale = payment.amount_total - (payment.tip_cents || 0) - (Number(payment.metadata?.tax_cents) || 0);
-  let back;
+  let made;
   try {
-    back = await backSince({ paymentId: payment.id });
+    made = await refundsMade({ paymentId: payment.id });
   } catch (err) {
     logger.warn('loyalty.lower_later', { sourceRef: earned.sourceRef, error: err.message });
     return false;
   }
-  if (!(back > 0)) return true;
-  const said = await lower({ ...earned, saleCents: Math.max(0, sale - back) });
+  if (!(made.since > 0)) return true;
+  if (made.card >= payment.amount_total) return reverse(earned);
+  const said = await lower({ ...earned, saleCents: Math.max(0, sale - made.since) });
   // Not credited yet: its credit may still come with the rest of what follows the payment (invoicePayments).
   return Boolean(said) && !(said.reason === 'NOT_CREDITED' && Date.parse(payment.captured_at || payment.created_at) > Date.now() - 2 * 24 * 60 * 60 * 1000);
 }
 
 module.exports = {
   REWARD_LABEL, ONE_SOURCE, programFrom, programView, summaryOf, rewardText, targetText, progressText, usableRewards, discountFor,
-  readProgram, readCard, forOwner, save, pageKeys, mine, assertOneSource, forCheckout, previewKey, consume, restore, credit, reverse, lower, afterPaymentRefund, refundsCountFrom, backSince,
+  readProgram, readCard, forOwner, save, pageKeys, mine, assertOneSource, forCheckout, previewKey, consume, restore, credit, reverse, lower, afterPaymentRefund, refundsCountFrom, refundsMade,
   usedRewards, rewardOfOrder, note, isNoted,
 };

@@ -440,14 +440,14 @@ async function afterSomeRefund(order) {
     const giftBack = gift.get(order.id) || 0;
     if (!((own?.refunded_amount || 0) + giftBack > 0)) return true;
     // What went back before this counted stays earned, also when more goes back now (loyalty.refundsCountFrom).
-    const back = await loyalty.backSince({ paymentId: own?.id, orderId: order.id });
-    if (!(back > 0)) return true;
+    const made = await loyalty.refundsMade({ paymentId: own?.id, orderId: order.id });
+    if (!(made.since > 0)) return true;
     // A gift card that was voided can take nothing back (as in orders.refundWithGiftCard): then the bank card's part is all of it.
-    const cardAll = !order.payment_id || Boolean(own && own.refunded_amount >= own.amount_total);
+    const cardAll = !order.payment_id || Boolean(own && made.card >= own.amount_total);
     // Not `cardVoided`, which takes a card it can't read for one that stands: here that is asked again.
     const all = cardAll && (giftBack >= giftPaid || (await giftCards.readCard(order.gift_card_id))?.status === 'voided');
     const said = await loyalty.lower({ businessUserId: order.business_user_id, userId: order.customer_user_id, sourceRef: `order:${order.id}`,
-      saleCents: all ? 0 : Math.max(0, order.subtotal_cents - (order.discount_cents || 0) - back) });
+      saleCents: all ? 0 : Math.max(0, order.subtotal_cents - (order.discount_cents || 0) - made.since) });
     // A card that counts orders keeps its stamp until all of the money is back.
     if (all && said?.reason === 'COUNTS_ORDERS') return await afterFullRefund(order);
     return Boolean(said) && !(said.reason === 'NOT_CREDITED' && Date.parse(order.accepted_at) > Date.now() - 2 * DAY_MS);
