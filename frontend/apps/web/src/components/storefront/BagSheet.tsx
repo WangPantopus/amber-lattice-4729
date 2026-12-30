@@ -256,6 +256,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     if (code === 'DELIVERY_UNAVAILABLE') cannot({ reason: details?.reason ?? 'closed', text, said: null });
     else if (field) refuseAddress(field, text);
   }, [bringFailed, cannot, refuseAddress]);
+  // A guest who said who it is for isn't asked for a name twice.
+  const recipient = delivery.address?.recipient;
+  useEffect(() => { if (recipient && signedIn === false) setPerson((before) => (before.name.trim() ? before : { ...before, name: recipient })); }, [recipient, signedIn]);
   // More went in the bag, or what isn't brought came out: that reason is over.
   const options = priced?.fulfillment_options;
   const couldGo = settled && !bringing && (delivery.not?.reason === 'below_minimum' || delivery.not?.reason === 'item_not_deliverable')
