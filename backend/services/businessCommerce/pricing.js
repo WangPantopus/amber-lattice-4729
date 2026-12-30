@@ -241,7 +241,9 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
   const due = total - (giftCard?.applied ? giftCard.appliedCents : 0);
   // Nothing due (a gift card, or a reward, covers it all) asks nothing of a card; anything else must be chargeable.
   if (paymentMode === 'prepaid' && due !== 0 && due < MIN_CARD_CENTS) throw invalid('items', `A card order needs to be at least ${shared.money(MIN_CARD_CENTS)}.`);
-  const wayIn = wayInOf(body.way_in);
+  // `elsewhere` is only what a link says: the business's own page, unless the server's own mark shows it named this shop to this person.
+  const wayIn = body.way_in === 'elsewhere' && require('./saleOrigin').shownElsewhere(body.origin_mark, { businessId: businessUserId, userId: viewer?.id || null, locationId })
+    ? 'search' : wayInOf(body.way_in);
   return {
     lines, outOfStock, coupon, wayIn, window: batches.sharedWindow([...new Set(bag.map((line) => itemOf.get(line.catalog_item_id)))], nowMs, settings.slot_interval_minutes),
     loyalty: reward, giftCard, dueCents: due,
