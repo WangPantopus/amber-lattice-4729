@@ -261,6 +261,22 @@ async function settleCalledOff(order) {
   await events().notCalledOff(now);
 }
 
+/** Who on the team can bring an order: [{ id, first_name }]. */
+async function people(businessUserId) {
+  const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
+  const ids = [...new Set((await getTeamMembersWithPermissions(businessUserId, ['orders.manage'])).map(String))];
+  const names = await shared.personNames(ids);
+  return ids.map((id) => ({ id, first_name: names.get(id)?.first || 'Somebody on your team' })).sort((a, b) => a.first_name.localeCompare(b.first_name));
+}
+
+/** The first names of whoever has these orders now, by user id. */
+async function carriersOf(orders) {
+  const ids = [...new Set(orders.map((order) => order.delivery?.by).filter(Boolean).map(String))];
+  if (!ids.length) return new Map();
+  const names = await shared.personNames(ids).catch(() => new Map());
+  return new Map(ids.map((id) => [id, names.get(id)?.first]).filter(([, name]) => name));
+}
+
 // ── Something isn't in it ────────────────────────────────────
 
 /**
