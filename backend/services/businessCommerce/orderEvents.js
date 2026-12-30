@@ -409,4 +409,4 @@ async function addressCorrected(order) {
     words: `Pantopus support changed the email address on your order from ${business.name} to this one. Open it to confirm it's you.` });
 }
 
-module.exports = { addressCorrected, helpChanged, refundChanged, giftRefunded, giftRefundStored, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms };
+module.exports = { addressCorrected, guestOrderLink, helpChanged, refundChanged, giftRefunded, giftRefundStored, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms };

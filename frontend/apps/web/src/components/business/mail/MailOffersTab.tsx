@@ -130,7 +130,7 @@ export default function MailOffersTab({ businessId, business, profile, locations
       <CampaignComposer key={draft?.id || 'new'} businessId={businessId} business={business} verified={verified} locations={locations}
         draft={draft} openOn={searchParams.get('step') === 'audience' ? 'audience' : searchParams.get('step') === 'offer' ? 'offer' : null}
         startAs={searchParams.get('format') === 'customer_note' ? 'customer_note' : null}
-        startWith={searchParams.get('offer')} onOrderingSettings={onOrderingSettings}
+        startWith={searchParams.get('offer')} sellItemId={searchParams.get('sell')} onOrderingSettings={onOrderingSettings}
         madeFrom={madeFrom && madeFrom.id === draftId ? madeFrom.said : null} onClose={() => go({})} onDone={(id) => go({ campaign: id })} />
     );
   }

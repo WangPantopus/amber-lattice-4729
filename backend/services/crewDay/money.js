@@ -254,8 +254,15 @@ const busyNow = () => new CrewDayError(409, 'CHANGED', 'Your card is being check
  * down. Any such payment of this invoice is cancelled at Stripe before the invoice closes. Throws when it can't be told.
  */
 async function releaseUnrecorded(invoice, booking) {
-  const customerId = cards.paysAsGuest(booking) ? booking.card_customer_id : await stripeService().getOrCreateCustomer(booking.household_user_id);
-  if (customerId) await stripeService().cancelUnrecordedIntents({ customerId, invoiceId: invoice.id, since: invoice.created_at });
+  // Whom it asked stands on the invoice. Only read: a customer made now would have no holds, and one that isn't there proves nothing.
+  let customerId = invoice.recipient_user_id ? null : booking.card_customer_id;
+  if (invoice.recipient_user_id) {
+    const { data, error } = await supabaseAdmin.from('User').select('stripe_customer_id').eq('id', invoice.recipient_user_id).maybeSingle();
+    if (error) throw store.unavailable('hold_customer', error);
+    customerId = data?.stripe_customer_id;
+  }
+  if (!customerId) throw store.unavailable('hold_customer', new Error('no customer to ask about'));
+  await stripeService().cancelUnrecordedIntents({ customerId, invoiceId: invoice.id, since: invoice.created_at });
 }
 
 function cardFailure(err) {
@@ -330,8 +337,10 @@ async function claimHold(booking) {
  * reserving, so a refusal is told to nobody else and leaves nothing on its timeline.
  */
 async function placeHold(row, day, { quiet = false, first = false } = {}) {
+  // Its hold is being let go, and the bank hasn't said that it is gone.
+  if (row.proposal?.letting_go) return row;
   if (covers(row, day)) return row;
-  // No card is held for a Saturday that isn't sure (./duty.js).
+  // No card is held for a date that isn't sure (./duty.js).
   if (!row.started_at && require('./pilot').unsure(day, row.service_date)) return row;
   // One that stands is kept, however long it lasts, and one that ended isn't replaced by itself: its household gives a card again.
   // Once the work began its card is never in the way: it is reported, and only the payment waits (./again.js).
@@ -384,10 +393,35 @@ async function keepHold(day, booking, { invoice, payment }, before, fields = {})
 }
 
 /**
+ * Lets a visit's hold go and waits for the bank to say so: { booking, gone }, or null when the visit changed meanwhile. Until it is gone the hold stays on record
+ * with `proposal.letting_go`, so that nobody asks for a second one; the clock asks again (./askDate.js, finishMoves).
+ */
+async function letGoForSure(booking) {
+  if (booking.hold_state !== 'placed' || !booking.invoice_id) return { booking, gone: await allKnown(booking) };
+  const invoice = booking.invoice_id;
+  let now = booking;
+  if (now.proposal?.letting_go?.invoice_id !== invoice) {
+    now = await patch(booking.id, { proposal: { ...(booking.proposal || {}), letting_go: { invoice_id: invoice, since: nowIso() } } }, (q) => unclaimed('charge_claimed_at')(unclaimed('hold_claimed_at')(q.eq('status', 'booked').is('started_at', null).eq('updated_at', booking.updated_at))));
+    if (!now) return null;
+  }
+  let gone = false;
+  try {
+    gone = await invoiceSettled(invoice, now);
+  } catch (err) {
+    logger.warn('crewDay.hold_letting_go', { bookingId: booking.id, error: err.message });
+  }
+  if (!gone || !await allKnown(now)) return { booking: now, gone: false };
+  const { letting_go: _gone, ...proposal } = now.proposal;
+  const free = await patch(now.id, { invoice_id: null, hold_state: null, hold_expires_at: null, hold_failure: null, hold_fix_by: null, proposal: Object.keys(proposal).length ? proposal : null }, (q) => q.eq('updated_at', now.updated_at).eq('invoice_id', invoice));
+  return free ? { booking: free, gone: true } : null;
+}
+
+/**
  * Moves a reserved visit to another date under terms its household agreed to (./askDate.js): { booking } or { failure }.
- * When the new date is near enough to be held now, its hold is placed first: refused, nothing has changed. The old hold is let go
- * only once the visit has moved, and kept when it covers the new date too. With extra work held apart, all holds go after the
- * move and the whole is held as one; a card refused then is asked for as before any visit.
+ * A hold that covers the new date too is kept. Else there are never two: when the new date is near enough to be held now, the old hold goes first, and only
+ * once the bank has said so the visit moves and the card is asked again; one that is refused then is repaired as after any refused hold. While the bank is silent
+ * nothing moves (`bank`), and the clock goes on with it. With no hold yet the new one is asked first: refused, nothing has changed. With extra work held
+ * apart, all holds go after the move and the whole is held as one.
  *
  * `booking` is as it was read. Whatever is written to the visit while the bank is asked wins (the ask taken back, a no, a stop):
  * then nothing moves, and the new hold is let go.
@@ -404,6 +438,16 @@ async function moveVisit(booking, day, fields) {
     if (!keeps && moved.hold_state) await letGo(moved);
     const now = keeps ? moved : await readBooking(moved.id);
     return { booking: apart && soon ? (await placeHold(now, day).catch(() => null)) || now : now };
+  }
+  // Never two holds: the one that stands goes first, and nothing moves before the bank has said that it is gone.
+  const free = await letGoForSure(booking);
+  if (!free) return { failure: 'busy' };
+  if (!free.gone) return { failure: 'bank', booking: free.booking };
+  if (booking.hold_state === 'placed') {
+    const { letting_go: _gone, ...kept } = fields.proposal || {};
+    const moved = await patch(booking.id, { ...fields, proposal: kept }, (q) => q.eq('status', 'booked').is('started_at', null).eq('updated_at', free.booking.updated_at));
+    // It has its new time from here on, whatever its card says: one that is refused is repaired as after any refused hold.
+    return moved ? { booking: await placeHold(moved, day) || moved } : { failure: 'busy' };
   }
   const claimed = await patch(booking.id, { hold_claimed_at: nowIso(), hold_attempts: (booking.hold_attempts || 0) + 1 }, (q) => unclaimed('hold_claimed_at')(q.eq('status', 'booked').is('started_at', null).eq('updated_at', booking.updated_at)));
   if (!claimed) return { failure: 'busy' };
@@ -923,31 +967,53 @@ async function runHolds({ now = new Date() } = {}) {
 }
 
 /** Whether a home still points at this hold. */
+const ASKED = 'id, status, payment_id, total_cents, created_at, recipient_user_id';
+/** Every payment that is written down for a visit, whether its invoice heard of it or not. */
+const writtenFor = (booking) => clock.everyRow(() => supabaseAdmin.from('Payment').select('id, metadata').eq('metadata->>crew_day_booking_id', booking.id), 'holds_written');
+/**
+ * Whether nothing of one card check stands with the bank any more, as the bank itself says. What still does is let go on the way. `written`: writtenFor().
+ * An invoice without a payment proves nothing by itself: the server may have stopped before it was written down, or before the invoice heard of it.
+ */
+async function nothingStands(invoice, booking, written) {
+  const payments = [...new Set([invoice.payment_id, ...written.filter((one) => one.metadata?.invoice_id === invoice.id).map((one) => one.id)].filter(Boolean))];
+  // It was closed once the bank had said that nothing stands, or that the card was refused.
+  if (!payments.length && invoice.status === 'void') return true;
+  try {
+    if (invoice.payment_id) await closeInvoice(invoice.id);
+    else await releaseUnrecorded(invoice, booking);
+    for (const payment of payments) {
+      /* eslint-disable no-await-in-loop -- one, as a rule */
+      await rail().undoPayment(payment, 'void');
+      // A bank that doesn't answer is only written to the log there.
+      if (!OVER.includes((await rail().readPayment(payment))?.payment_status)) return false;
+      /* eslint-enable no-await-in-loop */
+    }
+    // Only now: closed and without a payment it counts as settled the next time.
+    if (!invoice.payment_id) await closeInvoice(invoice.id);
+    return true;
+  } catch (err) {
+    logger.warn('crewDay.hold_unknown', { bookingId: booking.id, error: err.message });
+    return false;
+  }
+}
+/** The same for one invoice by its id: the hold a visit has now. */
+async function invoiceSettled(invoiceId, booking) {
+  const { data: invoice, error } = await supabaseAdmin.from('BusinessInvoice').select(ASKED).eq('id', invoiceId).maybeSingle();
+  if (error || !invoice) throw store.unavailable('hold_known', error || new Error('no such invoice'));
+  return invoice.status !== 'paid' && nothingStands(invoice, booking, await writtenFor(booking));
+}
 /**
  * Whether the bank has said what became of every card this visit asked before, but for the hold it has now. What isn't needed is
  * let go on the way. False while the bank doesn't answer for one of them: until then nobody knows whether a hold exists.
  */
 async function allKnown(booking, { cents = null, since = null } = {}) {
-  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, status, payment_id, total_cents, created_at').eq('crew_day_booking_id', booking.id).neq('status', 'paid').order('created_at').limit(100);
-  if (error) throw store.unavailable('holds_known', error);
+  // All of them, page by page and by id: one that was left out would be a hold nobody asked about.
+  const invoices = await clock.everyRow(() => supabaseAdmin.from('BusinessInvoice').select(ASKED).eq('crew_day_booking_id', booking.id).neq('status', 'paid'), 'holds_known');
+  const written = await writtenFor(booking);
   // Of extra work only its own: another card check of this home may be under way. A minute for clocks that differ.
   const about = (one) => cents === null || (one.total_cents === cents && Date.parse(one.created_at) >= Date.parse(since) - 60 * 1000);
-  for (const invoice of (data || []).filter((one) => !invoicesOf(booking).includes(one.id) && about(one))) {
-    /* eslint-disable no-await-in-loop -- a few */
-    if (!invoice.payment_id && invoice.status === 'void') continue; // eslint-disable-line no-continue
-    try {
-      if (!invoice.payment_id) await releaseUnrecorded(invoice, booking);
-      await closeInvoice(invoice.id);
-      if (invoice.payment_id) {
-        await rail().undoPayment(invoice.payment_id, 'void');
-        // A bank that doesn't answer is only written to the log there.
-        if (!OVER.includes((await rail().readPayment(invoice.payment_id))?.payment_status)) return false;
-      }
-    } catch (err) {
-      logger.warn('crewDay.hold_unknown', { bookingId: booking.id, error: err.message });
-      return false;
-    }
-    /* eslint-enable no-await-in-loop */
+  for (const invoice of invoices.filter((one) => !invoicesOf(booking).includes(one.id) && about(one))) {
+    if (!await nothingStands(invoice, booking, written)) return false; // eslint-disable-line no-await-in-loop -- a few
   }
   return true;
 }
@@ -986,7 +1052,7 @@ async function releaseStrays(now = new Date()) {
 async function releaseUnfinished(before) {
   let released = 0;
   try {
-    const open = await clock.everyRow(() => supabaseAdmin.from('BusinessInvoice').select('id, crew_day_booking_id, created_at').not('crew_day_booking_id', 'is', null).is('payment_id', null)
+    const open = await clock.everyRow(() => supabaseAdmin.from('BusinessInvoice').select('id, crew_day_booking_id, created_at, recipient_user_id').not('crew_day_booking_id', 'is', null).is('payment_id', null)
       .in('status', ['sent', 'viewed']).lte('created_at', before), 'unfinished');
     await clock.through('unfinished', open.sort(by((invoice) => Date.parse(invoice.created_at))), async (invoice) => {
       const booking = await readBooking(invoice.crew_day_booking_id);
@@ -1025,5 +1091,5 @@ async function runCharges({ now = new Date() } = {}) {
   return result;
 }
 
-module.exports = { keptOf, allKnown, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard, approval, checkCard, mayCapture, charge,
+module.exports = { letGoForSure, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard, approval, checkCard, mayCapture, charge,
   onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges };

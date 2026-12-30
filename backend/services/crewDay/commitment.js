@@ -23,6 +23,8 @@
  *   CREW_DAY_LIMITS=first|second               the approved set of limits
  *   CREW_DAY_FUNDING_VERIFIED=2027-01-10:100000  the day somebody checked the money set aside, and how much it was, in cents
  *   CREW_DAY_REOPENED=2027-02-03T18:00:00Z     when they opened it again, after the review
+ *   CREW_DAY_BUSINESS_MAX_CENTS=50000          the most that may be at risk with any one business. Unset: only the pilot's own limit
+ *   CREW_DAY_BUSINESS_LIMITS=<id>:30000,<id>:0   the same for one business. The smaller of all of them holds, so none raises anything
  *   CREW_DAY_FUNDING_DAYS, CREW_DAY_COUNT_DAYS, CREW_DAY_COUNT_EXTRA_CENTS, CREW_DAY_MAX_LOSS_CENTS   optional, and only ever stricter
  */
 
@@ -61,9 +63,27 @@ function configured(env = process.env, now = Date.now()) {
   // The set that is named, or the next smaller one the checked money covers: a name alone raises nothing.
   const smaller = named && Object.entries(RULES.sets).filter(([, one]) => one.funded_cents <= RULES.sets[named].funded_cents).sort((a, b) => b[1].funded_cents - a[1].funded_cents);
   const [set, limits] = smaller ? smaller.find(([, one]) => one.funded_cents <= funding.cents) || smaller[smaller.length - 1] : [null, null];
-  const missing = [...(named ? [] : ['the set of limits']), ...(good ? [] : [checked?.isValid ? `a check of the money set aside: the last one, ${date}, is too old` : 'a dated check of the money set aside'])];
+  const business = businessLimits(env);
+  const missing = [...(named ? [] : ['the set of limits']), ...(business.unread ? ['a readable limit for each business: one names nobody'] : []), ...(good ? [] : [checked?.isValid ? `a check of the money set aside: the last one, ${date}, is too old` : 'a dated check of the money set aside'])];
   return { on: String(env.CREW_DAY_PAID_ROUTES || '').trim() === 'on', named, set, limits, funding, missing, count_days: stricter(env, 'CREW_DAY_COUNT_DAYS', RULES.count_days, Math.max),
-    extra_cents: stricter(env, 'CREW_DAY_COUNT_EXTRA_CENTS', RULES.extra_cents, Math.max), max_loss_cents: stricter(env, 'CREW_DAY_MAX_LOSS_CENTS', RULES.max_loss_cents, Math.min), reopened_at: Date.parse(env.CREW_DAY_REOPENED || '') || null };
+    extra_cents: stricter(env, 'CREW_DAY_COUNT_EXTRA_CENTS', RULES.extra_cents, Math.max), max_loss_cents: stricter(env, 'CREW_DAY_MAX_LOSS_CENTS', RULES.max_loss_cents, Math.min), reopened_at: Date.parse(env.CREW_DAY_REOPENED || '') || null, business };
+}
+/** The limits of single businesses: { all, own: Map }. One that is there and can't be read lets nothing in. */
+function businessLimits(env = process.env) {
+  const all = String(env.CREW_DAY_BUSINESS_MAX_CENTS ?? '').trim();
+  const own = String(env.CREW_DAY_BUSINESS_LIMITS || '').split(',').map((one) => one.trim()).filter(Boolean).map((one) => { const at = one.indexOf(':'); return [one.slice(0, at < 0 ? undefined : at).trim().toLowerCase(), at < 0 ? 0 : whole(one.slice(at + 1)) ?? 0]; });
+  const limits = new Map();
+  // Named twice: the smaller one.
+  for (const [id, cents] of own) limits.set(id, Math.min(cents, limits.get(id) ?? Infinity));
+  return { all: all ? whole(all) ?? 0 : null, own: limits, unread: own.some(([id]) => !/^[0-9a-f-]{36}$/.test(id)) };
+}
+/** The most that may be at risk with this business, never more than the pilot's: { cents, own }. `own`: a limit of its own holds. */
+function businessCeiling(config, businessUserId) {
+  const { all, own } = config.business;
+  const mine = [all, own.get(String(businessUserId || '').toLowerCase())].filter((one) => one !== null && one !== undefined);
+  const pilots = ceiling(config);
+  const cents = Math.min(pilots, ...mine);
+  return { cents, own: mine.length > 0 && cents < pilots };
 }
 /** The most that may be at risk: the set's own, and never more than the checked money without its protected part. */
 const ceiling = ({ limits, funding }) => (limits ? Math.max(0, Math.min(limits.max_cents, funding.cents - limits.protected_cents)) : 0);
@@ -105,6 +125,26 @@ function lossesOf(charge) {
   const [lost, loss] = [lossOf({ ...known, crew_cents: known.crew_cents + (known.recovered_cents || 0) }), lossOf(known)];
   return { lost_cents: lost, recovered_cents: lost - loss, loss_cents: loss };
 }
+/**
+ * The losses of charges, and beside them what two people settled in writing (./moneySettled.js). All that was settled of one payment is added
+ * up, or of one visit where no payment is named. Where its own charges show a loss already the larger of the two counts, never both.
+ */
+function withSettled(losses, settled) {
+  const all = losses.map((one) => ({ ...one }));
+  const together = new Map();
+  // Payments first: what is said of a visit is held against them.
+  for (const one of [...settled].sort((a, b) => Number(Boolean(b.payment_id)) - Number(Boolean(a.payment_id)))) {
+    const id = one.payment_id || one.booking_id || one.key;
+    together.set(id, { ...one, cents: one.cents + (together.get(id)?.cents || 0) });
+  }
+  for (const { key, payment_id: payment, booking_id: booking, day_id: day, cents } of together.values()) {
+    const own = all.filter((one) => (payment ? one.payment_id === payment : booking && one.booking_id === booking));
+    const more = cents - own.reduce((sum, one) => sum + one.loss_cents, 0);
+    if (!own.length) all.push({ payment_id: payment || null, kind: 'settled', key, booking_id: booking || null, day_id: day || null, business_user_id: null, dispute: null, lost_cents: cents, recovered_cents: 0, loss_cents: cents });
+    else if (more > 0) Object.assign(own[0], { lost_cents: own[0].lost_cents + more, loss_cents: own[0].loss_cents + more });
+  }
+  return all;
+}
 
 /** What a review has to say before it counts. The rest, what is at risk and the money set aside, is written down with it by the server. */
 const REVIEW = { cause: 'What happened, and why?', remedy: 'What changes, so that it doesn\'t happen again?', decision: 'What did the founder decide?', next_review: 'When is the next review?' };
@@ -139,4 +179,4 @@ function stops({ disputes, loss_cents: loss, reviews, remembered = null }, confi
   return out;
 }
 
-module.exports = { RULES, REVIEW, configured, ceiling, counts, atRisk, lossOf, feesOf, lossesOf, missingIn, stops };
+module.exports = { RULES, REVIEW, configured, ceiling, counts, atRisk, lossOf, feesOf, lossesOf, missingIn, stops, withSettled, businessCeiling };
