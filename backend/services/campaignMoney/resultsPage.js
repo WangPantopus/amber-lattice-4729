@@ -190,6 +190,7 @@ function stateOf(c) {
   if (budget?.refund_note) {
     return { title: budget.refund_note, body: 'We still owe it to you, and someone at Pantopus is looking at it.' };
   }
+  if (status === 'paused' && c.item?.sold_out) return { title: 'No new reads are charged.', body: `${c.item.name} is sold out. Add to its stock to resume, or end it to get the rest back.` };
   if (status === 'paused') return { title: 'No new reads are charged.', body: c.coupon && until ? `Coupons already clipped still work through ${until}.` : 'Resume whenever you like.' };
   if (status === 'budget_exhausted') {
     return { title: 'Every read you paid for has happened.', body: `${c.coupon ? 'Clipped coupons still work. ' : ''}A home can still open it, and that costs you nothing.` };
@@ -675,13 +676,13 @@ function expectSection(c) {
 
 /**
  * The whole page. `compare`: { others: [{ campaign, budget }], choices } from metrics.js; `notes`: what is left of the
- * month's free notes; `around`: the street or name of the place its ring is drawn around; `couponSince`: when a coupon went out
+ * month's free notes; `stock`: the item it is there to sell and what was sold of it (mailCampaigns/remaining.js); `around`: the street or name of the place its ring is drawn around; `couponSince`: when a coupon went out
  * after this postcard; `margin`: what the business keeps of a $100 sale; `advice`: what suggestions need beyond this
  * campaign (metrics.adviceFor); `endFee`: what Pantopus would keep if it were ended right now (settlement.untouchedRefundTerms). Null for a draft, or a campaign that isn't paid for yet.
  */
-function pageFor(campaign, budget, { compare = null, notes = null, around = null, couponSince = null, endFee = 0, margin = null, advice = {}, now = new Date() } = {}) {
+function pageFor(campaign, budget, { compare = null, notes = null, around = null, couponSince = null, endFee = 0, margin = null, advice = {}, stock = null, now = new Date() } = {}) {
   if (['draft', 'funding_pending'].includes(campaign.status) || (!budget && campaign.audience_mode !== 'own_customers')) return null;
-  const c = { ...read(campaign, budget, now), around, endFee, margin };
+  const c = { ...read(campaign, budget, now), around, endFee, margin, item: stock?.item || null };
   const head = headOf(c);
   if (!c.arrived) {
     const expect = expectSection(c);
@@ -691,7 +692,7 @@ function pageFor(campaign, budget, { compare = null, notes = null, around = null
     ? { key: 'when', icon: 'clock', title: 'When they opened it', summary: c.shown.days[0] ? `${num(c.shown.days[0])} on the first day` : `${num(c.shown.opened)} opened`, intro: null, rows: whenRows(c.shown).slice(1), callout: null, note: null }
     : null;
   const others = (compare?.others || []).map((x) => read(x.campaign, x.budget, now));
-  const sections = c.note ? [when] : [mailboxSection(c), interestSection(c), salesSection(c), paidSection(c), profitSection(c), compareSection(c, others, compare?.choices || []), peopleSection(c)];
+  const sections = c.note ? [when] : [mailboxSection(c), interestSection(c), stock?.section, salesSection(c), paidSection(c), profitSection(c), compareSection(c, others, compare?.choices || []), peopleSection(c)];
   return {
     version: 1,
     head,
