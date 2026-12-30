@@ -4,7 +4,7 @@
 // W0 SlotPicker. Picking a slot hands off to W6 via the …/confirm route.
 
 import type { Metadata } from "next";
-import { readFinishBy, type FinishParams } from "@/components/quotes/zonedTime";
+import { dateFromToday, readFinishBy, type FinishParams } from "@/components/quotes/zonedTime";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import type { PublicBookingPage } from "@pantopus/types";
@@ -32,6 +32,24 @@ import {
 } from "@/components/scheduling/public/discovery";
 
 type RouteParams = { slug: string; eventType: string };
+type DayParams = { preferredDay?: string | string[]; slot?: string; opening?: string };
+
+// A suggested work day belongs to the provider's calendar. It never describes an instant or a held slot.
+function preferredDayFor({ preferredDay: day, slot, opening }: DayParams, zone?: string | null) {
+  if (!zone || slot !== undefined || opening !== undefined || typeof day !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const at = Date.parse(day);
+  if (!Number.isFinite(at) || new Date(at).toISOString().slice(0, 10) !== day) return null;
+  try {
+    // Never substitute the server clock if a provider's time zone is invalid.
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    const today = dateFromToday(0, zone);
+    // Two years is the largest service horizon. The slots read enforces the actual, often shorter one.
+    return day >= today && at - Date.parse(today) <= 730 * 86_400_000 ? day : null;
+  } catch {
+    return null;
+  }
+}
 
 export async function generateMetadata({
   params,
@@ -70,7 +88,7 @@ export default async function PublicSlotPickerPage({
   searchParams,
 }: {
   params: Promise<RouteParams>;
-  searchParams: Promise<{ host?: string } & FinishParams>;
+  searchParams: Promise<DayParams & { host?: string } & FinishParams>;
 }) {
   const { slug, eventType } = await params;
   const query = await searchParams;
@@ -90,6 +108,7 @@ export default async function PublicSlotPickerPage({
   }
 
   const page = data.page;
+  const preferredDay = page.owner_type === "business" ? preferredDayFor(query, page.timezone) : null;
   const pillar = pillarForOwner(page.owner_type);
   const host = hostNameFrom(page.title, "this host");
 
@@ -153,8 +172,9 @@ export default async function PublicSlotPickerPage({
 
       <div className="px-4 py-3">
         <PublicSlotPicker
-          key={JSON.stringify([requestedHost, finish])}
+          key={JSON.stringify([requestedHost, preferredDay, finish])}
           initialFinish={finish}
+          preferredDay={preferredDay}
           requestedHost={requestedHost || null}
           placeTimezone={page.timezone}
           slug={slug}

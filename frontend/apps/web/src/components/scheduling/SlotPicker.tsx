@@ -65,6 +65,8 @@ interface SlotPickerProps {
   slug?: string;
   eventTypeSlug?: string;
   manageToken?: string;
+  /** A validated calendar date. Don't silently substitute another day if it has no times. */
+  initialDay?: string | null;
   /** Override the slot fetcher (host flows). Receives two instants + tz. */
   fetchSlots?: (range: SlotFetchRange) => Promise<BookingSlot[]>;
   tz?: string;
@@ -371,6 +373,7 @@ export default function SlotPicker({
   slug,
   eventTypeSlug,
   manageToken,
+  initialDay = null,
   fetchSlots,
   tz: tzProp,
   onTzChange,
@@ -403,19 +406,19 @@ export default function SlotPicker({
 
   const now = new Date();
   const [cursor, setCursor] = useState<{ year: number; month: number }>({
-    year: now.getFullYear(),
-    month: now.getMonth(),
+    year: initialDay ? Number(initialDay.slice(0, 4)) : now.getFullYear(),
+    month: initialDay ? Number(initialDay.slice(5, 7)) - 1 : now.getMonth(),
   });
 
   const [slotsByDay, setSlotsByDay] = useState<Record<string, BookingSlot[]>>(
     {},
   );
-  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [selectedDay, setSelectedDay] = useState<string | null>(initialDay);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   // Nothing this month, but something later: it opens there, the first time only.
-  const opening = useRef(true);
+  const opening = useRef(!initialDay);
   // Changing a finish time must never widen the calendar read or silently choose another day.
   const keepDay = useRef(false);
   const changeFinish = (time: string | null) => {
@@ -481,7 +484,7 @@ export default function SlotPicker({
         }
         setSlotsByDay(byDay);
         setSelectedDay((prev) => {
-          if (prev && (byDay[prev]?.length || (keepDay.current && prev >= from && prev <= last))) return prev;
+          if (prev && (byDay[prev]?.length || ((keepDay.current || prev === initialDay) && prev >= from && prev <= last))) return prev;
           const firstAvail = Object.keys(byDay).sort()[0];
           return firstAvail ?? null;
         });
@@ -495,7 +498,7 @@ export default function SlotPicker({
     return () => {
       cancelled = true;
     };
-  }, [cursor, tz, loadSlots, reloadKey]);
+  }, [cursor, tz, loadSlots, reloadKey, initialDay]);
 
   const handleTz = (next: string) => {
     if (!tzProp) setTzInternal(next);

@@ -18,6 +18,9 @@ struct CrewDayHomeView: View {
     private let onBack: @MainActor () -> Void
     private let reports = CrewDayReports.shared
     private static let thread = "crewDay.home.thread"
+    private static let top = "crewDay.home.top"
+    /// Stop, where this page can't be read.
+    @State private var isStopping = false
 
     init(
         homeId: String,
@@ -42,9 +45,19 @@ struct CrewDayHomeView: View {
                             showsMessages = false
                             withAnimation { proxy.scrollTo(Self.thread, anchor: .top) }
                         }
+                        // What the stop became stands at the top, wherever the page was.
+                        .onChange(of: reports.stops.waits(model.homeId)) { _, waits in
+                            if waits { withAnimation { proxy.scrollTo(Self.top, anchor: UnitPoint(x: 0.5, y: 0.05)) } }
+                        }
                 }
             } else {
-                CrewDayKeptReports(homeId: model.homeId).padding(Spacing.s4)
+                VStack(spacing: Spacing.s3) {
+                    CrewDayKeptReports(homeId: model.homeId)
+                    if reports.placesToStop().contains(where: { $0.homeId == model.homeId }) {
+                        CrewDayProblemButton(title: "Stop work or report a problem") { isStopping = true }
+                    }
+                }
+                .padding(Spacing.s4)
                 CrewDayPhaseNote(phase: model.phase, gone: "This home isn't available") { await model.load() }
             }
         }
@@ -52,6 +65,7 @@ struct CrewDayHomeView: View {
         .readsAgain { if model.sheet == nil { await model.load() } }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .crewDayToast($model.toast)
+        .crewDayStopping($isStopping, homeId: model.homeId)
         .sheet(item: $model.sheet) { sheet in
             if let page = model.page { over(sheet, page) }
         }
@@ -70,6 +84,7 @@ struct CrewDayHomeView: View {
         case let .answer(step): CrewDayCaseSheet(step: step, page: page, model: model)
         case let .extra(prices): CrewDayExtraSheet(page: page, prices: prices, model: model)
         case let .step(step): CrewDayHomeSheet(step: step, page: page, model: model)
+        case .stopReport: CrewDayStopReportSheet(page: page, model: model)
         case .damage: CrewDayDamageSheet(page: page, model: model)
         case .finish:
             CrewDayFinishSheet(
@@ -78,7 +93,7 @@ struct CrewDayHomeView: View {
                 onClose: model.close
             )
         case .problem:
-            CrewDayProblemSheet(home: page.home, onClose: model.close) { picked in
+            CrewDayProblemSheet(home: page.home, dayId: page.day.id, onClose: model.close) { picked in
                 model.start(picked, on: page)
                 showsMessages = picked == .messages
             }
@@ -102,13 +117,17 @@ struct CrewDayHomeView: View {
     @ViewBuilder
     private func sections(_ page: CrewDayHomePageDTO) -> some View {
         let home = page.home
-        header(home).crewDaySection(.leading, 0)
+        header(home).id(Self.top).crewDaySection(.leading, 0)
         if let kept = reports.report(of: home.id) {
             CrewDayReportCard(report: kept) { model.sheet = .finish }.crewDaySection(.leading, 1)
         }
-        steps(home).crewDaySection(.leading, 1)
-        extra(home)
-        if isVisit(home), !others(home).isEmpty || home.offers("stop") { ifOff(home).crewDaySection(.leading, 2) }
+        stopped(page)
+        // Stopped on this phone and not sent yet: nothing here asks to go on.
+        if !reports.stops.waits(home.id) {
+            steps(home).crewDaySection(.leading, 1)
+            extra(home)
+            if isVisit(home), !others(home).isEmpty || home.offers("stop") { ifOff(home).crewDaySection(.leading, 2) }
+        }
         CrewDayDamageNoted(damage: home.existingDamage).crewDaySection(.leading, 3)
         if home.note?.isEmpty == false || !page.requestPhotos.isEmpty {
             CrewDayPanel(title: "What they told you") {
@@ -125,7 +144,7 @@ struct CrewDayHomeView: View {
             }
             .crewDaySection(.leading, 5)
         }
-        if ["reserved", "ready", "reported"].contains(home.state.group), !page.included.isEmpty {
+        if ["reserved", "ready", "reported"].contains(home.state.group) || home.isStopped, !page.included.isEmpty {
             CrewDayPanel(title: "What they agreed", identifier: "crewDay.home.agreed") { CrewDayChecks(items: page.included) }
                 .crewDaySection(.trailing, 6)
         }
@@ -157,8 +176,15 @@ struct CrewDayHomeView: View {
                 if !note.isEmpty { CrewDayWords(text: note) }
                 CrewDayPhotoGrid(photos: page.problemPhotos, label: "Photo from the report")
                 if let outcome = problem.outcomeText, !outcome.isEmpty { CrewDayWords(text: outcome) }
-                ForEach(steps, id: \.self) { step in
-                    CrewDayIconButton(title: step.title, icon: step.icon) { model.open(step) }
+                // After a stop everybody waits for a price for the finished part, once it's said what that is.
+                let isPart = page.home.stop != nil
+                let priceLeads = page.home.stop?.report != nil && steps.contains(.lowerPrice)
+                if priceLeads {
+                    PrimaryButton(title: CrewDayCaseStep.lowerPrice.title(isPart: true)) { model.open(.lowerPrice) }
+                        .accessibilityIdentifier("crewDay.case.lower_price")
+                }
+                ForEach(steps.filter { !(priceLeads && $0 == .lowerPrice) }, id: \.self) { step in
+                    CrewDayIconButton(title: step.title(isPart: isPart), icon: step.icon) { model.open(step) }
                         .accessibilityIdentifier("crewDay.case.\(step.rawValue)")
                 }
                 if isOpen { CrewDayWords(text: "Only this home's payment waits. Pantopus support sees both sides.", isQuiet: true) }
@@ -199,7 +225,8 @@ struct CrewDayHomeView: View {
                 .textSelection(.enabled)
                 .accessibilityAddTraits(.isHeader)
             CrewDayWords(text: [home.details, home.visitText].compactMap { $0 }.joined(separator: ", "), isQuiet: true)
-            if let line = home.state.line, !(hidesMoney && line.contains("$")) { CrewDayWords(text: line) }
+            // A stopped home's card says it all, and what to do first.
+            if home.stop == nil, let line = home.state.line, !(hidesMoney && line.contains("$")) { CrewDayWords(text: line) }
             CrewDayDue(home: home)
             if let short = home.timeText { CrewDayQuietLine(icon: .alertCircle, text: short) }
             if home.address == nil, let opens = home.opensText {
@@ -235,7 +262,12 @@ struct CrewDayHomeView: View {
     private func known(_ home: CrewDayHomeDTO) -> [CrewDayActionDTO] {
         // A finished report has its own card, with its own buttons.
         let isFinished = [.waiting, .needsYou].contains(reports.report(of: home.id)?.stage)
-        return home.steps.filter { model.perform($0.key) != nil && !(isFinished && $0.key == "done") }
+        return home.steps.filter { model.perform($0.key) != nil && !(isFinished && $0.key == "done") }.map { action in
+            var action = action
+            // After an accident nothing asks for a form as if it were the next thing to do.
+            if home.stop?.waits == true { action.style = "secondary" }
+            return action
+        }
     }
 
     /// Every step of a visit but the next one.
@@ -273,7 +305,7 @@ struct CrewDayHomeView: View {
                                 .accessibilityIdentifier("crewDay.home.directions")
                         }
                     }
-                    if isVisit { CrewDayProblemButton { model.sheet = .problem } }
+                    if isVisit { CrewDayProblemButton(home: home) { model.sheet = .problem } }
                 }
             }
         }
@@ -316,6 +348,21 @@ struct CrewDayHomeView: View {
         var rows: [CrewDayRows.Row] = [.init(label: home.scope ?? home.details ?? "Total", value: CrewDayMoney.text(cents))]
         if let net { rows.append(.init(label: "You keep", value: CrewDayMoney.text(net), isStrong: true, under: home.fee?.text)) }
         return CrewDayPanel(title: "Price", identifier: "crewDay.home.price") { CrewDayRows(rows: rows) }
+    }
+}
+
+private extension CrewDayHomeView {
+    /// Work that stopped here: on this phone still, or with the server, and what was done until then.
+    @ViewBuilder
+    func stopped(_ page: CrewDayHomePageDTO) -> some View {
+        let home = page.home
+        if CrewDayKeptStops.any(homeId: home.id, homes: [home]) {
+            VStack(spacing: Spacing.s3) { CrewDayKeptStops(homeId: home.id, homes: [home]) }.crewDaySection(.leading, 1)
+        }
+        if let stop = home.stop {
+            CrewDayStoppedWork(stop: stop, dayId: page.day.id) { EmptyView() }.crewDaySection(.leading, 1)
+            if let report = stop.report { CrewDayStoppedReport(report: report).crewDaySection(.leading, 2) }
+        }
     }
 }
 

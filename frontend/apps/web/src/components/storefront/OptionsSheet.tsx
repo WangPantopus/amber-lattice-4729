@@ -8,6 +8,7 @@ import { formatCents } from '@/components/money/money';
 import { optionsOk } from './bag';
 import HowToGetIt from './HowToGetIt';
 import Stepper from './Stepper';
+import WatchItem from './WatchItem';
 import type { StorefrontValue } from './Storefront';
 
 type Add = (quantity: number, optionIds: string[], note: string) => void;
@@ -15,7 +16,7 @@ type Add = (quantity: number, optionIds: string[], note: string) => void;
 type Before = { quantity: number; optionIds: string[]; note: string };
 
 /** An item on its way into the bag: its options, how many, and a note for the counter. `body` scrolls; `button` stays in view. */
-function useOptions(item: PublicCatalogItem, onAdd: Add, before?: Before): { body: ReactNode; button: ReactNode } {
+function useOptions(item: PublicCatalogItem, onAdd: Add, before?: Before): { choices: ReactNode; note: ReactNode; button: ReactNode; chosen: string[]; ready: boolean; showMissing: () => void } {
   const groups = item.modifiers ?? [];
   // A group that has to be chosen from, with only one way to choose it, is chosen. So is what was chosen before and is still there.
   const [chosen, setChosen] = useState<string[]>(() => groups.flatMap((group) => {
@@ -37,8 +38,9 @@ function useOptions(item: PublicCatalogItem, onAdd: Add, before?: Before): { bod
     return mine.length >= group.max_select ? now : [...now, optionId];
   });
 
-  const body = (
-    <div className="space-y-5">
+  const showMissing = () => { setTried(true); document.getElementById(`options-${missing[0]?.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+  const choices = (
+    <>
       {groups.map((group) => {
         const many = group.max_select > 1;
         const unmet = tried && missing.includes(group);
@@ -73,11 +75,13 @@ function useOptions(item: PublicCatalogItem, onAdd: Add, before?: Before): { bod
           </fieldset>
         );
       })}
-      <div>
-        <label htmlFor="bag-item-note" className="mb-1 block text-sm font-semibold text-app-text">Note <span className="font-normal text-app-text-secondary">(optional)</span></label>
-        <input id="bag-item-note" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="Light ice, please"
-          className="h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm" />
-      </div>
+    </>
+  );
+  const noteField = (
+    <div>
+      <label htmlFor="bag-item-note" className="mb-1 block text-sm font-semibold text-app-text">Note <span className="font-normal text-app-text-secondary">(optional)</span></label>
+      <input id="bag-item-note" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="Light ice, please"
+        className="h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm" />
     </div>
   );
   const button = (
@@ -85,7 +89,7 @@ function useOptions(item: PublicCatalogItem, onAdd: Add, before?: Before): { bod
       <Stepper value={quantity} onChange={setQuantity} label={item.name} />
       <button type="button" data-testid="add-to-bag"
         onClick={() => {
-          if (!optionsOk(groups, chosen)) { setTried(true); document.getElementById(`options-${missing[0]?.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+          if (!optionsOk(groups, chosen)) { showMissing(); return; }
           onAdd(quantity, chosen, note);
         }}
         className="h-12 flex-1 rounded-xl bg-violet-600 px-4 text-sm font-bold text-white hover:bg-violet-700">
@@ -93,7 +97,7 @@ function useOptions(item: PublicCatalogItem, onAdd: Add, before?: Before): { bod
       </button>
     </div>
   );
-  return { body, button };
+  return { choices, note: noteField, button, chosen, ready: optionsOk(groups, chosen), showMissing };
 }
 
 /**
@@ -102,13 +106,14 @@ function useOptions(item: PublicCatalogItem, onAdd: Add, before?: Before): { bod
  */
 export default function OptionsSheet({ item, store, before, preview = false, onClose, onAdd }: {
   item: PublicCatalogItem;
-  store: Pick<StorefrontValue, 'businessId' | 'businessName' | 'commerce' | 'places' | 'place'>;
+  store: Pick<StorefrontValue, 'businessId' | 'businessName' | 'commerce' | 'places' | 'place' | 'signedIn'>;
   before?: Before;
   preview?: boolean;
   onClose: () => void;
   onAdd: Add;
 }) {
-  const { body, button } = useOptions(item, onAdd, before);
+  const { choices, note, button, chosen, ready, showMissing } = useOptions(item, onAdd, before);
+  const body = <div className="space-y-5">{choices}{note}</div>;
   const soldOut = item.in_stock === false;
   const unsure = !soldOut && (item as ShopItem).stock_unsure === true;
   return (
@@ -123,12 +128,18 @@ export default function OptionsSheet({ item, store, before, preview = false, onC
           This is what a customer sees, with “Add to bag{item.price_cents != null ? ` · ${formatCents(item.price_cents)}` : ''}” here. You can’t order from your own business.
         </p>
       ) : button}>
-      {soldOut ? <p className="text-sm text-app-text-secondary">{before ? 'It sold out while it was in your bag. Take it out to go on.' : `Keep the link: when ${store.businessName} has it again, it opens here.`}</p> : (
+      {soldOut ? (
+        <div className="space-y-5">
+          <p className="text-sm text-app-text-secondary">{before ? 'It sold out while it was in your bag. Take it out to go on.' : `Keep the link: when ${store.businessName} has it again, it opens here.`}</p>
+          {!before && !preview && <WatchItem item={item} store={store} soldOut optionIds={chosen} ready={ready} choices={choices} onMissing={showMissing} />}
+        </div>
+      ) : (
         <div className="space-y-5">
           {unsure && <p className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text" data-testid="item-unsure">{store.businessName} counted this a while ago, so it may have run out since.</p>}
           {preview ? <fieldset disabled className="contents">{body}</fieldset> : body}
           {/* The bag says where and when. */}
           {!before && <HowToGetIt item={item} store={store} />}
+          {!before && !preview && <WatchItem item={item} store={store} soldOut={false} optionIds={chosen} ready={ready} onMissing={showMissing} />}
         </div>
       )}
     </BottomSheet>
@@ -137,6 +148,6 @@ export default function OptionsSheet({ item, store, before, preview = false, onC
 
 /** Inside something that is a sheet already (a Moment's viewer). */
 export function OptionsForm({ item, onAdd }: { item: PublicCatalogItem; onAdd: Add }) {
-  const { body, button } = useOptions(item, onAdd);
-  return <div className="space-y-5">{body}{button}</div>;
+  const { choices, note, button } = useOptions(item, onAdd);
+  return <div className="space-y-5">{choices}{note}{button}</div>;
 }

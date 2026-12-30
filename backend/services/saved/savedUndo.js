@@ -7,7 +7,9 @@
 
 const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const { releasedGig } = require('../gigSides');
 const { setListingSaved } = require('./listingSaves');
+const { directoryOnlyTaskSearch } = require('../../utils/clinicalDirectory');
 
 const GOOD_FOR_MS = 10 * 60 * 1000;
 // What makes each table's row the same row: a save made again meanwhile is left as it is.
@@ -30,6 +32,8 @@ const sign = (payload) => crypto.createHmac('sha256', process.env.SUPABASE_SERVI
 /** `rows`: [{ table, row }]. */
 function undoToken(userId, rows) {
   if (!process.env.SUPABASE_SERVICE_ROLE_KEY || !rows.length) return null;
+  // A removed directory-only search must not travel back to the client in Undo.
+  if (rows.some(({ table, row }) => table === 'GigSavedSearch' && directoryOnlyTaskSearch(row))) return null;
   const payload = Buffer.from(JSON.stringify({ u: String(userId), e: Date.now() + GOOD_FOR_MS, r: rows })).toString('base64url');
   return `${payload}.${sign(payload)}`;
 }
@@ -52,10 +56,24 @@ async function putBack(rows, userId) {
   let back = 0;
   for (const { table, row } of rows) {
     if (!(table in TABLES) || String(row.user_id) !== String(userId)) continue;
+    // Check older Undo responses against today's rules before restoring an alert.
+    if (table === 'GigSavedSearch') {
+      if (directoryOnlyTaskSearch(row) || !require('../../utils/featureFlags').isLaunchFeatureEnabled('open_gigs')) continue;
+      if (row.notify) {
+        const refusal = await require('../gigEligibility').adultRefusal(userId, 'make an offer');
+        if (refusal && refusal.body?.code !== 'ADULT_CONFIRM_NEEDED') continue;
+      }
+    }
     // A shop watch comes back only while there is a place for it: ten are the most.
     if (table === 'SavedSearch' && row.filters?.shops === true) {
       if (await require('../marketplace/watchPlaces').putBack(row)) back += 1;
       continue;
+    }
+    // A removed save can outlive a Task's release. Recheck before restoring it.
+    if (table === 'GigSave') {
+      const { data, error } = await releasedGig(row.gig_id, 'id');
+      if (error) throw new Error('Could not check the saved task.');
+      if (!data) continue;
     }
     let error;
     if (table === 'ListingSave') {

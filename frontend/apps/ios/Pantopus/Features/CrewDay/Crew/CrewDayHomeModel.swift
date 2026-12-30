@@ -29,6 +29,8 @@ final class CrewDayHomeModel {
         case problem
         /// Extra work, with its price for the household or without one for a manager.
         case extra(prices: Bool)
+        /// "What was done?", on stopped work.
+        case stopReport
         /// Damage that was there before the crew came.
         case damage
         /// The crew's answer to a report.
@@ -62,6 +64,7 @@ final class CrewDayHomeModel {
         do {
             let answer: CrewDayHomeAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.read(home: homeId))
             guard busy == nil else { return }
+            CrewDayReports.shared.heard(manager: answer.home.home.managerPhone, dayId: answer.home.day.id)
             let before = page?.home.state
             phase = .loaded(answer.home)
             CrewDayReports.shared.follow([answer.home.home])
@@ -86,7 +89,9 @@ final class CrewDayHomeModel {
 
     /// Only what the server still offers for this home.
     func start(_ asked: CrewDayHomeOpening, on page: CrewDayHomePageDTO) {
-        let steps: [CrewDayHomeOpening: String] = [.report: "done", .cantGetIn: "cant_get_in", .newTime: "new_time"]
+        let steps: [CrewDayHomeOpening: String] = [
+            .report: "done", .cantGetIn: "cant_get_in", .newTime: "new_time", .stopReport: "stop_report"
+        ]
         sheet = nil
         if asked == .damage, page.home.offers("stop") { return open(.damage) }
         // Extra work is priced by whoever may, and told to them by everybody else.
@@ -160,7 +165,9 @@ final class CrewDayHomeModel {
         case "extra", "extra_note": return { self.openExtra(prices: key == "extra") }
         case "start": return { Task { await self.run(key, CrewDayCrewEndpoints.start(home: self.homeId)) } }
         case "withdraw_extra": return { Task { await self.run(key, CrewDayCrewEndpoints.withdrawExtra(home: self.homeId)) } }
+        case "stop_report": return { self.open(.stopReport) }
         default:
+            // "stop" is the red button's, which asks why first.
             guard let tap = CrewDayTap(key) else { return nil }
             return { Task { await self.run(key, tap.endpoint(home: self.homeId), done: tap.said) } }
         }
@@ -182,7 +189,7 @@ extension CrewDayHomeDTO {
 
 /// A step that a tap does, with nothing to write, and what is said after it.
 enum CrewDayTap: String {
-    case here, skip, accessRestored = "access_restored"
+    case here, skip, accessRestored = "access_restored", resume
 
     init?(_ key: String) {
         self.init(rawValue: key)
@@ -193,6 +200,7 @@ enum CrewDayTap: String {
         case .here: "They know you're here."
         case .skip: "Skipped for now. It's last on today's route."
         case .accessRestored: "You can go back in."
+        case .resume: "Work goes on."
         }
     }
 
@@ -201,6 +209,7 @@ enum CrewDayTap: String {
         case .here: CrewDayStopEndpoints.here(home: id)
         case .skip: CrewDayStopEndpoints.skip(home: id)
         case .accessRestored: CrewDayStopEndpoints.accessRestored(home: id)
+        case .resume: CrewDayStopEndpoints.resume(home: id)
         }
     }
 }

@@ -28,6 +28,8 @@ const { DateTime, IANAZone } = require('luxon');
 const { rrulestr } = require('rrule');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { userFacing } = require('../../utils/userFacingError');
+const { readByIds } = require('../businessMoney/shared');
 const { loadBusinessHours, openWindows } = require('./businessHours');
 
 const MIN_MS = 60 * 1000;
@@ -111,10 +113,59 @@ function intervalsCover(intervals, s, e) {
 // Recurrence — expand a recurring busy series across [fromMs, toMs].
 // ------------------------------------------------------------
 
+// rrule accepts out-of-range filters such as BYMONTH=13. An empty result
+// from one of those filters cannot certify that the worker is free.
+function validBlockFilters(rule) {
+  const seen = new Set();
+  const ranges = {
+    BYMONTH: [1, 12], BYMONTHDAY: [-31, 31], BYYEARDAY: [-366, 366],
+    BYWEEKNO: [-53, 53], BYSETPOS: [-366, 366],
+    BYHOUR: [0, 23], BYMINUTE: [0, 59], BYSECOND: [0, 59],
+  };
+  for (const part of rule.trim().toUpperCase().replace(/^RRULE:/, '').split(';')) {
+    const [key, value, extra] = part.split('=');
+    if (!value || extra != null || seen.has(key)) return false;
+    seen.add(key);
+    if (key === 'UNTIL') {
+      if (!/^\d{8}(?:T\d{6}Z?)?$/.test(value) || !DateTime.fromISO(value, { zone: 'utc' }).isValid) return false;
+    } else if (key === 'BYDAY') {
+      if (!value.split(',').every((v) => /^(?:[+-]?(?:[1-9]|[1-4]\d|5[0-3]))?(?:MO|TU|WE|TH|FR|SA|SU)$/.test(v))) return false;
+    } else if (Object.hasOwn(ranges, key)) {
+      const [min, max] = ranges[key];
+      if (!value.split(',').every((v) => /^[+-]?\d+$/.test(v) &&
+          Number(v) >= min && Number(v) <= max && (min === 0 || Number(v) !== 0))) return false;
+    } else if (!['FREQ', 'COUNT', 'INTERVAL', 'WKST'].includes(key)) {
+      return false;
+    }
+  }
+  return seen.has('FREQ') && !(seen.has('UNTIL') && seen.has('COUNT'));
+}
+
+// A block is one series anchored to the submitted start. Check both the
+// repeat interval and the time zone before offering any openings.
+function blockRule(rule, timezone, dtstart) {
+  if (timezone && !IANAZone.isValidZone(timezone)) return null;
+  if (!validBlockFilters(rule)) return null;
+  try {
+    const series = rrulestr(rule.trim(), { dtstart });
+    const { interval, count } = series.options;
+    if (!Number.isSafeInteger(interval) || interval < 1 ||
+        (count != null && (!Number.isSafeInteger(count) || count < 1))) return null;
+    return series;
+  } catch {
+    return null;
+  }
+}
+
+function validBlockRepeat(rule, timezone, start) {
+  return Boolean(blockRule(rule, timezone, new Date(start)));
+}
+
 /**
  * Expand a recurrence_rule into busy instances overlapping [fromMs, toMs].
  * `anchorMs`/`durationMs` describe the series' first occurrence. Falls back to the single
- * stored interval if the rule is absent or unparseable (so we never drop busy).
+ * stored interval for a one-off or unreadable Home event. A provider block
+ * must expand completely before we can offer that worker’s later times.
  *
  * `timezone` (optional, from the row's stored zone) makes the expansion WALL-CLOCK correct
  * across DST: rrule iterates naive (UTC-labeled) timestamps, so a series expanded on bare
@@ -123,49 +174,62 @@ function intervalsCover(intervals, s, e) {
  * wall clock back to a real instant in the zone. With zone=UTC (legacy rows: no stored
  * timezone) this degrades to exactly the previous behavior.
  */
-function expandRecurrence(rule, anchorMs, durationMs, fromMs, toMs, timezone) {
+function expandRecurrence(rule, anchorMs, durationMs, fromMs, toMs, timezone, { personalBlock = false } = {}) {
   if (!rule || typeof rule !== 'string' || !rule.trim()) {
     return [{ start: anchorMs, end: anchorMs + durationMs }];
   }
   try {
     const zone = timezone && DateTime.fromMillis(anchorMs, { zone: timezone }).isValid ? timezone : 'UTC';
     const anchorWall = DateTime.fromMillis(anchorMs, { zone });
+    // Older web clients stored All day as local 00:00–23:59. Recognize that exact pair
+    // in the authored zone, not a duration: timed and overnight blocks keep elapsed time.
+    const storedEnd = anchorMs + durationMs;
+    const midnight = personalBlock && anchorMs === anchorWall.startOf('day').toMillis()
+      ? anchorWall.plus({ days: 1 }).startOf('day').toMillis() : null;
+    const allDay = midnight !== null && (storedEnd === midnight ||
+      (timezone && anchorWall.hour === 0 && storedEnd === anchorWall.set({ hour: 23, minute: 59 }).toMillis()));
+    const anchorEnd = allDay ? midnight : storedEnd;
     const dtstart = new Date(Date.UTC(
       anchorWall.year, anchorWall.month - 1, anchorWall.day,
       anchorWall.hour, anchorWall.minute, anchorWall.second
     ));
-    const ruleObj = rrulestr(rule.trim(), { dtstart });
+    const ruleObj = personalBlock ? blockRule(rule, timezone, dtstart) : rrulestr(rule.trim(), { dtstart });
+    if (!ruleObj) throw scheduleUnavailable();
     // Search window padded back by one duration so an occurrence that STARTS before `from`
     // but ends inside the window is still captured. The DAY_MS pad also absorbs the fake-UTC
     // wall-clock offset (at most ±14h) since `after`/`before` compare fake-UTC stamps.
     const after = new Date(Math.max(0, fromMs - durationMs - DAY_MS));
     const before = new Date(toMs + DAY_MS);
-    const occurrences = ruleObj.between(after, before, true).slice(0, MAX_RECURRENCE_INSTANCES);
+    const occurrences = ruleObj.between(after, before, true, (_, count) => count < MAX_RECURRENCE_INSTANCES + 1);
+    if (personalBlock && occurrences.length > MAX_RECURRENCE_INSTANCES) throw scheduleUnavailable();
     const out = [];
-    for (const occ of occurrences) {
+    for (const occ of occurrences.slice(0, MAX_RECURRENCE_INSTANCES)) {
       // Fake-UTC wall clock -> real instant in the series' zone (nonexistent spring-forward
       // times shift forward; ambiguous fall-back times take the earlier offset).
-      const s = DateTime.fromObject(
+      const start = DateTime.fromObject(
         {
           year: occ.getUTCFullYear(), month: occ.getUTCMonth() + 1, day: occ.getUTCDate(),
           hour: occ.getUTCHours(), minute: occ.getUTCMinutes(), second: occ.getUTCSeconds(),
         },
         { zone }
-      ).toMillis();
-      if (!Number.isFinite(s)) continue;
-      const e = s + durationMs;
+      );
+      if (!start.isValid) continue;
+      const s = start.toMillis();
+      const e = allDay ? start.plus({ days: 1 }).startOf('day').toMillis() : s + durationMs;
       if (e > fromMs && s < toMs) out.push({ start: s, end: e });
     }
     // Always include the anchor occurrence itself if it overlaps the window.
-    if (anchorMs + durationMs > fromMs && anchorMs < toMs) {
-      out.push({ start: anchorMs, end: anchorMs + durationMs });
+    if (anchorEnd > fromMs && anchorMs < toMs) {
+      out.push({ start: anchorMs, end: anchorEnd });
     }
     return mergeIntervals(out);
-  } catch (err) {
-    logger.warn('[availabilityService] recurrence parse failed; treating as single occurrence', {
-      rule,
-      error: err.message,
-    });
+  } catch {
+    if (personalBlock) {
+      // Uncertain time belongs only to this worker. Preserve other workers'
+      // openings and times before this block ever started.
+      return anchorMs < toMs ? [{ start: Math.max(anchorMs, fromMs), end: toMs }] : [];
+    }
+    logger.warn('[availabilityService] calendar recurrence unreadable');
     return [{ start: anchorMs, end: anchorMs + durationMs }];
   }
 }
@@ -735,7 +799,9 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
   for (const blk of blocksRec || []) {
     if (!busy[blk.user_id]) continue;
     const startMs = Date.parse(blk.start_at);
-    busy[blk.user_id].push(...expandRecurrence(blk.recurrence_rule, startMs, Date.parse(blk.end_at) - startMs, fromMs, toMs, blk.timezone));
+    busy[blk.user_id].push(...expandRecurrence(
+      blk.recurrence_rule, startMs, Date.parse(blk.end_at) - startMs, fromMs, toMs, blk.timezone, { personalBlock: true }
+    ));
   }
 
   // 3. Home shared calendar — busy for whole-home (assigned_to null) or assigned members.
@@ -772,6 +838,46 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
 }
 
 const BARE_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+// Project an already authorized worker's day. Keep only times, even when the
+// selected visit also has a destination. An incomplete day is not a free day.
+function dayBrief(day, nowMs) {
+  const { date, timezone, visits, busy } = day || {};
+  if (typeof date !== 'string' || !BARE_DATE.test(date) || typeof timezone !== 'string' || !IANAZone.isValidZone(timezone)
+    || !Array.isArray(visits) || !Array.isArray(busy) || !Number.isSafeInteger(nowMs) || !Number.isFinite(new Date(nowMs).getTime())) return null;
+  const start = DateTime.fromISO(date, { zone: timezone }).startOf('day');
+  if (!start.isValid || start.year < 1 || start.toISODate() !== date) return null;
+  const from = start.toMillis();
+  const to = start.plus({ days: 1 }).startOf('day').toMillis();
+
+  // myDay emits UTC instants with milliseconds. Reject ambiguous or normalized dates.
+  const instant = (value) => {
+    const ms = typeof value === 'string' ? Date.parse(value) : NaN;
+    return Number.isFinite(ms) && new Date(ms).toISOString() === value ? ms : NaN;
+  };
+  let next = null;
+  let nextStart = Infinity;
+  for (const visit of visits) {
+    const { start_at, end_at } = visit || {};
+    const begin = instant(start_at);
+    const end = instant(end_at);
+    // Overnight visits count on both days. Only a future start on the selected day is next.
+    if (!(begin < end && begin < to && end > from)) return null;
+    if (begin >= from && begin > nowMs && begin < nextStart) {
+      next = { start_at, end_at };
+      nextStart = begin;
+    }
+  }
+  const blocks = [];
+  for (const block of busy) {
+    const { start_at, end_at } = block || {};
+    const begin = instant(start_at);
+    const end = instant(end_at);
+    if (!(from <= begin && begin < end && end <= to)) return null;
+    blocks.push({ start_at, end_at });
+  }
+  return { date, timezone, confirmed_visits: visits.length, next, busy: blocks };
+}
 
 /**
  * When a range that was asked for begins, or ends (`end`). A date with no time ("2026-12-31") is that whole day in `zone`,
@@ -938,12 +1044,75 @@ async function isSlotAvailable({ ownerType, ownerId, eventType, startIso, endIso
   return { available: true, eligibleHosts: match.eligibleHosts };
 }
 
+// Only confirmed visits assigned to this worker here can be named. A collective
+// reservation is evidence of busy time even if its primary has moved or closed.
+async function dayVisits(businessId, workerId, fromMs, toMs) {
+  const confirmed = () => supabaseAdmin.from('Booking')
+    .select('id, cohost_of_booking_id, event_type_id, start_at, end_at', { count: 'exact' })
+    .eq('owner_type', 'business').eq('owner_id', businessId).eq('status', 'confirmed')
+    .lt('start_at', new Date(toMs).toISOString()).gt('end_at', new Date(fromMs).toISOString());
+  const mine = await calendarRows(() => confirmed().eq('host_user_id', workerId));
+  const [primaries, services] = await Promise.all([
+    readByIds(mine.map((b) => b.cohost_of_booking_id), (ids) => confirmed().is('cohost_of_booking_id', null).in('id', ids)),
+    // Never use a quote title, private event name, intake answer or booking snapshot.
+    readByIds(mine.map((b) => b.event_type_id), (ids) => supabaseAdmin.from('EventType').select('id, name')
+      .eq('owner_type', 'business').eq('owner_id', businessId).eq('is_active', true)
+      .eq('visibility', 'public').in('id', ids)),
+  ]);
+  const primary = new Map(primaries.map((b) => [b.id, b]));
+  const labels = new Map(services.map((s) => [s.id, s.name]));
+  const visits = new Map();
+  for (const row of mine) {
+    const visit = row.cohost_of_booking_id ? primary.get(row.cohost_of_booking_id) : row;
+    if (!visit || visit.event_type_id !== row.event_type_id || visit.start_at !== row.start_at || visit.end_at !== row.end_at) continue;
+    visits.set(visit.id, {
+      id: visit.id,
+      service_name: labels.get(visit.event_type_id) || 'Visit',
+      start_at: new Date(visit.start_at).toISOString(),
+      end_at: new Date(visit.end_at).toISOString(),
+    });
+  }
+  return [...visits.values()].sort((a, b) => a.start_at.localeCompare(b.start_at) || a.id.localeCompare(b.id));
+}
+
+async function myDay({ businessId, workerId, date, tz }) {
+  if (!BARE_DATE.test(date) || !IANAZone.isValidZone(tz)) return null;
+  const day = DateTime.fromISO(date, { zone: tz }).startOf('day');
+  if (!day.isValid || day.toISODate() !== date || day.year < 1) return null;
+  const fromMs = day.toMillis();
+  const toMs = day.plus({ days: 1 }).startOf('day').toMillis();
+  try {
+    // Read the same conflicts as the booking grid, including buffers that
+    // reach into this local date from the previous or following date.
+    const [{ busy }, visits] = await Promise.all([
+      fetchBusyByMember({ memberIds: [workerId], ownerType: 'business', ownerId: businessId,
+        fromMs: fromMs - DAY_MS, toMs: toMs + DAY_MS }),
+      dayVisits(businessId, workerId, fromMs, toMs),
+    ]);
+    const occupied = busy[workerId].map(({ start, end }) => ({
+      start: Math.max(start, fromMs), end: Math.min(end, toMs),
+    }));
+    const shown = visits.map((v) => ({ start: Date.parse(v.start_at), end: Date.parse(v.end_at) }));
+    return {
+      date, timezone: tz, visits,
+      busy: subtractIntervals(occupied, shown).map(({ start, end }) => ({
+        start_at: new Date(start).toISOString(), end_at: new Date(end).toISOString(),
+      })),
+    };
+  } catch {
+    throw userFacing(scheduleUnavailable());
+  }
+}
+
 module.exports = {
+  myDay,
+  validBlockRepeat,
   computeSlots,
   isSlotAvailable,
   businessHosts,
   schedulesSetBy,
   isUntouchedSchedule,
+  dayBrief,
   // exported for unit tests:
   _internal: {
     mergeIntervals,

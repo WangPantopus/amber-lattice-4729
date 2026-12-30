@@ -29,6 +29,7 @@ import type {
   SlotConflict,
 } from "@pantopus/types";
 import { buildBookingEventPath } from "@pantopus/utils";
+import { wallTime } from "@/components/quotes/zonedTime";
 import {
   asSlotConflict,
   CancellationPolicy,
@@ -333,6 +334,10 @@ export default function ConfirmFlow({
     writeFinishBy(qs, finish);
     if (host) qs.set("host", host.id);
     if (source) qs.set("source", source);
+    // Returning from a review uses the day actually chosen, including a replacement after a conflict.
+    if (new URLSearchParams(window.location.search).has("preferredDay") && Number.isFinite(Date.parse(slot.start))) {
+      qs.set("preferredDay", wallTime(new Date(slot.start), initialTz).date);
+    }
     router.push(qs.size ? `${base}?${qs.toString()}` : base);
   };
 

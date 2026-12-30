@@ -165,14 +165,23 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptPart var access: Access?
     @KeptPart var work: Work?
     @KeptPart var problem: CrewDayProblemDTO?
+    /// The crew stopped before it was finished, and why.
+    @KeptPart var stop: CrewDayVisitStopDTO?
     @KeptPart var existingDamage: CrewDayDamageDTO?
+    /// Nil while the hold that stands can be taken.
+    @KeptPart var pay: CrewDayPayDTO?
     @KeptList var problemKinds: [ProblemKind]
     @KeptPart var receipt: Receipt?
     @KeptList var receipts: [Receipt]
     @Kept var remindNextSeason: Bool
+    let reminder: CrewDayReminderAnswer
+    /// Whether the household wants to hear when this crew is back; nil where that can't be asked now.
+    @KeptPart var hearAgain: CrewDayHearAgainDTO?
     @KeptList var thread: [CrewDayThreadItemDTO]
     @Kept var canMessage: Bool
     @KeptPart var calendar: Calendar?
+    /// Joining on the day itself; nil anywhere else.
+    @KeptPart var walkUp: CrewDayWalkUpDTO?
     @KeptPart var paidRoutes: CrewDayPaidRoutesDTO?
     /// Once reserved: what happened and what comes.
     @KeptList var steps: [CrewDayStepDTO]
@@ -180,7 +189,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, status, day, state, actions, visit, address, request, quote, agreement, extra, proposal, access, work, problem, receipt
-        case thread, calendar, receipts, steps
+        case thread, calendar, receipts, steps, stop, pay, reminder
         case existingDamage = "existing_damage"
         case whoSees = "who_sees"
         case extraLast = "extra_last"
@@ -189,6 +198,8 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         case canShareAddress = "can_share_address"
         case problemKinds = "problem_kinds"
         case remindNextSeason = "remind_next_season"
+        case hearAgain = "hear_again"
+        case walkUp = "walk_up"
         case canMessage = "can_message"
     }
 }
@@ -330,9 +341,11 @@ struct CrewDayDetailsBody: Encodable, Hashable {
     var message: String?
     /// The crew reads the house number while it works out a price; left out, it doesn't.
     var shareAddress: Bool?
+    /// How the household came here (`CrewDayVia`); left out where that isn't known.
+    var via: String?
 
     private enum CodingKeys: String, CodingKey {
-        case address, note, message
+        case address, note, message, via
         case shareAddress = "share_address"
         case clientRequestId = "client_request_id"
         case homeId = "home_id"
