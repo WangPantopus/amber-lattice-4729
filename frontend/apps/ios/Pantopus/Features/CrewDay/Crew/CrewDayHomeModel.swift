@@ -161,6 +161,7 @@ final class CrewDayHomeModel {
         case "start": return { Task { await self.run(key, CrewDayCrewEndpoints.start(home: self.homeId)) } }
         case "withdraw_extra": return { Task { await self.run(key, CrewDayCrewEndpoints.withdrawExtra(home: self.homeId)) } }
         default:
+            // "stop" is the red button's, which asks why first.
             guard let tap = CrewDayTap(key) else { return nil }
             return { Task { await self.run(key, tap.endpoint(home: self.homeId), done: tap.said) } }
         }
@@ -182,7 +183,7 @@ extension CrewDayHomeDTO {
 
 /// A step that a tap does, with nothing to write, and what is said after it.
 enum CrewDayTap: String {
-    case here, skip, accessRestored = "access_restored"
+    case here, skip, accessRestored = "access_restored", resume
 
     init?(_ key: String) {
         self.init(rawValue: key)
@@ -193,6 +194,7 @@ enum CrewDayTap: String {
         case .here: "They know you're here."
         case .skip: "Skipped for now. It's last on today's route."
         case .accessRestored: "You can go back in."
+        case .resume: "Work goes on."
         }
     }
 
@@ -201,6 +203,7 @@ enum CrewDayTap: String {
         case .here: CrewDayStopEndpoints.here(home: id)
         case .skip: CrewDayStopEndpoints.skip(home: id)
         case .accessRestored: CrewDayStopEndpoints.accessRestored(home: id)
+        case .resume: CrewDayStopEndpoints.resume(home: id)
         }
     }
 }
