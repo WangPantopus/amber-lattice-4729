@@ -21,7 +21,7 @@ const NO_ANSWER: Record<SentTap['about'], string> = {
 /** The request of a tap is still open, here or in another tab. */
 export const ON_ITS_WAY = "This is still on its way to us. You don't have to do anything: this page shows what comes of it.";
 const UNREADABLE = "This browser kept something about an earlier payment, and it can't be read any more. Please check how your visit stands first.";
-const AGAIN: Record<SentTap['about'], string> = { pay: 'you pay again', hold: 'you try another card', extra: 'you answer again' };
+const AGAIN: Record<SentTap['about'], string> = { pay: 'pay again', hold: 'try another card', extra: 'answer again' };
 
 /** The bank asks the household itself: once more, or another card. */
 export function BankAsks({ pay = null, note = '', busy, problem, onAsk, onOther }: { /** What hangs on it. */ note?: string; /** The sum and the card, where they are known. */ pay?: { sum: string; card: string } | null; busy: boolean; problem: string; onAsk: () => void; /** Left out where no other card is offered. */ onOther?: () => void }) {
@@ -53,7 +53,7 @@ export function PayUnsure({ tap, text, busy, onCheck }: { tap: SentTap; /** The 
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current?.scrollIntoView({ block: 'center' }); box.current?.focus({ preventScroll: true }); }, []);
   return (
-    <div ref={box} tabIndex={-1} className="outline-none"><StateCard tone="warn" title={`${tap.ended ? 'One moment' : 'Check'} before ${AGAIN[tap.about]}`} body={text ?? (tap.raw !== undefined ? UNREADABLE : tap.ended ? "Something about this visit's payment is still being checked. This page says what comes of it." : NO_ANSWER[tap.about])}>
+    <div ref={box} tabIndex={-1} className="outline-none"><StateCard tone="warn" title={`${tap.ended ? 'One moment' : 'Check'} before you ${AGAIN[tap.about]}`} body={tap.ended ? `${text ? `${text} ` : ''}Something about this visit is still being checked. Please don't ${AGAIN[tap.about]} yet.` : text ?? (tap.raw !== undefined ? UNREADABLE : NO_ANSWER[tap.about])}>
       <button type="button" className={secondaryButton} disabled={busy} onClick={onCheck}><Busy on={busy}>{tap.about === 'pay' ? 'Check my payment' : 'Check again'}</Busy></button>
     </StateCard></div>
   );
