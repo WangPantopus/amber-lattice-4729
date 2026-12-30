@@ -84,7 +84,7 @@ function getWorkerAssignedSubtitle(noShowCheck: NoShowCheck | null): string {
 }
 
 export type WorkerAcknowledgement = Pick<GigSchema,
-  'accepted_by' | 'accepted_at' | 'started_at' | 'worker_ack_status' |
+  'accepted_by' | 'accepted_at' | 'started_at' | 'blocked' | 'worker_ack_status' |
   'worker_ack_eta_minutes' | 'worker_ack_note' | 'worker_ack_updated_at'
 >;
 
@@ -97,7 +97,10 @@ export function WorkerAckBanner({ gig }: { gig: WorkerAcknowledgement }) {
   // An old assignment's message may still be on the task after the worker changes.
   const updated = Date.parse(gig.worker_ack_updated_at ?? '');
   if (!Number.isFinite(updated)) return null;
-  if (gig.accepted_at != null && !(updated >= Date.parse(gig.accepted_at))) return null;
+  const accepted = Date.parse(gig.accepted_at ?? '');
+  if (gig.accepted_at != null && !(updated >= accepted)) return null;
+  // Blocks keep the status and ETA. Only show words verified for this assignment.
+  const showNote = !gig.blocked && updated > accepted;
 
   const reported = new Date(updated).toLocaleString([], {
     month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
@@ -122,7 +125,7 @@ export function WorkerAckBanner({ gig }: { gig: WorkerAcknowledgement }) {
         <p className="text-sm font-medium text-amber-800">
           Worker is running late{hasEstimate ? ` · ETA: ~${minutes} min` : ''}
         </p>
-        {note && <p className="text-xs text-amber-700 mt-1 italic">&ldquo;{note}&rdquo;</p>}
+        {showNote && note && <p className="text-xs text-amber-700 mt-1 italic">&ldquo;{note}&rdquo;</p>}
         <p className="text-xs text-amber-600 mt-0.5">Reported {reported}</p>
       </div>
     </div>
@@ -217,7 +220,7 @@ export default function CompletionActionCards({
         </div>
       )}
 
-      {isOwner && !isWorker && gigStatus === 'assigned' && !gig?.blocked && gig && <WorkerAckBanner gig={gig} />}
+      {isOwner && !isWorker && gigStatus === 'assigned' && gig && <WorkerAckBanner gig={gig} />}
 
       {/* OWNER ACTIONS: Assigned */}
       {isOwner && gigStatus === 'assigned' && (

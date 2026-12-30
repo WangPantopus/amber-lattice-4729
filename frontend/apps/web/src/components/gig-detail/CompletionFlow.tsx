@@ -44,8 +44,6 @@ interface CompletionGigData extends WorkerAcknowledgement {
   ending?: api.gigs.GigEnding | null;
   /** A new time that was suggested, or the way to suggest one, before the start. */
   new_time?: api.gigs.GigNewTime | null;
-  /** The reader blocked the other side: their way out of the task. */
-  blocked?: { step: 'call_off' | 'leave' | 'end' | 'open'; label: string; line: string } | null;
   [key: string]: unknown;
 }
 
@@ -416,7 +414,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
         </section>
       )}
 
-      {isOwner && !asBusiness && !isWorker && isAssigned && !gig.blocked &&
+      {isOwner && !asBusiness && !isWorker && isAssigned &&
         currentUserId && gig.user_id === currentUserId && gig.id === gigId && (
           <WorkerAckBanner gig={gig} />
         )}
