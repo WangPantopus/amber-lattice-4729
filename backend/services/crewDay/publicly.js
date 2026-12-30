@@ -13,6 +13,7 @@
 
 const { DateTime } = require('luxon');
 
+const pilot = require('./pilot');
 const rules = require('./rules');
 
 const HOURS = [9, 17];
@@ -43,6 +44,11 @@ function standing(day, rows, now = Date.now()) {
   const key = homes >= needs ? 'ready' : homes >= NEIGHBORS && homes * 2 >= needs ? 'almost' : 'gathering';
   return { key, label: LABELS[key], text: key === 'ready' ? `Enough homes so far. It's decided by ${rules.formatDeadline(day.decide_by, day.timezone)}.` : `Goes ahead with ${needs} homes.` };
 }
-const isFull = (day, rows, now = Date.now()) => reservedAt(rows, lastTime(day.timezone, now)) >= day.capacity;
+/** The same for somebody who isn't on it yet. A day from before the pilot, and one that not both people at Pantopus are on duty for, take no new homes, however they stand for their own. */
+function forNew(day, rows, now = Date.now()) {
+  const none = pilot.takesNone(day) ? pilot.TAKES_NONE : pilot.binds(day) && !pilot.dutyStands(day, day.service_date) ? pilot.dutyText('guest', day.service_date) : null;
+  return none ? { key: 'closed', label: 'Not taking new homes', text: none } : standing(day, rows, now);
+}
+const isFull = (day, rows, now = Date.now()) => Boolean(day.pilot?.places?.none) || reservedAt(rows, lastTime(day.timezone, now)) >= day.capacity;
 
-module.exports = { lastTime, before, goesAhead, standing, isFull, NEIGHBORS };
+module.exports = { lastTime, before, reservedAt, goesAhead, standing, forNew, isFull, NEIGHBORS };

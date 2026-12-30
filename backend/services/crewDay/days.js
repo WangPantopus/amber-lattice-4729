@@ -21,8 +21,11 @@ const rules = require('./rules');
 const store = require('./store');
 const notices = require('./notices');
 const paidRoutes = require('./paidRoutes');
+const checks = require('./checks');
 const pilot = require('./pilot');
 const appWords = require('./appWords');
+const compare = require('./compare');
+const places = require('./places');
 
 const { CrewDayError } = rules;
 const RAIN_WITHIN_DAYS = 14;
@@ -81,8 +84,33 @@ function parseOptions(list, existing = [], service = null) {
       needs_look: needsLook,
       ...(takes ? { takes } : {}),
       ...(!needsLook && raw?.usual_item_id ? { usual_item_id: String(raw.usual_item_id) } : {}),
+      ...(needsLook ? {} : compare.kept(raw, existing.find((o) => o.id === id), `price_options.${i}.same_work`)),
     };
   });
+}
+
+const MINUTES = { min: 10, max: 600 };
+/**
+ * How long each kind of home takes, and the day's number: { options, minutes }. Either no kind has minutes of its own, or every kind has them, and then the day's number is
+ * the longest, or what an older app said beyond it: whatever gives out a place counts with that one, so a day never takes more homes than fit. For the crew alone, never in what a home reads.
+ *
+ * `raw`: the options as they were sent, or undefined. `sent`: the day's number as it was sent, or undefined. `before`: { options, minutes } as they stood.
+ * An app from before this sends the day's number alone: a kind keeps its own while it keeps its id and name, and those that had the longest follow a new number.
+ */
+function kindMinutes(options, { raw, sent, before }) {
+  const day = sent === undefined ? before.minutes : sent;
+  const longest = (list) => Math.max(...list.map((o) => o.minutes));
+  const without = ({ minutes: _minutes, ...option }) => option;
+  if (Array.isArray(raw) && raw.some((o) => o?.minutes !== undefined)) {
+    if (raw.every((o) => o?.minutes == null)) return { options: options.map(without), minutes: day };
+    const own = options.map((option, i) => ({ ...option, minutes: integer(raw[i]?.minutes ?? day, { field: `price_options.${i}.minutes`, label: `The minutes for ${option.label}`, ...MINUTES }) }));
+    return { options: own, minutes: longest(own) };
+  }
+  const had = (option) => before.options.find((o) => o.id === option.id && o.label === option.label)?.minutes;
+  if (day == null || !options.some(had)) return { options: options.map(without), minutes: day };
+  const own = options.map((option) => { const its = had(option); return { ...option, minutes: !its || its > day || its === before.minutes ? day : its }; });
+  // None is longer than what this app said for the day, so that stands, also when the longest kind went.
+  return { options: own, minutes: day };
 }
 
 function parseAddOns(list, existing = []) {
@@ -198,8 +226,9 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
   if (windowEnd <= windowStart) throw invalid('The arrival window has to end after it starts.', 'window_end');
   const capacity = integer(pick('capacity'), { field: 'capacity', label: 'How many homes you can take', ...rules.CAPACITY });
   const busy = parseBusy(pick('busy'), windowStart, windowEnd);
-  const minutesPerHome = pick('minutes_per_home') == null ? null
-    : integer(pick('minutes_per_home'), { field: 'minutes_per_home', label: 'The minutes a home takes', min: 10, max: 600 });
+  const saidMinutes = pick('minutes_per_home') == null ? null : integer(pick('minutes_per_home'), { field: 'minutes_per_home', label: 'The minutes a home takes', ...MINUTES });
+  const { options: priceOptions, minutes: minutesPerHome } = kindMinutes(parseOptions(pick('price_options'), base.price_options || [], pick('service')),
+    { raw: input.price_options, sent: input.minutes_per_home === undefined ? undefined : saidMinutes, before: { options: base.price_options || [], minutes: base.minutes_per_home ?? null } });
   if (minutesPerHome) {
     const fits = homesThatFit(windowStart, windowEnd, busy, minutesPerHome);
     if (capacity > fits) {
@@ -222,7 +251,8 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
     throw invalid('Booking needs to stay open a while. Pick a later date or a later closing time.', 'booking_closes_at');
   }
   let decideBy = null;
-  if (conditional) {
+  if (conditional && rules.byHeldCards({ commitment, pilot: base.pilot })) decideBy = startsAt.minus({ hours: rules.DECIDE_HELD_HOURS }).toUTC();
+  else if (conditional) {
     const latest = startsAt.minus({ hours: rules.DECIDE_BEFORE_HOURS });
     const raw = input.decide_by !== undefined ? input.decide_by : (input.service_date !== undefined || input.window_start !== undefined ? null : base.decide_by);
     decideBy = raw ? DateTime.fromISO(String(raw)).toUTC() : DateTime.max(startsAt.minus({ days: 7 }).set({ hour: 18, minute: 0 }), DateTime.min(latest, DateTime.fromJSDate(now).plus({ days: 1 }))).toUTC();
@@ -237,7 +267,6 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
   const taxRate = pick('tax_rate_bp') == null ? 0 : integer(pick('tax_rate_bp'), { field: 'tax_rate_bp', label: 'The sales tax', min: 0, max: 1500 });
   const notTaxed = input.not_taxed !== undefined ? input.not_taxed === true : base.pilot?.not_taxed === true;
   if (input.not_taxed === true && taxRate > 0) throw invalid('Enter the sales tax, or say that this work isn\'t taxed. Not both.', 'tax_rate_bp');
-  const priceOptions = parseOptions(pick('price_options'), base.price_options || [], pick('service'));
   const addOns = parseAddOns(pick('add_ons'), base.add_ons || []);
   const title = input.title !== undefined
     ? (text(input.title, { field: 'title', label: 'The title', min: 1, max: 80 }))
@@ -331,25 +360,6 @@ async function requireRoute(day, userId) {
   throw new CrewDayError(403, 'NOT_ON_ROUTE_TEAM', 'Only the people working this route can open its homes. Ask an owner to add you.');
 }
 
-/** The crew's own catalog price for the same work, read now: the only thing a saving is ever shown against. */
-async function withUsualPrices(businessUserId, options) {
-  const ids = [...new Set(options.map((o) => o.usual_item_id).filter(Boolean))];
-  if (!ids.length) return options;
-  if (ids.some((id) => !/^[0-9a-f-]{36}$/i.test(id))) throw invalid('Pick the usual price from your catalog.', 'price_options');
-  const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, price_cents, price_max_cents, status, kind')
-    .eq('business_user_id', businessUserId).in('id', ids);
-  if (error) throw store.unavailable('usual_prices', error);
-  const itemOf = new Map((data || []).map((item) => [item.id, item]));
-  return options.map(({ usual_price_cents: _old, ...option }) => {
-    const item = itemOf.get(option.usual_item_id);
-    // Only a published, single price for a service, and only when it is higher: anything else isn't a saving.
-    const holds = item && item.kind === 'service' && item.status === 'active' && item.price_cents && !item.price_max_cents && item.price_cents > option.price_cents;
-    if (holds) return { ...option, usual_price_cents: item.price_cents };
-    const { usual_item_id: _gone, ...plain } = option;
-    return plain;
-  });
-}
-
 const FORM_FIELDS = ['service', 'title', 'street_label', 'city', 'state', 'center', 'radius_m', 'service_date', 'window_start', 'window_end', 'capacity',
   'booking_closes_at', 'commitment', 'min_homes', 'decide_by', 'show_count', 'discoverable', 'minutes_per_home', 'busy', 'reply_hours', 'tax_rate_bp', 'not_taxed',
   'included', 'excluded', 'outside_only', 'prep_note', 'price_options', 'add_ons', 'rain_date'];
@@ -383,8 +393,9 @@ async function insertWithCode(row) {
 }
 
 async function update(day, fields, statuses = [day.status]) {
-  const { data, error } = await supabaseAdmin.from('CrewDay').update({ ...fields, updated_at: new Date().toISOString() }).eq('id', day.id).in('status', statuses)
-    .select('*').maybeSingle();
+  const query = supabaseAdmin.from('CrewDay').update({ ...fields, updated_at: new Date().toISOString() }).eq('id', day.id).in('status', statuses);
+  // `pilot` is written whole, and who is on duty stands in it too (./duty.js): only over what was read.
+  const { data, error } = await (fields.pilot ? query.eq('updated_at', day.updated_at) : query).select('*').maybeSingle();
   if (error) {
     logger.error('crewDay.day.update_failed', { crewDayId: day.id, error: error.message });
     throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't save that. Please try again.");
@@ -393,15 +404,22 @@ async function update(day, fields, statuses = [day.status]) {
   return data;
 }
 
+const week = () => require('./pilotWeek');
 /** Opens a day for booking, or sends it to Pantopus first when the crew's documents haven't been checked. */
 async function open(day, userId, { reviewed = false, asSent = false } = {}) {
   const ready = await store.readiness(day.business_user_id);
   if (!ready.ready) throw notReady(ready);
-  await paidRoutes.mustBeOpen('crew');
+  await paidRoutes.mustBeOpen('crew', { about: { day } });
+  if (pilot.takesPart(day.business_user_id)) await require('./duty').must(day, day.service_date, 'crew', 'open');
   pilot.mustTake('crew', day);
   appWords.mustBeRight(appWords.paths.crew(day));
-  parseForm({}, day); // still ahead, with booking open long enough
+  await require('./alarms').mustBeTested().catch((err) => { checks.refused({ day, gate: 'people' }); throw err; });
+  const start = rules.localInstant(day.service_date, day.window_start, day.timezone);
+  // Still ahead, with booking open long enough. From here on the minimum is counted in cards that hold, a day before the visit;
+  // homes still need their time before the reservations are counted.
+  parseForm(day.commitment === 'conditional' ? { decide_by: start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() } : {}, day);
   if (!reviewed && !asSent) mustSayTax(day, 'draft');
+  const calendar = await places.atOpening(day, { asSent });
   const now = new Date().toISOString();
   if (!reviewed && !ready.documents_verified && !day.prepared_by) {
     const waiting = await update(day, { status: 'pending_review', submitted_at: now });
@@ -409,9 +427,19 @@ async function open(day, userId, { reviewed = false, asSent = false } = {}) {
     await notices.reviewNeeded(waiting, { businessName: ready.facts?.name }).catch(() => {});
     return waiting;
   }
+  await require('./trials').mustFit(day);
+  const first = await week().whyNotFirst(day.service_date, day.id);
+  if (first) throw new CrewDayError(409, 'PILOT_FIRST', first, { field: 'service_date' });
   const guaranteed = day.commitment === 'guaranteed';
-  const opened = await update(day, { status: 'open', pilot: require('./payouts').opened(day), submitted_at: day.submitted_at || now, ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}),
-    price_options: await withUsualPrices(day.business_user_id, day.price_options) });
+  const weekBack = await week().take(day);
+  // The route's number last: nothing after it is refused but by a change that somebody made meanwhile.
+  const route = await require('./trials').take(day).catch(async (err) => { await weekBack(); throw err; });
+  const giveBack = async () => { await route.giveBack(); await weekBack(); };
+  // Read again: somebody may have accepted this date, or given it up, since.
+  const newest = await store.getDay(day.id);
+  if (!pilot.dutyStands(newest, day.service_date)) { await giveBack(); throw new CrewDayError(409, 'NEEDS_DUTY', pilot.dutyText('open', day.service_date)); }
+  const opened = await update({ ...newest, status: day.status }, { status: 'open', pilot: { ...require('./payouts').opened(newest), ...route.pilot, ...rules.holdRule(day.commitment), ...calendar }, submitted_at: day.submitted_at || now,
+    ...(guaranteed ? {} : { decide_by: start.minus({ hours: rules.DECIDE_HELD_HOURS }).toUTC().toISO() }), ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}) }).catch(async (err) => { await giveBack(); throw err; });
   await store.addEvent({ day: opened, actorUserId: userId, actorRole: reviewed ? 'operator' : 'crew', kind: 'day_opened', data: day.tax_rate_bp > 0 ? {} : { not_taxed: day.pilot?.not_taxed === true }, visibleTo: 'both' });
   // Before anybody can be given a home's address.
   await notices.addressNote(opened).catch((err) => logger.warn('crewDay.address_note_untold', { crewDayId: opened.id, error: err.message }));
@@ -431,11 +459,11 @@ async function editorOf(businessUserId, userId) {
  * POST / { business_id, …the form, open?, repeat_of?, request_id? }: a new day, as a draft or opened now. `operatorId`:
  * Pantopus sets it up for the crew, which approves it before anyone can open the link.
  */
-async function create(userId, body = {}, { operatorId = null } = {}) {
+async function create(userId, body = {}, { operatorId = null, from = null } = {}) {
   const businessUserId = String(body.business_id || '');
   if (!operatorId) await editorOf(businessUserId, userId);
-  const form = parseForm(body);
-  form.price_options = await withUsualPrices(businessUserId, form.price_options);
+  const form = parseForm(body, from ? { price_options: from.price_options, add_ons: from.add_ons } : {});
+  form.price_options = await compare.withUsualPrices(businessUserId, form.price_options, form);
   let repeatOf = null;
   if (body.repeat_of) {
     const previous = await store.getDay(body.repeat_of, { kind: 'offer' });
@@ -445,19 +473,27 @@ async function create(userId, body = {}, { operatorId = null } = {}) {
     if (previous.pilot?.not_taxed && previous.service === form.service && !form.tax_rate_bp && body.not_taxed === undefined) form.pilot.not_taxed = true;
   }
   // While paid routes are closed, or closed for this crew, the day stays the draft it is.
-  const opens = Boolean(body.open) && !operatorId && pilot.takesPart(businessUserId) && (await paidRoutes.view('crew')).open;
+  const wants = Boolean(body.open) && !operatorId && pilot.takesPart(businessUserId) && (await paidRoutes.view('crew')).open;
+  // Nobody can be on duty yet for a day that isn't there: it is saved as a draft, and Pantopus hears that somebody is wanted.
+  const waits = wants && pilot.onlyDuty({ ...form, business_user_id: businessUserId });
+  const opens = wants && !waits;
   if (opens) {
+    await require('./alarms').mustBeTested();
     pilot.mustTake('crew', { ...form, business_user_id: businessUserId });
     appWords.mustBeRight(appWords.paths.crews(businessUserId));
     mustSayTax(form, 'day');
   }
+  const team = await teamOnly(businessUserId, body.assigned_user_ids);
+  // Whether its homes fit beside the crew's other jobs is asked before it is saved: a refusal leaves no draft behind, and nobody is looked for to be on duty.
+  if (wants) await places.atOpening({ ...form, id: null, business_user_id: businessUserId, assigned_user_ids: team });
   const request = body.request_id ? await require('./requests').forCrew(body.request_id, businessUserId) : null;
   const day = await insertWithCode({ kind: 'offer', business_user_id: businessUserId, created_by: operatorId ? null : userId, ...form,
-    assigned_user_ids: await teamOnly(businessUserId, body.assigned_user_ids), status: operatorId ? 'awaiting_crew' : 'draft', prepared_by: operatorId, repeat_of: repeatOf });
+    assigned_user_ids: team, status: operatorId ? 'awaiting_crew' : 'draft', prepared_by: operatorId, repeat_of: repeatOf });
   await store.addEvent({ day, actorUserId: userId, actorRole: operatorId ? 'operator' : 'crew', kind: 'day_created', data: repeatOf ? { repeat_of: repeatOf } : {}, visibleTo: 'crew' });
   if (request) await require('./requests').link(request, day, { byUserId: operatorId });
   if (operatorId) await notices.dayPrepared(day).catch(() => {});
-  return opens ? open(day, userId) : day;
+  if (waits) await require('./duty').want(day, day.service_date).catch((err) => logger.warn('crewDay.duty_unasked', { crewDayId: day.id, error: err.message }));
+  return opens ? open(day, userId) : waits ? store.getDay(day.id) : day;
 }
 
 /** Only people on the business's team can be put on a route. */
@@ -489,6 +525,7 @@ async function edit(dayId, userId, body = {}) {
     const rows = (await store.bookingsByDay([day.id])).get(String(day.id));
     const committed = rows.filter((b) => rules.COMMITTED.includes(b.status));
     const form = parseForm(body, day, { checkTiming: !['open', 'in_progress'].includes(day.status) });
+    if (asked.includes('capacity') && ['open', 'in_progress'].includes(day.status)) require('./trials').mustKeep(day, form.capacity);
     if (form.capacity < committed.length) {
       throw new CrewDayError(409, 'CAPACITY_BELOW_BOOKED', `${committed.length} homes have reserved, so the day needs room for at least ${committed.length}.`);
     }
@@ -497,11 +534,25 @@ async function edit(dayId, userId, body = {}) {
     if (rows.some((b) => ['waitlisted', ...rules.ASKING].includes(b.status) && [b.option_id, ...(b.add_on_ids || [])].some((id) => id && !kept.has(id)))) {
       throw new CrewDayError(409, 'OPTION_IN_USE', 'A home is asking about that option. Change its price instead of removing it.');
     }
-    form.price_options = await withUsualPrices(day.business_user_id, form.price_options);
+    // Its time on the route goes by its kind (./dayTime.js, ownMinutes): without it a long visit would count as a short one, and the day take more homes than fit.
+    const byKind = form.price_options.some((o) => o.minutes);
+    if (day.price_options.some((o) => (o.minutes || byKind) && !kept.has(o.id) && committed.some((b) => b.option_id === o.id))) {
+      throw new CrewDayError(409, 'OPTION_IN_USE', 'A home reserved that option, and its time on your route goes by it. Keep it, and change its price or minutes if you need to.');
+    }
+    // A home whose kind went before anybody said minutes for one counts with the day's number, so that never goes down while it is there.
+    if (byKind && ['open', 'in_progress'].includes(day.status) && committed.some((b) => !kept.has(b.option_id))) form.minutes_per_home = Math.max(form.minutes_per_home, day.minutes_per_home || 0);
+    form.price_options = await compare.withUsualPrices(day.business_user_id, form.price_options, { ...day, ...form }, rows);
     const follows = { center_latitude: ['center'], center_longitude: ['center'], timezone: ['center'], title: ['title', 'service', 'street_label'],
       booking_closes_at: ['booking_closes_at', 'service_date', 'window_start'], decide_by: ['decide_by', 'commitment', 'service_date', 'window_start'],
-      min_homes: ['min_homes', 'commitment'], show_count: ['show_count', 'commitment'], pilot: ['rain_date', 'tax_rate_bp', 'not_taxed'] };
+      min_homes: ['min_homes', 'commitment'], show_count: ['show_count', 'commitment'], minutes_per_home: ['minutes_per_home', 'price_options'], pilot: ['rain_date', 'tax_rate_bp', 'not_taxed'] };
     changes = Object.fromEntries(Object.entries(form).filter(([key]) => (follows[key] || [key]).some((field) => asked.includes(field))));
+    // The day's number alone, from an app that knows no other: the kinds follow it.
+    if (asked.includes('minutes_per_home') && [...day.price_options, ...form.price_options].some((o) => o.minutes)) changes.price_options = form.price_options;
+  }
+  // On a day that takes homes: no more than fit beside what came onto the calendar since. The number that stands already is no change.
+  if ((changes.capacity !== undefined || changes.minutes_per_home > (day.minutes_per_home || 0)) && ['open', 'in_progress'].includes(day.status)) {
+    const { capacity, pilot: kept } = await places.change(day, changes.capacity ?? day.capacity, changes.minutes_per_home);
+    if (changes.capacity !== undefined) changes = { ...changes, capacity, ...(kept ? { pilot: { ...kept, ...(changes.pilot || {}), places: kept.places } } : {}) };
   }
   const updated = await update(day, { ...changes, ...team });
   if (team.assigned_user_ids) await require('./people').teamChanged(updated, day.assigned_user_ids, updated.assigned_user_ids, userId).catch((err) => logger.warn('crewDay.team_unsaved', { crewDayId: day.id, error: err.message }));
@@ -546,6 +597,25 @@ async function confirmEarly(dayId, userId) {
   return now;
 }
 
+/**
+ * The one decision about a day whose minimum is counted in cards that hold, a day before its first visit. The database counts
+ * and decides in one step (crew_day_decide_held). True when something was decided.
+ */
+async function decide(day) {
+  // A home that completed the minimum a moment ago: the others' cards are asked before anything is decided.
+  await require('./money').holdDay(day);
+  const { data: outcome, error } = await supabaseAdmin.rpc('crew_day_decide_held', { p_day_id: day.id, p_review_hours: rules.CHARGE_DELAY_HOURS });
+  // One of its homes is being changed this very moment: nothing was decided, and the next run asks again.
+  if (error?.code === '55P03') {
+    logger.info('crewDay.decision_later', { crewDayId: day.id });
+    return false;
+  }
+  if (error) throw store.unavailable('decide', error);
+  if (outcome === 'confirmed') await announceConfirmed(await store.getDay(day.id));
+  else if (outcome === 'short') await fellThrough(await store.getDay(day.id));
+  return ['confirmed', 'short'].includes(outcome);
+}
+
 /** A conditional day whose deadline passed short of its minimum: it closes, everyone hears, and nobody pays. */
 async function closeShort(day, now = new Date()) {
   const at = now.toISOString();
@@ -553,6 +623,10 @@ async function closeShort(day, now = new Date()) {
     .eq('id', day.id).eq('status', 'open').eq('commitment', 'conditional').is('confirmed_at', null).lte('decide_by', at).select('*').maybeSingle();
   if (error) throw store.unavailable('close_short', error);
   if (!closed) return false;
+  return fellThrough(closed);
+}
+/** What follows a day that closed short of its minimum: its homes hear, and whatever is held is let go. */
+async function fellThrough(closed) {
   await store.addEvent({ day: closed, actorRole: 'system', kind: 'day_cancelled', data: { reason: 'minimum_not_met' }, visibleTo: 'both' });
   await require('./changes').endHomes(closed, 'system', 'minimum_not_met');
   await notices.dayFellThrough(closed).catch(() => {});
@@ -594,12 +668,13 @@ async function saveTemplate(businessUserId, userId, service, body = {}) {
   await editorOf(businessUserId, userId);
   if (!rules.SERVICES[service]) throw invalid('Pick a service.', 'service');
   const number = (key, label, limits) => (body[key] == null ? null : integer(body[key], { field: key, label, ...limits }));
+  const { options, minutes } = kindMinutes(parseOptions(body.price_options, [], service), { raw: body.price_options, sent: number('minutes_per_home', 'The minutes a home takes', MINUTES), before: { options: [], minutes: null } });
   const row = {
-    business_user_id: businessUserId, service, price_options: await withUsualPrices(businessUserId, parseOptions(body.price_options, [], service)), add_ons: parseAddOns(body.add_ons),
+    business_user_id: businessUserId, service, price_options: await compare.withUsualPrices(businessUserId, options), add_ons: parseAddOns(body.add_ons),
     included: parseLines(body.included, { field: 'included', max: 6, words: 'six things the crew does' }), excluded: parseLines(body.excluded, { field: 'excluded', max: 4, words: 'four things that are extra' }),
     outside_only: body.outside_only == null ? true : Boolean(body.outside_only), prep_note: text(body.prep_note, { field: 'prep_note', label: 'The note for households', max: 500 }),
     tax_rate_bp: number('tax_rate_bp', 'The sales tax', { min: 0, max: 1500 }) || 0, capacity: number('capacity', 'How many homes you can take', rules.CAPACITY), radius_m: number('radius_m', 'The reach in meters', rules.RADIUS_M),
-    minutes_per_home: number('minutes_per_home', 'The minutes a home takes', { min: 10, max: 600 }), updated_by: userId, updated_at: new Date().toISOString(),
+    minutes_per_home: minutes, updated_by: userId, updated_at: new Date().toISOString(),
   };
   const { data, error } = await supabaseAdmin.from('CrewDayTemplate').upsert(row, { onConflict: 'business_user_id,service' }).select('*').single();
   if (error) throw store.unavailable('template_save', error);
@@ -620,20 +695,24 @@ async function removeTemplate(businessUserId, userId, service) {
  * GET /business/:id/jobs?date=: what the crew already has on a date, as hours, to work out the time left. Its own
  * calendar only: no customer's name or address is in the answer, and none of it is ever shown on an invitation.
  */
-async function jobsOn(businessUserId, userId, date) {
+async function jobsOn(businessUserId, userId, date, { day: dayId = null, rain_for: rainFor = null } = {}) {
   if (!(await crewAccess(businessUserId, userId, 'profile.edit')).hasAccess) throw new CrewDayError(404, 'NOT_FOUND', "We couldn't find that business.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) || !DateTime.fromISO(date).isValid) throw invalid('Pick the date.', 'date');
-  return jobsFor(businessUserId, date);
+  if (rainFor && (!/^\d{4}-\d{2}-\d{2}$/.test(String(rainFor)) || !DateTime.fromISO(rainFor).isValid)) throw invalid('Pick the date.', 'rain_for');
+  const day = dayId ? await store.getDay(String(dayId), { kind: 'offer' }).catch(() => null) : null;
+  const own = day && String(day.business_user_id) === String(businessUserId) ? day : null;
+  const { jobs, ...rest } = await jobsFor(businessUserId, date);
+  return { ...rest, jobs: jobs.map(({ team: _team, ids: _ids, ...job }) => job), pilot_day: pilot.takesPart(businessUserId) ? await week().forDate(date, { day: own, rainFor }) : null };
 }
 
-/** Visits away from their day's own date, as jobs: homes of one day that share a time are one job. */
+/** Visits away from their day's own date or hours, as jobs: homes of one day that share a time are one job, `ids` all of them. */
 function movedJobs(rows) {
   const jobs = new Map();
   for (const { id, day, window_start: from, window_end: to } of rows) {
     const [start, end] = [rules.hhmm(from), rules.hhmm(to)];
     const key = `${day.id} ${start} ${end}`;
-    if (jobs.has(key)) jobs.get(key).homes += 1;
-    else jobs.set(key, { id, what: day.title, start, end, crew_day_id: day.id, homes: 1 });
+    if (jobs.has(key)) { const job = jobs.get(key); job.homes += 1; job.ids.push(id); }
+    else jobs.set(key, { id, what: day.title, start, end, crew_day_id: day.id, homes: 1, ids: [id], team: day.assigned_user_ids || [] });
   }
   return [...jobs.values()];
 }
@@ -645,28 +724,32 @@ async function jobsFor(businessUserId, date) {
   const zone = place?.timezone && DateTime.now().setZone(place.timezone).isValid ? place.timezone : rules.DEFAULT_TIMEZONE;
   const from = DateTime.fromISO(date, { zone });
   const [start, end] = [from.toUTC().toISO(), from.plus({ days: 1 }).toUTC().toISO()];
-  const [bookings, asked, days, moved] = await Promise.all([
-    supabaseAdmin.from('Booking').select('id, start_at, end_at').eq('owner_type', 'business').eq('owner_id', businessUserId).in('status', ['pending', 'confirmed'])
-      .lt('start_at', end).gt('end_at', start).order('start_at').limit(100),
-    supabaseAdmin.from('Dispatch').select('id, scheduled_start_at, scheduled_end_at').eq('accepted_fulfiller_id', businessUserId).in('status', ['scheduled', 'changed', 'in_motion'])
-      .lt('scheduled_start_at', end).gt('scheduled_end_at', start).order('scheduled_start_at').limit(100),
-    supabaseAdmin.from('CrewDay').select('id, title, window_start, window_end').eq('business_user_id', businessUserId).eq('kind', 'offer').in('status', ['open', 'in_progress'])
-      .eq('service_date', date).order('window_start').limit(100),
-    // Visits that moved here from their Crew Day's own date.
-    supabaseAdmin.from('CrewDayBooking').select('id, window_start, window_end, day:crew_day_id!inner(id, title, service_date, business_user_id)').eq('day.business_user_id', businessUserId)
-      .eq('service_date', date).in('status', ['booked', 'on_the_way']).order('window_start').order('id').limit(100),
+  // Each list to its end, and none of it if a part can't be read: a job that is left out is a place that isn't there.
+  const every = (what, query) => require('./clock').everyRow(query, `jobs_${what}`);
+  const [bookings, asked, days, visits] = await Promise.all([
+    // A booking takes the time around it too, as the booking pages count it. One from before that was written down has only its own.
+    every('bookings', () => supabaseAdmin.from('Booking').select('id, start_at, end_at, guard_start, guard_end').eq('owner_type', 'business').eq('owner_id', businessUserId).in('status', ['pending', 'confirmed'])
+      .or(`and(guard_start.lt.${end},guard_end.gt.${start}),and(guard_start.is.null,start_at.lt.${end},end_at.gt.${start}),and(guard_end.is.null,start_at.lt.${end},end_at.gt.${start})`)),
+    every('requests', () => supabaseAdmin.from('Dispatch').select('id, scheduled_start_at, scheduled_end_at').eq('accepted_fulfiller_id', businessUserId).in('status', ['scheduled', 'changed', 'in_motion'])
+      .lt('scheduled_start_at', end).gt('scheduled_end_at', start)),
+    every('days', () => supabaseAdmin.from('CrewDay').select('id, title, window_start, window_end, assigned_user_ids').eq('business_user_id', businessUserId).eq('kind', 'offer').in('status', ['open', 'in_progress'])
+      .eq('service_date', date)),
+    // Visits that aren't within their Crew Day's own hours: moved here from another date, or to other hours of this one (./busy.js counts the same).
+    every('visits', () => supabaseAdmin.from('CrewDayBooking').select('id, window_start, window_end, day:crew_day_id!inner(id, title, service_date, window_start, window_end, assigned_user_ids, business_user_id)').eq('day.business_user_id', businessUserId)
+      .eq('service_date', date).in('status', ['booked', 'on_the_way'])),
   ]);
-  for (const result of [bookings, asked, days, moved]) if (result.error) throw store.unavailable('jobs', result.error);
   const local = (iso, edge) => {
     const at = DateTime.fromISO(iso).setZone(zone);
     return at.toISODate() === date ? at.toFormat('HH:mm') : edge;
   };
   const jobs = [
-    ...bookings.data.map((b) => ({ id: b.id, what: 'Booking', start: local(b.start_at, '00:00'), end: local(b.end_at, '23:59') })),
-    ...asked.data.map((d) => ({ id: d.id, what: 'Accepted request', start: local(d.scheduled_start_at, '00:00'), end: local(d.scheduled_end_at, '23:59') })),
-    ...days.data.map((d) => ({ id: d.id, what: d.title, start: rules.hhmm(d.window_start), end: rules.hhmm(d.window_end) })),
-    ...movedJobs(moved.data.filter((b) => b.day.service_date !== date)),
-  ].filter((job) => job.end > job.start).sort((a, b) => a.start.localeCompare(b.start));
+    ...bookings.map((b) => { const [first, last] = [b.guard_start || b.start_at, b.guard_end || b.end_at]; const around = Date.parse(first) < Date.parse(b.start_at) || Date.parse(last) > Date.parse(b.end_at);
+      return { id: b.id, what: around ? 'Booking, with the time around it' : 'Booking', start: local(first, '00:00'), end: local(last, '23:59') }; }),
+    ...asked.map((d) => ({ id: d.id, what: 'Accepted request', start: local(d.scheduled_start_at, '00:00'), end: local(d.scheduled_end_at, '23:59') })),
+    ...days.map((d) => ({ id: d.id, what: d.title, start: rules.hhmm(d.window_start), end: rules.hhmm(d.window_end), team: d.assigned_user_ids || [] })),
+    ...movedJobs(visits.filter((b) => b.day.service_date !== date || b.window_start < b.day.window_start || b.window_end > b.day.window_end).sort((a, b) => a.window_start.localeCompare(b.window_start))),
+  // By the clock on the wall: in the hour that comes twice in autumn, a job that ends no later than it starts there is left out. No Crew Day runs between 1 and 2 at night.
+  ].filter((job) => job.end > job.start).sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.id.localeCompare(b.id));
   return { date, timezone: zone, jobs: jobs.map((job) => ({ ...job, time_text: rules.formatWindow(job.start, job.end) })) };
 }
 
@@ -678,13 +761,13 @@ async function rainClashes(day, rain = day.pilot?.rain_date) {
 
 /** The crew's own services with one clear price, to show a saving against. */
 async function usualPrices(businessUserId) {
-  const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, name, price_cents').eq('business_user_id', businessUserId)
+  const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, name, price_cents, price_max_cents, price_unit, currency').eq('business_user_id', businessUserId)
     .eq('kind', 'service').eq('status', 'active').gt('price_cents', 0).is('price_max_cents', null).order('name').limit(100);
   if (error) throw store.unavailable('usual_prices', error);
-  return data || [];
+  return (data || []).filter(compare.isFixed).map(({ id, name, price_cents }) => ({ id, name, price_cents }));
 }
 
 module.exports = {
-  parseForm, taxSaid, mustSayTax, taxText, crewAccess, requireCrew, requireRoute, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, review, jobsOn,
-  usualPrices, update, rainClashes, jobsFor, editorOf, withUsualPrices, homesThatFit, templatesOf, saveTemplate, removeTemplate,
+  parseForm, taxSaid, mustSayTax, taxText, crewAccess, requireCrew, requireRoute, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, decide, review, jobsOn,
+  usualPrices, update, rainClashes, jobsFor, editorOf, withUsualPrices: compare.withUsualPrices, homesThatFit, templatesOf, saveTemplate, removeTemplate,
 };

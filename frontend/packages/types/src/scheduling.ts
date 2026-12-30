@@ -838,8 +838,14 @@ export interface BookingManageView {
 }
 
 export interface PublicWaitlistInput {
+  /** The service the customer saw when giving consent. Slugs can change. */
+  expected_event_type_id?: string;
+  /** Reuse for the same customer's unchanged waitlist request only. */
+  client_request_id?: string;
   name?: string | null;
   email: string;
+  /** Refuse a guest fallback if this request began in the customer's account. */
+  account_only?: boolean;
   desired_from?: string | null;
   desired_to?: string | null;
 }

@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskHomeBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskIdBody
+import app.pantopus.android.data.api.models.crewday.CrewDayAskReadsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayAskedDateAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
@@ -24,6 +25,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayGrowDto
+import app.pantopus.android.data.api.models.crewday.CrewDayGuestRatingsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHearAgainBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveBody
@@ -69,6 +71,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
 import app.pantopus.android.data.api.models.crewday.CrewDayUploadResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayWalkUpsBody
+import app.pantopus.android.data.api.models.crewday.CrewDayWorthDto
 import app.pantopus.android.data.api.models.crewday.CrewDaysTodayResponse
 import app.pantopus.android.data.api.models.crewday.MyCrewDaysResponse
 import okhttp3.MultipartBody
@@ -97,6 +100,10 @@ interface CrewDayOpenedApi {
 
 /** Crew Day: the invitation and a household's own visits. Route `backend/routes/crewDays.js`, at `/api/crew-days`. */
 interface CrewDaysApi {
+    /** Whether Ask Pantopus knows Crew Days here. */
+    @GET("api/ai/health")
+    suspend fun askReads(): CrewDayAskReadsDto
+
     /** The invitation, with where the person stands on it. Route backend/routes/crewDays.js:38 */
     @GET("api/crew-days/public/{code}")
     suspend fun invitation(
@@ -451,7 +458,18 @@ interface CrewDayCrewApi {
     suspend fun jobs(
         @Path("businessId") businessId: String,
         @Query("date") date: String,
+        /** The day being changed, so that it isn't in its own way. */
+        @Query("day") dayId: String? = null,
+        /** The day's own date, when [date] is to be its rain date. */
+        @Query("rain_for") rainFor: String? = null,
     ): CrewDayJobsResponse
+
+    /** Whether the discounts of a form are worth it to the crew. It keeps nothing. */
+    @POST("api/crew-days/business/{businessId}/worth")
+    suspend fun worth(
+        @Path("businessId") businessId: String,
+        @Body body: RequestBody,
+    ): CrewDayWorthDto
 
     /** A new day, as a draft or opened now. Route backend/routes/crewDays.js:135 */
     @POST("api/crew-days")
@@ -530,6 +548,11 @@ interface CrewDayCrewApi {
     suspend fun seasons(
         @Path("businessId") businessId: String,
     ): CrewDaySeasonsDto
+
+    @GET("api/crew-days/business/{businessId}/guest-ratings")
+    suspend fun guestRatings(
+        @Path("businessId") businessId: String,
+    ): CrewDayGuestRatingsDto
 
     @GET("api/crew-days/{id}/result")
     suspend fun result(

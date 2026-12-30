@@ -2,6 +2,7 @@
 
 import { useId } from 'react';
 import Link from 'next/link';
+import EmailSlip from './EmailSlip';
 
 export interface GuestPerson {
   email: string;
@@ -30,6 +31,7 @@ export default function GuestDetails({ value, onChange, signInHref, disabled, na
         <input id={`${id}-email`} type="email" inputMode="email" autoComplete="email" maxLength={320} placeholder="you@example.com" value={value.email}
           onChange={(e) => onChange({ ...value, email: e.target.value })} className={field} />
         {value.email.trim() !== '' && !guestEmailOk(value.email) && <p className="mt-1 text-xs text-app-text-secondary">Enter a full email address.</p>}
+        <EmailSlip email={value.email} disabled={disabled} field={`${id}-email`} onUse={(email) => onChange({ ...value, email })} />
       </div>
       <div>
         <label htmlFor={`${id}-name`} className="mb-1 block text-sm font-medium text-app-text">

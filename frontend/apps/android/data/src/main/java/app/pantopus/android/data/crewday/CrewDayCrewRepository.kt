@@ -17,6 +17,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayEtaBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayGrowDto
+import app.pantopus.android.data.api.models.crewday.CrewDayGuestRatingsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayJobDto
@@ -28,6 +29,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOwnCostsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPilotDayDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
@@ -44,6 +46,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayStopResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayTeamBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
 import app.pantopus.android.data.api.models.crewday.CrewDayWalkUpsBody
+import app.pantopus.android.data.api.models.crewday.CrewDayWorthDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.services.CrewDayCrewApi
 import kotlinx.coroutines.Dispatchers
@@ -75,6 +78,14 @@ open class CrewDayCrewRepository
             businessId: String,
             date: String,
         ): NetworkResult<List<CrewDayJobDto>> = crewDayCall { api.jobs(businessId, date).jobs }
+
+        /** What the pilot says about [date], for a day of its own or the rain date of the one on [rainFor]; null: nothing. */
+        open suspend fun pilotDay(
+            businessId: String,
+            date: String,
+            dayId: String?,
+            rainFor: String?,
+        ): NetworkResult<CrewDayPilotDayDto?> = crewDayCall { api.jobs(businessId, date, dayId, rainFor).pilotDay }
 
         /** A new day from [form]; [open]: opened for booking now, else kept as a draft. */
         open suspend fun create(
@@ -134,6 +145,14 @@ open class CrewDayCrewRepository
             form: CrewDayForm,
         ): NetworkResult<Unit> = crewDayCall { api.saveTemplate(businessId, form.service, form.template().body()).close() }
 
+        /** What an hour leaves the crew by itself and on this trip, for [form] as it stands. It keeps nothing. */
+        open suspend fun worth(
+            businessId: String,
+            form: CrewDayForm,
+            dayId: String?,
+        ): NetworkResult<CrewDayWorthDto> =
+            crewDayCall { api.worth(businessId, form.worth().apply { dayId?.let { put("crew_day_id", it) } }.body()) }
+
         open suspend fun deleteTemplate(
             businessId: String,
             service: String,
@@ -150,6 +169,9 @@ open class CrewDayCrewRepository
         ): NetworkResult<CrewDayResultsDto> = crewDayCall { api.results(businessId, before) }
 
         open suspend fun seasons(businessId: String): NetworkResult<CrewDaySeasonsDto> = crewDayCall { api.seasons(businessId) }
+
+        open suspend fun guestRatings(businessId: String): NetworkResult<CrewDayGuestRatingsDto> =
+            crewDayCall { api.guestRatings(businessId) }
 
         open suspend fun result(dayId: String): NetworkResult<CrewDayResultDto> =
             crewDayCall { requireNotNull(api.result(dayId).result) { "no result in the answer" } }

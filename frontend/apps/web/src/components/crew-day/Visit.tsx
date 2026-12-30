@@ -11,11 +11,14 @@ import HowWasIt from '@/components/reviews/HowWasIt';
 import { saveBlob } from '@/lib/saveBlob';
 import { authPageHref } from '@/lib/auth-utils';
 import { AnotherDayAsked, AskForAnotherDay, type AskTyped } from './AnotherDay';
-import { AskEnded, AskedOfHome, openAsk } from './Asks';
+import AskLine from './AskLine';
+import { AskEnded, AskedOfHome, openAsk, openDateAsk } from './Asks';
+import { VisitByItself } from './ByItself';
 import CardForm, { approveWithBank } from './CardForm';
 import { CaseHistory, CaseReport, OfferBody } from './Case';
 import { ExtraAsked, ExtraEnded, TimeLeft } from './Extra';
 import HomeDetails, { detailsOf, emptyDraft, type HomeDraft } from './HomeDetails';
+import GuestRating from './GuestRating';
 import HomeSave from './HomeSave';
 import { BankAsks, NO_ANSWER, PayAgain, PayUnsure, chargeOk, nobodyKnows } from './PayAgain';
 import PhotoPicker, { type PickedPhoto } from './PhotoPicker';
@@ -27,6 +30,7 @@ import { goneLink, type GoneLink } from './LinkAgain';
 import SeasonReminder from './SeasonReminder';
 import Thread from './Thread';
 import { calendarFile, keepClaim } from './visitExtras';
+import { useShown } from './newest';
 import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, whenIn } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
@@ -44,7 +48,7 @@ const BEFORE_HOLD = ['fix_card', 'leave'];
  * and offers is the server's.
  */
 export default function VisitPage({ first, who, onGone, onToken }: { first: Visit; who: crewDays.CrewDayHousehold; onGone?: (why: GoneLink) => void; /** The visit has another private link from now on. */ onToken?: (token: string) => void }) {
-  const [visit, setVisit] = useState(first);
+  const [visit, setVisit, begin] = useShown(first);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [busy, setBusy] = useState('');
   const [problem, setProblem] = useState('');
@@ -78,18 +82,28 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
 
   const read = useCallback(async () => {
     if (working.current || document.visibilityState !== 'visible') return;
+    const turn = begin();
     try {
       const { booking } = await crewDays.readVisit(id, who);
       if (key.current !== who) return;
       // While the bank is asked, "refused" is only that nobody approved yet: the page stays, unless it was paid or reported.
       if (working.current || (asking.current && booking.status === 'payment_failed' && booking.problem?.status !== 'open')) return;
-      setBank(null);
-      setVisit(booking);
+      if (turn.show(booking)) setBank(null);
     } catch (error) {
       const gone = goneLink(error);
       if (gone && key.current === who && !working.current) onGone?.(gone);
     }
-  }, [id, who, onGone]);
+  }, [id, who, onGone, begin]);
+  // From the email "Your crew may not make it today": the step where a visit ends free stands open. Opening ends nothing.
+  const asksToLeave = visit.actions.some((action) => action.key === 'leave');
+  useEffect(() => {
+    const at = new URL(window.location.href);
+    if (at.searchParams.get('step') !== 'leave') return;
+    at.searchParams.delete('step');
+    window.history.replaceState(window.history.state, '', `${at.pathname}${at.search}${at.hash}`);
+    if (asksToLeave) setSheet('leave');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as the page was opened
+  }, []);
   const cardAsked = visit.walk_up?.state === 'asking';
   useEffect(() => {
     const timer = setInterval(() => void read(), cardAsked ? SOON_MS : EVERY_MS);
@@ -110,8 +124,9 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   useEffect(() => { if (refusedIsOver) { setDateRefused(null); setProblem(''); } }, [refusedIsOver]);
 
   /** Runs one step, shows what the server answered, and says what went wrong where the person is looking. */
-  const run = async (key: string, step: () => Promise<{ booking: Visit }>, done?: string, pays = false) => {
-    if (busy) return;
+  /** Whether it worked. */
+  const run = async (key: string, step: () => Promise<{ booking: Visit }>, done?: string | ((now: Visit) => string | null), pays = false): Promise<boolean> => {
+    if (busy) return false;
     setBusy(key);
     setProblem('');
     if (!/^(ask|date)_/.test(key) && key !== 'photos') setAnsweredAsk(null);
@@ -119,13 +134,16 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       const { booking } = await step();
       setVisit(booking);
       setSheet(null);
-      if (done) toast.success(done);
+      const said = typeof done === 'function' ? done(booking) : done;
+      if (said) toast.success(said);
+      return true;
     } catch (error) {
       const gone = who ? goneLink(error) : null;
-      if (gone && gone.why !== 'unknown') { onGone?.(gone); return; }
-      if (pays) { await notPaid(error); return; }
+      if (gone && gone.why !== 'unknown') { onGone?.(gone); return false; }
+      if (pays) { await notPaid(error); return false; }
       setProblem(key === 'report' ? notPaused(error) : apiError(error).message);
       if (['CHANGED', 'HOLD_UNSURE', 'QUOTE_CHANGED', 'DEADLINE_PASSED', 'QUOTE_EXPIRED', 'EXTRA_EXPIRED', 'EXTRA_NO_TIME', 'EXTRA_CLOSED', 'OFFER_CLOSED', 'NO_OPEN_PROBLEM', 'REPORT_IN_USE', 'ASK_CLOSED', 'ALREADY_ASKED', 'NOT_ASKABLE', 'TIME_TAKEN', 'EXTRA_OPEN'].includes(String(apiError(error).code))) crewDays.readVisit(id, who).then((r) => setVisit(r.booking)).catch(() => {});
+      return false;
     } finally { setBusy(''); }
   };
   // Said beside the box itself: whoever unticks it has to see that it wasn't kept.
@@ -138,11 +156,20 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     setBusy('');
   };
   /** Another card on the day itself is a new try: with it there is a visit, or the price stands as before, or nothing fits any more. */
-  const useCard = async (setupId: string) => {
-    try { return await crewDays.changeCard(id, { setup_intent_id: setupId }, who); } catch (error) {
-      if (!cardAsked) throw error;
+  const useCard = async (setupId: string, yes?: crewDays.CrewDayYes) => {
+    try { return await crewDays.changeCard(id, { setup_intent_id: setupId, ...(yes ? { yes } : {}) }, who); } catch (error) {
+      // What the yes was given to changed, or the earlier hold is being let go: the visit as it stands now.
+      const stale = ['QUOTE_CHANGED', 'REVIEW_PAYMENT', 'HOLD_CHANGING'].includes(String(apiError(error).code));
+      if (!cardAsked && !stale) throw error;
       const now = await crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null);
+      if (!cardAsked) {
+        if (now) setVisit(now);
+        // Another card isn't offered any more: why stands on the page, where the button was.
+        if (now && yes && !now.yes?.card && apiError(error).code !== 'HOLD_CHANGING') { setSheet(null); setProblem(apiError(error).message); showStanding(); }
+        throw error;
+      }
       if (now?.walk_up?.state === 'joined') return { booking: now };
+      if (stale && now?.walk_up?.state === 'asking') setVisit(now);
       if (now && now.walk_up?.state !== 'asking') notJoined(now, apiError(error));
       throw error;
     }
@@ -276,8 +303,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   /** Another card for the extra work alone; the first hold is never touched. */
   const extraOpen = visit.extra && visit.actions.some((action) => action.key === 'approve_extra');
 
-  // Another day this home asked for, still open or agreed to by the crew and waiting for one more yes.
-  const dateAsk = visit.asks?.find((ask) => ask.kind === 'date' && ['open', 'offered'].includes(ask.state)) ?? null;
+  // Another day this home asked for, still open, agreed to by the crew and waiting for one more yes, or waiting for the bank.
+  const dateAsk = openDateAsk(visit.asks);
   const pressDate = (action: string) => {
     if (!dateAsk) return;
     setAnsweredAsk(dateAsk.id);
@@ -289,11 +316,14 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
         if (apiError(error).code === 'CARD_DECLINED') setDateRefused(dateAsk.id);
         throw error;
       }
-    }, action === 'yes' ? 'Your visit moved.' : 'Your visit stays as it is.');
+    }, (now) => (action !== 'yes' ? 'Your visit stays as it is.' : openDateAsk(now.asks) ? null : 'Your visit moved.'));
   };
   // Where the words about asking the card anew stand; each goes with one tap.
   const payWaits = visit.pay?.with === 'pay' ? visit.pay : null;
   const besideGood = visit.pay?.with === 'looks_good' ? visit.pay : null;
+
+  // Its day can't take place and the crew hasn't offered another one yet: there is no visit to keep.
+  const noDay = visit.status === 'new_dates' && Boolean(visit.proposal) && visit.proposal?.dates.length === 0;
 
   // What each action does. One this page doesn't know is left out.
   const doing: Record<string, () => void> = {
@@ -383,7 +413,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
                   : actions.some((action) => action.key === 'receipt') && <div className="mt-4">{button({ ...actions.find((action) => action.key === 'receipt')!, style: 'secondary' })}</div>}
                 <p className="mt-3 flex items-start gap-2 text-[0.8125rem] leading-5 text-app-text-secondary"><Lock className="mt-0.5 h-4 w-4 flex-none" aria-hidden />Private to you. Other people in your home can&apos;t see it.</p>
                 {/* The same stars and form as on the receipt. Whether this visit can be reviewed, and by whom, is the server's to say; a private link can't. Below the line about privacy: a review is public. */}
-                {!who && visit.status === 'paid' && visit.receipt && day.crew && <HowWasIt businessId={day.crew.business_user_id} invoiceId={visit.receipt.invoice_id} className="mt-4 border-t border-app-border pt-4" />}
+                {!who && !visit.rating && visit.status === 'paid' && visit.receipt && day.crew && <HowWasIt businessId={day.crew.business_user_id} invoiceId={visit.receipt.invoice_id} className="mt-4 border-t border-app-border pt-4" />}
+                <GuestRating visit={visit} crewName={crewName} who={who} onVisit={setVisit} onGone={onGone} onReport={() => open('report')} className="mt-4 border-t border-app-border pt-4" />
               </Card>
             ) : held && unsure ? <PayUnsure text={unsure.text} busy={busy === 'check'} onCheck={() => void checkPayment()} /> : walk ? <WalkUpState walk={walk} visit={visit} crewName={crewName} /> : over && state.deadline_at ? <NothingToReserve /> : <StateCard tone={state.tone} title={state.title} body={state.body} deadline={state.deadline_line}>{day.card?.progress && <><p className="mb-1.5 text-sm font-semibold text-app-text">{day.card.title}</p><Progress {...day.card.progress} /></>}</StateCard>}</div>
             {!held && (bankAsks ? <BankAsks pay={visit.pay ? { sum: dollars(visit.pay.total_cents), card: visit.pay.card_text } : null} busy={busy === 'pay'} problem={sheet ? '' : problem} onAsk={() => void payNow()} onOther={() => { setBank(null); open('card'); }} />
@@ -405,11 +436,14 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
               <p className="text-[0.8125rem] leading-5 text-app-text-secondary">Saying nothing never counts as a yes.</p></>}
             </div></Card>}
             {dateAsk && <AnotherDayAsked ask={dateAsk} busy={busy} problem={!sheet && answeredAsk === dateAsk.id ? problem : ''} onPress={pressDate} onCard={() => open('card')} />}
-            {asked.map((ask) => <AskedOfHome key={ask.id} ask={ask} had={visit.request?.photos ?? []} busy={busy} problem={!sheet && answeredAsk === ask.id ? problem : ''} onTakeOut={(paths) => { setAnsweredAsk(ask.id); void run('photos', () => crewDays.setPhotos(id, paths, who), 'Removed, for the crew too.'); }} upload={(file) => crewDays.uploadVisitPhoto(id, file, 'request', who)} onAnswer={(key, paths) => answerAsk(ask, key, paths)} />)}
+            {asked.map((ask) => <AskedOfHome key={ask.id} ask={ask} had={visit.request?.photos ?? []} busy={busy} problem={!sheet && answeredAsk === ask.id ? problem : ''} onTakeOut={(paths, covered) => { setAnsweredAsk(ask.id); return run('photos', () => crewDays.setPhotos(id, paths, who, covered), covered ? 'Covered, for the crew too.' : 'Removed, for the crew too.'); }} upload={(file) => crewDays.uploadVisitPhoto(id, file, 'request', who)} forget={(path) => crewDays.leaveOutVisitPhoto(id, path, who)} onAnswer={(key, paths) => answerAsk(ask, key, paths)} />)}
             {!answering && main.length > 0 && <div className="space-y-2.5">{buttons(main)}</div>}
+            <VisitByItself visit={visit} />
             {!answering && !quietLast && quiet.length > 0 && <div className="space-y-1">{buttons(quiet)}</div>}
             {day.card && day.can_share && <div className="space-y-1.5"><button type="button" className={main.length ? secondaryButton : primaryButton} onClick={() => setSheet('share')}><Share2 className="h-4 w-4" aria-hidden />Share with a neighbor</button><p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">Sharing shows the public offer, never your visit.</p></div>}
           </div>
+          {/* With an open case too: it stays the guest's, to take back at any time. */}
+          {!settled && visit.rating?.mine && <Card className="order-5"><GuestRating visit={visit} crewName={crewName} who={who} onVisit={setVisit} onGone={onGone} onReport={() => open('report')} /></Card>}
           {visit.stop && <Card title="When they stopped" className="order-2"><p className="text-sm leading-5 text-app-text-strong">{visit.stop.at_text}{visit.problem?.offer || !visit.stop.reason_text || visit.state.body.includes(visit.stop.reason_text) ? '' : `. ${visit.stop.reason_text}`}</p>{visit.stop.hold_text && <p className="mt-1 text-sm leading-5 text-app-text-secondary">{visit.stop.hold_text}</p>}</Card>}
           {visit.existing_damage && <Card title="Damage the crew found first" className="order-3"><div className="space-y-3"><p className="text-[0.8125rem] leading-5 text-app-text-secondary">Noted before they started. Something not right about it? Write to them below.</p><p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">{visit.existing_damage.note}</p><Photos photos={visit.existing_damage.photos} label="Photo of the damage" /></div></Card>}
           {visit.problem && (
@@ -423,11 +457,11 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
           {visit.steps && visit.steps.length > 0 && !settled && !held && !cardAsked && <Card title="Step by step" className={reviewing ? 'order-7' : 'order-3'}><Steps steps={visit.steps} /></Card>}
           {visit.problem?.history && visit.problem.history.length > 0 && <Card title="What happened" className="order-3"><CaseHistory history={visit.problem.history} /></Card>}
           {work && <Card title={`What ${crewName} sent`} className="order-3"><div className="space-y-3"><Photos photos={work.photos} label="Photo of the finished work" lead /><p className="text-sm leading-5 text-app-text-strong">{work.summary}</p><p className="text-[0.8125rem] leading-5 text-app-text-secondary">{work.received_text ?? `Reported ${whenIn(work.done_at, day.timezone)}`}</p><p className="flex items-start gap-2 text-[0.8125rem] leading-5 text-app-text-secondary"><Lock className="mt-0.5 h-4 w-4 flex-none" aria-hidden />Only you, {crewName} and Pantopus support see these photos.</p></div></Card>}
-          {!settled && !(work && total !== null) && (
+          {!settled && !(work && total !== null) && (day.included.length > 0 || day.excluded.length > 0 || (!work && (day.prep_note || day.rain_date))) && (
             <Card title="What's included" className="order-5"><Checks items={day.included} />
               <div className="mt-3 space-y-2">{day.excluded.length > 0 && <Term name="Extra">{day.excluded.join('. ')}.</Term>}{day.prep_note && !work && <Term name="Before the visit">{day.prep_note}</Term>}{day.rain_date && !work && <Term name="Rain date">{day.rain_date.text}</Term>}</div></Card>
           )}
-          {visit.asks?.some((ask) => !['open', 'offered'].includes(ask.state)) && <div className="order-2 empty:hidden"><AskEnded asks={visit.asks} /></div>}
+          {visit.asks?.some((ask) => !['open', 'offered', 'moving'].includes(ask.state)) && <div className="order-2 empty:hidden"><AskEnded asks={visit.asks} /></div>}
           {visit.can_share_address && !asked.some((ask) => ask.kind === 'address') && (
             <div className="order-2"><Choice type="checkbox" checked={Boolean(visit.address_shared)} disabled={Boolean(busy)} onChange={() => void run('share_address', () => crewDays.shareAddress(id, !visit.address_shared, who), visit.address_shared ? 'Your address is closed to the crew.' : 'The crew can see your address for this price.')}
               title="Let the crew see my address for this price" detail="It helps them look at your home before they answer. You can turn it off any time." /></div>
@@ -435,7 +469,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
           {visit.request && ['price_pending', 'waitlisted'].includes(visit.status) && !asked.some((ask) => ask.kind === 'photo') && (
             <Card title="Photos for your price" className="order-2">
               <p className="mb-3 text-sm leading-5 text-app-text-secondary">Optional. They help the crew price your home. Only the crew and Pantopus see them.</p>
-              <PhotoPicker label="Add photos" max={3} photos={visit.request.photos} send={(file) => crewDays.uploadVisitPhoto(id, file, 'request', who)} onPhotos={(next) => void run('photos', () => crewDays.setPhotos(id, next.map((p) => p.path), who))} />
+              <PhotoPicker label="Add photos" max={3} photos={visit.request.photos} send={(file) => crewDays.uploadVisitPhoto(id, file, 'request', who)} forget={(path) => crewDays.leaveOutVisitPhoto(id, path, who)} onPhotos={(next, covered) => run('photos', () => crewDays.setPhotos(id, next.map((p) => p.path), who, Boolean(covered)))} />
             </Card>
           )}
         </div>
@@ -478,6 +512,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
                 : <div className="flex gap-2"><Link className={secondaryButton} href={authPageHref('/register', '/app/crew-days')} onClick={() => keepClaim(who)}>Create an account</Link><Link className={secondaryButton} href={authPageHref('/login', '/app/crew-days')} onClick={() => keepClaim(who)}>Sign in</Link></div>}
             </Card>
           )}
+          {!who && <div className="order-11"><AskLine surface="crew_day" id={day.id} label="Ask about this Crew Day" question="What happens next with my visit?" page={`/app/crew-days/bookings/${id}`} className="-ml-3" /></div>}
           {agreement && !settled && <div className="order-11 flex flex-wrap justify-between gap-x-4"><Link href="/help" className={quietButton}>Get help</Link>{visit.can_ask_date && !cardAsked && <button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => open('another_day')}>Ask for another day</button>}{quietLast && quiet.map((action) => <button key={action.key} type="button" disabled={Boolean(busy)} onClick={doing[action.key]} className={quietButton}><Busy on={busy === action.key}>{action.label}</Busy></button>)}</div>}
           {answering && <div className={`order-12 ${footBar} ${who ? '' : besidePlus} space-y-2 lg:order-5`}>{!sheet && !(dateAsk && dateAsk.id === answeredAsk) && <Problem>{problem}</Problem>}{besideGood && !held && <p className="text-sm font-medium leading-5 text-app-text">{besideGood.text}</p>}{buttons(held ? main.filter((action) => action.key !== 'looks_good') : main)}</div>}
         </div>
@@ -485,8 +520,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
 
       {who && visit.contact && <WhereUpdatesGo visit={visit} who={who} open={sheet === 'updates'} onClose={() => setSheet(null)} onVisit={setVisit} onToken={(token) => onToken?.(token)} onGone={(why) => onGone?.(why)} />}
       {quote || day.can_share ? <ShareSheet day={day} open={sheet === 'share'} onClose={() => setSheet(null)} /> : null}
-      <BottomSheet open={sheet === 'card'} onClose={() => setSheet(null)} title={cardAsked ? 'Try another card' : visit.status === 'payment_failed' ? 'Pay with another card' : 'Update your card'} subhead={cardAsked && total !== null ? `We hold ${dollars(total)} on it now and charge it after the work.` : agreement?.card_change_text} tall fill className={longSheet}>
-        <div className="pb-4"><CardForm bookingId={id} who={who} button={visit.status !== 'payment_failed' ? 'Use this card' : visit.pay ? `Pay ${dollars(visit.pay.total_cents)}` : total !== null && agreement?.card_change_text.includes(dollars(total)) ? `Pay ${dollars(total)}` : 'Pay with this card'} send={useCard} bankNote={cardAsked ? APPROVE_SOON : undefined} onOver={(message) => void crewDays.readVisit(id, who).then((r) => notJoined(r.booking, { message, code: 'TIME_TAKEN' })).catch(() => {})} onDone={(booking) => { setVisit(booking); setSheet(null); showStanding(); }} onUnsure={visit.status === 'payment_failed' ? (error) => notKnown(error, true) : undefined} /></div>
+      <BottomSheet open={sheet === 'card'} onClose={() => setSheet(null)} title={cardAsked ? 'Try another card' : visit.status === 'payment_failed' ? 'Pay with another card' : 'Update your card'} subhead={visit.yes ? undefined : cardAsked && total !== null ? `We hold ${dollars(total)} on it now and charge it after the work.` : agreement?.card_change_text} tall fill className={longSheet}>
+        <div className="pb-4"><CardForm bookingId={id} who={who} button={(terms) => (visit.status !== 'payment_failed' ? 'Use this card' : terms ? `Pay ${dollars(terms.total_cents)}` : visit.pay ? `Pay ${dollars(visit.pay.total_cents)}` : total !== null && agreement?.card_change_text.includes(dollars(total)) ? `Pay ${dollars(total)}` : 'Pay with this card')} terms={visit.yes?.card ?? null} send={useCard} bankNote={cardAsked ? APPROVE_SOON : undefined} onOver={(message) => void crewDays.readVisit(id, who).then((r) => notJoined(r.booking, { message, code: 'TIME_TAKEN' })).catch(() => {})} onDone={(booking) => { setVisit(booking); setSheet(null); showStanding(); }} onUnsure={visit.status === 'payment_failed' ? (error) => notKnown(error, true) : undefined} /></div>
       </BottomSheet>
       <BottomSheet open={sheet === 'extra_card' && Boolean(visit.extra)} onClose={() => setSheet(null)} title="Another card for the extra work" subhead={visit.extra ? `Only ${dollars(visit.extra.additional_cents ?? visit.extra.amount_cents)} more is held on it. Your first card stays as it is.` : undefined} tall fill className={longSheet}>
         {visit.extra && <div className="space-y-4 pb-4"><TimeLeft expiresAt={visit.extra.expires_at} serverNow={visit.extra.server_now} expiresText={visit.extra.expires_text} onOver={() => { setSheet(null); void crewDays.readVisit(id, who).then((r) => setVisit(r.booking)).catch(() => {}); }} />
@@ -531,18 +566,18 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
         <form className="space-y-4 pb-4" noValidate onSubmit={(e) => { e.preventDefault(); if (!choice || !note.trim()) { setPressed(true); toFirstMissing(e.currentTarget); return; } void run('report', () => crewDays.reportProblem(id, { kind: choice, note: note.trim(), photo_paths: photos.map((p) => p.path) }, who)); }}>
           {!(visit.problem?.status === 'open' && visit.problem.note) && <div className="space-y-2" role="radiogroup" aria-label="What went wrong" data-missing={pressed && !choice ? 'true' : undefined}>{pressed && !choice && <p className="text-[0.8125rem] leading-5 text-app-error">Pick what went wrong.</p>}{visit.problem_kinds.map((kind) => <Choice key={kind.key} name="crew-day-problem" checked={choice === kind.key} onChange={() => setChoice(kind.key)} title={kind.label} />)}</div>}
           <Field label="What happened?" error={pressed && !note.trim() ? 'Say what happened, so it can be put right.' : null} hint={`${crewName} sees this too, so they can put it right.`}>{(p) => <TextArea {...p} rows={4} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
-          <PhotoPicker label="Add photos" max={4} photos={photos} onPhotos={setPhotos} send={(file) => crewDays.uploadVisitPhoto(id, file, 'problem', who)} />
+          <PhotoPicker label="Add photos" max={4} photos={photos} onPhotos={setPhotos} send={(file) => crewDays.uploadVisitPhoto(id, file, 'problem', who)} forget={(path) => crewDays.leaveOutVisitPhoto(id, path, who)} />
           <Problem>{problem}</Problem>
           <button type="submit" className={primaryButton} disabled={Boolean(busy)}><Busy on={busy === 'report'}>{visit.problem?.status === 'open' ? visit.problem.note ? 'Add to my report' : 'Send my report' : visit.status === 'paid' ? 'Send my report' : 'Report and pause the charge'}</Busy></button>
           {can?.withdraw && <button type="button" className={`${quietButton} w-full`} disabled={Boolean(busy)} onClick={unpause}><Busy on={busy === 'unpause'}>It was a mistake. Unpause.</Busy></button>}
         </form>
       </BottomSheet>
-      <BottomSheet open={sheet === 'leave' || (sheet === 'drop' && Boolean(visit.proposal))} onClose={() => setSheet(null)} title={agreement ? 'Cancel your visit?' : 'Close your request?'}>
+      <BottomSheet open={sheet === 'leave' || (sheet === 'drop' && Boolean(visit.proposal))} onClose={() => setSheet(null)} title={noDay ? 'End it free?' : agreement ? 'Cancel your visit?' : 'Close your request?'}>
         <div className="space-y-3 pb-4">
-          <p className="text-sm leading-5 text-app-text-strong">You pay nothing. {agreement ? 'Your spot is released, and nobody else\'s price changes.' : 'You can ask again while booking is open.'}</p>
+          <p className="text-sm leading-5 text-app-text-strong">You pay nothing. {noDay ? `${crewName} can't offer you another day after that.` : agreement ? 'Your spot is released, and nobody else\'s price changes.' : 'You can ask again while booking is open.'}</p>
           <Problem>{problem}</Problem>
-          <button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void run('leave', () => (sheet === 'drop' ? crewDays.pickDate(id, visit.proposal!.id, 'cancel', who) : crewDays.leave(id, who)))}><Busy on={busy === 'leave'}>{agreement ? 'Yes, cancel free' : 'Yes, close it'}</Busy></button>
-          <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => setSheet(null)}>{agreement ? 'Keep my visit' : 'Keep it open'}</button>
+          <button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void run('leave', () => (sheet === 'drop' ? crewDays.pickDate(id, visit.proposal!.id, 'cancel', who) : crewDays.leave(id, who)))}><Busy on={busy === 'leave'}>{noDay ? 'Yes, end it free' : agreement ? 'Yes, cancel free' : 'Yes, close it'}</Busy></button>
+          <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => setSheet(null)}>{noDay ? 'Wait for another day' : agreement ? 'Keep my visit' : 'Keep it open'}</button>
         </div>
       </BottomSheet>
     </div>

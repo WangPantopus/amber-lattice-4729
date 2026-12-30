@@ -19,6 +19,7 @@ object GigStopJsonAdapterFactory : JsonAdapter.Factory {
             when (type) {
                 GigStopTerms::class.java -> setOf("workerId", "paymentId", "acceptedAt", "acceptedBidId")
                 GigStopReceipt::class.java -> setOf("paymentId", "workerId")
+                WorkerAckAssignment::class.java -> setOf("accepted_at", "worker_ack_status", "worker_ack_updated_at", "scheduled_start")
                 else -> return null
             }
         val delegate = moshi.nextAdapter<Any>(this, type, annotations).serializeNulls()

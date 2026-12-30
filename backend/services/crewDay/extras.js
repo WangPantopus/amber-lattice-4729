@@ -16,7 +16,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const rules = require('./rules');
-const { agreedMinutes, toldAt } = require('./dayTime');
+const { agreedMinutes, ownMinutes, toldAt } = require('./dayTime');
 const store = require('./store');
 const bookings = require('./bookings');
 const cards = require('./cards');
@@ -55,19 +55,19 @@ const beingAsked = () => new CrewDayError(409, 'CHANGED', 'The card for this is 
  * must also end before the crew's next other job.
  */
 async function spareMinutes(booking, day, minutes, now = Date.now()) {
-  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('id, status, service_date, window_end, started_at, missed_at, hold_state, extra')
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('id, status, service_date, window_end, started_at, missed_at, hold_state, extra, option_id')
     .eq('crew_day_id', day.id).eq('service_date', booking.service_date).in('status', ON_ROUTE).is('missed_at', null);
   if (error) throw store.unavailable('extra_route', error);
   const others = data.filter((b) => b.id !== booking.id && b.hold_state !== 'failed');
-  const each = day.minutes_per_home || 0;
   // Extra work a household agreed to before is part of what its home takes.
-  const left = (b) => Math.max(0, each + (each ? agreedMinutes(b) : 0) - (b.started_at ? (now - Date.parse(b.started_at)) / MINUTE : 0));
+  const left = (b) => Math.max(0, (day.minutes_per_home ? ownMinutes(b, day) + agreedMinutes(b) : 0) - (b.started_at ? (now - Date.parse(b.started_at)) / MINUTE : 0));
   const at = DateTime.fromMillis(now, { zone: day.timezone });
   const opens = rules.localInstant(booking.service_date, booking.window_start, day.timezone);
   // On its way there, the crew begins when it told this home it comes.
   const told = toldAt(booking) && DateTime.fromISO(toldAt(booking), { zone: day.timezone });
   const start = told ? DateTime.max(at, told) : booking.started_at || at > opens ? at : opens;
-  const end = [booking, ...others].map((b) => rules.localInstant(booking.service_date, b.window_end, day.timezone)).reduce((a, b) => DateTime.max(a, b));
+  // A home's hours say when the crew comes. The work may go on until the day's own end, also when every home agreed to an earlier arrival.
+  const end = [booking, ...others, ...(booking.service_date === day.service_date ? [day] : [])].map((b) => rules.localInstant(booking.service_date, b.window_end, day.timezone)).reduce((a, b) => DateTime.max(a, b));
   const here = left(booking) + minutes;
   if (start >= end) return -here;
   const busy = booking.service_date === day.service_date ? day.busy || [] : [];
@@ -141,6 +141,13 @@ function foundFrom(booking, body) {
   return { description, minutes: minutesFrom(body.minutes), photo_paths: paths };
 }
 
+/** Extra work is a new paid commitment: both people at Pantopus have to be on duty for this day. */
+function mustBeCovered(day, booking) {
+  if (!pilot.binds(day) || pilot.dutyStands(day, booking.service_date)) return;
+  require('./checks').refused({ day, booking, gate: 'people' });
+  throw new CrewDayError(409, 'NEEDS_DUTY', 'Extra work can\'t be added right now. Nothing was added, and the agreed work stays as it is.');
+}
+
 /** POST /homes/:id/extra { description, amount_cents, minutes?, photo_paths? }: more work, as a proposal that ends by itself. */
 async function propose(bookingId, userId, body = {}) {
   const { booking, day } = await bookings.crewBooking(bookingId, userId);
@@ -153,10 +160,11 @@ async function propose(bookingId, userId, body = {}) {
   const found = foundFrom(booking, body);
   const amount = Number(body.amount_cents);
   if (!Number.isInteger(amount) || amount < 100 || booking.price_cents + amount > 1000000) throw invalid('Set a price from $1.', 'amount_cents');
-  if (booking.hold_state !== 'placed') throw new CrewDayError(409, 'EXTRA_TOO_EARLY', "Extra work can be proposed once this home's card is holding its total, from two days before the visit.");
-  await paidRoutes.mustBeOpen('crew', { cents: amount });
+  if (booking.hold_state !== 'placed') throw new CrewDayError(409, 'EXTRA_TOO_EARLY', `Extra work can be proposed once this home's card is holding its total, from ${rules.holdHours(day)} hours before the visit.`);
+  await paidRoutes.mustBeOpen('crew', { cents: amount, about: { day, booking } });
   pilot.mustAllowExtras(day);
   appWords.mustBeRight(`${appWords.paths.crew(day)}?home=${booking.id}`);
+  mustBeCovered(day, booking);
   const now = Date.now();
   const spare = await spareMinutes(booking, day, found.minutes || 0, now);
   if (spare < SHORTEST_ANSWER) throw noTime("There isn't enough time left on the route for it. Finish the original work, and offer this for another day.");
@@ -231,10 +239,11 @@ async function answer(bookingId, who, body = {}) {
   }
   pilot.mustAllowExtras(day, 'household');
   appWords.mustBeRight(appWords.paths.home(day, booking));
+  mustBeCovered(day, booking);
   const card = body.setup_intent_id || body.payment_method_id ? await cards.chosen(booking, body) : null;
   // Its claim first, then whether there is room (./paidRoutes.js): another server may be approving something this very moment.
   await claims.mustBeSettled(booking.id, 'extra');
-  const mark = await paidRoutes.take({ key: `extra:${extra.id}`, cents: extra.amount_cents, letGo: (one) => claims.giveBack(booking.id, 'extra', one),
+  const mark = await paidRoutes.take({ key: `extra:${extra.id}`, cents: extra.amount_cents, about: { day, booking }, letGo: (one) => claims.giveBack(booking.id, 'extra', one),
     claim: () => claims.write(booking.id, 'extra', (now) => now.extra?.id === extra.id && now.extra.status === 'open' && ON_ROUTE.includes(now.status)) });
   // Written before the bank is asked. Whoever settles it meanwhile takes the mark away, and then nothing is added here.
   const mine = await claims.asking(booking.id, 'extra', mark);

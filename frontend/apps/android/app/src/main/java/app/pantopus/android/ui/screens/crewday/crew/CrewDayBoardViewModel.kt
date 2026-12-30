@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayLateHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
 import app.pantopus.android.data.api.net.NetworkResult
@@ -12,6 +13,7 @@ import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.CrewDayStep
+import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -77,7 +79,17 @@ class CrewDayBoardViewModel
         fun runningLate(
             minutes: Int,
             date: String,
-        ) = act("$LATE$minutes", { "${homes(it.moved)} told." }) { repository.runningLate(dayId, minutes, date) }
+        ) = act("$LATE$minutes", { late ->
+            val missed = late.homes.outOfReach()
+            _outOfReach.value = missed.takeIf { it.isNotEmpty() }?.let { CrewDayOutOfReach(late.text, it) }
+            // With homes out of reach the page says it, and there it stays.
+            if (missed.isEmpty()) late.text ?: "${homes(late.moved)} told." else null
+        }) { repository.runningLate(dayId, minutes, date) }
+
+        private val _outOfReach = MutableStateFlow<CrewDayOutOfReach?>(null)
+
+        /** After "Running late" or "On our way": homes that need another day, until the next one of these. */
+        val outOfReach: StateFlow<CrewDayOutOfReach?> = _outOfReach.asStateFlow()
 
         fun setWalkUps(
             on: Boolean,
@@ -133,7 +145,17 @@ class CrewDayBoardViewModel
         fun onTheWay(
             homeId: String,
             minutes: Int,
-        ) = atHome(ARRIVING, CrewDayHomeViewModel.TOLD) { repository.arriving(homeId, minutes) }
+        ) {
+            var said = CrewDayHomeViewModel.TOLD
+            stepSaying(ARRIVING, { said }) {
+                val refused = (repository.arriving(homeId, minutes) as? NetworkResult.Failure)?.error
+                val outside = refused?.offersAnotherDay == true
+                _outOfReach.value = if (outside) CrewDayOutOfReach(null, listOf(CrewDayLateHomeDto(homeId))) else null
+                // Asked whether that is fine: that is done, and nothing to try again.
+                if (refused?.crewDayCode == HOME_ASKED) said = refused.crewDayMessage
+                if (refused == null || refused.crewDayCode == HOME_ASKED) repository.day(dayId) else NetworkResult.Failure(refused)
+            }
+        }
 
         fun startWork(homeId: String) = atHome(START, null) { repository.startWork(homeId) }
 
