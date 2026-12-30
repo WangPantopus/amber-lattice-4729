@@ -30,9 +30,9 @@ const tables = require('../tables');
 const dealRows = require('../deals/rows');
 const { zoneFor, inZone, iso, monthDay, dayWords, pastDay, capital, dayAndTime, daysFrom, fullClock } = require('./plainTimes');
 
-const PAUSED_LINE = 'Paused. Weekly and repeating plans, pickup reminders, check-backs and plan alerts have stopped. Your briefings stay on.';
+const PAUSED_LINE = 'Paused. Weekly and repeating plans, pickup reminders, check-backs, plan alerts and shop watches have stopped. Your briefings stay on.';
 // With forecast checks on the page, they stop too.
-const PAUSED_WITH_CHECKS = PAUSED_LINE.replace('check-backs and plan alerts', 'check-backs, plan alerts and forecast checks for your plans');
+const PAUSED_WITH_CHECKS = PAUSED_LINE.replace('plan alerts and shop watches', 'plan alerts, forecast checks for your plans and shop watches');
 // With a search or a comparison that waits, those too, and that they don't come back by themselves.
 const withDeals = (line, deals) => (deals.coming.some((one) => one.state === 'paused')
   ? `${line.replace('Weekly and repeating plans', `Searches, comparisons,${deals.coming.some((one) => one.level === 'negotiate') ? ' negotiations,' : ''} weekly and repeating plans`)} Review each ${deals.coming.some((one) => one.level === 'negotiate') ? 'search, comparison or negotiation' : 'search or comparison'} before it starts again.` : line);

@@ -247,7 +247,8 @@ async function page(bookingId, userId) {
     links: { guest: !booking.household_user_id, can_turn_off: !booking.household_user_id && Boolean(booking.contact_verified_at),
       email_changed_text: moved && !booking.household_user_id ? `Somebody with the link changed the email to ${masked(moved.data.to)}, ${rules.formatDeadline(moved.created_at, day.timezone)}. A new link goes there.` : null, events: of(KINDS.off, 'link_again', 'link_sent', 'email_changed').map((e) => ({ ...at(e), text: said[e.kind](e) })) },
     staff: of(KINDS.viewed, KINDS.revealed).map((e) => ({ ...at(e), text: e.kind === KINDS.viewed ? `${nameOf(e.actor_user_id)} opened this page` : `${nameOf(e.actor_user_id)} was told who the second person was: ${e.data.why}` })),
-    kept_text: `Kept ${KEPT_DAYS[KINDS.read]} days, a second person's contact ${KEPT_DAYS.identity}.`,
+    // An ordinary opening is written down after the answer, with one more try: nobody may read this list as complete.
+    kept_text: `Openings are recorded as well as we can; one can be missing. Kept ${KEPT_DAYS[KINDS.read]} days, a second person's contact ${KEPT_DAYS.identity}.`,
     team: [...now.map((id) => ({ who: nameOf(id), on: true, text: `On the route.${last(id)}` })),
       ...[...gone].filter(([id]) => !now.includes(id)).map(([id, e]) => ({ who: nameOf(id), on: false, text: `Off the route since ${rules.formatDeadline(e.created_at, day.timezone)}.${last(id)}` }))],
   };
