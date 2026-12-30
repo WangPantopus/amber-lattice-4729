@@ -66,13 +66,27 @@ struct StorefrontHowToGet: View {
 
     private var ahead: String {
         guard shop.storefront.takesSchedule, item.batch == nil, let minutes = commerce.leadMinutes else { return "Changed your mind?" }
-        return "To choose a time, order at least \(Self.words(minutes)) before it"
+        // A delivery has a notice of its own.
+        return "To choose a \(item.delivery == nil ? "" : "pickup ")time, order at least \(Self.words(minutes)) before it"
     }
 
     private var cancel: String {
         commerce.acceptsAtOnce
             ? "\(shop.name) accepts card orders right away, so you can't cancel after you pay."
             : "Cancel free until \(shop.name) accepts."
+    }
+
+    /// "Sat, Jan 2 · 11:00 AM–1:00 PM · Free from $50.00 · $15.00 smallest order". A first time that can't be ordered for any more, or
+    /// not while the shop takes no orders, isn't said.
+    private func brought(_ delivery: ItemDeliveryDTO) -> String {
+        var first: String?
+        if !shop.storefront.isPaused(), let next = delivery.next, let by = StorefrontTime.date(next.orderBy), by > Date() {
+            let start = StorefrontTime.date(next.startAt) ?? by
+            first = next.text + (StorefrontTime.otherZoneName(next.timezone, now: start).map { " (\($0))" } ?? "")
+        }
+        return [first, delivery.freeFromText.map { "Free from \($0)" }, delivery.minOrderText.map { "\($0) smallest order" }]
+            .compactMap(\.self)
+            .joined(separator: " \u{00B7} ")
     }
 
     var body: some View {
@@ -88,6 +102,10 @@ struct StorefrontHowToGet: View {
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 row(.store, "Pickup, free", [when, address])
                 Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+                if let delivery = item.delivery {
+                    row(.truck, "Delivery, \(delivery.isFree ? "free" : delivery.feeText)", [brought(delivery)])
+                    Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+                }
                 row(.clock, ahead, [cancel])
             }
             .padding(.horizontal, Spacing.s3)

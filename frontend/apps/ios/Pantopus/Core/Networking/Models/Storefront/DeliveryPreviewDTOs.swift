@@ -148,3 +148,37 @@ public struct BagFulfillmentDTO: Decodable, Sendable, Hashable {
         times = c.lossyList(DeliverySlotDTO.self, forKey: .times)
     }
 }
+
+/// What an item's page says of its delivery: what it costs, from when it is free, the smallest order, and the first time it can
+/// come. Only while the shop really delivers and brings it.
+public struct ItemDeliveryDTO: Decodable, Sendable, Hashable {
+    public struct Next: Decodable, Sendable, Hashable {
+        /// "Sat, Jan 2 · 11:00 AM–1:00 PM", on the shop's clock.
+        public let text: String
+        public let timezone: String?
+        public let startAt: String
+        /// Until when it can be ordered for then.
+        public let orderBy: String
+
+        private enum CodingKeys: String, CodingKey {
+            case text, timezone
+            case startAt = "scheduled_for_at"
+            case orderBy = "order_by"
+        }
+    }
+
+    /// "$5.00", or "Free".
+    public let feeText: String
+    public let isFree: Bool
+    public let freeFromText: String?
+    public let minOrderText: String?
+    public let next: Next?
+
+    private enum CodingKeys: String, CodingKey {
+        case next
+        case feeText = "fee_text"
+        case isFree = "is_free"
+        case freeFromText = "free_from_text"
+        case minOrderText = "min_order_text"
+    }
+}

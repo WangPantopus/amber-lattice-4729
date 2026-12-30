@@ -66,3 +66,24 @@ data class BagFulfillmentDto(
     @Json(name = "tax_known") val taxKnown: Boolean = false,
     val times: List<DeliverySlotDto>? = null,
 )
+
+/** What an item's page says of its delivery, only while the shop really delivers and brings it. */
+@JsonClass(generateAdapter = true)
+data class ItemDeliveryDto(
+    /** "$5.00", or "Free". */
+    @Json(name = "fee_text") val feeText: String? = null,
+    @Json(name = "is_free") val isFree: Boolean = false,
+    @Json(name = "free_from_text") val freeFromText: String? = null,
+    @Json(name = "min_order_text") val minOrderText: String? = null,
+    /** The first time it can come. */
+    val next: ItemDeliveryTimeDto? = null,
+)
+
+/** [text]: "Sat, Jan 2 · 11:00 AM–1:00 PM", on the shop's clock; [orderBy]: until when it can be ordered for then. */
+@JsonClass(generateAdapter = true)
+data class ItemDeliveryTimeDto(
+    val text: String? = null,
+    val timezone: String? = null,
+    @Json(name = "scheduled_for_at") val startAt: String? = null,
+    @Json(name = "order_by") val orderBy: String? = null,
+)

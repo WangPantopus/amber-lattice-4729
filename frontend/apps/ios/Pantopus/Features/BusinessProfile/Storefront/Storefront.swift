@@ -28,6 +28,8 @@ struct StorefrontItem: Hashable, Identifiable {
     var onlyAt: String?
     /// Its pickup window and last moment to order, where it is offered as a batch.
     var batch: ItemBatchDTO?
+    /// What it costs brought, and when it can come first; nil unless the shop brings it.
+    var delivery: ItemDeliveryDTO?
 
     var id: String {
         service.id
@@ -110,7 +112,8 @@ extension StorefrontItem {
             options: fields?.modifiers.filter { !$0.options.isEmpty } ?? [],
             soldAt: fields?.soldAt,
             onlyAt: SoldAt.words(fields?.soldAt, of: places),
-            batch: fields?.batch
+            batch: fields?.batch,
+            delivery: fields?.delivery
         )
     }
 }

@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.orders.ItemDeliveryDto
 import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
@@ -108,19 +109,36 @@ class StorefrontHowToGetViewModel
             val slot = day.slots.orEmpty().first { it.available != false }
             return FirstPickup("${day.label}, ${slot.label}${elsewhere(read.timezone, slot.startAt)}")
         }
-
-        /** " (Pacific Time)" when this phone's clock reads another time there than here. */
-        private fun elsewhere(
-            timezone: String?,
-            startAt: String,
-        ): String =
-            runCatching {
-                val at = OffsetDateTime.parse(startAt).toInstant()
-                val there = ZoneId.of(timezone)
-                val same = there.rules.getOffset(at) == ZoneId.systemDefault().rules.getOffset(at)
-                if (same) "" else " (${there.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.US)})"
-            }.getOrDefault("")
     }
+
+/** " (Pacific Time)" when this phone's clock reads another time there than here. */
+private fun elsewhere(
+    timezone: String?,
+    startAt: String?,
+): String =
+    runCatching {
+        val at = OffsetDateTime.parse(startAt).toInstant()
+        val there = ZoneId.of(timezone)
+        val same = there.rules.getOffset(at) == ZoneId.systemDefault().rules.getOffset(at)
+        if (same) "" else " (${there.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.US)})"
+    }.getOrDefault("")
+
+/**
+ * "Sat, Jan 2 · 11:00 AM–1:00 PM · Free from $50.00 · $15.00 smallest order". A first time that can't be ordered for any more, or not
+ * while the shop takes no orders ([paused]), isn't said.
+ */
+internal fun broughtWords(
+    delivery: ItemDeliveryDto,
+    paused: Boolean,
+): String {
+    val next = delivery.next
+    val ahead = !paused && runCatching { OffsetDateTime.parse(next?.orderBy).isAfter(OffsetDateTime.now()) }.getOrDefault(false)
+    return listOfNotNull(
+        next?.text?.takeIf { ahead }?.let { "$it${elsewhere(next.timezone, next.startAt)}" },
+        delivery.freeFromText?.let { "Free from $it" },
+        delivery.minOrderText?.let { "$it smallest order" },
+    ).joinToString(" · ")
+}
 
 /**
  * "How you can get it": where and when an item can be picked up, how far ahead it has to be ordered, and until when an order
@@ -166,7 +184,12 @@ internal fun StorefrontHowToGet(
         ) {
             HowRow(PantopusIcon.Store, "Pickup, free", listOf(whenOf(item, commerce, prep, later, first), address.orEmpty()))
             HorizontalDivider(color = palette.borderSubtle)
-            HowRow(PantopusIcon.Clock, aheadWords(commerce, later), listOf(cancelWords(shop)))
+            item.delivery?.let { delivery ->
+                val cost = if (delivery.isFree) "free" else delivery.feeText.orEmpty()
+                HowRow(PantopusIcon.Truck, "Delivery, $cost", listOf(broughtWords(delivery, paused = commerce.pausedUntil != null)))
+                HorizontalDivider(color = palette.borderSubtle)
+            }
+            HowRow(PantopusIcon.Clock, aheadWords(commerce, later, item.delivery != null), listOf(cancelWords(shop)))
         }
     }
 }
@@ -227,9 +250,13 @@ private fun whenWords(
 private fun aheadWords(
     commerce: StorefrontCommerceDto,
     later: Boolean,
-): String =
-    commerce.minScheduleLeadMinutes?.takeIf { later }?.let { "To choose a time, order at least ${noticeWords(it)} before it" }
-        ?: "Changed your mind?"
+    /** A delivery has a notice of its own. */
+    brought: Boolean,
+): String {
+    val notice = commerce.minScheduleLeadMinutes?.takeIf { later } ?: return "Changed your mind?"
+    val time = if (brought) "pickup time" else "time"
+    return "To choose a $time, order at least ${noticeWords(notice)} before it"
+}
 
 private fun cancelWords(shop: StorefrontShop): String =
     if (shop.commerce.acceptsAtOnce == true) {

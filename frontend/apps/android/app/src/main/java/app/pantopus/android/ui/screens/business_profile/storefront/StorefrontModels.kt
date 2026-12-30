@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemDto
 import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import app.pantopus.android.data.api.models.orders.CatalogModifierOptionDto
 import app.pantopus.android.data.api.models.orders.ItemBatchDto
+import app.pantopus.android.data.api.models.orders.ItemDeliveryDto
 import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
 import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.data.orders.clockWords
@@ -36,6 +37,8 @@ data class StorefrontItem(
     val stockUnsure: Boolean = false,
     /** Its pickup window and last moment to order, where it is offered as a batch. */
     val batch: ItemBatchDto? = null,
+    /** What it costs brought, and when it can come first; null unless the shop brings it. */
+    val delivery: ItemDeliveryDto? = null,
 ) {
     val hasChoices: Boolean get() = choices.any { !it.options.isNullOrEmpty() }
 
@@ -163,6 +166,7 @@ data class StorefrontItem(
             prepMinutes = dto.prepMinutes,
             stockUnsure = dto.stockUnsure == true,
             batch = dto.batch,
+            delivery = dto.delivery,
         )
     }
 }
