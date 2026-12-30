@@ -32,7 +32,10 @@ internal fun CrewDayVisitDto.withoutPaying(): CrewDayVisitDto =
 
 /** The server offers a tap that takes money. While it isn't known what became of the last one, that is where the page has to say so. */
 internal val CrewDayVisitDto.offersPaying: Boolean
-    get() = pay != null || waitsForCard || problem?.can?.answer == true || actions.any { it.key == "looks_good" || it.key == "approve_extra" }
+    get() {
+        val button = actions.any { it.key == "looks_good" || it.key == "approve_extra" }
+        return button || pay != null || waitsForCard || problem?.can?.answer == true
+    }
 
 /** Where the paying buttons were: that it isn't known, and the one thing to do. */
 @Composable
