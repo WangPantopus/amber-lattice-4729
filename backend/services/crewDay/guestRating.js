@@ -12,7 +12,7 @@
  *      · all that happens at 9 AM and 5 PM only (./publicly.js), the going of one that was taken back too;
  *      · no home, day, month, name, time or number stands there, nothing is new, and the order is that of the stars and words themselves;
  *      · money that goes back changes nothing there: the crew knows whom it paid back.
- *  - One record for each visit: { first_at, at, word, before?, drop? }. `word` is what stands since `at`, null once it was taken back. `before` is what
+ *  - One record for each visit: { first_at, guest, at, word, before?, drop? }. `guest` tells the same guest again, whatever address it uses later. `word` is what stands since `at`, null once it was taken back. `before` is what
  *    the crew still reads instead, kept for nobody else; `drop`: when that was taken back, so it goes at the next fixed time. Then the clock takes it out.
  *  - Staff read each one from the first, with the visit: a low one can stand for a problem that nobody reported.
  *  - It isn't public and counts in no stars. The page says so before the first tap.
@@ -91,16 +91,19 @@ async function replace(booking, was, data) {
   if (error) throw store.unavailable(KIND, error);
   return rows.length === 1;
 }
-/** One that was taken back before any fixed time was never said, for the groups below: it begins anew if its guest rates again. */
-const firstAt = (rated, { at, word, last }) => (word ? rated.first_at || at : upTo(rated.first_at, last) ? rated.first_at : null);
-/** What the crew still reads instead of the new word, or of none. */
-async function kept(booking, day, rated, { at, word, last }) {
+/** Who it is, for the groups below: by the address of the first rating. */
+const guestOf = (booking) => crypto.createHash('sha256').update(`${KIND}|${String(booking.contact_email || booking.household_user_id || booking.id).toLowerCase()}`).digest('hex').slice(0, 24);
+/** The record after a change: with what the crew still reads instead of the new word, or of none. */
+async function changed(booking, day, rated, { at, word, last }) {
   const { opened, ids } = groupsOf(await ofBusiness(day.business_user_id), Date.parse(at));
-  const before = ids.has(idOf(KIND, booking.id)) ? forTheCrew(rated, { opened, last }) : null;
-  if (!before) return {};
+  const open = ids.has(idOf(KIND, booking.id));
+  // One that is taken back while its group still waits was never said: it counts for no group, and begins anew if its guest rates again.
+  const next = { first_at: open ? rated.first_at : word ? rated.first_at || at : null, guest: rated.guest, at, word };
+  const before = open ? forTheCrew(rated, { opened, last }) : null;
+  if (!before) return next;
   // One that was taken back goes at the next fixed time, also when its guest rates anew meanwhile.
-  const drop = rated.drop || (word ? null : at);
-  return { before, ...(drop ? { drop } : {}) };
+  const drop = before === rated.before && rated.drop ? rated.drop : word ? null : at;
+  return { ...next, before, ...(drop ? { drop } : {}) };
 }
 /** `next`: the word from the record that stands, or undefined when nothing changes. */
 async function change(booking, day, next) {
@@ -112,14 +115,14 @@ async function change(booking, day, next) {
     const now = Date.now();
     if (!rated) {
       const at = new Date(now).toISOString();
-      const { error } = await supabaseAdmin.from('CrewDayEvent').insert(rowOf(booking, day, KIND, { first_at: at, at, word }));
+      const { error } = await supabaseAdmin.from('CrewDayEvent').insert(rowOf(booking, day, KIND, { first_at: at, guest: guestOf(booking), at, word }));
       if (!error) return booking;
       if (error.code !== '23505') throw store.unavailable(KIND, error);
     } else {
       // Later than the one before in any case: the time is also what tells one version from the next.
       const at = new Date(Math.max(now, Date.parse(rated.at) + 1)).toISOString();
       const to = { at, word, last: publicly.lastTime(day.timezone, now) };
-      if (await replace(booking, rated, { first_at: firstAt(rated, to), at, word, ...await kept(booking, day, rated, to) })) return booking;
+      if (await replace(booking, rated, await changed(booking, day, rated, to))) return booking;
     }
     /* eslint-enable no-await-in-loop */
   }
@@ -153,7 +156,7 @@ async function later(booking, day) {
 async function records(only) {
   const rows = [];
   for (;;) {
-    const { data, error } = await only(supabaseAdmin.from('CrewDayEvent').select('id, booking_id, data, day:crew_day_id!inner(business_user_id, timezone), visit:booking_id!inner(contact_email, household_user_id)').eq('kind', KIND)).order('id').range(rows.length, rows.length + PAGE - 1); // eslint-disable-line no-await-in-loop -- page after page
+    const { data, error } = await only(supabaseAdmin.from('CrewDayEvent').select('id, booking_id, data, day:crew_day_id!inner(business_user_id, timezone)').eq('kind', KIND)).order('id').range(rows.length, rows.length + PAGE - 1); // eslint-disable-line no-await-in-loop -- page after page
     if (error) throw store.unavailable(KIND, error);
     rows.push(...data);
     if (data.length < PAGE) return rows;
@@ -161,23 +164,23 @@ async function records(only) {
 }
 const ofBusiness = (businessId) => records((all) => all.eq('day.business_user_id', businessId));
 
-const guestOf = (row) => String(row.visit.contact_email || row.visit.household_user_id || row.booking_id).toLowerCase();
 /** The first fixed time from then on. No two are nearer than some hours. */
 function nextTime(timezone, from) {
   for (let hour = 0; ; hour += 1) { const at = publicly.lastTime(timezone, from + hour * 3600000); if (at >= from) return at; }
 }
 /**
- * The groups that are open by now: { ids, opened }. The visits stand in the order in which each was rated first, cut into groups that hold three
- * different guests or more; the last one waits until it is full. One that was taken back keeps its place, so no group is ever cut anew.
- * `opened`: when the newest one opened, 0 without any.
+ * The groups that are open by now: { ids, opened }. The visits stand in the order in which each first rating could be read, by the clock of its own
+ * place, cut into groups that hold three different guests or more; the last one waits until it is full. One that is taken back later keeps its place,
+ * so no group is ever cut anew. `opened`: when the newest one opened, 0 without any.
  */
 function groupsOf(rows, now = Date.now()) {
   const [ids, group] = [new Set(), []];
   let opened = 0;
-  for (const row of rows.filter((one) => upTo(one.data.first_at, publicly.lastTime(one.day.timezone, now))).sort((a, b) => Date.parse(a.data.first_at) - Date.parse(b.data.first_at) || a.id.localeCompare(b.id))) {
+  const rated = rows.filter((row) => row.data.first_at).map((row) => ({ row, first: Date.parse(row.data.first_at), read: nextTime(row.day.timezone, Date.parse(row.data.first_at)) }));
+  for (const { row, read } of rated.filter((one) => one.read <= now).sort((a, b) => a.read - b.read || a.first - b.first || a.row.id.localeCompare(b.row.id))) {
     group.push(row);
-    if (new Set(group.map(guestOf)).size >= LEAST_GUESTS) {
-      opened = Math.max(opened, nextTime(row.day.timezone, Date.parse(row.data.first_at)));
+    if (new Set(group.map((one) => one.data.guest)).size >= LEAST_GUESTS) {
+      opened = read;
       for (const one of group.splice(0)) ids.add(one.id);
     }
   }
@@ -186,7 +189,7 @@ function groupsOf(rows, now = Date.now()) {
 /** What the crew may read by now. */
 function readable(rows, now = Date.now()) {
   const { ids, opened } = groupsOf(rows, now);
-  const said = rows.filter((row) => ids.has(row.id)).map((row) => ({ guest: guestOf(row), word: forTheCrew(row.data, { opened, last: publicly.lastTime(row.day.timezone, now) }) })).filter((one) => one.word);
+  const said = rows.filter((row) => ids.has(row.id)).map((row) => ({ guest: row.data.guest, word: forTheCrew(row.data, { opened, last: publicly.lastTime(row.day.timezone, now) }) })).filter((one) => one.word);
   return new Set(said.map((one) => one.guest)).size >= LEAST_GUESTS ? said.map(({ word }) => ({ stars: word.stars, comment: word.comment })) : [];
 }
 
