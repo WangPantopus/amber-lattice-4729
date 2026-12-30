@@ -1,4 +1,4 @@
--- Correct the refund amount for sales paid by gift card and bank card.
+-- Apply card refunds to goods first on orders, including split tenders.
 -- Backwards compatible: yes. Same service-only aggregate and JSON fields.
 -- Keep the redeemed count gross. The campaign rollup subtracts whole returns.
 -- No stored purchases, campaign snapshots or payments are rewritten.
@@ -67,37 +67,36 @@ AS $$
   ),
   -- A coupon needs a card charge. Use the order that owns that charge, never a
   -- different attempt with the same coupon. Keep at most one row per redemption.
-  split_orders AS (
+  matched_orders AS (
     SELECT DISTINCT ON (u.id) u.id, o.id AS order_id, o.gift_card_id,
-      least(o.gift_card_applied_cents, u.total) AS gift_goods,
-      greatest(u.total - o.gift_card_applied_cents, 0) AS card_goods
+      least(coalesce(o.gift_card_applied_cents, 0), u.total) AS gift_goods,
+      greatest(u.total - coalesce(o.gift_card_applied_cents, 0), 0) AS card_goods
     FROM used u
     JOIN public."BusinessOrder" o ON o.coupon_redemption_id = u.id
       AND o.payment_id = u.payment_id AND o.business_user_id = u.merchant_id
     WHERE NOT u.in_store AND u.booking_id IS NULL AND u.total > 0
-      AND o.gift_card_id IS NOT NULL AND o.gift_card_applied_cents > 0
-      AND o.status IN ('accepted', 'preparing', 'ready', 'completed', 'no_show')
+      AND o.status IN ('placed', 'accepted', 'preparing', 'ready', 'completed', 'no_show')
     ORDER BY u.id, o.created_at DESC, o.id
   ),
   sales AS (
     SELECT u.id, u.in_store, u.total, u.discount, u.booking_id IS NOT NULL AS booked,
       CASE WHEN u.booking_id IS NOT NULL THEN coalesce(x.net, 0) ELSE coalesce(u.total, 0) END AS took,
       CASE WHEN u.booking_id IS NOT NULL THEN coalesce(x.net_back, 0)
-        -- Gift credit pays for goods before tax and tip. A refund reduces
-        -- only the goods paid for by that tender, up to that share.
+        -- Like orderTender.goodsOf, take a card refund off the goods before
+        -- tax and tip. Gift credit reduces only the gift-funded share.
         WHEN o.id IS NOT NULL THEN least(o.card_goods, coalesce(x.returned_cents, 0))
-          + least(o.gift_goods, coalesce((
+          + CASE WHEN o.gift_goods > 0 THEN least(o.gift_goods, coalesce((
             SELECT sum(g.amount_cents) FROM public."BusinessGiftCardLedger" g
             WHERE g.order_id = o.order_id AND g.gift_card_id = o.gift_card_id
               AND g.entry_kind = 'refund_credit'
-          ), 0))
+          ), 0)) ELSE 0 END
         ELSE round(coalesce(u.total, 0) * coalesce(x.back, 0))::bigint END AS gave_back,
       CASE WHEN u.booking_status IN ('pending', 'confirmed', 'completed')
         THEN greatest(coalesce(u.total, 0) - coalesce(x.net, 0), 0) ELSE 0 END AS still_open,
       CASE WHEN u.booking_status IN ('pending', 'confirmed', 'completed')
         THEN greatest(coalesce(u.total, 0), coalesce(x.net, 0)) ELSE coalesce(CASE WHEN u.booking_id IS NOT NULL THEN x.net END, 0) END AS booked_total
     FROM used u
-    LEFT JOIN split_orders o ON o.id = u.id
+    LEFT JOIN matched_orders o ON o.id = u.id
     LEFT JOIN LATERAL (
       SELECT sum(q.net)::bigint AS net, sum(round(q.net * q.back))::bigint AS net_back, max(q.back) AS back,
         max(q.returned_cents) AS returned_cents
