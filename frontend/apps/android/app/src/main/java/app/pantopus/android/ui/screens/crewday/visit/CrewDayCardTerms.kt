@@ -26,9 +26,15 @@ class CrewDayCardTerms(
     /** Null where the visit has no terms, as from an older server, or none any more. */
     val read: StateFlow<CrewDayCardRead?> = _read.asStateFlow()
 
-    private val _waits = MutableStateFlow(false)
+    /** A payment was on its way when the app went away: nobody here knows how it ended. */
+    private val interrupted = kept.get<Boolean>(PAYING) == true
 
-    /** The earlier hold is being let go, or it stays: there is nothing to press until the page says more. */
+    private val _waits = MutableStateFlow(interrupted)
+
+    /**
+     * There is nothing to agree to until the visit is read again: the earlier hold is being let go or stays, or a payment got no answer,
+     * and then no button pays before the server has said that it still waits.
+     */
     val waits: StateFlow<Boolean> = _waits.asStateFlow()
 
     private val _chosen = MutableStateFlow(kept.get<String>(CHOSEN))
@@ -39,11 +45,18 @@ class CrewDayCardTerms(
     /** Stripe's form is open for this, and not for a reservation or for extra work. */
     val formOpen: Boolean get() = kept.get<String>(FORM) != null
 
-    private var refused = false
+    private var refused = interrupted
+
+    /** A payment got no answer, and the visit hasn't been read since. */
+    var unsure = interrupted
+        private set
     private var refusals = 0
 
     fun begin(visit: CrewDayVisitDto?) {
+        // Closed and opened again it is as unknown as before.
+        if (unsure) return
         refused = false
+        _waits.value = false
         formLeft()
         drop()
         put(visit)
@@ -65,6 +78,7 @@ class CrewDayCardTerms(
     fun drop() = choose(null)
 
     private fun choose(setupId: String?) {
+        kept[PAYING] = null
         kept[CHOSEN] = setupId
         _chosen.value = setupId
     }
@@ -74,30 +88,51 @@ class CrewDayCardTerms(
     /** A yes to what stands here is on its way: nothing takes its place meanwhile. */
     fun sending() {
         refused = false
+        kept[PAYING] = _read.value?.pays
     }
 
-    fun refused(code: String?) {
+    fun refused(code: String?) = readAnew(waits = code in NOTHING_TO_PRESS)
+
+    /**
+     * No answer came. A hold may be asked for again with the same tap: the server knows one it has done. A payment may not: the visit is
+     * read first, and the button is there again only with what the server says then.
+     */
+    fun unanswered() {
+        if (_read.value?.pays != true) return
+        readAnew(waits = true)
+        unsure = true
+    }
+
+    private fun readAnew(waits: Boolean) {
         refused = true
+        unsure = false
         refusals += 1
-        _waits.value = code in NOTHING_TO_PRESS
+        _waits.value = waits
     }
 
     /** Before a read begins; its answer comes to [follow] with this. */
     fun reading(): Int = refusals
 
-    /** The visit from a read. One that began before the refusal may be as old as the terms that were refused. */
+    /**
+     * The visit from a read. One that began before the refusal may be as old as the terms that were refused. True: a payment nobody had an
+     * answer about is settled, or the bank is being asked, and the visit itself says which.
+     */
     fun follow(
         visit: CrewDayVisitDto,
         began: Int,
-    ) {
-        if (!refused || began != refusals) return
+    ): Boolean {
+        if (!refused || began != refusals) return false
+        val settled = unsure && visit.cardTerms == null
         refused = false
+        unsure = false
         put(visit)
+        return settled
     }
 
     private fun put(visit: CrewDayVisitDto?) {
         val terms = visit?.cardTerms
         if (terms != null) _waits.value = false
+        kept[PAYING] = null
         _read.value = terms?.let { CrewDayCardRead(it, pays = visit.status == "payment_failed") }
         kept[SHOWN] = terms?.shown
         kept[TOTAL] = terms?.totalCents
@@ -117,6 +152,7 @@ class CrewDayCardTerms(
         const val TOTAL = "crewDay.card.yes.total"
         const val TEXT = "crewDay.card.yes.text"
         const val PAYS = "crewDay.card.yes.pays"
+        const val PAYING = "crewDay.card.yes.paying"
         const val FORM = "crewDay.card.yes.form"
         const val CHOSEN = "crewDay.card.yes.chosen"
     }
