@@ -67,11 +67,14 @@ function of({ booking, date_text: date, holds, payments, claimed = false, now })
   }
 
   const letting = mark && !gone.has(String(mark.invoice_id)) ? mark : null;
+  // Holds that belong to the visit no longer, above all those the bank gave when it couldn't take them any more (./money.js, late_holds): each with a sum of its own. The first of them can be the mark itself.
+  const late = (booking.late_holds || []).filter((one) => !gone.has(String(one.invoice_id)));
   const said = holds.filter((h) => !gone.has(String(h.invoice_id)));
-  const names = new Set([...said.map((h) => String(h.invoice_id)), ...(letting ? [String(letting.invoice_id)] : [])]);
+  const own = new Set([...said.map((h) => String(h.invoice_id)), ...(letting && !letting.cents ? [String(letting.invoice_id)] : [])]);
+  const names = new Set([...own, ...(letting ? [String(letting.invoice_id)] : []), ...late.map((one) => String(one.invoice_id))]);
   const standing = all.filter((one) => one.held > 0);
   const beside = standing.filter((one) => !names.has(one.invoice));
-  const sums = { said: sum(holds, (h) => h.cents), held: sum(standing.filter((one) => names.has(one.invoice)), (one) => one.held), beside: sum(beside, (one) => one.held), under_way: sum(all, (one) => one.moving), not_known: sum(all, (one) => one.not_known),
+  const sums = { said: sum(holds, (h) => h.cents), held: sum(standing.filter((one) => own.has(one.invoice)), (one) => one.held), beside: sum(standing.filter((one) => !own.has(one.invoice)), (one) => one.held), under_way: sum(all, (one) => one.moving), not_known: sum(all, (one) => one.not_known),
     not_known_count: all.filter((one) => one.not_known > 0).length, taken_early: sum(taken, (one) => one.taken), taken_unrecorded: sum(taken.filter((one) => !took(one.payment)), (one) => one.taken) };
   // Everything that is on this home's cards and in no charge of ours: each payment once.
   sums.open = sums.held + sums.beside + sums.under_way + sums.not_known + sums.taken_unrecorded;
@@ -105,6 +108,13 @@ function of({ booking, date_text: date, holds, payments, claimed = false, now })
     find.unexplained('two_holds', total, newest(rows.map((one) => one.payment.created_at)), `${own ? `${says(own)}, and for this one hold` : `For one hold of the visit on ${date}`} ${rows.length} authorizations stand at the same time: ${rows.map((one) => `${m(cents(one))}${one.moving ? ' under way' : ''}`).join(' and ')}, ${m(total)} together.`, more(own?.ref || null, { payments: rows.map((one) => ({ payment_id: one.payment.id, cents: cents(one) })) }));
     handled.add(rows[0].invoice);
   }
+  const leaves = (one) => {
+    const cents = one.cents ?? booking.price_cents;
+    find.unexplained('hold_late', cents, one.since, `A hold of ${m(cents)} belongs to the visit on ${date} no longer. The bank is asked to let it go, and hasn't said yet that it is gone. No other card is asked before that.`, more(one.invoice_id, { late: find.old(one.since, DAY) }));
+    handled.add(String(one.invoice_id));
+  };
+  for (const one of late.filter((x) => !handled.has(String(x.invoice_id)))) leaves(one);
+  if (letting?.cents && !handled.has(String(letting.invoice_id)) && !said.some((h) => String(h.invoice_id) === String(letting.invoice_id))) leaves(letting);
   if (letting && !handled.has(String(letting.invoice_id))) {
     const cents = said.find((h) => String(h.invoice_id) === String(letting.invoice_id))?.cents ?? booking.price_cents;
     if (letting.lost) find.unexplained('hold_lost', cents, letting.since, `The visit on ${date} lost its hold of ${m(cents)}. The bank is asked, and hasn't said yet that nothing stands or was taken. No card is asked again before that.`, more(null, { late: find.old(letting.since, DAY) }));
@@ -158,7 +168,7 @@ function together(visits, strays) {
 }
 
 // What this file names. For one visit the bank's word says more than ours, so only one of the two counts (./moneyCheck.js, onceEach).
-const KINDS = ['taken_early', 'two_holds', 'hold_elsewhere', 'hold_unsaid', 'hold_lost', 'hold_letting_go', 'hold_ended', 'hold_missing', 'hold_amount', 'hold_processing', 'hold_stray'];
+const KINDS = ['taken_early', 'two_holds', 'hold_elsewhere', 'hold_unsaid', 'hold_lost', 'hold_late', 'hold_letting_go', 'hold_ended', 'hold_missing', 'hold_amount', 'hold_processing', 'hold_stray'];
 /** `seen` with the bank and `ours` without it: what only the bank showed is called so, and stands until a later look with the bank finds it gone. */
 function markBank(seen, ours) {
   const known = new Set(ours.map((one) => `${one.key}|${one.cents}`));
