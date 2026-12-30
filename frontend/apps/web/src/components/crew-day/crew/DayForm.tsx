@@ -163,12 +163,15 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const pilot = pantopus ? null : limitsOf(list.pilot);
   // A new day begins with the hours it may have.
   const [form, setForm] = useState(() => (pilot && !kept && !saved && !given.street_label && given.window_start === '08:00' && given.window_end === '14:00' ? { ...start, window_start: pilot.from, window_end: pilot.to } : start));
-  const pilotDay = usePilotDate(businessId, form.service_date, { on: Boolean(pilot), day: dayId });
+  const date0 = form.service_date;
+  const pilotDay = usePilotDate(businessId, date0, { on: Boolean(pilot), day: dayId });
   const rainDay = usePilotDate(businessId, form.rain_date?.date ?? '', { on: Boolean(pilot && form.service_date), day: dayId, rainFor: form.service_date });
   const wrong = outside(pilot, form, pilotDay, rainDay);
   // The hours a picked date begins with, as long as nobody has put in their own.
   const begun = useRef({ from: form.window_start, to: form.window_end });
-  const [opens, closes] = [pilotDay?.ok ? pilotDay.from : null, pilotDay?.ok ? pilotDay.to : null];
+  // Before that answer, or without one, the hours known for that time of the year.
+  const usual = date0 ? pilot?.hours?.find((one) => (!one.first || one.first <= date0) && (!one.last || date0 <= one.last)) : undefined;
+  const [opens, closes] = pilotDay ? [pilotDay.ok ? pilotDay.from : null, pilotDay.ok ? pilotDay.to : null] : [usual?.from ?? null, usual?.to ?? null];
   useEffect(() => {
     if (!opens || !closes || saved) return;
     const was = begun.current;
