@@ -24,6 +24,13 @@ extension CrewDayAskDTO {
     }
 }
 
+extension CrewDayVisitDTO {
+    /// A question waits for this household's answer.
+    var asksFirst: Bool {
+        asks.contains { $0.isLive && $0.wantsAnswer }
+    }
+}
+
 /// What is asked, on which days, and by when.
 struct CrewDayAskWords: View {
     let ask: CrewDayAskDTO

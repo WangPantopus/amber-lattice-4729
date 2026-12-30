@@ -36,6 +36,7 @@ struct CrewDayHomeSave: View {
             } else if let needsAge {
                 CrewDayPanel(title: "Save to my home?", identifier: "crewDay.homeSave.age") {
                     CrewDayWords(text: needsAge)
+                    CrewDayWords(text: "In the form it stands under “Only you see this.”", isQuiet: true)
                     CrewDayIconButton(title: "Add my date of birth", icon: .user) { editsProfile = true }
                         .accessibilityIdentifier("crewDay.homeSave.addAge")
                 }
