@@ -153,7 +153,7 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     public let amountDueText: String?
     /// Handed over with the customer's four digits, never with a tap. False from an older server.
     public let needsPickupCode: Bool
-    /// Nobody typed its code for a day, so the clock closed it: no word on whether it was picked up.
+    /// Nobody typed its code or marked it for a day, so the clock closed it: no word on whether it was picked up.
     public let isUnconfirmed: Bool
 
     /// Nothing of it is on the buyer's own card: a gift card, or a reward, covers it.
