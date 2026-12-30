@@ -263,10 +263,12 @@ open class CrewDaysRepository
 
         open suspend fun homeSave(id: String): NetworkResult<CrewDayHomeSaveDto> = crewDayCall { api.homeSave(id) }
 
+        /** [shown]: the code of what was read before the yes. */
         open suspend fun saveToHome(
             id: String,
             showPrice: Boolean,
-        ): NetworkResult<CrewDayHomeSaveDto> = crewDayCall { api.saveToHome(id, CrewDayHomeSaveBody(showPrice)) }
+            shown: String?,
+        ): NetworkResult<CrewDayHomeSaveDto> = crewDayCall { api.saveToHome(id, CrewDayHomeSaveBody(showPrice, shown)) }
 
         open suspend fun withdrawProblem(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.withdrawProblem(id) }
 
