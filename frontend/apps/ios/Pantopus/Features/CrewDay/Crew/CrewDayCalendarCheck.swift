@@ -110,7 +110,7 @@ struct CrewDayCalendarCheckView: View {
     private func sections(_ check: CrewDayCalendarCheckDTO) -> some View {
         let offer = check.offer
         CrewDayStateCard(
-            tone: check.canConfirm ? "info" : "warn",
+            tone: check.canConfirm || offer.waitsForPantopus ? "info" : "warn",
             title: offer.title ?? "They chose you",
             words: offer.text ?? "The day isn't open and nobody is booked."
         )
@@ -127,7 +127,10 @@ struct CrewDayCalendarCheckView: View {
             } else {
                 CrewDayRows(rows: check.jobs.map { .init(label: $0.what, value: $0.timeText) })
             }
-            CrewDayQuietLine(icon: check.canConfirm ? .checkCircle : .alertCircle, text: check.text)
+            // While it waits for Pantopus the card above says the same.
+            if check.text != offer.text {
+                CrewDayQuietLine(icon: check.canConfirm ? .checkCircle : .alertCircle, text: check.text)
+            }
         }
         .crewDaySection(.leading, 1)
         CrewDayPanel(title: "What you offered") {
@@ -172,6 +175,10 @@ struct CrewDayCalendarCheckView: View {
                     open(.replacing(.crewDay(businessId: businessId, dayId: dayId)))
                 }
                 .accessibilityIdentifier("crewDay.calendarCheck.confirm")
+                GhostButton(title: "We can't do it", isEnabled: model.busy == nil) { isDeclining = true }
+                    .accessibilityIdentifier("crewDay.calendarCheck.decline")
+            } else if check.offer.waitsForPantopus {
+                // Nothing is asked of the crew yet, so no is there but isn't what stands out.
                 GhostButton(title: "We can't do it", isEnabled: model.busy == nil) { isDeclining = true }
                     .accessibilityIdentifier("crewDay.calendarCheck.decline")
             } else {
