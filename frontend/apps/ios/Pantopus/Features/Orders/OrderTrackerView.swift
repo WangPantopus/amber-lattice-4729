@@ -138,7 +138,8 @@ struct OrderTrackerView: View {
             WideColumns {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     pass(order)
-                    OrderSteps(status: order.status)
+                    // Nobody said that it was picked up: there is no last step to light.
+                    if !order.isUnconfirmed { OrderSteps(status: order.status) }
                     standing(order)
                     if let code = order.pickupCode {
                         OrderPickupCode(code: code, isRenewing: model.isRenewingCode) { Task { await model.renewCode() } }

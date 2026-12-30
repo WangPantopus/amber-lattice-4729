@@ -108,7 +108,7 @@ internal val BuyerOrderDto.became: Became
 
 /** It ended, and its card isn't settled yet: worth asking about again. */
 internal val BuyerOrderDto.isSettling: Boolean
-    get() = step == null && isPrepaid && paymentState in setOf("releasing", "paid")
+    get() = step == null && !isUnconfirmed && isPrepaid && paymentState in setOf("releasing", "paid")
 
 internal val BuyerOrderDto.total: String get() = totalText ?: MoneyText.money(totalCents)
 
