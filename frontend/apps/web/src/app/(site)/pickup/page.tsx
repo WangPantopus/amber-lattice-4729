@@ -1,18 +1,23 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // /pickup: what can still be ordered near a place and picked up on a day ("What can I still get near Camas on Saturday?"), for anybody, without an
-// account, the app or a location. A place, a day and a thing are the page's address, so it can be shared, and it works before any script. It is the
-// item search the apps use (backend/routes/businessItemSearch.js, /items/to-pick-up). Not for search engines yet.
+// account, the app or a location. A town or ZIP, a day and a thing are the page's address, so it can be shared, and it works before any script. It is
+// the item search the apps use (backend/routes/businessItemSearch.js, /items/to-pick-up). Not for search engines yet.
+//
+// What somebody typed is in no title or preview, no street gets into the address (find/route.ts), and no other site is told where a visit came from.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { Search, ShoppingBag } from 'lucide-react';
-import type { ElsewhereItem } from '@pantopus/api/endpoints/businesses';
+import type { ItemSearchResult } from '@pantopus/api/endpoints/businesses';
 import { PantopusMark } from '@/components/brand/PantopusMark';
 import SiteFooter from '@/components/site/SiteFooter';
 import { fetchBizJson } from '@/lib/site/business';
+import { townOnly } from '@/lib/site/townOnly';
 
-interface Answer { area: string; day: string | null; items: ElsewhereItem[]; total: number; next_day: string | null }
+type Found = ItemSearchResult & { low_stock?: boolean; ready_text?: string; order_by_text?: string; business: { town?: string | null } };
+interface Answer { area: string; day: string | null; items: Found[]; total: number; next_day: string | null }
 type Params = Record<string, string | string[] | undefined>;
 
 const WEEK = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -32,21 +37,29 @@ function hrefOf(ask: { near: string; day: string; q: string }) {
   return query ? `/pickup?${query}` : '/pickup';
 }
 
-export async function generateMetadata({ searchParams }: { searchParams: Promise<Params> }): Promise<Metadata> {
-  const { near, day, q } = askedIn(await searchParams);
-  const what = q ? `${capital(q)} to pick up` : 'What you can pick up';
-  return {
-    title: `${what}${near ? ` near ${near}` : ' nearby'}${day ? ` ${dayWords(day)}` : ''} · Pantopus`,
-    description: 'Things shops nearby have for pickup, with the price, when you can pick it up and until when you can order. No account needed to look.',
-    robots: { index: false, follow: true },
-  };
-}
+const DESCRIPTION = 'Things shops nearby have for pickup, with the price, when you can pick it up and until when you can order. No account needed to look.';
+export const metadata: Metadata = {
+  title: 'What you can pick up nearby · Pantopus',
+  description: DESCRIPTION,
+  openGraph: { title: 'What you can pick up nearby', description: DESCRIPTION, url: '/pickup' },
+  twitter: { title: 'What you can pick up nearby', description: DESCRIPTION },
+  alternates: { canonical: '/pickup' },
+  robots: { index: false, follow: true },
+  referrer: 'same-origin',
+};
+
+/** Why the page came back without a place (find/route.ts). */
+const ASKS: Record<string, string> = {
+  town: 'A town or a ZIP code is enough. We leave streets and house numbers out, so please type the town.',
+  unknown: 'We didn’t find that place. Try a town and state, like Camas, WA, or a ZIP code.',
+  later: 'We couldn’t look that place up right now. Please try again in a moment, or type a ZIP code.',
+};
 
 const chip = (on: boolean) => `inline-flex h-11 items-center whitespace-nowrap rounded-full border px-4 text-sm font-medium transition ${
   on ? 'border-violet-600 bg-violet-600 text-white' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`;
 const FIELD = 'h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text placeholder:text-app-text-muted focus:outline-none focus:ring-2 focus:ring-violet-500 sm:text-sm';
 
-function Thing({ item }: { item: ElsewhereItem }) {
+function Thing({ item }: { item: Found }) {
   const shop = item.business;
   return (
     <li>
@@ -73,10 +86,15 @@ const Note = ({ children, alert = false }: { children: React.ReactNode; alert?: 
 );
 
 export default async function PickupPage({ searchParams }: { searchParams: Promise<Params> }) {
-  const ask = askedIn(await searchParams);
+  const params = await searchParams;
+  const ask = askedIn(params);
   const { near, day, q } = ask;
+  // A link somebody made by hand: a street in it goes the same way.
+  const town = near ? townOnly(near) : '';
+  if (town !== near) redirect(town ? hrefOf({ ...ask, near: town }) : `/pickup?${new URLSearchParams({ ask: 'town', ...(day ? { day } : {}), ...(q ? { q } : {}) })}`);
+  const why = near ? undefined : ASKS[one(params.ask)];
   const query = new URLSearchParams({ near, ...(day ? { day } : {}), ...(q ? { q } : {}) }).toString();
-  const { data, status } = near.length > 1 ? await fetchBizJson<Answer>(`/api/businesses/items/to-pick-up?${query}`) : { data: null, status: 0 };
+  const { data, status } = near.length > 1 ? await fetchBizJson<Answer>(`/api/businesses/items/to-pick-up?${query}`, 0) : { data: null, status: 0 };
   // The day it was found for is a date where the shops are; its name is what the page is asked with.
   const nextDay = data?.next_day ? WEEK[new Date(`${data.next_day}T12:00:00Z`).getUTCDay()] : null;
   const link = 'font-semibold text-violet-700 hover:underline';
@@ -91,12 +109,13 @@ export default async function PickupPage({ searchParams }: { searchParams: Promi
       <main className="mx-auto max-w-7xl px-4 pb-16 pt-6 sm:px-6">
         <h1 className="m-0 text-3xl font-bold tracking-tight text-app-text">What can you still get nearby?</h1>
         <p className="m-0 mt-2 max-w-2xl text-base text-app-text-secondary">Things shops have for pickup, and until when you can order them. You order from the shop itself. Nobody pays to be listed first.</p>
-        <form action="/pickup" method="get" role="search" className="mt-5 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+        <form action="/pickup/find" method="post" role="search" className="mt-5 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
           <input name="near" required minLength={2} defaultValue={near} aria-label="Town or ZIP code" placeholder="Town or ZIP, like Camas, WA" maxLength={80} autoComplete="postal-code" className={FIELD} />
           <input name="q" defaultValue={q} aria-label="A thing, if you have one in mind" placeholder="Bread, cake… or leave it empty" maxLength={60} className={FIELD} />
           {day && <input type="hidden" name="day" value={day} />}
           <button type="submit" className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 text-sm font-semibold text-white hover:bg-violet-700"><Search className="h-4 w-4" aria-hidden /> Search</button>
         </form>
+        <p className="m-0 mt-2 text-sm text-app-text-secondary" data-testid="pickup-how">A town or ZIP is enough. A map service finds it for us, and we don’t ask where you are.</p>
         {near && (
           <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Day">
             {['', 'today', 'tomorrow', 'friday', 'saturday', 'sunday', ...(['', 'today', 'tomorrow', 'friday', 'saturday', 'sunday'].includes(day) ? [] : [day])].map((entry) => (
@@ -107,7 +126,7 @@ export default async function PickupPage({ searchParams }: { searchParams: Promi
           </div>
         )}
         <div className="mt-6">
-          {!near ? <Note>Type a town or a ZIP code. You don’t need an account, and we don’t ask where you are.</Note>
+          {why ? <Note alert>{why}</Note> : !near ? <Note>Type a town or a ZIP code. You don’t need an account.</Note>
             : status === 404 || status === 400 ? <Note>We didn’t find that place. Try a town and state, like Camas, WA, or a ZIP code.</Note>
               : !data ? <Note alert>We couldn’t look right now. <a href={hrefOf(ask)} className={link}>Try again</a></Note>
                 : !data.items.length ? (

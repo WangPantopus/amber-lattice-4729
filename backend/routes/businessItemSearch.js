@@ -89,11 +89,15 @@ router.get('/items/search', verifyToken, searchLimiter, async (req, res) => {
 
 // ── What can still be picked up near a place on a day, for the web's public page (/pickup). Signed in or out, the same answer. ──
 //
-//   ?near=  a town and state or a ZIP code (looked up as the outside tools do, mcp/geocode.js), or lat and lon
+//   ?near=  a town and state or a ZIP code (looked up as the outside tools do, mcp/geocode.js). Never a street or a point: the web takes them off
+//           before it asks (lib/site/townOnly.ts), and they are refused here
 //   &day=   today, tomorrow, a weekday or weekend; left out: the next seven days
 //   &q=     a thing; left out: everything that can be ordered for then, three of a shop at most
+//   &only=place  just the town that was meant: { area }
 
 const DAYS = ['today', 'tomorrow', 'weekend', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+// Letters, and a ZIP at the end.
+const TOWN = /^(?:[\p{L}\s.,'’-]+|(?:[\p{L}\s.,'’-]*[\s,])?\d{5})$/u;
 const pickupLimiter = rateLimit({
   windowMs: 60 * 1000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false,
   keyGenerator: (req) => `items-to-pick-up:${clientIpKey(req)}`,
@@ -105,16 +109,18 @@ const pickupLimiter = rateLimit({
 router.get('/items/to-pick-up', pickupLimiter, async (req, res) => {
   const day = DAYS.includes(req.query.day) ? req.query.day : null;
   const words = storefrontItems.searchText(typeof req.query.q === 'string' ? req.query.q.slice(0, 60) : null);
-  const [lat, lon] = [number(req.query.lat), number(req.query.lon)];
+  const near = typeof req.query.near === 'string' ? req.query.near.trim().slice(0, 80) : '';
   let area;
   try {
-    area = await resolveArea(lat !== null && lon !== null && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon }
-      : { location_text: typeof req.query.near === 'string' ? req.query.near.slice(0, 120) : null });
+    area = await resolveArea({ location_text: TOWN.test(near) ? near : null });
   } catch (err) {
     const code = err.toolError?.code;
     const gone = { LOCATION_REQUIRED: 400, LOCATION_NOT_FOUND: 404 }[code];
     return res.status(gone || 503).json({ error: gone ? 'Try a town and state, like Camas, WA, or a ZIP code.' : "We couldn't look that place up right now.", code: gone ? code : 'UNAVAILABLE' });
   }
+  // What somebody looks for is kept nowhere on the way.
+  res.set('Cache-Control', 'no-store');
+  if (req.query.only === 'place') return res.json({ area: area.label || near });
   try {
     const look = (on) => publicItemSearch.searchItems({
       lat: area.lat, lon: area.lon, orderableOnly: true, inStockOnly: true, pageSize: MAX_PAGE_SIZE, kinds: storefrontItems.PICKED_UP,
@@ -123,7 +129,6 @@ router.get('/items/to-pick-up', pickupLimiter, async (req, res) => {
     const { items, total } = await look(day);
     // Nothing for that day: the first day there is something, so that nobody has to try them all.
     const [next] = items.length || !day ? [] : (await look(null)).items.map((item) => item.ready_on).sort();
-    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
     return res.json({ area: area.label, day, items, total, next_day: next || null });
   } catch (err) {
     logger.error('Items to pick up error', { error: err.message });
