@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import app.pantopus.android.data.api.models.crewday.CrewDayOwnCostsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayResultDto
 import app.pantopus.android.data.api.models.crewday.CrewDayResultsDto
+import app.pantopus.android.data.api.models.crewday.CrewDaySeasonsDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
@@ -19,6 +20,8 @@ data class CrewDayResultsUi(
     val text: String,
     /** The day that was asked for isn't one of this crew's. */
     val missing: Boolean = false,
+    /** Null until read, and with an older server. */
+    val seasons: CrewDaySeasonsDto? = null,
 ) {
     fun with(day: CrewDayResultDto): CrewDayResultsUi =
         copy(days = if (days.any { it.id == day.id }) days.map { if (it.id == day.id) day else it } else listOf(day) + days)
@@ -46,6 +49,7 @@ class CrewDayResultsViewModel
         override val leavesWhenClosed: Boolean get() = true
 
         override suspend fun read(): NetworkResult<CrewDayResultsUi> {
+            readSeasons()
             val list =
                 when (val result = repository.results(businessId, null)) {
                     is NetworkResult.Success -> result.data
@@ -61,6 +65,13 @@ class CrewDayResultsViewModel
             }
         }
 
+        private var seasons: CrewDaySeasonsDto? = null
+
+        /** Beside the days, and never in their way: without an answer the page is the same but for them. */
+        private suspend fun readSeasons() {
+            seasons = (repository.seasons(businessId) as? NetworkResult.Success)?.data ?: seasons
+        }
+
         /** Earlier days that were opened stay; what is read again takes the place of what stood there. */
         private fun merged(
             list: CrewDayResultsDto,
@@ -71,7 +82,7 @@ class CrewDayResultsViewModel
             val read = listOfNotNull(one) + list.days
             val ids = read.map { it.id }.toSet()
             val days = read + before?.days.orEmpty().filter { it.id !in ids }
-            return CrewDayResultsUi(days, if (before == null) list.nextBefore else before.next, list.text, missing)
+            return CrewDayResultsUi(days, if (before == null) list.nextBefore else before.next, list.text, missing, seasons)
         }
 
         fun earlier() {
@@ -108,7 +119,11 @@ class CrewDayResultsViewModel
             val now = state.value.loaded ?: return
             step(key, notice) {
                 when (val result = call()) {
-                    is NetworkResult.Success -> NetworkResult.Success(now.with(result.data))
+                    is NetworkResult.Success -> {
+                        // What a day cost is in its season too.
+                        if (key == SAVE) readSeasons()
+                        NetworkResult.Success(now.with(result.data).copy(seasons = seasons))
+                    }
                     is NetworkResult.Failure -> result
                 }
             }
