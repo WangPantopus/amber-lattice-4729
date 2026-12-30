@@ -80,6 +80,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       if (rules.skipped(b)) return state('skipped', 'warn', `${crewName} will try again today`, 'They went on to the next home for now. Tell them when the gate is ready, and they send a new arrival time. Nothing is charged.', 'you');
       if (awaitingReport(b, day)) return reportState(crewName, state);
       if (b.missed_at) return state('missed', 'warn', b.cant_get_in_at ? `${crewName} couldn't get in` : `${crewName} didn't make it`, 'Nothing was charged. The crew can offer a new time, or you can cancel free.', 'crew');
+      if (lostHold(b, state)) return lostHold(b, state);
       if (b.hold_state === 'failed') return state('card_problem', 'warn', 'Your card needs attention', `The ${m(b.price_cents)} hold didn't go through. Update your card to keep your spot. Nothing was charged.`, 'you', b.hold_fix_by, 'Update your card by');
       if (rules.extraOpen(b)) return extraState(b, state);
       if (b.cant_get_in_at) return state('blocked', 'warn', `${crewName} can't get in`, 'Open the gate or tell them how to get in. If they can\'t, they\'ll offer you another time.', 'you');
@@ -92,6 +93,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       if (stopSeen(b)) return stopState(b, crewName, state);
       if (rules.extraOpen(b)) return extraState(b, state);
       if (b.started_at) return state('working', 'good', `${crewName} is working at your home`, 'You\'ll get photos and a summary when it\'s done.', 'crew');
+      if (lostHold(b, state)) return lostHold(b, state);
       if (b.cant_get_in_at) return state('blocked', 'warn', `${crewName} can't get in`, 'Open the gate or tell them how to get in. If they can\'t, they\'ll offer you another time.', 'you');
       if (awaitingReport(b, day)) return reportState(crewName, state);
       if (lateState(b, day, crewName, state)) return lateState(b, day, crewName, state);
@@ -123,6 +125,13 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
 /** The visit's hours ended an hour ago or more, nobody tapped Start, and nothing was reported: until midnight, nobody calls it missed. */
 const awaitingReport = (b, day) => rules.ON_ROUTE.includes(b.status) && Boolean(day.confirmed_at) && !b.started_at && !b.missed_at && !b.cant_get_in_at && !rules.skipped(b) && b.hold_state !== 'failed' && !rules.extraOpen(b)
   && rules.localInstant(b.service_date, b.window_end, day.timezone).plus({ hours: 1 }) <= DateTime.now();
+/** Before the work, its hold is lost: first the bank is asked whether anything of it stands, then the household confirms its card again. */
+function lostHold(b, state) {
+  if (b.hold_state === 'failed' && b.hold_failure === again.LOST) return state('card_problem', 'warn', 'Please confirm your card again', `We couldn't keep the hold of ${m(b.price_cents)} on ${cards.label(b)}. Nothing was charged. Confirm your card to keep your spot.`, 'you', b.hold_fix_by, 'Confirm your card by');
+  if (b.hold_state === 'placed' && again.lookedInto(b) && b.proposal.letting_go.lost) return state('confirmed', 'warn', 'We\'re looking into the hold on your card', `Something about the hold of ${m(b.price_cents)} on ${cards.label(b)} doesn't match, and Pantopus is looking into it. No other card is asked meanwhile. You don't have to do anything.`, null);
+  return b.hold_state === 'placed' && b.proposal?.letting_go?.lost ? checkingHold(b, state) : null;
+}
+const checkingHold = (b, state) => state('confirmed', 'info', 'We\'re checking the hold on your card', `We couldn't confirm the hold of ${m(b.price_cents)} on ${cards.label(b)}, so we're asking your bank. You don't have to do anything yet.`, null);
 /** A late crew, for its home: asked, or it can't come any more. Null when neither holds. For apps that show no questions of their own too. */
 function lateState(b, day, crewName, state) {
   const late = require('./late');
@@ -198,7 +207,7 @@ function householdActions(b, day, { near = false, taking = false, reserving = tr
   // At the truck, while its card is asked: nothing of a visit, for there is none.
   if (rules.asking(b)) return [...(b.hold_state === 'failed' ? [act('fix_card', 'Try another card', 'primary')] : []), leave];
   if (rules.ON_ROUTE.includes(b.status)) {
-    if (b.hold_state === 'failed') out.push(act('fix_card', 'Update my card', 'primary'));
+    if (b.hold_state === 'failed') out.push(act('fix_card', b.hold_failure === again.LOST ? 'Confirm my card' : 'Update my card', 'primary'));
     if (rules.extraOpen(b)) out.push(act('approve_extra', `Approve new total of ${m(b.extra.total_cents)}`, 'primary'), act('decline_extra', 'Keep the original'), ...(b.hold_state === 'failed' ? [] : [act('fix_card', 'Use another card', 'quiet')]));
     if (near && !b.started_at && !b.missed_at && !b.gate_ready_at) out.push(act('gate_ready', 'Gate is ready', b.cant_get_in_at ? 'primary' : 'secondary'));
     if (!b.started_at && !b.missed_at && !rules.extraOpen(b)) out.push(act('access', b.access_note ? 'Edit access instructions' : 'Add access instructions', b.access_note || out.some((a) => a.style === 'primary') ? 'secondary' : 'primary'));
@@ -231,6 +240,7 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true } =
     case 'booked':
       if (rules.stopped(b)) return state('needs_reply', 'Stopped', 'warn', stoppedLine(b, canEdit));
       if (b.missed_at) return state('needs_reply', b.cant_get_in_at ? 'Blocked' : 'Missed', 'warn', 'Offer a new time, or release this home.');
+      if (b.proposal?.letting_go?.lost) return state('waiting', 'Card is being checked', 'warn', `${again.lookedInto(b) ? 'Pantopus is looking into it.' : 'We\'re asking its bank.'} Go on to the next home meanwhile.`);
       if (b.hold_state === 'failed') return state('waiting', 'Card needs attention', 'warn', `Off the route. Fixes its card by ${at(b.hold_fix_by)}`, b.hold_fix_by);
       if (rules.extraOpen(b)) return state('ready', 'Deciding on extra', 'warn', `${b.extra.description}${money ? `, ${m(b.extra.amount_cents)}` : ''}. They have until ${rules.formatTime(rules.extraExpiresAt(b.extra), day.timezone)}.`, rules.extraExpiresAt(b.extra));
       if (rules.skipped(b)) return state('ready', 'Skipped for now', 'warn', 'At the end of today\'s route until there is a way in. The card hold stays.');
@@ -243,6 +253,7 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true } =
       return b.hold_state === 'placed' ? state('ready', b.gate_ready_at ? 'Gate is ready' : 'Ready', 'good', 'Card hold placed.') : state('reserved', 'Reserved', 'good', 'Card hold is placed 24 to 48 hours before.');
     case 'on_the_way':
       if (rules.stopped(b)) return state('needs_reply', 'Stopped', 'warn', stoppedLine(b, canEdit));
+      if (b.proposal?.letting_go?.lost) return state('waiting', 'Card is being checked', 'warn', `${again.lookedInto(b) ? 'Pantopus is looking into it.' : 'We\'re asking its bank.'} Go on to the next home meanwhile.`);
       if (b.hold_state === 'failed') return state('waiting', 'Card needs attention', 'warn', 'Off the route until it is fixed.', b.hold_fix_by);
       if (rules.extraOpen(b)) return state('ready', 'Deciding on extra', 'warn', `${b.extra.description}${money ? `, ${m(b.extra.amount_cents)}` : ''}. They have until ${rules.formatTime(rules.extraExpiresAt(b.extra), day.timezone)}.`, rules.extraExpiresAt(b.extra));
       if (b.started_at) return state('ready', 'Working', 'good', null);
