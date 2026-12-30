@@ -100,6 +100,7 @@ export interface CrewDayStatementHome {
 }
 /** The lines add up to `net` to the cent; nothing is added up by a client. What is taken off is negative. */
 export interface CrewDayStatement {
+  /** Why the crew's money takes longer than usual; null or left out when it doesn't. */ payout_note?: string | null;
   title: string; visit_text: string; state: { key: 'estimate' | 'waiting' | 'on_its_way' | 'paid_out' | 'delayed'; title: string; amount_cents: number; text: string }; lines: { key: string; label: string; amount_cents: number }[];
   tax: { amount_cents: number; text: string } | null; delayed: { amount_cents: number; text: string; homes: string[] } | null; /** Homes that haven't paid, in no line. */ open: { homes: number; amount_cents: number; text: string } | null; homes: CrewDayStatementHome[];
 }
@@ -355,10 +356,11 @@ export interface CrewDayHomePage extends CrewDayHome {
   thread: CrewDayThreadItem[]; request_photos: CrewDayPhoto[]; photos: CrewDayPhoto[]; summary: string | null; problem_photos: CrewDayPhoto[]; net_cents: number | null; included: string[]; can_message: boolean;
 }
 /** What of one home's total isn't the crew's, and why it is that much. */
-export interface CrewDayFee { basis: 'own' | 'pantopus'; fee_pct: number; fee_cents: number; /** The part that is the card's own fee, when the crew bears it. */ card_fee_cents: number; net_cents: number; text: string; /** It paid: no forecast any more. */ final: boolean }
+export interface CrewDayFee { basis: 'own' | 'pantopus'; fee_pct: number; /** Both together. */ fee_cents: number; /** What Pantopus takes, without the card's fee. Left out by a server that doesn't send it apart yet. */ commission_cents?: number; /** The card's own fee, when the crew bears it. */ card_fee_cents: number; net_cents: number; text: string; /** It paid: no forecast any more. */ final: boolean }
 export interface CrewDayMoney {
   /** One line for each rate its homes pay, adding up to the sums below. */ rates?: { basis: 'own' | 'pantopus'; fee_pct: number; text: string; homes: number; customer_total_cents: number; fee_cents: number; net_cents: number }[];
-  homes: number; /** One rate among them: true for all only without `fee_mixed`. */ fee_pct: number | null; /** Homes pay different rates. */ fee_mixed?: boolean; customer_total_cents: number; fee_cents: number; projected_net_cents: number; collected_cents: number; awaiting_payout_cents: number; paid_out_cents: number;
+  homes: number; /** One rate among them: true for all only without `fee_mixed`. */ fee_pct: number | null; /** Homes pay different rates. */ fee_mixed?: boolean; customer_total_cents: number; fee_cents: number;
+  /** The same sum apart: what Pantopus takes, and the card's fee where the crew bears it. Left out by an older server. */ commission_cents?: number; card_fee_cents?: number; projected_net_cents: number; collected_cents: number; awaiting_payout_cents: number; paid_out_cents: number;
   in_review_cents: number; paused_cents: number; refunded_cents: number; card_problem_cents: number; /** Homes whose work stopped: outside these sums until they have a price. */ stopped_homes?: number;
 }
 export interface CrewDayPriceInput { id?: string; label: string; price_cents: number | null; needs_look: boolean; usual_item_id?: string; usual_price_cents?: number }
@@ -371,7 +373,7 @@ export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add
   business_user_id: string; crew: CrewDayCrew | null; can_edit: boolean; on_route: boolean; editable_fields: string[]; center: { latitude: number; longitude: number }; radius_m: number;
   show_count: boolean; discoverable: boolean; minutes_per_home: number | null; busy: { start: string; end: string }[]; tax_rate_bp: number; /** The crew's own word that this work isn't taxed. */ not_taxed?: boolean; /** What was said of the tax, or that it still has to be. */ tax_text?: string; assigned_user_ids: string[];
   price_options: CrewDayPriceInput[]; add_ons: CrewDayPriceInput[]; money: CrewDayMoney | null; groups: { key: string; label: string; homes: CrewDayHome[] }[];
-  /** Left out by an older server. */ walk_ups?: CrewDayWalkUps | null; pilot?: CrewDayPilot | null;
+  /** Left out by an older server. */ walk_ups?: CrewDayWalkUps | null; pilot?: CrewDayPilot | null; /** That Pantopus keeps a note of who opened an address: said to everybody who may open one, before they do. */ address_note_text?: string | null;
   routes: { date: string; date_text: string; /** Null or left out where nobody said how long a home takes. */ time?: CrewDayRouteTime | null; stops: CrewDayHome[]; off_route: CrewDayHome[]; done: number; total: number }[];
   rain: (CrewDayDates & { accepted: number; waiting: number; declined: number }) | null;
   /** Whom a worker on the route calls. Null for anybody else, and without a number on the business's page. */ manager_phone?: CrewDayPhone | null;
@@ -541,6 +543,24 @@ export interface AdminCrewDayExposure {
   limits: { reserve_cents: number | null; max_outstanding_cents: number | null; contingency_cents: number | null; max_loss_cents: number | null } | null;
   outstanding_cents: number; loss_cents: number; state: 'open' | 'closed' | 'paused'; reasons: string[]; next_review: string | null;
 }
+/** One finished route as staff read it: whether it counts toward a crew's first three, and each reason. */
+export interface AdminCrewDayRoute {
+  day_id: string; title: string; service_date: string; date_text: string; counts: boolean; lines: { key: string; ok: boolean; text: string }[];
+  facts: { homes_done: number; homes_with_photos: number; late_starts: number; reports: number; refunds: number; refunded_cents: number; disputes: { open: number; won: number; lost: number } };
+}
+/** What staff wrote, and when somebody looks again. */
+export interface AdminCrewDayPayoutWord { why: string; next_review: string; at_text: string; by_user_id: string | null; decision?: 'faster' | 'seven_days' }
+/** When a crew is paid out, and why. `setbacks`: why it is back at seven days after a review. */
+export interface AdminCrewDayPayouts {
+  business_id: string; name: string | null; wait_days: number; wait_text: string; routes_counted: number; routes_needed: number; needs_review: boolean; can_go_faster: boolean; /** Why 48 hours can't be decided now. */ faster_blocked_text?: string | null; setbacks: string[];
+  /** Open ones: someone hurt, not safe, something damaged, the wrong home, or nobody came. */ serious_cases?: { booking_id: string; day_id: string; case_no: string; text: string }[];
+  review: AdminCrewDayPayoutWord | null; hold: AdminCrewDayPayoutWord | null; routes: AdminCrewDayRoute[];
+}
+const payoutsOf = (businessId: string) => `${admin}/payouts/${id(businessId)}`;
+export const adminPayouts = () => get<{ crews: AdminCrewDayPayouts[] }>(`${admin}/payouts`);
+export const adminCrewPayouts = (businessId: string) => get<{ crew: AdminCrewDayPayouts }>(payoutsOf(businessId));
+export const adminPayoutReview = (businessId: string, data: { decision: string; why: string; next_review: string }) => post<{ crew: AdminCrewDayPayouts }>(`${payoutsOf(businessId)}/review`, data);
+export const adminPayoutHold = (businessId: string, data: { on: boolean; why: string; next_review?: string }) => post<{ crew: AdminCrewDayPayouts }>(`${payoutsOf(businessId)}/hold`, data);
 export const adminExposure = () => get<AdminCrewDayExposure>(`${admin}/exposure`);
 export const adminExposureReview = (data: Record<string, string>) => post<AdminCrewDayExposure>(`${admin}/exposure/review`, data);
 export const adminDay = (dayId: string) => get<AdminCrewDayDetail>(`${admin}/${id(dayId)}`);

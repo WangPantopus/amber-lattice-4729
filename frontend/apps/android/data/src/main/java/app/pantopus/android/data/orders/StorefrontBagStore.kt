@@ -214,7 +214,8 @@ class StorefrontBagStore
          */
         private val writes = MutableStateFlow(0)
 
-        private fun accountId(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
+        /** Who is signed in now; null while nobody is. */
+        fun accountId(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
 
         private fun keyOf(
             accountId: String,
@@ -239,8 +240,17 @@ class StorefrontBagStore
             businessId: String,
             change: (StorefrontBag) -> StorefrontBag,
         ) {
-            val account = accountId() ?: return
-            val key = keyOf(account, businessId)
+            accountId()?.let { updateFor(it, businessId, change) }
+        }
+
+        /** Changes the bag only while [owner] is still the one signed in. False when they aren't: nothing was changed. */
+        suspend fun updateFor(
+            owner: String,
+            businessId: String,
+            change: (StorefrontBag) -> StorefrontBag,
+        ): Boolean {
+            if (accountId() != owner) return false
+            val key = keyOf(owner, businessId)
             runCatching {
                 context.storefrontBags.edit { prefs ->
                     val next = change(read(prefs[key]))
@@ -252,6 +262,7 @@ class StorefrontBagStore
                 }
             }
             writes.update { it + 1 }
+            return true
         }
 
         suspend fun clear(businessId: String) = update(businessId) { StorefrontBag() }

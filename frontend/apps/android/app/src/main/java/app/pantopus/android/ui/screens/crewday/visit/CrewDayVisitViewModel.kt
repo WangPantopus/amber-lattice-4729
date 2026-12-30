@@ -3,10 +3,15 @@ package app.pantopus.android.ui.screens.crewday.visit
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayApproveDto
+import app.pantopus.android.data.api.models.crewday.CrewDayAskAnswerBody
+import app.pantopus.android.data.api.models.crewday.CrewDayAskDateBody
+import app.pantopus.android.data.api.models.crewday.CrewDayAskDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
+import app.pantopus.android.data.api.models.crewday.CrewDayChargeOkDto
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
+import app.pantopus.android.data.api.models.crewday.CrewDayNamedDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPayDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
@@ -109,6 +114,7 @@ class CrewDayVisitViewModel
         override fun onCleared() {
             reportPhotos.clear()
             pricePhotos.clear()
+            askPhotos.clear()
             super.onCleared()
         }
 
@@ -195,6 +201,50 @@ class CrewDayVisitViewModel
             val proposal = visit?.proposal ?: return
             step(NO_DATE) { repository.pickDate(id, proposal.id, "cancel") }
         }
+
+        // ── What was asked as a step of its own ──
+
+        /** One more photo for the crew's price; it goes with the answer, not before. */
+        val askPhotos = CrewDayPhotoTray(viewModelScope, kept, "crewDay.ask.photos", PRICE_PHOTOS) { repository.uploadPhoto(id, it, false) }
+
+        private val _askCard = MutableStateFlow(false)
+
+        /** The card wasn't good for the new day; another one can be, and the same answer after it. */
+        val askCard: StateFlow<Boolean> = _askCard.asStateFlow()
+
+        /** [answer]: `share`, `no`, or `yes` for exactly the sum and the card that stood beside it. */
+        fun answerAsk(
+            ask: CrewDayAskDto,
+            answer: String,
+        ) = step("$ASK$answer") {
+            val body = CrewDayAskAnswerBody(ask.id, answer, cardOk = ask.card?.takeIf { answer == "yes" }?.yes())
+            repository.answerAsk(id, body).also {
+                _askCard.value = (it as? NetworkResult.Failure)?.error?.crewDayCode == CARD_DECLINED
+            }
+        }
+
+        /** [keep]: the photos already there that stay; the server wants the whole list. */
+        fun sendAskedPhoto(
+            ask: CrewDayAskDto,
+            keep: List<String>,
+        ) = step(ASK_PHOTO, "Sent to the crew.") {
+            repository.answerAsk(id, CrewDayAskAnswerBody(ask.id, "photo", keep + askPhotos.paths)).also {
+                if (it is NetworkResult.Success) askPhotos.clear()
+            }
+        }
+
+        fun askDate(
+            dates: List<CrewDayNamedDateBody>,
+            note: String,
+        ) {
+            val shown = visit?.canAskDate ?: return
+            val yes = CrewDayChargeOkDto(shown.totalCents, shown.cardLast4).takeIf { shown.cardText.isNotBlank() }
+            step(ASK_DATE, "Sent. Your visit stays until they agree.") {
+                repository.askDate(id, CrewDayAskDateBody(dates, note.trim().ifEmpty { null }, yes))
+            }
+        }
+
+        fun endAsk(ask: CrewDayAskDto) = step("${ASK}end") { repository.endAsk(id, ask.id) }
 
         private val _extraCard = MutableStateFlow(false)
 
@@ -455,6 +505,9 @@ class CrewDayVisitViewModel
             const val HOME_SAVE = "home_save"
             const val SETTLE = "settle_"
             const val PAY = "pay"
+            const val ASK = "ask_"
+            const val ASK_PHOTO = "ask_photo"
+            const val ASK_DATE = "ask_date"
             const val ACCEPT = "accept"
             const val HELP = "help"
             const val PRICE_PHOTOS = 3
@@ -464,6 +517,7 @@ class CrewDayVisitViewModel
             private const val TOTAL = "crewDay.card.total"
             private const val EXTRA = "crewDay.card.extra"
             private const val MAY_ARRANGE = "crewDay.card.mayArrange"
+            private const val CARD_DECLINED = "CARD_DECLINED"
             private const val EXTRA_CARD_FAILED = "EXTRA_CARD_FAILED"
             private const val AT_BANK = "crewDay.card.atBank"
             private const val QUOTE_CHANGED = "QUOTE_CHANGED"

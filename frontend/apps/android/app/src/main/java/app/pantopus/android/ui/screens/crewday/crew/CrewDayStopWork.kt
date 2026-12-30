@@ -21,6 +21,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPhoneDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.crewday.CrewDayKeptStop
+import app.pantopus.android.data.crewday.CrewDayMorningHome
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
@@ -75,7 +76,7 @@ private fun Context.dial(number: String) {
     runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))) }
 }
 
-private fun Context.dial911() = dial("911")
+internal fun Context.dial911() = dial("911")
 
 /** The crew's manager, under 911 and never in its place; nothing where the server gave no number. */
 @Composable
@@ -101,53 +102,76 @@ internal fun StopWorkSheet(
     onClose: () -> Unit,
 ) {
     when (step) {
-        STOP -> StopSheet(home, viewModel, onClose)
+        STOP -> {
+            val started = home.startedText != null
+            val choices = StopReason.entries.filter { it.early || started }.map { it.choice() }
+            StopSheet(home.address?.line ?: home.label, started, choices, home.managerPhone, viewModel::stopWork, onClose)
+        }
         STOP_REPORT -> WhatWasDoneSheet(home, viewModel, working, problem, onClose)
         DAMAGE -> DamageSheet(viewModel, working, problem, onClose)
     }
 }
 
+/** A reason as it stands in the sheet. */
+internal data class StopChoice(
+    val key: String,
+    val title: String,
+    val detail: String? = null,
+    val icon: PantopusIcon = PantopusIcon.MoreHorizontal,
+)
+
+private fun StopReason.choice() = StopChoice(key, title, detail, icon)
+
+/** The reasons this home may be stopped for without a read of today, in the words used with signal; a new one in the server's. */
+internal fun CrewDayMorningHome.stopChoices(): List<StopChoice> =
+    onDay.stop.filter { it.beforeStart || started }.map { reason ->
+        StopReason.entries.firstOrNull { it.key == reason.key }?.choice() ?: StopChoice(reason.key, reason.text)
+    }
+
 @Composable
-private fun StopSheet(
-    home: CrewDayHomeDto,
-    viewModel: CrewDayHomeViewModel,
+@Suppress("LongParameterList")
+internal fun StopSheet(
+    place: String,
+    started: Boolean,
+    choices: List<StopChoice>,
+    manager: CrewDayPhoneDto?,
+    onStop: (key: String, title: String, note: String) -> Unit,
     onClose: () -> Unit,
 ) {
-    val started = home.startedText != null
-    var picked by rememberSaveable { mutableStateOf<StopReason?>(null) }
+    var picked by rememberSaveable { mutableStateOf<String?>(null) }
     var note by rememberSaveable { mutableStateOf("") }
-    val reason = picked
+    val reason = choices.firstOrNull { it.key == picked }
     CrewDaySheet(
         reason?.title ?: if (started) "Stop work" else "What's the problem?",
         onClose,
         "crewDay.stopSheet",
-        subhead = home.address?.line ?: home.label,
+        subhead = place,
         foot =
             reason?.let {
                 {
                     CrewDayButton(
-                        if (it == StopReason.Hurt) "Tell Pantopus and my manager" else "Stop and tell them",
-                        { viewModel.stopWork(it.key, it.title, note) },
+                        if (it.key == HURT) "Tell Pantopus and my manager" else "Stop and tell them",
+                        { onStop(it.key, it.title, note) },
                         Modifier.testTag("crewDay.stop.send"),
-                        if (it == StopReason.Hurt) CrewDayButtonStyle.Secondary else CrewDayButtonStyle.Danger,
+                        if (it.key == HURT) CrewDayButtonStyle.Secondary else CrewDayButtonStyle.Danger,
                     )
                     CrewDayButton("Another reason", { picked = null }, style = CrewDayButtonStyle.Quiet)
                 }
             },
     ) {
-        Emergency(large = reason == StopReason.Hurt)
-        CallManager(home.managerPhone)
-        when (reason) {
+        Emergency(large = reason?.key == HURT)
+        CallManager(manager)
+        when (reason?.key) {
             null -> {
                 Column {
-                    StopReason.entries.filter { it.early || started }.forEach {
-                        CrewDayLinkRow(it.icon, it.title, { picked = it }, Modifier.testTag("crewDay.stop.${it.key}"), it.detail)
+                    choices.forEach {
+                        CrewDayLinkRow(it.icon, it.title, { picked = it.key }, Modifier.testTag("crewDay.stop.${it.key}"), it.detail)
                     }
                 }
                 CrewDayQuiet("Stopping pauses the payment for this home. You can always stop.")
             }
-            StopReason.Hurt -> CrewDayQuiet("No forms now. Don't move anyone who is badly hurt.")
-            StopReason.WrongHome -> WrongHome(started)
+            HURT -> CrewDayQuiet("No forms now. Don't move anyone who is badly hurt.")
+            WRONG_HOME -> WrongHome(started)
             else -> {
                 CrewDayField(
                     "What happened? (optional)",

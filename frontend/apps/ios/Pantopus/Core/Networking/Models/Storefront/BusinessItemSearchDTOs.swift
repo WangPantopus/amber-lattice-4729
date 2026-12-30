@@ -80,6 +80,10 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
         public let description: String?
         public let imageURL: String?
         public let canAskQuote: Bool
+        /// The shop counted it by hand a while ago, and it may have run out since.
+        public let stockUnsure: Bool
+        /// Searched with a time ("quiche by 5 pm"): when it can be picked up, in words.
+        public let readyText: String?
         public let business: Business
 
         public var id: String {
@@ -90,6 +94,8 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
             case description, business
             case imageURL = "image_url"
             case canAskQuote = "can_ask_quote"
+            case stockUnsure = "stock_unsure"
+            case readyText = "ready_text"
         }
 
         public init(from decoder: any Decoder) throws {
@@ -98,6 +104,8 @@ public struct BusinessItemSearchResponse: Decodable, Sendable, Hashable {
             description = c.lenient(String.self, forKey: .description)
             imageURL = c.lenient(String.self, forKey: .imageURL)
             canAskQuote = c.lenient(Bool.self, forKey: .canAskQuote) ?? false
+            stockUnsure = c.lenient(Bool.self, forKey: .stockUnsure) ?? false
+            readyText = c.lenient(String.self, forKey: .readyText)
             business = try c.decode(Business.self, forKey: .business)
         }
     }

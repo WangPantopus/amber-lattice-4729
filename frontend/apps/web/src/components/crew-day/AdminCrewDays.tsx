@@ -11,6 +11,7 @@ import { toast } from '@/components/ui/toast-store';
 import { Busy, Card, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, dollars, inputClass, primaryButton, quietButton, secondaryButton } from './parts';
 import { CaseFacts, CaseHistory, OfferBody } from './Case';
 import Exposure from './AdminExposure';
+import PayoutsLink from './AdminPayouts';
 import { Stopped } from './crew/Stop';
 import DayForm, { blankForm } from './crew/DayForm';
 
@@ -224,6 +225,7 @@ export default function AdminCrewDays() {
           <div>{queue && <QueueList queue={queue} />}</div>
           <div className="space-y-4">
             <Exposure />
+            <PayoutsLink />
             <h3 className="text-base font-bold text-app-text">The pilot so far</h3>
             <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">{NUMBERS.map(([key, label, kind]) => <div key={key} className="rounded-xl border border-app-border bg-app-surface p-3"><dt className="text-xs leading-4 text-app-text-secondary">{label}</dt><dd className="mt-0.5 text-lg font-bold tabular-nums text-app-text">{kind === 'money' ? formatCents(list.summary[key]) : kind === 'min' ? `${list.summary[key]} min` : list.summary[key]}</dd></div>)}</dl>
           </div>
@@ -259,7 +261,7 @@ export function AdminCrewDay({ dayId }: { dayId: string }) {
           ...day.price_options.map((o) => ({ label: o.label, value: o.needs_look ? 'Private quote' : dollars(o.price_cents ?? 0) })), ...day.add_ons.map((o) => ({ label: `Extra: ${o.label}`, value: o.needs_look ? 'Private quote' : dollars(o.price_cents ?? 0) })), { label: 'Included', value: day.included.join('; ') || 'Nothing listed' }, { label: 'Before the visit', value: day.prep_note || 'Nothing' }]} />
       </Card>
       {day.status === 'pending_review' && <Card title="Open this day?"><div className="space-y-3"><Field label="Note to the crew" hint="Needed when you ask for changes.">{(p) => <TextArea {...p} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />}</Field><Problem>{problem}</Problem><div className="flex gap-2.5"><button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void run('yes', () => crewDays.adminReview(day.id, true, note.trim()))}><Busy on={busy === 'yes'}>Approve and open</Busy></button><button type="button" className={secondaryButton} disabled={Boolean(busy) || !note.trim()} onClick={() => void run('no', () => crewDays.adminReview(day.id, false, note.trim()))}><Busy on={busy === 'no'}>Ask for changes</Busy></button></div></div></Card>}
-      <Card title="Money"><Rows rows={([['Homes pay', money.customer_total_cents], ['Pantopus fee', money.fee_cents], ['Projected to the crew', money.projected_net_cents], ['Collected', money.collected_cents], ['Awaiting payout', money.awaiting_payout_cents], ['Paid out', money.paid_out_cents], ['Refunded', money.refunded_cents]] as const).map(([label, cents]) => ({ label, value: formatCents(cents) }))} /></Card>
+      <Card title="Money"><Rows rows={([['Homes pay', money.customer_total_cents], ...(money.commission_cents === undefined || money.card_fee_cents === undefined ? [['Pantopus fee and card fees', money.fee_cents]] : [['Pantopus fee', money.commission_cents], ['Card fees the crew pays', money.card_fee_cents]]) as [string, number][], ['Projected to the crew', money.projected_net_cents], ['Collected', money.collected_cents], ['Awaiting payout', money.awaiting_payout_cents], ['Paid out', money.paid_out_cents], ['Refunded', money.refunded_cents]] as const).map(([label, cents]) => ({ label, value: formatCents(cents) }))} /></Card>
       <Card title="Pilot notes"><form className="space-y-3" onSubmit={(e) => { e.preventDefault(); setBusy('pilot'); crewDays.adminPilot(day.id, { travel_minutes_saved: Number(pilot.travel_minutes_saved || 0), support_minutes: Number(pilot.support_minutes || 0), outreach_minutes: Number(pilot.outreach_minutes || 0), note: pilot.note || '' }).then(() => toast.success('Saved.')).catch((error) => toast.error(apiError(error).message)).finally(() => setBusy('')); }}>
         <div className="grid gap-3 sm:grid-cols-3">{([['travel_minutes_saved', 'Crew travel saved, min'], ['support_minutes', 'Support, min'], ['outreach_minutes', 'Outreach, min']] as const).map(([key, label]) => <Field key={key} label={label}>{(p) => <TextInput {...p} type="number" min={0} value={pilot[key] ?? ''} onChange={(e) => setPilot({ ...pilot, [key]: e.target.value })} />}</Field>)}</div>
         <Field label="What the crew said">{(p) => <TextArea {...p} rows={2} maxLength={1000} value={pilot.note ?? ''} onChange={(e) => setPilot({ ...pilot, note: e.target.value })} />}</Field><button type="submit" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy)}>Save notes</button></form></Card>
@@ -295,7 +297,7 @@ export function PrepareCrewDay({ requestId = null }: { requestId?: string | null
       <div><h1 className="text-2xl font-bold text-app-text">Set up a day for a crew</h1><p className="mt-1 text-sm leading-5 text-app-text-secondary">For a verified crew. It checks the date, homes, scope, price and fee, and nobody can open the link until it says yes.</p></div>
       {place && <Card title="For a street that asked"><Rows rows={[{ label: 'Work', value: request.service_label }, { label: 'Street', value: `${place.street_label}, ${place.city}` }, { label: 'When', value: request.months_text }]} /><p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">Once the crew says yes, this answers the request and its homes get their invitation.</p></Card>}
       <Card><Field label="The crew's business username">{(p) => <TextInput {...p} autoCapitalize="none" value={crew} onChange={(e) => setCrew(e.target.value)} placeholder="mikes_gutters" />}</Field></Card>
-      <DayForm businessId="" pantopus start={{ ...blankForm(service, service === 'gutter_cleaning' ? gutters : []), ...where }} editable={place ? OF_ITS_OWN : null} list={{ services, usual_prices: [], fee_pct: 15, limits: { capacity: 8, horizon_days: 30, decide_before_hours: 48 } }} submitLabel="Send to the crew"
+      <DayForm businessId="" pantopus start={{ ...blankForm(service, service === 'gutter_cleaning' ? gutters : []), ...where }} editable={place ? OF_ITS_OWN : null} list={{ services, usual_prices: [], fee_pct: null, limits: { capacity: 8, horizon_days: 30, decide_before_hours: 48 } }} submitLabel="Send to the crew"
         onSubmit={async (form) => { const { id } = await crewDays.adminPrepare({ ...form, crew: crew.trim(), ...(requestId ? { request_id: requestId } : {}) }); router.replace(`/app/admin/crew-days/d/${id}`); }} />
     </div>
   );

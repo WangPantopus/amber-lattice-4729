@@ -114,7 +114,6 @@ import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontIte
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontMenu
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontMenuPlace
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontOpening
-import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPrefill
 import app.pantopus.android.ui.screens.business_profile.storefront.SuggestedStep
 import app.pantopus.android.ui.screens.business_profile.storefront.placeFor
 import app.pantopus.android.ui.screens.business_profile.storefront.placeOf
@@ -159,6 +158,7 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -222,6 +222,10 @@ fun BusinessProfileScreen(
     // Pantopus suggested ordering here: a bag started on this visit says so.
     val orderWayIn = if (opening.suggested == null) viewModel.wayIn else StorefrontBag.SUGGESTED
     var asksToReplace by rememberSaveable { mutableStateOf(false) }
+    var linkMissing by rememberSaveable { mutableStateOf<String?>(null) }
+    var replacing by remember { mutableStateOf<Job?>(null) }
+    // Whoever opened the link: what it brings never goes into somebody else's bag.
+    var linkOwner by rememberSaveable { mutableStateOf<String?>(null) }
     // The page's own: the question's would end with it, and "Replace" with nothing done.
     val scope = rememberCoroutineScope()
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -283,10 +287,27 @@ fun BusinessProfileScreen(
 
     suspend fun opensBag(businessId: String) = opening.bag && (opening.offerDeliveryId != null || bagViewModel.hasItems(businessId))
 
+    /** The link's bag goes in, as the shop sells it now: once, for the same person and at the same shop. False when it couldn't. */
+    suspend fun takesLink(businessId: String): Boolean {
+        val shown = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.takeIf { it.businessId == businessId }
+        val step = shown?.storefront?.suggestedStep(opening) as? SuggestedStep.Bag
+        val place = shown?.storefront?.placeOf(opening.suggested)
+        val took = step != null && bagViewModel.takeSuggested(businessId, step, place, orderWayIn, linkOwner)
+        if (took) {
+            askedPickupAt = opening.pickupAt
+            linkMissing = step?.missing
+        } else {
+            viewModel.showToast("That didn't go in your bag. Open the link again.")
+        }
+        return took
+    }
+
     // What the link, coupon, Moment or "Order again" asked for, once the page has something to order.
-    LaunchedEffect(loadedId, storefront != null) {
+    LaunchedEffect(loadedId, storefront != null, storefront?.isUnread) {
         val loaded = (state as? BusinessProfileUiState.Loaded)?.content ?: return@LaunchedEffect
         if (opened || opening.marksItem || loaded.viewerOnTeam) return@LaunchedEffect
+        // Before anything is waited for: somebody else may sign in while the shop's stock is still unread.
+        linkOwner = linkOwner ?: bagViewModel.account
         if (loaded.storefront == null) {
             // One service found by name, at a business that takes no orders: its services, not the top of the page.
             if (opening.suggested != null) {
@@ -300,8 +321,10 @@ fun BusinessProfileScreen(
             menu.show(menuView)
             return@LaunchedEffect
         }
+        // It waits until it is known what can be ordered: the page says that it isn't, with "Try again".
+        if (opening.bringsOrder && loaded.storefront.isUnread) return@LaunchedEffect
         // Something further down a long catalog is read first: turned meanwhile, the phone starts over.
-        val knowsMenu = opening.suggested == null || viewModel.findFurther(opening.wantedIds())
+        val knowsMenu = !opening.bringsOrder || viewModel.findFurther(opening.wantedIds())
         opened = true
         if (!knowsMenu) {
             viewModel.showToast("We couldn't check the menu just now. Try again in a moment.")
@@ -309,19 +332,18 @@ fun BusinessProfileScreen(
             menu.show(menuView)
             return@LaunchedEffect
         }
-        if (opening.suggested != null) {
+        if (opening.bringsOrder) {
             val sold = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.storefront ?: loaded.storefront
             val step = sold.suggestedStep(opening)
-            step.missing?.let(viewModel::showToast)
+            // With a bag it is said in the bag, which covers the page.
+            if (step !is SuggestedStep.Bag) step.missing?.let(viewModel::showToast)
             when (step) {
                 is SuggestedStep.Menu -> Unit
                 is SuggestedStep.Choose -> choosing = step.item.id
                 is SuggestedStep.Bag -> {
                     val mine = bagViewModel.current(loaded.businessId)
                     if (mine.isEmpty || mine.holdsJust(step.lines)) {
-                        bagViewModel.takeSuggested(loaded.businessId, step, sold.placeOf(opening.suggested))
-                        askedPickupAt = opening.pickupAt
-                        showsBag = true
+                        showsBag = takesLink(loaded.businessId)
                     } else {
                         asksToReplace = true
                     }
@@ -333,14 +355,8 @@ fun BusinessProfileScreen(
         }
         val item = loaded.storefront.item(opening.itemId)
         if (item?.inStock == false) viewModel.showToast("${item.name} is sold out right now.")
-        val handed = StorefrontPrefill.lines(opening.prefill, loaded.storefront.items)
-        // Filling the bag makes it anew, so a coupon that came with the same link goes on after it.
-        if (handed.isNotEmpty()) bagViewModel.fill(loaded.businessId, handed, viewModel.wayIn)
         opening.offerDeliveryId?.let { bagViewModel.useCoupon(it, BusinessBeaconSource.MailCoupon.key) }
-        if (handed.isNotEmpty()) {
-            askedPickupAt = opening.pickupAt
-            showsBag = true
-        } else if (item?.canAdd == true) {
+        if (item?.canAdd == true) {
             choosing = item.id
         } else if ((opening.itemId == null || item != null) && opensBag(loaded.businessId)) {
             // An item that isn't on the page comes before the bag, which waits until it is known.
@@ -648,18 +664,18 @@ fun BusinessProfileScreen(
                     bag = bag,
                     businessName = loaded.header.displayName,
                     onReplace = {
-                        asksToReplace = false
-                        scope.launch {
-                            if (!viewModel.findFurther(opening.wantedIds())) {
-                                viewModel.showToast("We couldn't check the menu just now. Try again in a moment.")
-                                return@launch
-                            }
-                            val sold = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.storefront ?: storefront
-                            (sold.suggestedStep(opening) as? SuggestedStep.Bag)?.let {
-                                bagViewModel.takeSuggested(loaded.businessId, it, sold.placeOf(opening.suggested))
-                                askedPickupAt = opening.pickupAt
-                            }
-                            showsBag = true
+                        // The question goes once it is done: turned meanwhile, the phone asks again. A second tap does nothing.
+                        if (replacing?.isActive != true) {
+                            replacing =
+                                scope.launch {
+                                    val knowsMenu = viewModel.findFurther(opening.wantedIds())
+                                    if (knowsMenu) {
+                                        showsBag = takesLink(loaded.businessId)
+                                    } else {
+                                        viewModel.showToast("We couldn't check the menu just now. Try again in a moment.")
+                                    }
+                                    asksToReplace = false
+                                }
                         }
                     },
                     onKeep = {
@@ -677,8 +693,10 @@ fun BusinessProfileScreen(
                 onClose = {
                     showsBag = false
                     askedPickupAt = null
+                    linkMissing = null
                 },
                 pickupAt = askedPickupAt,
+                missing = linkMissing,
                 onPlaced = onOpenOrder,
                 onVerify = {
                     showsBag = false

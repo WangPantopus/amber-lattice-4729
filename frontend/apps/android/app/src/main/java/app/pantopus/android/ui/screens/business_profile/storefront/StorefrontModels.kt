@@ -157,7 +157,10 @@ data class StorefrontOpening(
     val pickupAt: String? = null,
     /** Pantopus suggested ordering here ([SuggestedOrder]). */
     val suggested: SuggestedOrder? = null,
-)
+) {
+    /** It says what to order, so it asks before it takes the place of a bag that was there. */
+    val bringsOrder: Boolean get() = suggested != null || prefill != null
+}
 
 /** A business's page as a place to order from; null on a business that takes no orders, whose page stays as it was. */
 data class StorefrontContent(

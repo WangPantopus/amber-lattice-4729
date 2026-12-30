@@ -6,6 +6,7 @@ import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import { apiError, formatCents } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
+import { day, dayOf, isKept, nextReview, today, tomorrow, useKept } from './adminWords';
 import { Busy, Card, Chip, Field, Problem, Rows, StateCard, TextArea, TextInput, primaryButton, quietButton, secondaryButton, toFirstMissing } from './parts';
 
 type Now = crewDays.AdminCrewDayExposure;
@@ -17,14 +18,7 @@ const isFull = (now: Now): now is Full => Boolean(now.funding && now.counted && 
 const set = (cents: number | null | undefined) => (cents === null || cents === undefined ? 'Not set' : formatCents(cents));
 const outOf = (limit: number | null | undefined) => (limit === null || limit === undefined ? ', no limit set' : ` of ${formatCents(limit)}`);
 const against = (cents: number, limit: number | null | undefined) => `${formatCents(cents)}${outOf(limit)}`;
-/** A date without a time, as it is written. */
-const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 const moment = (at: string) => new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-// The pilot's days are the ones of the street, wherever staff read this.
-const ZONE = 'America/Los_Angeles';
-const dayOf = (at: string) => new Date(at).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: ZONE });
-const today = () => new Date().toLocaleDateString('en-CA', { timeZone: ZONE });
-const nextReview = (iso: string | null) => (!iso ? 'No date set' : iso < today() ? `Was due ${day(iso)}` : day(iso));
 
 /** The largest charge that still fits, or null when none does. The server refuses whatever is larger. */
 const largest = (now: Now) => { const left = (now.room_cents ?? 0) - (now.extra_cents ?? 0); return now.state === 'open' && left > 0 ? left : null; };
@@ -106,22 +100,20 @@ function Counted({ one, lost = false }: { one: crewDays.AdminCrewDayCounted; /**
 const DRAFT = 'crew-day-exposure-review';
 /** After a stop: what happened, what changes, what was decided and when to look again. It is written down with today's sums, and opens nothing. */
 function ReviewForm({ now, focus, onWritten }: { now: Full; /** Opened by a tap: the first question is next. */ focus: boolean; onWritten: (now: Now) => void }) {
-  // Kept in this tab until it is written down: looking up the charge leaves this page.
-  const [said, setSaid] = useState<Record<string, string>>(() => { try { return JSON.parse(window.sessionStorage.getItem(DRAFT) || '{}'); } catch { return {}; } });
-  useEffect(() => { try { if (Object.values(said).some(Boolean)) window.sessionStorage.setItem(DRAFT, JSON.stringify(said)); else window.sessionStorage.removeItem(DRAFT); } catch { /* It still works on this page. */ } }, [said]);
+  // Looking up the charge leaves this page.
+  const [said, setSaid, forget] = useKept(DRAFT);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ text: string; field?: string } | null>(null);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => { if (focus) form.current?.querySelector('textarea')?.focus(); }, [focus]);
   const send = async () => {
     if (busy) return;
-    if (said.next_review && said.next_review < today()) { setProblem({ text: '', field: 'next_review' }); toFirstMissing(form.current); return; }
+    if (said.next_review && said.next_review <= today()) { setProblem({ text: '', field: 'next_review' }); toFirstMissing(form.current); return; }
     setBusy(true);
     setProblem(null);
     try {
       const next = await crewDays.adminExposureReview(said);
-      setSaid({});
-      try { window.sessionStorage.removeItem(DRAFT); } catch { /* Nothing was kept. */ }
+      forget();
       toast.success('The review is written down.');
       onWritten(next);
     } catch (error) {
@@ -135,8 +127,8 @@ function ReviewForm({ now, focus, onWritten }: { now: Full; /** Opened by a tap:
   return (
     <form ref={form} noValidate className="space-y-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
       {Object.entries(now.review_fields).map(([key, question]) => (
-        <Field key={key} label={question} hint={key === 'next_review' ? undefined : 'Up to 2,000 characters.'} error={key === 'next_review' && problem?.field === key ? 'Pick today or a later date.' : wrong(key)}>{(p) => (key === 'next_review'
-          ? <TextInput {...p} type="date" min={today()} value={said[key] ?? ''} disabled={busy} onChange={(e) => setSaid({ ...said, [key]: e.target.value })} />
+        <Field key={key} label={question} hint={key === 'next_review' ? undefined : 'Up to 2,000 characters.'} error={key === 'next_review' && problem?.field === key ? 'Pick a day after today.' : wrong(key)}>{(p) => (key === 'next_review'
+          ? <TextInput {...p} type="date" min={tomorrow()} value={said[key] ?? ''} disabled={busy} onChange={(e) => setSaid({ ...said, [key]: e.target.value })} />
           : <TextArea {...p} rows={3} maxLength={2000} value={said[key] ?? ''} disabled={busy} onChange={(e) => setSaid({ ...said, [key]: e.target.value })} />)}</Field>
       ))}
       <p className="text-sm leading-5 text-app-text-secondary">Written down with it: {formatCents(now.outstanding_cents)} at risk, {formatCents(now.loss_cents)} lost, {formatCents(now.funding.cents)} set aside. Leave out names and addresses.</p>
@@ -155,7 +147,7 @@ export function ExposurePage() {
   const [all, setAll] = useState(false);
   // A review begun before is there again.
   const [writing, setWriting] = useState<false | 'again' | 'tapped'>(false);
-  useEffect(() => { try { if (window.sessionStorage.getItem(DRAFT)) setWriting('again'); } catch { /* Nothing was kept. */ } }, []);
+  useEffect(() => { if (isKept(DRAFT)) setWriting('again'); }, []);
   const back = <Link href="/app/admin/crew-days" className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />Street days</Link>;
   if (!now) return <div className="mx-auto max-w-5xl space-y-4 px-4 py-4">{back}{problem ? <><Problem>{problem}</Problem><button type="button" className={`${secondaryButton} !w-auto`} onClick={() => void load()}>Try again</button></> : <p role="status" className="text-sm text-app-text-secondary">Reading what is at risk…</p>}</div>;
   if (!isFull(now)) return <div className="mx-auto max-w-5xl space-y-4 px-4 py-4">{back}<Exposure /></div>;
