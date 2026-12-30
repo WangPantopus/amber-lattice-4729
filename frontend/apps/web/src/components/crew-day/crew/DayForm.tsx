@@ -313,6 +313,8 @@ export default function DayForm({ businessId, start: given, list, editable = nul
                 usualHomes.current = own.capacity;
                 if (form.service_date && fits !== null) own.capacity = Math.max(1, Math.min(fits, own.capacity));
               }
+              // A trip that needs three homes has room for three.
+              if (own.commitment === 'conditional') own.capacity = Math.max(own.min_homes ?? 2, own.capacity);
               setTax(own.tax_rate_bp ? String(own.tax_rate_bp / 100) : '');
               set(own);
               return;
