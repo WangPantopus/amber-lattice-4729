@@ -3040,11 +3040,12 @@ router.get('/saved', verifyToken, async (req, res) => {
 
 /**
  * GET /api/gigs/rebookable
- * Returns user's completed gigs that can be rebooked (same worker, same task type).
+ * Suggested past helpers only. A receipt grants no permission to invite or pay.
  * Deduplicates by worker + category, keeping the most recent.
  * MUST be before /:gigId routes so "rebookable" is not matched as a gig ID.
  */
 router.get('/rebookable', verifyToken, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
   try {
     const userId = req.user.id;
     const sixMonthsAgo = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000).toISOString();
@@ -3073,31 +3074,48 @@ router.get('/rebookable', verifyToken, async (req, res) => {
     const seen = new Set();
     const deduped = [];
     for (const gig of gigs) {
+      if (!gig.accepted_by || gig.accepted_by === userId) continue;
       const key = `${gig.accepted_by}::${gig.category}`;
       if (!seen.has(key)) {
         seen.add(key);
         deduped.push(gig);
       }
     }
-    const limited = deduped.slice(0, 10);
+    if (!deduped.length) return res.json({ rebookable: [] });
+
+    // Scope both directions to these helpers so unrelated blocks cannot fill the result page.
+    const candidates = [...new Set(deduped.map(g => g.accepted_by))];
+    const ids = candidates.join(',');
+    const { data: blocks, error: blockErr, count } = await supabaseAdmin
+      .from('UserBlock')
+      .select('blocker_user_id, blocked_user_id', { count: 'exact' })
+      .or(`and(blocker_user_id.eq.${userId},blocked_user_id.in.(${ids})),` +
+        `and(blocked_user_id.eq.${userId},blocker_user_id.in.(${ids}))`);
+    if (blockErr || !Array.isArray(blocks) || count !== blocks.length) {
+      return res.status(503).json({ error: 'Could not check past helpers. Please retry.' });
+    }
+    const blocked = blockService.blockedIdsFromRows(userId, blocks);
 
     // 3. Fetch workers: each is named by their Local Profile, as the task names them, with their rating
-    const workerIds = [...new Set(limited.map(g => g.accepted_by))];
+    const workerIds = candidates.filter(id => !blocked.has(id));
+    if (!workerIds.length) return res.json({ rebookable: [] });
     const { data: workers, error: workersErr } = await supabaseAdmin
       .from('User')
       .select('id, average_rating')
       .in('id', workerIds);
 
-    if (workersErr) {
-      logger.error('Rebookable workers query error', { error: workersErr.message });
+    if (workersErr || !Array.isArray(workers)) {
+      return res.status(503).json({ error: 'Could not check past helpers. Please retry.' });
     }
 
-    const workerRows = (workers || []).map(w => ({ creator: w }));
+    const workerRows = workers.map(w => ({ user_id: w.id, average_rating: w.average_rating }));
     await hydrateListingCreatorIdentities(workerRows);
-    const workerMap = {};
-    for (const { creator } of workerRows) {
-      workerMap[creator.id] = creator;
+    const workerMap = new Map();
+    for (const { user_id, creator, average_rating } of workerRows) {
+      if (creator?.id === user_id) workerMap.set(user_id, { ...serializeTaskPerson(creator), rating: average_rating });
     }
+    const limited = deduped.filter(gig => workerMap.has(gig.accepted_by)).slice(0, 10);
+    if (!limited.length) return res.json({ rebookable: [] });
 
     // 4. Fetch poster's reviews for these gigs (batch)
     const gigIds = limited.map(g => g.id);
@@ -3118,14 +3136,13 @@ router.get('/rebookable', verifyToken, async (req, res) => {
 
     // 5. Build response
     const rebookable = limited.map(gig => {
-      const w = workerMap[gig.accepted_by];
       return {
         id: gig.id,
         title: gig.title,
         category: gig.category,
         price: gig.price,
         completedAt: gig.owner_confirmed_at,
-        worker: w ? { ...serializeTaskPerson(w), rating: w.average_rating } : null,
+        worker: workerMap.get(gig.accepted_by),
         myReview: reviewMap[gig.id] || null,
         city: gig.exact_city,
         state: gig.exact_state,
