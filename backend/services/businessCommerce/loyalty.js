@@ -418,6 +418,21 @@ async function reverse({ businessUserId, userId, sourceRef }) {
 }
 
 /**
+ * What a sale still counts for once part of it went back, on a card that counts dollars. Only ever lowers it. Answers what the
+ * database says ({ lowered, reason }), or null when it has to be asked again. Never throws.
+ */
+async function lower({ businessUserId, userId, sourceRef, saleCents }) {
+  try {
+    const answer = await rpc('lower_loyalty_credit', { p_business_user_id: businessUserId, p_user_id: userId, p_source_ref: sourceRef, p_sale_left_cents: saleCents });
+    if (answer?.lowered) logger.info('loyalty.credit_lowered', { sourceRef, rewardsRemoved: answer.rewards_removed || 0 });
+    return answer?.ok === true ? answer : null;
+  } catch (err) {
+    logger.warn('loyalty.lower_later', { sourceRef, error: err.message });
+    return null;
+  }
+}
+
+/**
  * A word kept on the card by a reference of its own, once: that a customer was told of something. As reverse_loyalty_credit keeps a
  * reference it doesn't know, it counts for nothing and is no visit. Answers false when it has to be asked again. Never throws.
  */
@@ -429,8 +444,60 @@ async function isNoted({ businessUserId, userId, ref }) {
   return (data?.recent_events || []).some((e) => e.ref === ref);
 }
 
+// From when a refund of a part lowers what a sale counts for: the first time a server with this ran. What was earned with money that
+// went back before then stays as it is. Kept with the job's row, so it is one time for every server (jobs/jobLock.js).
+const REFUND_JOB = 'punch-card-refunds';
+let refundsFrom = null;
+async function refundsCountFrom() {
+  if (refundsFrom) return refundsFrom;
+  const { readStateOrThrow, writeState } = require('../../jobs/jobLock');
+  const kept = (await readStateOrThrow(REFUND_JOB))?.from;
+  if (!kept && !await writeState(REFUND_JOB, { from: new Date().toISOString() })) throw new Error("the start couldn't be kept");
+  // Read again: of two servers that begin at once, the later one's is kept, a moment apart.
+  const from = kept || (await readStateOrThrow(REFUND_JOB))?.from;
+  if (!from) throw new Error("the start couldn't be read");
+  refundsFrom = from;
+  return from;
+}
+
+/** How much of a payment and, for an order, of its gift card went back since then, in cents. */
+async function backSince({ paymentId = null, orderId = null }) {
+  const from = await refundsCountFrom();
+  const none = { data: [], error: null };
+  const [card, gift] = await Promise.all([
+    paymentId ? supabaseAdmin.from('Refund').select('amount').eq('payment_id', paymentId).eq('refund_status', 'succeeded').gte('refund_succeeded_at', from) : none,
+    orderId ? supabaseAdmin.from('BusinessGiftCardLedger').select('amount_cents').eq('order_id', orderId).eq('entry_kind', 'refund_credit').gte('created_at', from) : none,
+  ]);
+  if (card.error || gift.error) throw new Error((card.error || gift.error).message);
+  return card.data.reduce((sum, row) => sum + row.amount, 0) + gift.data.reduce((sum, row) => sum + row.amount_cents, 0);
+}
+
+/**
+ * What a counter or pay-link payment counts for once money went back: all of it takes back what it earned; a part, on a card that
+ * counts dollars, leaves what is left of the sale. A part comes off the sale alone, never off the tax or the tip, as for the
+ * business's share (businessMoney/refunds.repricedShare), and only what went back since `refundsCountFrom`. Answers false when it has to be asked again. Never throws.
+ */
+async function afterPaymentRefund(payment, { kind, businessUserId }) {
+  if (kind !== 'pay_link' || !payment.payer_id || !(payment.refunded_amount > 0)) return true;
+  const earned = { businessUserId, userId: payment.payer_id, sourceRef: `payment:${payment.id}` };
+  // By the money, not by the status: one that was paid out or is disputed since is no longer called refunded.
+  if (payment.refunded_amount >= payment.amount_total) return reverse(earned);
+  const sale = payment.amount_total - (payment.tip_cents || 0) - (Number(payment.metadata?.tax_cents) || 0);
+  let back;
+  try {
+    back = await backSince({ paymentId: payment.id });
+  } catch (err) {
+    logger.warn('loyalty.lower_later', { sourceRef: earned.sourceRef, error: err.message });
+    return false;
+  }
+  if (!(back > 0)) return true;
+  const said = await lower({ ...earned, saleCents: Math.max(0, sale - back) });
+  // Not credited yet: its credit may still come with the rest of what follows the payment (invoicePayments).
+  return Boolean(said) && !(said.reason === 'NOT_CREDITED' && Date.parse(payment.captured_at || payment.created_at) > Date.now() - 2 * 24 * 60 * 60 * 1000);
+}
+
 module.exports = {
   REWARD_LABEL, ONE_SOURCE, programFrom, programView, summaryOf, rewardText, targetText, progressText, usableRewards, discountFor,
-  readProgram, readCard, forOwner, save, pageKeys, mine, assertOneSource, forCheckout, previewKey, consume, restore, credit, reverse,
+  readProgram, readCard, forOwner, save, pageKeys, mine, assertOneSource, forCheckout, previewKey, consume, restore, credit, reverse, lower, afterPaymentRefund, refundsCountFrom, backSince,
   usedRewards, rewardOfOrder, note, isNoted,
 };

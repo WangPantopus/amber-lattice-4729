@@ -404,15 +404,17 @@ async function onCanceled(payment) {
  */
 async function onRefundRecorded(payment) {
   try {
-    if (!isOrderPayment(payment) || payment.payment_status !== PAYMENT_STATES.REFUNDED_FULL) return;
+    if (!isOrderPayment(payment)) return;
     const order = await orderOf(payment);
     if (!order) return;
+    if (payment.payment_status !== PAYMENT_STATES.REFUNDED_FULL) { await tender().afterSomeRefund(order); return; }
     // Cancelling it also puts back what a gift card paid of it (orders.cancelRefunded).
     if (['accepted', 'preparing', 'ready'].includes(order.status)) await orders().cancelRefunded(order);
     // All of the order's money is back once its gift card's part is too: the stamp it earned is taken back.
     const giftPaid = order.gift_card_id ? order.gift_card_applied_cents || 0 : 0;
     const giftBack = giftPaid > 0 ? (await tender().refundedOf([order])).get(order.id) || 0 : 0;
     if (giftBack >= giftPaid) await tender().afterFullRefund(order);
+    else await tender().afterSomeRefund(order);
     // The shop chose, with this very refund, to give the punch-card reward back too. A refund nobody chose for (a dispute, the
     // bank, an app that doesn't ask) leaves it used.
     if (tender().rewardMayComeBack(order) && await require('../businessMoney/refunds').rewardChosen(payment, order)) await tender().giveRewardBack(order);

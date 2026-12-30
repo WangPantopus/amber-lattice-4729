@@ -548,10 +548,8 @@ async function onRefundRecorded(payment) {
   if (!(payment.refunded_amount > 0)) return;
   // All of a storefront order's money back before it was picked up cancels the order (Wave D). Never throws.
   if (kindOf(payment) === 'catalog_order') await require('../businessCommerce/orderPayments').onRefundRecorded(payment);
-  // All of a counter or pay-link payment back takes back the stamp it earned (Phase C1; never throws, once a payment).
-  if (kindOf(payment) === 'pay_link' && payment.payment_status === 'refunded_full' && payment.payer_id) {
-    await require('../businessCommerce/loyalty').reverse({ businessUserId: businessOf(payment), userId: payment.payer_id, sourceRef: `payment:${payment.id}` });
-  }
+  // What a counter or pay-link payment counts for on the customer's punch card (Phase C1; never throws, any number of times).
+  await require('../businessCommerce/loyalty').afterPaymentRefund(payment, { kind: kindOf(payment), businessUserId: businessOf(payment) });
   // What the business keeps of the rest is shown at once, whoever gave the money back (a customer who cancels late, too).
   // A share already paid out never changes; one that can't be priced yet is priced before its payout.
   if (REFUNDABLE_KINDS.includes(kindOf(payment)) && payment.payment_status === 'refunded_partial' && !payment.transfer_completed_at && !payment.stripe_transfer_id) {
