@@ -1709,8 +1709,9 @@ async function moveAvailability(booking, eventType, newStartIso, requestedHostId
   const avail = await availabilityService.isSlotAvailable({
     ownerType: booking.owner_type,
     ownerId: booking.owner_id,
-    // `suggested`: the business's own suggestion, which its customer just took. The notice it asks of customers isn't asked of it.
-    eventType: suggested ? { ...eventTypeFor(booking, eventType), min_notice_min: 0 } : eventTypeFor(booking, eventType),
+    // Keep ordinary notice on both proposal and reply. Only the chosen provider's
+    // own suggestion has the existing exception, including on the booking link.
+    eventType: suggested && selectedHostOnly(booking) ? { ...eventTypeFor(booking, eventType), min_notice_min: 0 } : eventTypeFor(booking, eventType),
     startIso: newStartIso,
     endIso: newEndIso,
     hostUserId: booking.host_user_id,
@@ -2035,7 +2036,7 @@ async function acceptProposedReschedule(bookingId, actorUserId) {
   assertNotStarted(ctx.booking, 'move');
   // The move clears its own proposal. A second write could erase a new suggestion.
   return rescheduleBooking(bookingId, actorUserId, ctx.booking.proposed_start_at, 'system', ctx.booking.proposed_host_id, {
-    suggested: selectedHostOnly(ctx.booking),
+    suggested: true,
     expectedVersion: ctx.booking.updated_at,
   });
 }
