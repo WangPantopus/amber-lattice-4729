@@ -30,22 +30,25 @@ const ANSWER = { title: 'Check your email', text: 'If an order placed without an
 /** The times it was mailed in the last day, oldest first. */
 const sentTimes = (order, now) => (Array.isArray(order.guest_proof?.links) ? order.guest_proof.links : []).map(Date.parse).filter((at) => at > now - DAY_MS && at <= now + WAIT_MS).sort((a, b) => a - b);
 
-/** Puts the times on the order, only if its codes stand as they were read: guest_order_proof changes the same field. */
-async function keepTimes(order, times) {
+/**
+ * Puts the times on the order, only if its codes stand as they were read (guest_order_proof changes the same field) and it is still this
+ * address's: saved to an account or with its address put right since, nothing is written and nothing is mailed.
+ */
+async function keepTimes(order, times, email) {
   const next = { ...(order.guest_proof || {}), links: times.map((at) => new Date(at).toISOString()) };
-  const change = supabaseAdmin.from('BusinessOrder').update({ guest_proof: next }).eq('id', order.id);
+  const change = supabaseAdmin.from('BusinessOrder').update({ guest_proof: next }).eq('id', order.id).eq('guest_email', email).is('customer_user_id', null);
   const { data, error } = await (order.guest_proof ? change.eq('guest_proof', JSON.stringify(order.guest_proof)) : change.is('guest_proof', null)).select('id, guest_proof').maybeSingle();
   if (error) throw new Error(error.message);
   return data;
 }
 
 /** Marks this mail on the order. Digits asked for in the same moment changed the field: it is read again. Null when another ask was first. */
-async function mark(order, now) {
+async function mark(order, now, email) {
   for (let from = order, tries = 0; from && tries < 4; tries += 1) {
-    const marked = await keepTimes(from, [...sentTimes(from, now), now]); // eslint-disable-line no-await-in-loop -- one after another
+    const marked = await keepTimes(from, [...sentTimes(from, now), now], email); // eslint-disable-line no-await-in-loop -- one after another
     if (marked) return marked;
     // eslint-disable-next-line no-await-in-loop -- the same
-    const { data, error } = await supabaseAdmin.from('BusinessOrder').select('id, guest_proof').eq('id', order.id).eq('guest_email', order.guest_email).is('customer_user_id', null).maybeSingle();
+    const { data, error } = await supabaseAdmin.from('BusinessOrder').select('id, guest_proof').eq('id', order.id).eq('guest_email', email).is('customer_user_id', null).maybeSingle();
     if (error) throw new Error(error.message);
     if (data && sentTimes(data, now).some((at) => now - at < WAIT_MS)) return null;
     from = data;
@@ -73,7 +76,7 @@ async function mailLinks(email) {
   if (!lines.length) return;
 
   // Marked before it is sent. Of two that ask at once, one gets to mark it.
-  const marked = await mark(data[0], now);
+  const marked = await mark(data[0], now, email);
   if (!marked) return;
   const many = lines.length > 1;
   const words = `You asked for the ${many ? 'links to your orders' : 'link to your order'}.`;
@@ -87,7 +90,7 @@ async function mailLinks(email) {
   }).catch((err) => ({ success: false, error: err.message }));
   // Nothing went out, so the next try needn't wait.
   if (sent?.success === false) {
-    await keepTimes(marked, sentTimes(marked, now).filter((at) => at !== now)).catch(() => null);
+    await keepTimes(marked, sentTimes(marked, now).filter((at) => at !== now), email).catch(() => null);
     throw new Error('not sent');
   }
 }
