@@ -3015,7 +3015,7 @@ router.post('/:businessId/catalog/items', verifyToken, validate(createCatalogIte
     const { client_request_id: requestId, ...sent } = req.body;
     const fields = { ...sent, ...storefrontPage.itemWrites(sent) };
     // A batch is offered by its own route alone (services/businessCommerce/batch.js).
-    if (sent.details) fields.details = await itemBatch.keepOwn(businessId, null, sent.details);
+    if (sent.details) [{ details: fields.details }] = await itemBatch.keepOwn(businessId, [{ details: sent.details }]);
     // A new item goes last. The phones don't say where, and the column's own 0 put it among the first.
     if (fields.sort_order === undefined) fields.sort_order = await catalogItems.nextPlace(businessId);
     let created;
@@ -3149,7 +3149,7 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
     const placesProblem = await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
     if (placesProblem) return res.status(400).json(placesProblem);
 
-    if (req.body.details) req.body.details = await itemBatch.keepOwn(businessId, itemId, req.body.details);
+    if (req.body.details) [{ details: req.body.details }] = await itemBatch.keepOwn(businessId, [{ id: itemId, details: req.body.details }]);
     const { data: item, error } = await supabaseAdmin
       .from('BusinessCatalogItem')
       .update({ ...req.body, ...storefrontPage.itemWrites(req.body), updated_at: new Date().toISOString() })

@@ -1518,9 +1518,13 @@ async function quickStockToggle(businessUserId, itemId, body, actorId) {
     throw invalid('stock_quantity', 'Enter how many you have, 0 to 100,000.');
   }
   const { data: item, error } = await supabaseAdmin.from('BusinessCatalogItem')
-    .select('id, track_inventory, stock_quantity, in_stock').eq('id', itemId).eq('business_user_id', businessUserId).neq('status', 'archived').maybeSingle();
+    .select('id, track_inventory, stock_quantity, in_stock, details').eq('id', itemId).eq('business_user_id', businessUserId).neq('status', 'archived').maybeSingle();
   if (error) throw unavailable();
   if (!item) throw notFound();
+  // A batch is so many: back in stock, somebody has to say how many.
+  if (batches.stateOf(item) === 'open' && body.in_stock && (count === null || (!hasCount && !(item.stock_quantity > 0)))) {
+    throw invalid('stock_quantity', 'This is offered as a batch. Enter how many are left.');
+  }
   const next = { in_stock: body.in_stock, updated_at: new Date().toISOString() };
   if (hasCount && count === null) Object.assign(next, { track_inventory: false, stock_quantity: null });
   else if (hasCount) Object.assign(next, { track_inventory: true, stock_quantity: count, in_stock: count > 0 && body.in_stock });
@@ -1699,7 +1703,7 @@ async function pickupSlots(businessUserId, { locationId = null, days = null, pre
   if (itemIds.length) {
     const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, name, details').eq('business_user_id', businessUserId).eq('status', 'active').in('id', itemIds);
     if (error) throw unavailable();
-    window = batches.sharedWindow(data || []);
+    window = batches.sharedWindow(data || [], Date.now(), ctx.settings.slot_interval_minutes);
   }
   return slots.list({ businessUserId, settings: ctx.settings, location, days, prepMinutes, window });
 }

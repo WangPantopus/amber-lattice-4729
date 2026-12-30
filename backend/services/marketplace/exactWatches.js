@@ -230,7 +230,7 @@ async function startItem({ userId, itemId, optionIds = [], locationId = null, wi
     }
   };
   const { selected } = await answer(async () => require('../businessCommerce/pricing').chosenOptions(item, optionIds));
-  const place = await answer(() => orders().pickupSlots(item.business_user_id, { locationId }));
+  const place = await answer(() => orders().pickupSlots(item.business_user_id, { locationId, itemIds: item.details?.batch ? [item.id] : [] }));
   const zone = place.timezone || DEFAULT_ZONE;
   if (wish === 'pickup' && !place.scheduled_pickup_enabled) throw refused("This shop doesn't take orders for a later time.", 'WATCH_DAY');
   const until = wish === 'pickup' ? pickupDay(day, zone) : undefined;

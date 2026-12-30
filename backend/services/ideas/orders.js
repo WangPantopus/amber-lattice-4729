@@ -493,6 +493,8 @@ async function toOrder({ user, where, now, until, shown = [], order: asked, shop
     if (batches.isOver(one.item)) return miss(one, { why: 'over_batch' });
     if (batches.nowRefusal(batches.sharedWindow([one.item], now.toMillis()), one.item.prep_minutes || one.shop.settings.default_prep_minutes, now.toMillis())) return miss(one, { why: 'batch' });
     const found = placeFor(one, { now, by });
+    // In its window a batch is had now; a later time would be the shop's, not its own.
+    if (batches.batchOf(one.item)) found.later = false;
     return found.place ? [{ ...one, ...found }] : miss(one, found);
   };
   let seen = false;

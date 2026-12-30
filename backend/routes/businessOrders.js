@@ -23,7 +23,7 @@
  *   PATCH /:businessId/catalog/items/:itemId/stock    { in_stock, stock_quantity? } (orders.manage or catalog.edit)
  *   GET   /:businessId/catalog/items/:itemId/batch    its batch, what was ordered of it, and what customers see (catalog.edit)
  *   POST  /:businessId/catalog/items/:itemId/batch    offers one, changes it or offers it again; { preview: true } only looks (catalog.edit)
- *   DELETE /:businessId/catalog/items/:itemId/batch   takes it back (catalog.edit)
+ *   DELETE /:businessId/catalog/items/:itemId/batch   takes it back; ?ordinary=1 sells the item every day again (catalog.edit)
  *
  * buyerRouter, mounted at /api/orders:
  *   GET   /mine                                       the signed-in buyer's orders
@@ -434,7 +434,7 @@ const batchRoute = (run, status = 200) => [privateAnswer, verifyToken, async (re
 }];
 businessRouter.get('/:businessId/catalog/items/:itemId/batch', ...batchRoute(({ params }) => batches.read(params.businessId, params.itemId)));
 businessRouter.post('/:businessId/catalog/items/:itemId/batch', ...batchRoute(({ params, body, user }) => batches.offer(params.businessId, params.itemId, body, { actorId: user.id })));
-businessRouter.delete('/:businessId/catalog/items/:itemId/batch', ...batchRoute(({ params, user }) => batches.takeBack(params.businessId, params.itemId, { actorId: user.id })));
+businessRouter.delete('/:businessId/catalog/items/:itemId/batch', ...batchRoute(({ params, query, user }) => batches.takeBack(params.businessId, params.itemId, { ordinary: query.ordinary === '1', actorId: user.id })));
 
 // ── Buyers, their own orders ─────────────────────────────────
 

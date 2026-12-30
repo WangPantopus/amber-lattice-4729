@@ -28,7 +28,7 @@ const KEYS = ['is_orderable', 'fulfillment_modes', 'modifiers', 'track_inventory
 
 const tracked = (item) => item.track_inventory === true && Number.isSafeInteger(item.stock_quantity);
 /** Whether it can be had: also not where its batch is over (batch.js), for whoever reads the item's `details`. */
-const inStock = (item) => item.in_stock !== false && (!tracked(item) || item.stock_quantity > 0) && !batches.isOver(item);
+const inStock = (item) => item.in_stock !== false && (!tracked(item) || item.stock_quantity > 0) && !batches.isOver(item) && !batches.isUncounted(item);
 const lowStock = (item) => inStock(item) && tracked(item) && item.stock_quantity <= 3;
 /** Counted by hand, and nothing about the item has changed for a week: it may have run out since. A register keeps its own. */
 const oldCount = (item, nowMs = Date.now()) => inStock(item) && tracked(item) && !item.external_provider

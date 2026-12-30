@@ -12,7 +12,9 @@
  * `count` (how many were offered), `round` and `before` (the earlier ones, the newest first) are the shop's alone: never on a public answer.
  * `prompted`: whether the shop offered it by itself (`none`) or because Pantopus asked (`pantopus`), as the screen it came from says, else `unknown`.
  * Two limits, told to the shop: the last moment is asked when an order arrives, not under the database's lock; and a card checkout begun before it has
- * its usual 15 minutes.
+ * its usual 15 minutes. While a batch is open, its item is always counted: one whose count was switched off can't be ordered.
+ *
+ * `details.batch_past` keeps the earlier rounds of an item that went back to ordinary sale.
  */
 
 const Joi = require('joi');
@@ -24,6 +26,7 @@ const MOST_DAYS_AHEAD = 14;
 const LONGEST_MS = 24 * 60 * 60 * 1000;
 const CHECKOUT_MINUTES = 15;
 const TRIES = 3;
+const MINUTE_MS = 60 * 1000;
 const TABLE = 'BusinessCatalogItem';
 
 const fail = (status, code, error, extra = {}) => Object.assign(new Error(error), { statusCode: status, code, ...extra });
@@ -49,6 +52,8 @@ function stateOf(item, nowMs = Date.now()) {
 
 /** Whether an item's batch can't be ordered any more, whatever its count says. False for an item without one. */
 const isOver = (item, nowMs = Date.now()) => ['closed', 'off'].includes(stateOf(item, nowMs));
+/** A batch is so many and no more: one that isn't counted has none, for whoever reads the item's count. */
+const isUncounted = (item, nowMs = Date.now()) => stateOf(item, nowMs) === 'open' && item.track_inventory !== undefined && !(item.track_inventory === true && Number.isSafeInteger(item.stock_quantity));
 
 const zoneOf = (batch) => batch.tz || 'America/Los_Angeles';
 /** "Fri, Jan 1, 12:00 PM", with the zone's letters where the clocks change between it and `beside`. */
@@ -93,9 +98,10 @@ function overWords(item, nowMs = Date.now()) {
 
 /**
  * The pickup window everything in a bag shares: null when nothing in it has a batch; else { from, until, order_until, items } (`items`: { id, name, text }).
- * `clash`: two of them share no time. Those that are over are left out: the bag says that of each by itself.
+ * `clash`: two of them share no time that is long enough (`stepMinutes`). `others`: names of what else is in the bag, which keeps the shop's own notice and
+ * days ahead. Those that are over are left out: the bag says that of each by itself.
  */
-function sharedWindow(items, nowMs = Date.now()) {
+function sharedWindow(items, nowMs = Date.now(), stepMinutes = 0) {
   const own = items.filter((item) => stateOf(item, nowMs) === 'open');
   if (!own.length) return null;
   const batches = own.map(batchOf);
@@ -104,7 +110,8 @@ function sharedWindow(items, nowMs = Date.now()) {
   const from = batches.map((batch) => batch.from).reduce(later);
   const until = batches.map((batch) => batch.until).reduce(sooner);
   return {
-    from, until, order_until: batches.map((batch) => batch.order_until).reduce(sooner), tz: zoneOf(batches[0]), clash: ms(from) >= ms(until),
+    from, until, order_until: batches.map((batch) => batch.order_until).reduce(sooner), tz: zoneOf(batches[0]),
+    clash: own.length > 1 && (ms(from) >= ms(until) || ms(until) - ms(from) < stepMinutes * MINUTE_MS), others: items.filter((item) => !batchOf(item)).map((item) => item.name),
     items: own.map((item, i) => ({ id: item.id, name: item.name, text: windowText(batches[i]) })),
   };
 }
@@ -119,6 +126,12 @@ const clashRefusal = (window) => ({
   message: `${window.items.map(({ name, text }) => `${name} is for pickup ${text}`).join('. ')}. They can't be picked up together, so order them separately.`,
 });
 
+/** A bag with something the shop sells only for now beside a batch for later. */
+const onlyNowRefusal = (window) => ({
+  status: 409, code: 'NO_SHARED_PICKUP_TIME', details: detailsOf(window),
+  message: `${listed(window.items.map(({ name }) => name))} ${window.items.length > 1 ? 'are' : 'is'} for pickup ${windowText(window)}, and ${listed(window.others)} can't be ordered for a later time here. Order them separately.`,
+});
+
 /** For a time outside the window, "as soon as possible" too. */
 const timeRefusal = (window) => ({
   status: 409, code: 'PICKUP_TIME_NEEDED', details: detailsOf(window),
@@ -126,7 +139,7 @@ const timeRefusal = (window) => ({
 });
 
 /** Whether an order for now would be ready and picked up inside the window. */
-const fitsNow = (window, prepMinutes, nowMs = Date.now()) => nowMs >= ms(window.from) && nowMs + prepMinutes * 60 * 1000 <= ms(window.until);
+const fitsNow = (window, prepMinutes, nowMs = Date.now()) => nowMs >= ms(window.from) && nowMs + prepMinutes * MINUTE_MS <= ms(window.until);
 
 /** The refusal of a bag that asks for no later time, or null. */
 const nowRefusal = (window, prepMinutes, nowMs = Date.now()) => (!window ? null : window.clash ? clashRefusal(window) : fitsNow(window, prepMinutes, nowMs) ? null : timeRefusal(window));
@@ -140,7 +153,9 @@ const bodySchema = Joi.object({
   pickup_day: DAY.required(), pickup_from: TIME.required(), pickup_until: TIME.required(),
   order_until_day: DAY.required(), order_until_time: TIME.required(),
   // How many can be ordered from now on. Asked for whenever a batch opens; left out, a batch that is open keeps its count.
-  count: Joi.number().integer().min(1).max(100000).optional(),
+  count: Joi.number().integer().min(0).max(100000).optional(),
+  // For a batch that is open: how many were left when the shop looked, so that what was ordered since isn't given back.
+  left_was: Joi.number().integer().min(0).max(100000).optional().allow(null),
   location_id: Joi.string().uuid().optional().allow(null),
   prompted: Joi.string().valid('none', 'pantopus', 'unknown').default('unknown'),
   // Looks only: what customers would see, and what stands in the way.
@@ -208,56 +223,71 @@ async function placeFor(businessUserId, profile, item, askedId) {
   return { id: place.id, timezone: zone, several: open.length > 1 };
 }
 
-const SOLD = ['placed', 'accepted', 'preparing', 'ready', 'completed'];
-const UNDER_WAY = ['placed', 'accepted', 'preparing', 'ready'];
+const SOLD = ['placed', 'accepted', 'preparing', 'ready', 'completed', 'no_show'];
+// A checkout that is being paid holds its pieces too, and gives them back when it runs out.
+const UNDER_WAY = ['pending_payment', 'placed', 'accepted', 'preparing', 'ready'];
 
-/** { ordered } since the batch opened, and { earlier_open }: orders from before it that aren't finished. Throws when they can't be read. */
+/** Of this batch: how many were ordered, in how many orders; and how many earlier orders of the item aren't finished. Throws when they can't be read. */
 async function ordersOf(item, batch) {
   const { readAllRows } = require('../businessMoney/shared');
-  const rows = await readAllRows((start, end) => supabaseAdmin.from('BusinessOrderItem').select('id, quantity, order:order_id!inner(id, business_user_id, status, created_at)')
-    .eq('catalog_item_id', item.id).eq('order.business_user_id', item.business_user_id).in('order.status', SOLD).order('id').range(start, end));
-  const since = batch ? ms(batch.opened_at) : Infinity;
-  const mine = rows.filter(({ order }) => ms(order.created_at) >= since);
-  return {
-    ordered: mine.reduce((sum, { quantity }) => sum + quantity, 0), orders: new Set(mine.map(({ order }) => order.id)).size,
-    earlier_open: new Set(rows.filter(({ order }) => ms(order.created_at) < since && UNDER_WAY.includes(order.status)).map(({ order }) => order.id)).size,
-  };
+  const lines = (statuses) => supabaseAdmin.from('BusinessOrderItem').select('id, quantity, order:order_id!inner(id, business_user_id, status, created_at)')
+    .eq('catalog_item_id', item.id).eq('order.business_user_id', item.business_user_id).in('order.status', statuses).order('id');
+  const [mine, earlier] = await Promise.all([
+    readAllRows((start, end) => lines(SOLD).gte('order.created_at', batch.opened_at).range(start, end)),
+    readAllRows((start, end) => lines(UNDER_WAY).lt('order.created_at', batch.opened_at).range(start, end)),
+  ]);
+  const orders = (rows) => new Set(rows.map(({ order }) => order.id)).size;
+  return { ordered: mine.reduce((sum, { quantity }) => sum + quantity, 0), orders: orders(mine), earlier_open: orders(earlier) };
 }
 
 const counted = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-/** What the shop should know before it offers this: no error, only what is so. */
-function notesFor({ batch, earlierOpen, days, settings, profile }) {
+const checkoutEnds = (when, zone) => at(when, zone).plus({ minutes: CHECKOUT_MINUTES }).toFormat('h:mm a');
+
+/** What the shop should know of a batch that is open: no error, only what is so. `sold`: ordersOf()'s; `moved`: its times were just changed. */
+function notesFor({ batch, sold, days, hours, settings, profile, moved }) {
   const zone = zoneOf(batch);
-  const checkoutEnds = at(batch.order_until, zone).plus({ minutes: CHECKOUT_MINUTES }).toUTC().toISO();
+  const paused = settingsOf().pausedUntil(settings);
+  const can = settings.ordering_enabled && !paused;
   return [
     ...(!profile.is_published ? [{ code: 'unpublished', text: "Your page isn't published yet, so nobody can open this." }] : []),
     ...(!settings.ordering_enabled ? [{ code: 'ordering_off', text: "You aren't taking orders right now, so people can look but not order." }] : []),
-    ...(settingsOf().pausedUntil(settings) ? [{ code: 'paused', text: "Orders are paused right now. This opens once you're back." }] : []),
-    ...(!days.length ? [{ code: 'no_times', text: "There's no pickup time in this window: you're closed then, or it's too short. Change it, or your hours for that day." }] : []),
-    ...(earlierOpen ? [{ code: 'earlier_open', text: `${counted(earlierOpen, 'earlier order', 'earlier orders')} of this ${earlierOpen === 1 ? "isn't" : "aren't"} finished. If one is canceled, what was in it counts for this batch.` }] : []),
-    { code: 'checkout', text: `Somebody who starts paying before ${moment(batch.order_until, zone)} has ${CHECKOUT_MINUTES} minutes to finish, so an order may still come in until ${at(checkoutEnds, zone).toFormat('h:mm a')}.` },
+    ...(paused ? [{ code: 'paused', text: ms(paused) < ms(batch.order_until) ? `Orders are paused until ${moment(paused, zone)}. Nobody can order this before then.`
+      : 'Orders are paused until after the last moment to order this, so nobody can order it.' }] : []),
+    ...(can && !days.length ? [{ code: 'no_times', text: !hours ? "This place has no opening hours yet, so there's no pickup time to choose. Add them first."
+      : "There's no pickup time to choose in this window: you're closed then, or it's too short or too soon. Change it, or your hours for that day." }] : []),
+    ...(sold.earlier_open ? [{ code: 'earlier_open', text: `${counted(sold.earlier_open, 'earlier order', 'earlier orders')} of this ${sold.earlier_open === 1 ? "isn't" : "aren't"} finished. If one is canceled, what was in it may be added to this batch's count.` }] : []),
+    ...(moved && sold.orders ? [{ code: 'orders_keep', text: `${counted(sold.orders, 'order keeps', 'orders keep')} the pickup time ${sold.orders === 1 ? 'it was' : 'they were'} placed for.` }] : []),
+    { code: 'checkout', text: `Somebody who starts paying before ${moment(batch.order_until, zone)} has ${CHECKOUT_MINUTES} minutes to finish, so an order may still come in until ${checkoutEnds(batch.order_until, zone)}.` },
     { code: 'last_moment', text: 'An order sent in the very same second as the last moment may still go through.' },
   ];
 }
 
 /** The shop's whole answer about one item's batch. */
-async function answerFor(item, { nowMs = Date.now(), saved = true } = {}) {
+async function answerFor(item, { nowMs = Date.now(), moved = false } = {}) {
   const batch = batchOf(item);
   const { settings, profile } = await settingsOf().read(item.business_user_id);
   const window = sharedWindow([item], nowMs);
-  const { days } = window ? await slots().list({ businessUserId: item.business_user_id, settings, location: { id: batch.place_id, timezone: zoneOf(batch) },
-    prepMinutes: item.prep_minutes, nowMs, window }) : { days: [] };
-  const sold = await ordersOf(item, saved ? batch : null);
+  const { loadBusinessHours } = require('../scheduling/businessHours');
+  const [{ days }, hours, sold] = await Promise.all([
+    window ? slots().list({ businessUserId: item.business_user_id, settings, location: { id: batch.place_id, timezone: zoneOf(batch) }, prepMinutes: item.prep_minutes, nowMs, window }) : { days: [] },
+    window ? loadBusinessHours(item.business_user_id, batch.place_id) : null,
+    batch ? ordersOf(item, batch) : { ordered: 0, orders: 0, earlier_open: 0 },
+  ]);
   return {
     batch: teamView(item, nowMs) || null, item: storefront().teamItem(item),
-    ordered: saved ? sold.ordered : 0, orders: saved ? sold.orders : 0, left: Number.isSafeInteger(item.stock_quantity) ? item.stock_quantity : null,
+    ordered: sold.ordered, orders: sold.orders, left: Number.isSafeInteger(item.stock_quantity) ? item.stock_quantity : null,
     // The times customers can choose, as they read them.
     pickup_times: days.flatMap((day) => day.slots.map((slot) => ({ start_at: slot.start_at, end_at: slot.end_at, day: day.label, label: slot.label }))),
     customers_see: { ...publicView(item, nowMs), name: item.name, price_cents: item.price_cents, in_stock: storefront().inStock(item), low_stock: storefront().lowStock(item) },
-    notes: window ? notesFor({ batch, earlierOpen: saved ? sold.earlier_open : 0, days, settings, profile: profile || {} }) : [],
+    notes: window ? notesFor({ batch, sold, days, hours: hours?.location_id === batch.place_id ? hours : null, settings, profile: profile || {}, moved })
+      : batch?.closed_at && nowMs - ms(batch.closed_at) < CHECKOUT_MINUTES * MINUTE_MS
+        ? [{ code: 'taken_back', text: `Nobody can start an order any more. One that was already being paid may still come in until ${checkoutEnds(batch.closed_at, zoneOf(batch))}.` }] : [],
   };
 }
+
+/** The same once something was saved: it is, whatever can't be read afterwards. */
+const answerSaved = (item, more) => answerFor(item, more).catch(() => ({ batch: teamView(item) || null, item: storefront().teamItem(item), partial: true }));
 
 const forPast = (batch, nowMs) => ({ round: batch.round || 1, from: batch.from, until: batch.until, order_until: batch.order_until, count: batch.count ?? null, prompted: batch.prompted || 'unknown', opened_at: batch.opened_at || null,
   closed_at: batch.closed_at || (ms(batch.order_until) <= nowMs ? batch.order_until : new Date(nowMs).toISOString()) });
@@ -285,49 +315,62 @@ async function offer(businessUserId, itemId, sent, { actorId = null, nowMs = Dat
     const times = timesOf(body, place.timezone, nowMs);
     const now = batchOf(item);
     const goesOn = stateOf(item, nowMs) === 'open';
-    if (!goesOn && body.count === undefined) throw invalid('count', 'Enter how many you have.');
-    // eslint-disable-next-line no-await-in-loop
-    const already = goesOn ? (await ordersOf(item, now)).ordered : 0;
-    const left = body.count ?? item.stock_quantity;
+    if (!goesOn && !body.count) throw invalid('count', 'Enter how many you have.');
+    // Of an open batch only what the shop added or took away counts: orders may have come in since it looked.
+    if (goesOn && body.count !== undefined && !Number.isSafeInteger(body.left_was)) throw invalid('count', 'Look at how many are left again, then change it.');
+    const had = Number.isSafeInteger(item.stock_quantity) ? item.stock_quantity : 0;
+    const added = goesOn && body.count !== undefined ? body.count - body.left_was : 0;
+    const left = goesOn ? Math.max(0, had + added) : body.count;
+    const past = now ? [forPast(now, nowMs), ...(now.before || [])] : item.details?.batch_past || [];
+    const { batch_past: _past, ...details } = item.details || {};
     const batch = {
-      ...times, place_id: place.id, round: goesOn ? now.round || 1 : (now?.round || 0) + 1,
-      count: Number.isSafeInteger(left) ? left + already : null, prompted: goesOn ? now.prompted || 'unknown' : body.prompted,
+      ...times, place_id: place.id, round: goesOn ? now.round || 1 : (past[0]?.round || 0) + 1,
+      count: goesOn ? Math.max(0, (now.count || 0) + (left - had)) : left, prompted: goesOn ? now.prompted || 'unknown' : body.prompted,
       opened_at: goesOn ? now.opened_at : new Date(nowMs).toISOString(), closed_at: null,
-      before: goesOn ? now.before || [] : now ? [forPast(now, nowMs), ...(now.before || [])].slice(0, MOST_BEFORE) : [],
+      // Where it was sold before, for when it goes back to ordinary sale.
+      sold_at_before: now ? now.sold_at_before || [] : item.available_at_location_ids || [],
+      before: goesOn ? now.before || [] : past.slice(0, MOST_BEFORE),
     };
     const change = {
-      details: { ...(item.details || {}), batch }, status: 'active', is_orderable: true,
-      ...(body.count !== undefined ? { track_inventory: true, stock_quantity: body.count, in_stock: true } : {}),
-      // At several places, it is offered where it is picked up.
-      ...(place.several ? { available_at_location_ids: [place.id] } : {}),
+      details: { ...details, batch }, status: 'active', is_orderable: true, track_inventory: true, stock_quantity: left, in_stock: left > 0,
+      // Sold where it is picked up, also when the shop opens another place later.
+      available_at_location_ids: [place.id],
     };
-    if (body.preview) return answerFor({ ...item, ...change }, { nowMs, saved: goesOn }); // eslint-disable-line no-await-in-loop
+    const moved = goesOn && ['from', 'until', 'place_id'].some((key) => now[key] !== batch[key]);
+    if (body.preview) return answerFor({ ...item, ...change }, { nowMs, moved }); // eslint-disable-line no-await-in-loop
     // eslint-disable-next-line no-await-in-loop
     const saved = await save(item, change);
     if (saved) {
       slots().forget(businessUserId);
       // eslint-disable-next-line no-await-in-loop
-      await audited(saved, actorId, goesOn ? 'catalog.batch_changed' : 'catalog.batch_offered', goesOn ? {} : { again_of: now ? now.round || 1 : null, prompted: batch.prompted });
-      return answerFor(saved, { nowMs });
+      await audited(saved, actorId, goesOn ? 'catalog.batch_changed' : 'catalog.batch_offered', goesOn ? {} : { again_of: past[0]?.round ?? null, prompted: batch.prompted });
+      return answerSaved(saved, { nowMs, moved });
     }
   }
   throw fail(409, 'ITEM_CHANGED', 'This item changed while you were at it. Look at it again, then save.');
 }
 
-/** Takes a batch back: nobody can order it any more, and the orders that are placed stay. Taken back already, it stays so. */
-async function takeBack(businessUserId, itemId, { actorId = null, nowMs = Date.now() } = {}) {
+/**
+ * Takes a batch back: nobody can order it any more, and the orders that are placed stay. Taken back already, it stays so. With `ordinary`, the item
+ * goes back to being sold every day, where it was and with the count it has; its rounds are kept.
+ */
+async function takeBack(businessUserId, itemId, { ordinary = false, actorId = null, nowMs = Date.now() } = {}) {
   for (let attempt = 0; attempt < TRIES; attempt += 1) {
     // eslint-disable-next-line no-await-in-loop -- read again when an order changed the item meanwhile
     const item = await readItem(businessUserId, itemId);
     const batch = batchOf(item);
     if (!batch) throw fail(409, 'NO_BATCH', "This item isn't offered as a batch.");
-    if (batch.closed_at) return answerFor(item, { nowMs });
+    if (batch.closed_at && !ordinary) return answerFor(item, { nowMs });
+    const { batch: _batch, ...details } = item.details;
+    const change = ordinary
+      ? { details: { ...details, batch_past: [forPast(batch, nowMs), ...(batch.before || [])].slice(0, MOST_BEFORE) }, available_at_location_ids: batch.sold_at_before || [] }
+      : { details: { ...details, batch: { ...batch, closed_at: new Date(nowMs).toISOString() } } };
     // eslint-disable-next-line no-await-in-loop
-    const saved = await save(item, { details: { ...item.details, batch: { ...batch, closed_at: new Date(nowMs).toISOString() } } });
+    const saved = await save(item, change);
     if (saved) {
       slots().forget(businessUserId);
-      await audited(saved, actorId, 'catalog.batch_taken_back'); // eslint-disable-line no-await-in-loop
-      return answerFor(saved, { nowMs });
+      await audited(saved, actorId, ordinary ? 'catalog.batch_ended' : 'catalog.batch_taken_back'); // eslint-disable-line no-await-in-loop
+      return answerSaved(saved, { nowMs });
     }
   }
   throw fail(409, 'ITEM_CHANGED', 'This item changed while you were at it. Please try again.');
@@ -339,18 +382,21 @@ const read = async (businessUserId, itemId) => answerFor(await readItem(business
 const audited = (item, actorUserId, action, metadata = {}) => Promise.resolve()
   .then(() => require('../businessActing').audit({ businessUserId: item.business_user_id, actorUserId, action, targetType: TABLE, targetId: item.id, metadata })).catch(() => null);
 
+const OWN = ['batch', 'batch_past'];
+
 /**
- * `details` as the general way to change an item may save it: a batch in it is left out, and the one the item has is kept.
- * @param {string|null} itemId  null for a new item
+ * Rows about to be written by something else (the item form, an import), each with the batch its item has at this moment: one that was sent, or read a
+ * while ago, is never written.
+ * @param {{ id?: string|null, details?: object|null }[]} rows
  */
-async function keepOwn(businessUserId, itemId, details) {
-  const { batch: _sent, ...rest } = details && typeof details === 'object' ? details : {};
-  if (!itemId) return rest;
-  const { data, error } = await supabaseAdmin.from(TABLE).select('details').eq('id', itemId).eq('business_user_id', businessUserId).maybeSingle();
-  if (error) throw new Error(error.message);
-  return data?.details?.batch ? { ...rest, batch: data.details.batch } : rest;
+async function keepOwn(businessUserId, rows) {
+  const { readByIds } = require('../businessMoney/shared');
+  const ids = rows.map(({ id }) => id).filter(Boolean);
+  const stored = ids.length ? await readByIds(ids, (some) => supabaseAdmin.from(TABLE).select('id, details').eq('business_user_id', businessUserId).in('id', some)) : [];
+  const own = new Map(stored.map((row) => [row.id, Object.fromEntries(OWN.filter((key) => row.details?.[key]).map((key) => [key, row.details[key]]))]));
+  return rows.map((row) => ({ ...row, details: { ...Object.fromEntries(Object.entries(row.details || {}).filter(([key]) => !OWN.includes(key))), ...(own.get(row.id) || {}) } }));
 }
 
 module.exports = {
-  batchOf, stateOf, isOver, publicView, teamView, overWords, windowText, sharedWindow, clashRefusal, timeRefusal, nowRefusal, offer, takeBack, read, keepOwn,
+  batchOf, stateOf, isOver, isUncounted, publicView, teamView, overWords, windowText, sharedWindow, clashRefusal, onlyNowRefusal, timeRefusal, nowRefusal, offer, takeBack, read, keepOwn,
 };

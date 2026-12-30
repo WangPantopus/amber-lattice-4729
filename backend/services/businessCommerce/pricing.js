@@ -175,6 +175,8 @@ async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCe
  */
 async function price({ businessUserId, settings, body, viewer, paymentMode, paymentIntentId = null, network = null, locationId = null, cardOrders = true }) {
   const bag = bagFrom(body.items);
+  // One moment for all that is asked of a batch: over, it is never taken for an item without one.
+  const nowMs = Date.now();
   // One discount an order: a reward asked for beside a coupon is refused before anything is read.
   loyalty().assertOneSource(body);
   const ids = [...new Set(bag.map((line) => line.catalog_item_id))];
@@ -204,8 +206,9 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
     }
     const { selected, cents } = chosenOptions(item, line.modifier_option_ids);
     const tracked = item.track_inventory === true && Number.isSafeInteger(item.stock_quantity);
-    const closed = batches.overWords(item);
-    const available = item.in_stock === false || closed ? 0 : tracked ? item.stock_quantity : null;
+    const closed = batches.overWords(item, nowMs);
+    if (batches.stateOf(item, nowMs) === 'open' && locationId && batches.batchOf(item).place_id !== locationId) throw invalid('items', `${item.name} isn't sold at this pickup location.`);
+    const available = item.in_stock === false || closed || batches.isUncounted(item, nowMs) ? 0 : tracked ? item.stock_quantity : null;
     const inStock = available === null || available >= wanted.get(line.catalog_item_id);
     if (!inStock && !outOfStock.some((o) => o.catalog_item_id === item.id)) {
       outOfStock.push({ catalog_item_id: item.id, name: item.name, available: available || 0, ...(closed ? { closed } : {}) });
@@ -239,7 +242,7 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
   if (paymentMode === 'prepaid' && due !== 0 && due < MIN_CARD_CENTS) throw invalid('items', `A card order needs to be at least ${shared.money(MIN_CARD_CENTS)}.`);
   const wayIn = wayInOf(body.way_in);
   return {
-    lines, outOfStock, coupon, wayIn, window: batches.sharedWindow([...new Set(bag.map((line) => itemOf.get(line.catalog_item_id)))]),
+    lines, outOfStock, coupon, wayIn, window: batches.sharedWindow([...new Set(bag.map((line) => itemOf.get(line.catalog_item_id)))], nowMs, settings.slot_interval_minutes),
     loyalty: reward, giftCard, dueCents: due,
     discovered: DISCOVERED.has(wayIn),
     subtotalCents: subtotal, discountCents: discount, saleCents: sale, taxCents: tax, tipCents: tip, totalCents: total,
