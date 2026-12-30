@@ -183,8 +183,8 @@ enum CrewDayEndpoints {
     }
 
     /// `POST /visits/:id/new-date`: a date offered, or `cancel`. Route `backend/routes/crewDays.js:99`.
-    static func newDate(visit id: String, proposalId: String, choice: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(visit(id))/new-date", body: ["proposal_id": proposalId, "choice": choice], timeout: 45)
+    static func newDate(visit id: String, _ body: CrewDayNewDateBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/new-date", body: body, timeout: 45)
     }
 
     /// `POST /visits/:id/share-address`: whether the crew reads the house number while it works out a price.

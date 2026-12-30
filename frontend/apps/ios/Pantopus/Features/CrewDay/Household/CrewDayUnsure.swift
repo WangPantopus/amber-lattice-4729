@@ -10,7 +10,8 @@ import Foundation
 struct CrewDayUnsure: Codable, Equatable {
     /// The tap's own number. It goes with the request, and only what became of this number ends "not known".
     private(set) var id = UUID()
-    /// What it is about: `pay`, `card`, `hold`, `looks_good`, `case_accept` or `approve_extra`.
+    /// What it is about: `pay`, `card`, `hold`, `looks_good`, `case_accept`, `approve_extra`, `yes` to the crew's date or `dates`,
+    /// one of theirs picked.
     let key: String
     /// The approval on the bank's own page is a tap of its own: that moves money too.
     let isApproval: Bool
@@ -33,8 +34,17 @@ struct CrewDayUnsure: Codable, Equatable {
     /// By the last part of the address each one goes to.
     static let taps = [
         "pay": "pay", "card": "card", "hold": "card", "looks_good": "looks-good", "case_accept": "problem-answer",
-        "approve_extra": "extra-answer"
+        "approve_extra": "extra-answer", "yes": "ask-answer", "dates": "new-date"
     ]
+    /// A yes to a date is noted only where the server takes its number. For an older one the page stays as it was.
+    private static let onlyNumbered: Set = ["yes", "dates"]
+    /// The actions on the page that lead to such a tap.
+    static let buttons = Set(taps.keys).union(["fix_card", "pick_date"])
+
+    static func notes(_ key: String, _ visit: CrewDayVisitDTO?) -> Bool {
+        guard let tap = taps[key] else { return false }
+        return !onlyNumbered.contains(key) || visit?.tries?.contains(tap) == true
+    }
 
     @MainActor
     init(key: String, visit: CrewDayVisitDTO?, isApproval: Bool = false) {
@@ -77,6 +87,7 @@ struct CrewDayUnsure: Codable, Equatable {
         switch key {
         case "approve_extra": "Check before you approve it again"
         case "hold": "Check before you try again"
+        case "yes", "dates": "Check before you choose a date again"
         default: "Check before you pay again"
         }
     }
@@ -92,6 +103,8 @@ struct CrewDayUnsure: Codable, Equatable {
             "We didn't hear back, so we can't say yet whether you approved the extra work. \(please)"
         case "hold":
             "We didn't hear back, so we can't say yet whether your new card was taken. \(please)"
+        case "yes", "dates":
+            "We didn't hear back, so we can't say yet whether your visit has its new date. \(please)"
         default:
             "We didn't hear back, so we can't say yet whether you paid. \(please)"
         }
@@ -107,6 +120,7 @@ struct CrewDayUnsure: Codable, Equatable {
         switch key {
         case "approve_extra": "Please don't approve it again yet."
         case "hold": "Please don't try again yet."
+        case "yes", "dates": "Please don't choose one again yet."
         default: "Please don't pay again yet."
         }
     }
@@ -118,6 +132,8 @@ struct CrewDayUnsure: Codable, Equatable {
         case "pay", "card": visit.payBeside("pay") != nil || (visit.status == "payment_failed" && keys.contains("fix_card"))
         case "hold": keys.contains("fix_card")
         case "case_accept": visit.problem?.can?.answer == true
+        case "dates": keys.contains("pick_date")
+        case "yes": Self.offersDate(visit)
         default: keys.contains(key)
         }
     }
@@ -130,8 +146,13 @@ struct CrewDayUnsure: Codable, Equatable {
 
     /// Whether anything on it takes money or a card: none of that before this tap's end is known.
     static func asks(_ visit: CrewDayVisitDTO) -> Bool {
-        visit.payBeside("pay") != nil || visit.problem?.can?.answer == true
-            || visit.actions.contains { ["fix_card", "looks_good", "approve_extra"].contains($0.key) }
+        visit.payBeside("pay") != nil || visit.problem?.can?.answer == true || offersDate(visit)
+            || visit.actions.contains { ["fix_card", "looks_good", "approve_extra", "pick_date"].contains($0.key) }
+    }
+
+    /// The crew agreed to a date, and the home's yes moves the visit and its hold.
+    private static func offersDate(_ visit: CrewDayVisitDTO) -> Bool {
+        visit.asks.contains { $0.isLive && $0.offers("yes") }
     }
 
     /// Taps that are on their way from this app right now, whichever page sent them. Nobody asks about one before it is back:

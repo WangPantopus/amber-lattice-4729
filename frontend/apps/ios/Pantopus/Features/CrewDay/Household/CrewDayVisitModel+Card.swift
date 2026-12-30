@@ -87,6 +87,12 @@ extension CrewDayVisitModel {
         }
     }
 
+    /// The terms of a yes to a date, after a refusal whose page couldn't be read.
+    func readTermsAnew() async {
+        guard isFree else { return }
+        await checking { await readAgain() }
+    }
+
     /// An answer to a noted tap: with an open end it counts as none.
     func told(_ answer: CrewDayVisitAnswer) throws -> CrewDayVisitAnswer {
         came = answer.attempt

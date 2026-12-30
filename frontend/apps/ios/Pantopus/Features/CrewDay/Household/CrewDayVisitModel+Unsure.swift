@@ -148,6 +148,8 @@ extension CrewDayVisitModel {
     func lost(_ error: (any Error)?, says text: String? = nil) async {
         guard let mark = noted else { return }
         problem = nil
+        // The page says it, at its top.
+        sheet = nil
         var said = text ?? (error as? CrewDayOpenEnd)?.text ?? error.flatMap(CrewDayTryDTO.from)?.text
         if said == nil, case .server(503, _) = error as? APIError, let error { said = CrewDayErrors.message(error) }
         stands(mark, said)
