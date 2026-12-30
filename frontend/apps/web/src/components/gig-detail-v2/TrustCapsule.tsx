@@ -11,14 +11,18 @@ interface BidderHistory {
 
 // Both offer lists get their evidence from the same bidder. Older responses
 // derived "new" from an account counter and cannot prove paid work.
-export function offerHistory(bidder: BidderHistory | null | undefined, isNew?: boolean | null) {
+export function hasPaidHistory(bidder: BidderHistory | null | undefined, isNew?: boolean | null) {
   const paid = bidder?.paid_task_count;
-  const confirmed = typeof paid === 'number' && Number.isSafeInteger(paid) && paid >= 0
+  return typeof paid === 'number' && Number.isSafeInteger(paid) && paid >= 0
     && bidder?.gigs_completed === paid && isNew === (paid === 0);
+}
+
+export function offerHistory(bidder: BidderHistory | null | undefined, isNew?: boolean | null) {
+  const paid = hasPaidHistory(bidder, isNew) ? bidder?.paid_task_count : null;
   const count = bidder?.review_count;
   const rating = bidder?.average_rating;
   return {
-    work: !confirmed ? null : paid === 0 ? 'New here' : `${paid} completed ${paid === 1 ? 'job' : 'jobs'}`,
+    work: paid == null ? null : paid === 0 ? 'New here' : `${paid} completed ${paid === 1 ? 'job' : 'jobs'}`,
     reviews: typeof count === 'number' && Number.isSafeInteger(count) && count > 0
       && typeof rating === 'number' && rating >= 1 && rating <= 5
       ? `★ ${rating.toFixed(1)} · ${count} ${count === 1 ? 'review' : 'reviews'}`
