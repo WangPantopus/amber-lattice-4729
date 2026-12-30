@@ -5599,11 +5599,13 @@ router.post('/:gigId/remind-worker', verifyToken, async (req, res) => {
   }
 });
 
-// Clients echo the three values from Task detail together. Keep all of
+// An agreed time can change without a new assignment or any prior update.
+// Older clients only echo the original three fields. Keep all of
 // PostgreSQL's fractional digits, including when Android echoes UTC as Z.
 const ackTimestamp = Joi.string().pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$/).allow(null).required();
 const ackAssignment = Joi.object({
   accepted_at: ackTimestamp,
+  scheduled_start: ackTimestamp.optional(),
   worker_ack_status: Joi.string().max(50).allow(null).required(),
   worker_ack_updated_at: ackTimestamp,
 }).unknown(false);
@@ -5635,7 +5637,7 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, status, accepted_by, accepted_at, started_at, title, worker_ack_status, worker_ack_updated_at, worker_ack_eta_minutes, worker_ack_note')
+      .select('id, user_id, status, accepted_by, accepted_at, scheduled_start, started_at, title, worker_ack_status, worker_ack_updated_at, worker_ack_eta_minutes, worker_ack_note')
       .eq('id', gigId)
       .single();
 
@@ -5649,7 +5651,9 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
 
     const changed = () => res.status(409).json({ error: 'The assignment or update changed. Check the task again.' });
     if (expected && (gig.status !== 'assigned' || gig.started_at
-      || serverUtcForm(expected.accepted_at) !== serverUtcForm(gig.accepted_at))) return changed();
+      || serverUtcForm(expected.accepted_at) !== serverUtcForm(gig.accepted_at)
+      || (expected.scheduled_start !== undefined
+        && serverUtcForm(expected.scheduled_start) !== serverUtcForm(gig.scheduled_start)))) return changed();
 
     if (gig.status !== 'assigned') {
       return res.status(400).json({
@@ -5677,9 +5681,12 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
     const onAssignment = (query) => {
       const assigned = query.eq('id', gigId).eq('user_id', gig.user_id)
         .eq('accepted_by', workerId).eq('status', 'assigned').is('started_at', null);
+      const sameTime = gig.scheduled_start == null
+        ? assigned.is('scheduled_start', null)
+        : assigned.eq('scheduled_start', gig.scheduled_start);
       return gig.accepted_at == null
-        ? assigned.is('accepted_at', null)
-        : assigned.eq('accepted_at', gig.accepted_at);
+        ? sameTime.is('accepted_at', null)
+        : sameTime.eq('accepted_at', gig.accepted_at);
     };
     const matches = (row) => row?.worker_ack_updated_at && row.worker_ack_status === status
       && row.worker_ack_eta_minutes === updatePayload.worker_ack_eta_minutes
