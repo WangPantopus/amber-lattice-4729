@@ -13,6 +13,11 @@
  *    app says that it came from a place inside Pantopus.
  *  - `own_link`: it came by the link the crew shares. A link proves nothing by itself: who has it can take the mark off or add it.
  *  - none of them: `unsure`. Never guessed.
+ *
+ * `would_be` stands beside it: the terms this home would have if they went by the record, for staff to compare. Only a trace of
+ * Pantopus's own shows a first introduction. A link, the truck, an app's word, somebody at the address who paid before, and what
+ * can't be told are the crew's own. Nobody is charged by it, and neither a crew nor a home is told that somebody else at an address
+ * was a customer.
  */
 
 const crypto = require('crypto');
@@ -28,6 +33,9 @@ const BROUGHT = 'brought_by';
 const VIAS = ['crew', 'neighbor', 'nearby', 'request', 'invite', 'search'];
 /** The crew's own doing: its link, and an invitation it sent to somebody who had been its customer. */
 const CREWS_OWN = ['crew', 'invite'];
+
+/** What shows by itself, on the server, that Pantopus brought a home. A wish for this crew by name shows that it knew the crew. */
+const PROOF = ['request', 'counted_in'];
 
 const viaOf = (body) => (VIAS.includes(body?.via) ? body.via : null);
 /** The link with its mark. */
@@ -96,9 +104,10 @@ async function find(day, booking, via) {
 /** With a visit's invoice. The first one's stands; a later one, for an extra or a hold made again, finds it there. Never throws. */
 async function record(day, booking, basis) {
   try {
+    const found = async (via) => { const one = await find(day, booking, via); return { ...one, would_be: one.who === 'introduced' && PROOF.includes(one.why) ? 'pantopus' : 'own' }; };
     const [said] = await answered(supabaseAdmin.from('CrewDayEvent').select('data').eq('id', idOf(CAME, booking.id)).limit(1), CAME);
     const via = said?.data?.via || null;
-    await keep(BROUGHT, day, booking, { ...await find(day, booking, via), via, service: day.service, basis });
+    await keep(BROUGHT, day, booking, { ...await found(via), via, service: day.service, basis });
   } catch (err) {
     logger.warn('crewDay.brought_by_unsaved', { bookingId: booking.id, error: err.message });
   }
@@ -107,11 +116,11 @@ async function record(day, booking, basis) {
 const TEXT = { payer: 'Paid this crew before', address: 'Somebody at this address paid this crew before. It may have changed hands.', walk_up: 'Joined at the truck', request: 'Asked for this work on Pantopus', counted_in: 'Counted itself in on Pantopus',
   request_named: 'Asked for this crew by name on Pantopus', via_crew: 'Came by the crew\'s own link, as the link says', via_invite: 'Came by the crew\'s invitation, as the link says', via_neighbor: 'Came by a neighbor\'s link, as the link says',
   via_nearby: 'Found it under nearby days, as the app says', via_request: 'Came from its request, as the app says', via_search: 'Found it by search, as the app says', no_trace: 'Can\'t be told' };
-/** For staff: Map of booking id → { who, unsure, why, via, service, text }. */
+/** For staff: Map of booking id → { who, unsure, why, via, service, basis, would_be, text }. */
 async function of(rows) {
   const { data, error } = await store.inParts(rows.map((b) => b.id), 100, (some) => supabaseAdmin.from('CrewDayEvent').select('booking_id, data').in('booking_id', some).eq('kind', BROUGHT));
   if (error) throw store.unavailable(BROUGHT, error);
-  return new Map((data || []).map(({ booking_id: id, data: d }) => [String(id), { who: d.who || null, unsure: d.unsure === true, why: d.why, via: d.via || null, service: d.service, text: TEXT[d.why] || TEXT.no_trace }]));
+  return new Map((data || []).map(({ booking_id: id, data: d }) => [String(id), { who: d.who || null, unsure: d.unsure === true, why: d.why, via: d.via || null, service: d.service, basis: d.basis || null, would_be: d.would_be || null, text: TEXT[d.why] || TEXT.no_trace }]));
 }
 
 module.exports = { marked, came, record, of };
