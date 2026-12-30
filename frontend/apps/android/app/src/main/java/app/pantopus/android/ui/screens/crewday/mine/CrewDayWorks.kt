@@ -76,7 +76,7 @@ internal fun EachAnswers(
     if (open.isNotEmpty()) {
         CrewDayHeading(if (open.size == 1) "A day is open" else "Days that are open")
         open.forEach { offer ->
-            OfferToCompare(offer) {
+            OfferToCompare(offer, prices = offer.openDay?.bookingId == null) {
                 val day = offer.openDay ?: return@OfferToCompare
                 val visit = day.bookingId
                 CrewDayChip(if (visit == null) "Open for booking" else "Reserved", "good")
