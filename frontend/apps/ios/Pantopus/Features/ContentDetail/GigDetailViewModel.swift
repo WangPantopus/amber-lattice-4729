@@ -2175,17 +2175,29 @@ public extension GigDetailViewModel {
     /// an ETA (1–480 min) and optional note (gigs.js:5838).
     @discardableResult
     func sendRunningLate(etaMinutes: Int, note: String?) async -> String? {
-        guard canReportRunningLate else { return nil }
+        let changed = "Reopen the task to check your update."
+        guard canReportRunningLate, writeIdentityIsCurrent, !assignmentPending, !Task.isCancelled,
+              let original = rawGig else { return changed }
+        let foreground = foregroundID
+        let session = proofSession
+        func current() -> Bool {
+            foregroundID == foreground && proofSession == session
+                && !assignmentPending && writeIdentityIsCurrent && !Task.isCancelled
+                && rawGig.map { Self.matchesStartAssignment($0, original) } == true
+        }
         do {
-            let _: WorkerAckResponse = try await api.request(
+            let response: WorkerAckResponse = try await api.request(
                 GigsEndpoints.workerAck(
                     gigId: gigId,
                     body: WorkerAckBody(status: "running_late", etaMinutes: etaMinutes, note: note)
                 )
             )
-            await refreshSilently()
+            guard current(), response.success == true, response.workerAckStatus == "running_late" else { return changed }
+            await refreshSilently(whileCurrent: current)
+            guard current(), rawGig?.workerAckStatus == "running_late", rawGig?.workerAckEtaMinutes == etaMinutes else { return changed }
             return nil
         } catch {
+            guard current() else { return changed }
             return (error as? APIError)?.errorDescription ?? "Couldn't send the update."
         }
     }

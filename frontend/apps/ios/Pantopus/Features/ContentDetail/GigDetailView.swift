@@ -54,7 +54,7 @@ public struct GigDetailView: View {
     @State private var pickToHold: GigBidDTO?
     @State private var reviewTarget: LeaveReviewSheetTarget?
     // Phase 5b — lifecycle completers
-    @State private var showRunningLateSheet = false
+    @State private var runningLateTarget: RunningLateTarget?
     @State private var showChangeOrderSheet = false
     /// Phase 6b — a new time for a booked task
     @State private var showRescheduleSheet = false
@@ -151,6 +151,7 @@ public struct GigDetailView: View {
         .onChange(of: viewModel.proofSession) { _, _ in
             discardProof = false
             deliveryTarget = nil
+            runningLateTarget = nil
         }
         .task {
             if assignmentScene == .active { _ = viewModel.resumeAssignment() }
@@ -228,6 +229,7 @@ public struct GigDetailView: View {
                 if hidden { assignmentCheck }
             }
         })
+        .sheet(item: $runningLateTarget) { runningLateSheet($0) }
         .sheet(isPresented: $showTipSheet) { tipSheet }
         .sheet(item: $refundTarget, onDismiss: { Task { await viewModel.refreshAfterRefund() } }, content: { target in
             GigRefundView(model: target)
@@ -283,7 +285,6 @@ public struct GigDetailView: View {
             showReportSheet: $showReportSheet,
             showNoShowSheet: $showNoShowSheet,
             reviewTarget: $reviewTarget,
-            showRunningLateSheet: $showRunningLateSheet,
             showChangeOrderSheet: $showChangeOrderSheet,
             showRescheduleSheet: $showRescheduleSheet,
             toast: $toast
@@ -614,7 +615,7 @@ public struct GigDetailView: View {
                 onStartTask: { startTask() },
                 onConfirmCompletion: { completionPrompt = viewModel.completionConfirmation() },
                 onReportNoShow: { showNoShowSheet = true },
-                onRunningLate: { showRunningLateSheet = true },
+                onRunningLate: { runningLateTarget = RunningLateTarget(id: viewModel.proofSession) },
                 onCantMakeIt: { presentStop(.workerRelease) },
                 onRemindWorker: { Task { await remindWorker() } },
                 onReportProblem: reportsProblem,
@@ -1275,14 +1276,18 @@ public struct GigDetailView: View {
 
     @State private var discardProof = false
 
+    @ViewBuilder private var assignmentStatus: some View {
+        if case .error = viewModel.state {
+            Text("Couldn’t check this assignment.")
+            Button("Try again") { Task { await viewModel.load() } }
+        } else {
+            ProgressView("Checking assignment…")
+        }
+    }
+
     private var assignmentCheck: some View {
         VStack(spacing: Spacing.s3) {
-            if case .error = viewModel.state {
-                Text("Couldn’t check this assignment.")
-                Button("Try again") { Task { await viewModel.load() } }
-            } else {
-                ProgressView("Checking assignment…")
-            }
+            assignmentStatus
             Button("Close", role: .cancel) { discardProof = true }
         }
         .confirmationDialog("Discard the photos and note for this task?", isPresented: $discardProof, titleVisibility: .visible) {
@@ -1291,6 +1296,42 @@ public struct GigDetailView: View {
                 deliveryTarget = nil
             }
             Button("Keep draft", role: .cancel) {}
+        }
+    }
+
+    private struct RunningLateTarget: Identifiable {
+        let id: String
+    }
+
+    private func runningLateSheet(_ target: RunningLateTarget) -> some View {
+        let hidden = assignmentScene != .active || target.id != viewModel.proofSession
+            || viewModel.assignmentPending || viewModel.assignmentIdentityChanged || !viewModel.canReportRunningLate
+        return GigRunningLateSheet(
+            onSubmit: { etaMinutes, note in
+                guard target.id == runningLateTarget?.id, target.id == viewModel.proofSession, assignmentScene == .active else {
+                    return "Check this assignment before sending an update."
+                }
+                let error = await viewModel.sendRunningLate(etaMinutes: etaMinutes, note: note)
+                if error == nil {
+                    toast = ToastMessage(text: "Your delay was saved.", kind: .success)
+                }
+                return error
+            },
+            onDismiss: { runningLateTarget = nil }
+        )
+        .disabled(hidden)
+        .accessibilityHidden(hidden)
+        .opacity(hidden ? 0 : 1)
+        .overlay {
+            if hidden {
+                VStack(spacing: Spacing.s3) {
+                    assignmentStatus
+                    Button("Back", role: .cancel) { runningLateTarget = nil }
+                }
+            }
+        }
+        .onChange(of: viewModel.canReportRunningLate, initial: true) { _, allowed in
+            if !allowed { runningLateTarget = nil }
         }
     }
 
@@ -1339,7 +1380,6 @@ private struct GigLifecycleSheets: ViewModifier {
     @Binding var showReportSheet: Bool
     @Binding var showNoShowSheet: Bool
     @Binding var reviewTarget: LeaveReviewSheetTarget?
-    @Binding var showRunningLateSheet: Bool
     @Binding var showChangeOrderSheet: Bool
     @Binding var showRescheduleSheet: Bool
     @Binding var toast: ToastMessage?
@@ -1423,18 +1463,6 @@ private struct GigLifecycleSheets: ViewModifier {
                         return nil
                     },
                     onDismiss: { showRescheduleSheet = false }
-                )
-            }
-            .sheet(isPresented: $showRunningLateSheet) {
-                GigRunningLateSheet(
-                    onSubmit: { etaMinutes, note in
-                        let error = await viewModel.sendRunningLate(etaMinutes: etaMinutes, note: note)
-                        if error == nil {
-                            toast = ToastMessage(text: "Told the poster you're running late.", kind: .success)
-                        }
-                        return error
-                    },
-                    onDismiss: { showRunningLateSheet = false }
                 )
             }
             .sheet(isPresented: $showChangeOrderSheet) {
