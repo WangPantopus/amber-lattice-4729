@@ -53,23 +53,30 @@ function sameClock(a: string, b: string): boolean {
 
 const DAY_MS = 24 * 60 * 60_000;
 
+function offeredTime(eventType: PublicEventType, start: string, minutes: number) {
+  const at = Date.parse(start);
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(start)
+    && Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === start.slice(0, 19)
+    && Number.isInteger(minutes) && minutes >= 5 && minutes <= 1440
+    && (eventType.durations ?? [eventType.default_duration]).includes(minutes);
+}
+
 // The link suggests a time, never a reservation. Read the ordinary public calendar
 // on arrival and again when the customer chooses to continue to the review.
-function LinkedOpening({ slug, eventType, start, minutes, tz, onReview }: {
+function LinkedOpening({ slug, eventType, start, minutes, hostId, tz, onReview }: {
   slug: string;
   eventType: PublicEventType;
   start: string;
   minutes: number;
+  hostId: string | null;
   tz: string;
   onReview: (slot: BookingSlot, minutes: number) => void;
 }) {
   const [phase, setPhase] = useState<"checking" | "available" | "reviewing" | "gone" | "error">("checking");
   const at = Date.parse(start);
   const end = at + minutes * 60_000;
-  const valid = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(start)
-    && Number.isFinite(at) && new Date(at).toISOString().slice(0, 19) === start.slice(0, 19)
-    && Number.isInteger(minutes) && minutes >= 5 && minutes <= 1440
-    && (eventType.durations ?? [eventType.default_duration]).includes(minutes);
+  const valid = offeredTime(eventType, start, minutes);
+  const [provider, setProvider] = useState("");
 
   useEffect(() => {
     if (!valid || (phase !== "checking" && phase !== "reviewing")) return;
@@ -81,9 +88,11 @@ function LinkedOpening({ slug, eventType, start, minutes, tz, onReview }: {
       tz, duration_min: minutes,
     };
     publicBooking.getPublicSlots(slug, eventType.slug, range)
-      .then(({ eventType: current, slots, status }) => {
+      .then(({ eventType: current, slots, hosts, status }) => {
         if (!active) return;
-        const match = slots.find((slot) => Date.parse(slot.start) === at && Date.parse(slot.end) === end);
+        const person = hostId ? hosts?.find((host) => host.id === hostId) : null;
+        const match = slots.find((slot) => Date.parse(slot.start) === at && Date.parse(slot.end) === end
+          && (!hostId || (person?.name && slot.host_ids?.includes(hostId))));
         if (!match || at <= Date.now() || status !== "active" || current.id !== eventType.id
           || current.name !== eventType.name || current.currency !== eventType.currency
           || current.price_cents !== eventType.price_cents || current.price_text !== eventType.price_text
@@ -92,12 +101,13 @@ function LinkedOpening({ slug, eventType, start, minutes, tz, onReview }: {
         } else if (phase === "reviewing") {
           onReview(match, minutes);
         } else {
+          setProvider(person?.name ?? "");
           setPhase("available");
         }
       })
       .catch(() => { if (active) setPhase("error"); });
     return () => { active = false; };
-  }, [valid, phase, slug, eventType, at, end, minutes, tz, onReview]);
+  }, [valid, phase, slug, eventType, at, end, minutes, hostId, tz, onReview]);
 
   if (!valid || phase === "gone") {
     return (
@@ -125,7 +135,7 @@ function LinkedOpening({ slug, eventType, start, minutes, tz, onReview }: {
     <section className="space-y-2 rounded-2xl border border-app-border bg-app-surface p-4 text-sm text-app-text">
       <h2 className="text-lg font-bold">A time opened</h2>
       <p className="font-semibold">{clock.formatRange(new Date(at), new Date(end))}</p>
-      <p className="break-words">{eventType.name} · {durationLabel(minutes)}</p>
+      <p className="break-words">{eventType.name} · {durationLabel(minutes)}{provider && ` · with ${provider}`}</p>
       <p className="flex justify-between gap-2">Full price <strong>{eventType.price_text ?? formatCents(eventType.price_cents, eventType.currency)}</strong></p>
       <p className="rounded-xl bg-app-info-bg p-3">Someone else may book this time first. Nothing is held while you review it.</p>
       <button type="button" className="min-h-11 w-full rounded-xl bg-primary-600 px-4 font-semibold text-white disabled:opacity-60"
@@ -149,10 +159,14 @@ export default function PublicSlotPicker({
   const query = useSearchParams();
   const openingLink = query?.has("opening") || query?.has("minutes");
   const isolated = query?.getAll("opening").length === 1 && query.getAll("minutes").length === 1
-    && !["slot", "host", "coupon", "offer", "source", "start", "end", "duration"].some((key) => query.has(key));
+    && (!query.has("host") || (query.getAll("host").length === 1 && !!query.get("host")))
+    && !["slot", "coupon", "offer", "source", "start", "end", "duration"].some((key) => query.has(key));
   const start = isolated ? query.get("opening") ?? "" : "";
   const minutesText = isolated ? query.get("minutes") ?? "" : "";
   const minutes = /^\d{1,4}$/.test(minutesText) ? Number(minutesText) : 0;
+  // The regular calendar, its alternatives and the notice must all offer the same length.
+  const linkedMinutes = offeredTime(eventType, start, minutes) ? minutes : null;
+  const calendarMinutes = linkedMinutes ?? eventType.default_duration;
   const tk = pillarTokens(pillar);
   // What happens at a place goes by the clock there: somebody booking from far away arrives by that one. A call goes by
   // the visitor's own. Either can be changed in the picker.
@@ -167,7 +181,7 @@ export default function PublicSlotPicker({
     null,
   );
   const LocationIcon = eventType.where_text ? MapPin : locationIcon(eventType.location_mode);
-  const dur = durationLabel(eventType.default_duration);
+  const dur = durationLabel(calendarMinutes);
   const price = priceLine(eventType);
 
   // A signed-in visitor gets their email filled in. The join links the entry
@@ -226,24 +240,29 @@ export default function PublicSlotPicker({
     const read = ++latestRead.current;
     const asked = opened.current ? undefined : "page";
     opened.current = true;
-    const res = await publicBooking.getPublicSlots(slug, eventTypeSlug, { ...range, ...(asked ? { asked } : {}) });
+    const res = await publicBooking.getPublicSlots(slug, eventTypeSlug, {
+      ...range, ...(asked ? { asked } : {}), ...(linkedMinutes ? { duration_min: linkedMinutes } : {}),
+    });
     if (read === latestRead.current) setHosts(res.hosts ?? []);
-    const slots = res.slots ?? [];
+    // A changed service can fall back to its default length. Do not pass that time off as the requested one.
+    const slots = (res.slots ?? []).filter((slot) => Date.parse(slot.end) - Date.parse(slot.start) === calendarMinutes * 60_000);
     return hostId ? slots.filter((slot) => slot.host_ids?.includes(hostId)) : slots;
-  }, [slug, eventTypeSlug, hostId]);
+  }, [slug, eventTypeSlug, hostId, linkedMinutes, calendarMinutes]);
 
   // A day tapped that has no time: the business learns which days people want, never who asked.
   const askDay = useCallback((day: string) => {
     const at = Date.parse(`${day}T12:00:00Z`);
     const range = { from: new Date(at - 36 * 3_600_000).toISOString(), to: new Date(at + 36 * 3_600_000).toISOString(), tz };
-    publicBooking.getPublicSlots(slug, eventTypeSlug, { ...range, asked: day }).catch(() => {
+    publicBooking.getPublicSlots(slug, eventTypeSlug, {
+      ...range, asked: day, ...(linkedMinutes ? { duration_min: linkedMinutes } : {}),
+    }).catch(() => {
       /* Only a count. */
     });
-  }, [slug, eventTypeSlug, tz]);
+  }, [slug, eventTypeSlug, tz, linkedMinutes]);
 
   // What the person last chose themself, and whether this page is still on screen: the answer to a link's time
   // (below) comes late, and must not move someone who has left or has chosen another time meanwhile.
-  const chosen = useRef<string | null>(null);
+  const choice = useRef({ hostId: requestedHost, changed: false, picked: false });
   const onScreen = useRef(false);
   useEffect(() => {
     onScreen.current = true;
@@ -253,13 +272,18 @@ export default function PublicSlotPicker({
   }, []);
 
   const changeHost = (id: string | null) => {
-    // Ignore any pending link lookup once the customer has made a choice by hand.
-    chosen.current = "manual";
+    // Even choosing the current person by hand cancels an outstanding assistant suggestion.
+    choice.current.changed = true;
+    if (id === hostId) return;
+    // Invalidate a pending review immediately. The new provider must be checked at this same instant and length.
+    choice.current = { hostId: id, changed: true, picked: false };
     setHostId(id);
     setPicked(null);
     const here = new URL(window.location.href);
-    here.searchParams.delete("opening");
-    here.searchParams.delete("minutes");
+    if (!linkedMinutes) {
+      here.searchParams.delete("opening");
+      here.searchParams.delete("minutes");
+    }
     if (id) here.searchParams.set("host", id);
     else here.searchParams.delete("host");
     window.history.replaceState(window.history.state, "", here);
@@ -267,15 +291,17 @@ export default function PublicSlotPicker({
 
   const handlePick = useCallback((slot: BookingSlot, reviewedMinutes?: number) => {
     // An ordinary calendar choice or host change wins over a late opening check.
-    if (reviewedMinutes !== undefined && (!onScreen.current || chosen.current !== null)) return;
+    if (!onScreen.current || choice.current.hostId !== hostId) return;
+    if (reviewedMinutes !== undefined && (choice.current.picked || reviewedMinutes !== linkedMinutes)) return;
     if (hostId && !slot.host_ids?.includes(hostId)) return;
-    chosen.current = slot.start;
+    if (Date.parse(slot.end) - Date.parse(slot.start) !== calendarMinutes * 60_000) return;
+    choice.current = { hostId, changed: true, picked: true };
     setPicked(slot.start);
     const params = new URLSearchParams({
       start: slot.start,
       end: slot.end,
       tz,
-      duration: String(reviewedMinutes ?? eventType.default_duration),
+      duration: String(calendarMinutes),
     });
     if (hostId) params.set("host", hostId);
     // Opened from a mail coupon (Wave E): the coupon goes on to the checkout.
@@ -289,7 +315,7 @@ export default function PublicSlotPicker({
     router.push(
       `${buildBookingEventPath(slug, eventTypeSlug)}/confirm?${params.toString()}`,
     );
-  }, [eventType.default_duration, eventTypeSlug, hostId, router, slug, tz]);
+  }, [calendarMinutes, linkedMinutes, eventTypeSlug, hostId, router, slug, tz]);
 
   // A link that already names a time (`?slot=<start>`, from Pantopus's MCP server: an outside AI assistant found the
   // time for the person). When that time is still offered it is chosen, the step a tap on it takes; the booking itself
@@ -321,7 +347,7 @@ export default function PublicSlotPicker({
       })
       .then((res) => {
         // Gone from this page, or a time chosen by hand while this was read: the link's time is let go.
-        if (!onScreen.current || chosen.current !== null) return;
+        if (!onScreen.current || choice.current.changed) return;
         const slot = (res.slots ?? []).find((candidate) => Date.parse(candidate.start) === at);
         if (slot) handlePick(slot);
       })
@@ -335,8 +361,8 @@ export default function PublicSlotPicker({
   return (
     <div className="space-y-3">
       {openingLink && !picked && (
-        <LinkedOpening key={JSON.stringify([slug, eventType.id, start, minutes, tz])}
-          slug={slug} eventType={eventType} start={start} minutes={minutes} tz={tz} onReview={handlePick} />
+        <LinkedOpening key={JSON.stringify([slug, eventType.id, start, minutes, hostId, tz])}
+          slug={slug} eventType={eventType} start={start} minutes={minutes} hostId={hostId} tz={tz} onReview={handlePick} />
       )}
       {hasCoupon ? (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100" role="status" data-testid="booking-coupon-hint">

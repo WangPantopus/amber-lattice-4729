@@ -2056,10 +2056,14 @@ router.get('/event-types/:id/waitlist', asyncHandler(async (req, res) => {
 }));
 
 // Review and send use the same live calendar. An invitation is never a reservation.
-const reviewedOpening = Joi.object({
-  event_type_id: Joi.string().uuid().required(),
+const openingTimes = {
   start_at: Joi.string().isoDate().required(),
   end_at: Joi.string().isoDate().required(),
+};
+const requestedOpening = Joi.object(openingTimes).strict();
+const reviewedOpening = Joi.object({
+  event_type_id: Joi.string().uuid().required(),
+  ...openingTimes,
   price_cents: Joi.number().integer().min(0).required(),
   currency: Joi.string().valid('USD').required(),
   service_name: Joi.string().required(),
@@ -2069,7 +2073,13 @@ const reviewedOpening = Joi.object({
 async function checkWaitlistOpening(req, res, next) {
   res.set('Cache-Control', 'private, no-store');
   const expected = req.method === 'POST' ? req.body?.opening : undefined;
-  if (expected !== undefined && reviewedOpening.validate(expected).error) {
+  // The roster is a single occurrence. Never substitute a different class
+  // when this one is full or outside the customer's requested time window.
+  const { start_at, end_at } = req.query;
+  const occurrence = req.method === 'GET' && (start_at !== undefined || end_at !== undefined)
+    ? { start_at, end_at } : undefined;
+  if ((expected !== undefined && reviewedOpening.validate(expected).error)
+    || (occurrence && requestedOpening.validate(occurrence).error)) {
     return res.status(400).json({ error: 'BAD_OPENING', message: 'Check the opening again.' });
   }
   const { data: entry, error: readError } = await supabaseAdmin.from('SchedulingWaitlist').select('*').eq('id', req.params.id).maybeSingle();
@@ -2132,24 +2142,24 @@ async function checkWaitlistOpening(req, res, next) {
   const lengths = waitlistLengths(et);
   const from = Math.max(now, entry.desired_from ? Date.parse(entry.desired_from) : now);
   const to = entry.desired_to ? Date.parse(entry.desired_to) : now + (et.max_horizon_days || 60) * 86400000;
-  if (expected && (Date.parse(expected.start_at) < from || Date.parse(expected.end_at) > to
-    || !lengths.includes((Date.parse(expected.end_at) - Date.parse(expected.start_at)) / 60000))) {
-    return unavailable();
-  }
+  const exact = expected || occurrence;
+  const start = exact ? Date.parse(exact.start_at) : from;
+  const end = exact ? Date.parse(exact.end_at) : to;
+  const minutes = (end - start) / 60000;
+  if (exact && (start < from || end > to || !lengths.includes(minutes))) return unavailable();
 
-  // A class can have a seat at only one duration. For an individual service,
-  // prefer the usual duration, falling back to a shorter advertised option.
-  const durations = expected
-    ? [(Date.parse(expected.end_at) - Date.parse(expected.start_at)) / 60000]
+  // The service-wide list may look for the next available duration. A
+  // specific occurrence or a reviewed offer must fit in its entirety.
+  const durations = exact ? [minutes]
     : [...new Set([et.default_duration, ...lengths])].filter(n => lengths.includes(n));
   let opening;
   for (const durationMin of durations) {
     const slots = await availabilityService.computeSlots({
       ownerType: et.owner_type, ownerId: et.owner_id, eventType: et, durationMin, viewerTimezone: page.timezone,
-      from: expected?.start_at || new Date(from).toISOString(),
-      to: expected?.end_at || new Date(to).toISOString(),
+      from: new Date(start).toISOString(),
+      to: new Date(end).toISOString(),
     });
-    const match = slots.find(slot => !expected || (slot.start === expected.start_at && slot.end === expected.end_at));
+    const match = slots.find(slot => !exact || (Date.parse(slot.start) === start && Date.parse(slot.end) === end));
     if (match) {
       opening = { ...terms, start_at: match.start, end_at: match.end };
       break;

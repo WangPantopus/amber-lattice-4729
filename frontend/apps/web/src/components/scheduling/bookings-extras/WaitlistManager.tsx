@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { CalendarDays, Users } from "lucide-react";
 import clsx from "clsx";
 import * as api from "@pantopus/api";
-import type { SchedulingOwnerRef, WaitlistEntry } from "@pantopus/types";
+import type { Booking, SchedulingOwnerRef, WaitlistEntry } from "@pantopus/types";
 import { formatCurrency } from "@pantopus/utils";
 import BottomSheet from "@/components/ui/BottomSheet";
 import { toast } from "@/components/ui/toast-store";
@@ -13,6 +13,25 @@ import type { Pillar } from "@/components/scheduling/pillarTokens";
 import { pillarTokens } from "@/components/scheduling/pillarTokens";
 import { Avatar, SectionOverline } from "./ui";
 import { durationLabel, fmtDate } from "./format";
+
+type Occurrence = {
+  booking: Pick<Booking, "id" | "owner_type" | "owner_id" | "event_type_id" | "start_at" | "end_at">;
+  open: number;
+  canInvite: boolean;
+};
+
+function sameTime(a: Occurrence["booking"], b: api.scheduling.WaitlistOpening | Occurrence["booking"]) {
+  return a.event_type_id === b.event_type_id && Date.parse(a.start_at) === Date.parse(b.start_at)
+    && Date.parse(a.end_at) === Date.parse(b.end_at);
+}
+
+// A booking used to open a roster can move while a host is reading the invitation.
+async function sameRoster(owner: SchedulingOwnerRef, selected: Occurrence["booking"]) {
+  const fresh = await api.scheduling.getBooking(selected.id, owner);
+  return !fresh.participant && fresh.booking.id === selected.id
+    && fresh.booking.owner_type === selected.owner_type && fresh.booking.owner_id === selected.owner_id
+    && sameTime(selected, fresh.booking) && Date.parse(selected.start_at) > Date.now();
+}
 
 type Review = {
   entry: WaitlistEntry;
@@ -44,14 +63,16 @@ export default function WaitlistManager({
   waitlist,
   onRefresh,
   seats,
+  occurrence,
 }: {
   owner: SchedulingOwnerRef;
   pillar: Pillar;
   eventTypeName: string;
   waitlist: WaitlistEntry[];
   onRefresh: () => void;
-  /** How many it seats each time. They wait for the service, not for one date, so no date's seats are counted here. */
   seats: number;
+  /** Omitted on the service-wide waitlist. A roster always checks its own class. */
+  occurrence?: Occurrence;
 }) {
   const tk = pillarTokens(pillar);
   const waiting = waitlist.filter((w) => w.status === "waiting");
@@ -63,17 +84,32 @@ export default function WaitlistManager({
   useEffect(() => () => { pending.current = false; }, []);
 
   const invite = async (entry: WaitlistEntry, confirmed?: Review) => {
-    if (pending.current || api.authSessionMarker() !== session) return;
+    if (pending.current || api.authSessionMarker() !== session || !waiting.includes(entry)) return;
+    if (occurrence && (!occurrence.canInvite || occurrence.open < 1 || entry.event_type_id !== occurrence.booking.event_type_id)) return;
     if (confirmed ? confirmed !== review || confirmed.entry !== entry : review) return;
     pending.current = true;
     setPendingId(entry.id);
     const current = () => pending.current && api.authSessionMarker() === session;
+    let sending = false;
     try {
+      const selected = occurrence?.booking;
+      if (selected) {
+        const unchanged = await sameRoster(owner, selected);
+        if (!current()) return;
+        if (!unchanged || (confirmed && !sameTime(selected, confirmed.opening))) {
+          toast.error("This class changed. No invitation was sent.");
+          onRefresh();
+          return;
+        }
+      }
       if (!confirmed) {
-        const { opening } = await api.scheduling.getWaitlistOpening(entry.id, owner);
-        if (current()) setReview(preview(entry, opening));
+        const { opening } = await api.scheduling.getWaitlistOpening(entry.id, owner, selected);
+        if (!current()) return;
+        if (selected && !sameTime(selected, opening)) throw new Error("A different class was returned");
+        setReview(preview(entry, opening));
         return;
       }
+      sending = true;
       const result = await api.scheduling.promoteWaitlist(entry.id, owner, confirmed.opening);
       if (!current()) return;
       if (result.ok !== true) throw new Error("Unconfirmed invitation");
@@ -84,7 +120,7 @@ export default function WaitlistManager({
       const failure = decodeError(err);
       const changed = failure.kind === "error" &&
         (failure.code === "NO_OPENING" || failure.code === "WAITLIST_UNAVAILABLE");
-      toast.error(changed ? failure.message : confirmed
+      toast.error(changed ? failure.message : sending
         ? "We couldn’t confirm the invitation. Check the waitlist before trying again."
         : "We couldn’t check this opening. No invitation was sent.");
       onRefresh();
@@ -125,7 +161,9 @@ export default function WaitlistManager({
   return (
     <div>
       <SectionOverline className="mb-2">
-        {waiting.length} waiting · {seats} {seats === 1 ? "seat" : "seats"} each time
+        {occurrence
+          ? `Waitlist · ${waiting.length} · ${occurrence.open ? `${occurrence.open} ${occurrence.open === 1 ? "seat" : "seats"} open` : "No seats open for this class"}`
+          : `${waiting.length} waiting · ${seats} ${seats === 1 ? "seat" : "seats"} each time`}
       </SectionOverline>
       <ul className="space-y-2">
         {waiting.map((w, i) => {
@@ -145,11 +183,11 @@ export default function WaitlistManager({
                     #{i + 1} · joined {fmtDate(w.created_at)}
                   </p>
                 </div>
-                {(w.invitee_user_id || w.invitee_email) && <button
+                {(!occurrence || occurrence.canInvite) && (w.invitee_user_id || w.invitee_email) && <button
                   type="button"
                   aria-haspopup="dialog"
                   onClick={() => void invite(w)}
-                  disabled={!!pendingId}
+                  disabled={!!pendingId || !!review || occurrence?.open === 0}
                   className={clsx(
                     "inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition disabled:opacity-60",
                     tk.bgSoft,
@@ -174,10 +212,12 @@ export default function WaitlistManager({
               <p className="flex justify-between gap-3"><span>Full price</span><strong>{review.price}</strong></p>
             </div>
             <p className="rounded-xl bg-app-surface-sunken p-3">
-              The customer decides whether to book. This invitation doesn’t reserve the time or hold any money.
+              {occurrence
+                ? "The customer decides whether to book. Someone else may take the seat first. No seat or money is held."
+                : "The customer decides whether to book. This invitation doesn’t reserve the time or hold any money."}
             </p>
             <button type="button" disabled={!!pendingId}
-              onClick={() => void invite(review.entry, review)}
+              onClick={(e) => { if (e.detail < 2) void invite(review.entry, review); }}
               className={clsx("min-h-11 w-full rounded-xl px-4 font-semibold disabled:opacity-60", tk.bg, tk.textOn)}>
               {pendingId ? "Sending…" : "Send invitation"}
             </button>
