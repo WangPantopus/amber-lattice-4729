@@ -171,9 +171,13 @@ async function gatesFor(day) {
   const covered = pilot.dutyStands(day, day.service_date);
   const now = await standing();
   const limit = commitment.businessCeiling(now.config, day.business_user_id);
-  const own = limit.own && riskOf(ofBusiness(now, day.business_user_id)) >= limit.cents ? `At risk with this crew is all it may have, ${rules.formatReceipt(limit.cents)}.` : null;
-  const more = { money: own, people: covered ? null : `Not both people have accepted for ${rules.formatDay(day.service_date)}.` };
-  return now.gates.map((gate) => (more[gate.key] ? { ...gate, open: false, reasons: [...gate.reasons, more[gate.key]] } : gate));
+  // A day that still has to open is closed by what keeps any day from opening.
+  const opens = ['draft', 'pending_review'].includes(day.status);
+  const own = { money: limit.own && riskOf(ofBusiness(now, day.business_user_id)) >= limit.cents ? `At risk with this crew is all it may have, ${rules.formatReceipt(limit.cents)}.` : null, people: covered ? null : `Not both people have accepted for ${rules.formatDay(day.service_date)}.` };
+  return now.gates.map((gate) => {
+    const more = [opens ? gate.no_new_day : null, own[gate.key]].filter(Boolean);
+    return more.length ? { ...gate, open: false, reasons: [...gate.reasons, ...more] } : gate;
+  });
 }
 
 // ── Letting one more in ────────────────────────────────────────

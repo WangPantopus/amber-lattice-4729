@@ -732,7 +732,7 @@ async function dutyCalledOff(day, date, { homes, returns, note }) {
 }
 /** `left`: who still stands, when only one of the two is gone. */
 async function dutyGone(day, date, reserved, left = null) {
-  if (left) { await team('A day has only one person on duty', day, { type: visit('duty'), body: `${day.title}, ${onDate(date)}. ${left} is still there. Nothing new is taken until somebody else accepts. ${reserved ? `${reserved} ${reserved === 1 ? 'home is' : 'homes are'} reserved and carry on.` : ''}`.trim() }); return; }
+  if (left) { await team('A day has only one person on duty', day, { type: visit('duty'), body: `${day.title}, ${onDate(date)}. ${left} is still there. Nothing new is taken until somebody else accepts. ${reserved ? `${reserved} ${reserved === 1 ? 'home is' : 'homes are'} reserved and ${reserved === 1 ? 'carries' : 'carry'} on.` : ''}`.trim() }); return; }
   await team('Nobody is on duty on a day', day, { type: visit('duty'), body: `${day.title}, ${onDate(date)}. Nothing new is taken. ${reserved ? `${reserved} ${reserved === 1 ? 'home is' : 'homes are'} reserved. Name somebody who accepts by ${require('./pilot').noonBefore(date)}, or the day doesn't take place.` : 'Name somebody else.'}` });
 }
 async function reviewNeeded(day, { businessName }) {
