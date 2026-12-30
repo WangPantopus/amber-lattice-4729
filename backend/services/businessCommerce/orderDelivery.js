@@ -141,6 +141,32 @@ function pricer({ ctx, way, location, address, day }) {
   };
 }
 
+/**
+ * Whether an order that was placed for one address may go to another one: the shop goes there too, and its sales tax comes out the same,
+ * for the same place, collected by the same side and divided the same way. Both are asked again for exactly this order. Not known is no.
+ * Nothing on the order changes: its terms are those it was placed with.
+ */
+async function stillFits(orderId, address) {
+  const supabaseAdmin = require('../../config/supabaseAdmin');
+  const [{ data: order, error }, { data: lines, error: linesError }] = await Promise.all([
+    supabaseAdmin.from('BusinessOrder').select('id, business_user_id, location_id, order_day, payment_mode, fulfillment_mode, subtotal_cents, discount_cents, '
+      + 'fulfillment_fee_cents, item_charges_cents, tip_cents, tax_cents, total_cents, tax_terms').eq('id', orderId).maybeSingle(),
+    supabaseAdmin.from('BusinessOrderItem').select('catalog_item_id, name_snapshot, quantity, unit_price_cents, modifiers_cents, line_total_cents').eq('order_id', orderId),
+  ]);
+  if (error || linesError || !order?.tax_terms || order.fulfillment_mode !== MODE) return false;
+  const { data: profile } = await supabaseAdmin.from('BusinessProfile').select('commerce_settings').eq('business_user_id', order.business_user_id).maybeSingle();
+  if (!profile) return false;
+  const near = await sources.reaches({ businessUserId: order.business_user_id, stored: profile.commerce_settings, location: { id: order.location_id }, address }).catch(() => null);
+  if (near !== true) return false;
+  const { id: _id, tax_terms: before, ...amounts } = order;
+  const asking = { ...amounts, quote_id: crypto.randomUUID() };
+  const { tax_cents: _tax, total_cents: _total, ...open } = asking;
+  const decision = await sources.taxDecision({ order: open, lines: (lines || []).map(({ name_snapshot: name, ...line }) => ({ ...line, name })), destination: address }).catch(() => null);
+  const now = shared.orderTaxTerms(asking, decision);
+  return Boolean(now) && ['jurisdiction_code', 'tax_collected_by', 'goods_tax_cents', 'fulfillment_fee_tax_cents', 'item_charges_tax_cents', 'zero_tax_confirmed']
+    .every((key) => now[key] === before[key]);
+}
+
 /** What an order for this bag stores beside its amounts. Only for a priced one that nothing stands in the way of. */
 function orderKeys(bring) {
   return { fulfillment_mode: MODE, fulfillment_fee_cents: bring.feeCents, item_charges_cents: bring.chargesCents, fulfillment_terms: bring.terms, tax_terms: bring.taxTerms };
@@ -154,4 +180,4 @@ function view(bring, slots) {
     to_minimum_cents: price.to_minimum_cents, blocked_item_ids: price.blocked_item_ids, tax_known: bring.taxKnown, times: slots };
 }
 
-module.exports = { MODE, sources, asked, wayOf, isOpen, times, check, pricer, orderKeys, view, refusal, refused };
+module.exports = { MODE, sources, asked, wayOf, isOpen, times, check, pricer, stillFits, orderKeys, view, refusal, refused };
