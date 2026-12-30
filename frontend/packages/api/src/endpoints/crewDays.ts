@@ -430,7 +430,7 @@ export interface CrewDayGrowDay {
   /** An estimate, only for whoever sees money. `assumes` always stands beside it. */ one_more: { keeps_cents: number; per_hour_cents: number | null; minutes: number | null; text: string; rests_on: { days: number; text: string | null }; counted: string[]; assumes: string[] } | null;
   actions: { key: string; label: string; text: string | null; url?: string }[];
 }
-export interface CrewDayGrow { days: CrewDayGrowDay[]; paid_routes?: CrewDayPaidRoutes | null; empty_text: string | null }
+export interface CrewDayGrow { days: CrewDayGrowDay[]; /** That there are more days than these. */ more_text?: string | null; paid_routes?: CrewDayPaidRoutes | null; empty_text: string | null }
 export const readGrow = (businessId: string) => get<CrewDayGrow>(`${base}/business/${id(businessId)}/grow`);
 export const readResults = (businessId: string, before?: string) => get<{ days: CrewDayResult[]; next_before: string | null; empty_text: string | null; text: string }>(`${base}/business/${id(businessId)}/results`, before ? { before } : undefined);
 export const readResult = (dayId: string) => get<{ result: CrewDayResult }>(`${day(dayId)}/result`);

@@ -71,7 +71,7 @@ function DayWorth({ day }: { day: Result }) {
       ) : day.compare_text && <p className="rounded-2xl border border-app-border bg-app-surface px-4 py-3 text-sm leading-5 text-app-text-secondary">{day.compare_text}</p>}
       {(way.length > 0 || fees.length > 0) && (
         <Card title="Time, money back and fees"><ul className="space-y-1.5">{way.map((text) => <li key={text} className="text-sm leading-5 text-app-text-strong">{text}</li>)}</ul>
-          {fees.length > 0 && <><h3 className={`text-sm font-bold leading-5 text-app-text ${way.length ? 'mt-4' : ''}`}>Which fee applied</h3><ul className="mt-1 space-y-1.5">{fees.map((fee) => <li key={fee.text} className="text-sm leading-5 text-app-text-strong">{fee.homes} {fee.homes === 1 ? 'home' : 'homes'}: {fee.text}</li>)}</ul></>}</Card>
+          {fees.length > 0 && <><h3 className={`text-sm font-bold leading-5 text-app-text ${way.length ? 'mt-4' : ''}`}>Which fee applied</h3><ul className="mt-1 space-y-1.5">{fees.map((fee) => <li key={fee.text} className="text-sm leading-5 text-app-text-strong">{fee.text}. {fee.homes} {fee.homes === 1 ? 'home' : 'homes'}.</li>)}</ul></>}</Card>
       )}
       {day.assumed && day.assumed.length > 0 && <div className="px-1"><h3 className="text-sm font-bold leading-5 text-app-text">What isn&apos;t in these numbers</h3><ul className="mt-1 space-y-1">{day.assumed.map((text) => <li key={text} className="text-[0.8125rem] leading-5 text-app-text-secondary">{text}</li>)}</ul></div>}
     </>

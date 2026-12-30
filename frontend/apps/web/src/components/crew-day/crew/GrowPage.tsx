@@ -58,6 +58,7 @@ export default function GrowPage({ businessId }: { businessId: string }) {
         {page?.paid_routes && !page.paid_routes.open && page.paid_routes.text && <StateCard tone="neutral" title="Homes can't reserve right now" body={page.paid_routes.text} />}
         {page && (page.days.length > 0 ? <div className="grid gap-4 lg:grid-cols-2 lg:items-start">{page.days.map((day) => <GrowDay key={day.id} businessId={businessId} day={day} />)}</div>
           : <StateCard tone="neutral" title="No coming day takes homes" body={page.empty_text} />)}
+        {page?.more_text && <p className="text-sm leading-5 text-app-text-secondary">{page.more_text}</p>}
       </div>
     </div>
   );
