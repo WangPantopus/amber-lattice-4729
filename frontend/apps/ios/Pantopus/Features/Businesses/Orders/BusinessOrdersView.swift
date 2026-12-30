@@ -67,6 +67,7 @@ struct BusinessOrdersView: View {
         .onChange(of: missedHasLeft) { _, hasLeft in
             if hasLeft { missed = nil }
         }
+        .onChange(of: viewModel.state) { _, state in if state != .loaded { (sheet, missed) = (nil, nil) } }
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("businessOrders")
     }
