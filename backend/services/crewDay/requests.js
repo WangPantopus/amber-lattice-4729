@@ -546,6 +546,8 @@ async function withdraw(requestId, userId) {
   if (pool().isPooled(request)) {
     const [, next] = await pool().street(request);
     if (next) await supabaseAdmin.from('CrewDayProposal').update({ request_id: next.id, updated_at: nowIso() }).eq('request_id', request.id);
+    // What this home reserved ends with it, free, and its card is forgotten. A visit that came of it stays.
+    await reservations().leftStreet(request.id, userId);
   }
   const { error } = await supabaseAdmin.from('CrewDay').delete().eq('id', request.id).eq('kind', 'request');
   if (error) throw store.unavailable('request_withdraw', error);

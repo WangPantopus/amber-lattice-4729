@@ -221,7 +221,8 @@ function forPool(request, offers, facts, { homes, yeses, dayOfOffer, visits, unt
     const says = status === 'pending' && reached;
     // Whether it could be confirmed at all: paid days are open for this crew, and the crew can be paid.
     const crew = facts.get(String(o.business_user_id));
-    const open = pilot.within(paid, 'household', dayOf(o, request)).open && Boolean(crew?.payouts_enabled);
+    // Who is on duty is asked of Pantopus when the crew opens its day, not of a home.
+    const open = pilot.within(paid, 'household', dayOf(o, request), null, { duty: false }).open && Boolean(crew?.payouts_enabled);
     return {
       ...terms(o, request), not_taxed: untaxed.has(o.id), crew: store.publicCrew(crew), fits_my_home: reached, price_for_me: pool.priceForMe(o, near || homes[0], request.service),
       // It only means that the date suits others too: nobody judged the crew.
@@ -247,11 +248,12 @@ async function worksFor(offers, paid) {
     // eslint-disable-next-line no-await-in-loop -- a few offers of one crew
     const { homes, text } = await pool.countFor(offer, await pool.street(request), yeses.get(String(offer.id)), fits.roomFor(offer.capacity, windowMinutes(offer), offer.minutes_per_home));
     const needs = offer.commitment === 'conditional' ? offer.min_homes : 0;
-    const booking = { open: paidOut && pilot.within(paid, 'crew', dayOf(offer, request)).open };
+    const booking = { open: paidOut && pilot.within(paid, 'crew', dayOf(offer, request), null, { duty: false }).open };
+    const waits = lacksDuty(offer, request);
     // eslint-disable-next-line no-await-in-loop -- a few offers of one crew
     const { clash, late } = await check(offer, request);
     out.set(String(offer.id), { pooled: true, works_text: text ? `${text} say this works` : null, ...(bands.size ? { reserved_text: bands.get(String(offer.id)) } : {}), enough: homes >= 2 && homes >= needs, booking_open: booking.open, can_open: booking.open && !late && !clash,
-      open_text: !booking.open ? pool.CREW_CLOSED_TEXT : clash ? `You have a job then, ${clash.time_text}. You can't open this day.` : late ? 'It is too late to open this day: homes need time to book.' : [needs ? `You can open this day whenever you like. It goes ahead once ${needs} homes reserve.` : 'You can open this day whenever you like.',
+      open_text: !booking.open ? pool.CREW_CLOSED_TEXT : clash ? `You have a job then, ${clash.time_text}. You can't open this day.` : late ? 'It is too late to open this day: homes need time to book.' : waits ? 'Pantopus needs somebody on duty that day: when you open it, we look for somebody and tell you.' : [needs ? `You can open this day whenever you like. It goes ahead once ${needs} homes reserve.` : 'You can open this day whenever you like.',
         bands.size ? 'Homes that reserved this day are on it at once. The others hear it and confirm for themselves.' : needs ? null : 'Each home then confirms for itself.'].filter(Boolean).join(' ') });
   }
   return out;
