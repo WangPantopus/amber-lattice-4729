@@ -504,8 +504,18 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   const { tok, eventType } = ctx;
   if (tok.offered_slots && tok.offered_slots.length) {
     const requested = Date.parse(req.body.start_at);
-    if (!tok.offered_slots.some((s) => Date.parse(s.start) === requested)) {
+    const offered = tok.offered_slots.filter((s) => Date.parse(s.start) === requested);
+    if (!offered.length) {
       return res.status(400).json({ error: 'SLOT_NOT_OFFERED', message: 'Please choose one of the offered times.' });
+    }
+    // A different service length, including a new default, is a different offer.
+    // Check before replaying a checkout or claiming a single-use link.
+    const minutes = req.body.duration_min ?? eventType.default_duration;
+    if (!(eventType.durations || [eventType.default_duration]).includes(minutes)) {
+      return res.status(400).json({ error: 'BAD_DURATION', message: 'Unsupported duration.' });
+    }
+    if (!offered.some((s) => Date.parse(s.end) === requested + minutes * 60000)) {
+      return res.status(409).json({ error: 'SLOT_NOT_OFFERED', message: 'That visit length does not match the offer. Please check the time with the provider.' });
     }
   }
   const inviteeEmail = emailOf(req);
