@@ -7,6 +7,7 @@ import BottomSheet from '@/components/ui/BottomSheet';
 import { formatCents } from '@/components/money/money';
 import { optionsOk } from './bag';
 import { batchOf, closedLine, orderLine, pickupLine, whyNot } from './batch';
+import Elsewhere from './Elsewhere';
 import HowToGetIt from './HowToGetIt';
 import Stepper from './Stepper';
 import WatchItem from './WatchItem';
@@ -142,13 +143,14 @@ export default function OptionsSheet({ item, store, before, preview = false, onC
         </p>
       ) : button}>
       {why ? (
-        // What happened first. A next step for what can't be had goes below this, above the way to the rest of the shop.
+        // What happened first, then the next step.
         <div className="space-y-5" data-testid={`item-${why}`}>
           <div className="space-y-2 text-sm text-app-text-secondary">
             <p role="status" className="text-base font-semibold text-app-text">{why === 'closed' && batch ? closedLine(batch) : why === 'off' ? `${store.businessName} isn’t offering this right now` : batch ? 'Sold out' : 'Sold out right now'}{item.price_cents != null ? <span className="font-normal text-app-text-secondary"> · {formatCents(item.price_cents)}</span> : null}</p>
             {batch && why !== 'off' && <p>It was for {pickupLine(batch).replace(/^Pickup/, 'pickup')}.</p>}
             <p>{before ? `${why === 'sold_out' ? 'It sold out' : 'Orders for it closed'} while it was in your bag. Take it out to go on.` : `Keep the link: when ${store.businessName} ${batch ? 'offers' : 'has'} it again, it opens here.`}</p>
           </div>
+          {!before && !preview && <Elsewhere businessId={store.businessId} itemId={item.id} placeId={store.place?.id} shopName={store.businessName} />}
           {!before && !preview && <WatchItem item={item} store={store} soldOut optionIds={chosen} ready={ready} choices={choices} onMissing={showMissing} />}
         </div>
       ) : (

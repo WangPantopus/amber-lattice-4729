@@ -67,9 +67,11 @@ export function missingWords(gone: string[], sold: PublicCatalogItem[]): string 
   if (!gone.length) return 'The items from that link aren’t available right now. Here’s the menu.';
   const shown = gone.flatMap((id) => sold.find((item) => String(item.id).toLowerCase() === id) ?? []);
   const changed = shown.filter((item) => item.is_orderable && item.in_stock !== false).map((item) => item.name);
-  const off = shown.filter((item) => !(item.is_orderable && item.in_stock !== false)).map((item) => item.name);
+  const out = shown.filter((item) => item.is_orderable && item.in_stock === false).map((item) => item.name);
+  const off = shown.filter((item) => !item.is_orderable).map((item) => item.name);
   const unnamed = gone.length - shown.length;
   const words: string[] = [];
+  if (out.length) words.push(`${listed(out)} ${out.length > 1 ? 'are' : 'is'} sold out right now.`);
   if (off.length) words.push(`${listed(off, unnamed)} ${off.length + unnamed > 1 ? 'aren’t' : 'isn’t'} available any more.`);
   else if (unnamed) words.push(unnamed > 1 ? `${unnamed} of those things aren’t available any more.` : gone.length > 1 ? 'One of those things isn’t available any more.' : 'That isn’t available any more.');
   if (changed.length) words.push(`${listed(changed)} ${changed.length > 1 ? 'have' : 'has'} other choices now. Add ${changed.length > 1 ? 'them' : 'it'} from the menu.`);
