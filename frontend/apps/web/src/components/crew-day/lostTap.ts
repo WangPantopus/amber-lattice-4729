@@ -122,6 +122,23 @@ export function endedTap(visitId: string, who: crewDays.CrewDayHousehold, tap: S
 export const cardOn = (visit: crewDays.CrewDayVisit) => (visit.yes?.card?.shown ? { shown: visit.yes.card.shown, card: visit.agreement?.card_text ?? null, total: visit.agreement?.total_cents ?? null } : null);
 /** The bank's word was for a card, a sum or a hold that is another one by now, or that is held or paid already: it isn't sent, and the visit as it stands is all there is to show. */
 export class Elsewhere extends Error { constructor(readonly visit: crewDays.CrewDayVisit) { super(); } }
+/** Everything a yes at the bank is about, as it stands on the visit. Null where a part of it is missing: that never counts as the same. */
+const termsOf = (visit: crewDays.CrewDayVisit) => {
+  const card = visit.yes?.card;
+  const { pay, agreement, extra } = visit;
+  if (!card?.shown || !agreement || (visit.status === 'payment_failed' && !pay)) return null;
+  return JSON.stringify([card.shown, card.total_cents, card.text, agreement.card_text, agreement.total_cents, pay ? [pay.with, pay.total_cents, pay.card_last4, pay.card_text, pay.text] : null, extra ? [extra.id, extra.total_cents, extra.additional_cents] : null]);
+};
+/** Whether an approval that came with the visit `before` is still for exactly what stands on it `now`. */
+export const sameTerms = (before: crewDays.CrewDayVisit, now: crewDays.CrewDayVisit) => { const terms = termsOf(before); return terms !== null && terms === termsOf(now); };
+/**
+ * Before the bank is asked once more with an approval from before: the visit is read anew, and card, sum, terms and the note that stands here (`own`: the one of this very press, null for none)
+ * have to be the same. Else the bank isn't asked: `Elsewhere` brings the visit as it stands now, for a yes of its own.
+ */
+export const beforeAgain = async (visitId: string, who: crewDays.CrewDayHousehold, before: crewDays.CrewDayVisit, own: string | null, read: () => Promise<{ booking: crewDays.CrewDayVisit }>) => {
+  const { booking } = await read().catch((error) => { throw error instanceof NotKnown ? error : new NotStarted("We couldn't read your visit, so your bank wasn't asked. Please try again."); });
+  if (!sameTerms(before, booking) || (lostTap(visitId, who)?.id ?? null) !== own) throw new Elsewhere(booking);
+};
 /** The visit as it is now, where a refusal brings it along. */
 export const visitOf = (error: unknown) => (error as { data?: { booking?: crewDays.CrewDayVisit } } | null)?.data?.booking ?? null;
 /** What the server says of a tap's number, also in a refusal. */
