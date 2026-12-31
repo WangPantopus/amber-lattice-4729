@@ -48,7 +48,7 @@ const TRANSACTIONS = {
   listing_trade: {
     field: 'trade_id',
     notFound: 'Trade not found',
-    read: (id) => supabaseAdmin.from('ListingTrade').select('id, target_listing_id, proposer_id, target_user_id, status').eq('id', id).single(),
+    read: (id) => supabaseAdmin.from('ListingTrade').select('id, target_listing_id, proposer_id, target_user_id, status, owner_swapped_at, proposer_swapped_at').eq('id', id).single(),
     sides: (trade) => [trade.proposer_id, trade.target_user_id],
     keep: (trade) => ({ listing_id: trade.target_listing_id, offer_id: null, gig_id: null, trade_id: trade.id }),
     // A server from before trade_id stored the review of a trade with its item alone.
@@ -104,6 +104,12 @@ router.post('/', verifyToken, validate(createTransactionReviewSchema), async (re
 
     if (transaction.status !== 'completed') {
       return res.status(400).json({ error: 'Reviews can only be left on completed transactions' });
+    }
+
+    // A trade that ended by itself, as only one of the two said that they swapped.
+    if (context === 'listing_trade' && Boolean(transaction.owner_swapped_at) !== Boolean(transaction.proposer_swapped_at)
+      && [transaction.proposer_id, transaction.target_user_id].includes(reviewerId)) {
+      return res.status(409).json({ error: 'Only one of you confirmed this swap, so this trade has no reviews.', code: 'NOT_CONFIRMED' });
     }
 
     // The reviewer must be one side of the transaction, and the review is about the other side.

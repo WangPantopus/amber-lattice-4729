@@ -2,7 +2,7 @@
  * tradeService.js — Trade / swap proposal system for marketplace listings.
  *
  * Manages the full trade lifecycle: propose, respond (accept/decline),
- * both saying that they swapped, and cancel. Mutations notify relevant
+ * both saying that they swapped (or one, and no answer for 7 days), and cancel. Mutations notify relevant
  * parties via notificationService. docs/product/trades/api.md has every
  * request, answer, refusal and notice.
  *
@@ -24,11 +24,11 @@ async function fetchTrade(tradeId) {
     .from('ListingTrade')
     .select('*')
     .eq('id', tradeId)
-    .single();
+    .maybeSingle();
 
-  if (error || !data) {
-    throw refuse(404, undefined, 'Trade not found');
-  }
+  // Unread isn't gone. (22P02: an id that can't be one.)
+  if (error && error.code !== '22P02') throw new Error(`Failed to read the trade: ${error.message}`);
+  if (!data) throw refuse(404, undefined, 'Trade not found');
   return data;
 }
 
@@ -38,6 +38,16 @@ const listingIdsOf = (trade) => [...new Set([trade.target_listing_id, ...(trade.
 // An offer without an answer ends after this long. (move_listing_trade has it too, and decides by its own clock.)
 const ANSWER_WITHIN = 7 * 24 * 60 * 60 * 1000;
 const endsAt = (trade) => new Date(Date.parse(trade.created_at) + ANSWER_WITHIN).toISOString();
+
+const DAY = 24 * 60 * 60 * 1000;
+/**
+ * One said that they swapped, and the other one never answers. This is the one place that says what happens then: they are asked again after each of `askAgain`, and after `endsAfter`, counted
+ * from that word, the trade ends as swapped, without reviews. (move_listing_trade has the 7 days too, and decides by its own clock.)
+ */
+const NEVER_ANSWERS = { askAgain: [1 * DAY, 3 * DAY], endsAfter: 7 * DAY };
+/** When the first of the two said it, while the other one hasn't. */
+const oneWordAt = (trade) => (trade.owner_swapped_at && trade.proposer_swapped_at ? null : trade.owner_swapped_at || trade.proposer_swapped_at || null);
+const swapEndsAt = (trade) => new Date(Date.parse(oneWordAt(trade)) + NEVER_ANSWERS.endsAfter).toISOString();
 
 const REFUSED = {
   NOT_FOUND: () => refuse(404, undefined, 'Trade not found'),
@@ -56,6 +66,7 @@ const HAPPENED = {
   decline: (now, was) => was.status === 'proposed' && now.status === 'declined',
   call_off: (now, was) => was.status !== 'cancelled' && now.status === 'cancelled',
   run_out: (now, was) => was.status === 'proposed' && now.status === 'cancelled',
+  settle: (now, was) => was.status === 'accepted' && ['completed', 'cancelled'].includes(now.status),
   swapped: (now, was, me) => was.status === 'accepted' && (now.status === 'completed' || (now.status === 'accepted' && !wordOf(was, me) && Boolean(wordOf(now, me)))),
   not_yet: (now, was, me) => now.status === 'accepted' && Boolean(wordOf(was, otherOf(was, me))) && !wordOf(now, otherOf(was, me)),
   take_back: (now, was, me) => now.status === 'accepted' && Boolean(wordOf(was, me)) && !wordOf(now, me),
@@ -112,7 +123,10 @@ async function tellCalledOff(trade, byUserId, sold = null) {
 /** The other one is asked whether they two swapped: when the first one says so, and as a reminder. */
 const askSwapped = (trade, title) => {
   const by = trade.owner_swapped_at ? trade.target_user_id : trade.proposer_id;
-  return tell(trade, otherOf(trade, by), 'listing_trade_accepted', 'Did you two swap?', (item, name) => `${name} says you swapped for ${item}. Say yes to finish the trade.`, { by, item: title });
+  const days = Math.max(1, Math.ceil((Date.parse(swapEndsAt(trade)) - Date.now()) / DAY));
+  const within = days * DAY >= NEVER_ANSWERS.endsAfter ? `within ${days} days` : `within the next ${days === 1 ? 'day' : `${days} days`}`;
+  return tell(trade, otherOf(trade, by), 'listing_trade_accepted', 'Did you two swap?',
+    (item, name) => `${name} says you swapped for ${item}. Say yes or not yet. Without an answer ${within} it counts as swapped, and everything in it is marked sold.`, { by, item: title });
 };
 
 // ─── What the two of them see ────────────────────────────────
@@ -143,8 +157,10 @@ async function viewsOf(trades, userId) {
     const owner = trade.target_user_id === userId;
     const ranOut = trade.status === 'proposed' && Date.parse(endsAt(trade)) <= Date.now();
     const status = ranOut ? 'cancelled' : trade.status;
-    const mine = Boolean(wordOf(trade, userId)) || status === 'completed';
-    const theirs = Boolean(wordOf(trade, otherOf(trade, userId))) || status === 'completed';
+    // Finished with one word only: it ended by itself. (One that was completed before the two of them were asked has neither.)
+    const alone = status === 'completed' && Boolean(oneWordAt(trade));
+    const mine = Boolean(wordOf(trade, userId)) || (status === 'completed' && !alone);
+    const theirs = Boolean(wordOf(trade, otherOf(trade, userId))) || (status === 'completed' && !alone);
     const target = shown(trade.target_listing_id, trade.target_user_id);
     const offered = trade.offered_listing_ids.map((id) => shown(id, trade.proposer_id));
     const person = serializeTaskPerson(people[i].creator);
@@ -152,13 +168,14 @@ async function viewsOf(trades, userId) {
     const can = {
       proposed: owner ? [...([target, ...offered].every((one) => one.available) ? ['accept'] : []), 'decline'] : ['take_back'],
       accepted: [...(mine ? ['take_back_swapped'] : ['say_swapped']), ...(theirs ? ['say_not_yet'] : []), 'call_off'],
-      completed: reviewLeft || saidErr || !person ? [] : ['review'],
+      completed: alone || reviewLeft || saidErr || !person ? [] : ['review'],
     }[status] || [];
     return {
       id: trade.id,
       status,
       // An offer that ran out was ended after its 7 days; one that was taken back, before that.
       ended: status !== 'cancelled' ? null : trade.responded_at ? 'called_off' : ranOut || Date.parse(trade.updated_at) >= Date.parse(endsAt(trade)) ? 'no_answer' : 'taken_back',
+      finished: status !== 'completed' ? null : alone ? 'no_answer' : 'confirmed',
       side: owner ? 'owner' : 'proposer',
       other_person: person || null,
       target_listing: target,
@@ -170,7 +187,8 @@ async function viewsOf(trades, userId) {
       responded_at: trade.responded_at,
       completed_at: trade.completed_at,
       swap: !['accepted', 'completed'].includes(status) ? null
-        : { said_by_me: mine, said_by_them: theirs, said_at: [trade.owner_swapped_at, trade.proposer_swapped_at].filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b))[0] || trade.completed_at },
+        : { said_by_me: mine, said_by_them: theirs, said_at: [trade.owner_swapped_at, trade.proposer_swapped_at].filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b))[0] || trade.completed_at,
+          ends_at: status === 'accepted' && oneWordAt(trade) ? swapEndsAt(trade) : null },
       reviewed_by_me: reviewLeft,
       can,
     };
@@ -243,6 +261,13 @@ async function givePlacesBack(listingIds) {
   }
 }
 
+/** Everything in a trade was sold with it. */
+async function afterSold(trade) {
+  // Nobody else who had begun to pay for one of them can have it now, as with every other sale.
+  for (const id of listingIdsOf(trade)) await require('./listingOfferService').releaseCheckouts(id);
+  await givePlacesBack(listingIdsOf(trade));
+}
+
 /**
  * One of the two answers whether they swapped: 'yes', 'not_yet' (the other one said so, and it isn't so) or 'take_back' (their own yes). The first yes changes nothing but that the other one
  * is asked; the second one finishes the trade, and only then can either leave a review (routes/transactionReviews.js).
@@ -255,9 +280,7 @@ async function answerSwapped({ tradeId, userId, answer: said }) {
   if (again) return answer(trade, userId);
 
   if (trade.status === 'completed') {
-    // Nobody else who had begun to pay for one of them can have it now, as with every other sale.
-    for (const id of listingIdsOf(trade)) await require('./listingOfferService').releaseCheckouts(id);
-    await givePlacesBack(listingIdsOf(trade));
+    await afterSold(trade);
     for (const reader of [trade.proposer_id, trade.target_user_id]) {
       tell(trade, reader, 'transaction_review_prompt', 'Trade finished', (item, name) => `Your trade with ${name} for ${item} is done. How was it?`, { by: otherOf(trade, reader), item: title });
     }
@@ -280,17 +303,12 @@ async function cancelTrade({ tradeId, userId }) {
 
 // ─── What happens by itself ──────────────────────────────────
 
-const DAY = 24 * 60 * 60 * 1000;
-/**
- * One said that they swapped, and the other one never answers. This is the one place that says what happens then: they are asked again after each of these times, and the trade stays open.
- * Several that are due at once, as after a pause of this job, are one reminder.
- */
-const ASK_AGAIN_AFTER = [1 * DAY, 3 * DAY];
+/** Several reminders that are due at once, as after a pause of this job, are one. */
 async function remindOfSwap(trade) {
   const word = trade.owner_swapped_at ? 'owner_swapped_at' : 'proposer_swapped_at';
-  const due = ASK_AGAIN_AFTER.filter((wait) => Date.parse(trade[word]) + wait <= Date.now()).length;
+  const due = NEVER_ANSWERS.askAgain.filter((wait) => Date.parse(trade[word]) + wait <= Date.now()).length;
+  // (Also after one of them blocked the other: the trade ends all the same, and they have to know.)
   if (due <= trade.swap_reminders) return false;
-  try { await assertListingInteractionAllowed(trade.proposer_id, trade.target_user_id); } catch { return false; }
   // Only one server sends it, and only while that very word stands.
   const { data: won, error } = await supabaseAdmin.from('ListingTrade').update({ swap_reminders: due }).eq('id', trade.id).eq('status', 'accepted').eq('swap_reminders', trade.swap_reminders)
     .eq(word, trade[word]).select('id');
@@ -300,14 +318,28 @@ async function remindOfSwap(trade) {
   return true;
 }
 
-/** Offers that nobody answered for 7 days end, and whoever waits for a word is reminded (jobs/index.js). */
+/** The other one never answered: the trade ends as swapped, or as called off when something in it isn't kept for it any more. */
+async function endAsSwapped(asked) {
+  const { trade, title } = await move(asked, null, 'settle');
+  if (trade.status !== 'completed') return void await tellCalledOff({ ...trade, title }, null);
+  await afterSold(trade);
+  const first = trade.owner_swapped_at ? trade.target_user_id : trade.proposer_id;
+  const so = (item) => `within 7 days, so your trade for ${item} counts as swapped and is marked sold. If you didn’t swap, you can put your item on sale again.`;
+  await Promise.all([
+    tell(trade, first, 'listing_trade_accepted', 'Trade finished', (item, name) => `${name} didn’t answer ${so(item)}`, { by: otherOf(trade, first), item: title }),
+    tell(trade, otherOf(trade, first), 'listing_trade_accepted', 'Trade finished', (item, name) => `You didn’t answer ${name} ${so(item)}`, { by: first, item: title })]);
+}
+
+/** Offers that nobody answered for 7 days end, and so does a trade that only one of the two says is swapped. Whoever waits for a word is reminded (jobs/index.js). */
 async function lookAfterTrades() {
-  const [offers, asked] = await Promise.all([
+  const due = new Date(Date.now() - NEVER_ANSWERS.endsAfter).toISOString();
+  const [offers, over, asked] = await Promise.all([
     supabaseAdmin.from('ListingTrade').select('*').eq('status', 'proposed').lte('created_at', new Date(Date.now() - ANSWER_WITHIN).toISOString()).order('created_at').limit(200),
-    supabaseAdmin.from('ListingTrade').select('*').eq('status', 'accepted').or('owner_swapped_at.not.is.null,proposer_swapped_at.not.is.null').lt('swap_reminders', ASK_AGAIN_AFTER.length)
+    supabaseAdmin.from('ListingTrade').select('*').eq('status', 'accepted').or(`owner_swapped_at.lte.${due},proposer_swapped_at.lte.${due}`).order('responded_at').limit(200),
+    supabaseAdmin.from('ListingTrade').select('*').eq('status', 'accepted').or('owner_swapped_at.not.is.null,proposer_swapped_at.not.is.null').lt('swap_reminders', NEVER_ANSWERS.askAgain.length)
       .order('responded_at').limit(500)]);
-  for (const { error } of [offers, asked]) if (error) throw new Error(`Failed to read trades: ${error.message}`);
-  let ended = 0; let reminded = 0;
+  for (const { error } of [offers, over, asked]) if (error) throw new Error(`Failed to read trades: ${error.message}`);
+  let ended = 0; let settled = 0; let reminded = 0;
   for (const offer of offers.data) {
     try {
       const { trade, title } = await move(offer, null, 'run_out');
@@ -317,11 +349,16 @@ async function lookAfterTrades() {
       if (!err.status) logger.warn('trade.run_out_error', { error: err.message, tradeId: offer.id });
     }
   }
+  for (const trade of over.data) {
+    try { await endAsSwapped(trade); settled += 1; } catch (err) { if (!err.status) logger.warn('trade.settle_error', { error: err.message, tradeId: trade.id }); }
+  }
+  const gone = new Set(over.data.map((trade) => trade.id));
   for (const trade of asked.data) {
+    if (gone.has(trade.id)) continue;
     try { if (await remindOfSwap(trade)) reminded += 1; } catch (err) { logger.warn('trade.reminder_error', { error: err.message, tradeId: trade.id }); }
   }
-  if (ended || reminded) logger.info('trades.looked_after', { ended, reminded });
-  return { ended, reminded };
+  if (ended || settled || reminded) logger.info('trades.looked_after', { ended, settled, reminded });
+  return { ended, settled, reminded };
 }
 
 module.exports = {
