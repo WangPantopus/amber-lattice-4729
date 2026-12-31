@@ -301,7 +301,7 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
         guard let listing else { return loadingContext }
         return Self.context(
             for: listing,
-            offerCount: offers.count + tradeCount,
+            offerCount: offers.count + tradeIds.count,
             sortLabel: sort.label,
             sortOptions: sortMenuOptions(),
             onSort: nil
@@ -359,11 +359,26 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
     private var offers: [ListingOfferDTO] = []
     private var keptFor: String?
 
-    /// The one row under the offers of money that the screen draws the trades in.
-    static let tradesRowId = "trades"
-    /// How many trades are offered for the item: the screen reads them.
-    var tradeCount = 0 {
-        didSet { if tradeCount != oldValue, loadedAtLeastOnce { rebuild() } }
+    /// The trades offered for the item, one row each under the offers of money: the screen reads and draws them.
+    var tradeIds: [String] = [] {
+        didSet { if tradeIds != oldValue, loadedAtLeastOnce { rebuild() } }
+    }
+
+    /// A tap on a trade's row, where the list doesn't open it beside itself.
+    @ObservationIgnored var onLook: (@MainActor (String) -> Void)?
+
+    private static let tradeRowPrefix = "trade."
+    static func tradeId(ofRow id: String) -> String? {
+        id.hasPrefix(tradeRowPrefix) ? String(id.dropFirst(tradeRowPrefix.count)) : nil
+    }
+
+    private func tradeRow(_ id: String) -> RowModel {
+        let tap: @Sendable () -> Void = { [weak self] in
+            Task { @MainActor in self?.onLook?(id) }
+        }
+        return RowModel(
+            id: Self.tradeRowPrefix + id, title: "", template: .statusChip, leading: .none, trailing: .none, onTap: tap
+        )
     }
 
     /// Reads the trades again after the list has been.
@@ -484,7 +499,7 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
     // MARK: - State projection
 
     private func rebuild() {
-        if offers.isEmpty, tradeCount == 0 {
+        if offers.isEmpty, tradeIds.isEmpty {
             state = .empty(emptyContent())
             return
         }
@@ -509,10 +524,7 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
             )
         }
         var sections = [RowSection(id: "offers", rows: rows)]
-        if tradeCount > 0 {
-            let trades = RowModel(id: Self.tradesRowId, title: "", template: .statusChip, leading: .none, trailing: .none)
-            sections.append(RowSection(id: Self.tradesRowId, rows: [trades]))
-        }
+        if !tradeIds.isEmpty { sections.append(RowSection(id: "trades", rows: tradeIds.map(tradeRow))) }
         state = .loaded(sections: sections, hasMore: false)
     }
 

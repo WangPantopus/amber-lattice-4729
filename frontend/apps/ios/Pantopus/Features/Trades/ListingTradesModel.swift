@@ -42,6 +42,8 @@ final class ListingTradesModel {
     var looking: TradeLook?
     /// Said on that page, which covers the one behind it.
     var pageToast: ToastMessage?
+    /// A trade's page is in sight, pushed or beside a list.
+    @ObservationIgnored var isPageShown = false
 
     /// Said once after an answer: the words, and whether it went wrong.
     @ObservationIgnored var onSaid: (@MainActor (String, Bool) -> Void)?
@@ -134,7 +136,7 @@ final class ListingTradesModel {
     }
 
     private func say(_ words: String, isError: Bool) {
-        if looking == nil {
+        if !isPageShown {
             onSaid?(words, isError)
         } else {
             pageToast = ToastMessage(text: words, kind: isError ? .error : .success)

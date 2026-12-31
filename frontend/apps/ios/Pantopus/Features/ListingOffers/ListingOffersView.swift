@@ -65,20 +65,7 @@ public struct ListingOffersView: View {
     private var list: some View {
         @Bindable var bindable = viewModel
         @Bindable var trades = trades
-        return ListOfRowsView(dataSource: viewModel)
-            .rowContent { row in
-                guard row.id == ListingOffersViewModel.tradesRowId else { return nil }
-                return AnyView(
-                    VStack(alignment: .leading, spacing: Spacing.s3) { TradeRows(model: trades) }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, Spacing.s4)
-                        .padding(.top, Spacing.s3)
-                )
-            }
-            .opensBeside(openBeside, placeholder: "Pick an offer to see who made it.", icon: .handCoins) { row in
-                guard let buyerId = viewModel.buyerId(ofOffer: row.id) else { return [] }
-                return [HubRoute.publicProfile(userId: buyerId), YouRoute.publicProfile(userId: buyerId)]
-            }
+        return listWithBeside
             .rowDialogs { row in AnyView(declineQuestion(ofOffer: row.id)) }
             .accessibilityIdentifier("listing-offers")
             .sheet(item: $bindable.counterTarget) { target in
@@ -96,14 +83,43 @@ public struct ListingOffersView: View {
                 trades.onSaid = { words, isError in if isError { viewModel.actionError = words } }
                 trades.onChanged = { await viewModel.refresh() }
                 viewModel.onRefreshed = { await trades.read() }
+                viewModel.onLook = { trades.looking = TradeLook(id: $0) }
                 await trades.read()
             }
-            .onChange(of: trades.rows.count, initial: true) { _, count in viewModel.tradeCount = count }
+            .onChange(of: trades.rows.map(\.id), initial: true) { _, ids in viewModel.tradeIds = ids }
             .navigationDestination(item: $trades.looking) { look in
                 TradeWholeView(model: trades, tradeId: look.id) { trades.looking = nil }
                     .readableColumn()
                     .pushedPage(look)
             }
+    }
+
+    /// The rows, with what opens beside them on a big screen: an offer's buyer where the tab has that page, and a
+    /// trade itself.
+    private var listWithBeside: ListOfRowsView<ListingOffersViewModel> {
+        let list = ListOfRowsView(dataSource: viewModel)
+            .rowContent { row in
+                guard let id = ListingOffersViewModel.tradeId(ofRow: row.id) else { return nil }
+                return AnyView(
+                    VStack(alignment: .leading, spacing: Spacing.s3) {
+                        // The row's own tap opens it, beside the list where that fits.
+                        TradeRows(model: trades, only: id) { _ in row.onTap() }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.top, Spacing.s3)
+                )
+            }
+        guard openBeside != nil || !viewModel.tradeIds.isEmpty else { return list }
+        return list.opensBeside(placeholder: "Pick an offer to see who made it.", icon: .handCoins) { row in
+            if let id = ListingOffersViewModel.tradeId(ofRow: row.id) {
+                return AnyView(OpenedBesideList { besideList in
+                    TradeWholeView(model: trades, tradeId: id) { besideList.close() }
+                })
+            }
+            guard let buyerId = viewModel.buyerId(ofOffer: row.id) else { return nil }
+            return openBeside?(HubRoute.publicProfile(userId: buyerId), YouRoute.publicProfile(userId: buyerId))
+        }
     }
 
     /// Asked at the offer's own buttons.

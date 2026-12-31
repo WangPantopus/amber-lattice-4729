@@ -32,6 +32,8 @@ struct ItemOffersView: View {
         case talk(String)
         /// How it changes hands with this offer's buyer.
         case handover(String)
+        /// A trade offered for it.
+        case trade(String)
     }
 
     @State private var model: ItemOffersModel
@@ -114,11 +116,6 @@ struct ItemOffersView: View {
         .task { await model.read() }
         .task { await model.follow() }
         .task { await readTrades() }
-        .navigationDestination(item: $trades.looking) { look in
-            TradeWholeView(model: trades, tradeId: look.id) { trades.looking = nil }
-                .readableColumn()
-                .pushedPage(look)
-        }
         .onChange(of: phase) { _, now in if now == .active { Task { await readAll() } } }
         .onChange(of: offers.map(\.id), initial: true) { openAsked() }
         // It is said once: opened again from its row, nothing was just sent.
@@ -164,6 +161,8 @@ struct ItemOffersView: View {
                 onSuggest: { suggest($0) },
                 onOpenTalk: { open(.talk($0)) }
             )
+        case let .trade(id):
+            TradeWholeView(model: trades, tradeId: id, onBack: onClose)
         case let .handover(id):
             HandoverView(
                 model: HandoverModel(listingId: model.listingId, offerId: id, title: model.page?.title),
@@ -299,7 +298,7 @@ struct ItemOffersView: View {
                     }
                     if let words = page.noPick { DealCard(title: words, tone: .warning, identifier: "itemOffers.noPick") }
                     rows(page, isBeside: isBeside)
-                    TradeRows(model: trades)
+                    TradeRows(model: trades, openedId: openedTrade(isBeside: isBeside)) { open(.trade($0)) }
                     discussed(isBeside: isBeside)
                     if model.offersToSell {
                         SellCard(
@@ -319,6 +318,11 @@ struct ItemOffersView: View {
                 }
             }
         }
+    }
+
+    private func openedTrade(isBeside: Bool) -> String? {
+        if isBeside, case let .trade(id) = opened { return id }
+        return nil
     }
 
     /// Its own page stands beside the list, or its discussion.

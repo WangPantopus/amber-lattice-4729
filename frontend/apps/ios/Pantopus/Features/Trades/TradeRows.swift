@@ -46,6 +46,12 @@ struct TradeAnswers<No: View, Yes: View>: View {
 
 struct TradeRows: View {
     let model: ListingTradesModel
+    /// Draws one trade alone, under the heading it opens: for a list that has a row for each.
+    var only: String?
+    /// The one that stands open beside the list.
+    var openedId: String?
+    /// Opens a trade, where the list does that itself.
+    var onLook: (@MainActor (String) -> Void)?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -53,12 +59,12 @@ struct TradeRows: View {
         let kept = rows.filter { $0.status == "accepted" }
         let waiting = rows.filter { $0.status != "accepted" }
         if !kept.isEmpty {
-            DealOverline(text: "Kept for")
-            ForEach(kept) { row($0, keptFor: nil) }
+            if only == nil || only == kept.first?.id { DealOverline(text: "Kept for") }
+            ForEach(kept.filter { only == nil || only == $0.id }) { row($0, keptFor: nil) }
         }
         if !waiting.isEmpty {
-            if !kept.isEmpty { DealOverline(text: "Still waiting for your answer") }
-            ForEach(waiting) { row($0, keptFor: kept.first.map(TradeWords.first)) }
+            if !kept.isEmpty, only == nil || only == waiting.first?.id { DealOverline(text: "Still waiting for your answer") }
+            ForEach(waiting.filter { only == nil || only == $0.id }) { row($0, keptFor: kept.first.map(TradeWords.first)) }
         }
     }
 
@@ -123,17 +129,26 @@ struct TradeRows: View {
                 }
             } yes: {
                 if isKept {
-                    GhostButton(title: "See this trade") { model.looking = TradeLook(id: trade.id) }
+                    GhostButton(title: "See this trade") { look(trade.id) }
                         .accessibilityIdentifier("trade.look")
                 } else if !blocked {
-                    PrimaryButton(title: "Look at it") { model.looking = TradeLook(id: trade.id) }
+                    PrimaryButton(title: "Look at it") { look(trade.id) }
                         .accessibilityIdentifier("trade.look")
                 }
             }
         }
         .dealBox()
+        .overlay {
+            if openedId == trade.id {
+                RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).strokeBorder(Theme.Color.primary600, lineWidth: 2)
+            }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("trade.row")
+    }
+
+    private func look(_ id: String) {
+        if let onLook { onLook(id) } else { model.looking = TradeLook(id: id) }
     }
 
     private var chip: some View {

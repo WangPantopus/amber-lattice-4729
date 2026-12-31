@@ -57,7 +57,11 @@ struct TradeWholeView: View {
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("trade.whole")
-        .onAppear { model.pageToast = nil }
+        .onAppear {
+            model.pageToast = nil
+            model.isPageShown = true
+        }
+        .onDisappear { model.isPageShown = false }
         .navigationDestination(item: $opened) { place in
             ItemPlaceView(place: place) { opened = nil }
                 .readableColumn()
