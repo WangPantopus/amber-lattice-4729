@@ -128,7 +128,9 @@ fun CrewDayVisitScreen(
     val toast = remember { ToastController() }
     var sheet by rememberSaveable { mutableStateOf<CrewDayVisitSheet?>(null) }
     var reviewed by rememberSaveable { mutableStateOf(!review) }
-    val visit = state.loaded
+    val payNote by viewModel.payNote.collectAsStateWithLifecycle()
+    val unknown = payNote != null
+    val visit = state.loaded?.let { if (unknown) it.withoutPaying() else it }
     val card by viewModel.cardTerms.read.collectAsStateWithLifecycle()
 
     fun open(next: CrewDayVisitSheet?) {
@@ -141,7 +143,7 @@ fun CrewDayVisitScreen(
         sheet = next
     }
     // What a sheet asks can go away under it (the last spot went, so there is no quote): it closes, and the page says why.
-    val showing = sheet?.takeIf { visit != null && it.fits(visit, card) }
+    val showing = sheet?.takeIf { visit != null && it.fits(visit, card.takeUnless { unknown }) }
     LaunchedEffect(sheet, showing, visit == null) {
         if (visit != null && showing == null) sheet = null
     }
@@ -173,7 +175,10 @@ fun CrewDayVisitScreen(
         onRetry = viewModel::load,
         tag = "crewDay.visit",
         toast = toast,
-    ) { page ->
+    ) { read ->
+        val page = if (unknown) read.withoutPaying() else read
+        // Where the server offers no such tap, its own words say how the visit stands, also that the bank is being asked.
+        val doubt = payNote?.known == false && read.offersPaying
         val thread = remember { BringIntoViewRequester() }
         val scope = rememberCoroutineScope()
         val onStep: (String) -> Unit = { key ->
@@ -203,7 +208,12 @@ fun CrewDayVisitScreen(
         val stage = page.stage()
         val foot = page.footSteps()
         Column(modifier = Modifier.fillMaxSize()) {
-            CrewDayColumn(modifier = Modifier.weight(1f), stands = page.state.key) {
+            CrewDayColumn(modifier = Modifier.weight(1f), stands = "${page.state.key}$doubt") {
+                if (doubt) {
+                    val checking by viewModel.checking.collectAsStateWithLifecycle()
+                    val checked by viewModel.payChecked.collectAsStateWithLifecycle()
+                    PayUnknown(checked, checking, viewModel::checkAgain)
+                }
                 val crew: @Composable () -> Unit = {
                     page.day.crew?.let { crew ->
                         CrewDayCard { CrewDayCrewLine(crew, onOpen = { actions.onOpenBusiness(crew.businessUserId) }) }
@@ -213,7 +223,7 @@ fun CrewDayVisitScreen(
                 val said = problem.takeIf { showing == null && foot.isEmpty() }
                 when (stage) {
                     CrewDayVisitStage.Finished -> {
-                        FinishedWork(page, said, busy, onStep, viewModel::pay, report)
+                        FinishedWork(page, said, busy, onStep, viewModel::pay, report, doubt)
                         Conversation(page, viewModel, thread)
                         crew()
                     }
@@ -240,7 +250,7 @@ fun CrewDayVisitScreen(
                         ExtraWork(page, onOver = { scope.launch { viewModel.refresh() } })
                         CrewDayProblem(said)
                         val otherCard by viewModel.extraCard.collectAsStateWithLifecycle()
-                        if (otherCard && page.extra != null) {
+                        if (otherCard && page.extra != null && !unknown) {
                             CrewDayButton(
                                 "Use another card for the extra",
                                 viewModel::useCardForExtra,
