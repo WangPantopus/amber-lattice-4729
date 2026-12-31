@@ -54,7 +54,7 @@ struct TradeWholeView: View {
             }
         }
         .background(Theme.Color.appBg)
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarHiddenUnlessBesideList()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("trade.whole")
         .wideColumnsScreen()
