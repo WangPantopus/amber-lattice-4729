@@ -104,7 +104,7 @@ struct CrewDayStopPlace: Hashable, Identifiable {
         label = work.label ?? work.place
         name = work.place
         isStarted = work.isStarted == true
-        details = work.details
+        details = work.line
     }
 }
 

@@ -88,13 +88,15 @@ struct CrewDayFinishSheet: View {
             }
             photos
             if !asked.isEmpty { ticks }
+            ForEach(work.notes, id: \.self) { CrewDayWords(text: $0, isQuiet: true) }
             if let onUnfinished {
                 CrewDayQuietButton(title: "We couldn't finish", icon: .messageCircle, fills: false) { leaveUnfinished(onUnfinished) }
                     .accessibilityHint("Closes this and opens your messages with the home")
                     .accessibilityIdentifier("crewDay.finish.unfinished")
             }
             CrewDayTextBox(
-                label: !asked.isEmpty ? "Note for the home" : work.isLate ? "Say what you did" : "What you did here",
+                label: !asked.isEmpty ? "Note for the home" : work.isLate || work
+                    .isComing == true ? "Say what you did" : "What you did here",
                 text: note,
                 placeholder: "Back left downspout was packed. It drains now.",
                 hint: "They see this with the photos.",

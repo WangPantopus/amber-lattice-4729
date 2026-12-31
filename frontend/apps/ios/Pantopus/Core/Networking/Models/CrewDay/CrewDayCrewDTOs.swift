@@ -132,6 +132,8 @@ struct CrewDayListDTO: Decodable, Hashable {
     @KeptList var active: [CrewDayCardDTO]
     @KeptList var drafts: [CrewDayCardDTO]
     @KeptList var past: [CrewDayCardDTO]
+    /// Nil from an older server, and where it couldn't be read: then what is kept stays.
+    @KeptPart var myStops: CrewDayMyStopsDTO?
     @KeptList var requests: [Street]
     /// With no street waiting: how one gets here.
     @KeptPart var requestsNote: String?
@@ -152,6 +154,7 @@ struct CrewDayListDTO: Decodable, Hashable {
         case usualPrices = "usual_prices"
         case requestsNote = "requests_note"
         case paidRoutes = "paid_routes"
+        case myStops = "my_stops"
         case holdTexts = "hold_texts"
     }
 }

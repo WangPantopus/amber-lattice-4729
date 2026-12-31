@@ -50,9 +50,11 @@ extension CrewDayReports {
         routes.contains { $0.account == account && $0.stops.contains { $0.homeId == homeId && $0.needsWayIn } }
     }
 
-    /// Not one of a day that is still running here: also a report that waited for days.
-    func isLate(_ homeId: String) -> Bool {
-        !routes.contains { $0.account == account && $0.stops.contains { $0.homeId == homeId && !$0.isLate } }
+    /// Not a home of a day that was opened here and is still running: also a report that waited for days.
+    func asksFirst(_ homeId: String) -> Bool {
+        !routes.contains { route in
+            route.account == account && route.stops.contains { $0.homeId == homeId && !$0.isLate && $0.isComing != true }
+        }
     }
 
     /// The signed-in worker's stops of today that still need a report, and yesterday's.
@@ -64,6 +66,16 @@ extension CrewDayReports {
         return stops.filter { stop in
             let stage = report(of: stop.homeId)?.stage
             return (stage == nil || stage == .draft) && !isBehind(stop.homeId)
+        }
+    }
+
+    /// Only a session that ran out keeps what the worker wrote, for the same person. Signing out, deleting the account and every end for
+    /// safety's sake take it with them: somebody else may hold this device.
+    var leavesNothing: Bool {
+        if AuthManager.shared.didSignOutDeliberately { return true }
+        switch AuthManager.shared.sessionEndReason {
+        case .tokenReuse, .deviceMismatch, .deviceRevoked, .sessionRevoked, .accountDeletionUnconfirmed: return true
+        case .sessionExpiredInactive, .expired, .dpopRequired, .dpopInvalid, .dpopReplay, .resumeGrantInvalid, nil: return false
         }
     }
 }

@@ -250,11 +250,7 @@ final class CrewDayReports {
     private func send(_ given: CrewDayReport) async -> Bool {
         var report = given
         do {
-            // A late report: whether this home is still theirs is asked before a photo leaves the phone.
-            if isLate(given.homeId) { _ = try await APIClient.shared.request(
-                CrewDayCrewEndpoints.read(home: given.homeId),
-                as: CrewDayHomeAnswer.self
-            ) }
+            if let isOver = try await isHeld(&report) { return isOver }
             for photo in given.photos where photo.path == nil {
                 guard let jpeg = try? Data(contentsOf: CrewDayReportFiles.photo(photo.id, of: report)) else {
                     return stop(&report, .needsYou, "One photo can't be read any more. Take it out and send the report again.")
@@ -286,6 +282,24 @@ final class CrewDayReports {
         } catch {
             guard stillWaiting(report) != nil else { return true }
             return refused(&report, error)
+        }
+    }
+
+    /// Late, or of a day never opened here: whether it may go is asked before a photo leaves the phone. Nil when it goes; else
+    /// whether that is all, or it is tried again later.
+    private func isHeld(_ report: inout CrewDayReport) async throws -> Bool? {
+        guard asksFirst(report.homeId) else { return nil }
+        let leave = try await leave(for: report.homeId)
+        guard stillWaiting(report) != nil else { return true }
+        switch leave {
+        case .goes: return nil
+        case .waits: return false
+        case let .stays(why): return stop(&report, .needsYou, why)
+        case .done:
+            reportedBefore.insert(report.homeId)
+            sent.insert(report.homeId)
+            remove(report)
+            return true
         }
     }
 
@@ -365,16 +379,6 @@ final class CrewDayReports {
         sendWaiting()
     }
 
-    /// Only a session that ran out keeps what the worker wrote, for the same person. Signing out, deleting the account and every end for
-    /// safety's sake take it with them: somebody else may hold this device.
-    private var leavesNothing: Bool {
-        if AuthManager.shared.didSignOutDeliberately { return true }
-        switch AuthManager.shared.sessionEndReason {
-        case .tokenReuse, .deviceMismatch, .deviceRevoked, .sessionRevoked, .accountDeletionUnconfirmed: return true
-        case .sessionExpiredInactive, .expired, .dpopRequired, .dpopInvalid, .dpopReplay, .resumeGrantInvalid, nil: return false
-        }
-    }
-
     /// Whose reports stay on this device. The app asks this of everything saved as it starts, signs in and signs out.
     func keepOnly(accounts stays: (String) -> Bool) {
         stay(stays)
@@ -409,7 +413,7 @@ extension CrewDayReports {
     }
 
     /// What was just read of a day, for later without signal. A day that isn't today's, or isn't theirs any more, leaves none.
-    func keepRoute(of day: CrewDayDetailDTO) {
+    func keepRoute(of day: CrewDayDetailDTO, businessId: String) {
         guard let account else { return }
         // An owner or editor who isn't named on the route still reads what the server opens to them.
         if day.onRoute == false, !day.canEdit {
@@ -421,7 +425,7 @@ extension CrewDayReports {
         }
         stops.wasRead(dayId: day.id)
         managers["\(account) \(day.id)"] = day.managerPhone
-        keepRoutes(routes.filter { $0.dayId != day.id } + CrewDayKeptRoute.all(of: day, account: account))
+        keepRoutes(routes.filter { $0.dayId != day.id } + CrewDayKeptRoute.all(of: day, businessId: businessId, account: account))
     }
 
     /// The server doesn't open this day to them any more.

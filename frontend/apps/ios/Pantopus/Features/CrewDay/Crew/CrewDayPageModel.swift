@@ -63,7 +63,7 @@ final class CrewDayPageModel {
         do {
             let day: CrewDayDetailDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.day(dayId))
             if busy == nil { phase = .loaded(day) }
-            CrewDayReports.shared.keepRoute(of: day)
+            CrewDayReports.shared.keepRoute(of: day, businessId: businessId)
             comeUp(on: day)
         } catch is CancellationError {
             return
