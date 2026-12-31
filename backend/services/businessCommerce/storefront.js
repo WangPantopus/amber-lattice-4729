@@ -44,14 +44,16 @@ const inStock = (item) => item.in_stock !== false && (!tracked(item) || item.sto
 const lowStock = (item) => inStock(item) && tracked(item) && item.stock_quantity <= 3;
 const fromRegister = (item) => COUNTING_REGISTERS.has(item.external_provider);
 /**
- * It may have run out since it was counted. By hand: nothing about the item has changed for a week. By a register: it hasn't been read for two days.
- * An item read without `last_synced_at` is never called old for its register.
+ * Its count is too old to go by, whether or not something is left of it. By hand: nothing about the item has changed for a week. By a register: it hasn't
+ * been read for two days. An item read without `last_synced_at` is never called old for its register.
  */
-const oldCount = (item, nowMs = Date.now()) => {
-  if (!inStock(item) || !tracked(item)) return false;
+const countIsOld = (item, nowMs = Date.now()) => {
+  if (!tracked(item)) return false;
   if (!fromRegister(item)) return nowMs - Date.parse(item.updated_at) > COUNT_GOOD_FOR_MS;
   return item.last_synced_at !== undefined && nowMs - Date.parse(item.last_synced_at || item.updated_at) > REGISTER_GOOD_FOR_MS;
 };
+/** It may have run out since it was counted. */
+const oldCount = (item, nowMs = Date.now()) => inStock(item) && countIsOld(item, nowMs);
 /** What the shop's team reads beside an old count, or null. */
 const oldCountNote = (item) => (oldCount(item)
   ? `${fromRegister(item) ? "Your register hasn't sent this count for over two days." : 'This count is over a week old.'} Check it first.` : null);
@@ -227,4 +229,4 @@ function teamItem(item) {
   return { ...rest, low_stock: lowStock(rest), ...(batch ? { batch } : {}) };
 }
 
-module.exports = { forPage, publicModifiers, itemKeys, checkItem, itemWrites, teamItem, inStock, lowStock, oldCount, oldCountNote, nothingToChoose, keepSoldOut, KEYS, MAX_PAGE_ITEMS };
+module.exports = { forPage, publicModifiers, itemKeys, checkItem, itemWrites, teamItem, inStock, lowStock, oldCount, countIsOld, oldCountNote, nothingToChoose, keepSoldOut, KEYS, MAX_PAGE_ITEMS };

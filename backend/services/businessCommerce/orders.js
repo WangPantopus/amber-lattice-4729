@@ -48,6 +48,7 @@ const endNotice = require('./endNotice');
 const slots = require('./pickupSlots');
 const batches = require('./batch');
 const storefront = require('./storefront');
+const stockCheck = require('./stockCheck');
 const { locationZone } = require('../scheduling/businessHours');
 const tender = require('./orderTender');
 const { payWords } = require('./payWords');
@@ -335,7 +336,7 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     payment_required: mode === 'prepaid' && priced.dueCents > 0,
     fee_note: 'No fee is added.',
     before_you_pay: payWords({ name: ctx.business.name, mode, settings: ctx.settings, dueCents: priced.dueCents,
-      giftCard: priced.giftCard ? tender.tenderPreview(priced.giftCard) : null, wantsSlot: Boolean(want), slot }),
+      giftCard: priced.giftCard ? tender.tenderPreview(priced.giftCard) : null, wantsSlot: Boolean(want), slot, asksFirst: priced.stockCheck === stockCheck.ASK }),
     warnings: warnings.map((w) => ({ code: w.code, message: w.message, ...(w.details ? { details: w.details } : {}) })),
   };
 }
@@ -361,7 +362,7 @@ async function suggestedKeys(ctx, body, { viewer, mode, priced, pickupTotal }) {
   if (outside) return changed ? { changed } : {};
   return {
     changed,
-    cancel_line: mode === 'prepaid' && ctx.settings.auto_accept_prepaid
+    cancel_line: mode === 'prepaid' && ctx.settings.auto_accept_prepaid && priced.stockCheck !== stockCheck.ASK
       ? `${ctx.business.name} accepts card orders right away, so you can't cancel after you pay.` : 'You can cancel until they accept.',
   };
 }
@@ -739,9 +740,11 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   order = await withTender(order, priced, viewer);
   // Another try of this same request has started its card meanwhile: the same sheet, never a second payment.
   if (order.payment_id) return pickUp(order, answer);
+  // As its things were counted before this order took them; a replay priced them after that, and can't say (stockCheck.js).
+  const counted = placed.replayed ? null : priced.stockCheck;
   // Nothing left for a card to pay: no PaymentIntent, and the order goes to the business now.
-  if (tender.nothingDue(order)) return answer(await sendUnpaid(order, 'create'), placed.replayed ? 200 : 201);
-  return startCard(order, { ctx, viewer, priced, basis, answer, status: placed.replayed ? 200 : 201 });
+  if (tender.nothingDue(order)) return answer(await sendUnpaid(order, 'create', counted), placed.replayed ? 200 : 201);
+  return startCard(order, { ctx, viewer, priced, basis, answer, counted, status: placed.replayed ? 200 : 201 });
 }
 
 const giftCardsOff = (body) => invalid(body.gift_card_id ? 'gift_card_id' : 'gift_card_code', "That can't be used on this order.");
@@ -761,8 +764,8 @@ async function pickUp(order, answer) {
  * Sends the business a card order that has nothing left for a card to pay (markAuthorized does it, as for an order
  * whose card was authorized). One that could not be sent just now is said so: the same request again sends it.
  */
-async function sendUnpaid(order, source) {
-  const sent = await markAuthorized(order, { source });
+async function sendUnpaid(order, source, counted = null) {
+  const sent = await markAuthorized(order, { source, counted });
   if (sent.status === 'pending_payment') throw unavailable("We couldn't place this order. Please try again.");
   return sent;
 }
@@ -782,11 +785,11 @@ async function withTender(order, priced, viewer) {
 }
 
 /** Starts a card order's payment and holds its coupon; an order no card will ever be asked for ends, and its stock goes back. */
-async function startCard(placedOrder, { ctx, viewer, priced, basis, answer, status }) {
+async function startCard(placedOrder, { ctx, viewer, priced, basis, answer, counted, status }) {
   let order = placedOrder;
   let started;
   try {
-    started = await payments.start({ order, businessName: ctx.business.name, viewer, priced, basis });
+    started = await payments.start({ order, businessName: ctx.business.name, viewer, priced, basis, stockCheck: counted });
     const linked = await transition(order.id, ['pending_payment'], null, { payment_id: started.payment.id });
     if (!linked.ok) throw closedError(linked.current_status);
     order = linked.order;
@@ -820,7 +823,7 @@ async function keepCoupon(order, payment, { started = false } = {}) {
  * webhook, a replayed create and the sweeper: any of them, any number of times, one order sent and one set of notices.
  * Answers the order as it now stands (still pending_payment when the card isn't authorized yet).
  */
-async function markAuthorized(order, { source = 'confirm' } = {}) {
+async function markAuthorized(order, { source = 'confirm', counted = null } = {}) {
   if (order.payment_mode !== 'prepaid') return order;
   if (order.status !== 'pending_payment') {
     // A hold placed after the checkout ran out of time is let go.
@@ -872,9 +875,10 @@ async function markAuthorized(order, { source = 'confirm' } = {}) {
   }
   if (!moved.changed) return moved.order;
   logger.info('businessOrders.placed', { orderId: order.id, source });
-  const tellPlaced = (placedOrder) => events.placed(placedOrder)
+  const asksFirst = ctx.settings.auto_accept_prepaid && await stockCheck.waits(moved.order, counted || await payments.stockCheckOf(order));
+  const tellPlaced = (placedOrder) => events.placed(placedOrder, { asksFirst })
     .catch((err) => logger.warn('businessOrders.placed_events_skipped', { orderId: order.id, error: err.message }));
-  if (ctx.settings.auto_accept_prepaid) {
+  if (ctx.settings.auto_accept_prepaid && !asksFirst) {
     // Accepted for the business at once: its team hears of a new order that is already accepted (afterAccepted),
     // never "tap to accept". Only when that fails is it an order waiting for someone.
     try {
