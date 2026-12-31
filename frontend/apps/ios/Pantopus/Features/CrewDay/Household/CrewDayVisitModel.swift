@@ -245,8 +245,9 @@ final class CrewDayVisitModel {
         card.problem = nil
         defer { busy = nil }
         do {
+            let away = CrewDayAway.count()
             let answer = try await told(APIClient.shared.request(noted("pay", CrewDayEndpoints.pay(visit: id, shown: shown))))
-            let booking = try await card.finish(answer, visitId: id, bank: bank("pay"))
+            let booking = try await card.finish(answer, visitId: id, bank: bank("pay"), since: away)
             // A server without numbers says nothing of what the bank just allowed.
             if came == nil, card.bankSaidYes, booking.status == "payment_failed" { return await lost(nil) }
             ended(came)

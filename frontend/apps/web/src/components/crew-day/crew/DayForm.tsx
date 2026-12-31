@@ -305,7 +305,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
     if (noPrice) return 'Set at least one price.';
     const half = [...form.price_options, ...form.add_ons].find((o) => !o.needs_look && !o.price_cents);
     if (half) return `Set a price for ${half.label.trim() ? `"${half.label.trim()}"` : 'every line'}, or choose to look at each one.`;
-    if (!rateOk) return 'Enter the sales tax as a percent, like 8.7.';
+    if (!rateOk) return 'Enter the sales tax as a percent from 0 to 15, like 8.7.';
     return null;
   };
   const goTo = (key: StepKey) => {

@@ -129,6 +129,8 @@ struct CrewDayOfferDTO: Decodable, Hashable, Identifiable {
     @Kept var streetLabel: String
     @Kept var city: String
     @Kept var region: String
+    /// The street's own, for when its day ends.
+    @KeptPart var timezone: String?
     @Kept var serviceDate: String
     @Kept var dateText: String
     @Kept var windowText: String
@@ -157,7 +159,7 @@ struct CrewDayOfferDTO: Decodable, Hashable, Identifiable {
     @KeptPart var holdText: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, code, title, service, city, region, confirmed, included, excluded, crew, card, standing, until
+        case id, code, title, service, city, region, timezone, confirmed, included, excluded, crew, card, standing, until
         case serviceLabel = "service_label"
         case streetLabel = "street_label"
         case serviceDate = "service_date"
