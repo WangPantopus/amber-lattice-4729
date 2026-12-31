@@ -135,6 +135,12 @@ struct BusinessCatalogOldCounts: View {
             ))
             .keyboardType(.numberPad)
             .focused($focused, equals: row.id)
+            // A count is typed over, not into: a tap left of its digits would put "12" in front of "4".
+            .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+                guard let field = note.object as? UITextField, field.keyboardType == .numberPad,
+                      field.text == typed[row.id] ?? "\(row.stockQuantity ?? 0)" else { return }
+                Task { @MainActor in field.selectAll(nil) }
+            }
             .multilineTextAlignment(.center)
             .scaledFont(15, weight: .semibold)
             .foregroundStyle(Theme.Color.appText)

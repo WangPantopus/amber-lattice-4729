@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -39,10 +41,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,6 +80,7 @@ internal data class OldCountActions(
 // Shown at once; the rest with a tap.
 private const val FIRST = 5
 private const val MOST = 100_000
+private const val MOST_DIGITS = 6
 
 internal fun BusinessCatalogItemRow.countIsAsked(waits: Boolean): Boolean =
     status == BusinessCatalogStatus.Active && orderable == true && stockLeft != null &&
@@ -159,7 +164,7 @@ internal fun BusinessCatalogOldCounts(
                 text = typed[row.id] ?: "${row.stockLeft}",
                 working = row.id in working,
                 onText = { new ->
-                    val digits = new.filter { it in '0'..'9' }.take(6)
+                    val digits = new.filter { it in '0'..'9' }.take(MOST_DIGITS)
                     if (digits == "${row.stockLeft}") typed.remove(row.id) else typed[row.id] = digits
                 },
                 onKeep = { count ->
@@ -257,16 +262,29 @@ private fun CountField(
     onDone: () -> Unit,
 ) {
     val palette = commercePalette
+    var inIt by remember { mutableStateOf(false) }
+    var value by remember { mutableStateOf(TextFieldValue(text)) }
+    if (value.text != text) value = TextFieldValue(text, TextRange(text.length))
+    // Tapping the count picks all of it, so what is typed takes its place.
+    LaunchedEffect(inIt) { if (inIt) value = value.copy(selection = TextRange(0, value.text.length)) }
     BasicTextField(
-        value = text,
-        onValueChange = onText,
+        value = value,
+        onValueChange = { new ->
+            val digits = new.text.filter { it in '0'..'9' }.take(MOST_DIGITS)
+            value = if (digits == new.text) new else TextFieldValue(digits, TextRange(digits.length))
+            if (digits != text) onText(digits)
+        },
         enabled = enabled,
         singleLine = true,
         textStyle = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = palette.text, textAlign = TextAlign.Center),
         cursorBrush = SolidColor(palette.accent),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { onDone() }),
-        modifier = Modifier.width(72.dp).semantics { contentDescription = "How many of $name you have" },
+        modifier =
+            Modifier
+                .width(72.dp)
+                .onFocusChanged { inIt = it.isFocused }
+                .semantics { contentDescription = "How many of $name you have" },
         decorationBox = { inner ->
             Box(
                 contentAlignment = Alignment.Center,
