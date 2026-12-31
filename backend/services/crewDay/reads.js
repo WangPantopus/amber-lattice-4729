@@ -371,7 +371,8 @@ async function mine(userId) {
   const interest = require('./interest');
   const [pages, others, around] = await Promise.all([requests.pages(asked.data, userId), requests.pages(joined, userId), interest.nearby(userId)]);
   const dayOfRequest = (r) => dayMap.get(String(r.fulfilled_by)) || null;
-  const visiting = new Set(visits.data.map((b) => String(b.crew_day_id)));
+  // Only while that visit stands: whoever left, or whose day was called off, finds the street here again.
+  const visiting = new Set(visits.data.filter((b) => !['cancelled', 'declined'].includes(b.status) && dayMap.get(String(b.crew_day_id))?.status !== 'cancelled').map((b) => String(b.crew_day_id)));
   return {
     upcoming: cardsOf.filter((c) => !over(c)).reverse(), past: cardsOf.filter(over),
     requests: asked.data.filter((r) => requests.stillShown(r, dayOfRequest(r), visiting)).map((r) => pages.get(String(r.id))),
