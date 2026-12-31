@@ -123,7 +123,7 @@ internal fun TradeDivider() =
         Box(modifier = Modifier.weight(1f).height(1.dp).background(PantopusColors.appBorder))
     }
 
-/** Both sides. [give] and [get] are the headings, "You give" and "You get" unless it is over. */
+/** Both sides. [give] and [get] are the headings, "You give" and "You get" unless it is over. What was deleted opens nothing. */
 @Composable
 internal fun TradeSides(
     trade: TradeDto,
@@ -137,12 +137,12 @@ internal fun TradeSides(
     val moneyOnGive = trade.side == PROPOSER && trade.cashSupplement > 0
     DealLabel(give)
     trade.iGive().forEach { thing ->
-        TradeThingRow(thing, onOpenGiven?.takeIf { thing.id != here }?.let { open -> { open(thing) } })
+        TradeThingRow(thing, onOpenGiven?.takeIf { thing.id != here && thing.title != null }?.let { open -> { open(thing) } })
     }
     if (moneyOnGive) TradeMoneyRow(trade.cashSupplement, trade.moneyLine())
     TradeDivider()
     DealLabel(get)
-    trade.iGet().forEach { thing -> TradeThingRow(thing, onOpenThing?.let { open -> { open(thing) } }) }
+    trade.iGet().forEach { thing -> TradeThingRow(thing, onOpenThing?.takeIf { thing.title != null }?.let { open -> { open(thing) } }) }
     if (!moneyOnGive && trade.cashSupplement > 0) TradeMoneyRow(trade.cashSupplement, trade.moneyLine())
 }
 

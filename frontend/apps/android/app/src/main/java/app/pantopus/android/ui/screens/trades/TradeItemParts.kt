@@ -83,7 +83,13 @@ internal fun ListingDto.isOpenForTrades(): Boolean = openToTrades == true && isW
 /** The bar under a standing trade: a message, and "We've swapped" until someone has said it. */
 internal fun tradeDock(trade: TradeDto?): ContentDetailDock? {
     if (trade == null || trade.status != TradeStatus.ACCEPTED) return null
-    val message = ContentDetailDockButton(label = "Message ${trade.first}", icon = PantopusIcon.Send)
+    // Their account may be gone: then nobody is left to write to.
+    val message =
+        ContentDetailDockButton(
+            label = if (trade.otherPerson == null) "Message" else "Message ${trade.first}",
+            icon = PantopusIcon.Send,
+            enabled = trade.otherPerson != null,
+        )
     val asked = trade.swap?.let { it.saidByThem && !it.saidByMe } == true
     return if (trade.swap?.saidByMe != true && !asked && trade.may("say_swapped")) {
         ContentDetailDock(

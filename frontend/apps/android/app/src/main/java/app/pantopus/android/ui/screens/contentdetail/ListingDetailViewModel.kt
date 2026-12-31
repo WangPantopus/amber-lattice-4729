@@ -165,9 +165,10 @@ class ListingDetailViewModel
         fun takesOnlyMessages(): Boolean =
             rawListing?.let { Projection.takesOnlyMessages(it, isOwnedByMe(), hasOwn = myOffer != null || hasCheckoutAction()) } == true
 
-        /** The seller's own, off sale and not sold: its main action is to put it back. */
+        /** The seller's own and sold: a trade that ended without both yeses can put it back. */
         fun isMineAndSold(): Boolean = isOwnedByMe() && rawListing?.let { Projection.isSold(it) } == true
 
+        /** The seller's own, off sale and not sold: its main action is to put it back. */
         fun canPutBack(): Boolean = isOwnedByMe() && rawListing?.let { Projection.isOffSale(it) } == true
 
         /**
