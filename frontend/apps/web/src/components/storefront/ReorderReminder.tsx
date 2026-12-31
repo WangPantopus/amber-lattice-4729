@@ -6,7 +6,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell } from 'lucide-react';
+import { Bell, ChevronRight } from 'lucide-react';
 import { storefrontOrders } from '@pantopus/api';
 import type { ReorderChoice, ReorderReminderAnswer } from '@pantopus/api/endpoints/storefrontOrders';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
@@ -103,6 +103,8 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
   const keeps = reminder !== null && reminder.every_days === every && reminder.weekday === weekday;
   const first = keeps ? reminder.next_on : offer.first_on[String(every)][String(weekday)];
   const ends = end || offer.latest_end;
+  // How often and the day always have a value: what the server's "choose … an end within 90 days" is about is the end.
+  const wrongEnd = problem?.code === 'REMINDER_TERMS';
   const remind = () => {
     const choice = { every_days: every, weekday, ends_on: ends, version };
     void act(() => storefrontOrders.setReorderReminder(orderId, choice));
@@ -118,11 +120,11 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
     void act(() => storefrontOrders.endReorderReminder(orderId));
   };
 
-  const action = 'inline-flex min-h-[44px] items-center justify-center rounded-xl border border-app-border px-4 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50';
+  const action = 'inline-flex min-h-[44px] items-center justify-center rounded-xl border border-app-border px-4 py-2 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50';
   /** In the row under a reminder: narrow enough that four stand side by side on a phone. */
   const inRow = action.replace('px-4', 'px-3');
-  const primary = 'inline-flex min-h-[44px] items-center justify-center rounded-xl bg-violet-600 px-4 text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50';
-  const field = 'min-h-[44px] w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm';
+  const primary = 'inline-flex min-h-[44px] items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50';
+  const field = 'min-h-[44px] w-full rounded-xl border bg-app-surface px-3 py-2 text-base text-app-text sm:text-sm';
 
   const refused = problem && (
     <div ref={refusal} className="mt-3 scroll-mb-40">
@@ -131,47 +133,49 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
         {problem.retry && <button type="button" onClick={problem.retry} disabled={busy} className="inline-flex min-h-[44px] items-center font-semibold text-app-link hover:underline disabled:opacity-50">Try again</button>}
         {problem.code === 'SIGN_IN' && <Link href={authPageHref('/login', `/order/${orderId}`)} className="inline-flex min-h-[44px] items-center font-semibold text-app-link hover:underline">Sign in</Link>}
       </div>
-      {problem.code === 'REMINDER_LIMIT' && five.data && (
-        <ul className="mt-2 divide-y divide-app-border-subtle border-t border-app-border-subtle" data-testid="reorder-five">
-          {five.data.reminders.map((one) => (
-            <li key={one.id}>
-              <Link href={`/order/${one.order_id}`} className="block py-2.5 hover:bg-app-hover">
-                <span className="block text-sm font-semibold text-app-link">{one.shop_name}</span>
-                <span className="block text-sm text-app-text-secondary">{one.line}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
+  );
+
+  const fiveList = problem?.code === 'REMINDER_LIMIT' && five.data && (
+    <ul className="mt-3 divide-y divide-app-border-subtle border-t border-app-border-subtle" data-testid="reorder-five">
+      {five.data.reminders.map((one) => (
+        <li key={one.id}>
+          <Link href={`/order/${one.order_id}`} className="flex items-center gap-3 py-2.5 hover:bg-app-hover">
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-app-link">{one.shop_name}</span>
+              <span className="block text-sm text-app-text-secondary">{one.line}</span>
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-app-text-secondary" aria-hidden />
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 
   return (
     <section aria-labelledby={`${id}-title`} className="rounded-2xl border border-app-border bg-app-surface p-5" data-testid="reorder-reminder" data-state={open ? 'choosing' : reminder?.state ?? 'none'}>
-      <div className="flex flex-wrap items-start gap-x-3 gap-y-3">
-        <div className="flex min-w-0 flex-1 basis-56 items-start gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex min-w-0 flex-1 basis-40 items-start gap-3">
           <Bell className="mt-0.5 h-5 w-5 shrink-0 text-violet-700" aria-hidden />
-          <div className="min-w-0 flex-1">
-            <h2 ref={home} tabIndex={-1} id={`${id}-title`} className="text-base font-semibold text-app-text outline-none">Remind me to order this again</h2>
-            <div role="status">
-              {ended && !reminder && <p className="mt-0.5 text-sm text-app-text-secondary">That was the last one.</p>}
-              {reminder && !open && (
-                <>
-                  <p className="mt-1 text-sm text-app-text">{reminder.line}</p>
-                  <p className={`mt-0.5 text-sm ${reminder.state === 'paused' || allPaused ? 'font-semibold text-app-text' : 'text-app-text-secondary'}`}>{reminder.next_line}</p>
-                </>
-              )}
-            </div>
-            {reminder && !open && allPaused && <Link href={TAKEN_CARE_OF_PATH} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-app-link hover:underline">Open Taken care of</Link>}
-          </div>
+          <h2 ref={home} tabIndex={-1} id={`${id}-title`} className="min-w-0 flex-1 text-base font-semibold text-app-text outline-none">Remind me to order this again</h2>
         </div>
         {!reminder && !open && <button type="button" onClick={change} data-testid="reorder-choose" className={`${action} shrink-0`}>Choose</button>}
       </div>
+      <div role="status">
+        {ended && !reminder && <p className="mt-1 text-sm text-app-text-secondary">That was the last one.</p>}
+        {reminder && !open && (
+          <>
+            <p className="mt-2 text-sm text-app-text">{reminder.line}</p>
+            <p className={`mt-0.5 text-sm ${reminder.state === 'paused' || allPaused ? 'font-semibold text-app-text' : 'text-app-text-secondary'}`}>{reminder.next_line}</p>
+          </>
+        )}
+      </div>
+      {reminder && !open && allPaused && <Link href={TAKEN_CARE_OF_PATH} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-app-link hover:underline">Open Taken care of</Link>}
 
       {reminder && !open && (
         <div className="mt-4 flex flex-wrap gap-2">
           {reminder.state === 'paused'
-            ? <button type="button" onClick={() => void act(() => storefrontOrders.resumeReorderReminder(orderId))} disabled={busy} data-testid="reorder-resume" className={primary}>Resume</button>
+            ? <button type="button" onClick={() => void act(() => storefrontOrders.resumeReorderReminder(orderId))} disabled={busy} data-testid="reorder-resume" className={inRow}>Resume</button>
             : (
               <>
                 <button type="button" onClick={skip} disabled={busy} data-testid="reorder-skip" className={inRow}>Skip once</button>
@@ -189,7 +193,7 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
             <legend className="mb-1 text-sm font-semibold text-app-text">How often</legend>
             <div className="flex flex-wrap gap-2">
               {EVERY.map(({ days, words }) => (
-                <label key={days} className={`flex min-h-[44px] cursor-pointer items-center rounded-xl border px-3 text-sm focus-within:ring-2 focus-within:ring-violet-600 ${every === days ? 'border-violet-600 bg-violet-50 font-semibold text-app-text' : 'border-app-border text-app-text hover:bg-app-hover'}`}>
+                <label key={days} className={`flex min-h-[44px] cursor-pointer items-center rounded-xl border px-3 py-2 text-sm focus-within:ring-2 focus-within:ring-violet-600 ${every === days ? 'border-violet-600 bg-violet-50 font-semibold text-app-text' : 'border-app-border text-app-text hover:bg-app-hover'}`}>
                   <input type="radio" name={`${id}-every`} checked={every === days} onChange={() => setEvery(days)} className="sr-only" /> {words}
                 </label>
               ))}
@@ -198,13 +202,13 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
           <div className="flex flex-wrap gap-3">
             <label className="min-w-0 flex-1 basis-36">
               <span className="mb-1 block text-sm font-semibold text-app-text">Day</span>
-              <select value={weekday} onChange={(e) => setWeekday(Number(e.target.value))} data-testid="reorder-day" className={field}>
+              <select value={weekday} onChange={(e) => setWeekday(Number(e.target.value))} data-testid="reorder-day" className={`${field} border-app-border`}>
                 {DAYS.map((day, index) => <option key={day} value={index + 1}>{day}</option>)}
               </select>
             </label>
             <label className="min-w-0 flex-1 basis-36">
               <span className="mb-1 block text-sm font-semibold text-app-text">Until</span>
-              <input type="date" value={ends} min={first ?? undefined} max={offer.latest_end} onChange={(e) => setEnd(e.target.value)} data-testid="reorder-until" className={field} />
+              <input type="date" value={ends} min={first ?? undefined} max={offer.latest_end} onChange={(e) => { setEnd(e.target.value); if (wrongEnd) setProblem(null); }} data-testid="reorder-until" aria-invalid={wrongEnd || undefined} className={`${field} ${wrongEnd ? 'border-red-500' : 'border-app-border'}`} />
             </label>
           </div>
           <div>
@@ -215,13 +219,15 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
           </div>
           {refused}
           <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={busy} data-testid="reorder-remind" className={`${primary} flex-1`}>Remind me</button>
-            <button type="button" onClick={close} className="inline-flex min-h-[44px] items-center justify-center rounded-xl px-4 text-sm font-semibold text-app-text hover:bg-app-hover">Cancel</button>
+            <button type="submit" disabled={busy} data-testid="reorder-remind" className={`${primary} flex-1 sm:flex-none`}>Remind me</button>
+            <button type="button" onClick={close} className="inline-flex min-h-[44px] items-center justify-center rounded-xl px-4 py-2 text-sm font-semibold text-app-text hover:bg-app-hover">Cancel</button>
           </div>
+          {fiveList}
         </form>
       )}
 
       {!open && refused}
+      {!open && fiveList}
     </section>
   );
 }
