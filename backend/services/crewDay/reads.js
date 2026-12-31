@@ -291,7 +291,7 @@ async function householdPage(booking, given = null) {
     pay: payView(booking),
     // For every tap that asks the card: what is shown beside it, and the code that comes back with it (./paymentYes.js).
     // While its card is asked no other one can be given.
-    yes: again.asking(booking) ? {} : require('./paymentYes').page(booking, day, await require('./paymentYes').countOf(booking)),
+    yes: again.asking(booking) ? {} : await require('./paymentYes').page(booking, day),
     // The taps that take a number of the app's own (./tries.js).
     tries: require('./tries').offered(),
     problem_kinds: Object.entries(problems.KINDS).map(([key, label]) => ({ key, label })),
