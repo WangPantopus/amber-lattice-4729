@@ -12,10 +12,10 @@ export type AskTyped = { dates?: Wish[]; note?: string };
 
 /** Up to three days that would suit a home that has reserved. Its visit stays until the crew agrees, and the card's sentence stands beside the tap. */
 /** What stood beside the button may be another by now, and the visit couldn't be read: neither the old sentence nor its button, only a look at how it stands. */
-export function ReadAgain({ busy, onRead }: { busy: boolean; onRead: () => void }) {
+export function ReadAgain({ busy, noTerms, onRead }: { busy: boolean; /** It was read, and the server offers no terms at this moment. */ noTerms: boolean; onRead: () => void }) {
   return (
     <div className="space-y-2.5">
-      <p className="text-sm font-medium leading-5 text-app-text">We couldn&apos;t read how your visit stands now. Nothing can be agreed to before that.</p>
+      <p className="text-sm font-medium leading-5 text-app-text">{noTerms ? "Your visit stays as it is. This can't be agreed to just now. Check again in a moment." : "We couldn't read how your visit stands now. Nothing can be agreed to before that."}</p>
       <button type="button" className={secondaryButton} disabled={busy} onClick={onRead}><Busy on={busy}>Check again</Busy></button>
     </div>
   );
@@ -52,7 +52,7 @@ export function NamedDays({ ask }: { ask: Ask }) {
 }
 
 /** Another day on the household's own page: asked, or agreed to by the crew and waiting for one more yes, with the card's sentence beside it. */
-export function AnotherDayAsked({ ask, cardText, waits, readAgain, busy, problem, onPress, onCard }: { ask: Ask; /** Beside a yes: what it does to the card, exactly what goes out with it. */ cardText: string | null; /** A tap on this visit isn't over: nothing here can be answered. */ waits: boolean; /** Stands in the place of the sentence and the yes until the visit was read. */ readAgain?: ReactNode; busy: string; problem: string; onPress: (action: string) => void; /** Left out where no other card is offered. */ onCard?: () => void }) {
+export function AnotherDayAsked({ ask, cardText, waits, readAgain, busy, problem, onPress, onCard }: { ask: Ask; /** Beside a yes: what it does to the card, exactly what goes out with it. */ cardText: string | null; /** A tap on this visit isn't over. `yes`: what asks the card waits, a no doesn't. `all`: it was about this very date. */ waits: 'yes' | 'all' | null; /** Stands in the place of the sentence and the yes until the visit was read. */ readAgain?: ReactNode; busy: string; problem: string; onPress: (action: string) => void; /** Left out where no other card is offered. */ onCard?: () => void }) {
   return (
     <Card title={ask.title}><div className="space-y-3">
       {ask.crew_note && <p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">“{ask.crew_note}”</p>}
@@ -62,8 +62,8 @@ export function AnotherDayAsked({ ask, cardText, waits, readAgain, busy, problem
       {(ask.by !== 'crew' || ask.state === 'moving') && ask.ends_text && <p className="text-[0.8125rem] leading-5 text-app-text-secondary">{ask.ends_text}</p>}
       <Problem>{problem}</Problem>
       {!waits && (readAgain ?? (cardText && <p className="text-sm font-medium leading-5 text-app-text">{cardText}</p>))}
-      {!waits && <div className="space-y-2.5">
-        {ask.actions.filter((action) => !(readAgain && action.key === 'yes')).map((action) => <button key={action.key} type="button" disabled={Boolean(busy)} onClick={() => onPress(action.key)} className={action.style === 'primary' ? primaryButton : action.style === 'secondary' ? secondaryButton : `${quietButton} -ml-3`}><Busy on={busy === `date_${action.key}`}>{action.label}</Busy></button>)}
+      {waits !== 'all' && <div className="space-y-2.5">
+        {ask.actions.filter((action) => !((readAgain || waits) && action.key === 'yes')).map((action) => <button key={action.key} type="button" disabled={Boolean(busy)} onClick={() => onPress(action.key)} className={action.style === 'primary' ? primaryButton : action.style === 'secondary' ? secondaryButton : `${quietButton} -ml-3`}><Busy on={busy === `date_${action.key}`}>{action.label}</Busy></button>)}
         {ask.card && onCard && <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={onCard}>Use another card</button>}
       </div>}
     </div></Card>

@@ -14,7 +14,7 @@ import { AnotherDayAsked, AskForAnotherDay, ReadAgain, type AskTyped } from './A
 import AskLine from './AskLine';
 import { AskEnded, AskedOfHome, openAsk, openDateAsk } from './Asks';
 import { VisitByItself } from './ByItself';
-import CardForm, { approveWithBank } from './CardForm';
+import CardForm, { READ_AGAIN, approveWithBank } from './CardForm';
 import { CaseHistory, CaseReport, OfferBody } from './Case';
 import { ExtraAsked, ExtraEnded, TimeLeft } from './Extra';
 import HomeDetails, { detailsOf, emptyDraft, type HomeDraft } from './HomeDetails';
@@ -41,6 +41,8 @@ type Doubt = { tap: SentTap; text: string | null };
 type Heard = { booking: Visit; try?: crewDays.CrewDayTry; byPage?: boolean; onItsWay?: boolean };
 type Sheet = 'reserve' | 'card' | 'details' | 'access' | 'dates' | 'report' | 'leave' | 'drop' | 'share' | 'extra_card' | 'appeal' | 'updates' | 'another_day' | null;
 
+/** Whether the server offers terms for a date at this moment. */
+const offersDate = (visit: Visit) => Boolean(visit.yes?.date || visit.yes?.new_date);
 /** Exactly the terms that stood beside the button. */
 const yesTo = (terms: crewDays.CrewDayYesTerms): crewDays.CrewDayYes => ({ shown: terms.shown, total_cents: terms.total_cents });
 
@@ -79,8 +81,9 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const { id } = visit;
   const { day, state } = visit;
   const crewName = day.crew?.name ?? 'the crew';
-  // A date was refused because its terms are others by now, and the visit couldn't be read after it.
-  const [unread, setUnread] = useState(false);
+  // A date was refused because its terms are others by now: `read`, the visit couldn't be read after it; `terms`, it was, and the server offers none at this moment.
+  const [unread, setUnread] = useState<'read' | 'terms' | null>(null);
+  const wasRead = useCallback((booking: Visit) => setUnread((now) => (now === 'terms' && !offersDate(booking) ? now : null)), []);
   // The words of a tap that was refused because another one was still under way: they go with their reason.
   const waitingWords = useRef('');
   // The days and words of an ask that wasn't sent yet.
@@ -145,13 +148,13 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       if (key.current !== who) return;
       // While the bank is asked, "refused" is only that nobody approved yet: the page stays, unless it was paid or reported.
       if (working.current || (asking.current && booking.status === 'payment_failed' && booking.problem?.status !== 'open')) return;
-      if (turn.show(booking)) { setBank(null); setUnread(false); }
+      if (turn.show(booking)) { setBank(null); wasRead(booking); }
       if (tap && doubt.current?.tap.id === tap.id) endTap(tap, heard);
     } catch (error) {
       const gone = goneLink(error);
       if (gone && key.current === who && !working.current) onGone?.(gone);
     }
-  }, [id, who, onGone, begin, endTap, lookUp]);
+  }, [id, who, onGone, begin, endTap, lookUp, wasRead]);
   useEffect(() => { readAgain.current = () => void read(); return () => { readAgain.current = () => {}; }; }, [read]);
   // From the email "Your crew may not make it today": the step where a visit ends free stands open. Opening ends nothing.
   const asksToLeave = visit.actions.some((action) => action.key === 'leave');
@@ -178,6 +181,13 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     setSheet(null);
     setProblem((now) => now || "You can't ask for another day right now. Your visit stays as it is.");
   }, [cantAsk]);
+  // The crew's dates are gone: they were settled elsewhere, or their time ran out.
+  const noDates = (sheet === 'dates' || sheet === 'drop') && !visit.proposal;
+  useEffect(() => {
+    if (!noDates) return;
+    setSheet(null);
+    setProblem((now) => now || "These dates aren't open any more. This page shows where your visit stands.");
+  }, [noDates]);
   // "Use another card and try again" is over with the question it was about.
   const refusedIsOver = Boolean(dateRefused) && !visit?.asks?.some((ask) => ask.id === dateRefused && ask.state === 'offered');
   useEffect(() => { if (refusedIsOver) { setDateRefused(null); setProblem(''); } }, [refusedIsOver]);
@@ -192,7 +202,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     try {
       const { booking } = await (pays ? tapped(pays.way, pays.about, step) : step());
       setVisit(booking);
-      setUnread(false);
+      wasRead(booking);
       setSheet(null);
       const said = typeof done === 'function' ? done(booking) : done;
       if (said) toast.success(said);
@@ -204,20 +214,42 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
         await notPaid(error, pays.about === 'date');
         // Its end is known and nothing new may be tapped yet, or the visit couldn't be read: the page says so where the sheet was.
         if (pays.about === 'date' && doubt.current) setSheet(null);
+        else if (pays.about === 'date' && apiError(error).code === 'REVIEW_PAYMENT') await reread(true);
         return false;
       }
       setProblem(key === 'report' ? notPaused(error) : apiError(error).message);
       // The terms of a date are others by now: nothing is agreed to before they were read.
-      if (/^(date_ask|date_yes|dates)$/.test(key) && ['QUOTE_CHANGED', 'REVIEW_PAYMENT', 'HOLD_CHANGING'].includes(String(apiError(error).code))) { await reread(); return false; }
+      if (/^(date_ask|date_yes|dates)$/.test(key) && ['QUOTE_CHANGED', 'REVIEW_PAYMENT', 'HOLD_CHANGING'].includes(String(apiError(error).code))) { await reread(apiError(error).code === 'REVIEW_PAYMENT'); return false; }
       if (['CHANGED', 'HOLD_UNSURE', 'QUOTE_CHANGED', 'DEADLINE_PASSED', 'QUOTE_EXPIRED', 'EXTRA_EXPIRED', 'EXTRA_NO_TIME', 'EXTRA_CLOSED', 'OFFER_CLOSED', 'NO_OPEN_PROBLEM', 'REPORT_IN_USE', 'ASK_CLOSED', 'ALREADY_ASKED', 'NOT_ASKABLE', 'TIME_TAKEN', 'EXTRA_OPEN'].includes(String(apiError(error).code))) crewDays.readVisit(id, who).then((r) => setVisit(r.booking)).catch(() => {});
       return false;
     } finally { setBusy(''); }
   };
-  /** Reads the visit after a refusal. Until that succeeds the old terms don't come back. */
-  const reread = async () => {
-    try { setVisit((await crewDays.readVisit(id, who)).booking); setUnread(false); return true; } catch { setUnread(true); return false; }
+  /** Reads the visit after a date was refused. Until that succeeds the old terms don't come back. `asksTerms`: the server wants terms with it, and may offer none just now. */
+  const reread = async (asksTerms: boolean) => {
+    try {
+      const { booking } = await crewDays.readVisit(id, who);
+      setVisit(booking);
+      const none = asksTerms && !offersDate(booking);
+      setUnread(none ? 'terms' : null);
+      // The server's own words for this are for an app that can't send terms.
+      if (asksTerms) setProblem(none ? '' : READ_AGAIN);
+      return none ? 'none' : 'read';
+    } catch {
+      // A reading that was asked before this says nothing about what the terms are now.
+      setVisit((now) => now);
+      setUnread('read');
+      if (asksTerms) setProblem('');
+      return 'failed';
+    }
   };
-  const mustRead = unread ? <ReadAgain busy={busy === 'reread'} onRead={() => { if (busy) return; setBusy('reread'); setProblem(''); void reread().then((read) => { if (!read) toast.error("We couldn't read your visit. Please try again."); setBusy(''); }); }} /> : undefined;
+  const lookForTerms = async () => {
+    if (busy) return;
+    setBusy('reread');
+    const found = await reread(unread === 'terms');
+    if (found === 'failed') toast.error("We couldn't read your visit. Please try again."); else if (found === 'none') toast.error('Not yet. Please try again in a moment.'); else setProblem('');
+    setBusy('');
+  };
+  const mustRead = unread ? <ReadAgain busy={busy === 'reread'} noTerms={unread === 'terms'} onRead={() => void lookForTerms()} /> : undefined;
   // Said beside the box itself: whoever unticks it has to see that it wasn't kept.
   const [unheard, setUnheard] = useState('');
   const hear = async (on: boolean) => {
@@ -452,13 +484,14 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     setDateRefused(null);
     if (action === 'end') { void run('date_end', () => crewDays.endOwnAsk(id, dateAsk.id, who), 'Taken back. Your visit stays as it is.'); return; }
     const card = dateAsk.card;
-    const agreed = action !== 'yes' ? {} : dateTerms ? { yes: yesTo(dateTerms) } : card ? { card_ok: { total_cents: card.total_cents, card_last4: card.card_last4 } } : {};
+    // Without a card nothing is held for it: a crew that runs late asks about hours of the same day.
+    const agreed = action !== 'yes' || !card ? {} : dateTerms ? { yes: yesTo(dateTerms) } : { card_ok: { total_cents: card.total_cents, card_last4: card.card_last4 } };
     void run(`date_${action}`, async (tryId) => {
       try { return await crewDays.answerAsk(id, { id: dateAsk.id, answer: action === 'yes' ? 'yes' : 'no', ...agreed }, who, tryId); } catch (error) {
         if (apiError(error).code === 'CARD_DECLINED') setDateRefused(dateAsk.id);
         throw error;
       }
-    }, (now) => (action !== 'yes' ? 'Your visit stays as it is.' : openDateAsk(now.asks) ? null : 'Your visit moved.'), action === 'yes' && visit.tries?.includes('ask-answer') ? { way: 'ask-answer', about: 'date' } : undefined);
+    }, (now) => (action !== 'yes' ? 'Your visit stays as it is.' : openDateAsk(now.asks) ? null : 'Your visit moved.'), action === 'yes' && card && visit.tries?.includes('ask-answer') ? { way: 'ask-answer', about: 'date' } : undefined);
   };
   // Where the words about asking the card anew stand; each goes with one tap.
   const payWaits = visit.pay?.with === 'pay' ? visit.pay : null;
@@ -538,7 +571,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   // Reported meanwhile: that nothing is charged is what the page says then, and the payment waits for the report.
   const doubtful = uncertain && !settled && visit.problem?.status !== 'open';
   // It takes the place of the server's own words, which may still ask for the payment. Once its end is known, those stand again, with a word why there is no button.
-  const blocked = payWaits !== null || actions.some(waits) || dateAsk?.state === 'offered';
+  const blocked = payWaits !== null || actions.some(waits) || Boolean(dateAsk?.card);
   const held = doubtful && !unsure?.tap.ended && (unsure?.tap.raw === undefined || blocked);
   const heldBack = doubtful && unsure?.tap.ended && blocked ? unsure : null;
   const bankAsks = bank !== null && !unsure && visit.problem?.status !== 'open';
@@ -589,7 +622,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
               </div>
               <p className="text-[0.8125rem] leading-5 text-app-text-secondary">Saying nothing never counts as a yes.</p></>}
             </div></Card>}
-            {dateAsk && <AnotherDayAsked ask={dateAsk} cardText={(dateAsk.state === 'offered' && dateTerms ? dateTerms.text : dateAsk.card?.text) ?? null} waits={unsure !== null} readAgain={dateAsk.state === 'offered' ? mustRead : undefined} busy={busy} problem={!sheet && answeredAsk === dateAsk.id ? problem : ''} onPress={pressDate} onCard={otherCard} />}
+            {dateAsk && <AnotherDayAsked ask={dateAsk} cardText={dateAsk.card ? dateTerms?.text ?? dateAsk.card.text : null} waits={!unsure || !dateAsk.card ? null : unsure.tap.about === 'date' ? 'all' : 'yes'} readAgain={dateAsk.card ? mustRead : undefined} busy={busy} problem={!sheet && answeredAsk === dateAsk.id ? problem : ''} onPress={pressDate} onCard={otherCard} />}
             {asked.map((ask) => <AskedOfHome key={ask.id} ask={ask} had={visit.request?.photos ?? []} busy={busy} problem={!sheet && answeredAsk === ask.id ? problem : ''} onTakeOut={(paths, covered) => { setAnsweredAsk(ask.id); return run('photos', () => crewDays.setPhotos(id, paths, who, covered), covered ? 'Covered, for the crew too.' : 'Removed, for the crew too.'); }} upload={(file) => crewDays.uploadVisitPhoto(id, file, 'request', who)} forget={(path) => crewDays.leaveOutVisitPhoto(id, path, who)} onAnswer={(key, paths) => answerAsk(ask, key, paths)} />)}
             {!answering && main.length > 0 && <div className="space-y-2.5">{buttons(main)}</div>}
             <VisitByItself visit={visit} />
@@ -667,7 +700,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
             </Card>
           )}
           {!who && <div className="order-11"><AskLine surface="crew_day" id={day.id} label="Ask about this Crew Day" question="What happens next with my visit?" page={`/app/crew-days/bookings/${id}`} className="-ml-3" /></div>}
-          {agreement && !settled && <div className="order-11 flex flex-wrap justify-between gap-x-4"><Link href="/help" className={quietButton}>Get help</Link>{visit.can_ask_date && !cardAsked && !unsure && <button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => open('another_day')}>Ask for another day</button>}{quietLast && quiet.map((action) => <button key={action.key} type="button" disabled={Boolean(busy)} onClick={doing[action.key]} className={quietButton}><Busy on={busy === action.key}>{action.label}</Busy></button>)}</div>}
+          {agreement && !settled && <div className="order-11 flex flex-wrap justify-between gap-x-4"><Link href="/help" className={quietButton}>Get help</Link>{visit.can_ask_date && !cardAsked && unsure?.tap.about !== 'date' && <button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => open('another_day')}>Ask for another day</button>}{quietLast && quiet.map((action) => <button key={action.key} type="button" disabled={Boolean(busy)} onClick={doing[action.key]} className={quietButton}><Busy on={busy === action.key}>{action.label}</Busy></button>)}</div>}
           {answering && (main.length > 0 || Boolean(problem)) && <div className={`order-12 ${footBar} ${who ? '' : besidePlus} space-y-2 lg:order-5`}>{!sheet && !(dateAsk && dateAsk.id === answeredAsk) && <Problem>{problem}</Problem>}{besideGood && !unsure && <p className="text-sm font-medium leading-5 text-app-text">{besideGood.text}</p>}{buttons(main)}</div>}
         </div>
       </div>
