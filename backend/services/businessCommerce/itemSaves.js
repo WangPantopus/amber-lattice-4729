@@ -37,14 +37,16 @@ async function saveUnchanged({ businessUserId, itemId, columns, write, seen = nu
   return { data: null, error: { code: 'ITEM_BUSY', message: 'The item was changed each time in between' } };
 }
 
-/** The item's form: `body` as it was checked against `stored`. Only a form that sends options needs the care; any other is written as it is. */
-async function saveForm(businessUserId, itemId, body, stored) {
-  const fields = (row) => ({ ...body, ...storefront.itemWrites(body, row) });
-  if (body.modifiers === undefined) {
-    return supabaseAdmin.from(TABLE).update({ ...fields(stored), updated_at: new Date().toISOString() })
-      .eq('id', itemId).eq('business_user_id', businessUserId).select().maybeSingle();
-  }
-  return saveUnchanged({ businessUserId, itemId, columns: 'modifiers', write: fields, seen: stored?.updated_at ? stored : null });
+/** The item's form: `body` as it was checked. Written on the item as it is by then, for its options and for the time of its count (storefront.countTime). */
+async function saveForm(businessUserId, itemId, body) {
+  const batches = require('./batch');
+  const write = (row) => {
+    const next = { ...body, ...storefront.itemWrites(body, row) };
+    const time = storefront.countTime(row, next);
+    if (body.details || time) next.details = { ...batches.ownDetails(body.details || row.details, row.details), ...time };
+    return next;
+  };
+  return saveUnchanged({ businessUserId, itemId, columns: 'modifiers, details, track_inventory, stock_quantity, external_provider', write });
 }
 
 /** The options a register sends for an item, with the shop's own marks. Answers whether anything was written; throws when it couldn't be. */

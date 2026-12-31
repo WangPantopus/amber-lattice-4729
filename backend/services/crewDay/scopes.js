@@ -170,4 +170,7 @@ function fitInto(freeMinutes, crew) {
   return TIERS.filter((tier) => { const needs = occupied(crew.tiers?.[tier], crew.between); return needs !== null && needs <= freeMinutes; });
 }
 
-module.exports = { TIERS, UNSURE, PREPARED, questions, isAnswer, words, together, assess, estimated, fitInto };
+/** The answers an ordinary home gives to a question: what a crew's smallest package is for. */
+const usual = (service, key) => SCOPES[service]?.[key]?.fits.standard || [];
+
+module.exports = { usual, TIERS, UNSURE, PREPARED, questions, isAnswer, words, together, assess, estimated, fitInto };

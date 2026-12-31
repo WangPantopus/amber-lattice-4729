@@ -151,8 +151,15 @@ extension CrewDayVisitModel {
 
     /// What the server says of a tap that was answered. Where its note still stands, the panel says it, and a visit that is paid
     /// says enough itself: a question too many about it "didn't go through".
-    func words(of attempt: CrewDayTryDTO?) -> String? {
-        unsure == nil && visit?.status != "paid" ? attempt?.text : nil
+    /// `mark` is the tap, where its end was asked for later. A bank that wanted an approval wants none once another card holds.
+    func words(of attempt: CrewDayTryDTO?, after mark: CrewDayUnsure? = nil) -> String? {
+        if attempt?.outcome == "needs_bank", ["hold", "pay"].contains(mark?.key), visit?.state.tone == "good" { return nil }
+        return unsure == nil && visit?.status != "paid" ? attempt?.text : nil
+    }
+
+    /// It is only about one tap, and the visit itself stands well: another device's card came after it. Said, and no fault.
+    var isNews: Bool {
+        problem != nil && problem == came?.text && visit?.state.tone == "good"
     }
 
     /// A clear no to it. No visit comes with one, so the note stays even where another tap is allowed: until the page is read.
@@ -187,12 +194,14 @@ extension CrewDayVisitModel {
     func lost(_ error: (any Error)?, says text: String? = nil) async {
         guard let mark = noted else { return }
         problem = nil
+        // The page says it, at its top.
+        sheet = nil
         var said = text ?? (error as? CrewDayOpenEnd)?.text ?? error.flatMap(CrewDayTryDTO.from)?.text
         if said == nil, case .server(503, _) = error as? APIError, let error { said = CrewDayErrors.message(error) }
         stands(mark, said)
         await readAgain()
         // Its end is known by now: what became of it stands beside the button that is back.
-        if pending == nil, let came, came.isOf(mark.id) { problem = words(of: came) }
+        if pending == nil, let came, came.isOf(mark.id) { problem = words(of: came, after: mark) }
         stepped += 1
     }
 
@@ -222,19 +231,20 @@ extension CrewDayVisitModel {
         // A step taken meanwhile knows better.
         guard asked == turn, pending == mark, !isBusy(), let attempt = answer.attempt, attempt.isOf(mark.id) else { return }
         came = attempt
+        // "Another one is still under way" isn't so any more. What became of this tap still is.
+        let isSaid = mark.isOver && attempt.known && attempt.again && problem != nil
         if mark.asksBankAgain(attempt, answer.booking) {
             // The bank may have the approval all the same: "Check again" asks for it.
             pendingWords = nil
         } else if !attempt.known {
             pendingWords = attempt.text
         } else if attempt.again {
-            // "Another one is still under way" isn't so any more. What became of this tap still is.
-            if mark.isOver, problem != nil { problem = attempt.text }
             answered(mark)
         } else {
             isOver(mark, attempt)
         }
         show(answer.booking)
+        if isSaid, pending == nil, problem != nil { problem = words(of: attempt, after: mark) }
     }
 
     /// "Check again": what became of that very tap.
@@ -307,7 +317,10 @@ extension CrewDayVisitModel {
         show(answer.booking)
         if unsure == nil {
             // What became of it stands beside the button that is back.
-            if attempt?.again == true { problem = words(of: attempt) }
+            if attempt?.again == true {
+                came = attempt
+                problem = words(of: attempt, after: mark)
+            }
             stepped += 1
         } else {
             // One that has ended says so itself (`CrewDayUnsure.words`).
