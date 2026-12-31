@@ -606,7 +606,7 @@ async function confirmEarly(dayId, userId, body = {}) {
   }
   if (answer === 'closed') throw new CrewDayError(409, 'DAY_NOT_OPEN', "This day can't be confirmed now.");
   if (answer === 'fewer') {
-    const now = require('./words').sureHomes(day, (await store.bookingsByDay([day.id])).get(String(day.id)));
+    const now = require('./sure').sureHomes(day, (await store.bookingsByDay([day.id])).get(String(day.id)));
     throw new CrewDayError(409, 'HOMES_CHANGED', now.text, { homes: now.homes, fixing: now.fixing });
   }
   if (!answer) throw new CrewDayError(409, 'CHANGED', 'This Crew Day just changed. Refresh and try again.');
