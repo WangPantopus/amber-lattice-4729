@@ -105,6 +105,8 @@ const pending = (b, id = null, now = Date.now()) => Boolean(money().claimLive(b.
 
 /** What the visit itself says, with money: paid, or held since this tap. Null when it says neither. */
 function seen(b, { before, extra_id: extraId, way }) {
+  // The bank may tell us before the app does: then all that its word was for was there when it arrived. Whether it was this card, ./paymentYes.js (mustBeSame) has asked before.
+  if (way === 'card-check' && (['paid', 'refunded'].includes(before.status) || (before.hold_state === 'placed' && b.hold_state === 'placed' && b.invoice_id === before.invoice_id))) return 'done';
   if (['paid', 'refunded'].includes(b.status)) return ['paid', 'refunded'].includes(before.status) ? null : 'paid';
   const newHold = b.hold_state === 'placed' && (b.invoice_id !== before.invoice_id || before.hold_state !== 'placed');
   if (['card', 'card-check'].includes(way) && newHold && rules.ON_ROUTE.includes(b.status)) return 'held';
