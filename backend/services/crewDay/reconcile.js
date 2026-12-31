@@ -341,7 +341,7 @@ function visit({ booking, payments, requests = [], receipts = [], now }) {
   const charged = sum(payments, (p) => p.amount_total);
   const back = sum(payments, (p) => p.refunded_amount);
   const last = newest(payments.map((p) => p.captured_at), booking.paid_at);
-  if (paid && !payments.length) find.uncompared('payment_missing', booking.price_cents, booking.paid_at, 'A visit says it was paid, and there is no payment for it.');
+  if (paid && !payments.length) find.uncompared('payment_missing', booking.price_cents, booking.paid_at, 'A visit says it was paid, and there is no payment for it.', booking.invoice_id ? { bills: [String(booking.invoice_id)] } : {});
   if (paid && payments.length && charged !== booking.price_cents + sum(payments, (p) => p.tip_cents)) find.unexplained('visit_total', charged - booking.price_cents, last, `The visit costs ${m(booking.price_cents)}, and ${m(charged)} was taken for it.`);
   if (paid && payments.length && back !== (booking.refunded_cents || 0)) find.missing('visit_refund', back - (booking.refunded_cents || 0), newest(receipts.map((r) => r.provider_created_at), payments.filter((p) => p.dispute_status === 'lost').map((p) => p.updated_at), last), `The visit says ${m(booking.refunded_cents || 0)} went back, and its payments say ${m(back)}.`);
   const refund = booking.proposal?.case?.refund;
@@ -441,10 +441,12 @@ function together({ charges, visits = [], crews = [], unknown = [], unpaid = [],
   const find = finder({ payment_id: null, booking_id: null, day_id: null, business_user_id: null }, now);
   for (const c of unknown) {
     const cents = c.captured - sum((c.refunds || []).filter((r) => r.status === 'succeeded'), (r) => r.amount);
-    const more = { ref: c.id, booking_id: c.booking_id || null, payment_id: c.payment_id || null };
+    // `maybe`: the holds that it could be of, by its sum, and what is left of it. Nobody can tell which, so it stands beside them.
+    const more = { ref: c.id, booking_id: c.booking_id || null, payment_id: c.payment_id || null, ...(c.invoice_id ? { bills: [String(c.invoice_id)] } : {}), ...(c.maybe ? { maybe: c.maybe } : {}) };
+    const which = c.maybe ? ` It names no hold, and ${c.maybe.bills.length === 1 ? 'more than one charge has the sum of the hold it could be of' : `could be of ${c.maybe.bills.length} that the visit remembers`}.${cents === c.captured ? '' : ` ${m(c.captured - cents)} of it went back.`}` : '';
     // Ours, and not marked as taken yet: that takes a moment. No record at all is the worst there is, and nothing to wait for.
     if (c.known === 'uncaptured') find.missing('bank_charge_unmarked', cents, c.created_at, `The bank took ${m(c.captured)}, and our payment doesn't say so.`, more);
-    else find.uncompared('bank_charge_unknown', cents, c.created_at, c.known ? `The bank took ${m(c.captured)} for a Crew Day, and our payment doesn't say what it is for.` : `The bank took ${m(c.captured)} for a Crew Day, and we have no payment for it.`, more);
+    else find.uncompared('bank_charge_unknown', cents, c.created_at, c.known ? `The bank took ${m(c.captured)} for a Crew Day, and our payment doesn't say what it is for.` : `The bank took ${m(c.captured)} for a Crew Day, and we have no payment for it.${which}`, more);
   }
   for (const i of unpaid) find.uncompared('invoice_without_payment', i.total_cents, i.paid_at, 'An invoice of a visit says it was paid, and names no payment.', { ref: i.id, booking_id: i.crew_day_booking_id });
   const found = [...charges.flatMap((c) => c.found), ...visits, ...crews.flatMap((c) => c.found), ...find.found];
