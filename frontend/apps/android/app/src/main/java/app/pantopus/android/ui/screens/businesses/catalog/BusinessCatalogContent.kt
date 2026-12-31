@@ -278,6 +278,7 @@ data class BusinessCatalogItemDraft(
             isOrderable = orderable?.let { it && canBeOrdered },
             stockQuantity = stockLeft.trim().toIntOrNull()?.takeIf { orderable == true && canBeOrdered },
             sendsStock = orderable != null && stockLeft.trim() != stockWas.trim(),
+            seenQuantity = stockWas.trim().toIntOrNull(),
             imageUrl = imageUrl,
             imageFileId = imageFileId.takeIf { imageUrl != null },
             sendsPhoto = imageUrl != imageWas,

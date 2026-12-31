@@ -142,6 +142,9 @@ data class GiftCardOfferDto(
     @Json(name = "min_cents") val minCents: Int = 500,
     @Json(name = "max_cents") val maxCents: Int = 50_000,
     @Json(name = "preset_cents") val presetCents: List<Int>? = null,
+    /** What it can pay for, and what comes back on it: the server's sentences, the same on every platform. */
+    @Json(name = "works_text") val worksText: String? = null,
+    @Json(name = "back_text") val backText: String? = null,
 )
 
 /** A gift card as its holder or buyer reads it: never its code. */
@@ -169,6 +172,28 @@ data class GiftCardDto(
 @JsonClass(generateAdapter = true)
 data class GiftCardsResponse(
     @Json(name = "gift_cards") val giftCards: List<GiftCardDto>? = null,
+    /** Where the cards work and what comes back on them. */
+    @Json(name = "about_text") val aboutText: String? = null,
+    /** Null from an older server, or when it couldn't be read just now. */
+    @Json(name = "low_balance") val lowBalance: GiftCardReminderDto? = null,
+)
+
+/** "Tell me when a gift card gets low": off until the person turns it on. Its words are the server's. */
+@JsonClass(generateAdapter = true)
+data class GiftCardReminderDto(
+    val on: Boolean = false,
+    val title: String = "",
+    val text: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class GiftCardReminderResponse(
+    @Json(name = "low_balance") val lowBalance: GiftCardReminderDto,
+)
+
+@JsonClass(generateAdapter = true)
+data class GiftCardReminderRequest(
+    val on: Boolean,
 )
 
 @JsonClass(generateAdapter = true)
