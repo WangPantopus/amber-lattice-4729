@@ -22,6 +22,8 @@ data class TradeListingDto(
     val status: String? = null,
     /** On sale now. */
     val available: Boolean = false,
+    /** Marked sold in the step that ended this trade, and not in a later sale; a server from before says nothing. */
+    @Json(name = "sold_with_trade") val soldWithTrade: Boolean? = null,
 )
 
 /** Who said "We've swapped" so far; null before a yes to the trade. */

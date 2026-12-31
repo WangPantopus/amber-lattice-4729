@@ -79,7 +79,10 @@ internal fun TradeDto.may(word: String): Boolean = word in can
 /** Everything in an accepted trade is off sale and kept for it. */
 internal fun TradeDto.isKept(): Boolean = everything().all { it.status == KEPT }
 
-internal fun TradeDto.isSoldMeanwhile(): Boolean = side == PROPOSER && target.status == SOLD
+/** This item was marked sold by this very trade, and not in a sale after it. */
+internal fun TradeListingDto.isSoldWithTrade(): Boolean = status == SOLD && soldWithTrade != false
+
+internal fun TradeDto.isSoldMeanwhile(): Boolean = side == PROPOSER && target.isSoldWithTrade()
 
 private val DAY = DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US)
 
@@ -89,8 +92,9 @@ internal fun tradeDay(iso: String?): String =
     iso?.let { runCatching { OffsetDateTime.parse(it).atZoneSameInstant(ZoneId.systemDefault()).format(DAY) }.getOrNull() }.orEmpty()
 
 /**
- * The one to show of the trades about an item (newest first, as the server sends them): the standing one, else an offer
- * waiting for this person's answer, else their own waiting offer, else what is finished or still to be heard about.
+ * The one to show of the trades about an item (newest first, as the server sends them), as on the website: the agreed one,
+ * the one the item was sold in, an offer waiting for this person's answer, their own waiting offer, the newest if it has
+ * something to say, else one that still waits for their review.
  */
 internal fun cardTrade(
     trades: List<TradeDto>,
@@ -99,8 +103,15 @@ internal fun cardTrade(
     fun waiting(side: String) =
         trades.firstOrNull { it.status == TradeStatus.PROPOSED && it.side == side && (side == PROPOSER || it.target.id == listingId) }
 
-    val open = trades.firstOrNull { it.status == TradeStatus.ACCEPTED } ?: waiting(OWNER) ?: waiting(PROPOSER)
-    return open ?: trades.firstOrNull()?.takeIf { it.status == TradeStatus.COMPLETED || it.isStillToHear() }
+    fun soldIn(trade: TradeDto) =
+        trade.status == TradeStatus.COMPLETED && trade.everything().any { it.id == listingId && it.isSoldWithTrade() }
+
+    return trades.firstOrNull { it.status == TradeStatus.ACCEPTED }
+        ?: trades.firstOrNull(::soldIn)
+        ?: waiting(OWNER)
+        ?: waiting(PROPOSER)
+        ?: trades.firstOrNull()?.takeIf { it.status == TradeStatus.COMPLETED || it.isStillToHear() }
+        ?: trades.firstOrNull { it.may("review") }
 }
 
 private fun TradeDto.isStillToHear(): Boolean {

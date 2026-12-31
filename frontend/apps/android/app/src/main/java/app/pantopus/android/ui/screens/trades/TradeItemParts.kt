@@ -108,7 +108,7 @@ internal fun TradeItemParts(
     /** Shown while an offer of money is out: the offer button shows that one, so a trade is offered from here. */
     onOfferTrade: (() -> Unit)?,
 ) {
-    val wish = listing.tradePreferences?.takeIf { listing.isOpenForTrades() && it.isNotBlank() }
+    val wish = listing.tradePreferences?.takeIf { card == null && listing.isOpenForTrades() && it.isNotBlank() }
     if (wish == null && card == null && onOfferTrade == null) return
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s5, vertical = Spacing.s2),

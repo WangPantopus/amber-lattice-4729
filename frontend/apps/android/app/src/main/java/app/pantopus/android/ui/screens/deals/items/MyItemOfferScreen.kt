@@ -46,6 +46,7 @@ import app.pantopus.android.ui.screens.deals.bid.otherClockName
 import app.pantopus.android.ui.screens.deals.bid.zoned
 import app.pantopus.android.ui.screens.deals.handle.dayWords
 import app.pantopus.android.ui.screens.deals.handle.hourWords
+import app.pantopus.android.ui.screens.listing_offers.takesAYes
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
 import kotlinx.coroutines.delay
@@ -285,7 +286,8 @@ private fun MyOfferFooter(
             )
         offer.isCountered ->
             DealFooter(
-                step("Agree to ${offer.counterPrice}", MyOfferStep.Agree, "myOffer.agree", viewModel::agree),
+                // A held item takes no yes to another price.
+                step("Agree to ${offer.counterPrice}", MyOfferStep.Agree, "myOffer.agree", viewModel::agree).takeIf { listing.takesAYes },
                 why = offline,
                 second = back.copy(label = "Say no to ${offer.counterPrice}"),
                 secondEnds = true,

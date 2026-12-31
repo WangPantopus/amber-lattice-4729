@@ -307,7 +307,8 @@ private fun InboxOfferDto.otherWay(
     val change = propose
     return when {
         change != null -> DealAction(change.label, { viewModel.propose(this) }, enabled = can, tag = "offer.propose")
-        totalCents > 0 && talk?.isLive != true ->
+        // Where no yes can be said (the item is held), no other price is asked either.
+        totalCents > 0 && talk?.isLive != true && controls.any { it.kind == OfferControlDto.ACCEPT } ->
             DealAction("Ask for another price", viewModel::openCounter, enabled = can, tag = "offer.ask")
         else -> null
     }

@@ -55,6 +55,7 @@ import app.pantopus.android.ui.screens.deals.items.inDollars
 import app.pantopus.android.ui.screens.deals.items.stands
 import app.pantopus.android.ui.screens.inbox.items.SendInChat
 import app.pantopus.android.ui.screens.insights.OwnInsights
+import app.pantopus.android.ui.screens.listing_offers.takesAYes
 import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
@@ -527,7 +528,7 @@ private fun MyOfferSheet(
                             if (ok) onDone("Counter-offer accepted")
                         }
                     }
-                }.takeIf { viewModel.listingSnapshot()?.status.let { it == null || it == "active" } },
+                }.takeIf { viewModel.listingSnapshot()?.takesAYes != false },
             onWithdraw = {
                 if (!withdrawing && !accepting) {
                     withdrawing = true

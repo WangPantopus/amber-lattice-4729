@@ -333,7 +333,7 @@ private fun EndedAlone(
         TradeRule()
         TradeNote(PantopusIcon.Star, "There are no reviews, because only ${if (said) "you" else trade.first} said that you swapped.")
         val mine = trade.iGive().firstOrNull { it.id == page.itemId }
-        if (page.mineAndSold && mine != null) {
+        if (page.mineAndSold && mine != null && mine.soldWithTrade != false) {
             Text(
                 "Didn’t swap after all? Then you can sell your ${mine.name} again.",
                 fontSize = 14.sp,

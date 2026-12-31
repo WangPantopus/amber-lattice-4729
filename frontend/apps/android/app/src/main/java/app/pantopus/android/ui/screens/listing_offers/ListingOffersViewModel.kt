@@ -284,6 +284,9 @@ sealed interface ListingOffersEvent {
     data class ShowError(val message: String) : ListingOffersEvent
 }
 
+/** The server takes a yes to an offer of money only while the item is on sale. */
+internal val ListingDto.takesAYes: Boolean get() = status == null || status == "active"
+
 /**
  * T5.3.4 — Listing offers. Drives the screen against the shared
  * [ListOfRowsScreen]. See iOS counterpart for the mapping tables.
@@ -795,7 +798,7 @@ class ListingOffersViewModel
                         isLeading = dto.id == leadingId,
                         now = now,
                         callbacks = callbacksFor(dto),
-                        onSale = listingSnapshot?.status.let { it == null || it == "active" },
+                        onSale = listingSnapshot?.takesAYes != false,
                         keptFor = keptFor,
                     )
                 }
