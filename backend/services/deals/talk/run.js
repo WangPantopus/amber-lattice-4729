@@ -71,10 +71,9 @@ async function helperFacts(rule, gig, now) {
   const { config } = rule;
   const [home, booked, feePct, held] = await Promise.all([
     places.homeOf(rule.user_id), places.bookedOf(rule.user_id, { except: gig.id }), stripeService.getEffectiveFeeRate(rule.user_id),
-    supabaseAdmin.from('DealClaim').select('during, by_hand, subject_id').eq('claimant_id', rule.user_id).eq('kind', 'slot').neq('state', 'released').neq('subject_id', gig.id).limit(200),
+    places.heldSlots(rule.user_id, { except: gig.id }),
   ]);
-  if (held.error) throw new Error(`Held hours read failed: ${held.error.message}`);
-  const taken = (held.data || []).map((row) => {
+  const taken = held.map((row) => {
     const [from, to] = row.during.replace(/[[\]()"]/g, '').split(',').map((text) => Date.parse(text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00')));
     // What Pantopus holds has the time between jobs in it already.
     return { from, to: row.by_hand ? to : to - (config.buffer_minutes || 0) * 60000 };

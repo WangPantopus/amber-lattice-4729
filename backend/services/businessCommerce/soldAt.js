@@ -7,6 +7,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { hidesAddress } = require('../businessLocations');
 
 const MAX_LOCATIONS = 500;
 // Locations nobody comes to.
@@ -15,7 +16,7 @@ const NOT_VISITED = new Set(['service_area_only', 'mailing_only']);
 const listedAt = (item) => (Array.isArray(item?.available_at_location_ids) ? item.available_at_location_ids : []);
 
 async function openLocations(businessId) {
-  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id, is_primary')
+  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id, is_primary, address, location_type, show_exact_location')
     .eq('business_user_id', businessId).eq('is_active', true).limit(1000);
   if (error) throw new Error(error.message);
   return data || [];
@@ -78,6 +79,21 @@ async function bookedAt(item, current) {
   return listed.find((id) => open.some((row) => row.id === id)) || current;
 }
 
+/** Whether customers are shown this location's street. Not a home kept private, nor a van or a mailbox (as toPublicBusinessLocation). */
+const isShown = (row) => Boolean(row.address) && (!hidesAddress(row.location_type) || row.show_exact_location === true);
+
+/**
+ * Where a pickup is when nobody named a place: the main one of the business's open locations. Where that one shows no street, as somebody's
+ * home doesn't, and exactly one other does, it is that other: the place every page shows (`pickupPlaces` on the web). With several others
+ * nothing is guessed. For what is picked up alone, never for where a delivery starts. `rows`: raw, or as customers see them.
+ */
+function pickupAt(rows, primaryId) {
+  const main = rows.find((row) => row.id === primaryId) || rows.find((row) => row.is_primary) || rows[0] || null;
+  if (!main || isShown(main)) return main;
+  const others = rows.filter((row) => row.id !== main.id && isShown(row));
+  return others.length === 1 ? others[0] : main;
+}
+
 /** "Downtown, Camas": a location as the team and its customers tell it from the others. */
 function placeName({ label, address, city }) {
   const name = String(label || '').trim();
@@ -105,4 +121,4 @@ async function pickupNames(businessId) {
   }
 }
 
-module.exports = { pickupNames, placeName, MAX_LOCATIONS, openLocations, listedAt, soldAt, soldAtOf, locationsProblem, leftWithout, openOrdersAt, bookedAt };
+module.exports = { NOT_VISITED, isShown, pickupAt, pickupNames, placeName, MAX_LOCATIONS, openLocations, listedAt, soldAt, soldAtOf, locationsProblem, leftWithout, openOrdersAt, bookedAt };

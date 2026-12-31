@@ -75,6 +75,81 @@ enum QuoteDraft {
     }
 }
 
+/// Visit terms travel in the existing private quote note. Only the first visit is priced by the quote.
+struct QuoteVisitTerms {
+    enum Cadence: String, CaseIterable {
+        case once = "One visit only"
+        case weekly = "Weekly"
+        case fortnightly = "Every two weeks"
+        case fourWeeks = "Every four weeks"
+        case monthly = "Monthly"
+    }
+
+    static let firstVisit = "The quoted total covers the first visit only."
+    var included = ""
+    var excluded = ""
+    var setup = ""
+    var cadence = Cadence.once {
+        didSet { if cadence == .once { repeatTotal = "" } }
+    }
+
+    var repeatTotal = ""
+    var team = ""
+    var changes = ""
+
+    private func clean(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var repeats: String {
+        guard cadence != .once else { return "No repeats offered." }
+        let price = BusinessMoneyFormat.cents(fromDollars: repeatTotal).map { BusinessMoneyFormat.money($0) + " total per visit" }
+            ?? (clean(repeatTotal).isEmpty ? "price pending a separate quote" : "check the repeat price")
+        return "Optional repeats — \(cadence.rawValue), \(price). Each visit needs separate approval and an available time."
+    }
+
+    func summary(scheduled: Bool) -> String {
+        var lines = [
+            Self.firstVisit,
+            "Work per visit — " + clean(included),
+            "Excluded — " + clean(excluded),
+            "First visit only — " + clean(setup)
+        ]
+        if !scheduled { lines.append("Time to be agreed.") }
+        lines.append(repeats)
+        lines.append("Team — " + (clean(team).isEmpty ? "To be confirmed" : clean(team)))
+        lines.append("Changes and cancellations — " + clean(changes))
+        return lines.joined(separator: "\n")
+    }
+
+    var problem: String? {
+        if clean(included).isEmpty { return "Describe the work covered by this quote." }
+        if clean(excluded).isEmpty { return "Say what is excluded or enter “None”." }
+        if clean(setup).isEmpty { return "Describe the first visit setup or enter “None”." }
+        if cadence != .once, !clean(repeatTotal).isEmpty, BusinessMoneyFormat.cents(fromDollars: repeatTotal) == nil {
+            return "Enter a positive total or leave it blank for a separate quote."
+        }
+        if clean(changes).isEmpty { return "Explain how to move, skip or cancel a visit." }
+        return nil
+    }
+}
+
+extension QuoteSendViewModel {
+    var customerNote: String? {
+        let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let message = has(.note) && !words.isEmpty ? words : nil
+        guard let visits else { return message }
+        return [visits.summary(scheduled: has(.when)), message].compactMap { $0 }.joined(separator: "\n\n")
+    }
+
+    var noteProblem: String? {
+        if let problem = visits?.problem { return problem }
+        if visits != nil, note.contains(QuoteVisitTerms.firstVisit) { return "Keep just one set of visit terms." }
+        let count = customerNote?.utf16.count ?? 0
+        return count > 1000 ? "Shorten the quote note by \(count - 1000) characters." : nil
+    }
+}
+
 /// Times as the quote routes read and send them.
 enum QuoteTime {
     static func date(_ text: String?) -> Date? {

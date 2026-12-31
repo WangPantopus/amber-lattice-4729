@@ -44,6 +44,15 @@ struct CrewDayReport: Codable, Equatable, Identifiable {
     /// When the worker finished it, by this device's clock: only to say so here. The server's clock starts everything else.
     var finishedAt: Date?
     var changedAt = Date()
+    /// "Home A", for when its day has ended.
+    var label: String?
+    /// What there was to tick when it was begun, in the crew's words, ticked or not.
+    var agreed: [String]?
+    /// The end of its day where the visit is; nil where the server didn't say.
+    var dayEnds: Date?
+    var begunAt: Date?
+    /// The crew's words have gone from it; what the worker made is all there.
+    var isTrimmed: Bool?
 
     /// When the last picture was taken, only where every one of them says so.
     var takenAt: Date? {
@@ -65,7 +74,9 @@ struct CrewDayReport: Codable, Equatable, Identifiable {
         let plain = String(String.UnicodeScalarView(note.unicodeScalars.filter { $0.value > 31 || [9, 10].contains($0.value) }))
         let words = plain.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !done.isEmpty else { return Self.fitting(words) }
-        let both = "Done: \(done.joined(separator: ". ")).\(words.isEmpty ? "" : " \(words)")"
+        // It only goes with every line ticked. A number would tell the household nothing.
+        let said = done.contains(where: Self.isNumber) ? "The agreed work is done." : "Done: \(done.joined(separator: ". "))."
+        let both = words.isEmpty ? said : "\(said) \(words)"
         return both.utf16.count <= 500 || words.isEmpty ? Self.fitting(both) : Self.fitting(words)
     }
 

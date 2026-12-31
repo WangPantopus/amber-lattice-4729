@@ -40,6 +40,10 @@ import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOptionDto
 import app.pantopus.android.data.api.models.crewday.CrewDayTodayDto
 import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.screens.crewday.ABOUT_THIS_DAY
+import app.pantopus.android.ui.screens.crewday.AskPantopus
+import app.pantopus.android.ui.screens.crewday.CrewDayAskLine
+import app.pantopus.android.ui.screens.crewday.CrewDayAskSurface
 import app.pantopus.android.ui.screens.crewday.CrewDayBottomBar
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
@@ -84,6 +88,8 @@ data class CrewDayInvitationActions(
     val onOpenBusiness: (businessId: String) -> Unit,
     /** Null: no way to the crew's chat from here. */
     val onAskCrew: AskCrew? = null,
+    /** Ask Pantopus; null: no way there from here. */
+    val onAskPantopus: AskPantopus? = null,
 )
 
 @Composable
@@ -192,7 +198,7 @@ private fun PayingAndPrivacy(day: CrewDayOfferDto) =
         }
         CrewDayNamed(
             "Paying",
-            (if (day.joins) JOINING_PAY else USUAL_PAY) + "It's charged after the work, " +
+            (if (day.joins) JOINING_PAY else day.holdText?.let { "$it " } ?: USUAL_PAY) + "It's charged after the work, " +
                 "once you say it looks good, or a day later if nothing's wrong.",
         )
         CrewDayNamed("Canceling", "Free any time before the crew starts. If a neighbor cancels, your price stays the same.")
@@ -307,7 +313,12 @@ private fun OfferActions(
         }
     }
     AskAndShare(day, asks = crew == null && visit == null, shares = canPrice, viewModel)
-    if (crew == null && visit == null) ByItself(day.byItself, day.crew?.name.orEmpty(), actions.onAskCrew, main = !canPrice)
+    if (crew != null || visit != null) return
+    ByItself(day.byItself, day.crew?.name.orEmpty(), actions.onAskCrew, main = !canPrice)
+    // A home with a visit asks there. Of a day only for people with the link Ask can't say anything: the server knows.
+    if (day.viewer?.mayAsk == true) {
+        CrewDayAskLine(CrewDayAskSurface.Day, day.id, ABOUT_THIS_DAY, "What do I get, and until when?", actions.onAskPantopus)
+    }
 }
 
 @Composable

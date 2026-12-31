@@ -270,6 +270,7 @@ enum StorefrontOpening {
 
     static func want(_ what: Wanted, businessId: String) {
         wanted = Asked(business: businessId.lowercased(), what: what)
+        NotificationCenter.default.post(name: .storefrontOpens, object: nil)
     }
 
     /// `/b/:username?…` was opened: where it came from is the page's source, and the rest waits for its storefront.
@@ -285,4 +286,9 @@ enum StorefrontOpening {
         wanted = nil
         return Date().timeIntervalSince(asked.at) < 60 ? asked.what : nil
     }
+}
+
+extension Notification.Name {
+    /// A business's page was asked for: an item's sheet or the bag that is still open closes, or it would lie over it.
+    static let storefrontOpens = Notification.Name("storefrontOpens")
 }
