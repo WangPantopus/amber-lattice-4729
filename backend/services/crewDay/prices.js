@@ -11,7 +11,7 @@
  *  - Comparable ones: for just this kind of home, and otherwise for a usual one. Without the tax inside them and without add-ons. One price for each crew, of its newest day.
  *  - Of crews that are independent of each other: two with anybody in common, or the same phone, are one.
  *
- * So that nobody can tell a crew or its price from it:
+ * It names no crew and no crew's price, which is less than anonymity: with three crews each end is within forty dollars of a listed price, that is public on its day. So:
  *  - Three at least, said as "at least 3", "at least 5" or "at least 10".
  *  - Both ends always go past the price, to the next twenty dollars, with forty between them at least.
  *  - The same for a whole square of about seven miles, worked out once for each week, Monday at nine, and fixed until the next.

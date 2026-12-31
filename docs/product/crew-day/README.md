@@ -110,8 +110,8 @@ There is no switch: once merged and released it is available, and it does nothin
 23. **What it usually costs here is a range, and nobody's price.** A resident reads it before asking, or "Prices pending". It comes from
     listed prices of Crew Days that people could find, of at least three crews with nobody in common, before tax, for just that kind of
     home. Both ends go past the prices to the next $20, it is the same for about seven miles around, and it stands for a week.
-    Whoever is on such a crew's team reads "Prices pending", like everybody where there are too few; no page says why
-    (`backend/services/crewDay/prices.js`).
+    Whoever is on such a crew's team reads "Prices pending", like everybody where there are too few; no page says why. It is never
+    called anonymous: with three crews each end is near a price that is public on its day (`backend/services/crewDay/prices.js`).
 
 ## What every app must do
 
