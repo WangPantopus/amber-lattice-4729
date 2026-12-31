@@ -38,7 +38,7 @@ import { webPathForAppLink } from '@/lib/appLinks';
 import { QUIET_BUTTON } from '@/components/takenCareOf/parts';
 import { launchFeatures } from '@/lib/featureFlags';
 import { toast } from '@/components/ui/toast-store';
-import TradeCard from '@/components/trades/TradeCard';
+import TradeCard, { cardTrade, tradeThatSold } from '@/components/trades/TradeCard';
 import TradeForm, { TradeSheet, WaySwitch } from '@/components/trades/TradeForm';
 import { rowsOf } from '@/components/trades/TradeWhole';
 import { useListingTrades } from '@/components/trades/useTrades';
@@ -168,6 +168,8 @@ function ListingDetailPage() {
   const reviewedName = (isOwner ? toReview?.buyer : toReview?.seller)?.displayName || (isOwner ? 'the buyer' : 'the seller');
   // What its seller confirmed, and its hours: null while the server has none of it.
   const item = itemOf(listing);
+  /** The seller's offers on an item, on the page that they have. */
+  const offersHref = (id: string, title?: string) => (item ? offersPath(id) : `/app/listing-offers?${new URLSearchParams({ listingId: id, title: title || 'Listing' })}`);
   const tradeable = !!user && !isOwner && !!listing.open_to_trades && !listing.is_wanted && listing.status === 'active';
   const switcher = tradeable ? <WaySwitch way={way} onChange={setWay} /> : null;
   const tradeSent = () => { void offerChanged(); };
@@ -192,7 +194,7 @@ function ListingDetailPage() {
         {existingOffer && !isOwner && !existingOffer.view?.outdated && !handover ? <HaveIt listingId={listingId} offer={existingOffer} onChanged={refreshOffer} /> : null}
         {existingOffer && (existingOffer.view?.outdated || (item && !handover)) ? <LookAgainCard offer={existingOffer} onPress={() => setShowOfferModal(true)} /> : null}
         {item && !isOwner && !existingOffer && !handover && lastOffer ? <EndedOffer offer={lastOffer} forSale={item.can_offer} takenDown={listing.status === 'archived'} sellerId={listing.user_id || listing.creator?.id || null} /> : null}
-        {item && isOwner && listing.status === 'sold' && !handover ? <div className="mb-6"><InfoCard tone="plain" title="Sold" line="See the offer you accepted." href={offersPath(listingId)} testId="item.soldTo" /></div> : null}
+        {item && isOwner && listing.status === 'sold' && !handover && !tradeThatSold(trades.data, listingId) ? <div className="mb-6"><InfoCard tone="plain" title="Sold" line="See the offer you accepted." href={offersPath(listingId)} testId="item.soldTo" /></div> : null}
 
         {/* The notice after a sale leads here. */}
         {toReview && (
@@ -212,8 +214,8 @@ function ListingDetailPage() {
 
         <ListingGallery images={images} title={listing.title} />
 
-        <ListingInfo listing={listing} stands={stands}>
-          <TradeCard listingId={listingId} signedIn={!!user} onChanged={() => { void refreshOffer(); void reread(); }} />
+        <ListingInfo listing={listing} stands={stands} trading={trades.isLoading || !!cardTrade(trades.data ?? [], listingId)}>
+          <TradeCard listingId={listingId} signedIn={!!user} offersHref={offersHref} onChanged={() => { void refreshOffer(); void reread(); }} />
         </ListingInfo>
 
         {item && isOwner && !movedTo && !listing.is_wanted && !listing.is_free ? <SellCard listingId={listingId} className="mb-6" /> : null}
@@ -248,7 +250,7 @@ function ListingDetailPage() {
           onReport={() => setShowReportModal(true)}
           onMakeOffer={() => { setWay('money'); setShowOfferModal(true); }}
           activeOfferCount={isOwner ? openOfferCount + rowsOf(trades.data, listingId).length : 0}
-          offersHref={item ? offersPath(listingId) : undefined}
+          offersHref={offersHref(listingId, listing.title)}
           canOffer={item?.can_offer}
           listingIsFree={listing.is_free}
           hasExistingOffer={!!existingOffer}

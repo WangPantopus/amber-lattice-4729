@@ -575,6 +575,8 @@ export interface TradeThing {
   condition?: string | null;
   media_url?: string | null;
   status?: string;
+  /** Marked sold in the step that ended this trade, and not in a later sale. */
+  sold_with_trade?: boolean;
   /** On sale now. */
   available: boolean;
 }

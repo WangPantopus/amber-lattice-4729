@@ -96,6 +96,7 @@ function Row({ trade, open, keptFor, onOpen, onChanged }: { trade: Trade; open: 
         <Picture thing={target} size={40} />
       </div>
       <p className="break-words text-[14px] leading-5 text-app-text-secondary"><span className="font-semibold text-app-text">{offeredWords(trade)}</span> for your {titleOf(target)}</p>
+      {trade.message && !blocked ? <p className="line-clamp-3 break-words text-[14px] leading-5 text-app-text">“{trade.message}”</p> : null}
       {blocked ? <p className="text-[14px] leading-5 text-app-warning">You can’t accept this while {theOf(target)} {keptFor ? `is kept for ${keptFor}` : 'isn’t on sale'}.</p> : null}
       <div className="flex gap-2 [&>*]:flex-1">
         {!kept && trade.can.includes('decline') ? <button type="button" onClick={() => { void decline(trade); }} disabled={busy === trade.id} className={QUIET_BUTTON} data-testid="trade.rowDecline">Decline</button> : null}

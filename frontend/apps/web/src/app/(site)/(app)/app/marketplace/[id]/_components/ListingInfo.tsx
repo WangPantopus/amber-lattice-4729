@@ -22,12 +22,16 @@ interface ListingInfoProps {
   listing: ListingDetail;
   /** How the sale stands, in the server's own words, or 'above' when a card over the listing says it. Then the page has none of its own beside it ("Pending pickup" of something nobody paid for). */
   stands?: deals.Badge | 'above' | null;
+  /** The reader has a trade about it: its card stands below, and what the seller would like is said again where a trade is offered. */
+  trading?: boolean;
   /** Stands between the title and the description: the reader's trade about it. */
   children?: ReactNode;
 }
 
-export default function ListingInfo({ listing, stands, children }: ListingInfoProps) {
+export default function ListingInfo({ listing, stands, trading = false, children }: ListingInfoProps) {
   const [descExpanded, setDescExpanded] = useState(false);
+  // Only while a trade can be offered for it.
+  const openToTrades = !!listing.open_to_trades && !listing.is_wanted && listing.status === 'active';
 
   const description = listing.description || '';
   const truncatedDesc = description.length > 200 ? description.slice(0, 200) + '...' : description;
@@ -110,7 +114,7 @@ export default function ListingInfo({ listing, stands, children }: ListingInfoPr
               {CATEGORY_LABELS[listing.category] || listing.category.replace(/_/g, ' ')}
             </span>
           )}
-          {listing.open_to_trades && !listing.is_wanted && (
+          {openToTrades && (
             <span className="flex items-center gap-1 px-2.5 py-1 bg-primary-50 text-primary-700 text-sm rounded-full font-medium" data-testid="listing.openToTrades">
               Open to trades
             </span>
@@ -120,7 +124,7 @@ export default function ListingInfo({ listing, stands, children }: ListingInfoPr
           </span>
         </div>
 
-        {listing.open_to_trades && !listing.is_wanted && listing.trade_preferences ? (
+        {openToTrades && !trading && listing.trade_preferences ? (
           <p className="mb-4 break-words text-sm text-app-text-secondary" data-testid="listing.wouldLike">
             <span className="font-semibold text-app-text">{listing.creator?.displayName ? `${listing.creator.displayName.split(' ')[0]} would like:` : 'Would like:'}</span> {listing.trade_preferences}
           </p>

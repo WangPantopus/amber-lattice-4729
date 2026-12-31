@@ -8,25 +8,32 @@ import { ArrowRightLeft, Check, Clock, Handshake, TriangleAlert, Undo2, X, type 
 import type { listings } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
 import ReviewModal from '@/app/(site)/(app)/app/marketplace/[id]/_components/ReviewModal';
-import { offersPath } from '@/components/deals/items/paths';
 import { FILLED_BUTTON, QUIET_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import TradeSides from './TradeSides';
 import { BothHave, CallOffAfterSaid, CannotFinish } from './TradeSwap';
 import { canReach, messagePath, TradeWhole } from './TradeWhole';
 import { useListingTrades, useTradeActions } from './useTrades';
-import { dayOf, firstOf, listed, offeredWords, titleOf, endedAlone, mineOf, aloneLine, aloneWhy, capital, theOf, isAre, theirsOf } from './words';
+import { dayOf, everythingIn, firstOf, listed, offeredWords, titleOf, endedAlone, mineOf, aloneLine, aloneWhy, capital, theOf, isAre, theirsOf } from './words';
 
 type Trade = listings.ListingTrade;
 
-/** The one to show of the trades about an item (newest first, as the server sends them): an agreed one, then an offer waiting for my answer. */
+/** This item was marked sold by this very trade, and not in a sale after it. (Not said by a server from before: then by its state.) */
+const soldWith = (thing?: listings.TradeThing) => thing?.status === 'sold' && thing.sold_with_trade !== false;
+
+/** The trade that this item was marked sold in. */
+export const tradeThatSold = (trades: Trade[] | undefined, listingId: string) => trades?.find((trade) => trade.status === 'completed' && soldWith(everythingIn(trade).find((thing) => thing.id === listingId)));
+
+/** The one to show of the trades about an item (newest first, as the server sends them): an agreed one, the one that it was sold with, then an offer waiting for my answer. */
 export function cardTrade(trades: Trade[], listingId: string): Trade | null {
   const waiting = (side: Trade['side']) => trades.find((trade) => trade.status === 'proposed' && trade.side === side && (side === 'proposer' || trade.target_listing.id === listingId));
-  const open = trades.find((trade) => trade.status === 'accepted') ?? waiting('owner') ?? waiting('proposer');
+  const open = trades.find((trade) => trade.status === 'accepted')
+    ?? tradeThatSold(trades, listingId)
+    ?? waiting('owner') ?? waiting('proposer');
   if (open) return open;
-  const last = trades[0];
-  if (!last) return null;
-  const theirsToHear = last.side === 'proposer' && (last.status === 'declined' || (last.status === 'cancelled' && last.ended === 'no_answer'));
-  return theirsToHear || last.status === 'completed' || (last.status === 'cancelled' && last.ended === 'called_off') ? last : null;
+  const toSay = (trade?: Trade) => !!trade && (trade.status === 'completed' || (trade.status === 'cancelled' && trade.ended === 'called_off')
+    || (trade.side === 'proposer' && (trade.status === 'declined' || (trade.status === 'cancelled' && trade.ended === 'no_answer'))));
+  // The newest, or an earlier one that still waits for my review.
+  return toSay(trades[0]) ? trades[0] : trades.find((trade) => trade.can.includes('review')) ?? null;
 }
 
 function Box({ title, line, tone = 'plain', icon: Icon, children }: { title: string; line?: string; tone?: 'plain' | 'warn' | 'kept'; icon?: LucideIcon; children?: React.ReactNode }) {
@@ -52,7 +59,7 @@ function Note({ icon: Icon, testId, children }: { icon: LucideIcon; testId?: str
   );
 }
 
-export default function TradeCard({ listingId, signedIn, onChanged }: { listingId: string; signedIn: boolean; /** The item's own page is read again. */ onChanged: () => void }) {
+export default function TradeCard({ listingId, signedIn, offersHref, onChanged }: { listingId: string; signedIn: boolean; /** The seller's offers, on the page that they have. */ offersHref: (listingId: string, title?: string) => string; /** The item's own page is read again. */ onChanged: () => void }) {
   const read = useListingTrades(listingId, signedIn);
   const { busy, takeBack, callOff, callOffNow, answer, putBack } = useTradeActions(onChanged);
   const [look, setLook] = useState<string | null>(null);
@@ -125,14 +132,14 @@ export default function TradeCard({ listingId, signedIn, onChanged }: { listingI
           {message(true)}
           {can('say_swapped') ? <button type="button" onClick={() => setAsking({ kind: 'both', id: trade.id })} disabled={waits} className={`min-h-[48px] ${QUIET_BUTTON}`} data-testid="trade.swapped">We’ve swapped</button> : null}
         </div>
-        {trade.side === 'owner' ? <Link href={offersPath(target.id)} className={TEXT_BUTTON}>Other offers</Link> : null}
+        {trade.side === 'owner' ? <Link href={offersHref(target.id, target.title)} className={TEXT_BUTTON}>Other offers</Link> : null}
         {off}
       </Box>
     );
   } else if (trade.status === 'completed') {
     const alone = endedAlone(trade);
     const day = dayOf(trade.completed_at ?? trade.responded_at ?? trade.created_at);
-    const own = mineOf(trade).find((thing) => thing.id === listingId && thing.status === 'sold');
+    const own = mineOf(trade).find((thing) => thing.id === listingId && soldWith(thing));
     card = alone ? (
       <Box icon={ArrowRightLeft} title="This counts as swapped" line={`${aloneLine(trade)} · ${day}`}>
         <TradeSides trade={trade} done onPage={listingId} />
@@ -174,7 +181,7 @@ export default function TradeCard({ listingId, signedIn, onChanged }: { listingI
   } else if (trade.ended === 'no_answer') {
     card = <Box icon={Clock} title="Your trade offer ended" line={`${first} didn’t answer within 7 days. ${still}`} />;
   } else {
-    const sold = trade.side === 'proposer' && target.status === 'sold';
+    const sold = trade.side === 'proposer' && soldWith(target);
     const all = [target, ...trade.offered_listings].every((thing) => thing.available);
     card = sold
       ? <Box icon={Undo2} title="This trade has ended" line={`${first} marked ${theOf(target)} as sold.${given.length ? ` If you did swap, mark your ${listed(given)} as sold too.` : ''}`} />
