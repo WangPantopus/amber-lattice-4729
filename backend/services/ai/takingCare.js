@@ -31,7 +31,7 @@ const tables = require('../tables');
 const dealRows = require('../deals/rows');
 const { zoneFor, inZone, iso, monthDay, dayWords, pastDay, capital, dayAndTime, daysFrom, fullClock } = require('./plainTimes');
 
-const PAUSED_LINE = 'Paused. Weekly and repeating plans, pickup reminders, check-backs, plan alerts and shop watches have stopped. Your briefings stay on.';
+const PAUSED_LINE = 'Paused. Weekly and repeating plans, pickup reminders, reminders to order again, check-backs, plan alerts and shop watches have stopped. Your briefings stay on.';
 // With forecast checks on the page, they stop too.
 const PAUSED_WITH_CHECKS = PAUSED_LINE.replace('plan alerts and shop watches', 'plan alerts, forecast checks for your plans and shop watches');
 // With a search or a comparison that waits, those too, and that they don't come back by themselves.

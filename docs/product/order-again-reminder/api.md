@@ -104,6 +104,17 @@ Each reminder is a row there: "Order again at <shop>", under it "Country loaf an
 Paused, the second half is "Paused", or "Paused with everything else". Opened, it says the same with `line`: "Country loaf and 2 more · Every week on Friday, until …". Both are the kinds of buttons that
 installed apps know (`open`, `cancel_check_back`), so somebody can end one from an older app too.
 
+### Pause all
+The server's words name these reminders: "Paused. Weekly and repeating plans, pickup reminders, **reminders to order again**, check-backs, plan alerts and
+shop watches have stopped. Your briefings stay on." (with "forecast checks for your plans" where they are on), and the same list in the question that people
+with deals get. The question "Pause everything?" is written in the apps. There it goes in the same place, after "pickup reminders":
+
+| | File |
+| --- | --- |
+| Web | `frontend/apps/web/src/components/takenCareOf/TakenCareOf.tsx` (`description`) |
+| iPhone | `frontend/apps/ios/Pantopus/Features/Settings/AssistantRules/TakenCareSentences.swift` (`pauseBody`) |
+| Android | `frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/settings/rules/TakenCareScreen.kt` (the "Pause everything?" question) |
+
 ## What each screen has to show
 
 1. **No reminder, `can`:** "Remind me to order this again", and a button "Choose".
