@@ -48,6 +48,7 @@
 //   - crewDayExtras              → every minute (reminders and expiry for proposed extra work)
 //   - crewDaySeasons             → hourly (opted-in reminders for next season)
 //   - posSyncSweep               → hourly at :40 (Square and Shopify registers not read whole for 20 hours)
+//   - oldCountNotice             → hourly at :13 (shops asked to confirm counts over a week old, at most once a week each)
 //   - dispatchGoodsSweeper       → every 5 minutes (item dispatches: offers, approvals, handoffs and watches that ran out)
 //   - dispatchSweep              → every 5 minutes (Real-World Dispatch: held invite pushes, requests nobody took, the day-after capture)
 // ============================================================
@@ -188,6 +189,7 @@ const businessFileAlerts = require('./businessFileAlerts');
 const sweepOverdueInvoices = require('./sweepOverdueInvoices');
 const businessOrderSweeper = require('./businessOrderSweeper');
 const posSyncSweep = require('./posSyncSweep');
+const oldCountNotice = require('./oldCountNotice');
 const dispatchGoodsSweeper = require('./dispatchGoodsSweeper');
 // Real-World Dispatch (Stage 2): what the clock does for a dispatch
 const { runDispatchSweep } = require('./dispatchSweep');
@@ -1142,6 +1144,12 @@ function startJobs(options = {}) {
   // Hourly at :40: a Square or Shopify register nobody has read whole for 20 hours is read again, so a missed notice of a
   // sale or a price is put right within a day. Nothing to do while neither is set up.
   scheduleCron('40 * * * *', wrapJob('posSyncSweep', posSyncSweep), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+  // Hourly at :13: a shop that takes orders, is open and has counts over a week old (or a register silent for two days) is
+  // asked in one notice whether it still has these, at most once a week for each person. Off with old_count_notice.
+  scheduleCron('13 * * * *', wrapJob('oldCountNotice', oldCountNotice), {
     scheduled: true,
     timezone: 'UTC',
   });
