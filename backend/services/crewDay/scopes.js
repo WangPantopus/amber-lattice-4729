@@ -31,7 +31,7 @@ const STORIES = (extended) => ({ ask: 'How many stories?', values: [1, 2, 3], fi
 
 const SCOPES = {
   gutter_cleaning: {
-    stories: STORIES([2]),
+    stories: STORIES([1, 2]),
     // Square feet: up to 2,000; 2,001 to 2,800; more.
     size: { ask: 'How big is the home?', values: ['to_2000', 'to_2800', 'over_2800'], fits: { standard: ['to_2000'], extended: ['to_2000', 'to_2800'] }, why: 'It is larger than the crew\'s packages.' },
     guards: { ask: 'Are there gutter guards?', values: YES_NO, fits: { standard: [false], extended: [false] }, why: 'It has gutter guards.' },

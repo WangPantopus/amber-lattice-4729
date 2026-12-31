@@ -263,7 +263,7 @@ function proofFrom(booking, day, body, paths) {
     return [key, own];
   }));
   const missing = needed.filter(({ key }) => !proof[key].length);
-  const note = missing.length ? rules.withoutContact(String(body.proof_note || '').trim()).slice(0, 300) : '';
+  const note = missing.length ? String(rules.withoutContact(String(body.proof_note || '').trim()) || '').slice(0, 300) : '';
   if (missing.length && !note) {
     throw new CrewDayError(422, 'PROOF_MISSING', `A photo is missing: ${missing.map((one) => one.label.charAt(0).toLowerCase() + one.label.slice(1)).join(', ')}. Add it, or say why there is none. If this app can't do that, report the work on pantopus.com.`, { field: 'proof', missing: missing.map((one) => one.key) });
   }
