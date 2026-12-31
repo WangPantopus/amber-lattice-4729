@@ -23,6 +23,7 @@ import { LinkAgainCard } from './AdminPeople';
 import PilotLink from './AdminPilot';
 import HoldProof from './AdminProof';
 import WhatIfLink from './AdminWhatIf';
+import RiskLink from './AdminRisk';
 import { Stopped } from './crew/Stop';
 import DayForm, { blankForm } from './crew/DayForm';
 
@@ -306,6 +307,7 @@ export default function AdminCrewDays() {
             <MoneyCheckLink />
             <JourneyLink />
             <WhatIfLink />
+            <RiskLink />
             <h3 className="text-base font-bold text-app-text">The pilot so far</h3>
             <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">{NUMBERS.map(([key, label, kind]) => <div key={key} className="rounded-xl border border-app-border bg-app-surface p-3"><dt className="text-xs leading-4 text-app-text-secondary">{label}</dt><dd className="mt-0.5 text-lg font-bold tabular-nums text-app-text">{kind === 'money' ? formatCents(list.summary[key]) : kind === 'min' ? `${list.summary[key]} min` : list.summary[key]}</dd></div>)}</dl>
           </div>

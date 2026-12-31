@@ -708,6 +708,15 @@ export interface AdminCrewDayWhatIf {
   /** Null without the company's figures. */ without_any: { contribution_cents: number; each_household_cents: number; before_cents: number; text: string } | null;
 }
 export const adminWhatIf = (company?: AdminCrewDayCompany) => post<AdminCrewDayWhatIf>(`${admin}/what-if`, company ? { company } : {});
+/** A model of what could be lost, for staff alone: it reads, and changes no limit, payout or reserve. */
+export interface AdminCrewDayRisk {
+  text: string; changes_nothing: boolean; /** What the model can't tell, and why. */ gaps: string[];
+  at_risk: { cents: number; charges: number; text: string }; /** `cents` null: too little is finished to expect anything. That isn't zero. */ expected_loss: { cents: number | null; text: string }; set_aside: { cents: number; in_full: boolean; floor_cents: number; text: string };
+  cases: { cents: number; charges: number }; late_claims: { cents: number | null; charges: number; rate_pct: number | null; finished: number };
+  /** `crew` is the business's account, null where nobody can tell. */ crews: { crew: string | null; charges: number; at_risk_cents: number; share_pct: number; fails_cents: number }[];
+  scenarios: { key: string; cents: number; text: string }[]; recovery: { asked_cents: number; back_cents: number; back_pct: number | null; median_days: number | null; times: number };
+}
+export const adminRisk = () => get<AdminCrewDayRisk>(`${admin}/risk`);
 export const adminDayEconomics = (dayId: string) => get<AdminCrewDayEconomics>(`${admin}/${id(dayId)}/economics`);
 export interface AdminCrewDayMinutes { total: number; entries: { minutes: number; note: string | null; at: string; at_text: string; who: string }[] }
 export const adminMinutes = (visitId: string) => get<{ minutes: AdminCrewDayMinutes }>(`${admin}/visits/${id(visitId)}/minutes`);
