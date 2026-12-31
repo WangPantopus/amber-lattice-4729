@@ -26,7 +26,7 @@ class CrewDayCardTerms(
     /** Null where the visit has no terms, as from an older server, or none any more. */
     val read: StateFlow<CrewDayCardRead?> = _read.asStateFlow()
 
-    /** A payment was on its way when the app went away: nobody here knows how it ended. */
+    /** A tap was on its way when the app went away: nobody here knows how it ended. */
     private val interrupted = kept.get<Boolean>(PAYING) == true
 
     private val _waits = MutableStateFlow(interrupted)
@@ -45,7 +45,11 @@ class CrewDayCardTerms(
     /** Stripe's form is open for this, and not for a reservation or for extra work. */
     val formOpen: Boolean get() = kept.get<String>(FORM) != null
 
-    private var refused = interrupted
+    /**
+     * What stands here has to be read anew: it was refused, or it is from before the app was closed. The server's code changes with each
+     * card that is given, so terms from then may only keep the sheet open until the first read.
+     */
+    private var refused = interrupted || _read.value != null
 
     /** A payment got no answer, and the visit hasn't been read since. */
     var unsure = interrupted
@@ -85,20 +89,19 @@ class CrewDayCardTerms(
 
     // ── The terms ──
 
-    /** A yes to what stands here is on its way: nothing takes its place meanwhile. */
-    fun sending() {
+    /** A yes to what stands here is on its way: nothing takes its place meanwhile. [once]: it may not simply be sent again. */
+    fun sending(once: Boolean) {
         refused = false
-        kept[PAYING] = _read.value?.pays
+        kept[PAYING] = once
     }
 
     fun refused(code: String?) = readAnew(waits = code in NOTHING_TO_PRESS)
 
     /**
-     * No answer came. A hold may be asked for again with the same tap: the server knows one it has done. A payment may not: the visit is
-     * read first, and the button is there again only with what the server says then.
+     * Nobody knows how a tap ended that may not simply be sent again: the button is there again only once the server has said it, with
+     * the terms it gives then.
      */
     fun unanswered() {
-        if (_read.value?.pays != true) return
         readAnew(waits = true)
         unsure = true
     }

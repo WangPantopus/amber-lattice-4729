@@ -11,6 +11,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const settingsOf = require('../businessCommerce/settings');
 const pickupSlots = require('../businessCommerce/pickupSlots');
 const batches = require('../businessCommerce/batch');
+const { looksFirst } = require('../businessCommerce/storefront');
 const { payoutAccountReady, readByIds } = require('../businessMoney/shared');
 const { loadBusinessHours } = require('../scheduling/businessHours');
 const { dayWords, fullClock, inZone } = require('../ai/plainTimes');
@@ -59,7 +60,7 @@ async function readyAt({ item, settings, cards, place, from: earliest, by, now, 
   // A batch has no other time than its own.
   if (window) return from ? { text: `Pickup today from ${fullClock(from)}`, day: from.toISODate(), ...until() } : null;
 
-  const answer = settings.auto_accept_prepaid && cards ? 0 : settings.accept_timeout_minutes;
+  const answer = settings.auto_accept_prepaid && cards && !looksFirst(item) ? 0 : settings.accept_timeout_minutes;
   const ready = now.plus({ minutes: prep + answer });
   if (ready.toMillis() + SPARE_MS <= by.toMillis() && (!earliest || ready >= earliest)) {
     const hours = await hoursOf(item.business_user_id, place.id);

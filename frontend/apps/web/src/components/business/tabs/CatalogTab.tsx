@@ -15,6 +15,7 @@ import { useArchivedItems, useBusinessCatalog, useStockSwitch } from '../shared/
 import ItemList, { type ItemRow } from '../catalog/ItemList';
 import ItemOrder from '../catalog/ItemOrder';
 import OrderableNotice, { OrderableDrawer } from '../orders/WhatPeopleCanOrder';
+import OldCounts from '../catalog/OldCounts';
 import { keptImport, LanePicker } from '../catalog/ImportCatalog';
 import type { Lane } from '../catalog/importWords';
 import type { PosReturn } from '../catalog/PosPanel';
@@ -185,10 +186,12 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
           <LanePicker registers={posConnections !== null} onPick={(lane) => setImporting({ lane, resume: null })} />
         </section>
       )}
+      {commerce?.ordering_enabled && !ordering && (canStock || canEdit) && <OldCounts businessId={businessId} items={items} waits={commerce.auto_accept_prepaid === true && commerce.prepaid_enabled === true} />}
       {importOn && !ordering && registers.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-app bg-surface px-4 py-3 text-sm" data-testid="pos-summary">
-          <span className="text-app">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-app bg-surface px-4 py-3 text-sm" data-testid="pos-summary">
+          <span className="min-w-0 text-app">
             {registers.map((row) => `${POS_NAME[row.provider] ?? row.provider}${row.status === 'needs_reauth' ? ' needs you to sign in again' : ` is connected · ${row.synced_items_count ?? 0} items`}`).join(' · ')}
+            {registers.map((row) => row.place_problem && <span key={row.provider} role="status" className="mt-1 block text-amber-700" data-testid="pos-place-closed">{row.place_problem}</span>)}
           </span>
           <button onClick={() => setImporting({ lane: 'pos', resume: null })} className="font-semibold text-violet-600 hover:underline">Manage</button>
         </div>
