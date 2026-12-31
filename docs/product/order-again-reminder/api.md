@@ -12,7 +12,8 @@ nothing, holds nothing and touches no card, and it ends by itself.
 * One reminder for an order, five at the same time for a person. They don't count among the ten check-backs.
 * The day begins at 9 AM where the shop is. In the person's quiet hours it waits until they are over, on the same day only.
 * Right before the notice the server asks the bag. Nothing comes, and nothing is said, when the shop is closed that day, takes no orders, has none of
-  it left, a refund isn't settled, or the person ordered there since. The next date stands.
+  it left, a refund isn't settled, or the person ordered there since halfway to this date. The next date stands. An order soon after a notice is what that
+  notice was for and doesn't silence the next one: with "every week on Friday" an order from Tuesday on does, one on Friday or Saturday doesn't.
 * It ends without a notice when the shop or the place is gone, nothing of the order is sold any more, or one of the two blocked the other.
 * "Pause all" on Taken care of stops it. Afterwards it goes on with the next date; what fell into the pause is not made up for.
 

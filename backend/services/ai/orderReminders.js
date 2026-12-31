@@ -11,7 +11,8 @@
  * running beside a new one, takes every waiting `follow_up` and would send this one as "Checking back: …". It never sees these.
  *
  * `subject`  { type: 'order', id, every, weekday, ends_on, zone, on, since, paused }   `on`: the date that comes next, a plain day in `zone`
- *            (the shop's). `since`: the one before, or when it was chosen. An order of theirs there after that makes the next notice needless.
+ *            (the shop's). `since`: the one before, or when it was chosen. An order of theirs there after that makes the next notice needless,
+ *            from halfway to it on (`countsFrom`): one soon after a notice is what that notice was for.
  * `due_at`   when the job looks at it: 9 AM of `on`, or later that day when their quiet hours end; while it is paused, when its end is over.
  *
  * Every change is written only over the row as it was read (`updated_at`), so of two taps, two devices or two servers one wins. The notice
@@ -74,6 +75,9 @@ function dayAfter({ on, every, ends_on: end, zone }, now) {
   const next = day.toFormat(DAY);
   return next <= end ? next : null;
 }
+
+/** From when an order of theirs makes the notice of `on` needless. Somebody who orders after every notice still gets each one. */
+const countsFrom = ({ on, every, since, zone }) => Math.max(Date.parse(since) || 0, morningOf(on, zone).minus({ hours: every * 12 }).toMillis());
 
 const dueOf = (subject) => (subject.paused ? dayIn(subject.ends_on, subject.zone).endOf('day') : morningOf(subject.on, subject.zone)).toUTC().toISO();
 
@@ -213,7 +217,9 @@ async function set(order, body, now = Date.now()) {
   const zone = isOn(row) ? row.subject.zone : await zoneOf(order);
   const keeps = isOn(row) && row.subject.every === terms.every && row.subject.weekday === terms.weekday;
   const on = keeps ? row.subject.on : firstDay(terms.every, terms.weekday, zone, now);
-  if (terms.ends_on < on || terms.ends_on > todayIn(zone, now).plus({ days: MAX_DAYS }).toFormat(DAY)) throw badTerms();
+  // A paused one may stand at a date that is over: it would go on with a later one.
+  const first = keeps && row.subject.paused && morningOf(on, zone).toMillis() <= now ? dayAfter({ on, every: terms.every, ends_on: '9999-12-31', zone }, now) : on;
+  if (terms.ends_on < first || terms.ends_on > todayIn(zone, now).plus({ days: MAX_DAYS }).toFormat(DAY)) throw badTerms();
   const subject = {
     type: 'order', id: order.id, ...terms, zone, on, since: keeps ? row.subject.since : new Date(now).toISOString(), ...(isOn(row) && row.subject.paused ? { paused: true } : {}),
   };
@@ -328,7 +334,7 @@ async function visit(row, now) {
     else await write(row, { due_at: until.toISOString() });
     return false;
   }
-  const { answer, why } = await require('../businessCommerce/reorderReady').reorderReady(row.user_id, subject.id, { since: subject.since, now });
+  const { answer, why } = await require('../businessCommerce/reorderReady').reorderReady(row.user_id, subject.id, { since: countsFrom(subject), now });
   if (answer === 'end') await write(row, over(row, 'couldnt', { error: 'over', why }));
   else if (answer === 'skip') await leave(why);
   // Not read: the next run asks again, until the day is over.
