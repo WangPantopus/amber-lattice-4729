@@ -59,6 +59,7 @@ const LISTING_BROWSE_SELECT = `
   view_count, save_count, message_count,
   layer, listing_type, home_id, is_address_attached,
   quality_score, context_tags, is_wanted, budget_max, expires_at,
+  open_to_trades, trade_preferences,
   created_at, updated_at,
   creator:user_id (${SAFE_CREATOR_SELECT})
 `.replace(/\s+/g, ' ').trim();
@@ -136,6 +137,8 @@ function normalizeListingRow(row, savedIds = new Set()) {
     context_tags: row.context_tags || [],
     is_wanted: row.is_wanted || false,
     budget_max: (row.is_wanted ? budgetOf(row) : row.budget_max) || null,
+    open_to_trades: Boolean(row.open_to_trades),
+    trade_preferences: row.trade_preferences || null,
     expires_at: row.expires_at || null,
     created_at: row.created_at,
     updated_at: row.updated_at,

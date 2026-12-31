@@ -406,6 +406,8 @@ function normalizeListing(row) {
     budget_max: (row.is_wanted ? budgetOf(row) : row.budget_max) || null,
     // Only beside a price: something given away has none to talk about.
     is_negotiable: Boolean(row.is_negotiable && !row.is_free && !row.is_wanted),
+    // Not in a row of the map's own search, which then says nothing about it.
+    ...(row.open_to_trades === undefined ? {} : { open_to_trades: Boolean(row.open_to_trades), trade_preferences: row.trade_preferences || null }),
     expires_at: row.expires_at || null,
     carousel_score: row.carousel_score || null,
     // What a seller of food has to give, for buyers to read. A listing moved out of food keeps them stored, not shown.
@@ -485,7 +487,10 @@ async function enrichWithCoordinates(listings) {
  * and sets distance_meters from the point each viewer is shown.
  */
 async function showPickedListings(picked, viewerUserId) {
-  const normalized = await normalizeListingsWithHydratedCreators(picked.map(({ row }) => row));
+  // The nearby search answers a fixed set of columns, without the two about trades.
+  const { data: trades } = picked.length ? await supabaseAdmin.from('Listing').select('id, open_to_trades, trade_preferences').in('id', picked.map(({ row }) => row.id)) : { data: [] };
+  const tradesById = new Map((trades || []).map((one) => [one.id, one]));
+  const normalized = await normalizeListingsWithHydratedCreators(picked.map(({ row }) => ({ ...row, ...tradesById.get(row.id) })));
   const shown = await applyLocationPrivacyBatch(normalized, viewerUserId);
   return shown.map((listing, i) => ({ ...listing, distance_meters: picked[i].distanceMeters }));
 }

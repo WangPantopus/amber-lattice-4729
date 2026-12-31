@@ -50,10 +50,9 @@ const TRANSACTIONS = {
     notFound: 'Trade not found',
     read: (id) => supabaseAdmin.from('ListingTrade').select('id, target_listing_id, proposer_id, target_user_id, status').eq('id', id).single(),
     sides: (trade) => [trade.proposer_id, trade.target_user_id],
-    keep: (trade) => ({ listing_id: trade.target_listing_id, offer_id: null, gig_id: null }),
-    // A trade review carries neither an offer nor a gig, so the unique index on (reviewer, offer, gig) gives each
-    // reviewer one of them; this is the same check.
-    reviewed: (query) => query.is('offer_id', null).is('gig_id', null),
+    keep: (trade) => ({ listing_id: trade.target_listing_id, offer_id: null, gig_id: null, trade_id: trade.id }),
+    // A server from before trade_id stored the review of a trade with its item alone.
+    reviewed: (query, tradeId, trade) => (trade ? query.eq('context', 'listing_trade').is('trade_id', null).eq('listing_id', trade.target_listing_id) : query.eq('trade_id', tradeId)),
   },
   gig: {
     field: 'gig_id',
@@ -120,7 +119,10 @@ router.post('/', verifyToken, validate(createTransactionReviewSchema), async (re
       return res.status(400).json({ error: 'You can only review the other person in this transaction' });
     }
 
-    if (existing && existing.length > 0) {
+    const { data: older } = context === 'listing_trade' && !existing?.length
+      ? await kind.reviewed(supabaseAdmin.from('TransactionReview').select('id').eq('reviewer_id', reviewerId).eq('reviewed_id', reviewed_id), transactionId, transaction).limit(1) : { data: [] };
+
+    if (existing?.length > 0 || older?.length > 0) {
       return res.status(409).json({ error: 'You have already reviewed this transaction' });
     }
 

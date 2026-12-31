@@ -547,6 +547,11 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Trades (Marketplace) ───
+  // Runs every 15 minutes at :04/:19/:34/:49.
+  // Ends trade offers that nobody answered for 7 days, and reminds whoever was asked whether they two swapped.
+  scheduleCron('4,19,34,49 * * * *', wrapJob('trades', () => require('../services/marketplace/tradeService').lookAfterTrades()), { scheduled: true, timezone: 'UTC' });
+
   // ─── Marketplace sales that wait for Stripe ───
   // Every 2 minutes: a charge or a let-go hold whose answer was never clear, or that a restart left, is asked about again under the same key.
   scheduleCron('*/2 * * * *', wrapJob('sale-endings', () => require('../services/marketplace/listingOfferService').settleEndings()), { scheduled: true, timezone: 'UTC' });
