@@ -10,7 +10,12 @@ import { catalogKey } from '../shared/useBusinessCatalog';
 const MOST = 100_000;
 
 /** One size or extra sold out while the rest is still for sale: a line that says which, and opens to a tap for each. Nothing for an item without options. */
-export default function OptionStock({ businessId, item }: { businessId: string; item: Pick<CatalogItem, 'id' | 'name' | 'modifiers' | 'option_counts'> }) {
+export default function OptionStock({ businessId, item, request = 0 }: {
+  businessId: string;
+  item: Pick<CatalogItem, 'id' | 'name' | 'modifiers' | 'option_counts'>;
+  /** Counts up each time the sizes are to be opened from outside, with the first one that ran out asking how many. */
+  request?: number;
+}) {
   const queryClient = useQueryClient();
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -18,7 +23,21 @@ export default function OptionStock({ businessId, item }: { businessId: string; 
   // None of this size is left: how many there are now is asked before it is for sale again.
   const [asking, setAsking] = useState<{ groupId: string; option: { id: string; name: string } } | null>(null);
   const [many, setMany] = useState('');
+  const [served, setServed] = useState(0);
   const groups = item.modifiers ?? [];
+  if (request !== served) {
+    setServed(request);
+    if (request) {
+      const out = item.option_counts?.options.find((size) => size.left === 0);
+      const group = groups.find((one) => one.id === item.option_counts?.group_id);
+      const option = group?.options.find((one) => one.id === out?.option_id);
+      setOpen(true);
+      if (group && option) {
+        setMany('');
+        setAsking({ groupId: group.id, option });
+      }
+    }
+  }
   if (!groups.length) return null;
   /** Its own count, where the shop counts this group one by one. */
   const sizeOf = (groupId: string, optionId: string) => (item.option_counts?.group_id === groupId ? item.option_counts.options.find((one) => one.option_id === optionId) : undefined);

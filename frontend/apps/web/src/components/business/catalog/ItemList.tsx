@@ -82,6 +82,8 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
   const [picked, setPicked] = useState<Set<string>>(new Set());
   // The item whose sizes are being asked for.
   const [asking, setAsking] = useState<string | null>(null);
+  // For someone who may not change items: the item whose sizes are opened one by one instead, and how often that was asked.
+  const [oneByOne, setOneByOne] = useState<{ id: string; times: number } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const showing: Shown = archived.shown ? 'archived' : state;
@@ -222,7 +224,7 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
                     {item.batch && <div className={`text-xs ${item.batch.state === 'open' ? 'text-app-strong' : 'text-app-muted'}`} data-testid={`batch-line-${item.id}`}>
                       <span className="block">Batch: {item.batch.pickup_line}</span><span className="block">{item.batch.state === 'off' ? 'Orders stopped' : item.batch.order_line}</span></div>}
                     <SizeLine item={item} />
-                    {!picking && !archived.shown && stock && item.is_orderable && (!item.batch || item.batch.state === 'open') && <OptionStock businessId={businessId} item={item} />}
+                    {!picking && !archived.shown && stock && item.is_orderable && (!item.batch || item.batch.state === 'open') && <OptionStock businessId={businessId} item={item} request={oneByOne?.id === item.id ? oneByOne.times : 0} />}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
                     {price && <span className="text-sm font-semibold text-app-strong">{price}</span>}
@@ -230,8 +232,10 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
                       <StockSwitch item={item} busy={stock.saving === item.id} onToggle={(inStock) => {
                         // A batch is so many: back in stock, it asks how many. Counted by size, it asks how many of each.
                         if (inStock && onBatch && item.batch?.state === 'open' && !((item.stock_quantity ?? 0) > 0)) onBatch(item);
-                        else if (inStock && asksBySize(item)) setAsking(item.id);
-                        else stock.toggle(item, inStock);
+                        else if (!inStock || !asksBySize(item)) stock.toggle(item, inStock);
+                        // Who may change items gives every size at once; who may only switch stock counts them one by one.
+                        else if (canEdit) setAsking(item.id);
+                        else setOneByOne((now) => ({ id: item.id, times: (now?.times ?? 0) + 1 }));
                       }} />
                     )}
                     {!picking && !archived.shown && booking?.offered(item) && (
