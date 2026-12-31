@@ -92,6 +92,8 @@ private fun OfferedToMe(
 ) = TradeBox(
     title = "${trade.first} offers a trade",
     line = "${trade.offeredWords()} for your ${trade.target.name}",
+    icon = PantopusIcon.ArrowRightLeft,
+    tone = TradeTone.Asked,
 ) {
     CareButton("Look at it", { actions.onLook(trade) }, Modifier.fillMaxWidth().testTag("trade.look"), kind = CareButtonKind.Filled)
 }
@@ -123,12 +125,14 @@ private fun OfferedByMe(
                 line =
                     "${trade.first} can’t accept your offer now. If it comes back on sale, they could." +
                         given.onSaleStill(),
+                icon = PantopusIcon.AlertCircle,
                 tone = TradeTone.Warn,
             ) { back() }
         short ->
             TradeBox(
                 title = "Something you offered isn’t on sale",
                 line = "${trade.first} can’t accept this offer now.",
+                icon = PantopusIcon.AlertCircle,
                 tone = TradeTone.Warn,
             ) {
                 TradeSides(trade)
@@ -272,6 +276,7 @@ private fun CannotFinish(
         } else {
             "Something in it isn’t kept for you two any more. You can call the trade off."
         },
+    icon = PantopusIcon.AlertCircle,
     tone = TradeTone.Warn,
 ) {
     if (trade.may("call_off")) {
@@ -353,6 +358,7 @@ private fun Declined(trade: TradeDto) =
     TradeBox(
         title = "${trade.first} said no to this trade",
         line = "${trade.stillMine().onSaleStill().trim()} You can offer something else, or money.".trim(),
+        icon = PantopusIcon.X,
     )
 
 /** An offer that ran out, or a trade that was called off or ended because something was sold. */
@@ -361,15 +367,20 @@ private fun Ended(trade: TradeDto) {
     val given = trade.stillMine()
     when {
         trade.ended == "no_answer" ->
-            TradeBox("Your trade offer ended", "${trade.first} didn’t answer within 7 days.${given.onSaleStill()}")
+            TradeBox(
+                title = "Your trade offer ended",
+                line = "${trade.first} didn’t answer within 7 days.${given.onSaleStill()}",
+                icon = PantopusIcon.Clock,
+            )
         trade.isSoldMeanwhile() ->
             TradeBox(
                 title = "This trade has ended",
                 line =
                     "${trade.first} marked ${trade.target.name} as sold." +
                         if (given.isEmpty()) "" else " If you did swap, mark your ${listed(given)} as sold too.",
+                icon = PantopusIcon.Undo2,
             )
-        else -> TradeBox("This trade was called off", calledOffLine(trade))
+        else -> TradeBox("This trade was called off", calledOffLine(trade), icon = PantopusIcon.Undo2)
     }
 }
 
@@ -389,6 +400,13 @@ private fun List<String>.onSaleStill(): String =
 // MARK: - The card
 
 private enum class TradeTone { Plain, Good, Asked, Warn }
+
+/** The amber card: what can't happen, and why. */
+@Composable
+internal fun TradeWarning(
+    title: String,
+    line: String,
+) = TradeBox(title = title, line = line, icon = PantopusIcon.AlertCircle, tone = TradeTone.Warn)
 
 @Composable
 private fun TradeBox(
@@ -442,10 +460,10 @@ private fun TradeBadge(
     tone: TradeTone,
 ) {
     val (back, ink) =
-        if (tone == TradeTone.Good) {
-            PantopusColors.successBg to PantopusColors.success
-        } else {
-            PantopusColors.primary50 to PantopusColors.primary700
+        when (tone) {
+            TradeTone.Good -> PantopusColors.successBg to PantopusColors.success
+            TradeTone.Warn -> PantopusColors.warningBg to PantopusColors.warning
+            else -> PantopusColors.primary50 to PantopusColors.primary700
         }
     Box(modifier = Modifier.size(44.dp).clip(CircleShape).background(back), contentAlignment = Alignment.Center) {
         PantopusIconImage(icon, contentDescription = null, size = 22.dp, tint = ink)

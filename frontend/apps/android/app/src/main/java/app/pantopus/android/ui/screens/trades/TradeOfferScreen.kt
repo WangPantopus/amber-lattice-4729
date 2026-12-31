@@ -194,15 +194,11 @@ private fun IfYouAccept() {
 }
 
 @Composable
-private fun CannotAccept(trade: TradeDto) {
-    PartHeading("This can’t be accepted any more")
-    Text(
-        "Something in this trade isn’t available now. Your ${trade.target.name} is still on sale.",
-        fontSize = 15.sp,
-        lineHeight = 21.sp,
-        color = PantopusColors.appTextSecondary,
+private fun CannotAccept(trade: TradeDto) =
+    TradeWarning(
+        title = "This can’t be accepted any more",
+        line = "Something in this trade isn’t available now. Your ${trade.target.name} is still on sale.",
     )
-}
 
 @Composable
 private fun PartHeading(words: String) =
@@ -239,12 +235,13 @@ private fun Answers(
             enabled = !busy,
         )
     }
-    if (trade.may("accept")) {
+    if (trade.status == TradeStatus.PROPOSED) {
         CareButton(
             "Accept trade",
             { viewModel.accept(trade) },
             Modifier.weight(1f).testTag("trade.accept"),
             kind = CareButtonKind.Filled,
+            enabled = trade.may("accept"),
             busy = busy,
         )
     }

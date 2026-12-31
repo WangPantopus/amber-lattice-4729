@@ -56,14 +56,20 @@ class TradeListRoutes(
     val onSeeItem: () -> Unit,
 )
 
-/** What an offers list draws for trades, and whether there is anything to draw. */
+/** The trades about one item, for its offers list: how many there are, and their cards. */
+internal class TradeList(
+    val count: Int,
+    val cards: @Composable () -> Unit,
+)
+
+/** What an offers list draws for trades; null when there is nothing to draw. */
 @Composable
 internal fun rememberTradeList(
     listingId: String,
     routes: TradeListRoutes,
     viewModel: ListingTradesViewModel = hiltViewModel(),
     onSaid: (String) -> Unit,
-): (@Composable () -> Unit)? {
+): TradeList? {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     var question by remember { mutableStateOf<TradeQuestion?>(null) }
     LaunchedEffect(listingId) { viewModel.load(listingId) }
@@ -78,7 +84,7 @@ internal fun rememberTradeList(
     val kept = mine.firstOrNull { it.status == TradeStatus.ACCEPTED }
     val waiting = mine.filter { it.status == TradeStatus.PROPOSED }
     if (kept == null && waiting.isEmpty()) return null
-    return {
+    return TradeList(waiting.size + if (kept == null) 0 else 1) {
         Column(
             modifier = Modifier.fillMaxWidth().testTag("trade.list"),
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
