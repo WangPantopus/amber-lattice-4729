@@ -716,6 +716,8 @@ async function offerForCrew(request, offer, what) {
     no_duty: [`${day} couldn't open`, `Pantopus had nobody on duty that day. It doesn't count against you. The homes near ${request.street_label} still look, and you can offer another day.`, true],
     unchosen: ['The homes changed their mind', `Your offer for ${day} near ${request.street_label} isn't chosen any more.`, false],
     asked_again: ['Are you still free?', `Your offer for ${day} near ${request.street_label} ended, and a home asks if you can still come. Send a fresh offer if you can.`, true],
+    other_chosen: [`Another crew was chosen near ${request.street_label}`, `Your offer for ${day} stays in case that day is called off. You can take it back.`, false],
+    other_opened: [`Another crew opened a day near ${request.street_label}`, `Your offer for ${day} stays in case that day is called off. You can take it back.`, false],
     ran_out: ['Time to confirm ran out', `The homes near ${request.street_label} can look at other offers now. You can offer another day.`, false],
   }[what];
   const to = await getTeamMembersWithPermissions(offer.business_user_id, ['profile.edit']).catch(() => []);
