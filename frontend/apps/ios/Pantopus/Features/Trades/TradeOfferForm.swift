@@ -121,11 +121,7 @@ struct TradeOfferForm<Switcher: View>: View {
         if model.shown.isEmpty { line("Nothing of yours has those words.") }
         ForEach(model.shown, id: \.id) { item in row(item) }
         heading("Add money, if you like")
-        TextField("$", text: $model.money)
-            .keyboardType(.decimalPad)
-            .textFieldStyle(.roundedBorder)
-            .accessibilityLabel("Add money, in dollars")
-            .accessibilityIdentifier("trade.money")
+        money
         line("You hand it to \(model.first) yourself when you meet. It doesn\u{2019}t go through Pantopus.")
         heading("Note to \(model.first), if you like")
         TextField("", text: $model.note, axis: .vertical)
@@ -135,6 +131,33 @@ struct TradeOfferForm<Switcher: View>: View {
             .accessibilityIdentifier("trade.note")
             .onChange(of: model.note) { _, words in if words.count > 500 { model.note = String(words.prefix(500)) } }
         line("Your things stay on sale until \(model.first) says yes. Until then you can take your offer back.")
+    }
+
+    /// Dollars, with the sign beside what is typed. Only figures are taken.
+    private var money: some View {
+        HStack(spacing: Spacing.s2) {
+            Text("$")
+                .scaledFont(14, weight: .semibold)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            TextField("", text: $model.money)
+                .keyboardType(.decimalPad)
+                .scaledFont(17, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityLabel("Add money, in dollars")
+                .accessibilityIdentifier("trade.money")
+                .onChange(of: model.money) { _, typed in
+                    let figures = typed.filter { $0.isNumber || $0 == "." || $0 == "," }
+                    if figures != typed { model.money = figures }
+                }
+        }
+        .padding(Spacing.s3)
+        .typesInFieldOnTap()
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .frame(maxWidth: 160, alignment: .leading)
     }
 
     private func row(_ item: ListingDTO) -> some View {
@@ -192,8 +215,18 @@ struct TradeOfferForm<Switcher: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("trade.refusal")
             }
-            if WideLayout.isBigScreen { line(model.summary) }
-            PrimaryButton(title: "Send trade offer", isLoading: model.isSending, isEnabled: model.canSend) { await send() }
+            // With nothing picked it says why the button rests; on a big screen it also says what is offered.
+            if model.chosen.isEmpty || WideLayout.isBigScreen {
+                line(model.summary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+            }
+            DecisionButton(
+                act: Decision.Act(
+                    id: "trade.send", title: "Send trade offer", style: .filled, isBusy: model.isSending, isEnabled: model.canSend
+                )
+            ) { if model.canSend { Task { await send() } } }
+                .disabled(!model.canSend)
                 .accessibilityIdentifier("trade.send")
         }
         .padding(Spacing.s4)

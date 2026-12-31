@@ -27,7 +27,7 @@ extension View {
                     Task { await model.confirm(question) }
                 }
                 .accessibilityIdentifier("trade.confirm")
-                Button(TradeQuestions.keep(question.kind), role: .cancel) { model.question = nil }
+                Button(TradeQuestions.keep(question.kind), role: TradeQuestions.keepRole) { model.question = nil }
                     .accessibilityIdentifier("trade.keep")
             } message: { question in
                 Text(TradeQuestions.message(question.kind, question.trade))
@@ -63,6 +63,12 @@ enum TradeQuestions {
         }
     }
 
+    /// From iOS 26 the question is a bubble that leaves out a button marked Cancel, and the drawings have one that keeps
+    /// things. Before that the mark stays, so that no second "Cancel" is added under it.
+    static var keepRole: ButtonRole? {
+        if #available(iOS 26, *) { nil } else { .cancel }
+    }
+
     static func keep(_ kind: TradeQuestion.Kind) -> String {
         switch kind {
         case .decline: "Keep offer"
@@ -91,7 +97,7 @@ enum TradeQuestions {
                     + "\(things) go back on sale right away. \(first) is told."
             }
             let said = trade.swap?.saidByMe == true ? " You said you\u{2019}d swapped." : ""
-            return "\(TradeWords.capital(things)) go back on sale right away. \(first) is told that you called it off.\(said) "
+            return "\(TradeWords.capital(things)) go back on sale right away. \(first) is told that you called it off.\(said)\n\n"
                 + "You can\u{2019}t bring this trade back. \(trade.isMine ? "You" : first) can make a new offer."
         }
     }
