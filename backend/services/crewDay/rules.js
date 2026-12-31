@@ -321,7 +321,10 @@ function webUrl(pathname) {
   return `${base}${pathname}`;
 }
 
-module.exports = {
+/** Where money of this visit goes back to: what paid it. `bank_debit` is set by whoever read the visit (./debits.js, mark). */
+const backTo = (b) => (!['settled', 'returned'].includes(b.bank_debit?.state) ? 'card' : extraHolds(b).length ? 'card and bank account' : 'bank account');
+
+module.exports = { backTo,
   asking,
   DEFAULT_TIMEZONE,
   SERVICES,

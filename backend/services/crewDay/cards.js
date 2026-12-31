@@ -23,19 +23,20 @@ async function customerOf(booking) {
 }
 
 /** POST /bookings/:id/card-setup: what the card form opens with. */
-async function setup(booking) {
+async function setup(booking, day = null, body = {}) {
+  const wallets = day && require('./wallets').offered(booking, day, body);
   const customer = await customerOf(booking);
   let intent;
   try {
     intent = await stripe().setupIntents.create({ customer, usage: 'off_session', payment_method_types: ['card'],
-      metadata: { type: 'crew_day_card', crew_day_booking_id: booking.id } });
+      metadata: { type: 'crew_day_card', crew_day_booking_id: booking.id, ...(wallets ? { wallets: wallets.wallets.join(',') } : {}) } });
   } catch (err) {
     require('../../utils/logger').error('crewDay.card_setup_failed', { bookingId: booking.id, error: err.message });
     throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't open the card form. Please try again in a moment.");
   }
   const ephemeral = await stripeService().createEphemeralKey(customer).catch(() => null);
   return { setup_intent_id: intent.id, client_secret: intent.client_secret, customer_id: customer,
-    ephemeral_key: ephemeral?.secret || null, publishable_key: process.env.STRIPE_PUBLISHABLE_KEY || null };
+    ephemeral_key: ephemeral?.secret || null, publishable_key: process.env.STRIPE_PUBLISHABLE_KEY || null, ...(wallets ? { pay_with: wallets } : {}) };
 }
 
 const notSaved = () => new CrewDayError(422, 'PAYMENT_METHOD_INVALID', "Your card couldn't be saved. Try another card.");
@@ -54,7 +55,7 @@ async function chosen(booking, body = {}) {
     if (intent.metadata?.crew_day_booking_id !== booking.id || customer !== await customerOf(booking)
       || intent.status !== 'succeeded' || !intent.payment_method?.id) throw notSaved();
     const { card } = intent.payment_method;
-    return { payment_method_id: intent.payment_method.id, card_brand: card?.brand || 'card', card_last4: card?.last4 || null };
+    return { payment_method_id: intent.payment_method.id, card_brand: require('./wallets').named(card, intent.metadata.wallets), card_last4: card?.last4 || null };
   }
   if (body.payment_method_id && booking.household_user_id && !booking.card_customer_id) {
     const saved = await store.savedCard(booking.household_user_id, String(body.payment_method_id));
@@ -75,12 +76,15 @@ function label(booking) {
  */
 async function paidParts(booking) {
   const extras = rules.extraHolds(booking);
+  // Its bank account paid the visit's own part in place of the card (./debits.js).
+  const debit = await require('./debits').of(booking.id);
+  const byBank = debit && ['settled', 'returned'].includes(debit.state) ? { payment_method_id: debit.payment_method_id, card_brand: debit.bank_name, card_last4: debit.bank_last4 } : null;
   const all = [{ id: booking.invoice_id, what: 'the agreed visit', cents: rules.basePart(booking).price_cents }, ...extras.map((hold) => ({ id: hold.invoice_id, what: 'extra work', cents: hold.amount_cents }))];
   // One payment, on the card the visit has: it can't get another one once it is paid.
-  if (!extras.length) return [{ card: booking.payment_method_id || null, label: label(booking), what: all[0].what, cents: all[0].cents }];
+  if (!extras.length) return [{ card: (byBank || booking).payment_method_id || null, label: label(byBank || booking), what: all[0].what, cents: all[0].cents }];
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, payment:payment_id(stripe_payment_method_id, payment_method_brand, payment_method_last4)').in('id', all.map((one) => one.id).filter(Boolean));
   if (error) throw store.unavailable('paid_cards', error);
-  const known = [booking, ...extras.flatMap((hold) => [hold.on, hold.card])].filter((one) => one?.payment_method_id && one.card_last4);
+  const known = [booking, ...(byBank ? [byBank] : []), ...extras.flatMap((hold) => [hold.on, hold.card])].filter((one) => one?.payment_method_id && one.card_last4);
   return all.reduce((list, { id, what, cents }) => {
     const payment = data.find((one) => String(one.id) === String(id))?.payment;
     const card = payment?.stripe_payment_method_id || null;

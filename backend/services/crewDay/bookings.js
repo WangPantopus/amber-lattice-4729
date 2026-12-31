@@ -52,7 +52,9 @@ async function loadBooking(bookingId) {
   if (!/^[0-9a-f-]{36}$/i.test(String(bookingId || ''))) return null;
   const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('id', bookingId).maybeSingle();
   if (error) throw store.unavailable('booking', error);
-  return data || null;
+  if (!data) return null;
+  await require('./debits').mark([data]);
+  return data;
 }
 
 /** The booking and its day, for its own household only. */

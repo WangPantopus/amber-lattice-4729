@@ -126,8 +126,8 @@ async function offerOn(day) {
     note: `Your card is held and charged for the full price. The credit goes back to it after your visit is paid. ${NAMED}` };
 }
 const HOME_TEXT = {
-  claimed: (c) => `${m(c.home_cents)} goes back to your card after your visit is paid and the time to report a problem is over, ${byWhom(c.fund)}.`,
-  used: (c) => (c.home_sent_at ? `${m(c.home_cents)} went back to your card, ${byWhom(c.fund)}. Your bank decides when it shows.` : `${m(c.home_cents)} is on its way back to your card, ${byWhom(c.fund)}.`),
+  claimed: (c) => `${m(c.home_cents)} goes back to what you paid with after your visit is paid and the time to report a problem is over, ${byWhom(c.fund)}.`,
+  used: (c) => (c.home_sent_at ? `${m(c.home_cents)} went back to what you paid with, ${byWhom(c.fund)}. Your bank decides when it shows.` : `${m(c.home_cents)} is on its way back to what you paid with, ${byWhom(c.fund)}.`),
   reversed: (c) => (c.reason === 'refunded' ? 'Your whole payment went back, so there is no credit on top.' : null),
 };
 /** On a home's own page: { state, cents, payer_name, text, note } or null. */
