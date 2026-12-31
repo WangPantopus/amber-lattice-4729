@@ -147,7 +147,8 @@ internal fun CatalogSizeCountsSection(
                 ChipPicker(
                     options = groups.map { ChipPickerOption(id = it.id, label = it.word) },
                     selectedId = counted.id,
-                    onSelectionChange = { onChange(counting.copy(countBy = it)) },
+                    // Tapping the chosen one again would clear it: one is always chosen.
+                    onSelectionChange = { onChange(counting.copy(countBy = it ?: counted.id)) },
                     style = ChipPickerStyle.Tinted,
                     testTag = "businessCatalog.editor.countedGroup",
                 )
