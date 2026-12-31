@@ -40,7 +40,8 @@ struct TradeOfferForm<Switcher: View>: View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
                 // Two columns where they fit, one each side of the Duo's fold: what is given, then any money and the note.
-                WideColumns {
+                // A sheet's own columns: the open Duo's sheet is too narrow for a page's (`WideColumns`).
+                MailSheetColumns {
                     VStack(alignment: .leading, spacing: Spacing.s3) {
                         wanted
                         switcher
@@ -57,6 +58,7 @@ struct TradeOfferForm<Switcher: View>: View {
                             .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
                     }
                 }
+                .modifier(PlaceSectionsReadTogether())
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s2)
                 .padding(.bottom, Spacing.s6)
@@ -232,7 +234,7 @@ struct TradeOfferForm<Switcher: View>: View {
     private var footer: some View {
         // It says why the button rests; on a big screen it also says what is offered, beside the button where there is room.
         let says = model.chosen.isEmpty || !model.isMoneyRight || WideLayout.isBigScreen
-        return WideColumns {
+        return MailSheetColumns {
             if says {
                 line(model.summary)
                     .multilineTextAlignment(.center)
@@ -243,6 +245,7 @@ struct TradeOfferForm<Switcher: View>: View {
                 .padding(.top, says ? Spacing.s2 : 0)
                 .placeColumn(.trailing, order: 1, trimsTop: Spacing.s2)
         }
+        .modifier(PlaceSectionsReadTogether())
         .padding(Spacing.s4)
         .background(Theme.Color.appSurface)
     }
