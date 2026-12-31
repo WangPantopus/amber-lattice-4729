@@ -83,6 +83,7 @@ fun RewardsScreen(
         onPauseOrDispose { }
     }
     LaunchedEffect(Unit) { viewModel.notices.collect { toast.success(it) } }
+    LaunchedEffect(Unit) { viewModel.problems.collect { toast.error(it) } }
     Box(modifier = Modifier.fillMaxSize().background(commercePalette.background).testTag("rewards")) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (!embedded) ContentDetailTopBar(title = "Rewards", onBack = onBack)

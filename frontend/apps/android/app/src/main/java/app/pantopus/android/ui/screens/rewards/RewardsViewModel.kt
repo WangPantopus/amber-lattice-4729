@@ -58,6 +58,10 @@ class RewardsViewModel
         private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 1)
         val notices: SharedFlow<String> = _notices.asSharedFlow()
 
+        /** What went wrong, said as that. */
+        private val _problems = MutableSharedFlow<String>(extraBufferCapacity = 1)
+        val problems: SharedFlow<String> = _problems.asSharedFlow()
+
         private var job: Job? = null
 
         fun refresh(pulled: Boolean = false) {
@@ -101,7 +105,7 @@ class RewardsViewModel
                     is NetworkResult.Success -> _ui.update { it.copy(reminder = result.data, reminderAsked = null) }
                     is NetworkResult.Failure -> {
                         _ui.update { it.copy(reminderAsked = null) }
-                        _notices.emit(result.error.commerceProblem("Couldn't save that. Please try again.").message)
+                        _problems.emit(result.error.commerceProblem("Couldn't save that. Please try again.").message)
                     }
                 }
             }
