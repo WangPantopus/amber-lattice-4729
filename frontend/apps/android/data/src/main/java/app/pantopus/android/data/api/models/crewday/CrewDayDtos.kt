@@ -789,6 +789,8 @@ data class CrewDayVisitCardDto(
 data class CrewDayRequestOfferDto(
     val code: String = "",
     val title: String? = null,
+    /** This person's own visit on that day, once there is one. */
+    @Json(name = "booking_id") val bookingId: String? = null,
 )
 
 /** What homes are asked for each kind of work, in the server's own words and order. A service it doesn't ask about has none. */
@@ -834,6 +836,8 @@ data class CrewDayCompareCanDto(
     val recommend: Boolean = false,
     @Json(name = "change_mind") val changeMind: Boolean = false,
     @Json(name = "ask_again") val askAgain: Boolean = false,
+    /** To say that this offer works for this home; only on a street where each home answers for itself. */
+    val works: Boolean = false,
 )
 
 /** One crew's offer for a request. Choosing it books nobody and opens nothing: the crew then checks its calendar. */
@@ -863,6 +867,17 @@ data class CrewDayCompareOfferDto(
     @Json(name = "choose_text") val chooseText: String? = null,
     @Json(name = "asked_again") val askedAgain: Boolean = false,
     val can: CrewDayCompareCanDto = CrewDayCompareCanDto(),
+    /** What it costs this home, in the server's words. */
+    @Json(name = "price_text") val priceText: String? = null,
+    // Only on a street where each home answers for itself.
+    @Json(name = "price_for_me") val priceForMe: CrewDayPriceForMeDto? = null,
+    /** This home's own answer; null until it gave one. */
+    val works: CrewDayWorksDto? = null,
+    /** Its day, once each home can confirm there. */
+    @Json(name = "open_day") val openDay: CrewDayRequestOfferDto? = null,
+    /** False: this crew can't be booked yet, and [bookingText] says what a yes means then. */
+    @Json(name = "booking_open") val bookingOpen: Boolean? = null,
+    @Json(name = "booking_text") val bookingText: String? = null,
 )
 
 /** `GET /api/crew-days/requests/:id`; [role] `starter`, `joined` or `nearby`. */
@@ -962,6 +977,10 @@ data class CrewDayRequestDto(
     val detail: String? = null,
     /** To a crew setting up a day for it: who hears, and what they said. */
     @Json(name = "setup_note") val setupNote: String? = null,
+    /** Each home answers for itself; null where one home chooses for its street. */
+    val pool: CrewDayPoolDto? = null,
+    /** The same, to a crew that may not offer there yet. */
+    val pooled: Boolean = false,
 )
 
 /** [key]: `day` opens the invitation [code]; `months`, `neighbors` and `ask_others` change the request. Others are left out. */
