@@ -224,6 +224,7 @@ class MyListingsViewModel
                 trailing = RowTrailing.Chevron,
                 onTap = { onOpenListing(listing.id) },
                 chips = chipMeta(listing),
+                wrapChips = true,
             )
         }
 
