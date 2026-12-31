@@ -7,6 +7,22 @@
 
 import SwiftUI
 
+/// Above the offers of money: who an agreed trade keeps the item for, whether they asked for it or get it for something
+/// of theirs.
+struct TradeKeptFor: View {
+    let trade: ListingTradeDTO
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Spacing.s1) {
+            Icon(.lock, size: 16, color: Theme.Color.appTextSecondary)
+                .accessibilityHidden(true)
+            DealNote(text: "Kept for \(TradeWords.first(trade)).")
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("itemOffers.keptFor")
+    }
+}
+
 struct TradeRows: View {
     let model: ListingTradesModel
 

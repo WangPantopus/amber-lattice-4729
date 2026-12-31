@@ -497,7 +497,8 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
                 index: index,
                 total: total,
                 askingPrice: listing?.price,
-                isLeading: dto.id == leadingId,
+                // No offer leads while the item is somebody's already.
+                isLeading: dto.id == leadingId && keptFor == nil,
                 now: nowSnapshot,
                 callbacks: callbacks(for: dto),
                 keptFor: keptFor
@@ -927,7 +928,7 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
             note: offer.message?.isEmpty == false ? offer.message : nil,
             highlight: context.isLeading ? .leading : nil,
             footer: isKept
-                ? keptFooter(for: context.keptFor ?? "", callbacks: context.callbacks)
+                ? keptFooter(for: context.keptFor ?? "", isPending: status == .pending, callbacks: context.callbacks)
                 : footerActions(for: footer, callbacks: context.callbacks)
         )
     }
@@ -1074,6 +1075,8 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
         switch raw {
         case "active":
             return ListingContextStatus(label: "Active", icon: .circle, variant: .success)
+        case "pending_pickup":
+            return ListingContextStatus(label: "Pickup pending", icon: .clock, variant: .info)
         case "reserved":
             return ListingContextStatus(label: "Reserved", icon: .check, variant: .info)
         case "sold":
@@ -1137,8 +1140,10 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
     }
 
     /// No yes and no other price while it is kept: only the no, and who has it.
-    private static func keptFooter(for name: String, callbacks: RowCallbacks) -> RowFooter {
-        var message = AttributedString("Kept for \(name). You can accept this if it goes back on sale.")
+    private static func keptFooter(for name: String, isPending: Bool, callbacks: RowCallbacks) -> RowFooter {
+        // With another price asked for, the next yes is the buyer's.
+        let after = isPending ? " You can accept this if it goes back on sale." : ""
+        var message = AttributedString("Kept for \(name).\(after)")
         message.foregroundColor = Theme.Color.appTextSecondary
         return RowFooter(
             actions: [RowFooterAction(title: "Decline", icon: .x, variant: .ghost, handler: callbacks.onDecline)],

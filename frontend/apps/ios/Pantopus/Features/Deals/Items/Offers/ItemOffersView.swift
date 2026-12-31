@@ -287,6 +287,7 @@ struct ItemOffersView: View {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     if !isBeside { DealHeading(text: heading) }
                     DealNote(text: [page.title, page.askingLine].compactMap(\.self).joined(separator: " \u{00B7} "))
+                    if let trade = trades.accepted { TradeKeptFor(trade: trade) }
                     if let ended, let now = ended.reservation?.now {
                         HandoverCard(now: now, kept: ended.reservation, badge: ended.badge, isSeller: true) { open(.handover(ended.id)) }
                     }
