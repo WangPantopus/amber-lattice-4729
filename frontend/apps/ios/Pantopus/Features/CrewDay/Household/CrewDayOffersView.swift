@@ -10,6 +10,8 @@ import SwiftUI
 
 struct CrewDayOffersView: View {
     @State private var model: CrewDayRequestModel
+    /// The order this home chose; empty for the page's own.
+    @State private var order = ""
     private let onBack: @MainActor () -> Void
     private let open: CrewDayOpen
 
@@ -71,6 +73,7 @@ struct CrewDayOffersView: View {
                 )
             }
             if let closed { CrewDayQuietLine(icon: .info, text: closed) }
+            if let fit = request.fitOrder, !fit.orders.isEmpty { CrewDayOfferOrder(fit: fit, order: $order) }
             CrewDayProblemNote(text: model.problem)
             let running = request.offers.filter { $0.status != "expired" }.count
             if running > 0 { CrewDayAskLine(requestId: request.id, offers: running) }
@@ -107,23 +110,59 @@ struct CrewDayOffersView: View {
         request.beside.flatMap { $0.offers.count > 1 ? $0 : nil }
     }
 
-    private func cards(_ offers: [CrewDayProposalDTO], of request: CrewDayRequestDTO, isClosed: Bool, from order: Int) -> some View {
-        ForEach(Array(offers.enumerated()), id: \.element.id) { index, offer in
+    private func cards(_ offers: [CrewDayProposalDTO], of request: CrewDayRequestDTO, isClosed: Bool, from start: Int) -> some View {
+        ForEach(Array(inChosenOrder(offers, of: request).enumerated()), id: \.element.id) { index, offer in
             CrewDayOfferCard(
                 offer: offer,
+                reason: request.fitOrder?.reasons.first { $0.offerId == offer.id },
                 model: model,
                 isClosed: isClosed,
                 isPooled: request.pool != nil,
                 open: open
             )
             // Two across where there is room. Beside a comparison they keep to their own column: else one lands far below it.
-            .crewDaySection(compared(request) == nil && !index.isMultiple(of: 2) ? .trailing : .leading, order + index)
+            .crewDaySection(compared(request) == nil && !index.isMultiple(of: 2) ? .trailing : .leading, start + index)
+        }
+    }
+
+    /// The server's order for the choice; what it doesn't name (an offer that ended, an open day) keeps its place after those.
+    private func inChosenOrder(_ offers: [CrewDayProposalDTO], of request: CrewDayRequestDTO) -> [CrewDayProposalDTO] {
+        guard let ids = request.fitOrder?.orders.first(where: { $0.key == order })?.ids else { return offers }
+        let place = Dictionary(ids.enumerated().map { ($0.element, $0.offset) }) { first, _ in first }
+        return offers.enumerated()
+            .sorted { (place[$0.element.id] ?? ids.count, $0.offset) < (place[$1.element.id] ?? ids.count, $1.offset) }
+            .map(\.element)
+    }
+}
+
+/// The orders this home can choose among. The page's own is the first, and stays until another is chosen.
+private struct CrewDayOfferOrder: View {
+    let fit: CrewDayFitDTO
+    @Binding var order: String
+
+    /// An order the server no longer offers falls back to the page's own.
+    private var shown: String {
+        fit.orders.contains { $0.key == order } ? order : ""
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            CrewDayPicker(
+                label: "Order",
+                hint: fit.orders.first { $0.key == shown }?.text,
+                choices: [(value: "", words: "As listed")] + fit.orders.map { (value: $0.key, words: $0.label) },
+                selection: Binding(get: { shown }, set: { order = $0 }),
+                identifier: "crewDay.offers.order"
+            )
+            if !fit.text.isEmpty { CrewDayWords(text: fit.text, isQuiet: true) }
         }
     }
 }
 
 private struct CrewDayOfferCard: View {
     let offer: CrewDayProposalDTO
+    /// Why it fits this home, or why not; nil where the server says nothing.
+    let reason: CrewDayFitDTO.Reason?
     let model: CrewDayRequestModel
     /// New paid bookings are closed: no crew can be asked now, and the page says so.
     let isClosed: Bool
@@ -168,11 +207,18 @@ private struct CrewDayOfferCard: View {
             if isEnded { CrewDayChip(text: "This offer has ended", tone: "neutral") }
             if saysOwnPrice { CrewDayPriceForMe(offer: offer) }
             CrewDayWhen(text: "\(offer.dateText), \(offer.windowText)", isOff: isEnded)
+            if let reason, let why = reason.text, !why.isEmpty {
+                CrewDayQuietLine(icon: reason.fits ? .checkCircle : .info, text: why)
+                    .accessibilityIdentifier("crewDay.offer.reason")
+            }
             CrewDayRows(rows: rows)
             if let ends = offer.expiresText, offer.status == "pending" { CrewDayQuietLine(icon: .clock, text: ends) }
             if let note = offer.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
             if let prep = offer.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
-            if !offer.fitsMyHome { CrewDayQuietLine(icon: .info, text: "This day doesn't reach your home, or isn't in a month you chose.") }
+            // A reason says it in full.
+            if !offer.fitsMyHome, reason?.text == nil {
+                CrewDayQuietLine(icon: .info, text: "This day doesn't reach your home, or isn't in a month you chose.")
+            }
             if isPooled {
                 CrewDayWorksForMe(offer: offer, model: model, open: open)
             } else {
@@ -204,6 +250,7 @@ private struct CrewDayOfferCard: View {
             rows.append(.init(label: "Tax", value: tax))
         }
         rows.append(.init(label: "Needs", value: offer.needsText))
+        if let insurance = offer.insuranceText, !insurance.isEmpty { rows.append(.init(label: "Insurance", value: insurance)) }
         if !offer.included.isEmpty { rows.append(.init(label: "Included", value: offer.included.joined(separator: ", "))) }
         rows.append(.init(label: "Not included", value: offer.excluded.isEmpty ? "Nothing named" : offer.excluded.joined(separator: ", ")))
         if offer.outsideOnly { rows.append(.init(label: "At home", value: "You don't need to be there")) }
