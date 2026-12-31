@@ -91,6 +91,14 @@ class BusinessCatalogViewModel
         private val _toast = MutableStateFlow<BusinessCatalogToast?>(null)
         val toast: StateFlow<BusinessCatalogToast?> = _toast.asStateFlow()
 
+        /** The item's count as it is now, where a save was refused because it had moved; the form takes it once. */
+        private val _countNow = MutableStateFlow<CatalogCountNow?>(null)
+        internal val countNow: StateFlow<CatalogCountNow?> = _countNow.asStateFlow()
+
+        internal fun countTaken() {
+            _countNow.value = null
+        }
+
         private val _access = MutableStateFlow(BusinessCatalogAccess(isChecking = true))
         val access: StateFlow<BusinessCatalogAccess> = _access.asStateFlow()
 
@@ -351,7 +359,10 @@ class BusinessCatalogViewModel
                 onDone(false)
                 return
             }
-            mutate(BusinessPermission.CATALOG_EDIT, "Item saved", onDone) { repo.updateItem(businessId, itemId, draft.asRequest()) }
+            _countNow.value = null
+            mutate(BusinessPermission.CATALOG_EDIT, "Item saved", onDone) {
+                repo.updateItem(businessId, itemId, draft.asRequest()).also { _countNow.value = countNowOf(itemId, it) }
+            }
         }
 
         /** `DELETE …/catalog/items/:itemId` — archives the item. */
