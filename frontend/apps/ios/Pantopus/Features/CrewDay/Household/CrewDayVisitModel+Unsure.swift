@@ -125,9 +125,10 @@ extension CrewDayVisitModel {
         isOver(noted, attempt)
     }
 
-    /// What the server says of a tap that was answered. Where its note still stands, the panel says it.
+    /// What the server says of a tap that was answered. Where its note still stands, the panel says it, and a visit that is paid
+    /// says enough itself: a question too many about it "didn't go through".
     func words(of attempt: CrewDayTryDTO?) -> String? {
-        unsure == nil ? attempt?.text : nil
+        unsure == nil && visit?.status != "paid" ? attempt?.text : nil
     }
 
     /// A clear no to it. No visit comes with one, so the note stays even where another tap is allowed: until the page is read.
@@ -169,7 +170,7 @@ extension CrewDayVisitModel {
         stands(mark, said)
         await readAgain()
         // Its end is known by now: what became of it stands beside the button that is back.
-        if pending == nil, let came, came.isOf(mark.id) { problem = came.text }
+        if pending == nil, let came, came.isOf(mark.id) { problem = words(of: came) }
         stepped += 1
     }
 
@@ -279,7 +280,7 @@ extension CrewDayVisitModel {
         show(answer.booking)
         if unsure == nil {
             // What became of it stands beside the button that is back.
-            if attempt?.again == true { problem = attempt?.text }
+            if attempt?.again == true { problem = words(of: attempt) }
             stepped += 1
         } else {
             // One that has ended says so itself (`CrewDayUnsure.words`).
