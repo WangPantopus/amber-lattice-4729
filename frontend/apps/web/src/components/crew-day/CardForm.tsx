@@ -7,7 +7,7 @@ import { crewDays } from '@pantopus/api';
 import StripeProvider from '@/components/payments/StripeProvider';
 import { apiError } from '@/components/money/money';
 import { BankAsks, BankRefused, nobodyKnows } from './PayAgain';
-import { NotKnown } from './lostTap';
+import { NotKnown, NotMine } from './lostTap';
 import { Busy, Card, Choice, Problem, besidePlus, footBar, primaryButton, secondaryButton } from './parts';
 
 type Result = { booking: crewDays.CrewDayVisit; approve?: crewDays.CrewDayApprove | null };
@@ -86,7 +86,7 @@ function Form({ onBusy, onClose, setupId, consent, permission, consentTo, button
       await approved(approve, booking);
     } catch (error) {
       // The page behind this sheet says it, and closes the sheet.
-      if (error instanceof NotKnown) return;
+      if (error instanceof NotKnown) { if (error instanceof NotMine) setProblem(error.message); return; }
       // A hold at a server that knows no numbers: the same card and the same terms stay, to be sent once more.
       if (sent && !asked && terms && nobodyKnows(error)) { setProblem(NOT_HEARD); return; }
       const { message, code } = apiError(error);
@@ -103,7 +103,7 @@ function Form({ onBusy, onClose, setupId, consent, permission, consentTo, button
     if (!bank || busy) return;
     setBusy(true);
     setProblem('');
-    try { await approved(bank.approve, bank.booking); } catch (error) { if (error instanceof NotKnown) return; const { message, code } = apiError(error); if (onOver && OVER.includes(String(code))) { onOver(message); return; } setProblem(message); }
+    try { await approved(bank.approve, bank.booking); } catch (error) { if (error instanceof NotKnown) { if (error instanceof NotMine) setProblem(error.message); setBusy(false); return; } const { message, code } = apiError(error); if (onOver && OVER.includes(String(code))) { onOver(message); return; } setProblem(message); }
     setBusy(false);
   };
   if (bank) return <BankAsks note={bankNote} busy={busy} problem={problem} onAsk={() => void askBank()} onOther={() => onDone(bank.booking)} />;
