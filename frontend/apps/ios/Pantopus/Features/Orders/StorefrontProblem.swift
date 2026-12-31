@@ -159,11 +159,11 @@ extension StorefrontProblem {
         let short = Dictionary(items.map { ($0.catalogItemId, $0.available ?? 0) }) { first, _ in first }
         let names = items.compactMap(\.name)
         let over = items.compactMap(\.closed)
-        let sized = items.compactMap { item in
-            item.optionId.map { first in
-                let each = item.options?.compactMap { one in one.optionId.map { ($0, one.available ?? 0) } }
-                return (item.catalogItemId, Dictionary(each ?? [(first, item.available ?? 0)]) { one, _ in one })
-            }
+        // Where one size is short, the entry names it (and each of them): only those lines are.
+        let sized: [(String, [String: Int])] = items.compactMap { item in
+            guard let first = item.optionId else { return nil }
+            let each: [(String, Int)]? = item.options?.compactMap { one in one.optionId.map { ($0, one.available ?? 0) } }
+            return (item.catalogItemId, Dictionary(each ?? [(first, item.available ?? 0)]) { one, _ in one })
         }
         let text: String
         if !over.isEmpty, over.count == items.count {
