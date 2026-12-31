@@ -17,8 +17,13 @@ final class CrewDayCardFlow {
     var problem: String?
     /// The code of the last refusal, where the server gave one.
     private(set) var refusal: String?
-    /// The card was sent and no clear answer came: it may still have been charged.
-    private(set) var isUnsure = false
+    /// What went wrong last.
+    private(set) var lastError: (any Error)?
+    /// The bank said yes on its own page. A payment that still isn't through then is no refusal.
+    private(set) var bankSaidYes = false
+    /// Around the bank's own page: what has to be done before it opens, and how the visit is asked for after it. `visit` is the
+    /// one it opens for.
+    typealias Bank = @MainActor (_ visit: CrewDayVisitDTO, _ open: @MainActor () async -> Void) async throws -> CrewDayVisitAnswer
     /// Saved by an earlier press: another press only sends it again.
     private var saved: String?
     private let sheet = StripePaymentSheetPresenter()
@@ -46,23 +51,22 @@ final class CrewDayCardFlow {
     func run(
         visitId: String,
         isWanted: @MainActor () -> Bool = { true },
+        bank: Bank? = nil,
         send: @MainActor (_ setupIntentId: String) async throws -> CrewDayVisitAnswer
     ) async -> CrewDayVisitDTO? {
         guard !isWorking else { return nil }
         isWorking = true
-        (problem, refusal, isUnsure) = (nil, nil, false)
+        (problem, refusal, lastError, bankSaidYes) = (nil, nil, nil, false)
         defer { isWorking = false }
-        var wasSent = false
         do {
             guard let setup = try await card(for: visitId, isWanted: isWanted) else { return nil }
-            wasSent = true
             let answer = try await send(setup)
             saved = nil
-            return try await finish(answer, visitId: visitId)
+            return try await finish(answer, visitId: visitId, bank: bank)
         } catch {
-            problem = CrewDayErrors.message(error)
-            refusal = CrewDayErrors.code(error)
-            isUnsure = wasSent && CrewDayErrors.leavesOpen(error)
+            let words = CrewDayErrors.message(error)
+            problem = words.isEmpty ? nil : words
+            (refusal, lastError) = (CrewDayErrors.code(error), error)
             // Another card is needed: the sheet is for a new one again.
             if ["CARD_DECLINED", "PAYMENT_METHOD_INVALID", "EXTRA_CARD_FAILED"].contains(refusal ?? "") { saved = nil }
             return nil
@@ -70,13 +74,14 @@ final class CrewDayCardFlow {
     }
 
     /// The visit after a step on the card that is saved already: with the bank's own approval first, where it asks for one.
-    func finish(_ answer: CrewDayVisitAnswer, visitId: String) async throws -> CrewDayVisitDTO {
+    func finish(_ answer: CrewDayVisitAnswer, visitId: String, bank: Bank? = nil) async throws -> CrewDayVisitDTO {
+        bankSaidYes = false
         guard let approve = answer.approve, !approve.clientSecret.isEmpty else { return answer.booking }
-        return try await approved(approve, visitId: visitId)
+        return try await approved(approve, of: answer.booking, visitId: visitId, bank: bank)
     }
 
     func forget() {
-        (saved, refusal, isUnsure) = (nil, nil, false)
+        (saved, refusal, lastError) = (nil, nil, nil)
     }
 
     private func card(
@@ -109,13 +114,23 @@ final class CrewDayCardFlow {
     }
 
     /// The bank's own step, then the visit as Stripe leaves it: approved, or with a card that needs attention.
-    private func approved(_ approve: CrewDayApproveDTO, visitId: String) async throws -> CrewDayVisitDTO {
-        let outcome = await sheet.approve(
-            clientSecret: approve.clientSecret,
-            paymentMethodId: approve.paymentMethodId,
-            publishableKey: approve.publishableKey
-        )
-        if case let .failed(message) = outcome { problem = message }
+    private func approved(
+        _ approve: CrewDayApproveDTO,
+        of visit: CrewDayVisitDTO,
+        visitId: String,
+        bank: Bank?
+    ) async throws -> CrewDayVisitDTO {
+        let open: @MainActor () async -> Void = {
+            let outcome = await self.sheet.approve(
+                clientSecret: approve.clientSecret,
+                paymentMethodId: approve.paymentMethodId,
+                publishableKey: approve.publishableKey
+            )
+            if case let .failed(message) = outcome { self.problem = message }
+            if case .completed = outcome { self.bankSaidYes = true }
+        }
+        if let bank { return try await bank(visit, open).booking }
+        await open()
         let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.cardCheck(visit: visitId))
         return answer.booking
     }
