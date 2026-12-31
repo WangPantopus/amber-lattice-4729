@@ -100,7 +100,7 @@ export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.Adm
       )}
       <div className="mt-3 space-y-2">{visit.done_note && <p className="text-sm leading-5 text-app-text-strong">{visit.done_note}</p>}<SentPhotos photos={visit.photos ?? []} label="Photo of the work" takeOut={takeOut} /><Photos photos={visit.problem_photos ?? []} label="Photo from the report" />
         {visit.photos_out === null && <p className="text-[0.8125rem] leading-5 text-app-text-secondary">What was taken out of this report can&apos;t be read right now.</p>}
-        {Boolean(visit.photos_out?.length) && <ul className="space-y-1">{visit.photos_out?.map((one, i) => <li key={i} className="flex min-h-6 flex-wrap items-center gap-x-2 text-[0.8125rem] leading-5 text-app-text-secondary">Photo taken out by {one.by === 'pantopus' ? 'Pantopus' : 'the crew'}, {whenIn(one.at, ZONE)}.{one.photo ? <a href={one.photo} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center font-semibold text-app-link hover:underline">See it</a> : <span>It can&apos;t be opened right now.</span>}</li>)}</ul>}</div>
+        {Boolean(visit.photos_out?.length) && <ul className="space-y-1">{visit.photos_out?.map((one, i) => <li key={i} className="text-[0.8125rem] leading-6 text-app-text-secondary">Taken out by {one.by === 'pantopus' ? 'Pantopus' : 'the crew'}, {whenIn(one.at, ZONE)}. {one.photo ? <a href={one.photo} target="_blank" rel="noreferrer" aria-label={`See photo ${i + 1} that was taken out`} className="font-semibold text-app-link underline">See it</a> : "It can't be opened right now."}</li>)}</ul>}</div>
       <CaseMinutes visitId={visit.id} />
       </div>
       {(open || visit.can_refund) && (
