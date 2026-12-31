@@ -119,6 +119,8 @@ public struct BusinessCatalogItemRow: Sendable, Hashable, Identifiable {
     public let soldAt: [String]
     /// Offered as one batch, open or over.
     public let batch: ItemBatchDTO?
+    /// Its count is old, or nobody has said when it was made; nil for one to go by, and for a register's.
+    public let countAsk: CountAsk?
 
     public init(
         id: String,
@@ -144,8 +146,10 @@ public struct BusinessCatalogItemRow: Sendable, Hashable, Identifiable {
         imageUrl: String? = nil,
         imageFileId: String? = nil,
         soldAt: [String] = [],
-        batch: ItemBatchDTO? = nil
+        batch: ItemBatchDTO? = nil,
+        countAsk: CountAsk? = nil
     ) {
+        self.countAsk = countAsk
         self.soldAt = soldAt
         self.batch = batch
         self.imageUrl = imageUrl

@@ -284,6 +284,15 @@ open class StorefrontOrdersRepository
             option: ItemOptionRef? = null,
         ): NetworkResult<ItemStockDto> = safeApiCall { api.setStock(businessId, itemId, ItemStockRequest(inStock, option = option)).item }
 
+        /** How many there are, only if the count is still the number they [seen]. */
+        open suspend fun keepCount(
+            businessId: String,
+            itemId: String,
+            count: Int,
+            seen: Int,
+        ): NetworkResult<ItemStockDto> =
+            safeApiCall { api.setStock(businessId, itemId, ItemStockRequest(count > 0, stockQuantity = count, seenQuantity = seen)).item }
+
         /** How an item's batch stands. */
         open suspend fun batch(
             businessId: String,

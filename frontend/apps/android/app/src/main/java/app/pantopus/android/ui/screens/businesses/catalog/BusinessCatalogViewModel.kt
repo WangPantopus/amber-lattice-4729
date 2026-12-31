@@ -259,6 +259,27 @@ class BusinessCatalogViewModel
             }
         }
 
+        /** Writes how many there are of each, unless something was sold since they looked; then the catalog says the number it is. */
+        fun keepCounts(counts: List<Pair<BusinessCatalogItemRow, Int>>) {
+            val open = counts.filter { (row, _) -> row.stockLeft != null && row.id !in _stockWorking.value }
+            if (open.isEmpty()) return
+            _stockWorking.update { it + open.map { (row, _) -> row.id } }
+            viewModelScope.launch {
+                var problem: String? = null
+                var kept = 0
+                open.forEach { (row, count) ->
+                    when (val result = orders.keepCount(businessId, row.id, count, row.stockLeft ?: 0)) {
+                        is NetworkResult.Success -> kept += 1
+                        is NetworkResult.Failure -> problem = message(result.error)
+                    }
+                    _stockWorking.update { it - row.id }
+                }
+                val kind = if (problem == null) BusinessCatalogToastKind.Success else BusinessCatalogToastKind.Error
+                _toast.value = BusinessCatalogToast(keptWords(open, kept, problem), kind)
+                fetch()
+            }
+        }
+
         private suspend fun fetch(request: Int = ++fetchGeneration) {
             val categoriesResult = repo.categories(businessId)
             if (request != fetchGeneration) return

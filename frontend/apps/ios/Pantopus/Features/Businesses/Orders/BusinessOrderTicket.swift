@@ -61,8 +61,9 @@ struct BusinessOrderTicket: View {
                     .accessibilityIdentifier("businessOrders.returnedNote")
             }
             if let ask = order.refundAsk { BusinessRefundAsk(ask: ask, isBusy: isBusy, actions: actions) }
-            if let sync = order.externalSync, sync.error != nil {
-                Text("It didn't reach \(sync.provider == "shopify" ? "Shopify" : "Square"). Enter it there by hand.")
+            // The register may have it all the same: the server says whether to look there first.
+            if let words = order.externalSync?.todo ?? order.externalSync?.error {
+                Text(words)
                     .scaledFont(12.5)
                     .foregroundStyle(Theme.Color.warningStrong)
                     .fixedSize(horizontal: false, vertical: true)
