@@ -20,6 +20,16 @@ extension CrewDayFormModel {
         draft.equipment = team.equipment.map(\.id).sorted()
     }
 
+    /// The teams' answer was lost when the form opened, and the server wants to know which goes: they are read now and
+    /// the form goes back to that question, with everything typed still there.
+    func askTeamAgain(after error: any Error) async {
+        guard CrewDayErrors.code(error) == "TEAM_NEEDED", teams == nil, let list else { return }
+        await readTeams(list)
+        guard asksTeam else { return }
+        back(to: .work)
+        problem = missingTeam
+    }
+
     /// The picked team, or the only one there is.
     var team: CrewDayTeamsDTO.Team? {
         guard let all = teams?.teams else { return nil }

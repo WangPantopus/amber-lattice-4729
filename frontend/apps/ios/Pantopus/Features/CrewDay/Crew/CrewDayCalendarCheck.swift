@@ -48,8 +48,13 @@ final class CrewDayCalendarCheckModel {
     private func readTeams() async {
         guard !askedForTeams else { return }
         askedForTeams = true
-        let page: CrewDayTeamsDTO? = try? await APIClient.shared.request(CrewDayTeamEndpoints.teams(businessId: businessId))
-        if let page, page.on, page.teams.count > 1 { teams = page.teams }
+        do {
+            let page: CrewDayTeamsDTO = try await APIClient.shared.request(CrewDayTeamEndpoints.teams(businessId: businessId))
+            if page.on, page.teams.count > 1 { teams = page.teams }
+        } catch {
+            // Refused (an older server): no teams here. No answer: asked again with the next read.
+            askedForTeams = (error as? APIError)?.isPlainNo == true
+        }
     }
 
     func refresh() async {

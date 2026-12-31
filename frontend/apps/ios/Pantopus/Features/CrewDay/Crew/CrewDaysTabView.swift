@@ -42,6 +42,12 @@ final class CrewDaysTabModel {
         }
     }
 
+    /// A pull reads the list, and asks for the teams again if their answer never came.
+    func refresh() async {
+        await load()
+        await lookForTeams()
+    }
+
     /// Asked once: an older server doesn't know the page, and then there is no button for it.
     func lookForGrowing() async {
         guard !askedToGrow, let list = phase.value, !list.active.isEmpty else { return }
@@ -55,10 +61,13 @@ final class CrewDaysTabModel {
     func lookForTeams() async {
         guard phase.value?.canEdit == true, !askedForTeams || teamNames != nil else { return }
         askedForTeams = true
-        let page: CrewDayTeamsDTO? = try? await APIClient.shared.request(CrewDayTeamEndpoints.teams(businessId: businessId))
-        // No answer: what was read before stands.
-        guard let page else { return }
-        teamNames = page.on ? Dictionary(page.teams.map { ($0.id, $0.name) }) { first, _ in first } : nil
+        do {
+            let page: CrewDayTeamsDTO = try await APIClient.shared.request(CrewDayTeamEndpoints.teams(businessId: businessId))
+            teamNames = page.on ? Dictionary(page.teams.map { ($0.id, $0.name) }) { first, _ in first } : nil
+        } catch {
+            // Refused (an older server): no teams here. No answer: what was read before stands, and it is asked again.
+            if (error as? APIError)?.isPlainNo == true { teamNames = nil } else { askedForTeams = teamNames != nil }
+        }
     }
 
     func withdraw(_ offer: CrewDayProposalDTO) async {
@@ -109,7 +118,7 @@ struct CrewDaysTabView: View {
     var body: some View {
         Group {
             if let list = model.phase.value {
-                CrewDayColumns(onRefresh: model.load) { sections(list) }
+                CrewDayColumns(onRefresh: model.refresh) { sections(list) }
             } else {
                 CrewDayUnreadPage(phase: model.phase, gone: "Crew Days aren't available here") {
                     writing = $0

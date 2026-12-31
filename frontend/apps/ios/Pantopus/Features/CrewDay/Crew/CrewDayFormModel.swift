@@ -369,6 +369,7 @@ final class CrewDayFormModel {
             return day.id
         } catch {
             problem = CrewDayErrors.message(error)
+            await askTeamAgain(after: error)
             return nil
         }
     }
