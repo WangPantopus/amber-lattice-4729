@@ -5,12 +5,12 @@
 --
 -- Money that isn't there can't be promised: every movement locks its fund's row, and the fund's own check refuses what goes below
 -- nothing. The same request twice, a repeated answer and two servers at once end as one movement (the entry's own reference).
--- Nothing here charges a card or sends money. A credit allows no charge.
+-- Nothing here charges a card or sends money. A credit allows no charge. Safe to run twice.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 -- ── The paid months of a business's plan ───────────────────────
-CREATE TABLE public."CrewDaySeasonCycle" (
+CREATE TABLE IF NOT EXISTS public."CrewDaySeasonCycle" (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   business_user_id uuid REFERENCES public."User"(id) ON DELETE SET NULL,
   -- No foreign key on purpose: a location that goes takes no record of what was paid with it.
@@ -34,10 +34,10 @@ CREATE TABLE public."CrewDaySeasonCycle" (
   -- One plan at a time for a location, whoever bills it. One that was given back whole leaves its time free.
   CONSTRAINT crew_day_season_cycle_one_plan EXCLUDE USING gist (location_id WITH =, tstzrange(starts_at, ends_at) WITH &&) WHERE (refunded_cents < price_cents)
 );
-CREATE INDEX crew_day_season_cycle_business_idx ON public."CrewDaySeasonCycle" (business_user_id, starts_at);
+CREATE INDEX IF NOT EXISTS crew_day_season_cycle_business_idx ON public."CrewDaySeasonCycle" (business_user_id, starts_at);
 
 -- ── Money put aside for credits ────────────────────────────────
-CREATE TABLE public."CrewDayFund" (
+CREATE TABLE IF NOT EXISTS public."CrewDayFund" (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   kind text NOT NULL CHECK (kind IN ('season', 'sponsor')),
   -- season: the crew whose returning homes get it, and the month it belongs to. sponsor: the crew of its one day.
@@ -68,12 +68,12 @@ CREATE TABLE public."CrewDayFund" (
   CONSTRAINT crew_day_fund_whose CHECK ((kind = 'season') = (cycle_id IS NOT NULL))
 );
 -- One for each month, and one sponsor for each day.
-CREATE UNIQUE INDEX crew_day_fund_one_per_cycle_idx ON public."CrewDayFund" (cycle_id) WHERE cycle_id IS NOT NULL;
-CREATE UNIQUE INDEX crew_day_fund_one_sponsor_idx ON public."CrewDayFund" (crew_day_id) WHERE kind = 'sponsor' AND state <> 'closed';
-CREATE INDEX crew_day_fund_business_idx ON public."CrewDayFund" (business_user_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS crew_day_fund_one_per_cycle_idx ON public."CrewDayFund" (cycle_id) WHERE cycle_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS crew_day_fund_one_sponsor_idx ON public."CrewDayFund" (crew_day_id) WHERE kind = 'sponsor' AND state <> 'closed';
+CREATE INDEX IF NOT EXISTS crew_day_fund_business_idx ON public."CrewDayFund" (business_user_id, created_at);
 
 -- ── One home's place in it ─────────────────────────────────────
-CREATE TABLE public."CrewDayCredit" (
+CREATE TABLE IF NOT EXISTS public."CrewDayCredit" (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   fund_id uuid NOT NULL REFERENCES public."CrewDayFund"(id) ON DELETE RESTRICT,
   crew_day_id uuid REFERENCES public."CrewDay"(id) ON DELETE SET NULL,
@@ -101,14 +101,14 @@ CREATE TABLE public."CrewDayCredit" (
   CONSTRAINT crew_day_credit_whose CHECK (state IN ('open', 'released') OR (claimed_at IS NOT NULL AND home_key IS NOT NULL AND person_key IS NOT NULL))
 );
 -- One credit for a visit, whoever pays it; one for a home and one for a person in each fund, also after one was taken back.
-CREATE UNIQUE INDEX crew_day_credit_one_per_visit_idx ON public."CrewDayCredit" (booking_id) WHERE booking_id IS NOT NULL AND state IN ('claimed', 'used', 'reversed');
-CREATE UNIQUE INDEX crew_day_credit_one_per_home_idx ON public."CrewDayCredit" (fund_id, home_key) WHERE state IN ('claimed', 'used', 'reversed');
-CREATE UNIQUE INDEX crew_day_credit_one_per_person_idx ON public."CrewDayCredit" (fund_id, person_key) WHERE state IN ('claimed', 'used', 'reversed');
-CREATE INDEX crew_day_credit_day_idx ON public."CrewDayCredit" (crew_day_id, state);
-CREATE INDEX crew_day_credit_fund_idx ON public."CrewDayCredit" (fund_id, state);
+CREATE UNIQUE INDEX IF NOT EXISTS crew_day_credit_one_per_visit_idx ON public."CrewDayCredit" (booking_id) WHERE booking_id IS NOT NULL AND state IN ('claimed', 'used', 'reversed');
+CREATE UNIQUE INDEX IF NOT EXISTS crew_day_credit_one_per_home_idx ON public."CrewDayCredit" (fund_id, home_key) WHERE state IN ('claimed', 'used', 'reversed');
+CREATE UNIQUE INDEX IF NOT EXISTS crew_day_credit_one_per_person_idx ON public."CrewDayCredit" (fund_id, person_key) WHERE state IN ('claimed', 'used', 'reversed');
+CREATE INDEX IF NOT EXISTS crew_day_credit_day_idx ON public."CrewDayCredit" (crew_day_id, state);
+CREATE INDEX IF NOT EXISTS crew_day_credit_fund_idx ON public."CrewDayCredit" (fund_id, state);
 
 -- ── Every movement, only ever added ────────────────────────────
-CREATE TABLE public."CrewDayFundEntry" (
+CREATE TABLE IF NOT EXISTS public."CrewDayFundEntry" (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   fund_id uuid NOT NULL REFERENCES public."CrewDayFund"(id) ON DELETE RESTRICT,
   credit_id uuid REFERENCES public."CrewDayCredit"(id) ON DELETE RESTRICT,
@@ -121,7 +121,7 @@ CREATE TABLE public."CrewDayFundEntry" (
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT crew_day_fund_entry_once UNIQUE (fund_id, kind, ref)
 );
-CREATE INDEX crew_day_fund_entry_credit_idx ON public."CrewDayFundEntry" (credit_id) WHERE credit_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS crew_day_fund_entry_credit_idx ON public."CrewDayFundEntry" (credit_id) WHERE credit_id IS NOT NULL;
 
 ALTER TABLE public."CrewDaySeasonCycle" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public."CrewDayFund" ENABLE ROW LEVEL SECURITY;
@@ -135,7 +135,7 @@ GRANT SELECT, INSERT ON public."CrewDayFundEntry" TO service_role;
 
 -- ── A month of the plan, as its owner reports it ───────────────
 -- An older version, or the same once more, changes nothing. Whose it is and when it began never change; it may end sooner.
-CREATE FUNCTION public.crew_day_season_cycle_put(p jsonb)
+CREATE OR REPLACE FUNCTION public.crew_day_season_cycle_put(p jsonb)
 RETURNS public."CrewDaySeasonCycle"
 LANGUAGE plpgsql
 SET search_path = public, pg_temp
@@ -165,7 +165,7 @@ $$;
 
 -- ── The fund itself ────────────────────────────────────────────
 -- Money in, back to the payer, covered by Pantopus, or a cost. The same reference twice is one movement; with another sum it is refused.
-CREATE FUNCTION public.crew_day_fund_move(p_fund uuid, p_kind text, p_cents integer, p_ref text, p_actor uuid DEFAULT NULL, p_note text DEFAULT NULL)
+CREATE OR REPLACE FUNCTION public.crew_day_fund_move(p_fund uuid, p_kind text, p_cents integer, p_ref text, p_actor uuid DEFAULT NULL, p_note text DEFAULT NULL)
 RETURNS public."CrewDayFund"
 LANGUAGE plpgsql
 SET search_path = public, pg_temp
@@ -199,7 +199,7 @@ END;
 $$;
 
 -- What it may do from now on. Closing frees the places nobody has, and waits for those somebody has.
-CREATE FUNCTION public.crew_day_fund_set(p_fund uuid, p_state text, p_reason text DEFAULT NULL)
+CREATE OR REPLACE FUNCTION public.crew_day_fund_set(p_fund uuid, p_state text, p_reason text DEFAULT NULL)
 RETURNS public."CrewDayFund"
 LANGUAGE plpgsql
 SET search_path = public, pg_temp
@@ -230,7 +230,7 @@ $$;
 -- ── Places ─────────────────────────────────────────────────────
 -- Puts aside the money for `p_places` homes of a day, all of them or none: a number to have, so the same request twice adds
 -- nothing. Fewer than before frees those that no home has. Answers how many the day has now.
-CREATE FUNCTION public.crew_day_credit_places(p_fund uuid, p_day uuid, p_places integer, p_actor uuid DEFAULT NULL)
+CREATE OR REPLACE FUNCTION public.crew_day_credit_places(p_fund uuid, p_day uuid, p_places integer, p_actor uuid DEFAULT NULL)
 RETURNS integer
 LANGUAGE plpgsql
 SET search_path = public, pg_temp
@@ -267,7 +267,7 @@ END;
 $$;
 
 -- Gives a reserved visit one of its day's places. The one it has already is answered again; without a free one, nothing.
-CREATE FUNCTION public.crew_day_credit_claim(p_fund uuid, p_booking uuid, p_home_key text, p_person_key text)
+CREATE OR REPLACE FUNCTION public.crew_day_credit_claim(p_fund uuid, p_booking uuid, p_home_key text, p_person_key text)
 RETURNS SETOF public."CrewDayCredit"
 LANGUAGE plpgsql
 SET search_path = public, pg_temp
@@ -297,7 +297,7 @@ $$;
 
 -- Where a place goes next: claimed to open (its visit ended, another home may have it), open or claimed to released, claimed to used.
 -- used to reversed takes `p_back`, what really came back; the rest is covered by Pantopus, never by whoever paid. Safe to repeat.
-CREATE FUNCTION public.crew_day_credit_end(p_credit uuid, p_to text, p_reason text DEFAULT NULL, p_back integer DEFAULT NULL, p_actor uuid DEFAULT NULL)
+CREATE OR REPLACE FUNCTION public.crew_day_credit_end(p_credit uuid, p_to text, p_reason text DEFAULT NULL, p_back integer DEFAULT NULL, p_actor uuid DEFAULT NULL)
 RETURNS public."CrewDayCredit"
 LANGUAGE plpgsql
 SET search_path = public, pg_temp
