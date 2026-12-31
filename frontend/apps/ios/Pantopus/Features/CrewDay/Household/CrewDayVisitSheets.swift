@@ -10,6 +10,17 @@ import EventKit
 import EventKitUI
 import SwiftUI
 
+extension CrewDayVisitModel.Sheet {
+    /// What it asks about is gone from the visit.
+    func isAnswered(in visit: CrewDayVisitDTO) -> Bool {
+        switch self {
+        case .reserve: visit.quote == nil
+        case .dates, .dropDates: visit.proposal == nil
+        default: false
+        }
+    }
+}
+
 struct CrewDayVisitSheet: View {
     let sheet: CrewDayVisitModel.Sheet
     let visit: CrewDayVisitDTO

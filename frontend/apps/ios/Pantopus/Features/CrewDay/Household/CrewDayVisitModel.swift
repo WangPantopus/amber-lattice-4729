@@ -91,6 +91,8 @@ final class CrewDayVisitModel {
         if visit.status == "paid", self.visit?.status != "paid" { problem = nil }
         phase = .loaded(visit)
         termsAreOld = false
+        // Somebody else in the home answered meanwhile: a sheet with nothing left to ask closes, and the page says the rest.
+        if sheet?.isAnswered(in: visit) == true { sheet = nil }
         clearUnsure(visit)
         // Another window may have a tap of its own on its way.
         if pending == nil, noted == nil { pending = CrewDayUnsure.kept(for: id) }
