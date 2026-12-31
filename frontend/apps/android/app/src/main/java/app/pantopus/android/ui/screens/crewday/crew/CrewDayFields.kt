@@ -62,6 +62,11 @@ internal fun CrewPane(content: @Composable () -> Unit) = CompositionLocalProvide
 private val DAY = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
 private val CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 
+private val SHORT_DAY = DateTimeFormatter.ofPattern("MMM d", Locale.US)
+
+/** "2027-01-14" as "Jan 14". */
+internal fun shortDay(date: String): String = runCatching { LocalDate.parse(date).format(SHORT_DAY) }.getOrDefault(date)
+
 /** "2027-01-14" as "Thu, Jan 14". */
 internal fun dayWords(date: String): String = runCatching { LocalDate.parse(date).format(DAY) }.getOrDefault("")
 

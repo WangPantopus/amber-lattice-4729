@@ -533,6 +533,7 @@ private fun ThisDay(day: CrewDayDetailDto) {
         day.mix?.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
         SavingsWaiting(day.priceOptions.orEmpty())
     }
+    day.team?.let { CrewDayDayTeam(it) }
 }
 
 @Composable
