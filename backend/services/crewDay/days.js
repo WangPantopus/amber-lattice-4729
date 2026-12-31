@@ -588,29 +588,12 @@ async function announceConfirmed(day, { except = null } = {}) {
   await notices.dayConfirmedForCrew(mine, homes.filter(rules.sure).length).catch(() => {});
 }
 
-/** POST /:id/confirm { homes }: the crew goes ahead before the minimum, at the same prices. `homes`: how many its page said are sure (words.confirmWith). The database counts them again and confirms in one step (crew_day_confirm_early). */
+/** POST /:id/confirm { homes }: the crew goes ahead before the minimum, at the same prices. `homes`: how many its page said are sure; they are counted again as it confirms (./sure.js). */
 async function confirmEarly(dayId, userId, body = {}) {
   const day = await store.getDay(dayId, { kind: 'offer' });
   await requireCrew(day, userId, 'profile.edit');
   if (day.confirmed_at) return day;
-  const homes = body.homes ?? null;
-  if (homes !== null && !(Number.isInteger(homes) && homes >= 0 && homes <= rules.CAPACITY.max)) throw new CrewDayError(400, 'INVALID', 'Refresh this page and try again.', { field: 'homes' });
-  let answer = null;
-  // A home that is being changed this very moment, for example by its bank: asked again shortly, a few times.
-  for (const pause of [0, 150, 400]) {
-    if (pause) await new Promise((next) => { setTimeout(next, pause); }); // eslint-disable-line no-await-in-loop
-    const { data, error } = await supabaseAdmin.rpc('crew_day_confirm_early', { p_day_id: day.id, p_homes: homes }); // eslint-disable-line no-await-in-loop
-    if (error && error.code !== '55P03') throw store.unavailable('confirm', error);
-    answer = data;
-    if (!error) break;
-  }
-  if (answer === 'closed') throw new CrewDayError(409, 'DAY_NOT_OPEN', "This day can't be confirmed now.");
-  if (answer === 'fewer') {
-    const now = require('./sure').sureHomes(day, (await store.bookingsByDay([day.id])).get(String(day.id)));
-    throw new CrewDayError(409, 'HOMES_CHANGED', now.text, { homes: now.homes, fixing: now.fixing });
-  }
-  if (!answer) throw new CrewDayError(409, 'CHANGED', 'This Crew Day just changed. Refresh and try again.');
-  const now = await store.getDay(day.id);
+  const now = await require('./sure').confirm(day, body.homes ?? null);
   await announceConfirmed(now);
   return now;
 }

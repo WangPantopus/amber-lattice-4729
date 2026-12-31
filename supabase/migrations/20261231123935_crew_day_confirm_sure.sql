@@ -1,5 +1,5 @@
 -- Backwards compatible: yes. One new function and nothing else: no table, column, index, trigger or row changes. An older backend
--- never calls it. Deploy before the backend that does.
+-- never calls it, and a newer one counts by itself until it is here (backend/services/crewDay/sure.js).
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
