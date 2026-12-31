@@ -10,6 +10,17 @@ import EventKit
 import EventKitUI
 import SwiftUI
 
+extension CrewDayVisitModel.Sheet {
+    /// What it asks about is gone from the visit.
+    func isAnswered(in visit: CrewDayVisitDTO) -> Bool {
+        switch self {
+        case .reserve: visit.quote == nil
+        case .dates, .dropDates: visit.proposal == nil
+        default: false
+        }
+    }
+}
+
 struct CrewDayVisitSheet: View {
     let sheet: CrewDayVisitModel.Sheet
     let visit: CrewDayVisitDTO
@@ -39,7 +50,7 @@ struct CrewDayVisitSheet: View {
                 CrewDayLeaveSheet(
                     visit: visit,
                     model: model,
-                    leaves: CrewDayEndpoints.newDate(visit: visit.id, proposalId: proposal.id, choice: "cancel")
+                    leaves: CrewDayEndpoints.newDate(visit: visit.id, .init(proposalId: proposal.id, choice: "cancel"))
                 )
             }
         case .anotherDay:
@@ -293,18 +304,21 @@ private struct CrewDayPickDateSheet: View {
                     CrewDayChoice(title: day.dateText, detail: day.windowText, isOn: choice == day.date) { choice = day.date }
                 }
             }
-            if let card = proposal.cardText, !card.isEmpty { CrewDayQuietLine(icon: .creditCard, text: card) }
-            CrewDayProblemNote(text: model.problem)
-            PrimaryButton(title: "Book this date", isLoading: model.busy == "dates", isEnabled: !choice.isEmpty) {
-                await model.run(
-                    "dates",
-                    CrewDayEndpoints.newDate(visit: visit.id, proposalId: proposal.id, choice: choice),
-                    done: "New date saved at the same price."
-                )
-            }
-            .accessibilityIdentifier("crewDay.dates.book")
             CrewDayQuietButton(title: "None of these, cancel free", isBusy: model.busy == "cancel_dates") {
                 model.step(for: "cancel_dates")?()
+            }
+        } dock: {
+            // The sentence can be long: its button stays in sight.
+            let terms = visit.yes?.newDate?[choice]
+            CrewDayDateTerms(text: terms?.text ?? proposal.cardText, model: model) {
+                PrimaryButton(title: "Book this date", isLoading: model.busy == "dates", isEnabled: !choice.isEmpty) {
+                    await model.run(
+                        "dates",
+                        CrewDayEndpoints.newDate(visit: visit.id, .init(proposalId: proposal.id, choice: choice, yes: CrewDayYes(terms))),
+                        done: "New date saved at the same price."
+                    )
+                }
+                .accessibilityIdentifier("crewDay.dates.book")
             }
         }
     }
