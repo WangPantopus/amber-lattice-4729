@@ -176,11 +176,15 @@ private fun Writing(
             if (report.agreed.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                     CrewDayHeading("What was done?", style = smallBold)
-                    report.agreed.forEach { line ->
-                        CrewDayChoice(line in report.ticked, { viewModel.tick(line) }, line, multiple = true)
+                    val words by viewModel.words.collectAsStateWithLifecycle()
+                    report.agreed.forEachIndexed { at, line ->
+                        val shown = words.takeIf { it.size == report.agreed.size }?.get(at) ?: line
+                        CrewDayChoice(line in report.ticked, { viewModel.tick(line) }, shown, multiple = true)
                     }
                 }
             }
+            val more by viewModel.more.collectAsStateWithLifecycle()
+            more.forEach { CrewDayQuiet(it) }
             CrewDayField(
                 label = if (report.agreed.isEmpty()) "Say what you did" else "Note for the household (optional)",
                 value = report.note,
@@ -270,6 +274,7 @@ private fun Waiting(
             (if (unsure) "No answer came back. If it did arrive, it isn't sent twice. " else "The household hasn't received it. ") +
                 when {
                     skipped -> wayInFirst(online)
+                    report.problem != null -> report.problem
                     online -> "We couldn't get through, and keep trying."
                     else -> "It goes by itself once you're online, also if you close the app."
                 },
@@ -334,7 +339,7 @@ private fun ColumnScope.InThisReport(
         CrewDayRows(
             listOfNotNull(
                 report.photos.maxOfOrNull { it.takenAt }?.let { CrewDayRowText("Last photo added", clock(it)) },
-                CrewDayRowText("Received by Pantopus", if (report.posted.isEmpty()) "Not yet" else "Not known yet"),
+                CrewDayRowText("Received by Pantopus", if (report.posted.isEmpty() && !report.tried) "Not yet" else "Not known yet"),
             ),
         )
     }

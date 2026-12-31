@@ -32,6 +32,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
+import app.pantopus.android.ui.screens.crewday.mine.crewDayMore
 import app.pantopus.android.ui.screens.crewday.mine.crewDayWork
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -106,12 +107,16 @@ class CrewDayWithoutSignalViewModel
             viewModelScope.launch { reports.stopWork(home.home(), home.businessId, reason, title, note) }
         }
 
-        /** A late one has only the kind of work to tick, in the app's own words; without one the worker writes what was done. */
+        /** By the codes alone there is only the kind of work to tick, in the app's own words; without one the worker writes what was done. */
         suspend fun beginReport(home: CrewDayMorningHome) {
-            val work = if (home.isLate(Instant.now())) listOfNotNull(crewDayWork(home.service)) else home.agreed
-            reports.begin(home.home(), home.businessId, work)
+            val byCodes = home.isByCodes(Instant.now())
+            val work = if (byCodes) listOfNotNull(crewDayWork(home.service)) else home.agreed
+            reports.begin(home.home(), home.businessId, work, byCodes)
         }
     }
+
+/** The phone knows this home's work only by Pantopus's codes: nobody opened it, or its day is over. */
+internal fun CrewDayMorningHome.isByCodes(now: Instant): Boolean = !opened || isLate(now)
 
 /** The time, for what changes at midnight while a page stays open. */
 internal fun everyHalfMinute(): Flow<Instant> =
@@ -234,8 +239,9 @@ private fun HomeSteps(
     onStop: () -> Unit,
     onReport: (() -> Unit)?,
 ) {
-    val which = listOfNotNull(home.label, home.details, "yesterday".takeIf { late })
+    val which = listOfNotNull(home.n?.takeIf { home.opened }?.let { "Stop $it" }, home.label, home.details, "yesterday".takeIf { late })
     CrewDayHeading(which.filter(String::isNotBlank).joinToString(", "), style = smallBold)
+    if (late || !home.opened) (listOfNotNull(crewDayWork(home.service)) + crewDayMore(home.more)).forEach { CrewDayQuiet(it) }
     if (!late) {
         CrewDayButton(
             if (home.started) "Stop work" else "Report a problem",
