@@ -289,6 +289,8 @@ async function move({ booking, day, to, consent, card_ok: cardOk = null, who }) 
   // Which attempt of its card was read has to be known: a missing one is never taken for none.
   if (!Number.isInteger(booking.hold_attempts)) throw CHANGED();
   if (!(await bankIsKnown(booking))) throw UNSURE();
+  // Last, and also where that day was insured when it opened: a policy can end meanwhile. The home reads that the day isn't possible, never why.
+  await require('./insured').mustStillReach(there, there.service_date, 'Your visit stays as it is.');
   await writeYes(booking, day, there, who, shown);
 
   const { data: answer, error } = await supabaseAdmin.rpc('crew_day_booking_move', { p_booking: booking.id, p_updated_at: booking.updated_at, p_hold_attempts: booking.hold_attempts, p_to: there.id, p_proposal: takenAlong(booking, shown.hold) });
