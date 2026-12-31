@@ -857,7 +857,8 @@ async function useCard(given, day, card, { checked = false, agreed = true } = {}
   let booking = given;
   if (claimLive(booking.hold_claimed_at) || claimLive(booking.charge_claimed_at)) throw busyNow();
   // Lost, and nobody has seen it yet: found now, so that this card can take its place at once.
-  if (rules.ON_ROUTE.includes(booking.status) && (await heldByNothing([booking])).length) booking = await correctHold(booking);
+  if (rules.ON_ROUTE.includes(booking.status) && (await heldByNothing([booking])).length) booking = await correctHold(booking, { asRead: true });
+  if (!booking) throw busyNow();
   // An earlier hold was lost, and its bank hasn't said that nothing stands or was taken: it is asked once more, and before that no other card is.
   if (booking.proposal?.letting_go?.lost || booking.proposal?.late_holds) {
     const free = await letGoForSure(booking);
@@ -1348,10 +1349,12 @@ async function endedInvoices(ids, { paid }) {
   if (error) throw store.unavailable('held_by_nothing', error);
   return new Set(data.filter((i) => (i.status === 'paid' ? paid : i.status === 'void' || !i.payment || OVER.includes(i.payment.payment_status))).map((i) => i.id));
 }
-async function correctHold(booking) {
+async function correctHold(booking, { asRead = false } = {}) {
   logger.error('crewDay.placed_without_hold', { bookingId: booking.id, invoiceId: booking.invoice_id });
   const apart = heldApart(booking).map((hold) => hold.invoice_id);
-  return endLost(booking, { all: apart.length > 0 && (await endedInvoices(apart, { paid: true })).size > 0 });
+  const all = apart.length > 0 && (await endedInvoices(apart, { paid: true })).size > 0;
+  // `asRead`: null where somebody else has written the visit since, so that whoever asks never goes on with a row that isn't theirs.
+  return asRead ? (await letGoForSure(booking, { lost: true, all }))?.booking || null : endLost(booking, { all });
 }
 
 /** Every ten minutes: homes whose visit is near enough (rules.holdHours) have their card held, on days that go ahead or are decided by it. The soonest first. */
