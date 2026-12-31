@@ -18,6 +18,7 @@
 const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const calendars = require('./calendars');
 const teams = require('./teams');
 const logger = require('../../utils/logger');
 const rules = require('./rules');
@@ -32,7 +33,6 @@ const paidRoutes = require('./paidRoutes');
 const publicly = require('./publicly');
 const pool = require('./pool');
 const pilot = require('./pilot');
-const calendars = require('./calendars');
 
 const { CrewDayError } = rules;
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
