@@ -97,6 +97,8 @@ There is no switch: once merged and released it is available, and it does nothin
    the visit has another card, attempt or sum by then, before a bank is asked.
    "Held" and "paid" are only said of a tap's own bill, never of one that another card has. And a charge begins only on the
    visit that was meant: its card, sum and bill, with no card, hold or charge begun since.
+   A yes to a date is such a tap too, picked or named by the crew, since it can hold the card at once. A visit moves and
+   gives up the hold of its old date in one write, so a server that stops in between leaves none behind.
 
 ## What every app must do
 

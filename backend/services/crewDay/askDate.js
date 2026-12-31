@@ -137,12 +137,12 @@ async function clash(day, to) {
 }
 
 /** Moves the visit, or says why it couldn't: { moved } or { failure }. */
-async function move(booking, day, to, side, note = askOf(booking).crew_note || null, terms = askOf(booking).terms) {
+async function move(booking, day, to, side, note = askOf(booking).crew_note || null, terms = askOf(booking).terms, covered = null) {
   await require('./paidRoutes').mustNotBeStopped(side);
   const proposal = withAsk(booking, { state: 'answered', terms, offer: to, crew_note: note, closed_at: nowIso() });
   const from = { date: booking.service_date, window_start: booking.window_start, window_end: booking.window_end };
   const { booking: moved, failure } = await money.moveVisit(booking, day, { service_date: to.date, window_start: to.window_start, window_end: to.window_end, proposal, new_date_choice: null, eta_start: null, eta_end: null,
-    gate_ready_at: null, reminder_sent_at: null, route_position: null }, { agreed: terms });
+    gate_ready_at: null, reminder_sent_at: null, route_position: null }, { agreed: terms, covered });
   if (failure === 'bank') {
     if (moving(booking)) return { failure };
     // Agreed, and not moved yet. Until the evening before the visit it has, or two hours before the new time, whichever comes first.
@@ -279,13 +279,14 @@ async function finishMoves() {
         result.moves_ended += 1;
         continue; // eslint-disable-line no-continue
       }
-      const { failure } = await move(booking, day, to, side, note);
+      // Its home said yes before its bank was asked, perhaps a day ago: does that yes still cover the sum, the card and the date?
+      const { failure } = await move(booking, day, to, side, note, undefined, (now) => !asksAgain(now, day, to));
       if (!failure) result.moves_finished += 1;
       else if (['bank', 'busy'].includes(failure)) result.moves_waiting += 1;
       else {
-        // Its card was refused for the new time. It is asked once, not at every run: the home gives another card, or keeps its visit as it is.
+        // Its card was refused for the new time, or its yes is too old by now. It is asked once, not at every run: the home says yes anew, with this card or another, or keeps its visit as it is.
         const now = await bookings().loadBooking(booking.id);
-        if (moving(now) && DateTime.now() < lastMoment(now, day)) await offer(now, day, to, { why: 'card', note });
+        if (moving(now) && DateTime.now() < lastMoment(now, day)) await offer(now, day, to, { why: failure === 'yes' ? asksAgain(now, day, to) || 'changed' : 'card', note });
         else if (moving(now)) await endWaiting(now, day);
         result.moves_ended += 1;
       }
