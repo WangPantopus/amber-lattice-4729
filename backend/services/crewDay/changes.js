@@ -133,6 +133,7 @@ async function proposeDates(dayId, userId, body = {}) {
     const [clash] = await days().rainClashes(day, dates[0]);
     if (clash) throw new CrewDayError(409, 'RAIN_DATE_TAKEN', `You're busy ${rules.formatDay(rain.date)}, ${clash.time_text}. ${bound ? 'Free that time first, or offer each home another day.' : 'Pick another time.'}`);
   }
+  await require('./oneRoute').mustBeFree(day, day.assigned_user_ids, { dates });
   const proposal = proposalOf(day, dates, body, 'rain');
   // A home that has another date by its own wish isn't in this rain, nor in the pilot one that took the rain date. A day from before
   // may move again: its homes go with it from wherever the last rain put them.
@@ -154,6 +155,7 @@ async function proposeForHome(bookingId, userId, body = {}) {
   const dates = parseDates(day, body, 1);
   dates.forEach((to, i) => pilot.mustFit(day, to, { field: `dates.${i}.date` }));
   if (pilot.binds(day)) for (const to of dates) await require('./duty').mayMove(day, to.date); // eslint-disable-line no-await-in-loop -- three at most
+  await require('./oneRoute').mustBeFree(day, day.assigned_user_ids, { dates });
   const moved = await offerHome(day, booking, proposalOf(day, dates, body, reason));
   if (!moved) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
   return moved;
