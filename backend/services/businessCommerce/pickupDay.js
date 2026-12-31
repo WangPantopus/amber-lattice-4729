@@ -101,7 +101,7 @@ async function read(businessUserId, asked = null) {
   const rows = orders.length === 0 ? [] : [
     line('Picked up', orderCount(count.picked_up), { strong: true }),
     ...(known.size ? [line('Came back since', `${num(back)} of ${plural(known.size, 'customer')}`, { strong: true, sub: 'Picked up from you again on a later day' })] : []),
-    ...some('Can’t tell if they came back', unknown, 'Ordered without an account'),
+    ...some('Can’t tell if they came back', unknown, 'No account with the order, or it is gone'),
     ...some('Still to be picked up', count.open),
     ...some('Closed after a day', count.nobody_said, 'Nobody marked it as picked up'),
     ...some('Not picked up', count.no_show),
@@ -111,7 +111,7 @@ async function read(businessUserId, asked = null) {
   if (rows.length) {
     note = `Only orders made on Pantopus are here.${known.size > back && day >= DateTime.fromISO(today).minus({ days: 28 }).toISODate() ? ' More people may still come back.' : ''}`;
   }
-  return { version: 1, day, today, title: DateTime.fromISO(day, { locale: 'en-US' }).toFormat('cccc, LLL d'), rows, note };
+  return { version: 1, day, today, title: DateTime.fromISO(day, { locale: 'en-US' }).toFormat(`cccc, LLLL d${day.slice(0, 4) === today.slice(0, 4) ? '' : ', yyyy'}`), rows, note };
 }
 
 module.exports = { read };
