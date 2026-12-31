@@ -200,7 +200,12 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     } catch (error) {
       const gone = who ? goneLink(error) : null;
       if (gone && gone.why !== 'unknown') { onGone?.(gone); return false; }
-      if (pays) { await notPaid(error, pays.about === 'date'); return false; }
+      if (pays) {
+        await notPaid(error, pays.about === 'date');
+        // Its end is known and nothing new may be tapped yet, or the visit couldn't be read: the page says so where the sheet was.
+        if (pays.about === 'date' && doubt.current) setSheet(null);
+        return false;
+      }
       setProblem(key === 'report' ? notPaused(error) : apiError(error).message);
       // The terms of a date are others by now: nothing is agreed to before they were read.
       if (/^(date_ask|date_yes|dates)$/.test(key) && ['QUOTE_CHANGED', 'REVIEW_PAYMENT', 'HOLD_CHANGING'].includes(String(apiError(error).code))) { await reread(); return false; }
@@ -212,7 +217,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const reread = async () => {
     try { setVisit((await crewDays.readVisit(id, who)).booking); setUnread(false); return true; } catch { setUnread(true); return false; }
   };
-  const readAgain = unread ? <ReadAgain busy={busy === 'reread'} onRead={() => { if (busy) return; setBusy('reread'); setProblem(''); void reread().then((read) => { if (!read) toast.error("We couldn't read your visit. Please try again."); setBusy(''); }); }} /> : undefined;
+  const mustRead = unread ? <ReadAgain busy={busy === 'reread'} onRead={() => { if (busy) return; setBusy('reread'); setProblem(''); void reread().then((read) => { if (!read) toast.error("We couldn't read your visit. Please try again."); setBusy(''); }); }} /> : undefined;
   // Said beside the box itself: whoever unticks it has to see that it wasn't kept.
   const [unheard, setUnheard] = useState('');
   const hear = async (on: boolean) => {
@@ -584,7 +589,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
               </div>
               <p className="text-[0.8125rem] leading-5 text-app-text-secondary">Saying nothing never counts as a yes.</p></>}
             </div></Card>}
-            {dateAsk && <AnotherDayAsked ask={dateAsk} cardText={(dateAsk.state === 'offered' && dateTerms ? dateTerms.text : dateAsk.card?.text) ?? null} waits={unsure !== null} readAgain={dateAsk.state === 'offered' ? readAgain : undefined} busy={busy} problem={!sheet && answeredAsk === dateAsk.id ? problem : ''} onPress={pressDate} onCard={otherCard} />}
+            {dateAsk && <AnotherDayAsked ask={dateAsk} cardText={(dateAsk.state === 'offered' && dateTerms ? dateTerms.text : dateAsk.card?.text) ?? null} waits={unsure !== null} readAgain={dateAsk.state === 'offered' ? mustRead : undefined} busy={busy} problem={!sheet && answeredAsk === dateAsk.id ? problem : ''} onPress={pressDate} onCard={otherCard} />}
             {asked.map((ask) => <AskedOfHome key={ask.id} ask={ask} had={visit.request?.photos ?? []} busy={busy} problem={!sheet && answeredAsk === ask.id ? problem : ''} onTakeOut={(paths, covered) => { setAnsweredAsk(ask.id); return run('photos', () => crewDays.setPhotos(id, paths, who, covered), covered ? 'Covered, for the crew too.' : 'Removed, for the crew too.'); }} upload={(file) => crewDays.uploadVisitPhoto(id, file, 'request', who)} forget={(path) => crewDays.leaveOutVisitPhoto(id, path, who)} onAnswer={(key, paths) => answerAsk(ask, key, paths)} />)}
             {!answering && main.length > 0 && <div className="space-y-2.5">{buttons(main)}</div>}
             <VisitByItself visit={visit} />
@@ -699,15 +704,15 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
         </form>
       </BottomSheet>
       <BottomSheet open={sheet === 'another_day' && Boolean(visit.can_ask_date)} onClose={() => { setProblem(''); setSheet(null); }} title="Ask for another day" tall>
-        {visit.can_ask_date && <AskForAnotherDay can={visit.can_ask_date} cardText={dateTerms?.text ?? visit.can_ask_date.card_text} readAgain={readAgain} crewName={crewName} typed={wished.current} busy={busy === 'date_ask'} problem={problem} onEdit={() => setProblem('')} onAsk={(dates, words) => { const shown = visit.can_ask_date!; void run('date_ask', () => crewDays.askDate(id, { dates, ...(words ? { note: words } : {}), ...(dateTerms ? { yes: yesTo(dateTerms) } : { card_ok: { total_cents: shown.total_cents, card_last4: shown.card_last4 } }) }, who).then((r) => { wished.current = {}; return r; }), 'Asked. Your visit stays until they agree.'); }} />}
+        {visit.can_ask_date && <AskForAnotherDay can={visit.can_ask_date} cardText={dateTerms?.text ?? visit.can_ask_date.card_text} readAgain={mustRead} crewName={crewName} typed={wished.current} busy={busy === 'date_ask'} problem={problem} onEdit={() => setProblem('')} onAsk={(dates, words) => { const shown = visit.can_ask_date!; void run('date_ask', () => crewDays.askDate(id, { dates, ...(words ? { note: words } : {}), ...(dateTerms ? { yes: yesTo(dateTerms) } : { card_ok: { total_cents: shown.total_cents, card_last4: shown.card_last4 } }) }, who).then((r) => { wished.current = {}; return r; }), 'Asked. Your visit stays until they agree.'); }} />}
       </BottomSheet>
       <BottomSheet open={sheet === 'dates' && Boolean(visit.proposal)} onClose={() => setSheet(null)} title="Pick a date" subhead={visit.proposal ? `Same ${dollars(agreement?.total_cents ?? 0)}. Answer by ${visit.proposal.deadline_text}.` : undefined}>
         {visit.proposal && (
           <div className="space-y-3 pb-4">
             {visit.proposal.dates.map((d) => <Choice key={d.date} name="crew-day-date" checked={choice === d.date} onChange={() => { setChoice(d.date); setProblem(''); }} title={d.date_text} detail={d.window_text} />)}
-            {!readAgain && (pickTerms || visit.proposal.card_text) && <p aria-live="polite" className="text-sm font-medium leading-5 text-app-text">{pickTerms?.text ?? visit.proposal.card_text}</p>}
             <Problem>{problem}</Problem>
-            {readAgain ?? <button type="button" className={primaryButton} disabled={Boolean(busy) || !picked} onClick={() => void run('dates', (tryId) => crewDays.pickDate(id, visit.proposal!.id, picked, who, pickTerms ? yesTo(pickTerms) : undefined, tryId), 'New date saved at the same price.', visit.tries?.includes('new-date') ? { way: 'new-date', about: 'date' } : undefined)}><Busy on={busy === 'dates'}>Book this date</Busy></button>}
+            {!mustRead && (pickTerms || visit.proposal.card_text) && <p aria-live="polite" className="text-sm font-medium leading-5 text-app-text">{pickTerms?.text ?? visit.proposal.card_text}</p>}
+            {mustRead ?? <button type="button" className={primaryButton} disabled={Boolean(busy) || !picked} onClick={() => void run('dates', (tryId) => crewDays.pickDate(id, visit.proposal!.id, picked, who, pickTerms ? yesTo(pickTerms) : undefined, tryId), 'New date saved at the same price.', visit.tries?.includes('new-date') ? { way: 'new-date', about: 'date' } : undefined)}><Busy on={busy === 'dates'}>Book this date</Busy></button>}
             <button type="button" className={`${quietButton} w-full`} disabled={Boolean(busy)} onClick={doing.cancel_dates}>None of these, cancel free</button>
           </div>
         )}
