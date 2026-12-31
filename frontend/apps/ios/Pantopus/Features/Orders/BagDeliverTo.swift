@@ -79,10 +79,18 @@ struct BagDeliverTo: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// "For Ada Moss, 360 555 0100. Blue door, ring twice".
+    /// "For Ada Moss, (360) 555-0100. Blue door, ring twice".
     private var forWhom: String {
-        let who = [delivery.recipient, delivery.words(.phone)].compactMap(\.self).joined(separator: ", ")
+        let who = [delivery.recipient, delivery.words(.phone).map(Self.phone)].compactMap(\.self).joined(separator: ", ")
         return "For \(who)" + (delivery.words(.wayIn).map { ". \($0)" } ?? "")
+    }
+
+    /// "3605550100" as "(360) 555-0100"; what isn't a number of ten digits as it was typed.
+    static func phone(_ typed: String) -> String {
+        let digits = typed.filter(\.isNumber)
+        let own = digits.count == 11 && digits.hasPrefix("1") ? String(digits.dropFirst()) : digits
+        guard own.count == 10, digits.count == 11 || !typed.hasPrefix("+") else { return typed }
+        return "(\(own.prefix(3))) \(own.dropFirst(3).prefix(3))-\(own.suffix(4))"
     }
 
     private var homes: some View {

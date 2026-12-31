@@ -356,7 +356,7 @@ async function offer(businessUserId, itemId, sent, { actorId = null, nowMs = Dat
       before: goesOn ? now.before || [] : past.slice(0, MOST_BEFORE),
     };
     const change = {
-      details: { ...details, batch },
+      details: { ...details, batch, ...(offers ? { counted_at: new Date(nowMs).toISOString() } : {}) },
       ...(offers ? { status: 'active', is_orderable: true, track_inventory: true, stock_quantity: left, in_stock: left > 0 } : {}),
       // Sold where it is picked up, also when the shop opens another place later.
       available_at_location_ids: [place.id],
@@ -407,9 +407,9 @@ const read = async (businessUserId, itemId) => answerFor(await readItem(business
 const audited = (item, actorUserId, action, metadata = {}) => Promise.resolve()
   .then(() => require('../businessActing').audit({ businessUserId: item.business_user_id, actorUserId, action, targetType: TABLE, targetId: item.id, metadata })).catch(() => null);
 
-const OWN = ['batch', 'batch_past'];
+const OWN = ['batch', 'batch_past', 'counted_at', 'count_since'];
 
-/** An item's `details` about to be written, with its batch as `stored` has it: none that was sent, and never without the one it has. */
+/** An item's `details` about to be written, with its batch and the time of its count as `stored` has them: none that was sent, and never without what it has. */
 const ownDetails = (details, stored) => ({
   ...Object.fromEntries(Object.entries(details || {}).filter(([key]) => !OWN.includes(key))),
   ...Object.fromEntries(OWN.filter((key) => stored?.[key]).map((key) => [key, stored[key]])),

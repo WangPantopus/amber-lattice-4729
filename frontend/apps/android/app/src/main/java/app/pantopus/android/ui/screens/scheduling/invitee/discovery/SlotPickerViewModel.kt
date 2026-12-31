@@ -79,12 +79,14 @@ class SlotPickerViewModel
             opened = false
             args = pickerArgs
             tzId = pickerArgs.placeTimezone?.takeIf { place -> runCatching { ZoneId.of(place) }.isSuccess } ?: pickerArgs.detectedTimezone
-            visibleMonth = YearMonth.now(zone())
-            selectedDay = null
+            val preferred = pickerArgs.preferredDay
+            visibleMonth = preferred?.let { YearMonth.from(it) } ?: YearMonth.now(zone())
+            selectedDay = preferred?.dayOfMonth
             selectedSlotStart = null
             hosts = emptyList()
             selectedHostId = null
-            if (args.opening != null) monthSlots = emptyList()
+            monthSlots = emptyList()
+            takenSlotStart = null
             val wanted = pickerArgs.wantedStart?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
             // A time already gone, or further off than anybody books, is no time to look up: this month as usual.
             val now = Instant.now()
@@ -242,6 +244,11 @@ class SlotPickerViewModel
                 }
         }
 
+        private fun keepPreferredDay(): Boolean {
+            val day = args.preferredDay ?: return false
+            return tzId == args.placeTimezone && visibleMonth == YearMonth.from(day) && selectedDay == day.dayOfMonth
+        }
+
         private fun fetchMonth() {
             fetchJob?.cancel()
             fetchJob =
@@ -257,6 +264,7 @@ class SlotPickerViewModel
                     }
                     selectedDay =
                         when {
+                            keepPreferredDay() -> selectedDay
                             selectedDay != null && selectedDay in available -> selectedDay
                             available.isNotEmpty() -> available.min()
                             else -> null

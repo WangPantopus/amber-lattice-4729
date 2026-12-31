@@ -193,7 +193,14 @@ async function writeCount(itemId, { counted, inStock, now, extra = {} }) {
     if (!row) return false;
     const left = Math.max(0, counted - ((await heldPieces([itemId])).get(itemId) || 0));
     const next = { track_inventory: true, stock_quantity: left, in_stock: inStock && left > 0 };
-    if (Object.keys(next).every((key) => row[key] === next[key])) return false;
+    if (Object.keys(next).every((key) => row[key] === next[key])) {
+      // The same count, said again now.
+      if (extra.last_synced_at) {
+        const { error: stampError } = await supabaseAdmin.from('BusinessCatalogItem').update({ last_synced_at: extra.last_synced_at }).eq('id', itemId);
+        if (stampError) throw new Error(stampError.message);
+      }
+      return false;
+    }
     const { data: saved, error: writeError } = await supabaseAdmin.from('BusinessCatalogItem').update({ ...next, ...extra, updated_at: now })
       .eq('id', itemId).eq('updated_at', row.updated_at).select('id');
     if (writeError) throw new Error(writeError.message);
@@ -281,6 +288,8 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
   const syncCatalog = settings.sync_catalog !== false;
   const syncInventory = settings.sync_inventory !== false;
   const knows = { modifiers: true, stock: true, ...snapshot.knows };
+  // A register at one of several places: what it brings is sold there alone (registerPlace.js, which also moves what is here already).
+  const soldAt = settings.place ? { available_at_location_ids: [settings.place] } : {};
   const now = new Date().toISOString();
   const incoming = new Map();
   // More items than one run writes: what was cut off is not "removed at the provider".
@@ -322,7 +331,7 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
       adopted.add(row.id);
       updated += 1;
       const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({
-        external_provider: provider, external_id: item.external_id, external_variation_id: item.external_variation_id, updated_at: now,
+        external_provider: provider, external_id: item.external_id, external_variation_id: item.external_variation_id, ...soldAt, updated_at: now,
       }).eq('id', row.id).is('external_provider', null);
       if (error) throw new Error(error.message);
       // From here it is an item this provider owns: the pass below brings its price, stock and the rest in line.
@@ -357,7 +366,7 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
         status: 'active', sort_order: order, image_url: imageUrl,
         // Set once, here: something sold over a counter at a fixed price can be ordered for pickup.
         is_orderable: ORDERABLE_KINDS.has(item.kind) && Number.isInteger(item.price_cents) && item.price_cents >= 100,
-        fulfillment_modes: ['pickup'],
+        fulfillment_modes: ['pickup'], ...soldAt,
         modifiers: item.modifiers, track_inventory: item.track_inventory, stock_quantity: item.stock_quantity, in_stock: item.in_stock,
         external_provider: provider, external_id: item.external_id, external_variation_id: item.external_variation_id,
         external_version: item.external_version, last_synced_at: now,
@@ -452,6 +461,14 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
       .eq('business_user_id', businessUserId).eq('external_provider', provider).neq('status', 'archived');
     if (error) throw new Error(error.message);
   }
+  // Of a part of it (some items, or the first of very many): only those were looked at. A count nobody renews is called old (storefront.oldCount).
+  if (!everything && knows.stock) {
+    const seen = [...incoming.keys()].filter((key) => have.has(key)).map((key) => have.get(key).id);
+    for (let i = 0; i < seen.length; i += 100) {
+      const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ last_synced_at: now }).in('id', seen.slice(i, i + 100)).neq('status', 'archived');
+      if (error) throw new Error(error.message);
+    }
+  }
 
   // Removed at the provider: archived here.
   if (syncCatalog) {
@@ -543,4 +560,4 @@ async function detachItems({ businessUserId, provider, keepItems = true }) {
   if (categoryError) throw new Error(categoryError.message);
 }
 
-module.exports = { applySnapshot, applyStock, syncedCount, detachItems, cleanItem, cleanModifiers };
+module.exports = { applySnapshot, applyStock, syncedCount, detachItems, followBookings, cleanItem, cleanModifiers };

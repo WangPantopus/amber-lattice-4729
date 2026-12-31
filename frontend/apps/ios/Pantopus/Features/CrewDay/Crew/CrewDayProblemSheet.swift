@@ -112,8 +112,7 @@ struct CrewDayProblemSheet: View {
     }
 
     private var reasons: [CrewDayStopReason] {
-        guard let place else { return [] }
-        return CrewDayStopReason.allCases.filter { $0.isEarly || place.isStarted }
+        place?.reasons ?? []
     }
 
     var body: some View {

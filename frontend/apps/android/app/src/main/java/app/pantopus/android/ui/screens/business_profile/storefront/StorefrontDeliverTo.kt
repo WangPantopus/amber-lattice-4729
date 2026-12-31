@@ -201,12 +201,21 @@ private fun Chosen(
     }
 }
 
-/** "For Ada Moss, 360 555 0100. Blue door, ring twice". */
+/** "For Ada Moss, (360) 555-0100. Blue door, ring twice". */
 private val BagDeliveryUi.forWhom: String
     get() {
-        val who = listOfNotNull(recipient, words(AddressField.Phone)).joinToString(", ")
+        val who = listOfNotNull(recipient, words(AddressField.Phone)?.let(::phoneWords)).joinToString(", ")
         return "For $who" + words(AddressField.WayIn)?.let { ". $it" }.orEmpty()
     }
+
+/** "3605550100" as "(360) 555-0100"; what isn't a number of ten digits as it was typed. */
+internal fun phoneWords(typed: String): String {
+    val digits = typed.filter(Char::isDigit)
+    val whole = digits.length == US_DIGITS + 1 && digits.startsWith("1")
+    val own = if (whole) digits.drop(1) else digits
+    if (own.length != US_DIGITS || (typed.startsWith("+") && !whole)) return typed
+    return "(${own.take(AREA)}) ${own.drop(AREA).take(AREA)}-${own.drop(2 * AREA)}"
+}
 
 // ---- who it is for ----
 
@@ -371,3 +380,5 @@ private fun Times(
 }
 
 private const val TIMES_AT_ONCE = 4
+private const val US_DIGITS = 10
+private const val AREA = 3

@@ -68,7 +68,9 @@ final class CrewDayHomeModel {
     func load() async {
         guard busy == nil else { return }
         do {
-            let answer: CrewDayHomeAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.read(home: homeId))
+            let answer: CrewDayHomeAnswer = try await CrewDayReports.shared.current {
+                try await APIClient.shared.request(CrewDayCrewEndpoints.read(home: homeId))
+            }
             guard busy == nil else { return }
             CrewDayReports.shared.heard(manager: answer.home.home.managerPhone, dayId: answer.home.day.id)
             let before = page?.home.state
@@ -82,7 +84,7 @@ final class CrewDayHomeModel {
             return
         } catch {
             switch error as? APIError {
-            case .forbidden, .notFound: CrewDayReports.shared.closeAddresses(ofHome: homeId)
+            case .forbidden, .notFound: CrewDayReports.shared.lost(home: homeId)
             default: break
             }
             phase = .after(error, showing: phase)
