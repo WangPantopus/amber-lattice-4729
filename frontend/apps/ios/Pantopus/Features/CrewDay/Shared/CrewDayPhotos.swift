@@ -355,11 +355,18 @@ struct CrewDayPhotoPicker: View {
     }
 }
 
+/// Which photos of a sent report can be taken out of it, and what asks first.
+struct CrewDayPhotoTakeOut {
+    let paths: Set<String>
+    let ask: @MainActor (CrewDayPhotoDTO) -> Void
+}
+
 /// Photos already there. The first one fills the width where `leads` (the finished work); a tap opens them large.
 struct CrewDayPhotoGrid: View {
     let photos: [CrewDayPhotoDTO]
     let label: String
     var leads = false
+    var takeOut: CrewDayPhotoTakeOut?
     @State private var opened: CrewDayPhotoDTO?
 
     var body: some View {
@@ -404,5 +411,21 @@ struct CrewDayPhotoGrid: View {
         .buttonStyle(.plain)
         .accessibilityLabel("\(label) \((photos.firstIndex(of: photo) ?? 0) + 1) of \(photos.count)")
         .accessibilityHint("Opens it large")
+        .overlay(alignment: .topTrailing) {
+            if let takeOut, takeOut.paths.contains(photo.path) { takeOutButton(photo, takeOut) }
+        }
+    }
+
+    private func takeOutButton(_ photo: CrewDayPhotoDTO, _ takeOut: CrewDayPhotoTakeOut) -> some View {
+        Button { takeOut.ask(photo) } label: {
+            Icon(.eyeOff, size: 14, strokeWidth: 2.4, color: Theme.Color.appTextInverse)
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(Theme.Color.appText.opacity(0.75)).environment(\.colorScheme, .light))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Take photo \((photos.firstIndex(of: photo) ?? 0) + 1) out of the report")
+        .accessibilityIdentifier("crewDay.photo.takeOut")
     }
 }

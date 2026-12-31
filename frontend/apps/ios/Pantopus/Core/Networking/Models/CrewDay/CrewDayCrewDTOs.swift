@@ -301,6 +301,7 @@ struct CrewDayHomePageDTO: Decodable, Hashable, Identifiable {
     @KeptList var thread: [CrewDayThreadItemDTO]
     @KeptList var requestPhotos: [CrewDayPhotoDTO]
     @KeptList var photos: [CrewDayPhotoDTO]
+    @KeptPart var photoOut: CrewDayPhotoOutDTO?
     @KeptPart var summary: String?
     @KeptList var problemPhotos: [CrewDayPhotoDTO]
     @KeptPart var netCents: Int?
@@ -316,6 +317,7 @@ struct CrewDayHomePageDTO: Decodable, Hashable, Identifiable {
         case day, thread, photos, summary, included, asks
         case requestPhotos = "request_photos"
         case problemPhotos = "problem_photos"
+        case photoOut = "photo_out"
         case netCents = "net_cents"
         case canMessage = "can_message"
     }
@@ -327,6 +329,7 @@ struct CrewDayHomePageDTO: Decodable, Hashable, Identifiable {
         _thread = try container.decode(KeptList<CrewDayThreadItemDTO>.self, forKey: .thread)
         _requestPhotos = try container.decode(KeptList<CrewDayPhotoDTO>.self, forKey: .requestPhotos)
         _photos = try container.decode(KeptList<CrewDayPhotoDTO>.self, forKey: .photos)
+        _photoOut = try container.decode(KeptPart<CrewDayPhotoOutDTO>.self, forKey: .photoOut)
         _summary = try container.decode(KeptPart<String>.self, forKey: .summary)
         _problemPhotos = try container.decode(KeptList<CrewDayPhotoDTO>.self, forKey: .problemPhotos)
         _netCents = try container.decode(KeptPart<Int>.self, forKey: .netCents)
