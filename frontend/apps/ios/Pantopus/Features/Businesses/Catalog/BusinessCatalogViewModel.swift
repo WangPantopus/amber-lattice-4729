@@ -21,6 +21,8 @@ import Observation
 @Observable
 public final class BusinessCatalogViewModel {
     public private(set) var mutationError: String?
+    /// The item's count as it is now, where a save was refused because it had moved.
+    private(set) var countNow: CatalogCountNow?
     /// Render state.
     public private(set) var state: BusinessCatalogState = .loading
 
@@ -177,15 +179,21 @@ public final class BusinessCatalogViewModel {
             toast = ToastMessage(text: draft.validationError ?? "Check the item details.", kind: .error)
             return false
         }
+        countNow = nil
         return await mutate(successText: "Item saved") {
-            _ = try await self.client.request(
-                BusinessCatalogEndpoints.updateItem(
-                    businessId: self.businessId,
-                    itemId: id,
-                    body: draft.asRequest()
-                ),
-                as: BusinessCatalogItemEnvelope.self
-            )
+            do {
+                _ = try await self.client.request(
+                    BusinessCatalogEndpoints.updateItem(
+                        businessId: self.businessId,
+                        itemId: id,
+                        body: draft.asRequest()
+                    ),
+                    as: BusinessCatalogItemEnvelope.self
+                )
+            } catch let error as APIError {
+                self.countNow = CatalogCountNow(itemId: id, refusedWith: error)
+                throw error
+            }
         }
     }
 

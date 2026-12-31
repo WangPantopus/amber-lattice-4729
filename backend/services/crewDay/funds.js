@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Money that was put aside before it is promised: a crew's season credits and a sponsor's (docs/product/crew-day/README.md). ./seasonPlan.js and
+ * Money that was put aside before it is promised: a crew's season credits and a sponsor's (docs/product/crew-day/credits-and-ways-to-pay.md). ./seasonPlan.js and
  * ./sponsors.js set a fund up; everything a home, a crew and the clock have to do with one is here.
  *
  *  - A place is offered only when its money is in the fund and set aside. The database refuses what isn't there.

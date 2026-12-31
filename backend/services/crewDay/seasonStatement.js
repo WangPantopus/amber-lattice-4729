@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * A crew's statement over one paid month of its plan, and the same as a file for accounting (docs/product/crew-day/README.md).
+ * A crew's statement over one paid month of its plan, and the same as a file for accounting (docs/product/crew-day/credits-and-ways-to-pay.md).
  *
  *  - Every movement of a visit stands on the date it happened: paid in one month and given back in the next, it is in both. So a month that is
  *    over stays as it was, and months without a gap are together what the days' own statements say (./statement.js). Only money of the plan

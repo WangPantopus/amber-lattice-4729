@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Apple Pay and Google Pay on a Crew Day's card form (docs/product/crew-day/README.md).
+ * Apple Pay and Google Pay on a Crew Day's card form (docs/product/crew-day/credits-and-ways-to-pay.md).
  *
  *  - A wallet is a card with another way in: held, charged, refused and refunded like one, by the code that does it for every card.
  *  - What a wallet may be used for differs. `now`: its card is held while the home looks on. `later`: it is saved and held days afterwards, without the home.

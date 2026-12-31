@@ -70,12 +70,28 @@ function returnVisit(day, body) {
   return { date, window_start: start, window_end: end };
 }
 
+/**
+ * Whether the day's own hours are free again: it is under way and nobody but `booking` is left on its route, as its board says it (words.crewDay).
+ * Until then its hours belong to the homes still to come.
+ */
+async function routeIsOver(day, booking) {
+  if (day.status !== 'in_progress') return false;
+  const rows = (await store.bookingsByDay([day.id])).get(String(day.id)) || [];
+  return !rows.some((b) => b.id !== booking.id && b.service_date === day.service_date && rules.ON_ROUTE.includes(b.status) && !b.missed_at);
+}
+
 /** A crew that may work and is free then. */
-async function mustBeAble(day, to) {
+async function mustBeAble(day, booking, to) {
   if (!require('./pilot').binds(day)) return;
   if (!(await store.readiness(day.business_user_id)).ready) throw refuse('BUSINESS_NOT_READY', 'Your business can\'t take visits right now. Check its documents and payouts first, or offer a lower price.');
   const { jobs } = await days.jobsFor(day.business_user_id, to.date, day.timezone);
-  const clash = jobs.find((job) => job.start < to.window_end && job.end > to.window_start);
+  const during = (job) => job.start < to.window_end && job.end > to.window_start;
+  let clash = jobs.find(during);
+  if (jobs.some((job) => job.id === day.id && during(job)) && await routeIsOver(day, booking)) {
+    // Its hours are free, but not the other jobs the crew noted within them.
+    const noted = (day.busy || []).map((job) => ({ start: rules.hhmm(job.start), end: rules.hhmm(job.end) })).map((job) => ({ ...job, time_text: rules.formatWindow(job.start, job.end) }));
+    clash = [...jobs.filter((job) => job.id !== day.id), ...noted].find(during);
+  }
   if (clash) throw refuse('TIME_TAKEN', `You're busy ${rules.formatDay(to.date)}, ${clash.time_text}. Pick another time.`);
 }
 
@@ -123,7 +139,7 @@ async function propose(bookingId, userId, body = {}) {
   let cover = false;
   if (body.kind === 'finish') {
     terms = returnVisit(day, body);
-    await mustBeAble(day, terms);
+    await mustBeAble(day, booking, terms);
     cover = require('./pilot').needsCover(day, { date: terms.date, window_start: terms.window_start, window_end: terms.window_end });
   }
   else {

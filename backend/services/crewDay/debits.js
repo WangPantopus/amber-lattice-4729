@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Paying a visit from a bank account (docs/product/crew-day/README.md, ./debitBank.js).
+ * Paying a visit from a bank account (docs/product/crew-day/credits-and-ways-to-pay.md, ./debitBank.js).
  *
  *  - Only a home that this crew served and was paid by before, on a trip that goes ahead whoever else books, with an account of its own.
  *  - Its card is held before the visit like anybody's, and that hold is the cover. After the work the bank account is debited in place of the card. When the

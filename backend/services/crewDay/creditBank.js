@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * How a funded credit gets to a home's card and a bonus to a crew (docs/product/crew-day/README.md, ./funds.js).
+ * How a funded credit gets to a home's card and a bonus to a crew (docs/product/crew-day/credits-and-ways-to-pay.md, ./funds.js).
  *
  *  - A credit never changes what a card is asked for: the visit is held and charged as agreed, and the credit goes back to that card afterwards.
  *  - It is money that somebody else pays. The crew's share, the fee and the tax of the visit stay as they were agreed.
