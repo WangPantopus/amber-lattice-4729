@@ -60,7 +60,11 @@ struct CrewDayRequestView: View {
                 .scaledFont(24, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
-            CrewDayWords(text: "\(request.streetLabel). Interested, not booked.", isQuiet: true)
+            // Where a day opened this home may have reserved already.
+            CrewDayWords(
+                text: request.openDays.isEmpty ? "\(request.streetLabel). Interested, not booked." : request.streetLabel,
+                isQuiet: true
+            )
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -91,8 +95,31 @@ struct CrewDayRequestView: View {
     }
 
     private func state(_ request: CrewDayRequestDTO) -> some View {
-        let tone = request.offer != nil || !live(request).isEmpty ? "good" : request.status == "no_crew" ? "neutral" : "info"
-        return CrewDayStateCard(tone: tone, title: request.statusText, words: request.answerNote ?? "", deadline: request.endsText)
+        let isGood = request.offer != nil || !live(request).isEmpty || !request.openDays.isEmpty
+        let said = pooled(request) ?? (request.statusText, request.answerNote ?? "")
+        return CrewDayStateCard(
+            tone: isGood ? "good" : request.status == "no_crew" ? "neutral" : "info",
+            title: said.title,
+            words: said.words,
+            deadline: request.endsText
+        )
+    }
+
+    /// Where the street shares its offers: this home's visit first, then a day that opened, then what it can say.
+    private func pooled(_ request: CrewDayRequestDTO) -> (title: String, words: String)? {
+        guard request.pool != nil else { return nil }
+        let days = request.openDays
+        if let visit = days.first(where: { $0.openDay?.bookingId != nil }) {
+            return ("You've reserved", "\(visit.crew?.name ?? "The crew"), \(visit.dateText). Your visit has its own page.")
+        }
+        if let day = days.first {
+            return (
+                days.count == 1 ? "\(day.crew?.name ?? "A crew") opened \(day.dateText)" : "\(days.count) days are open",
+                "Check the work and the total, and reserve if you like."
+            )
+        }
+        guard request.offers.contains(where: { $0.can?.works == true }) else { return nil }
+        return (request.statusText, "Say which days work for you, as many as you like.")
     }
 
     private func live(_ request: CrewDayRequestDTO) -> [CrewDayProposalDTO] {
@@ -108,9 +135,16 @@ struct CrewDayRequestView: View {
             if let day = request.offer {
                 PrimaryButton(title: "Check my price") { open(.crewDay(.invitation(code: day.code, via: .request))) }
                     .accessibilityIdentifier("crewDay.request.price")
-            } else if !request.offers.isEmpty {
-                PrimaryButton(title: offersTitle(live.count)) { open(.crewDay(.offers(requestId: request.id))) }
+            } else if let visit = request.reservedVisit {
+                PrimaryButton(title: "Open my visit") { open(.crewDay(.visit(id: visit))) }
+                    .accessibilityIdentifier("crewDay.request.visit")
+                GhostButton(title: "See the days on your street") { open(.crewDay(.offers(requestId: request.id))) }
                     .accessibilityIdentifier("crewDay.request.offers")
+            } else if !request.offers.isEmpty {
+                PrimaryButton(title: request.openDaysTitle ?? offersTitle(live.count)) {
+                    open(.crewDay(.offers(requestId: request.id)))
+                }
+                .accessibilityIdentifier("crewDay.request.offers")
             }
             if request.can?.stillRight == true {
                 PrimaryButton(title: "It's still right", isLoading: model.busy == "still_right") {

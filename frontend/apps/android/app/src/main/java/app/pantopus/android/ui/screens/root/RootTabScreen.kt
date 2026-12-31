@@ -4449,7 +4449,15 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BookPage -> {
-                navController.navigate(SchedulingRoutes.publicBooking(pending.slug, pending.service, pending.slot, pending.minutes))
+                navController.navigate(
+                    SchedulingRoutes.publicBooking(
+                        pending.slug,
+                        pending.service,
+                        pending.slot,
+                        pending.minutes,
+                        preferredDay = pending.preferredDay,
+                    ),
+                )
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BookOneOff -> {
@@ -6662,6 +6670,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             },
                             optionalStringNavArg(SchedulingRoutes.ARG_SLOT),
                             optionalStringNavArg(SchedulingRoutes.ARG_MINUTES),
+                            optionalStringNavArg(SchedulingRoutes.ARG_PREFERRED_DAY),
                         ),
                 ) { entry ->
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
