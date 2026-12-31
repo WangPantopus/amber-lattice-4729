@@ -85,7 +85,7 @@ enum TradeQuestions {
             return "\(first) can\u{2019}t accept it any more, and nobody gets a message about it. You can make a new one "
                 + "while \(TradeWords.the(trade.targetListing)) is on sale."
         case .callOff:
-            let things = TradeWords.listed(TradeWords.everything(trade).map(TradeWords.the))
+            let things = TradeWords.listed((TradeWords.mine(trade) + TradeWords.theirs(trade)).map(TradeWords.the))
             if trade.swap?.saidByThem == true, trade.swap?.saidByMe != true {
                 return "\(first) already said that you two swapped. If you did, say yes instead. If you call it off, "
                     + "\(things) go back on sale right away. \(first) is told."
