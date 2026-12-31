@@ -27,7 +27,9 @@ const STALE_MS = 15 * 60 * 1000;
 const DAYS_AFTER = 45;
 /** A bank can still refuse what it took: for this long it is asked again, this often. */
 const REFUSE_DAYS = 30;
-const LOOK_MS = 6 * 60 * 60 * 1000;
+/** Most that fail do so within minutes: in the first hour every run looks, on the first day each hour, then four times a day. */
+const HOUR = 60 * 60 * 1000;
+const lookEvery = (age) => (age < HOUR ? 0 : (age < 24 * HOUR ? HOUR : 6 * HOUR) - STALE_MS);
 const NOT_TAKEN = 'card_refused';
 const LIVE = ['claimed', 'used', 'reversed'];
 const m = (cents) => rules.formatMoney(cents);
@@ -193,7 +195,9 @@ const note = (credit, fields) => read(supabaseAdmin.from('CrewDayCredit').update
 
 const notTaken = async (credit, day) => {
   logger.error('crewDay.credit_not_taken', { creditId: credit.id, bookingId: credit.booking_id });
-  if (day) await store.addEvent({ day, booking: credit.booking_id ? { id: credit.booking_id } : null, actorRole: 'system', kind: 'credit_not_taken', data: { cents: credit.home_cents }, visibleTo: 'operator' });
+  if (!day) return;
+  await store.addEvent({ day, booking: credit.booking_id ? { id: credit.booking_id } : null, actorRole: 'system', kind: 'credit_not_taken', data: { cents: credit.home_cents }, visibleTo: 'operator' });
+  await require('./notices').creditNotTaken(day, credit).catch((err) => logger.warn('crewDay.credit_notice', { creditId: credit.id, error: err.message }));
 };
 /** What was sent to a card can still fail days later, and its money is back here then: it counts as not sent, and goes on from there. */
 async function lookAgain(credit) {
@@ -209,12 +213,14 @@ async function pay(credit, day, payments) {
   const mine = await take(credit);
   if (!mine) return 0;
   let sent = 0;
+  let unanswered = null;
   if (!mine.home_sent_at && mine.reason !== NOT_TAKEN) {
     const payment = payingBack(mine, payments);
     if (payment) {
-      const ref = await creditBank.toHome(mine, payment);
-      // Its card refused it time after time: a person at Pantopus sorts it out, and no machine tries for ever.
-      if (ref) { await note(mine, { home_ref: ref, home_sent_at: nowIso() }); sent += 1; } else { await note(mine, { reason: NOT_TAKEN }); await notTaken(mine, day); }
+      // No answer from the bank about the home's part never keeps the crew's bonus back.
+      const ref = await creditBank.toHome(mine, payment).catch((err) => { unanswered = err; return null; });
+      // Its card doesn't take it: a person at Pantopus sorts it out, and no machine tries for ever.
+      if (ref) { await note(mine, { home_ref: ref, home_sent_at: nowIso() }); sent += 1; } else if (!unanswered) { await note(mine, { reason: NOT_TAKEN }); await notTaken(mine, day); }
     }
   }
   if (mine.crew_cents > 0 && !mine.crew_sent_at) {
@@ -224,6 +230,7 @@ async function pay(credit, day, payments) {
     const account = payments.every((p) => views.payoutState(p) === 'paid_out') ? await read(supabaseAdmin.from('StripeAccount').select('stripe_account_id').eq('user_id', day.business_user_id).eq('payouts_enabled', true).maybeSingle(), 'credit_account') : null;
     if (account) { await note(mine, { crew_ref: await creditBank.toCrew(mine, account.stripe_account_id), crew_sent_at: nowIso() }); sent += 1; }
   }
+  if (unanswered) throw unanswered;
   await note(mine, { asked_at: null });
   return sent;
 }
@@ -250,7 +257,8 @@ function nextOf(credit, booking, day, payments, now = Date.now()) {
   }
   if (booking && wentBack(booking, payments)) return 'reverse';
   if (!booking) return 'keep';
-  if (credit.home_sent_at && credit.home_ref && now - Date.parse(credit.home_sent_at) < REFUSE_DAYS * 86400000 && !(now - Date.parse(credit.asked_at || credit.home_sent_at) < LOOK_MS)) return 'look';
+  const age = now - Date.parse(credit.home_sent_at);
+  if (credit.home_sent_at && credit.home_ref && age < REFUSE_DAYS * 86400000 && !(now - Date.parse(credit.asked_at || credit.home_sent_at) < lookEvery(age))) return 'look';
   const owes = (!credit.home_sent_at && credit.reason !== NOT_TAKEN) || (credit.crew_cents > 0 && !credit.crew_sent_at);
   return owes && settled(booking, payments, now) ? 'pay' : 'keep';
 }
