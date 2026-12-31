@@ -29,6 +29,11 @@ There is no switch: once merged and released it is available, and it does nothin
    one quote, for exactly the total it saw, and saves a card with consent.
 2. **A message never changes a price.** Every quote is kept as it was sent, with when it was accepted. Extra work is a
    proposal until the household approves the new total and its card covers it; the original agreement stands until then.
+   Its hold is one of its own and stays on the card it was approved with, also when the visit gets another card. While two cards
+   hold, the page names both with their sums, never one of them with the whole. Two holds are added up only where they are on the
+   very same card; one whose time is over, or whose end is missing, counts to no sum and is called uncertain, whichever of the two it is, and a card nobody can tell isn't named.
+   A yes to another date names every hold that goes for it, each with its card, and the one card that then holds the whole.
+   A paid visit names each card with what it paid, as the payment itself has it, and no card where that is not on record.
 3. **The card is held 24 to 48 hours before the visit** (at once for a nearer one) and charged when the household says it
    looks good, or 24 hours after the crew reports the work done with nothing wrong reported. A saved card is never called a
    payment. A new date or total places a new hold and lets the old one go.
@@ -101,6 +106,9 @@ There is no switch: once merged and released it is available, and it does nothin
    visit that was meant: its card, sum and bill, with no card, hold or charge begun since.
    A yes to a date is such a tap too, picked or named by the crew, since it can hold the card at once. A visit moves and
    gives up the hold of its old date in one write, so a server that stops in between leaves none behind.
+   Where there is no visit yet, a home's yes to a reservation says first exactly what it is going to write, and is done only once
+   all of that stands: its card and each day as it was agreed to (`reservations.js`, becameOf). After a server that stopped, what is
+   missing is written then, or that yes is shut out for good. It never counts as done because it had begun.
 20. **Nobody works two routes at the same time.** Whoever is named on an open day can't be named on another open day of the same crew
     over the same hours, or where a home of either day moved. Asked when a day opens, when people are added to an open one and when
     homes are offered other dates; the crew reads who it is and which other day. A day that names nobody goes by the crew's

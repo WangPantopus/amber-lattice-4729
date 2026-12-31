@@ -116,9 +116,13 @@ open class CrewDayCrewRepository
             form: CrewDayForm,
             note: String,
             hours: Int,
+            /** On a street where homes decide one by one, in place of [hours]. */
+            days: Int? = null,
         ): NetworkResult<CrewDayMyOfferDto> =
             crewDayCall {
-                val body = form.offer(note, hours).put("business_id", businessId).body()
+                val offer = form.offer(note, hours).put("business_id", businessId)
+                days?.let { offer.put("days", it) }
+                val body = offer.body()
                 requireNotNull(api.makeOffer(requestId, body).offer) { "no offer in the answer" }
             }
 

@@ -281,6 +281,110 @@ async function isSaid(found, userId, body) {
   const extras = (ids) => (Array.isArray(ids) ? [...new Set(ids.map(String))].sort().join() : '');
   return body.options.every((one) => mine.options.some((o) => String(o.proposal_id) === String(one?.offer_id) && o.option_id === one.option_id && extras(o.add_on_ids) === extras(one.add_on_ids)));
 }
+// ── Written whole, or not at all ───────────────────────────────
+
+const NO_TAP = { numbered: false, claim: async () => {}, keep: async () => {} };
+/** Which card, without keeping the card itself: it is forgotten once a reservation has ended. */
+const cardMark = (id) => crypto.createHash('sha256').update(`crew-day-card:${id}`).digest('hex').slice(0, 20);
+/** What a yes is going to write, for its number's line (./tries.js). `from`: how the reservation stood that it changes. */
+const meantBy = (id, at, picked, card, rows, from = null) => ({ reservation_id: id, at, mode: picked.mode, card: cardMark(card), rows, from });
+const sameTime = (a, b) => Date.parse(a) === Date.parse(b);
+const sameRow = (o, row) => String(o.proposal_id) === String(row.proposal_id) && o.option_id === row.option_id && [...o.add_on_ids].sort().join() === [...row.add_on_ids].sort().join()
+  && o.price_cents === row.price_cents && o.consent_text === row.consent_text && o.first_choice === row.first_choice;
+/** One reservation by its id, with the alternatives of its newest yes; or null. */
+async function byId(id) {
+  const { data, error } = await supabaseAdmin.from('CrewDayReservation').select('*, options:CrewDayReservationOption!CrewDayReservationOption_reservation_id_fkey(*)').eq('id', id).maybeSingle();
+  if (error) throw store.unavailable('reservation_read', error);
+  return data && { ...data, options: current(data) };
+}
+/** Whether what stands there is that very yes, whole: its time, its card, its frame and each alternative as it was agreed to. */
+const isWhole = (now, meant) => sameTime(now.consent_at, meant.at) && now.mode === meant.mode && (now.status === 'ended' || cardMark(now.payment_method_id) === meant.card)
+  && now.options.length === meant.rows.length && meant.rows.every((row) => now.options.some((o) => sameRow(o, row)));
+const options = () => supabaseAdmin.from('CrewDayReservationOption');
+/**
+ * Writes the alternatives of one yes, all in one step, and answers the reservation once they stand there whole; null when a newer yes has taken its place, or it ended. It only ever takes
+ * away what is older, so a server that was held up can't undo what came after it, and whoever settles its number may write the same once more.
+ */
+async function writeRows(meant) {
+  const older = () => options().delete().eq('reservation_id', meant.reservation_id).lt('consent_at', meant.at);
+  for (let left = 3; left > 0; left -= 1) {
+    /* eslint-disable no-await-in-loop -- one after the other */
+    const now = await byId(meant.reservation_id);
+    if (!now || !sameTime(now.consent_at, meant.at)) return null;
+    if (isWhole(now, meant)) {
+      const { error } = await older();
+      if (error) logger.warn('crewDay.reservation_older_left', { reservationId: now.id, error: error.message });
+      return now;
+    }
+    if (now.status !== 'open') return null;
+    const { error: kept } = await older().in('proposal_id', meant.rows.map((row) => row.proposal_id));
+    if (kept) throw failed(kept, 'reservation_options_older');
+    // One first choice at a time: the older one gives it up before the new one comes.
+    const { error: first } = await options().update({ first_choice: false }).eq('reservation_id', meant.reservation_id).lt('consent_at', meant.at);
+    if (first) throw failed(first, 'reservation_options_first');
+    const { error } = await options().upsert(meant.rows, { onConflict: 'reservation_id,proposal_id', ignoreDuplicates: true });
+    // 23505: somebody held up has just put its older first choice there. 23503: an offer is gone.
+    if (error && error.code !== '23505') throw Object.assign(failed(error, 'reservation_options'), { gone: error.code === '23503' });
+    /* eslint-enable no-await-in-loop */
+  }
+  const last = await byId(meant.reservation_id);
+  if (last && isWhole(last, meant)) return last;
+  throw store.unavailable('reservation_options_whole', { message: 'the alternatives could not be written whole' });
+}
+/**
+ * What became of a yes whose server stopped ('done' or 'refused'), by what stands: only what is there whole is done. Where the reservation has that yes already and only its alternatives are
+ * missing, they are written now, as they were agreed to. Where it hasn't, that yes is shut out first, so it can't come afterwards.
+ */
+async function becameOf(line, userId) {
+  const { meant } = line;
+  // It never said what it was going to write, so it wrote nothing.
+  if (!meant) return 'refused';
+  for (let left = 3; left > 0; left -= 1) {
+    /* eslint-disable no-await-in-loop -- one after the other */
+    const now = await byId(meant.reservation_id);
+    if (!now || String(now.user_id) !== String(userId)) return 'refused';
+    if (sameTime(now.consent_at, meant.at)) {
+      let whole;
+      try { whole = await writeRows(meant); } catch (err) {
+        if (!err.gone) throw err;
+        // One of its offers is gone. What stands of it already stands; before anything did, it can't be what was agreed to any more.
+        if (now.options.length) return 'done';
+        await finish(now, 'unfinished', ['open']);
+        return 'refused';
+      }
+      if (whole) {
+        if (whole.status === 'open' && await isAway(whole)) return 'refused';
+        // What `make` writes last, for the history.
+        if (meant.from === null) await noteMade(whole);
+        return 'done';
+      }
+      // In a trip, a visit or ended by now: then it stood before that.
+      if (now.status !== 'open') return now.options.length ? 'done' : 'refused';
+    } else if (meant.from === null || now.status !== 'open' || now.updated_at !== meant.from) {
+      return 'refused';
+    } else {
+      const { data, error } = await supabaseAdmin.from('CrewDayReservation').update({ updated_at: nowIso() }).eq('id', now.id).eq('status', 'open').eq('updated_at', meant.from).select('id').maybeSingle();
+      if (error) throw failed(error, 'reservation_shut');
+      if (data) return 'refused';
+    }
+    /* eslint-enable no-await-in-loop */
+  }
+  throw store.unavailable('reservation_became', { message: 'it kept changing' });
+}
+/** That it was made, once: also when the one that made it and whoever settled its number both say so. Like store.addEvent, a failed write is never a reason to undo it. */
+async function noteMade(made, requestId = made.request_id) {
+  const h = crypto.createHash('sha256').update(`reservation_made|${made.id}`).digest('hex');
+  const { error } = await supabaseAdmin.from('CrewDayEvent').upsert({ id: `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`, crew_day_id: requestId, actor_user_id: made.user_id, actor_role: 'household', kind: 'reservation_made',
+    data: { reservation_id: made.id, mode: made.mode, offers: made.options.map((one) => one.proposal_id) }, visible_to: 'operator' }, { onConflict: 'id', ignoreDuplicates: true });
+  if (error) logger.error('crewDay.event.write_failed', { reservationId: made.id, kind: 'reservation_made', error: error.message });
+}
+/** It left the street while its yes was being saved (./pool.js, works): then leaving found nothing to end yet, and this ends it. */
+async function isAway(made) {
+  if (!made.request_id || (await pool.onStreet([made])).length) return false;
+  await leftStreet(made.request_id, made.user_id, made.home_id);
+  return true;
+}
+
 /** What was just saved goes again: it was closed meanwhile (./tries.js). A crew's group may have taken it in that moment. */
 async function takeBack(made) {
   const { data, error } = await supabaseAdmin.from('CrewDayReservation').delete().eq('id', made.id).eq('status', 'open').select('id').maybeSingle();
@@ -289,48 +393,49 @@ async function takeBack(made) {
   const now = (await ofHomes([made.address_key], made.service)).get(made.address_key);
   if (now?.id === made.id && await finish(now, 'left', ['open', 'assigned']) && groupOf(now)) await groupWithout(groupOf(now));
 }
-/** POST /requests/:id/reservation. `keep`: from there on it stands (./tries.js). */
-async function make(requestId, userId, body = {}, keep = async () => {}) {
+/** POST /requests/:id/reservation. `tap`: its number, if it has one (./tries.js). */
+async function make(requestId, userId, body = {}, tap = NO_TAP) {
   const found = await about(requestId, userId);
   // The same yes once more, its first answer lost: it stays the one reservation, also when a crew has said yes meanwhile.
-  if (await isSaid(found, userId, body)) return view(requestId, userId, body.home_id || null);
+  if (!tap.numbered && await isSaid(found, userId, body)) return view(requestId, userId, body.home_id || null);
   const picked = parse(found, body);
   const { home } = picked;
   const { service } = found.request;
   const same = (one) => one && String(one.user_id) === String(userId) && one.status === 'open' && one.mode === picked.mode && one.options.length === picked.alternatives.length && picked.alternatives.every((alt) => one.options.some((o) => String(o.proposal_id) === String(alt.offer_id) && o.consent_text === alt.consent_text));
   const before = (await ofHomes([home.address_key], service)).get(home.address_key);
-  // The same tap twice.
-  if (same(before)) return view(requestId, userId, home.home_id);
+  // The same tap twice. A number tells that by itself, and says "done" only for what it wrote.
+  if (!tap.numbered && same(before)) return view(requestId, userId, home.home_id);
   if (before && before.status !== 'ended') throw refuse('ONE_RESERVATION', 'This home has a reservation for this work already.');
   if (await hasVisit(home.address_key, service)) throw refuse('HAS_VISIT', 'This home has a visit for this work already.');
   mustAgree(picked, body);
   await require('./paidRoutes').mustBeOpen('household', { about: { day: found.request } });
   const card = await cards.chosenFor(userId, cardAbout(requestId, userId), body);
   const at = nowIso();
-  const { data: made, error } = await supabaseAdmin.from('CrewDayReservation').insert({ request_id: home.request_id, service, user_id: userId, home_id: home.home_id, address_key: home.address_key, mode: picked.mode, ...card, consent_at: at, consent_text: picked.consent_text }).select('*').single();
+  const id = crypto.randomUUID();
+  const meant = meantBy(id, at, picked, card.payment_method_id, rowsFor(id, picked.alternatives, at));
+  await tap.claim(meant);
+  const { data: made, error } = await supabaseAdmin.from('CrewDayReservation').insert({ id, request_id: home.request_id, service, user_id: userId, home_id: home.home_id, address_key: home.address_key, mode: picked.mode, ...card, consent_at: at, consent_text: picked.consent_text }).select('*').single();
   if (error?.code === '23505') {
     // Two taps at once, or another resident: the first one stands.
     const there = (await ofHomes([home.address_key], service)).get(home.address_key);
-    if (String(there?.user_id) === String(userId)) return view(requestId, userId, home.home_id);
+    if (!tap.numbered && String(there?.user_id) === String(userId)) return view(requestId, userId, home.home_id);
     throw refuse('ONE_RESERVATION', 'This home has a reservation for this work already.');
   }
   if (error) throw failed(error, 'reservation_make');
-  const { error: unsaved } = await supabaseAdmin.from('CrewDayReservationOption').insert(rowsFor(made.id, picked.alternatives, at));
-  if (unsaved) {
-    await supabaseAdmin.from('CrewDayReservation').delete().eq('id', made.id).eq('status', 'open');
-    throw failed(unsaved, 'reservation_options');
+  try {
+    if (!await writeRows(meant)) throw refuse('CHANGED', 'This just changed. Refresh and look again.');
+  } catch (err) {
+    // With a number it stays as it is until somebody asks for it: that writes the rest (becameOf).
+    if (!tap.numbered || err.gone) await supabaseAdmin.from('CrewDayReservation').delete().eq('id', made.id).eq('status', 'open');
+    throw err;
   }
-  // It left the street while this was being saved (./pool.js, works): then leaving found nothing to end yet, and this ends it.
-  if (!(await pool.onStreet([made])).length) {
-    await leftStreet(home.request_id, userId, home.home_id);
-    throw notFound();
-  }
+  if (await isAway(made)) throw notFound();
   // Before any crew hears of it.
-  try { await keep(); } catch (err) {
+  try { await tap.keep(); } catch (err) {
     await takeBack(made);
     throw err;
   }
-  await store.addEvent({ day: found.request, actorUserId: userId, actorRole: 'household', kind: 'reservation_made', data: { reservation_id: made.id, mode: picked.mode, offers: picked.alternatives.map((one) => one.offer_id) }, visibleTo: 'operator' });
+  await noteMade({ ...made, options: meant.rows }, found.request.id);
   await lookAgain(found.request);
   return view(requestId, userId, home.home_id);
 }
@@ -345,25 +450,21 @@ async function mustOwn(requestId, userId, homeId) {
 }
 
 /** PATCH /requests/:id/reservation: other alternatives, each with its own yes. */
-async function change(requestId, userId, body = {}, keep = async () => {}) {
+async function change(requestId, userId, body = {}, tap = NO_TAP) {
   const { found, mine } = await mustOwn(requestId, userId, body.home_id);
   if (mine.status !== 'open') throw refuse('BEING_CHECKED', mine.status === 'visit' ? 'Your visit is booked. Change it there.' : 'A crew is checking this day right now. You can still leave free.');
   const picked = parse(found, { ...body, home_id: mine.home_id }, await keptBy(mine, userId));
   mustAgree(picked, body);
   const card = body.setup_intent_id || body.payment_method_id ? await cards.chosenFor(userId, cardAbout(requestId, userId), body) : {};
-  const at = nowIso();
-  await keep();
+  // Always later than the yes it takes the place of, whichever server's clock that had.
+  const at = new Date(Math.max(Date.now(), Date.parse(mine.consent_at) + 1)).toISOString();
+  const meant = meantBy(mine.id, at, picked, card.payment_method_id || mine.payment_method_id, rowsFor(mine.id, picked.alternatives, at), mine.updated_at);
+  await tap.claim(meant);
   // Whoever takes this home into a trip meanwhile was first: then nothing here is written.
   const { data: taken, error } = await supabaseAdmin.from('CrewDayReservation').update({ mode: picked.mode, ...card, consent_at: at, consent_text: picked.consent_text, updated_at: at }).eq('id', mine.id).eq('status', 'open').eq('updated_at', mine.updated_at).select('id').maybeSingle();
   if (error) throw failed(error, 'reservation_change');
-  if (!taken) throw refuse('BEING_CHECKED', 'This just changed. Refresh and look again.');
-  const rows = () => supabaseAdmin.from('CrewDayReservationOption');
-  const steps = [() => rows().update({ first_choice: false }).eq('reservation_id', mine.id), () => rows().upsert(rowsFor(mine.id, picked.alternatives, at), { onConflict: 'reservation_id,proposal_id' }),
-    () => rows().delete().eq('reservation_id', mine.id).not('proposal_id', 'in', `(${picked.alternatives.map((one) => one.offer_id).join(',')})`)];
-  for (const step of steps) {
-    const { error: unsaved } = await step(); // eslint-disable-line no-await-in-loop -- one after the other
-    if (unsaved) throw failed(unsaved, 'reservation_change_options');
-  }
+  if (!taken || !await writeRows(meant)) throw refuse('BEING_CHECKED', 'This just changed. Refresh and look again.');
+  await tap.keep();
   await lookAgain(found.request);
   return view(requestId, userId, mine.home_id);
 }
@@ -382,21 +483,22 @@ async function numbered(way, requestId, userId, body) {
   const [name, act] = NUMBERED[way];
   if (body.try_id === undefined || body.try_id === null) return { reservation: await act(requestId, userId, body) };
   const { place, home } = await placeFor(requestId, userId, body.home_id);
-  const { result, try: became } = await tries().runAt(name, { place, who: { userId }, body }, (said, keep) => act(requestId, userId, said, keep));
+  const { result, try: became } = await tries().runAt(name, { place, who: { userId }, body }, (said, tap) => act(requestId, userId, said, tap), (line) => becameOf(line, userId));
   return { reservation: result || await view(requestId, userId, home.home_id), try: became };
 }
 /**
- * POST /requests/:id/reservation/tries/:tryId/settle { home_id }: { reservation, try }. A server that stopped right after it had saved the yes left no word of it: then the
- * reservation itself says so, one of this person's that was agreed to since that tap. A change says its word before it writes, so one without a word changed nothing.
+ * POST /requests/:id/reservation/tries/:tryId/settle { home_id }: { reservation, try }. After a server that stopped, the reservation itself says what became of that yes (becameOf).
  */
 async function settle(requestId, userId, homeId, tryId) {
-  const { place, home, service } = await placeFor(requestId, userId, homeId);
-  const stands = async (line) => {
-    const mine = line.way === NUMBERED.make[0] ? (await ofHomes([home.address_key], service)).get(home.address_key) : null;
-    return Boolean(mine) && mine.status !== 'ended' && String(mine.user_id) === String(userId) && mine.options.length > 0 && Date.parse(mine.consent_at) >= Date.parse(line.at);
-  };
-  const became = await tries().settleAt(place, { userId }, tryId, stands);
+  const { place, home } = await placeFor(requestId, userId, homeId);
+  const became = await tries().settleAt(place, { userId }, tryId, (line) => becameOf(line, userId));
   return { reservation: await view(requestId, userId, home.home_id), try: became };
+}
+/** For the clock: goes on with a yes whose server stopped in the middle, when nobody came back to it. Whether that one stands now. */
+async function goOn(one) {
+  const lines = await tries().halfDone(one.user_id, one.id);
+  for (const line of lines) await tries().settleAt(tries().placeOf(line.request_id, one.home_id, one.user_id), { userId: one.user_id }, line.try_id, (now) => becameOf(now, one.user_id)); // eslint-disable-line no-await-in-loop -- one, as a rule
+  return lines.length > 0 && Boolean((await byId(one.id))?.options.length);
 }
 
 /** It ends, and its card is forgotten in the same step. `from`: what it may be now. False when it changed meanwhile. */
@@ -509,12 +611,15 @@ async function mineView(mine, { facts }) {
     const zone = asked?.timezone || rules.DEFAULT_TIMEZONE;
     return { ...whole, ...leaving, last_text: null, title: `${name(theirs)} is checking its calendar`, text: `There are enough homes for ${rules.formatDay(theirs.service_date, { long: true })}. ${waits ? 'Pantopus still looks for somebody on duty that day, then the crew answers. ' : ''}Nothing is held yet.`, answer_by: by, answer_by_text: by ? `It answers by ${rules.formatDeadline(by, zone)}.` : null };
   }
+  // Its yes is there and its days aren't: it is just being written, or its server stopped (becameOf). Nobody reads that as reserved.
+  if (isSaving(mine)) return { ...whole, ...leaving, last_text: null, title: 'We\'re still saving your choice', text: 'Nothing is held or charged. Look again in a moment.' };
   const possible = alternatives.filter((one) => one.state === 'possible');
   // After its last day there is nothing left to wait for.
   const ends = rules.formatDay([new Date(Date.parse(mine.consent_at) + KEPT_DAYS * DAY_MS).toISOString().slice(0, 10), possible.map((one) => one.date).sort().pop()].filter(Boolean).sort()[0]);
   return { ...whole, ...leaving, ...(last ? { title: 'You\'re still reserved', text: `${possible.length === 1 ? `${possible[0].crew_name} on ${rules.formatDay(stand.get(String(mine.options.find((o) => String(o.proposal_id) === String(possible[0].offer_id)).id)).offer.service_date, { long: true })} is` : 'Your other days are'} still possible. Nothing is held or charged.` }
     : { title: 'You\'ve reserved. No crew has said yes yet.', text: 'Nothing is held or charged. We tell you as soon as there is a crew for you.' }), ends_text: `It ends by itself on ${ends} if no crew can come.` };
 }
+const isSaving = (mine) => mine.status === 'open' && !mine.options.length;
 async function visitOf(reservation) {
   const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('reservation_id', reservation.id).order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (error) throw store.unavailable('reservation_booking', error);
@@ -534,7 +639,7 @@ async function brief(request, homes, userId) {
   if (!mine) return null;
   const { id, status, title, text, booking_id: booking, alternatives } = await mineView(mine, { facts: new Map() });
   // What stands in it still: a page doesn't list these once more under the street's other offers.
-  return { id, status, title, text, home_id: mine.home_id, booking_id: booking, offer_ids: alternatives.filter((one) => one.state !== 'over').map((one) => one.offer_id) };
+  return { id, status, title, text, saving: isSaving(mine), home_id: mine.home_id, booking_id: booking, offer_ids: alternatives.filter((one) => one.state !== 'over').map((one) => one.offer_id) };
 }
 /** A home that changes its answers: refused while what it reserved is for other homes than it says now. `fit`: the new answers. */
 async function mustStillFit(service, addressKey, userId, fit) {
@@ -832,6 +937,7 @@ async function run(now = Date.now()) {
   if (error) throw store.unavailable('reservation_delete', error);
   result.reservations_deleted = count || 0;
   const data = await require('./clock').everyRow(() => supabaseAdmin.from('CrewDayReservation').select('*, options:CrewDayReservationOption!CrewDayReservationOption_reservation_id_fkey(*)').in('status', LIVE), 'reservation_run');
+  const isFresh = (one) => now - Date.parse(one.updated_at) <= UNFINISHED_MS;
   for (const one of data) if (one.status === 'open') Object.assign(one, { had: one.options.length, options: current(one) });
   const stand = await standOf(data.flatMap((one) => one.options), data);
   for (const one of data) {
@@ -840,13 +946,16 @@ async function run(now = Date.now()) {
       const request = async () => (one.request_id ? store.getDay(one.request_id, { kind: 'request' }) : null);
       if (one.status === 'open' && one.consent_at <= at(KEPT_DAYS)) {
         if (await finish(one, 'too_long', ['open'])) { result.reservations_ended += 1; const asked = await request(); if (asked) await notices().reservationEnded(asked, one, ...ENDED.too_long).catch(() => {}); }
+      } else if (one.status === 'open' && !one.options.length && (isFresh(one) || await goOn(one))) {
+        // Its yes is just being written, or was cut in half and stands now.
+        continue; // eslint-disable-line no-continue
       } else if (one.status === 'open' && !one.had && (!one.request_id || await wasSaved(one))) {
         // Its only days went away with somebody's request: nothing went wrong, and no crew can come.
         await endAsUnable(one, await request());
         result.reservations_ended += 1;
       } else if (one.status === 'open' && !one.options.length) {
         // Its yes, or a change of it, was cut in half and never sent again.
-        if (now - Date.parse(one.updated_at) > UNFINISHED_MS && await finish(one, 'unfinished', ['open'])) { result.reservations_ended += 1; const asked = await request(); if (asked) await notices().reservationEnded(asked, one, ...ENDED.unfinished).catch(() => {}); }
+        if (await finish(one, 'unfinished', ['open'])) { result.reservations_ended += 1; const asked = await request(); if (asked) await notices().reservationEnded(asked, one, ...ENDED.unfinished).catch(() => {}); }
       } else if (one.status === 'open' && !one.options.some((o) => stand.get(String(o.id)).state === 'possible')) {
         await endAsUnable(one, await request());
         result.reservations_ended += 1;

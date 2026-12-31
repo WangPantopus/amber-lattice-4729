@@ -67,10 +67,12 @@ struct CrewDayIconButton: View {
     let title: String
     let icon: PantopusIcon
     var isBusy = false
+    /// Chosen: drawn like a ticked box.
+    var isOn = false
     let perform: @MainActor () -> Void
 
     var body: some View {
-        Button(action: perform) { CrewDayIconLabel(title: title, icon: icon, isBusy: isBusy) }
+        Button(action: perform) { CrewDayIconLabel(title: title, icon: icon, isBusy: isBusy, isOn: isOn) }
             .buttonStyle(.plain)
             .disabled(isBusy)
     }
@@ -80,6 +82,7 @@ struct CrewDayIconLabel: View {
     let title: String
     let icon: PantopusIcon
     var isBusy = false
+    var isOn = false
 
     var body: some View {
         HStack(spacing: Spacing.s2) {
@@ -97,8 +100,11 @@ struct CrewDayIconLabel: View {
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: 46)
-        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorderStrong, lineWidth: 1))
+        .background(isOn ? Theme.Color.primary50 : Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(isOn ? Theme.Color.primarySolid : Theme.Color.appBorderStrong, lineWidth: isOn ? 1.5 : 1)
+        )
         .contentShape(Rectangle())
         .pointerLift(cornerRadius: Radii.lg)
     }

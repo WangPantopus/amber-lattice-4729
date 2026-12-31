@@ -762,7 +762,7 @@ async function page(requestId, userId) {
 
 /** The same way in a pool: nobody chooses for the street, and it isn't over when one day opens. `reservation`: what this person reserved here. `booked`: this person has a visit on one of its days, whatever became of that day's offer. */
 function poolSteps(steps, offers, reservation = null, booked = false) {
-  const reserved = ['open', 'assigned', 'visit'].includes(reservation?.status) ? reservation : null;
+  const reserved = ['open', 'assigned', 'visit'].includes(reservation?.status) && !reservation.saving ? reservation : null;
   const [yes, open] = [offers.some((o) => o.works), offers.some((o) => o.status === 'opened')];
   const all = [...steps.slice(0, 3).map((step) => ({ title: step.title, text: step.text, done: step.state === 'done' })), { title: 'You say what works', text: yes ? 'You did. Change it any time.' : 'As many days as you like', done: yes }, { title: 'A crew opens its day', text: open ? 'One is open' : 'We tell you', done: open }, { title: 'You confirm, if you like', text: 'The day, the work, the total and your card', done: false }];
   // Who reserved has said it all: it isn't asked to confirm anything any more.
