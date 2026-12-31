@@ -398,26 +398,28 @@ async function payoutHold(day, { on, next_review: next, at }) {
       : 'We\'re done looking. What waited goes out next, or once its usual wait is over.' });
 }
 /**
- * A crew's own bank refused a payout (../../stripe/stripeWebhooks.js, handlePayout): once for each, to the people who see its money. Only a business that was paid for a Crew Day; nobody else's
- * payouts are told of here. Throws where it can't be stored: then the bank's message is answered with an error and comes again.
+ * A business's own bank refused a payout (../../stripe/stripeWebhooks.js, handlePayout): once for each, only to who may see its money (`finance.view`). For businesses that were paid for a Crew
+ * Day. A payout can hold money from any of its work, so this names no Crew Day, no sum and no balance: it is read on lock screens and in mailboxes. The rest is on the page behind it.
+ * Throws where it can't be stored: then the bank's message is answered with an error and comes again.
  */
-async function payoutRefused(businessId, payout) {
+async function payoutRefused(businessId, payoutId) {
   const { data, error } = await supabaseAdmin.from('Payment').select('id').eq('payee_id', businessId).not('metadata->>crew_day_booking_id', 'is', null).not('captured_at', 'is', null).limit(1);
   if (error) throw store.unavailable('payout_refused_crew', error);
   if (!data.length) return;
-  const owner = await getBusinessPrimaryOwnerId(businessId);
-  const people = [...new Set([...(owner ? [owner] : []), ...await getTeamMembersWithPermissions(businessId, ['profile.edit', 'finance.view'])].map(String))];
-  if (!people.length) throw store.unavailable('payout_refused_people', new Error('nobody who sees its money could be read'));
-  const title = `Your bank didn't accept a payout of ${rules.formatReceipt(payout.amount)}`;
-  const body = 'The money is still in your payout account at Stripe. Check your bank details there, so that it can go out again.';
+  const people = [...new Set((await getTeamMembersWithPermissions(businessId, ['finance.view'])).map(String))];
+  if (!people.length) throw store.unavailable('payout_refused_people', new Error('nobody who may see its money could be read'));
+  const title = 'Your bank didn\'t accept a payout';
+  const body = 'Open Pantopus to see what to do.';
   const link = `/app/businesses/${businessId}/dashboard?tab=payments`;
   const told = [];
   for (const userId of people) {
     // eslint-disable-next-line no-await-in-loop -- a few people
-    const made = await notificationService.createNotification({ userId, type: visit('payout_failed'), title, body, icon: '🧰', link, metadata: { business_id: businessId }, context: 'personal', idempotencyKey: `crew-day-payout-failed:${payout.id}:${userId}`, orThrow: true });
+    const made = await notificationService.createNotification({ userId, type: 'payout_failed', title, body, icon: '❌', link, metadata: { business_id: businessId }, context: 'personal', idempotencyKey: `payout-failed:${payoutId}:${userId}`, orThrow: true });
     if (made) told.push(userId);
   }
-  if (told.length) queueEmail(async () => { for (const address of await addressesOf(told)) await email(address, { subject: title, lead: body, button: 'Open your payments', link, settings: true, footer: 'You got this because your business was paid for a Crew Day on Pantopus.' }); }); // eslint-disable-line no-await-in-loop
+  // The plain email: the one for Crew Days has their name over it.
+  const html = `<p>${title}. ${body}</p><p><a href="${rules.webUrl(link)}">Open Pantopus</a></p>`;
+  if (told.length) queueEmail(async () => { for (const to of await addressesOf(told)) await emailService.sendEmail({ to, subject: title, html, text: `${title}. ${body} ${rules.webUrl(link)}` }); }); // eslint-disable-line no-await-in-loop
 }
 /** Nothing was charged: the household approves the payment anew, and the crew reads that it waits. */
 async function paymentWaits(day, booking, gone) {

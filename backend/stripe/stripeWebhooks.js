@@ -2035,9 +2035,8 @@ const PAYOUT_ORDER = { pending: 0, in_transit: 1, paid: 2, failed: 3, canceled: 
  * the payee's own account. The row is made by whichever message comes first, and only ever moves forward.
  */
 async function handlePayout(message, connectedAccountId) {
-  // Look up StripeAccount — prefer event.account (works for all payout types),
-  // fall back to payout.destination (only works for automatic payouts where
-  // destination is the Connect account ID, not a bank account ID like ba_xxx).
+  // The account the message names. Only a message that names none goes by payout.destination (an automatic payout to a
+  // Connect account ID, not a bank account ID like ba_xxx): never one account's news on another's row.
   // A failed read is not "no account": acknowledging it would leave the payout out
   // of the payee's history for good.
   const findAccount = async (stripeAccountId) => {
@@ -2050,14 +2049,15 @@ async function handlePayout(message, connectedAccountId) {
     if (error) throw lookupUnavailable('Payout account lookup failed', { payoutId: message.id }, error);
     return data;
   };
-  let account = await findAccount(connectedAccountId);
-  if (!account) account = await findAccount(message.destination);
+  const stripeAccount = connectedAccountId || message.destination;
+  const account = await findAccount(stripeAccount);
   // Not a payee of ours: there is nothing to record.
   if (!account) return;
 
   // Not answered, or older than its own message: the event stays unprocessed, and Stripe sends it again.
-  const payout = await stripe.payouts.retrieve(message.id, {}, { stripeAccount: connectedAccountId || message.destination })
+  const payout = await stripe.payouts.retrieve(message.id, {}, { stripeAccount })
     .catch((err) => { throw lookupUnavailable('Payout could not be read at the bank', { payoutId: message.id }, err); });
+  if (payout?.id !== message.id) throw lookupUnavailable('The bank answered about another payout', { payoutId: message.id }, new Error(`answered ${payout?.id}`));
   const rank = PAYOUT_ORDER[payout.status];
   if (rank === undefined || rank < (PAYOUT_ORDER[message.status] ?? 0)) {
     throw lookupUnavailable('Payout is not up to date at the bank', { payoutId: message.id }, new Error(`message ${message.status}, bank ${payout.status}`));
@@ -2065,15 +2065,16 @@ async function handlePayout(message, connectedAccountId) {
   logger[payout.status === 'failed' ? 'warn' : 'info']('Payout recorded', { payoutId: payout.id, connectedAccountId, status: payout.status, error: payout.failure_message || undefined });
 
   const stands = { payout_status: payout.status, ...(payout.status === 'failed' ? { failure_code: payout.failure_code, failure_message: payout.failure_message } : {}) };
+  // One row for this payout, and only as this account's and this payee's.
+  const itsRow = (query) => query.eq('stripe_payout_id', payout.id).eq('stripe_account_id', account.id).eq('user_id', account.user_id);
   const earlier = Object.keys(PAYOUT_ORDER).filter((status) => PAYOUT_ORDER[status] < rank);
   // Another message may make the row in between: then the second round moves that one forward.
   for (let round = 0; round < 2; round += 1) {
     /* eslint-disable no-await-in-loop -- the second round only when another message was quicker */
     if (earlier.length) {
-      const moved = await supabaseAdmin
+      const moved = await itsRow(supabaseAdmin
         .from('Payout')
-        .update({ ...stands, updated_at: new Date().toISOString() })
-        .eq('stripe_payout_id', payout.id)
+        .update({ ...stands, updated_at: new Date().toISOString() }))
         .or(`payout_status.is.null,payout_status.in.(${earlier.join(',')})`)
         .select('id');
       assertSupabaseOk(moved, 'Payout state record failed', { payoutId: payout.id });
@@ -2091,13 +2092,18 @@ async function handlePayout(message, connectedAccountId) {
       ...stands,
     });
     if (!inserted.error) break;
-    // Recorded already, as far as this or further.
+    // Recorded already: by another message, or as far as this. Whose it is, is read below.
     if (inserted.error.code !== '23505') assertSupabaseOk(inserted, 'Payout record failed', { payoutId: payout.id });
     /* eslint-enable no-await-in-loop */
   }
 
-  // A Crew Day's crew hears once that its bank refused it, whichever message says so first. Staff read it in the money check.
-  if (payout.status === 'failed') await require('../services/crewDay/notices').payoutRefused(account.user_id, payout);
+  // Read back, before anybody is told: it is there, and this account's and this payee's. Else the event stays unprocessed.
+  const kept = await itsRow(supabaseAdmin.from('Payout').select('payout_status')).maybeSingle();
+  assertSupabaseOk(kept, 'Payout read-back failed', { payoutId: payout.id });
+  if (!kept.data) throw lookupUnavailable('Payout is recorded for another account', { payoutId: payout.id, accountId: account.id }, new Error('not this payee\'s'));
+  // A business that runs Crew Days hears once that a payout was refused, whichever message says so first. Staff read it in
+  // the money check.
+  if (kept.data.payout_status === 'failed') await require('../services/crewDay/notices').payoutRefused(account.user_id, payout.id);
 }
 
 // ============================================================
