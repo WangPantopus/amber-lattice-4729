@@ -56,10 +56,15 @@ const lastMoment = (b, day) => DateTime.fromISO(b.service_date, { zone: day.time
 /** What both sides wait for now ends at this time, or sooner at the last moment. */
 const dueIn = (b, day, hours) => DateTime.min(DateTime.now().plus({ hours }), lastMoment(b, day)).toUTC().toISO();
 
-/** The sentence beside a tap that lets the card be held for another date. */
 /** After a hold is asked again the bank may show the earlier one beside it. */
 const bothText = (earlier, next) => ` Your bank may show both for a few days: ${rules.formatReceipt(earlier + next)}.`;
-const cardText = (b) => `We'll hold ${rules.formatReceipt(b.price_cents)} on ${cards.label(b)}${b.hold_state === 'placed' ? ' again' : ''} before the new date.${b.hold_state === 'placed' ? bothText(rules.dueCents(b), b.price_cents) : ''}`;
+/** The sentence beside a tap that lets the card be held for another date. With extra work held apart every hold goes for it, each named with its card. */
+function cardText(b) {
+  const old = require('./words').replaced(b);
+  const next = `We'll hold ${rules.formatReceipt(b.price_cents)} on ${cards.label(b)}`;
+  if (old) return `${next} before the new date, in place of the ${old.count > 1 ? 'holds' : 'hold'} of ${old.text}. Your bank may still show the old ${old.count > 1 ? 'holds' : 'hold'} for a while.`;
+  return b.hold_state === 'placed' ? `${next} again before the new date.${bothText(rules.dueCents(b), b.price_cents)}` : `${next} before the new date.`;
+}
 const itemsOf = (b) => crypto.createHash('sha256').update(JSON.stringify((b.line_items || []).map((item) => [item.kind, item.id, item.label, item.price_cents]))).digest('hex').slice(0, 16);
 
 /** Whether this visit can ask to move now. */
