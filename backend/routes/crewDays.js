@@ -27,6 +27,8 @@ const hearAgain = require('../services/crewDay/hearAgain');
 const season = require('../services/crewDay/season');
 const myStops = require('../services/crewDay/myStops');
 const prices = require('../services/crewDay/prices');
+const calendars = require('../services/crewDay/calendars');
+const teams = require('../services/crewDay/teams');
 const walkUp = require('../services/crewDay/walkUp');
 const asks = require('../services/crewDay/asks');
 const askDate = require('../services/crewDay/askDate');
@@ -50,8 +52,6 @@ const stops = require('../services/crewDay/stops');
 const review = require('../services/crewDay/review');
 const paidRoutes = require('../services/crewDay/paidRoutes');
 const requests = require('../services/crewDay/requests');
-const teams = require('../services/crewDay/teams');
-const calendars = require('../services/crewDay/calendars');
 
 const router = express.Router();
 router.use((req, res, next) => { require('../services/crewDay/pool').ready().then(() => next(), () => next()); });
