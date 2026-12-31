@@ -49,31 +49,44 @@ function interval(gig, bid = null) {
   return [from, from + (Number(gig.estimated_duration) > 0 ? Number(gig.estimated_duration) : 1) * HOUR_MS];
 }
 
-/** What this person is booked for from now on: [{ gig_id, title, from, to }], soonest first. Throws when unread. */
-async function bookedOf(userId, { except = null } = {}) {
-  // A partial calendar can make a booked hour look free. Read the helper's own
-  // accepted bids with each page, keeping assignments without a bid as well.
-  const gigs = [];
+/** Never suggest free hours from a partial calendar. Each query requests an exact count of the remaining rows. */
+async function calendarRows(build, label) {
+  const rows = [];
   let total;
   do {
-    const query = supabaseAdmin.from('Gig')
-      .select('id, title, scheduled_start, time_window_start, time_window_end, estimated_duration, bids:GigBid(starts_at, ends_at)', { count: 'exact' })
-      .eq('accepted_by', userId).in('status', ['assigned', 'in_progress'])
-      .eq('bids.user_id', userId).in('bids.status', ['accepted', 'assigned'])
-      .order('id').limit(100);
-    if (gigs.length) query.gt('id', gigs[gigs.length - 1].id);
-    // eslint-disable-next-line no-await-in-loop -- the next page needs the last assignment id
+    const query = build().order('id').limit(100);
+    if (rows.length) query.gt('id', rows[rows.length - 1].id);
+    // eslint-disable-next-line no-await-in-loop -- the next page needs the last id
     const { data, error, count } = await query;
-    if (error) throw new Error(`Bookings read failed: ${error.message}`);
+    if (error) throw new Error(`${label} read failed: ${error.message}`);
     if (total === undefined) total = count;
-    if (!Array.isArray(data) || !Number.isSafeInteger(count) || count !== total - gigs.length
-      || data.length > count || (count > 0 && !data.length)) throw new Error('Incomplete bookings read');
-    gigs.push(...data);
-  } while (gigs.length < total);
+    if (!Array.isArray(data) || !Number.isSafeInteger(count) || count !== total - rows.length
+      || data.length > count || (count > 0 && !data.length)) throw new Error(`Incomplete ${label.toLowerCase()} read`);
+    rows.push(...data);
+  } while (rows.length < total);
+  return rows;
+}
+
+/** Unreleased hours for this helper. A weekend plan and a negotiation have different rules for when a hold still counts. */
+function heldSlots(userId, { except = null } = {}) {
+  return calendarRows(() => {
+    const query = supabaseAdmin.from('DealClaim').select('id, during, by_hand, subject_id, bid_id, expires_at', { count: 'exact' })
+      .eq('claimant_id', userId).eq('kind', 'slot').neq('state', 'released');
+    return except ? query.neq('subject_id', except) : query;
+  }, 'Held hours');
+}
+
+/** What this person is booked for from now on: [{ gig_id, title, from, to }], soonest first. Throws when unread. */
+async function bookedOf(userId, { except = null } = {}) {
+  // Keep assignments without a bid as well as the helper's own accepted bids.
+  const gigs = await calendarRows(() => supabaseAdmin.from('Gig')
+    .select('id, title, scheduled_start, time_window_start, time_window_end, estimated_duration, bids:GigBid(starts_at, ends_at)', { count: 'exact' })
+    .eq('accepted_by', userId).in('status', ['assigned', 'in_progress'])
+    .eq('bids.user_id', userId).in('bids.status', ['accepted', 'assigned']), 'Bookings');
   return gigs.filter((gig) => gig.id !== except).map((gig) => {
     const at = interval(gig, gig.bids?.[0]);
     return at && { gig_id: gig.id, title: gig.title, from: at[0], to: at[1] };
   }).filter((item) => item && item.to > Date.now()).sort((a, b) => a.from - b.from);
 }
 
-module.exports = { POINT_FIELDS, homeOf, shownPoint, gigZone, milesBetween, wholeMiles, interval, bookedOf, HOUR_MS };
+module.exports = { POINT_FIELDS, homeOf, shownPoint, gigZone, milesBetween, wholeMiles, interval, calendarRows, heldSlots, bookedOf, HOUR_MS };
