@@ -58,6 +58,13 @@ internal sealed interface TradeQuestion {
     data class Swapped(
         override val trade: TradeDto,
     ) : TradeQuestion
+
+    /** "Put it back on sale", for [itemId], the reader's own item on this page. */
+    class PutBack(
+        override val trade: TradeDto,
+        val itemId: String,
+        val put: () -> Unit,
+    ) : TradeQuestion
 }
 
 private class Answer(
@@ -107,13 +114,14 @@ internal fun TradeQuestionSheet(
                 onClose = onClose,
             )
         is TradeQuestion.CallOff -> CallOffSheet(trade, viewModel, ::then, onClose)
+        is TradeQuestion.PutBack -> PutBackSheet(question, onClose)
         is TradeQuestion.Swapped ->
             QuestionSheet(
                 title = "Do you both have your things?",
                 have = whoHasWhat(trade),
                 body =
                     "${trade.first} is asked too, and the trade is finished once you both say yes. Until then everything stays " +
-                        "off sale and kept. If ${trade.first} doesn’t answer within 7 days, it ends as swapped, without reviews.",
+                        "off sale and kept. If ${trade.first} doesn’t answer within 7 days, it counts as swapped.",
                 answers =
                     listOf(
                         Answer("Yes, we’ve swapped", CareButtonKind.Filled, "trade.confirm", then(viewModel::saySwapped)),
@@ -122,6 +130,33 @@ internal fun TradeQuestionSheet(
                 onClose = onClose,
             )
     }
+}
+
+/** "Put the Walnut floor lamp back on sale?", after a trade that ended without both yeses. */
+@Composable
+private fun PutBackSheet(
+    question: TradeQuestion.PutBack,
+    onClose: () -> Unit,
+) {
+    val trade = question.trade
+    val mine = trade.iGive().firstOrNull { it.id == question.itemId }?.name ?: "item"
+    val theirs = trade.iGet().map { it.name }
+    val unchanged = if (theirs.size == 1) "isn’t" else "aren’t"
+    QuestionSheet(
+        title = "Put the $mine back on sale?",
+        body =
+            "People can find it and make offers again. The trade with ${trade.first} stays finished, " +
+                "and their ${listed(theirs)} $unchanged changed.",
+        answers =
+            listOf(
+                Answer("Put it back on sale", CareButtonKind.Filled, "trade.confirm") {
+                    onClose()
+                    question.put()
+                },
+                Answer("Keep it sold", CareButtonKind.Outlined, "trade.keep", onClose),
+            ),
+        onClose = onClose,
+    )
 }
 
 /** "Call off the trade?" — and where the other one already said that you swapped, it says so first. */

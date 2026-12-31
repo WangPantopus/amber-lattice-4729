@@ -30,7 +30,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.trades.TradeDto
-import app.pantopus.android.data.api.models.trades.TradeListingDto
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.theme.PantopusColors
@@ -57,7 +56,7 @@ internal class TradeCardActions(
     /** Opens one of the things named in the card. */
     val onOpenItem: (listingId: String) -> Unit,
     /** "Put it back on sale", which asks first. */
-    val onPutBack: () -> Unit,
+    val onPutBack: (TradeDto) -> Unit,
 )
 
 /** The item's page the card stands on. */
@@ -206,7 +205,7 @@ private fun AskedMe(
     trade.swap?.endsAt?.let {
         TradeNote(
             PantopusIcon.Clock,
-            "Without an answer by ${tradeDay(it)} it ends as swapped: everything in it is marked sold, and there are no reviews.",
+            "Without an answer by ${tradeDay(it)}, it counts as swapped, and everything in it is marked sold.",
         )
     }
     CareButton(
@@ -244,7 +243,7 @@ private fun ISaidSo(
     trade.swap?.endsAt?.let {
         TradeNote(
             PantopusIcon.Clock,
-            "If ${trade.first} doesn’t answer by ${tradeDay(it)}, the trade ends as swapped, without reviews.",
+            "Without an answer by ${tradeDay(it)}, it counts as swapped, and everything in it is marked sold.",
         )
     }
     if (trade.may("take_back_swapped")) {
@@ -291,37 +290,61 @@ private fun Done(
     trade: TradeDto,
     actions: TradeCardActions,
     page: TradeCardPage,
-) = TradeBox(
-    title = "This trade is done",
-    line = if (trade.endedAlone()) tradeDay(trade.completedAt) else "You both said so · ${tradeDay(trade.completedAt)}",
-    icon = PantopusIcon.CheckCheck,
-    tone = TradeTone.Good,
 ) {
-    // After one that ended by itself, each thing I gave opens its own page: there it can go back on sale.
-    val openGiven = { thing: TradeListingDto -> actions.onOpenItem(thing.id) }
-    TradeSides(trade, give = "You gave", get = "You got", onOpenGiven = openGiven.takeIf { trade.endedAlone() }, here = page.itemId)
     if (trade.endedAlone()) {
+        EndedAlone(trade, actions, page)
+        return
+    }
+    TradeBox(
+        title = "This trade is done",
+        line = "You both said so · ${tradeDay(trade.completedAt)}",
+        icon = PantopusIcon.CheckCheck,
+        tone = TradeTone.Good,
+    ) {
+        TradeSides(trade, give = "You gave", get = "You got")
+        if (trade.reviewedByMe) {
+            TradeRule()
+            TradeNote(PantopusIcon.Check, "Your review of ${trade.first} is in.")
+        } else if (trade.may("review")) {
+            CareButton(
+                "Leave a review of ${trade.first}",
+                { actions.onReview(trade) },
+                Modifier.fillMaxWidth().testTag("trade.review"),
+                kind = CareButtonKind.Filled,
+            )
+        }
+    }
+}
+
+/** Only one of the two said it, and 7 days passed: it counts as swapped, and nobody reviews anybody. */
+@Composable
+private fun EndedAlone(
+    trade: TradeDto,
+    actions: TradeCardActions,
+    page: TradeCardPage,
+) {
+    val said = trade.swap?.saidByMe == true
+    val who = if (said) "${trade.first} didn’t answer within 7 days" else "You didn’t answer ${trade.first} within 7 days"
+    TradeBox(title = "This counts as swapped", line = "$who · ${tradeDay(trade.completedAt)}", icon = PantopusIcon.ArrowRightLeft) {
+        // A thing I gave opens its own page: there it can go back on sale.
+        TradeSides(trade, give = "You gave", get = "You got", onOpenGiven = { actions.onOpenItem(it.id) }, here = page.itemId)
         TradeRule()
-        TradeNote(PantopusIcon.Clock, "It ended after 7 days without both of you saying that you swapped, so there are no reviews.")
-        if (page.mineAndSold) {
+        TradeNote(PantopusIcon.Star, "There are no reviews, because only ${if (said) "you" else trade.first} said that you swapped.")
+        val mine = trade.iGive().firstOrNull { it.id == page.itemId }
+        if (page.mineAndSold && mine != null) {
+            Text(
+                "Didn’t swap after all? Then you can sell your ${mine.name} again.",
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
+                color = PantopusColors.appTextSecondary,
+            )
             CareButton(
                 "Put it back on sale",
-                actions.onPutBack,
+                { actions.onPutBack(trade) },
                 Modifier.fillMaxWidth().testTag("trade.putBack"),
                 kind = CareButtonKind.Outlined,
             )
         }
-    }
-    if (trade.reviewedByMe) {
-        TradeRule()
-        TradeNote(PantopusIcon.Check, "Your review of ${trade.first} is in.")
-    } else if (trade.may("review")) {
-        CareButton(
-            "Leave a review of ${trade.first}",
-            { actions.onReview(trade) },
-            Modifier.fillMaxWidth().testTag("trade.review"),
-            kind = CareButtonKind.Filled,
-        )
     }
 }
 

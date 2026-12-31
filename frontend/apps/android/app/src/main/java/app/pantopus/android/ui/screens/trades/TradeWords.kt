@@ -56,6 +56,7 @@ internal fun TradeDto.offeredWords(): String =
 internal fun TradeListingDto.priceLine(): String =
     when {
         title == null -> "Not available any more"
+        status == "sold" || status == "traded" -> "Marked sold"
         isFree == true -> "Free"
         (price ?: 0.0) > 0 -> "Asking ${tradeMoney(price ?: 0.0)}"
         else -> ""

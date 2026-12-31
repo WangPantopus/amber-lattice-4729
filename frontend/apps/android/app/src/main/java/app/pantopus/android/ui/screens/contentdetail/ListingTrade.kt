@@ -53,7 +53,6 @@ internal class ListingTrade(
     private val ui: ListingTradesUi,
     private val say: (String, ToastKind) -> Unit,
     private val closeOfferSheet: () -> Unit,
-    private val askPutBack: () -> Unit,
     private val onViewOffers: ((ListingDto) -> Unit)?,
     private val asked: MutableState<TradeQuestion?>,
     private val reviewed: MutableState<TradeDto?>,
@@ -103,12 +102,22 @@ internal class ListingTrade(
                     onOtherOffers = { onViewOffers?.invoke(listing) },
                     onReview = { reviewed.value = it },
                     onOpenItem = { routes?.onOpenItem?.invoke(it) },
-                    onPutBack = askPutBack,
+                    onPutBack = { asked.value = TradeQuestion.PutBack(it, listing.id, ::putBack) },
                 ),
             page = TradeCardPage(listing.id, mineAndSold = item.isMineAndSold()),
             onOfferTrade = { tradeOnly.value = true }.takeIf { canOffer },
         )
     }
+
+    /** The page's own item goes back on sale; a refusal is said in the server's words. */
+    private fun putBack() =
+        item.putBackOnSale(
+            onDone = {
+                say("It’s back on sale.", ToastKind.Success)
+                trades.load(item.listingId)
+            },
+            onError = { say(it, ToastKind.Error) },
+        )
 
     /** The offer sheet's content: [money] as it always was, with a trade beside it where one can be offered. */
     @Composable
@@ -175,7 +184,6 @@ internal fun rememberListingTrade(
     routes: TradeRoutes?,
     onViewOffers: ((ListingDto) -> Unit)?,
     closeOfferSheet: () -> Unit,
-    askPutBack: () -> Unit,
     say: (String, ToastKind) -> Unit,
 ): ListingTrade {
     val ui by trades.ui.collectAsStateWithLifecycle()
@@ -191,5 +199,5 @@ internal fun rememberListingTrade(
             trades.saidShown()
         }
     }
-    return ListingTrade(item, trades, routes, ui, say, closeOfferSheet, askPutBack, onViewOffers, asked, reviewed, way, tradeOnly)
+    return ListingTrade(item, trades, routes, ui, say, closeOfferSheet, onViewOffers, asked, reviewed, way, tradeOnly)
 }
