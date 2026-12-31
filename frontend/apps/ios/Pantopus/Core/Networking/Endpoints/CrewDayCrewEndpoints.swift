@@ -27,6 +27,17 @@ struct CrewDayJobsTeam {
     }
 }
 
+/// The crew's yes to an offer; a team left out is not sent.
+struct CrewDayConfirmBody: Encodable {
+    let discoverable: Bool
+    let teamId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case discoverable
+        case teamId = "team_id"
+    }
+}
+
 enum CrewDayCrewEndpoints {
     private static let base = CrewDayEndpoints.base
 
@@ -330,9 +341,10 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .get, path: "\(base)/offers/\(id)/calendar")
     }
 
-    /// The crew's yes: only now a day opens, at the terms it offered.
-    static func confirm(offer id: String, discoverable: Bool) -> Endpoint {
-        Endpoint(method: .post, path: "\(base)/offers/\(id)/confirm", body: ["discoverable": discoverable], timeout: 45)
+    /// The crew's yes: only now a day opens, at the terms it offered. `teamId` where another team goes than the one offered.
+    static func confirm(offer id: String, discoverable: Bool, teamId: String? = nil) -> Endpoint {
+        let body = CrewDayConfirmBody(discoverable: discoverable, teamId: teamId)
+        return Endpoint(method: .post, path: "\(base)/offers/\(id)/confirm", body: body, timeout: 45)
     }
 
     static func decline(offer id: String, note: String) -> Endpoint {

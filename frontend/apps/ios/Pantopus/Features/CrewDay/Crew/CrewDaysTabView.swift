@@ -18,8 +18,8 @@ final class CrewDaysTabModel {
     /// This server has the page that helps to fill the coming days.
     private(set) var canGrow = false
     private var askedToGrow = false
-    /// This business may run several routes at once, so it has a page for its teams.
-    private(set) var hasTeams = false
+    /// Set where this business may run several routes at once, so it has a page for its teams: their names by id.
+    private(set) var teamNames: [String: String]?
     private var askedForTeams = false
     var problem: String?
     var toast: ToastMessage?
@@ -55,7 +55,7 @@ final class CrewDaysTabModel {
         guard !askedForTeams, phase.value?.canEdit == true else { return }
         askedForTeams = true
         let page: CrewDayTeamsDTO? = try? await APIClient.shared.request(CrewDayTeamEndpoints.teams(businessId: businessId))
-        hasTeams = page?.on == true
+        teamNames = page.flatMap { $0.on ? Dictionary($0.teams.map { ($0.id, $0.name) }) { first, _ in first } : nil }
     }
 
     func withdraw(_ offer: CrewDayProposalDTO) async {
@@ -171,7 +171,7 @@ struct CrewDaysTabView: View {
             days("Open", list.active).crewDaySection(.leading, 4)
         }
         if !list.drafts.isEmpty { days("Drafts", list.drafts).crewDaySection(.leading, 4) }
-        if model.hasTeams {
+        if model.teamNames != nil {
             CrewDayIconButton(title: "Teams", icon: .users) { open(.crewDay(.teams(businessId: model.businessId))) }
                 .accessibilityIdentifier("crewDay.teams.enter")
                 .crewDaySection(.trailing, 6)
@@ -328,7 +328,8 @@ struct CrewDaysTabView: View {
             title: askedAgain ? "They ask if you're still free" : enough ?? offer.title ?? "Your offer",
             words: askedAgain ? "Your offer ended. A new one says yes." : offer.text ?? ""
         ) {
-            CrewDayWords(text: [offer.dateText, offer.windowText, offer.teamName].compactMap(\.self).joined(separator: ", "), isQuiet: true)
+            let team = offer.teamId.flatMap { model.teamNames?[$0] }
+            CrewDayWords(text: [offer.dateText, offer.windowText, team].compactMap(\.self).joined(separator: ", "), isQuiet: true)
             // On a street that shares its offers how many fit would be taken for how many said yes.
             if !offer.isPooled, let fits = offer.fitsText, !fits.isEmpty { CrewDayQuietLine(icon: .users, text: fits) }
             if offer.isPooled, offer.status == "pending" {
