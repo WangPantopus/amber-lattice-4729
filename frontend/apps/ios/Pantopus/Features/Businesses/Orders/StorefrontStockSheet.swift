@@ -151,12 +151,18 @@ struct StorefrontStockSheet: View {
     @State private var words = ""
     /// The item whose sizes are asked for, in place of its switch.
     @State private var restocking: StorefrontStockModel.Item?
+    /// May change items (`catalog.edit`): only then can a count be given for every size at once.
+    @State private var editsItems = false
+    /// Else the sizes are asked one by one: how often, for each item.
+    @State private var askSizes: [String: Int] = [:]
+    private let businessId: String
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The sheet's width: on a wide sheet the items sit side by side.
     @State private var width: CGFloat = 0
 
     init(businessId: String) {
+        self.businessId = businessId
         _model = State(initialValue: StorefrontStockModel(businessId: businessId))
     }
 
@@ -179,6 +185,7 @@ struct StorefrontStockSheet: View {
                 }
         }
         .task { await model.load() }
+        .task { editsItems = await BusinessCatalogRights.mayEditItems(of: businessId) }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.stockSheet")
@@ -279,6 +286,7 @@ struct StorefrontStockSheet: View {
                 groups: item.groups,
                 counts: item.counts,
                 isBusy: model.busy.contains(item.id),
+                askFirstOut: askSizes[item.id] ?? 0,
                 onCount: { count, seen, option in
                     Task { await model.set(item.id, inStock: true, option: option, count: count, seen: seen) }
                 },
@@ -294,8 +302,10 @@ struct StorefrontStockSheet: View {
         Toggle(isOn: Binding(
             get: { item.inStock },
             set: { new in
-                if new, item.asksBySize {
+                if new, item.asksBySize, editsItems {
                     restocking = item
+                } else if new, item.asksBySize {
+                    askSizes[item.id, default: 0] += 1
                 } else {
                     Task { await model.set(item.id, inStock: new) }
                 }

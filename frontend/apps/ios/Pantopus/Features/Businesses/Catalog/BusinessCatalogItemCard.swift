@@ -39,6 +39,8 @@ struct BusinessCatalogItemCard: View {
     var isOpen = false
     /// Asked at the card's own menu.
     var archiveQuestion: (@MainActor (DialogPlace) -> CatalogArchiveQuestion)?
+    /// Asks the sizes one by one, for someone who may switch stock but not change items.
+    @State private var askSizes = 0
 
     var body: some View {
         HStack(alignment: .center, spacing: Spacing.s2) {
@@ -62,6 +64,7 @@ struct BusinessCatalogItemCard: View {
                             groups: row.modifiers,
                             counts: row.optionCounts,
                             isBusy: isChangingStock,
+                            askFirstOut: askSizes,
                             onCount: onCount
                         ) { onStock($0, $1) }
                     } else {
@@ -119,13 +122,22 @@ struct BusinessCatalogItemCard: View {
     /// One switch, and where the item comes from when a till keeps it.
     private var stock: some View {
         HStack(spacing: Spacing.s2) {
-            Toggle(isOn: Binding(get: { row.inStock }, set: { onStock($0, nil) })) { stockWords }
+            Toggle(isOn: Binding(get: { row.inStock }, set: { switchTo($0) })) { stockWords }
                 .toggleStyle(.switch)
                 .controlSize(.mini)
                 .tint(Theme.Color.successSolid)
                 .disabled(isChangingStock)
                 .accessibilityLabel("\(row.name) in stock")
                 .accessibilityIdentifier("businessCatalog.stock.\(row.id)")
+        }
+    }
+
+    /// Counted by size with none left, who may not change items counts them one by one, the first that ran out first.
+    private func switchTo(_ inStock: Bool) {
+        if inStock, row.asksBySize, !rights.edits {
+            askSizes += 1
+        } else {
+            onStock(inStock, nil)
         }
     }
 

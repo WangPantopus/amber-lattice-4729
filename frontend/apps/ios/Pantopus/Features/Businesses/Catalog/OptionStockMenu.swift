@@ -16,6 +16,9 @@ struct OptionStockMenu: View {
     /// Where each size is counted: what is left of each.
     var counts: CatalogOptionCounts?
     let isBusy: Bool
+    /// Counts up each time the first size that ran out is to be asked for: the whole item's switch, tapped by someone who
+    /// may not change items. (A menu can't be opened from code, so the question comes by itself.)
+    var askFirstOut = 0
     /// How many of a size that ran out there are now: the number typed, and the one it showed.
     var onCount: @MainActor (Int, Int, CatalogItemStockBody.Option) -> Void = { _, _, _ in }
     let onStock: @MainActor (Bool, CatalogItemStockBody.Option) -> Void
@@ -66,6 +69,7 @@ struct OptionStockMenu: View {
                 .pointerHighlight()
             }
             .disabled(isBusy)
+            .onChange(of: askFirstOut) { _, _ in askFirstSizeOut() }
             .accessibilityHint("Mark one option of \(name) sold out or back")
             .accessibilityIdentifier("businessCatalog.optionStock.\(itemId)")
             .alert(
@@ -83,6 +87,13 @@ struct OptionStockMenu: View {
                 Button("Cancel", role: .cancel) {}
             }
         }
+    }
+
+    private func askFirstSizeOut() {
+        guard let counts, let size = counts.options.first(where: { $0.left == 0 }),
+              let group = groups.first(where: { $0.id == counts.groupId }),
+              let option = group.options.first(where: { $0.id == size.optionId }) else { return }
+        set(option, of: group, inStock: true)
     }
 
     private func set(_ option: StorefrontModifierGroupDTO.Option, of group: StorefrontModifierGroupDTO, inStock: Bool) {
