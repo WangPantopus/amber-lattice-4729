@@ -40,7 +40,8 @@ struct CrewDayPriceForMe: View {
                     .scaledFont(20, weight: .bold)
                     .monospacedDigit()
                     .foregroundStyle(Theme.Color.appText)
-                if let option = offer.works?.optionLabel, !option.isEmpty {
+                // Before the yes too: a line that came with it would push the box away from under the finger.
+                if let option = offer.works?.optionLabel ?? offer.priceForMe?.label, !option.isEmpty {
                     CrewDayWords(text: "For a home like yours: \(option)", isQuiet: true)
                 }
             }
