@@ -690,11 +690,14 @@ export const adminTellAgain = (visitId: string) => post<{ told: boolean; text: s
 export const adminReached = (visitId: string, note: string) => post<{ proof: AdminCrewDayProof }>(`${admin}/visits/${id(visitId)}/proof/reached`, { note });
 /** One difference between two records of the money, in the server's words. `mark` names it for whoever settles it. */
 export interface AdminCrewDayDifference { key: string; state: 'waits' | 'known' | 'unexplained' | 'uncompared' | 'settled'; what: string; cents: number; since: string | null; late: boolean; text: string; payment_id: string | null; booking_id: string | null; day_id: string | null; business_user_id: string | null; mark?: string; /** Only the bank's record showed it, at the last whole look, which was then. */ seen_at?: string; /** The two people who settled it. */ settled?: { cents: number; lost_cents: number; cause: string; proof: string; written_by: string; written_at: string; confirmed_by: string; confirmed_at: string } }
+/** In cents, each payment once: `open` is held + beside + under_way + not_known + stray + taken_unrecorded, and in no charge of ours. `said`: what the visits say is held. `taken_early` that our record knows of is in the charges too, and not in `open`. */
+export interface AdminCrewDayOnCards { visits: number; said: number; held: number; beside: number; under_way: number; not_known: number; stray: number; taken_early: number; taken_unrecorded: number; open: number }
 /** `shown` can be shorter than `total`. */
 export interface AdminCrewDayDifferences { total: number; cents: number; shown: AdminCrewDayDifference[] }
 /** Whether the money is where it was agreed to be. Read now; the run that counts for the gates is in `days`. */
 export interface AdminCrewDayMoneyCheck {
   checked_at: string; bank: 'compared' | 'not_connected' | 'unreadable'; bank_text: string; charges_compared: number; charges_known_of: number; sums: Record<string, number>; text: string;
+  /** What stands on homes' cards before their visits are paid. Left out by an older server. */ holds?: AdminCrewDayOnCards;
   waits: AdminCrewDayDifferences; known: AdminCrewDayDifferences; unexplained: AdminCrewDayDifferences; uncompared: AdminCrewDayDifferences; settled: AdminCrewDayDifferences;
   /** Causes that wait for the second person. */ written: { cause_id: string; mark: string; what: string; cents: number; lost_cents: number; cause: string; proof: string; booking_id: string | null; written_by: string; written_at: string; /** Whether the difference is still the one it was written for. Left out by an older server. */ stands?: boolean }[];
   /** Who wrote and who confirmed, by id. Left out by an older server. */ people?: Record<string, string | null>;
