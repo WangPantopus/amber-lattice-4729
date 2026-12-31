@@ -55,6 +55,20 @@ async function remove(path) {
   if (error) throw new Error(error.message);
 }
 
+/** Whether a file is there. Throws when nobody can say. */
+async function isThere(target, path) {
+  const { data, error } = await target.createSignedUrl(path, 60);
+  if (data?.signedUrl) return true;
+  if (/not.?found/i.test(`${error?.message} ${error?.error}`) || [404, '404'].includes(error?.statusCode)) return false;
+  throw new CrewDayError(503, 'UNAVAILABLE', error?.message || 'No answer');
+}
+/** Gives a file another name, so that every link to it ends. Again, or without a file, changes nothing. */
+async function setAside(path, to) {
+  const target = await bucket();
+  const { error } = await target.move(path, to);
+  if (error && !await isThere(target, to) && await isThere(target, path)) throw new CrewDayError(503, 'UNAVAILABLE', error.message);
+}
+
 /** Everything right in this folder of the storage: { name, id, created_at }, a folder without an id. Whole, or it throws. */
 async function inFolder(folder) {
   const target = await bucket();
@@ -112,4 +126,4 @@ async function signedUrls(paths = []) {
   }
 }
 
-module.exports = { store, sentBy, remove, inFolder, validPaths, signedUrls, PURPOSES };
+module.exports = { store, sentBy, remove, inFolder, setAside, validPaths, signedUrls, PURPOSES };

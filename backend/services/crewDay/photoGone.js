@@ -111,4 +111,4 @@ async function run(now = Date.now()) {
   return done;
 }
 
-module.exports = { KIND, WAIT_MINUTES, MARKED_MINUTES, senderOf, leaveOut, refuseGone, leftOutText, run };
+module.exports = { KIND, noteId, WAIT_MINUTES, MARKED_MINUTES, senderOf, leaveOut, refuseGone, leftOutText, run };
