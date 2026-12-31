@@ -55,8 +55,9 @@ private val CrewDayCompareOfferDto.myOption: String? get() = works?.optionLabel 
 /** The listed prices and extras. With its own visit there a home reads none: that one may cost more than the list says. */
 private fun CrewDayCompareOfferDto.listed(each: Boolean): List<CrewDayRowText> {
     if (openDay?.bookingId != null) return emptyList()
-    // Where this home's own price stands above with its name, a list of only that one would say it twice.
-    val said = each && priceText != null && myOption != null && priceOptions.singleOrNull()?.label == myOption
+    // Where the price above is that of the only listed one, its row would say it twice. A price in private or "From" keeps it.
+    val one = priceOptions.singleOrNull()
+    val said = one != null && (if (each) priceText != null && myOption == one.label else priceText?.startsWith("$") == true)
     val options = if (said) emptyList() else priceOptions
     return (options + addOns).map { CrewDayRowText(it.label, it.priceCents?.let(::crewDollars) ?: "Private quote") }
 }

@@ -250,7 +250,7 @@ private fun DeclineSheet(
 
 /** Asked first: beside "Open this day" a slip would cost every yes it has. */
 @Composable
-private fun WithdrawSheet(
+internal fun WithdrawSheet(
     working: Boolean,
     problem: String?,
     onKeep: () -> Unit,
