@@ -194,11 +194,10 @@ private fun IfYouAccept() {
 }
 
 @Composable
-private fun CannotAccept(trade: TradeDto) =
-    TradeWarning(
-        title = "This can’t be accepted any more",
-        line = "Something in this trade isn’t available now. Your ${trade.target.name} is still on sale.",
-    )
+private fun CannotAccept(trade: TradeDto) {
+    val stays = if (trade.side == OWNER && trade.target.available) " Your ${trade.target.name} is still on sale." else ""
+    TradeWarning(title = "This can’t be accepted any more", line = "Something in this trade isn’t available now.$stays")
+}
 
 @Composable
 private fun PartHeading(words: String) =
