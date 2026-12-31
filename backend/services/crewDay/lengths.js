@@ -150,7 +150,7 @@ function view(day, rows) {
   if (!list.length) return { text: 'No more homes fit now.' };
   if (list.length > 3) {
     const most = names.map((name, i) => [Math.max(...list.map((line) => line[i])), name]).filter(([n]) => n);
-    return { text: `Up to ${most.map(([n, name]) => `${n} of ${name}`).join(', or up to ')} fit now, or a mix of them.` };
+    return { text: `Up to ${most.map(([n, name]) => `${n} of ${name}`).join(most.length > 2 ? ', or up to ' : ' or up to ')} fit now, or a mix of them.` };
   }
   const each = (line) => names.length > 1 && line.every((n) => n === 1);
   const said = (line) => (each(line) ? 'one of each' : line.map((n, i) => (n ? `${n} of ${names[i]}` : null)).filter(Boolean).join(' and '));

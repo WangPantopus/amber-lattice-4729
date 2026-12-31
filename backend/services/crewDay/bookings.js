@@ -688,6 +688,13 @@ async function release(bookingId, userId, body = {}) {
   return released;
 }
 
+/** Places for somebody new beside whoever reserved and whoever was asked from the line. */
+async function placeLeft(day) {
+  const { data: asking, error } = await supabaseAdmin.from('CrewDayBooking').select('id').eq('crew_day_id', day.id).in('status', rules.ASKING);
+  if (error) throw store.unavailable('waitlist_asking', error);
+  const asked = await offeredFromLine(asking.map((b) => b.id));
+  return require('./places').leftOf(day, asked + await committedCount(day.id));
+}
 /**
  * Spots that opened go to the homes that waited longest: each gets its price, or asks the crew for one.
  *
@@ -708,14 +715,13 @@ async function offerSpots(dayId) {
     const first = await require('./line').firstOnes(day.id);
     const next = [...first, ...waiting].find((b) => !passed.has(b.id));
     if (!next) return offered;
-    if (lengths.kept(day)) {
+    const mixed = lengths.kept(day);
+    if (mixed ? !await lengths.takes(day, next, { asked: true }) : !await placeLeft(day)) {
+      if (!mixed) return offered;
       // One that needs a longer place than is free keeps its rank, and the next is looked at.
-      if (!await lengths.takes(day, next, { asked: true })) { passed.add(next.id); left += 1; continue; }
-    } else {
-    const { data: asking, error: askingError } = await supabaseAdmin.from('CrewDayBooking').select('id').eq('crew_day_id', day.id).in('status', rules.ASKING);
-    if (askingError) throw store.unavailable('waitlist_asking', askingError);
-    const asked = await offeredFromLine(asking.map((b) => b.id));
-    if (!require('./places').leftOf(day, asked + await committedCount(day.id))) return offered;
+      passed.add(next.id);
+      left += 1;
+      continue;
     }
     try {
       const placed = await transition(next, ['waitlisted'], await placeFor(day, next, { spotOpened: true }));
