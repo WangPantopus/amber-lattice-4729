@@ -5,6 +5,7 @@ import Drawer from '@/components/storefront/Drawer';
 import { priceLine } from '@/components/businessMap/format';
 import { matchesTyped } from '@/lib/searchText';
 import OptionStock from '../catalog/OptionStock';
+import SizeRestock, { asksBySize } from '../catalog/SizeRestock';
 import StockSwitch, { SyncedPill } from '../shared/StockSwitch';
 import { useBusinessCatalog, useStockSwitch } from '../shared/useBusinessCatalog';
 
@@ -13,6 +14,8 @@ export default function QuickStock({ businessId, onClose }: { businessId: string
   const list = useBusinessCatalog(businessId);
   const stock = useStockSwitch(businessId);
   const [words, setWords] = useState('');
+  // The item whose sizes are being asked for.
+  const [asking, setAsking] = useState<string | null>(null);
   const sold = (list.data ?? []).filter((item) => item.is_orderable);
   const shown = sold.filter((item) => matchesTyped(words, item.name))
     // What is out comes first: it is what gets put back.
@@ -31,13 +34,20 @@ export default function QuickStock({ businessId, onClose }: { businessId: string
               <ul className="divide-y divide-app-border-subtle" data-testid="quick-stock">
                 {shown.length === 0 && <li className="py-6 text-center text-sm text-app-text-secondary">No item by that name. Try another word.</li>}
                 {shown.map((item) => (
-                  <li key={item.id} className="flex items-center justify-between gap-3 py-3">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-app-text">{item.name}</p>
-                      <p className="flex items-center gap-2 text-xs text-app-text-secondary">{priceLine(item.price_cents, item.price_max_cents, item.price_unit, item.currency)} <SyncedPill item={item} /></p>
-                      <OptionStock businessId={businessId} item={item} />
+                  <li key={item.id} className="py-3">
+                    {/* The switch stays on the item's own line, whatever its options open under it. */}
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-app-text">{item.name}</p>
+                        <p className="flex items-center gap-2 text-xs text-app-text-secondary">{priceLine(item.price_cents, item.price_max_cents, item.price_unit, item.currency)} <SyncedPill item={item} /></p>
+                      </div>
+                      <StockSwitch item={item} busy={stock.saving === item.id} onToggle={(inStock) => {
+                        if (inStock && asksBySize(item)) setAsking(item.id);
+                        else void stock.toggle(item, inStock);
+                      }} />
                     </div>
-                    <StockSwitch item={item} busy={stock.saving === item.id} onToggle={(inStock) => void stock.toggle(item, inStock)} />
+                    <OptionStock businessId={businessId} item={item} />
+                    {asking === item.id && <SizeRestock businessId={businessId} item={item} onClose={() => setAsking(null)} />}
                   </li>
                 ))}
               </ul>

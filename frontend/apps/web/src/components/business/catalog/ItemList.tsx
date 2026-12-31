@@ -13,6 +13,7 @@ import { setCatalogItemStatus } from '../shared/useBusinessCatalog';
 import { useSellingLocations } from '../shared/SoldAt';
 import { onlyAt } from '../shared/placeNames';
 import OptionStock from './OptionStock';
+import SizeRestock, { asksBySize } from './SizeRestock';
 import StockSwitch, { SizeLine, SyncedPill } from '../shared/StockSwitch';
 import BulkBar from './BulkBar';
 import ItemShare from './ItemShare';
@@ -79,6 +80,8 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
   }, [place, businessId]);
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  // The item whose sizes are being asked for.
+  const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const showing: Shown = archived.shown ? 'archived' : state;
@@ -193,7 +196,8 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
             const only = soldAt && places && !nowhere ? onlyAt(soldAt, places) : null;
             const price = priceLine(item.price_cents, item.price_max_cents, item.price_unit, item.currency);
             return (
-              <div key={item.id} className="flex items-start gap-3 p-4" data-testid={`catalog-item-${item.id}`}>
+              <div key={item.id} className="p-4" data-testid={`catalog-item-${item.id}`}>
+              <div className="flex items-start gap-3">
                 {picking && <input type="checkbox" checked={picked.has(item.id)} onChange={() => toggle(item.id)} aria-label={`Select ${item.name}`} className="mt-4 h-4 w-4 shrink-0" />}
                 {item.image_url
                   /* eslint-disable-next-line @next/next/no-img-element */
@@ -224,8 +228,9 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
                     {price && <span className="text-sm font-semibold text-app-strong">{price}</span>}
                     {!picking && !archived.shown && stock && item.is_orderable && (!item.batch || item.batch.state === 'open') && (
                       <StockSwitch item={item} busy={stock.saving === item.id} onToggle={(inStock) => {
-                        // A batch is so many: back in stock, it asks how many.
+                        // A batch is so many: back in stock, it asks how many. Counted by size, it asks how many of each.
                         if (inStock && onBatch && item.batch?.state === 'open' && !((item.stock_quantity ?? 0) > 0)) onBatch(item);
+                        else if (inStock && asksBySize(item)) setAsking(item.id);
                         else stock.toggle(item, inStock);
                       }} />
                     )}
@@ -254,6 +259,8 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
                     )}
                   </div>
                 </div>
+              </div>
+              {asking === item.id && !picking && <SizeRestock businessId={businessId} item={item} onClose={() => setAsking(null)} />}
               </div>
             );
           })}
