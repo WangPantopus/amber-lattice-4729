@@ -189,8 +189,7 @@ struct BusinessOrdersView: View {
                 guard let focused = viewModel.focused, viewModel.orders(viewModel.tab).contains(where: { $0.id == focused }) else { return }
                 // Stopped where it moved or another list opened: that one goes to it, and it isn't forgotten before.
                 guard await (try? Task.sleep(for: .milliseconds(150))) != nil else { return }
-                withAnimation(.easeInOut(duration: 0.25)) { scroller.scrollTo(focused, anchor: .top) }
-                // Lit for a moment, so the eye finds it.
+                withAnimation(.easeInOut(duration: 0.25)) { scroller.scrollTo(focused, anchor: .top) } // then lit for a moment
                 guard await (try? Task.sleep(for: .seconds(4))) != nil else { return }
                 viewModel.focusShown()
             }
