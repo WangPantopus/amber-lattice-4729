@@ -56,7 +56,7 @@ const saturdayOf = (terms) => DateTime.fromISO(terms.plan.weekend_of, { zone: te
 /** When a plan's weekend begins, in ms; 0 for any other search. */
 const beginsAt = (terms) => (terms.plan ? hoursOf(saturdayOf(terms), terms.windows)[0]?.from.toMillis() || 0 : 0);
 /** Between two jobs: the time they asked for, and the way there and back. */
-const gapMs = (terms) => (terms.buffer_minutes + (terms.plan ? terms.trip_minutes : 0)) * 60000;
+const gapMs = ({ buffer_minutes = 0, trip_minutes = 0, plan }) => (buffer_minutes + (plan ? trip_minutes : 0)) * 60000;
 
 /** "Jan 2–3", "Jan 31–Feb 1" */
 const weekendText = (saturday) => `${saturday.toFormat('LLL d')}–${saturday.plus({ days: 1 }).toFormat(saturday.day < saturday.daysInMonth ? 'd' : 'LLL d')}`;

@@ -71,7 +71,7 @@ function beatenBy(gig, bids, config, helperId, now, out) {
 async function helperFacts(rule, gig, now, proposal = null) {
   const { config } = rule;
   const minutes = Number(gig.estimated_duration) > 0 ? Math.round(Number(gig.estimated_duration) * 60) : null;
-  const bufferMs = require('../learn/weekend').gapMs({ buffer_minutes: 0, trip_minutes: 0, ...config });
+  const bufferMs = require('../learn/weekend').gapMs(config);
   // An instruction can end before a dated job. Cover both the search and the
   // actual counteroffer, which can start later than a fixed task's estimate.
   const span = work.spanOf(gig, proposal?.duration_minutes || minutes, config, now);

@@ -22,6 +22,7 @@ const { DealError, dealsOn, dealsOnOrThrow } = require('./switches');
 const dealStore = require('./store');
 const compare = require('./compare');
 const places = require('./places');
+const { providerBusyIntervals } = require('../scheduling/availabilityService');
 const scope = require('./scope');
 const takeHome = require('./takeHome');
 const words = require('./words');
@@ -328,7 +329,7 @@ async function withdraw(row, why, title = null) {
   await standing.notify(row.user_id, { title: 'Automatic acceptance is off', body: WHY[why](title), link: `pantopus://deals/${row.id}`, key: `deal:${row.id}:auto-off:${row.revision}`, ruleId: row.id, kind: 'deal_auto_off', expiresAt: Date.now() + DAY_MS });
 }
 
-const STANDS = 'id, gig_id, user_id, status, bid_amount, posted_price, starts_at, ends_at, scope, scope_version, created_at, sent_by_rule, by_hand_at, gig:gig_id!inner(id, title, status, user_id, updated_at)';
+const STANDS = 'id, gig_id, user_id, status, bid_amount, posted_price, starts_at, ends_at, scope, scope_version, created_at, updated_at, sent_by_rule, by_hand_at, gig:gig_id!inner(id, title, status, user_id, updated_at)';
 const TOOK_BACK = { TASK_CHANGED: 'They changed the task after I said yes. Look at it, and answer it yourself if you want it.', HOURS_TAKEN: 'That time is taken now, so I can’t keep it.', FULL: 'You already have as many jobs as you allowed.' };
 /** The yes was to a job as it was: changed since, it has to be one that would get it today, in every point the helper confirmed. */
 async function stillAllowed(bid, now = Date.now()) {
@@ -379,25 +380,50 @@ async function keepHours(now = Date.now()) {
 async function holdOrTakeBack(bid) {
   const { data: answer, error } = await supabaseAdmin.rpc('hold_bid_by_rule', { p_bid_id: bid.id });
   if (error) throw new Error(error.message);
-  if (!TOOK_BACK[answer.error]) return true;
+  if (answer?.held === true) return true;
+  if (answer?.error === 'OVER') return false;
+  if (!TOOK_BACK[answer?.error]) throw new DealError(503, 'SCHEDULE_UNAVAILABLE', 'We couldn’t check that time. Please try again.');
   await takeBack(bid, answer.error);
   return false;
 }
+// A slot claim only protects against other claims. An appointment or a crew
+// visit can have taken the time since, even when the bid still holds its slot.
+async function calendarFree(bid) {
+  const from = Date.parse(bid.starts_at);
+  const to = Date.parse(bid.ends_at);
+  const row = await dealStore.find(bid.user_id, bid.sent_by_rule);
+  const gap = require('./learn/weekend').gapMs(row?.config || {});
+  if (!(to > from) || !Number.isSafeInteger(gap) || gap < 0) throw new Error('Incomplete bid hours');
+  const busy = await providerBusyIntervals(bid.user_id, from - gap, to + gap);
+  return busy.length === 0;
+}
+
 /** Right before its poster reserves or books it: a yes whose hours went to something else in the last minutes is no yes. Throws 409 BID_CHANGED. */
 async function assertStands(bidId) {
   const { data: bid, error } = await supabaseAdmin.from('GigBid').select(STANDS).eq('id', bidId).maybeSingle();
   if (error) throw new Error(`Bid read failed: ${error.message}`);
   if (!bid?.sent_by_rule || bid.by_hand_at || !bid.starts_at || !['pending', 'countered'].includes(bid.status)) return;
-  if (!(await stillAllowed(bid))) {
+  let allowed;
+  let free;
+  try {
+    allowed = await stillAllowed(bid);
+    if (allowed) free = await calendarFree(bid);
+  } catch {
+    // A failed read proves no conflict. Keep the bid and let the poster retry.
+    throw new DealError(503, 'SCHEDULE_UNAVAILABLE', 'We couldn’t check that time. Please try again.');
+  }
+  if (!allowed) {
     await takeBack(bid, 'TASK_CHANGED');
     throw new DealError(409, 'BID_CHANGED', 'You changed the task after this one was sent, so it was taken back. They can answer it again.');
   }
-  if (await holdOrTakeBack(bid)) return;
+  if (!free) await takeBack(bid, 'HOURS_TAKEN');
+  else if (await holdOrTakeBack(bid)) return;
   throw new DealError(409, 'BID_CHANGED', 'They can’t make that time any more. Choose someone else.');
 }
 async function takeBack(bid, reason) {
   const at = new Date().toISOString();
-  const { data, error } = await supabaseAdmin.from('GigBid').update({ status: 'withdrawn', withdrawal_reason: reason === 'TASK_CHANGED' ? 'other' : 'schedule_conflict', withdrawn_at: at, updated_at: at }).eq('id', bid.id).eq('status', bid.status).select('id');
+  const { data, error } = await supabaseAdmin.from('GigBid').update({ status: 'withdrawn', withdrawal_reason: reason === 'TASK_CHANGED' ? 'other' : 'schedule_conflict', withdrawn_at: at, updated_at: at }).eq('id', bid.id).eq('status', bid.status)
+    .eq('sent_by_rule', bid.sent_by_rule).is('by_hand_at', null).eq('updated_at', bid.updated_at).select('id');
   if (error) throw new Error(`Yes not taken back: ${error.message}`);
   // Picked, or taken back by hand, in the same moment: that stands.
   if (!data?.length) return;
