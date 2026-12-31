@@ -12,8 +12,6 @@
  *    wrote for the street.
  */
 
-const { DateTime } = require('luxon');
-
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const blockService = require('../blockService');
@@ -212,24 +210,28 @@ const workDay = named('work_day', async (userId, id) => {
   const { day, rows } = found;
   const { canEdit, onRoute } = await reads().accessFor(day, userId);
   if (!canEdit && !onRoute) return null;
-  const now = Date.now();
-  const today = rules.todayIn(day.timezone);
+  const now = new Date();
+  const { reportBy } = require('./dayOf');
   const labels = await reads().labelsOf(day);
-  const visits = rows.filter((b) => (rules.COMMITTED.includes(b.status) && b.status !== 'new_dates') || rules.doneFree(b));
+  // A home at the truck whose card is still being asked has no visit yet, as on the crew's page.
+  const visits = rows.filter((b) => !rules.asking(b)).filter((b) => (rules.COMMITTED.includes(b.status) && b.status !== 'new_dates') || rules.doneFree(b));
   const onIt = visits.filter((b) => rules.ON_ROUTE.includes(b.status) && !b.missed_at);
   const kept = (b) => rules.stopped(b) || rules.skipped(b) || Boolean(b.cant_get_in_at && !b.gate_ready_at && !b.started_at);
-  // Its hours are over, or it was begun, and nobody has reported the work.
-  const due = !day.confirmed_at ? [] : onIt.filter((b) => !kept(b) && rules.localInstant(b.service_date, b.window_end, day.timezone).toMillis() < now);
-  const [late, soon] = [due.filter((b) => b.service_date < today), due.filter((b) => b.service_date >= today)];
+  // Its hours are over and nobody has reported the work. Not where no report can be sent now: a card that needs attention, or extra work the home still decides on (./dayOf.js, markDone).
+  const due = !day.confirmed_at ? [] : onIt.filter((b) => !kept(b) && b.hold_state !== 'failed' && !rules.extraOpen(b) && rules.localInstant(b.service_date, b.window_end, day.timezone).toMillis() < now.getTime());
+  // Only a report for work nobody started has a midnight, and only that one is looked at first when it comes late (reportBy, as on the crew's page).
+  const begun = due.filter((b) => b.started_at);
+  const waiting = due.filter((b) => !b.started_at).map((b) => ({ b, by: reportBy(b, day, now) }));
+  const [late, soon] = [true, false].map((is) => waiting.filter(({ by }) => by.at && by.late === is).map(({ b }) => b));
   const of = (list) => list.map((b) => labels.get(String(b.id))).filter(Boolean).sort();
   const line = (key, list, text, ends = null) => ({ key, on: list.length > 0, homes: of(list), text: list.length ? text(count(list.length, 'home'), list.length === 1) : null, until: list.length ? ends : null });
-  const midnight = DateTime.fromISO(today, { zone: day.timezone }).plus({ days: 1 }).toUTC().toISO();
   const done = visits.filter((b) => rules.workDone(b));
   return {
     kind: 'crew_day_work', id: day.id, title: typed(day.title), date: day.service_date, date_text: rules.formatDay(day.service_date, { long: true }), state: { key: day.status },
     reported: { homes: done.length, of: visits.length, text: visits.length ? `${done.length} of ${count(visits.length, 'home')} ${done.length === 1 ? 'is' : 'are'} reported done.` : 'No home has a visit on this day.' },
     needs: [
-      line('report', soon, (n, one) => `The hours of ${n} are over and ${one ? 'its' : 'their'} work isn't reported. Send the report by midnight.`, until(midnight, 'Until midnight')),
+      line('report', soon, (n, one) => `The hours of ${n} are over and ${one ? 'its' : 'their'} work isn't reported. Send the report by midnight.`, until(soon.length ? reportBy(soon[0], day, now).at : null, 'Until midnight')),
+      line('report_begun', begun, (n, one) => `Work was begun at ${n}, ${one ? 'its' : 'their'} hours are over, and it isn't reported. Send the report when the work is done.`),
       line('report_late', late, (n, one) => `The report of ${n} is late. It can still be sent: Pantopus looks at ${one ? 'it' : 'each'} before anyone is charged.`),
       line('no_way_in', onIt.filter((b) => !rules.stopped(b) && kept(b)), (n) => `There was no way in at ${n}. Say when there is one, or offer another time.`),
       line('stopped', onIt.filter((b) => rules.stopped(b)), (n) => `Work stopped at ${n} before it was finished.`),
