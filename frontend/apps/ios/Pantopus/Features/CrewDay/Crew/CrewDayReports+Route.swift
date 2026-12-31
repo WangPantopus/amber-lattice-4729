@@ -7,7 +7,17 @@
 
 import Foundation
 
+/// Taken before a read goes out. What comes back after another sign-in, or after the server took something away, is kept nowhere.
+struct CrewDayAsked: Equatable {
+    let account: String?
+    let losses: Int
+}
+
 extension CrewDayReports {
+    var asked: CrewDayAsked {
+        CrewDayAsked(account: account, losses: losses)
+    }
+
     /// What the crew's own words were copied from isn't this worker's any more; their photos, note and ticks stay.
     func trim(_ isMeant: (CrewDayReport) -> Bool) {
         for report in mine where report.isTrimmed != true && isMeant(report) {
@@ -20,7 +30,9 @@ extension CrewDayReports {
         guard let account else { return }
         // An owner or editor who isn't named on the route still reads what the server opens to them.
         if day.onRoute == false, !day.canEdit {
+            losses += 1
             closeAddresses(ofDay: day.id)
+            forgetNumbers(days: [day.id])
         } else {
             let homes = day.groups.flatMap(\.homes) + day.routes.flatMap { $0.stops + $0.offRoute }
             follow(homes)
@@ -33,8 +45,9 @@ extension CrewDayReports {
 
     /// The server doesn't open this day to them any more.
     func forgetRoute(of dayId: String) {
+        losses += 1
         closeAddresses(ofDay: dayId)
-        if let account { managers["\(account) \(dayId)"] = nil }
+        forgetNumbers(days: [dayId])
         keepRoutes(routes.filter { $0.dayId != dayId })
     }
 

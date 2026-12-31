@@ -27,9 +27,10 @@ final class CrewDaysTabModel {
 
     func load() async {
         do {
+            let asked = CrewDayReports.shared.asked
             let list: CrewDayListDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.list(businessId: businessId))
             phase = .loaded(list)
-            if let stops = list.myStops { CrewDayReports.shared.heard(stops, of: businessId) }
+            if let stops = list.myStops { CrewDayReports.shared.heard(stops, of: businessId, asked: asked) }
         } catch is CancellationError {
             return
         } catch {

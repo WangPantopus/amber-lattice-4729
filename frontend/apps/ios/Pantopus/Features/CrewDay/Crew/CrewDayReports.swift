@@ -37,6 +37,8 @@ final class CrewDayReports {
 
     /// The manager's number of a day, by its reader and day, as it was last read: a stop can outlive its kept route.
     var managers: [String: CrewDayPhoneDTO] = [:]
+    /// How often the server has taken something away since the app was opened: a read begun before is kept nowhere.
+    var losses = 0
 
     /// Stops whose address the server opens no more, with what they are called instead. A form that is open still has the old one.
     @ObservationIgnored var closed: [String: String] = [:]
@@ -67,7 +69,7 @@ final class CrewDayReports {
             }
         }
         stops.onArrived = { [weak self] in self?.sendReports() }
-        stops.onLost = { [weak self] in self?.lost(home: $0) }
+        stops.onLost = { [weak self] in self?.lost($0) }
         watch()
         tidy()
         settle()
@@ -251,11 +253,11 @@ final class CrewDayReports {
     private func send(_ given: CrewDayReport) async -> Bool {
         var report = given
         do {
-            let isAsked = asksFirst(report.homeId)
-            if isAsked, let isOver = try await isHeld(&report) { return isOver }
+            let isKnown = !asksFirst(report.homeId)
+            if let isOver = try await isHeld(&report, isKnown: isKnown) { return isOver }
             for photo in given.photos where photo.path == nil {
-                // Its day ended while the photos went up: the rest waits for the question, on the next try.
-                if !isAsked, asksFirst(report.homeId) { return false }
+                // Its day ended while the photos went up: the next try reads the server's answer as for one that is over.
+                if isKnown, asksFirst(report.homeId) { return false }
                 guard let jpeg = try? Data(contentsOf: CrewDayReportFiles.photo(photo.id, of: report)) else {
                     return stop(&report, .needsYou, "One photo can't be read any more. Take it out and send the report again.")
                 }
@@ -285,62 +287,12 @@ final class CrewDayReports {
         }
     }
 
-    /// Late, or of a day never opened here: whether it may go is asked before a photo leaves the phone. Nil when it goes; else
-    /// whether that is all, or it is tried again later.
-    private func isHeld(_ report: inout CrewDayReport) async throws -> Bool? {
-        let leave = try await leave(for: report.homeId)
-        guard stillWaiting(report) != nil else { return true }
-        switch leave {
-        case .goes:
-            behind.remove(report.homeId)
-            return nil
-        case .waits:
-            behind.insert(report.homeId)
-            return false
-        case let .stays(why): return stop(&report, .needsYou, why)
-        case .done:
-            // Part of it had gone up: then it is this one that arrived, and only its answer was lost.
-            if report.photos.allSatisfy({ $0.path == nil }) { reportedBefore.insert(report.homeId) }
-            sent.insert(report.homeId)
-            remove(report)
-            return true
-        }
-    }
-
     /// The report as it is now, while it is still to go: not taken back, not being changed, its worker still signed in, and
     /// no stop pressed since that has to go first.
     private func stillWaiting(_ report: CrewDayReport) -> CrewDayReport? {
         guard changing[report.homeId] == nil, !stops.waits(report.homeId), let now = self.report(of: report.homeId),
               now.stage == .waiting else { return nil }
         return now
-    }
-
-    private func refused(_ report: inout CrewDayReport, _ error: any Error) -> Bool {
-        switch error as? APIError {
-        case .forbidden, .notFound:
-            leaves(report.homeId)
-            return stop(&report, .offRoute, nil)
-        case let .clientError(status, _) where ![408, 429].contains(status):
-            // The home picked another date, or closed: its address closed with it.
-            if CrewDayErrors.code(error) == "NOT_ON_ROUTE", closed[report.homeId] == nil, !report.place.hasPrefix("Stop ") {
-                closed[report.homeId] = CrewDayReport.namelessPlace
-            }
-            if CrewDayErrors.code(error) == "NOT_ON_ROUTE" { leaves(report.homeId) }
-            return stop(&report, .needsYou, CrewDayErrors.message(error))
-        default:
-            // No signal, a busy server, a session being renewed: it stays, and is tried again.
-            return false
-        }
-    }
-
-    private func stop(_ report: inout CrewDayReport, _ stage: CrewDayReport.Stage, _ said: String?) -> Bool {
-        report.stage = stage
-        report.said = said
-        // The address closed with the route: it doesn't stay on this phone.
-        if stage == .offRoute { report.place = CrewDayReport.closedPlace }
-        keep(report)
-        CrewDayReportReminder.set(for: mine)
-        return true
     }
 
     /// With a connection that didn't carry it: after half a minute, then a little later each time.
@@ -402,6 +354,76 @@ final class CrewDayReports {
     }
 }
 
+// MARK: - What the server says to it
+
+extension CrewDayReports {
+    /// Whether it may go is asked before a photo leaves the phone, each time: the worker may have been taken off the route since
+    /// it was written. Nil when it goes; else whether that is all, or it is tried again later. `isKnown`: a home of a day that is
+    /// still running here. Where the server says "wait" for one of those, the report goes and the server's own words say why.
+    private func isHeld(_ report: inout CrewDayReport, isKnown: Bool) async throws -> Bool? {
+        let leave = try await leave(for: report.homeId)
+        guard stillWaiting(report) != nil else { return true }
+        switch leave {
+        case .goes:
+            behind.remove(report.homeId)
+            return nil
+        case .waits where isKnown:
+            behind.remove(report.homeId)
+            return nil
+        case .waits:
+            behind.insert(report.homeId)
+            return false
+        case let .stays(why):
+            return stop(&report, .needsYou, why)
+        case .over:
+            offTheRoute(report)
+            return stop(&report, .needsYou, "No report can be sent for this stop any more.")
+        case .gone:
+            leaves(report.homeId)
+            return stop(&report, .offRoute, nil)
+        case .done:
+            // Every photo is up already: it may well be this one that arrived. The server answers the same to one sent twice,
+            // and what it has tells.
+            if report.photos.allSatisfy({ $0.path != nil }) { return nil }
+            // Part of it had gone up: then it is this one that arrived, and only its answer was lost.
+            if report.photos.allSatisfy({ $0.path == nil }) { reportedBefore.insert(report.homeId) }
+            sent.insert(report.homeId)
+            remove(report)
+            return true
+        }
+    }
+
+    /// The home picked another date, or closed: its address closed with it.
+    private func offTheRoute(_ report: CrewDayReport) {
+        if closed[report.homeId] == nil, !report.place.hasPrefix("Stop ") { closed[report.homeId] = CrewDayReport.namelessPlace }
+        leaves(report.homeId)
+    }
+
+    private func refused(_ report: inout CrewDayReport, _ error: any Error) -> Bool {
+        switch error as? APIError {
+        case .forbidden, .notFound:
+            leaves(report.homeId)
+            return stop(&report, .offRoute, nil)
+        case let .clientError(status, _) where ![408, 429].contains(status):
+            if CrewDayErrors.code(error) == "NOT_ON_ROUTE" { offTheRoute(report) }
+            return stop(&report, .needsYou, CrewDayErrors.message(error))
+        default:
+            // No signal, a busy server, a session being renewed: it stays, and is tried again.
+            return false
+        }
+    }
+
+    private func stop(_ report: inout CrewDayReport, _ stage: CrewDayReport.Stage, _ said: String?) -> Bool {
+        report.stage = stage
+        report.said = said
+        // The address closed with the route: it doesn't stay on this phone.
+        if stage == .offRoute { report.place = CrewDayReport.closedPlace }
+        keep(report)
+        CrewDayReportReminder.set(for: mine)
+        return true
+    }
+}
+
 // MARK: - Today's stops
 
 extension CrewDayReports {
@@ -409,7 +431,9 @@ extension CrewDayReports {
     func heard(manager phone: CrewDayPhoneDTO?, dayId: String) {
         guard let account else { return }
         managers["\(account) \(dayId)"] = phone
-        guard phone == nil, routes.contains(where: { $0.account == account && $0.dayId == dayId && $0.manager != nil }) else { return }
+        guard phone == nil else { return }
+        forgetNumbers(days: [dayId])
+        guard routes.contains(where: { $0.account == account && $0.dayId == dayId && $0.manager != nil }) else { return }
         for at in routes.indices where routes[at].account == account && routes[at].dayId == dayId {
             routes[at].manager = nil
         }
@@ -447,11 +471,16 @@ extension CrewDayReports {
         let next = CrewDayKeptRoute.kept(next)
         waitForDayEnd(of: next)
         guard next != routes else { return }
+        let before = routes.filter { $0.account == account }, after = next.filter { $0.account == account }
         // A home that is gone from here takes the crew's words along from a report that was begun.
-        let gone = Set(routes.filter { $0.account == account }.flatMap(\.stops).map(\.homeId))
-            .subtracting(next.flatMap(\.stops).map(\.homeId))
+        let gone = Set(before.flatMap(\.stops).map(\.homeId)).subtracting(after.flatMap(\.stops).map(\.homeId))
+        // A day that is gone, or whose number is: no unsent stop keeps one for it either.
+        let numbered = { (kept: [CrewDayKeptRoute]) in Set(kept.filter { $0.manager != nil }.map(\.dayId)) }
+        let unnumbered = Set(before.map(\.dayId)).subtracting(after.map(\.dayId))
+            .union(numbered(before).subtracting(numbered(after)))
         routes = next
         CrewDayReportFiles.write(next)
         trim { gone.contains($0.homeId) }
+        forgetNumbers(of: gone, days: unnumbered)
     }
 }

@@ -25,12 +25,28 @@ extension CrewDayReports {
         leaves(homeId)
     }
 
+    /// The server refused a stop as not theirs: also where no route of its day was kept here.
+    func lost(_ stop: CrewDayKeptStop) {
+        managers["\(stop.account) \(stop.dayId)"] = nil
+        lost(home: stop.homeId)
+    }
+
     /// Its stop goes from the kept route; what the worker wrote themself stays.
     func leaves(_ homeId: String) {
+        losses += 1
         keepRoutes(routes.map { $0.account == account ? $0.without(homeId) : $0 })
         trim { $0.homeId == homeId }
-        let account = account
-        stops.forgetManagers { $0.homeId == homeId && $0.account == account }
+        forgetNumbers(of: [homeId])
+    }
+
+    /// Access is gone: the manager's number of these goes at once, from a stop that waits and from what would write it into the
+    /// next one. The stop itself, the worker's words and the reason stay.
+    func forgetNumbers(of homes: Set<String> = [], days: Set<String> = []) {
+        guard let account, !homes.isEmpty || !days.isEmpty else { return }
+        for dayId in days {
+            managers["\(account) \(dayId)"] = nil
+        }
+        stops.forgetManagers { $0.account == account && (homes.contains($0.homeId) || days.contains($0.dayId)) }
     }
 
     /// Reported, or stopped: nothing more is asked about it before its route is read again.

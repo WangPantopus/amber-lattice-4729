@@ -68,12 +68,14 @@ final class CrewDayHomeModel {
     func load() async {
         guard busy == nil else { return }
         do {
+            let asked = CrewDayReports.shared.asked
             let answer: CrewDayHomeAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.read(home: homeId))
             guard busy == nil else { return }
-            CrewDayReports.shared.heard(manager: answer.home.home.managerPhone, dayId: answer.home.day.id)
+            let isCurrent = asked == CrewDayReports.shared.asked
+            if isCurrent { CrewDayReports.shared.heard(manager: answer.home.home.managerPhone, dayId: answer.home.day.id) }
             let before = page?.home.state
             phase = .loaded(answer.home)
-            CrewDayReports.shared.follow([answer.home.home])
+            if isCurrent { CrewDayReports.shared.follow([answer.home.home]) }
             // The household answered: the route beside this page reads again too.
             if let before, before != answer.home.home.state {
                 NotificationCenter.default.post(name: .crewDaysChanged, object: nil)

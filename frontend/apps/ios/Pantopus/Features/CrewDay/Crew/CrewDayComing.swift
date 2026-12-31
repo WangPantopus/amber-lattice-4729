@@ -130,8 +130,8 @@ extension CrewDayKeptRoute {
 
 extension CrewDayReports {
     /// This worker's stops at a crew, just read.
-    func heard(_ list: CrewDayMyStopsDTO, of businessId: String) {
-        guard let account else { return }
+    func heard(_ list: CrewDayMyStopsDTO, of businessId: String, asked: CrewDayAsked) {
+        guard let account, asked == self.asked else { return }
         keepRoutes(CrewDayKeptRoute.after(list, of: businessId, account: account, kept: routes))
     }
 
@@ -139,15 +139,19 @@ extension CrewDayReports {
     func askAnew() async {
         guard let account else { return }
         for businessId in Set(routes.filter { $0.account == account }.compactMap(\.businessId)) {
+            let asked = asked
             // A 404 keeps its words here: only the code says that they aren't on the team, an older server says 404 too.
             guard let answer = try? await APIClient.shared.requestDataResponse(
                 CrewDayCrewEndpoints.myStops(businessId: businessId), includingNotFound: true
-            ), account == self.account else { continue }
+            ), asked == self.asked else { continue }
             if answer.response.statusCode == 404 {
                 let code = try? JSONDecoder().decode(MoneyErrorBody.self, from: answer.data).code
-                if code == "NOT_ON_TEAM" { keepRoutes(routes.filter { $0.account != account || $0.businessId != businessId }) }
+                if code == "NOT_ON_TEAM" {
+                    losses += 1
+                    keepRoutes(routes.filter { $0.account != account || $0.businessId != businessId })
+                }
             } else if let read = try? JSONDecoder().decode(CrewDayMyStopsAnswer.self, from: answer.data) {
-                heard(read.myStops, of: businessId)
+                heard(read.myStops, of: businessId, asked: asked)
             }
         }
     }
@@ -155,7 +159,9 @@ extension CrewDayReports {
     /// Whether a report may go, asked before a photo leaves this phone.
     enum Leave {
         case goes, waits, done
-        /// Not now or not at all, and why.
+        /// None is taken any more, and whether the home is theirs at all.
+        case over, gone
+        /// Not now, and why.
         case stays(String)
     }
 
@@ -166,7 +172,7 @@ extension CrewDayReports {
             case "now", "late": .goes
             case "done": .done
             case "access": .stays("\(CrewDaySkippedWords.title). \(CrewDaySkippedWords.words)")
-            case "no": .stays("No report can be sent for this stop any more.")
+            case "no": answer.mine ? .over : .gone
             default: .waits
             }
         } catch APIError.notFound {
