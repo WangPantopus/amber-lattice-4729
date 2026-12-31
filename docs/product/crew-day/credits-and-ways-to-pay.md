@@ -12,4 +12,5 @@ All of this is off. The rules of [Crew Day](README.md) hold here too.
    business's one subscription, not Crew Day. It recommends keeping or pausing the plan only from finished months and settled days.
 3. **One sponsor for one day, paid before anything is offered.** Its price has to cover every credit, every bonus, what collecting it cost and
    Pantopus's work. Unused credits go back to it. A credit taken away for fraud, or a sponsor that takes its money back, is Pantopus's loss
-   and never a home's. It learns how many homes got a credit and never which (`backend/services/crewDay/sponsors.js`).
+   and never a home's. It learns how many homes got a credit and never which (`backend/services/crewDay/sponsors.js`). A credit that no card
+   takes doesn't keep it from ending: that money stays kept for its home until staff write down how it was settled.
