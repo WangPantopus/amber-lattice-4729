@@ -13,9 +13,15 @@ struct CrewDaySideBySide: View {
     @State private var width: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    /// Columns where each offer has the room for a sentence. Else its values stand under each other, each with its crew's name.
+    /// Columns on a wide card, where each offer has the room for a short sentence. Else its values stand under each other, each
+    /// beside its crew's name: names over columns would scroll away on a phone.
     private var isTable: Bool {
-        !typeSize.isAccessibilitySize && width >= CGFloat(beside.offers.count) * 200
+        !typeSize.isAccessibilitySize && width >= max(400, CGFloat(beside.offers.count) * 145)
+    }
+
+    /// Nil at the largest text sizes, where a name stands over its value, and before the card was measured.
+    private var nameWidth: CGFloat? {
+        typeSize.isAccessibilitySize || width == 0 ? nil : width * 0.36
     }
 
     var body: some View {
@@ -60,13 +66,17 @@ struct CrewDaySideBySide: View {
                 : AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s2))
             layout {
                 ForEach(beside.offers) { offer in
-                    VStack(alignment: .leading, spacing: 0) {
-                        if !isTable { CrewDayWords(text: offer.name, isQuiet: true) }
+                    CrewDayBeside(spacing: Spacing.s3) {
+                        if !isTable {
+                            CrewDayWords(text: offer.name, isQuiet: true)
+                                .frame(width: nameWidth, alignment: .leading)
+                        }
                         Text(row.text(of: offer))
                             .scaledFont(15, weight: .medium)
                             .monospacedDigit()
                             .foregroundStyle(Theme.Color.appText)
                             .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .ignore)
