@@ -463,7 +463,7 @@ export default function EditListingPage() {
                 </label>
                 {openToTrades ? (
                   <label className="mt-3 block text-sm font-medium text-app-text-strong">What would you like? (optional)
-                    <textarea value={tradePreferences} onChange={(e) => setTradePreferences(e.target.value)} maxLength={500} rows={2}
+                    <textarea value={tradePreferences} onChange={(e) => setTradePreferences(e.target.value)} maxLength={500} rows={2} placeholder="A sturdy stool, plants, kitchen things"
                       className="mt-1 w-full resize-none rounded-lg border border-app-border px-3 py-2.5 text-sm font-normal focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500" data-testid="edit.tradePreferences" />
                   </label>
                 ) : null}
