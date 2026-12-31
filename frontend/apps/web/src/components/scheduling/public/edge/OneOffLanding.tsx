@@ -6,7 +6,7 @@
 // here (D5/D7). Paid one-offs (what the server says is paid) hand off to the
 // Stripe CheckoutPanel. The confirmed page says how it went: booked, or a request.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, Ticket, ArrowLeft } from "lucide-react";
 import type {
@@ -79,14 +79,16 @@ export function ResumeLinkBooking({ token }: { token: string }) {
   useEffect(() => {
     const made = linkBooking(token);
     if (!made) return;
+    const path = window.location.pathname;
     let here = true;
     void publicBooking.getBookingByToken(made).then(
       ({ booking }) => booking.status === "cancelled" || booking.status === "declined",
       // Not read just now: its own page says so, and tries again.
       () => false,
     ).then((over) => {
+      if (!here || path !== window.location.pathname || linkBooking(token) !== made) return;
       if (over) forgetLinkBooking(token);
-      else if (here) router.replace(confirmedPath(made));
+      else router.replace(confirmedPath(made));
     });
     return () => { here = false; };
   }, [router, token]);
@@ -105,6 +107,14 @@ export default function OneOffLanding({
   const router = useRouter();
   const [tz, setTz] = useState<string>(() => viewerTimezone());
   const [step, setStep] = useState<Step>("pick");
+  // A delayed reply can arrive after Back or after another invitation opened.
+  const visible = useRef<{ token: string; path: string; step: Step } | null>(null);
+  useEffect(() => {
+    visible.current = { token, path: window.location.pathname, step };
+    return () => { visible.current = null; };
+  }, [token, step]);
+  const stillHere = () => visible.current?.token === token
+    && visible.current.path === window.location.pathname && visible.current.step === step;
   const [picked, setPicked] = useState<BookingSlot | null>(null);
   const [values, setValues] = useState<IntakeValues>(emptyIntake);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -182,6 +192,7 @@ export default function OneOffLanding({
       // email or another person changes the one that holds the time.
       const guest = asGuest && !renewed;
       const what = slot.start;
+      if (!stillHere()) return;
       const kept = keptPurchase(guestScope);
       const guestRequestId = kept?.what === what ? kept.requestId : requestId();
       if (guest) keepPurchase(guestScope, { requestId: guestRequestId, what, email: body.email, name: body.name });
@@ -202,14 +213,17 @@ export default function OneOffLanding({
       keepLinkBooking(token, res.manageToken);
       if (res.clientSecret && priced) {
         keepPayment(res.manageToken, res.clientSecret);
+        // Preserve the original checkout for a deliberate return after Back.
+        if (!stillHere()) return;
         setCreated({ slot, manageToken: res.manageToken, clientSecret: res.clientSecret });
         setStep("checkout");
         setSubmitting(false);
       } else {
         // Booked, and the next page is on its way: the button stays off, or a second press would book again.
-        router.push(confirmedPath(res.manageToken));
+        if (stillHere()) router.replace(confirmedPath(res.manageToken));
       }
     } catch (err) {
+      if (!stillHere()) return;
       setSubmitting(false);
       const d = decodeError(err);
       if (d.kind === "error" && d.code === "BOOKING_CHANGED") {
@@ -234,7 +248,7 @@ export default function OneOffLanding({
         return;
       }
       if (
-        d.kind === "expired" ||
+        d.kind === "expired" || d.kind === "not_found" ||
         (d.kind === "error" && d.code === "LINK_USED")
       ) {
         setStep("used");
@@ -285,7 +299,7 @@ export default function OneOffLanding({
       <StateRouter
         state="expired"
         pillar={pillar}
-        message="This single-use link has already been used or has expired. Ask your host for a fresh one."
+        message="This invitation is no longer available. If you already submitted a booking, check your bookings or email before trying again."
       />
     );
   }
@@ -324,8 +338,9 @@ export default function OneOffLanding({
             onPaid={async () => {
               const check = await checkPayment(created.manageToken);
               if (check.state === "unpaid" || check.state === "unknown") throw new Error(check.message);
+              if (!stillHere()) return;
               dropPurchase(guestScope);
-              router.push(confirmedPath(created.manageToken));
+              router.replace(confirmedPath(created.manageToken));
             }}
           />
         </div>
