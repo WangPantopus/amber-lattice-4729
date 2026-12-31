@@ -99,12 +99,21 @@ class CrewDayCalendarViewModel
                 }
             }
 
+        fun withdraw() =
+            step(WITHDRAWN) {
+                when (val back = repository.withdrawOffer(id)) {
+                    is NetworkResult.Success -> asShown()
+                    is NetworkResult.Failure -> back
+                }
+            }
+
         private fun asShown() = NetworkResult.Success(state.value.loaded ?: CrewDayCalendarCheckDto())
 
         companion object {
             const val OFFER_ID_KEY = "offerId"
             const val OPENED = "opened"
             const val DECLINED = "declined"
+            const val WITHDRAWN = "withdrawn"
             private const val NEEDS_DUTY = "NEEDS_DUTY"
         }
     }
@@ -123,6 +132,7 @@ fun CrewDayCalendarScreen(
     val toast = remember { ToastController() }
     var discoverable by rememberSaveable { mutableStateOf(false) }
     var declining by rememberSaveable { mutableStateOf(false) }
+    var withdrawing by rememberSaveable { mutableStateOf(false) }
     CrewDayRefreshing { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->
@@ -130,7 +140,8 @@ fun CrewDayCalendarScreen(
             if (done.key == CrewDayCalendarViewModel.OPENED && day != null) onOpened(day) else onBack()
         }
     }
-    CrewDayPage("Check your calendar", onBack, state, viewModel::load, "crewDay.calendarCheck", toast, crew = true) { check ->
+    val title = if (state.loaded?.offer?.waitsForHomes == true) "Your offer" else "Check your calendar"
+    CrewDayPage(title, onBack, state, viewModel::load, "crewDay.calendarCheck", toast, crew = true) { check ->
         val offer = check.offer
         Column(modifier = Modifier.fillMaxSize()) {
             CrewDayColumn(modifier = Modifier.weight(1f)) {
@@ -141,6 +152,8 @@ fun CrewDayCalendarScreen(
                     } else {
                         CrewDayRows(check.jobs.map { CrewDayRowText(it.what, it.timeText) }, lined = true)
                     }
+                    // What the server says of that calendar; where the day can't be opened the reason stands above.
+                    if (offer.waitsForHomes && check.opens) check.text?.let { CrewDayQuiet(it) }
                 }
                 if (check.opens) {
                     CrewDayChoice(
@@ -154,50 +167,103 @@ fun CrewDayCalendarScreen(
                 }
                 CrewDayQuiet(offer.whatOpeningDoes())
             }
+            // A sheet closes with an offer that ended: then its refusal is said here.
+            val covered = declining || (withdrawing && offer.waitsForHomes)
             CrewDayBottomBar {
-                if (!declining) CrewDayProblem(problem)
-                DutyNotice(heard)
-                if (check.opens) {
-                    CrewDayButton(
-                        if (offer.waitsForHomes) "Open this day" else "We're free. Open the day",
-                        { viewModel.confirm(discoverable) },
-                        Modifier.testTag("crewDay.calendarCheck.open"),
-                        busy = busy == CrewDayCalendarViewModel.OPENED,
-                        enabled = busy == null || busy == CrewDayCalendarViewModel.OPENED,
-                    )
-                }
-                if (offer.can.decline) {
-                    CrewDayButton(
-                        "We can't do it",
-                        {
-                            viewModel.clearProblem()
-                            declining = true
-                        },
-                        Modifier.testTag("crewDay.calendarCheck.no"),
-                        CrewDayButtonStyle.Secondary,
-                    )
-                }
-            }
-        }
-    }
-    if (declining && state.loaded != null) {
-        CrewPane {
-            var note by rememberSaveable { mutableStateOf("") }
-            CrewDaySheet(
-                "Tell them you can't?",
-                { declining = false },
-                "crewDay.calendarCheck.declineSheet",
-                subhead = "They hear now, and other crews' offers still stand.",
-            ) {
-                CrewDayField("A short note (optional)", note, { note = it }, placeholder = "That day filled up.", lines = 2, max = 300)
-                CrewDayProblem(problem)
-                CrewDayButton(
-                    "Tell them",
-                    { viewModel.decline(note) },
-                    Modifier.testTag("crewDay.calendarCheck.decline"),
-                    busy = busy == CrewDayCalendarViewModel.DECLINED,
+                CalendarFoot(
+                    check,
+                    busy,
+                    problem.takeUnless { covered },
+                    heard,
+                    onConfirm = { viewModel.confirm(discoverable) },
+                    onWithdraw = {
+                        viewModel.clearProblem()
+                        withdrawing = true
+                    },
+                    onDecline = {
+                        viewModel.clearProblem()
+                        declining = true
+                    },
                 )
             }
         }
+    }
+    if (withdrawing && state.loaded?.offer?.waitsForHomes == true) {
+        WithdrawSheet(busy == CrewDayCalendarViewModel.WITHDRAWN, problem, { withdrawing = false }, viewModel::withdraw)
+    }
+    if (declining && state.loaded != null) {
+        DeclineSheet(busy == CrewDayCalendarViewModel.DECLINED, problem, { declining = false }, viewModel::decline)
+    }
+}
+
+/** What can be said to the offer now. */
+@Composable
+private fun CalendarFoot(
+    check: CrewDayCalendarCheckDto,
+    busy: String?,
+    problem: String?,
+    heard: String?,
+    onConfirm: () -> Unit,
+    onWithdraw: () -> Unit,
+    onDecline: () -> Unit,
+) {
+    val offer = check.offer
+    CrewDayProblem(problem)
+    DutyNotice(heard)
+    if (check.opens) {
+        CrewDayButton(
+            if (offer.waitsForHomes) "Open this day" else "We're free. Open the day",
+            onConfirm,
+            Modifier.testTag("crewDay.calendarCheck.open"),
+            if (offer.waitsForHomes && !offer.enough) CrewDayButtonStyle.Secondary else CrewDayButtonStyle.Primary,
+            busy = busy == CrewDayCalendarViewModel.OPENED,
+            enabled = busy == null || busy == CrewDayCalendarViewModel.OPENED,
+        )
+    }
+    if (offer.waitsForHomes && offer.can.withdraw) {
+        CrewDayButton("Take it back", onWithdraw, Modifier.testTag("crewDay.calendarCheck.withdraw"), CrewDayButtonStyle.Quiet)
+    }
+    if (offer.can.decline) {
+        CrewDayButton("We can't do it", onDecline, Modifier.testTag("crewDay.calendarCheck.no"), CrewDayButtonStyle.Secondary)
+    }
+}
+
+@Composable
+private fun DeclineSheet(
+    working: Boolean,
+    problem: String?,
+    onClose: () -> Unit,
+    onDecline: (note: String) -> Unit,
+) = CrewPane {
+    var note by rememberSaveable { mutableStateOf("") }
+    CrewDaySheet(
+        "Tell them you can't?",
+        onClose,
+        "crewDay.calendarCheck.declineSheet",
+        subhead = "They hear now, and other crews' offers still stand.",
+    ) {
+        CrewDayField("A short note (optional)", note, { note = it }, placeholder = "That day filled up.", lines = 2, max = 300)
+        CrewDayProblem(problem)
+        CrewDayButton("Tell them", { onDecline(note) }, Modifier.testTag("crewDay.calendarCheck.decline"), busy = working)
+    }
+}
+
+/** Asked first: beside "Open this day" a slip would cost every yes it has. */
+@Composable
+private fun WithdrawSheet(
+    working: Boolean,
+    problem: String?,
+    onKeep: () -> Unit,
+    onWithdraw: () -> Unit,
+) = CrewPane {
+    CrewDaySheet(
+        "Take this offer back?",
+        onKeep,
+        "crewDay.calendarCheck.withdrawSheet",
+        subhead = "The homes stop seeing it. You can send another one while the street is still looking.",
+    ) {
+        CrewDayProblem(problem)
+        CrewDayButton("Take it back", onWithdraw, Modifier.testTag("crewDay.calendarCheck.withdrawSheet.button"), busy = working)
+        CrewDayButton("Keep it", onKeep, style = CrewDayButtonStyle.Secondary)
     }
 }

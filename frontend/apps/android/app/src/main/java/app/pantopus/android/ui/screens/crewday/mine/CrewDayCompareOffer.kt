@@ -2,6 +2,8 @@ package app.pantopus.android.ui.screens.crewday.mine
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -11,6 +13,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayChecks
+import app.pantopus.android.ui.screens.crewday.CrewDayChip
 import app.pantopus.android.ui.screens.crewday.CrewDayChoice
 import app.pantopus.android.ui.screens.crewday.CrewDayCrewLine
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
@@ -57,12 +60,24 @@ private fun CrewDayCompareOfferDto.listed(each: Boolean): List<CrewDayRowText> {
     return (options + addOns).map { CrewDayRowText(it.label, it.priceCents?.let(::crewDollars) ?: "Private quote") }
 }
 
+/** Whether its day is open, and that it suits others too: about the day, never praise for the crew. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Standing(offer: CrewDayCompareOfferDto) {
+    val open = offer.openDay?.let { if (it.bookingId == null) "Open for booking" else "Reserved" }
+    if (open == null && offer.recommendedText == null) return
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+        open?.let { CrewDayChip(it, "good") }
+        offer.recommendedText?.let { CrewDayChip(it, "info") }
+    }
+}
+
 /** What it costs this home and why, in the server's words; the same before a yes and after it, so that nothing moves. */
 @Composable
 private fun MyPrice(offer: CrewDayCompareOfferDto) {
     val price = offer.priceText?.takeIf { offer.openDay?.bookingId == null } ?: return
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-        CrewDayHeading(price)
+        CrewDayHeading(price, Modifier.testTag("crewDay.offer.price"))
         offer.myOption?.let { CrewDayQuiet("For a home like yours: $it") }
     }
 }
@@ -80,7 +95,10 @@ internal fun OfferToCompare(
     CrewDayCard(modifier = Modifier.testTag("crewDays.offer.${offer.id}")) {
         offer.crew?.let { CrewDayCrewLine(it, onOpen = null) }
         CrewDayIconLine(PantopusIcon.CalendarDays, "${offer.dateText}, ${offer.windowText}")
-        if (each) MyPrice(offer)
+        if (each) {
+            Standing(offer)
+            MyPrice(offer)
+        }
         val listed = offer.listed(each)
         CrewDayRows(
             listed +
@@ -109,7 +127,7 @@ internal fun OfferToCompare(
                 CrewDayQuiet("Your home may need its own price from this crew.")
             }
         }
-        offer.recommendedText?.let { CrewDayIconLine(PantopusIcon.ThumbsUp, it, style = PantopusTextStyle.small) }
+        offer.recommendedText?.takeUnless { each }?.let { CrewDayIconLine(PantopusIcon.ThumbsUp, it, style = PantopusTextStyle.small) }
         answers()
     }
 }

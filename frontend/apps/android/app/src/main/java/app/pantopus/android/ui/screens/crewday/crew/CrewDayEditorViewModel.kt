@@ -671,7 +671,8 @@ class CrewDayEditorViewModel
             say(missing(now, goesOut = true))
             if (_problem.value != null) return
             _busy.value = OFFER
-            val days = offerDaysOf(now)?.let { offerDays.value ?: it.usual }
+            // Untouched, the server takes what is usual there.
+            val days = offerDays.value.takeIf { offerDaysOf(now) != null }
             viewModelScope.launch {
                 when (val sent = repository.makeOffer(request, businessId, now.typedForm(), offerNote.value, offerHours.value, days)) {
                     is NetworkResult.Success -> _offered.emit(Unit)

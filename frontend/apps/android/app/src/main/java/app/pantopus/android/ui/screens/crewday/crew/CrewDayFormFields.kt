@@ -318,7 +318,13 @@ private fun OfferWords(
         if (range != null) {
             val picked by viewModel.offerDays.collectAsStateWithLifecycle()
             val days = (OFFER_DAYS.filter { it in range.least..range.usual } + range.least + range.usual).distinct().sortedDescending()
-            CrewDaySelect("How long your offer stands", days.map { it to "$it days" }, picked ?: range.usual, viewModel::offerForDays)
+            CrewDaySelect(
+                "How long your offer stands",
+                days.map { it to "$it days" },
+                picked ?: range.usual,
+                viewModel::offerForDays,
+                Modifier.testTag("crewDay.form.offerDays"),
+            )
         } else {
             CrewDaySelect("It stands for", OFFER_HOURS.map { it to "$it hours" }, hours, viewModel::offerFor)
         }

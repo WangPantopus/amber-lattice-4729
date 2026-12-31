@@ -184,8 +184,7 @@ fun CrewDaysTab(
                 CrewDayQuiet(GAP)
                 CreateButton(businessId, actions)
             }
-            // A street where enough homes said yes waits for this crew to open its day: it comes first.
-            Section("Streets that want a crew", list.requests.sortedByDescending { it.myOffer?.ready == true }) { request ->
+            val street: @Composable (CrewDayRequestDto) -> Unit = { request ->
                 AskingStreet(
                     request,
                     offer = {
@@ -205,9 +204,14 @@ fun CrewDaysTab(
                     },
                 )
             }
+            // Enough homes said yes: they wait for this crew to open its day, before everything else.
+            val (ready, looking) = list.requests.partition { it.myOffer?.ready == true }
+            Section("Needs you", ready) { street(it) }
+            if (ready.isNotEmpty()) list.needsYou.forEach { DayRow(it, open) }
+            Section("Streets that want a crew", looking) { street(it) }
             OffersWait(list)
             list.requestsNote?.takeIf(String::isNotBlank)?.let { CrewDayCard { CrewDayQuiet(it) } }
-            Section("Needs you", list.needsYou) { DayRow(it, open) }
+            if (ready.isEmpty()) Section("Needs you", list.needsYou) { DayRow(it, open) }
             if (canCreate && empty) FirstDay(businessId, actions)
             OpenDays(list, open) { actions.onGrow(businessId) }
             Section("Drafts", list.drafts) { DayRow(it, open) }

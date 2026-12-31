@@ -12,7 +12,6 @@ import app.pantopus.android.data.api.models.crewday.CrewDayCompareOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
 import app.pantopus.android.data.api.models.crewday.CrewDayWorksBody
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
-import app.pantopus.android.ui.screens.crewday.CrewDayChip
 import app.pantopus.android.ui.screens.crewday.CrewDayChoice
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
@@ -87,12 +86,11 @@ private fun OpenDay(
 ) {
     val day = offer.openDay ?: return
     val visit = day.bookingId
-    CrewDayChip(if (visit == null) "Open for booking" else "Reserved", "good")
     if (visit != null) {
-        CrewDayButton("Open my visit", { onOpenVisit(visit) }, Modifier.testTag("crewDays.offer.visit.${offer.id}"))
+        CrewDayButton("Open my visit", { onOpenVisit(visit) }, Modifier.testTag("crewDay.offer.visit"))
     } else {
         CrewDayQuiet("You confirm the day, the work and the total there, if you like.")
-        CrewDayButton("Check and reserve", { onOpenInvitation(day.code) }, Modifier.testTag("crewDays.offer.day.${offer.id}"))
+        CrewDayButton("Check and reserve", { onOpenInvitation(day.code) }, Modifier.testTag("crewDay.offer.openDay"))
     }
 }
 
@@ -113,16 +111,16 @@ private fun WorksForMe(
                 mine != null,
                 { onSay(offer.id, CrewDayWorksBody(on = mine == null)) },
                 "Works for me",
-                Modifier.testTag("crewDays.offer.works.${offer.id}").semantics { contentDescription = "Works for me: $which" },
+                Modifier.testTag("crewDay.offer.works").semantics { contentDescription = "Works for me: $which" },
                 multiple = true,
                 enabled = busy == null,
             )
             if (mine != null) {
                 CrewDayChoice(
                     mine.first,
-                    { onSay(offer.id, CrewDayWorksBody(first = !mine.first)) },
+                    { onSay(offer.id, CrewDayWorksBody(on = true, first = !mine.first)) },
                     "My first choice",
-                    Modifier.testTag("crewDays.offer.first.${offer.id}").semantics {
+                    Modifier.testTag("crewDay.offer.first").semantics {
                         contentDescription = "My first choice: $which. $WISH"
                     },
                     detail = WISH,

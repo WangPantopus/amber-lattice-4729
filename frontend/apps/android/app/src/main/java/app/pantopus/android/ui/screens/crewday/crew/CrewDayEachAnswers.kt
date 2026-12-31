@@ -41,13 +41,16 @@ internal fun WhatHomesSay(
     onOpen: () -> Unit,
 ) {
     Text(offer.worksText ?: FEW_YET, style = smallBold, color = PantopusColors.appText)
-    if (offer.bookingOpen == false) offer.openText?.let { CrewDayQuiet(it) }
-    if (!offer.canOpen) return
+    if (!offer.canOpen) {
+        // Then it is the reason why not.
+        offer.openText?.let { CrewDayQuiet(it) }
+        return
+    }
     // By way of its calendar, which looks once more at that day's other jobs.
     CrewDayButton(
         "Open this day",
         onOpen,
-        Modifier.testTag("crewDays.offer.open.${offer.id}"),
+        Modifier.testTag("crewDay.street.check"),
         if (offer.enough) CrewDayButtonStyle.Primary else CrewDayButtonStyle.Secondary,
     )
 }
@@ -55,8 +58,7 @@ internal fun WhatHomesSay(
 /** Said before the yes. */
 internal fun CrewDayMyOfferDto.whatOpeningDoes(): String =
     if (waitsForHomes) {
-        "Check your phone jobs too. Opening it books nobody: homes that said yes hear it now, and each one confirms the work and the " +
-            "total for itself."
+        "Opening it books nobody: homes that said yes hear it now, and each one confirms the work and the total for itself."
     } else {
         "Opening it books nobody. Each home checks its own price and decides."
     }
@@ -64,7 +66,8 @@ internal fun CrewDayMyOfferDto.whatOpeningDoes(): String =
 /** The crew's yes was heard, and only somebody on duty at Pantopus is missing: nothing went wrong. */
 @Composable
 internal fun DutyNotice(heard: String?) {
-    heard?.let { CrewDayStateCard("info", "Pantopus looks for somebody on duty", it) }
+    if (heard == null) return
+    CrewDayStateCard("info", "Pantopus looks for somebody on duty", heard, Modifier.testTag("crewDay.calendarCheck.heard"))
 }
 
 /** The crew may open its day from its calendar now. */
@@ -96,6 +99,7 @@ internal fun OfferState(check: CrewDayCalendarCheckDto) {
             "warn",
             "You already have work then",
             "You can't open this day over it. Offer another day, or take this one back.",
+            Modifier.testTag("crewDay.calendarCheck.clash"),
         )
     }
 }
