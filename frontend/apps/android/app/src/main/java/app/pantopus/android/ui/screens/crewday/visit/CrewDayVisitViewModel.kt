@@ -33,6 +33,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayHomeDetails
 import app.pantopus.android.ui.screens.crewday.CrewDayHomeDraft
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoTray
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.CrewDayWritingState
 import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -113,6 +114,18 @@ class CrewDayVisitViewModel
         private val visit: CrewDayVisitDto? get() = state.value.loaded
 
         override val mayRefresh: Boolean get() = busy.value == null && _cardAsk.value == null
+
+        /** Whether this page is in front; only then may the bank's page open by itself. */
+        private var front = false
+
+        /** An approval that waits for that, and the one on its way to the screen. */
+        private var late: CrewDayBankPage.Ask? = null
+        private var ready: CrewDayBankPage.Ask? = null
+
+        /** This home isn't this person's any more: the page says so instead of showing what stood there. */
+        private var lostAccess = false
+
+        override val leavesWhenClosed: Boolean get() = lostAccess
 
         override suspend fun read(): NetworkResult<CrewDayVisitDto> {
             val began = cardTerms.reading()
@@ -619,13 +632,78 @@ class CrewDayVisitViewModel
         /** The bank's own page. Where the word after it takes a number, that is on the disk first; else the page doesn't open. */
         private suspend fun askBank(approve: CrewDayApproveDto?) {
             val asked = approve?.takeIf { it.clientSecret.isNotBlank() } ?: return
+            late = null
             // Something else of the visit is still open: no approval beside it.
             if (_payNote.value != null) return
-            val about = visit?.cardTerms?.shown
-            val numbers = visit?.numbers(CrewDayPayTap.Check) == true
+            val came = visit
+            val about = came?.cardTerms?.shown
+            val numbers = came?.numbers(CrewDayPayTap.Check) == true
             val note = if (numbers) noted(CrewDayPayTap.Check, about) ?: return else null
-            bank.opened(note, about)
-            _cardAsk.value = CrewDayCardAsk.Bank(asked)
+            val ask = CrewDayBankPage.Ask(asked, note, about, came?.approvalTerms(), notes.person())
+            if (front) openBank(ask) else hold(ask)
+        }
+
+        private fun openBank(ask: CrewDayBankPage.Ask) {
+            // Under way again from here to the bank's answer, so that nothing asks what became of it meanwhile.
+            ask.note?.let(notes::leaves)
+            bank.opened(ask.note, ask.about)
+            ready = ask
+            _cardAsk.value = CrewDayCardAsk.Bank(ask.approve)
+        }
+
+        /** Nothing travels for it while it waits: "Check again" may ask about its tap, and no button beside it takes money. */
+        private fun hold(ask: CrewDayBankPage.Ask) {
+            late = ask
+            ask.note?.let(notes::landed)
+            _payNote.value = notes.of(id)
+        }
+
+        fun pageInFront(shown: Boolean) {
+            front = shown
+            // Asked but not on the screen yet: it waits like one that came late.
+            if (shown || _cardAsk.value !is CrewDayCardAsk.Bank) return
+            _cardAsk.value = null
+            bank.closed()
+            ready?.let(::hold)
+        }
+
+        /**
+         * An approval that came while the page wasn't in front. The visit is read anew first, and only where the tap is still the current
+         * one and everything is as it was, the bank's page opens. Else the approval is dropped and the visit needs a new yes. Without an
+         * answer it waits on.
+         */
+        fun openLateBankPage() {
+            val ask = late ?: return
+            if (!front || busy.value != null) return
+            late = null
+            working(CHECK)
+            viewModelScope.launch {
+                val answer = repository.visit(id)
+                working(null)
+                val now = (answer as? NetworkResult.Success)?.data
+                val closed = (answer as? NetworkResult.Failure)?.let { CrewDayUiState.Error(it.error).closed } == true
+                when {
+                    !bank.isCurrent(ask) -> _payNote.value = notes.of(id)
+                    closed -> {
+                        lostAccess = true
+                        refresh(quiet = false)
+                    }
+                    now == null -> {
+                        hold(ask)
+                        say(NOT_ASKED)
+                    }
+                    !front -> hold(ask)
+                    ask.terms != null && now.approvalTerms() == ask.terms -> {
+                        show(now)
+                        clearProblem()
+                        openBank(ask)
+                    }
+                    else -> {
+                        ask.note?.let { notAbout(it, now) } ?: show(now)
+                        say(TERMS_CHANGED)
+                    }
+                }
+            }
         }
 
         /** One press pauses the payment; what is wrong is asked after it. [then]: the form, also when the press didn't get through. */
@@ -1068,6 +1146,11 @@ class CrewDayVisitViewModel
             private const val CHANGED = 409
             private const val CHECKED = "checked"
             private const val CHECK = "card_check"
+
+            /** The website's words for the same. */
+            private const val NOT_ASKED = "We couldn't read your visit, so your bank wasn't asked. Please try again."
+            private const val TERMS_CHANGED =
+                "The amount, the card or something else about this visit changed, so your bank wasn't asked. Please read it again."
 
             /** Ends of a tap that are good news; anything else is said where a refusal is. */
             private val WENT_THROUGH = setOf("paid", "held", "done")

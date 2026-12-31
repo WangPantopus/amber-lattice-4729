@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.BuildConfig
 import app.pantopus.android.data.api.models.crewday.CrewDayApproveDto
@@ -34,6 +35,11 @@ internal fun CrewDayCardHost(viewModel: CrewDayVisitViewModel) {
         }
     val approve = (ask as? CrewDayCardAsk.Bank)?.approve
     val openBank = rememberBank(approve?.publishableKey, viewModel::bankEnded)
+    // An approval that comes while this page isn't in front waits: the visit is read anew before the bank is asked.
+    LifecycleStartEffect(viewModel) {
+        viewModel.pageInFront(true)
+        onStopOrDispose { viewModel.pageInFront(false) }
+    }
     LaunchedEffect(ask) {
         when (val now = ask) {
             is CrewDayCardAsk.Form -> {

@@ -58,3 +58,17 @@ internal val CrewDayVisitDto.isPaid: Boolean get() = status == "paid" || status 
  * given meanwhile, from another phone. Without a code, then or now, nobody can tell: that never counts as the same.
  */
 internal fun CrewDayVisitDto.asksFor(about: String?): Boolean = about != null && !isPaid && cardTerms?.shown == about
+
+/** Everything an approval of the bank came with: the card's code and sum, the sums agreed and waiting, and extra work. Null: never the same. */
+internal fun CrewDayVisitDto.approvalTerms(): List<Any?>? {
+    val card = cardTerms?.takeUnless { isPaid } ?: return null
+    return listOf(
+        card.shown,
+        card.totalCents,
+        card.text,
+        agreement?.cardText,
+        agreement?.totalCents,
+        pay,
+        extra?.let { listOf(it.id, it.totalCents, it.additionalCents) },
+    )
+}
