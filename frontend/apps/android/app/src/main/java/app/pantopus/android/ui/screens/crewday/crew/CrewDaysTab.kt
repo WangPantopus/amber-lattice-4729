@@ -361,11 +361,13 @@ private fun MyOffer(
     if (offer != null) {
         // Enough homes said yes: that is the news, not that it was sent.
         val news = offer.worksText?.takeIf { offer.ready }
+        // An offer that is over has no end left to tell.
+        val ends = offer.expiresText.takeIf { offer.status == "pending" }
         CrewDayStateCard(
             if (offer.can.confirm) "warn" else "info",
             news ?: offer.title ?: "Your offer for ${offer.dateText}",
             offer.text.takeUnless { offer.waitsForHomes },
-            deadline = if (offer.can.confirm) offer.confirmByText?.let { "Answer by $it" } else offer.expiresText,
+            deadline = if (offer.can.confirm) offer.confirmByText?.let { "Answer by $it" } else ends,
         )
         if (offer.waitsForHomes) WhatHomesSay(offer, saidAbove = news != null) { onCalendar(offer.id) }
         // Where homes answer for themselves it would be read as their yeses.
