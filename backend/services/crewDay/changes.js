@@ -91,7 +91,7 @@ async function offerHome(day, given, proposal) {
     if (asked) kept.letting_go = { ...asked, lost: true };
     try {
       moved = await bookings().transition(booking, ['booked', 'new_dates', 'on_the_way'], { status: 'new_dates', proposal: { ...proposal, ...kept }, ...closed, new_date_choice: null, eta_start: null, eta_end: null,
-        gate_ready_at: null, reminder_sent_at: null, route_position: null }, (q) => q.is('started_at', null).eq('updated_at', booking.updated_at));
+        gate_ready_at: null, reminder_sent_at: null, route_position: null }, (q) => money.asRead(booking)(q.is('started_at', null)));
     } catch (err) {
       if (err.code === 'CHANGED' && attempt < 2) continue;
       logger.warn('crewDay.home_not_offered_dates', { bookingId: booking.id, error: err.message });

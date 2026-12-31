@@ -140,7 +140,7 @@ async function unnoted(bookingId, id) {
     const now = await money().readBooking(bookingId);
     if (now?.proposal?.try?.id !== id) return now;
     const { try: _note, ...rest } = now.proposal;
-    const done = await money().patch(bookingId, { proposal: Object.keys(rest).length ? rest : null }, (q) => q.eq('updated_at', now.updated_at));
+    const done = await money().patch(bookingId, { proposal: Object.keys(rest).length ? rest : null }, money().asRead(now));
     if (done) return done;
     /* eslint-enable no-await-in-loop */
   }
@@ -225,7 +225,7 @@ async function noted(bookingId, note) {
       if (theirs && !ENDED.includes(theirs.state) && !ENDED.includes((await look(bookingId, theirs, LEFT_ALONE_MS.other)).state)) return null;
       if (await unnoted(bookingId, other.id)) continue; // eslint-disable-line no-continue
     }
-    const done = await money().patch(bookingId, { proposal: { ...(now.proposal || {}), try: note } }, (q) => q.eq('updated_at', now.updated_at));
+    const done = await money().patch(bookingId, { proposal: { ...(now.proposal || {}), try: note } }, money().asRead(now));
     if (done) return done;
     /* eslint-enable no-await-in-loop */
   }
