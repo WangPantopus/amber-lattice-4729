@@ -13,12 +13,13 @@ type Company = crewDays.AdminCrewDayCompany;
 /** An older server doesn't know this address. */
 const said = (error: unknown) => (apiError(error).status === 404 ? "This page isn't ready yet. Try again in an hour." : isServerBehind(error) ? (error as Error).message : apiError(error).message);
 const minus = (text: string) => text.replace(/-\$/g, '−$');
-const COUNTS: { key: Exclude<keyof Company, 'contribution_cents'>; label: string; hint?: string }[] = [
-  { key: 'households', label: 'Paying households' },
-  { key: 'introduced', label: 'Paid visits we introduced', hint: 'In that month.' },
-  { key: 'own', label: "Paid visits of crews' own customers", hint: 'In that month.' },
-];
 const whole = (text: string) => { const plain = text.trim().replace(/^(\d{1,3})((?:,\d{3})+)$/, (_, first: string, rest: string) => first + rest.replace(/,/g, '')); return /^\d{1,10}$/.test(plain) ? Number(plain) : null; };
+
+/** A whole number, as it is typed: "5,000" is one too. */
+function Count({ onCount, ...props }: { id: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean; disabled: boolean; onCount: (count: number | null) => void }) {
+  const [typed, setTyped] = useState('');
+  return <TextInput {...props} inputMode="numeric" autoComplete="off" value={typed} onChange={(e) => { setTyped(e.target.value); onCount(whole(e.target.value)); }} />;
+}
 
 /** From staff's page to the scenarios. */
 export default function WhatIfLink() {
@@ -26,36 +27,30 @@ export default function WhatIfLink() {
 }
 
 /** What is left without any paid visit. The company's own figures are typed for this one answer: nothing keeps them, here or on the server. */
-function WithoutAny() {
-  const [cents, setCents] = useState<number | null>(null);
-  const [counts, setCounts] = useState<Record<string, string>>({});
+function WithoutAny({ fields }: { fields: NonNullable<WhatIf['company_fields']> }) {
+  const [figures, setFigures] = useState<Partial<Record<keyof Company, number | null>>>({});
   const [answer, setAnswer] = useState<WhatIf['without_any']>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ text: string; field?: string } | null>(null);
   const form = useRef<HTMLFormElement>(null);
   // An answer belongs to the figures it was asked with.
-  const changed = () => { setProblem(null); setAnswer(null); };
+  const type = (key: keyof Company, value: number | null) => { setProblem(null); setAnswer(null); setFigures((now) => ({ ...now, [key]: value })); };
   const stop = (text: string, field?: string) => { setProblem({ text, field }); if (field) toFirstMissing(form.current); };
   const ask = async () => {
     if (busy) return;
-    if (cents === null) { stop('Type an amount, such as 12,000.', 'contribution_cents'); return; }
-    const typed = Object.fromEntries(COUNTS.map(({ key }) => [key, whole(counts[key] ?? '')])) as Record<typeof COUNTS[number]['key'], number | null>;
-    const missing = COUNTS.find(({ key }) => typed[key] === null || (key === 'households' && typed[key] === 0));
-    if (missing) { stop(missing.key === 'households' ? 'Type a whole number, 1 or more.' : 'Type a whole number, or 0.', missing.key); return; }
+    const missing = fields.find(({ key }) => figures[key] == null || (key === 'households' && figures[key] === 0));
+    if (missing) { stop(missing.money ? 'Type an amount, such as 12,000.' : missing.key === 'households' ? 'Type a whole number, 1 or more.' : 'Type a whole number, or 0.', missing.key); return; }
     setBusy(true);
     setProblem(null);
-    try { setAnswer((await crewDays.adminWhatIf({ contribution_cents: cents, ...typed } as Company)).without_any); } catch (error) { stop(said(error), (error as { data?: { field?: string } })?.data?.field?.replace(/^company\./, '')); }
+    try { setAnswer((await crewDays.adminWhatIf(figures as Company)).without_any); } catch (error) { stop(said(error), (error as { data?: { field?: string } })?.data?.field?.replace(/^company\./, '')); }
     setBusy(false);
   };
-  const wrong = (field: string) => (problem?.field === field ? problem.text : null);
-  const placed = problem?.field === 'contribution_cents' || COUNTS.some(({ key }) => key === problem?.field);
   return (
     <Card title="Without any paid visit">
       <p className="mb-4 text-sm leading-5 text-app-text-secondary">Type the company&apos;s own figures for one month. They are used for this answer and not kept: after a reload they are gone.</p>
       <form ref={form} noValidate autoComplete="off" className="space-y-4" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
-        <Field label="What all paying households leave the company" hint="Before fixed costs, paid visits included." error={wrong('contribution_cents')}>{(p) => <DollarInput {...p} cents={cents} parse={parseDollars} disabled={busy} onCents={(v) => { changed(); setCents(v); }} />}</Field>
-        {COUNTS.map(({ key, label, hint }) => <Field key={key} label={label} hint={hint} error={wrong(key)}>{(p) => <TextInput {...p} inputMode="numeric" autoComplete="off" value={counts[key] ?? ''} disabled={busy} onChange={(e) => { changed(); setCounts({ ...counts, [key]: e.target.value }); }} />}</Field>)}
-        {problem && !placed && <Problem>{problem.text}</Problem>}
+        {fields.map(({ key, label, hint, money }) => <Field key={key} label={label} hint={hint} error={problem?.field === key ? problem.text : null}>{(p) => (money ? <DollarInput {...p} cents={figures[key] ?? null} parse={parseDollars} disabled={busy} onCents={(cents) => type(key, cents)} /> : <Count {...p} disabled={busy} onCount={(count) => type(key, count)} />)}</Field>)}
+        {problem && !fields.some(({ key }) => key === problem.field) && <Problem>{problem.text}</Problem>}
         <button type="submit" className={primaryButton} disabled={busy}><Busy on={busy}>Work it out</Busy></button>
       </form>
       <div role="status">{answer && <p className="mt-4 rounded-xl bg-app-surface-sunken p-4 text-[0.9375rem] font-semibold leading-6 text-app-text">{minus(answer.text)}</p>}</div>
@@ -95,7 +90,7 @@ export function WhatIfPage() {
       {problem && <><Problem>{problem}</Problem><button type="button" className={`${secondaryButton} !w-auto`} disabled={busy} onClick={() => void read()}><Busy on={busy}>Try again</Busy></button></>}
       {busy && !all && !problem && <p role="status" className="text-sm text-app-text-secondary">Working it out…</p>}
       {all && <><StateCard tone="info" title="Scenarios" body={all.text} />
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start lg:gap-8"><div className="space-y-5"><Scenarios all={all} /></div><WithoutAny /></div></>}
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start lg:gap-8"><div className="space-y-5"><Scenarios all={all} /></div>{all.company_fields && <WithoutAny fields={all.company_fields} />}</div></>}
     </div>
   );
 }

@@ -689,6 +689,7 @@ export interface AdminCrewDayCompany { contribution_cents: number; households: n
 export interface AdminCrewDayWhatIf {
   text: string; example: { price_cents: number; tax_cents: number; total_cents: number; stops: number; text: string }; spare: { cents: number; text: string }; shared: { cents: number; text: string }; own: { cents: number; text: string };
   scenarios: { visits: number; leaves_cents: number; at_risk: { cents: number; charges: number }; /** Whether today's limit would hold it. */ fits_today: boolean; text: string }[];
+  /** What staff may type for `without_any`, in the server's words; `money` is typed in dollars and sent in cents. Left out by an older server. */ company_fields?: { key: keyof AdminCrewDayCompany; label: string; hint: string; money: boolean }[];
   at_risk: { each_cents: number; days: number; text: string }; today: { room_cents: number; charges: number; first_limit_charges: number; text: string };
   /** Null without the company's figures. */ without_any: { contribution_cents: number; each_household_cents: number; before_cents: number; text: string } | null;
 }
