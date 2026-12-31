@@ -3,11 +3,12 @@
 /**
  * Which of the business's own places a register is at. Square counts stock for one of its locations, so what comes from it is there and nowhere
  * else: a business with several places says which one, in the connection's settings. The answer is kept in the connection's state as `place_id`:
- * a place, 'all' (one count for all of them, as it is without an answer), or nothing yet.
+ * a place, 'all' (one count for all of them, as it is without an answer), or nothing yet. One that can't be read is 'unknown', and
+ * one given for another of Square's locations is 'again': neither is ever taken for "nothing yet", and nothing is sent until it is answered.
  *
  * With a place:
  *  - its items are sold there alone (available_at_location_ids is exactly that place), so every page, bag and price follows the rule there is;
- *  - only an order picked up there is handed to it (orderPush.js);
+ *  - only an order picked up there is handed to it, and only while all of that is certain (`takes`, asked twice by orderPush.js);
  *  - nobody can sell one of its items elsewhere by hand: the item's form and the change of many items refuse it (`refusal`, `bulkRefusal`).
  * When that place is closed its items are sold nowhere until another is chosen; never everywhere by themselves.
  *
@@ -23,17 +24,24 @@ const { PosError } = require('./shared');
 const PROVIDER = 'square';
 const NAME = 'Square';
 const ALL = 'all';
+const { UNKNOWN_PLACE: UNKNOWN, ASK_AGAIN } = connections;
+const TO_ANSWER = [UNKNOWN, ASK_AGAIN];
 const ITEMS = 'BusinessCatalogItem';
+// The buyer comes to that place for it: at the counter, or at the car outside.
+const PICKED_UP = ['pickup', 'curbside'];
 const QUESTION = 'Which of your places is this register’s?';
 
 const things = (n) => `${n} ${n === 1 ? 'item' : 'items'}`;
 const only = (id) => `{${id}}`;
 
-/** What was answered: a place's id, 'all', or null. */
+/** What was answered: a place's id, 'all', one that is to be given again (TO_ANSWER), or null for nothing yet. */
 const answerOf = (row) => (row?.provider === PROVIDER && connections.isLive(row) && connections.stateOf(row).place_id) || null;
 
 /** The one place this register is at, or null where none was named. */
-const placeOf = (row) => { const answer = answerOf(row); return answer === ALL ? null : answer; };
+const placeOf = (row) => { const answer = answerOf(row); return answer === ALL || TO_ANSWER.includes(answer) ? null : answer; };
+
+/** The answer for a connection that is at another of the provider's locations now. */
+const movedAnswer = (answer) => (answer && answer !== ALL ? ASK_AGAIN : answer);
 
 /** The business's places: { open: [{ id, name }] where people can pick up, isThere(id), nameOf(id) }. Throws when they can't be read. */
 async function placesOf(businessUserId) {
@@ -98,6 +106,8 @@ async function setElsewhere(row, place, was) {
  */
 async function check(row, asked, seen) {
   if (row.provider !== PROVIDER) throw new PosError('VALIDATION', 'Only Square is at one of your places.', { status: 400, field: 'place_id' });
+  // Which place its items are tied to isn't kept any more: naming one puts them all right, "all" would leave them where they are.
+  if (asked === ALL && TO_ANSWER.includes(answerOf(row))) throw new PosError('VALIDATION', 'Choose one of your places first.', { status: 400, field: 'place_id' });
   if (asked === ALL) return;
   const places = await placesOf(row.business_user_id);
   if (typeof asked !== 'string' || !places.open.some(({ id }) => id === asked)) throw new PosError('VALIDATION', 'Choose one of your places.', { status: 400, field: 'place_id' });
@@ -121,15 +131,18 @@ async function view(row) {
   try {
     const [places, chosen] = [await placesOf(row.business_user_id), answerOf(row)];
     const place = placeOf(row);
-    if (places.open.length < 2 && !(place && !places.open.some(({ id }) => id === place))) return null;
+    const open = TO_ANSWER.includes(chosen);
+    if (places.open.length < 2 && !open && !(place && !places.open.some(({ id }) => id === place))) return null;
     const closed = Boolean(place) && !places.isThere(place);
     const count = closed ? await countOf(row.business_user_id) : 0;
     return {
-      question: QUESTION, places: places.open, chosen,
-      text: closed ? null : place ? `Its items are sold at ${places.nameOf(place)} only${row.push_orders === true ? ', and only orders picked up there are sent to it' : ''}.`
+      question: QUESTION, places: places.open, chosen: open ? null : chosen,
+      text: closed || open ? null : place ? `Its items are sold at ${places.nameOf(place)} only${row.push_orders === true ? ', and only orders picked up there are sent to it' : ''}.`
         : chosen === ALL ? `Its items are sold at all of your places, with one count for all of them.`
           : 'Until you say, its items are offered at all of your places, with this one register’s stock.',
-      problem: closed ? `${places.nameOf(place)} is closed, so ${count ? `the ${things(count)} from ${NAME} ${count === 1 ? 'is' : 'are'}` : `what comes from ${NAME} is`} sold nowhere. Choose which place this register is at now.` : null,
+      problem: chosen === UNKNOWN ? 'We couldn’t read which place this register is at, so no orders are sent to it. Choose its place again.'
+        : chosen === ASK_AGAIN ? 'This is another Square location now. Choose which of your places it is at. Until then no orders are sent to it.'
+        : closed ? `${places.nameOf(place)} is closed, so ${count ? `the ${things(count)} from ${NAME} ${count === 1 ? 'is' : 'are'}` : `what comes from ${NAME} is`} sold nowhere. Choose which place this register is at now.` : null,
     };
   } catch (err) {
     logger.warn('posSync.places_unread', { businessUserId: row.business_user_id, error: err.message });
@@ -171,13 +184,29 @@ async function bulkProblem(businessUserId, itemIds, asked) {
     code: 'VALIDATION', field: 'available_at_location_ids' };
 }
 
-/** Whether an order is this register's to hear of: every one without a place; else one picked up there. By the order's own place, as it is handed over. */
+/**
+ * Whether this register is to hear of an order. A shop that never answered: of every one, as before. Else only where all of it is certain: the
+ * answer can be read, the order is picked up, at the place it names itself (one whose place was deleted since names none: no other is taken for
+ * it), and that place is the register's and still there. Throws when that can't be read.
+ */
 async function takes(row, order) {
-  const place = placeOf(row);
-  if (!place) return true;
-  if (order.location_id) return order.location_id === place;
-  // From before an order said its place: it was the main one.
-  return (await soldAt.openLocations(order.business_user_id)).some((one) => one.is_primary && one.id === place);
+  const answer = answerOf(row);
+  if (!answer) return true;
+  if (TO_ANSWER.includes(answer) || !order.location_id || !PICKED_UP.includes(order.fulfillment_mode)) return false;
+  return answer === ALL || (order.location_id === answer && (await placesOf(row.business_user_id)).isThere(answer));
 }
 
-module.exports = { ALL, answerOf, placeOf, settle, check, follows, view, forItem, bulkProblem, takes };
+/**
+ * The same once more, right before the order is sent: the connection and the order are read again. False when the register was disconnected, is
+ * another of its account's locations now, or was given another place, also one the order would fit.
+ */
+async function stillTakes(row, order) {
+  const [now, { data: same, error }] = await Promise.all([connections.read(row.business_user_id, row.provider),
+    supabaseAdmin.from('BusinessOrder').select('id, location_id, fulfillment_mode').eq('id', order.id).maybeSingle()]);
+  if (error) throw new Error(error.message);
+  if (!same || !connections.isLive(now) || now.external_location_id !== row.external_location_id
+    || now.merchant_external_id !== row.merchant_external_id || answerOf(now) !== answerOf(row)) return false;
+  return takes(now, same);
+}
+
+module.exports = { ALL, answerOf, placeOf, movedAnswer, settle, check, follows, view, forItem, bulkProblem, takes, stillTakes };

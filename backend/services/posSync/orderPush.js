@@ -90,10 +90,10 @@ async function pushAcceptedOrder(order) {
     const rows = (await connections.list(order.business_user_id))
       .filter((row) => PUSH_TO.includes(row.provider) && row.status === 'active' && row.push_orders === true)
       .sort((a, b) => PUSH_TO.indexOf(a.provider) - PUSH_TO.indexOf(b.provider));
-    // A register at one of the business's places hears only of what is picked up there; nobody at the other places waits for it.
-    const theirs = await Promise.all(rows.map((row) => registerPlace.takes(row, order)));
-    const row = rows.find((_, i) => theirs[i]);
-    if (!row) return { pushed: false };
+    const row = rows[0];
+    // A register at one of the business's places hears only of what is picked up there. Any other order stays here: it isn't sent to another
+    // register either, and nothing is wrong with it.
+    if (!row || !(await registerPlace.takes(row, order))) return { pushed: false };
     provider = row.provider;
     // eslint-disable-next-line global-require
     const posSync = require('./index');
@@ -101,7 +101,10 @@ async function pushAcceptedOrder(order) {
     if (!api.configured()) throw new PosError('POS_NOT_CONFIGURED', `${LABELS[provider]} isn't available here.`);
     if (provider === 'square' && !row.external_location_id) throw new PosError('POS_LOCATION_REQUIRED', 'Choose which Square location takes orders.');
     const accessToken = await posSync.tokenFor(row);
-    const sent = await api.pushOrder(accessToken, row, await ticketOf(order));
+    const ticket = await ticketOf(order);
+    // Once more, with nothing left to wait for: the shop may have closed that place, or given the register another one, since.
+    if (!(await registerPlace.stillTakes(row, order))) return { pushed: false };
+    const sent = await api.pushOrder(accessToken, row, ticket);
     await note(order.id, { external_provider: provider, external_order_id: sent.external_order_id, external_sync_error: null });
     return { pushed: true, provider, external_order_id: sent.external_order_id };
   } catch (err) {

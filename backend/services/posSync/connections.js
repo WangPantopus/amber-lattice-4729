@@ -25,12 +25,24 @@ const refreshing = new Map();
 
 const bound = (row, field) => `${row.business_user_id}:${row.provider}:${field}`;
 
-/** The JSON kept in sync_cursor: { merchant_label, locations, cursor, pending }. */
+/** Where the kept state can't be read, or its place is none we write: which place the register is at isn't known (registerPlace.js). Never taken for "not answered". */
+const UNKNOWN_PLACE = 'unknown';
+/** It was answered for another of the provider's locations: to be answered again before anything is sent. */
+const ASK_AGAIN = 'again';
+const ANSWERS = ['all', ASK_AGAIN];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The JSON kept in sync_cursor: { merchant_label, locations, cursor, pending, place_id }. `place_id` is only there once it was answered: a place,
+ * 'all', 'again', or 'unknown' for a state that can't be read. So a later write of the state keeps that it isn't known.
+ */
 function stateOf(row) {
-  try {
-    const parsed = row?.sync_cursor ? JSON.parse(row.sync_cursor) : null;
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch (_) { return {}; }
+  if (row?.sync_cursor === null || row?.sync_cursor === undefined) return {};
+  let state = null;
+  try { state = JSON.parse(row.sync_cursor); } catch (_) { /* unreadable, below */ }
+  if (!state || typeof state !== 'object' || Array.isArray(state)) return { place_id: UNKNOWN_PLACE };
+  if (!Object.hasOwn(state, 'place_id')) return state;
+  return { ...state, place_id: ANSWERS.includes(state.place_id) || UUID.test(String(state.place_id)) ? state.place_id : UNKNOWN_PLACE };
 }
 
 async function read(businessUserId, provider) {
@@ -232,4 +244,4 @@ function view(provider, row, { configured, unavailableReason = null, syncedItems
   };
 }
 
-module.exports = { TABLE, stateOf, read, list, byMerchant, isLive, patch, patchIfUnchanged, patchState, sealed, accessToken, markNeedsReauth, wipe, syncStatus, view, bound, isoTime };
+module.exports = { TABLE, UNKNOWN_PLACE, ASK_AGAIN, stateOf, read, list, byMerchant, isLive, patch, patchIfUnchanged, patchState, sealed, accessToken, markNeedsReauth, wipe, syncStatus, view, bound, isoTime };

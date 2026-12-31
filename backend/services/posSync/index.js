@@ -440,6 +440,8 @@ async function finishConnect({ businessUserId, actorUserId, provider, ticket }) 
   const sameMerchant = String(row.merchant_external_id) === String(pending.merchant_id);
   const location = locations.length === 1 ? locations[0].id
     : (sameMerchant && locations.some((l) => l.id === row.external_location_id) ? row.external_location_id : null);
+  // The same register again is still at the same place, and at another of its locations it is asked again. Another account is asked about anew.
+  const place = sameMerchant && state.place_id ? (location && location === row.external_location_id ? state.place_id : registerPlace.movedAnswer(state.place_id)) : null;
   // The ticket is used up in the same write that makes the connection live, and only one caller's write goes through.
   let live = await connections.patchIfUnchanged(row, {
     status: 'active', merchant_external_id: String(pending.merchant_id), shop_domain: pending.shop || null,
@@ -447,9 +449,7 @@ async function finishConnect({ businessUserId, actorUserId, provider, ticket }) 
     ...connections.sealed(row, { accessToken, refreshToken, expiresAt: pending.expires_at }),
     ...(wasLive ? {} : { sync_catalog: true, sync_inventory: true, push_orders: false, last_synced_at: null }),
     last_sync_status: provider === 'square' && !location ? null : 'syncing', last_sync_error: null,
-    // The same register again is still at the same place; another account, or another of its locations, is asked about anew.
-    state: { merchant_label: pending.label, locations, cursor: null,
-      ...(sameMerchant && state.place_id && location && location === row.external_location_id ? { place_id: state.place_id } : {}) },
+    state: { merchant_label: pending.label, locations, cursor: null, ...(place ? { place_id: place } : {}) },
   });
   if (!live) throw expired();
   // Another account than the one that was connected before: its items stay, as the business's own, and don't mix with
@@ -500,8 +500,8 @@ async function settingsChange(row, provider, body) {
   const locationChanged = change.external_location_id !== undefined && change.external_location_id !== row.external_location_id;
   if (locationChanged) {
     // Another of Square's locations can be at another of the business's places: that is asked again.
-    const { place_id: _was, ...kept } = connections.stateOf(row);
-    change.state = { ...kept, cursor: null };
+    const { place_id: was, ...kept } = connections.stateOf(row);
+    change.state = { ...kept, cursor: null, ...(was ? { place_id: registerPlace.movedAnswer(was) } : {}) };
     if (row.status === 'active') change.last_sync_status = 'syncing';
   }
   if (body.place_id !== undefined) {
