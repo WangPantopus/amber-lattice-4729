@@ -141,6 +141,7 @@ fun CrewDaysTab(
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     var declining by rememberSaveable { mutableStateOf<String?>(null) }
+    var takingBack by rememberSaveable { mutableStateOf<String?>(null) }
     // The street being declined asked for any crew: passing on it, with nobody to tell.
     var passing by rememberSaveable { mutableStateOf(false) }
     val businessId = viewModel.businessId
@@ -151,6 +152,7 @@ fun CrewDaysTab(
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->
             declining = null
+            takingBack = null
             done.notice?.let(toast::success)
         }
     }
@@ -184,17 +186,16 @@ fun CrewDaysTab(
                 CrewDayQuiet(GAP)
                 CreateButton(businessId, actions)
             }
-            val mayOffer = list.mayOffer()
-            Section("Streets that want a crew", list.requests) { request ->
+            val street: @Composable (CrewDayRequestDto) -> Unit = { request ->
                 AskingStreet(
                     request,
                     offer = {
                         MyOffer(
                             request,
                             busy,
-                            onOffer = { actions.onOffer(businessId, request.id) }.takeIf { mayOffer && request.canOffer },
+                            onOffer = { actions.onOffer(businessId, request.id) }.takeIf { list.mayOffer(request) },
                             onCalendar = { actions.onCalendar(businessId, it) },
-                            onWithdraw = viewModel::withdrawOffer,
+                            onWithdraw = { id -> withdraw(request, id, { takingBack = it }, viewModel::withdrawOffer) },
                         )
                     },
                     onSetUp = { actions.onCreate(businessId, request.id, false) }.takeIf { list.maySetUp(request) },
@@ -205,9 +206,14 @@ fun CrewDaysTab(
                     },
                 )
             }
+            // Enough homes said yes: they wait for this crew to open its day, before everything else.
+            val (ready, looking) = list.requests.partition { it.myOffer?.ready == true }
+            Section("Needs you", ready) { street(it) }
+            if (ready.isNotEmpty()) list.needsYou.forEach { DayRow(it, open) }
+            Section("Streets that want a crew", looking) { street(it) }
             OffersWait(list)
             list.requestsNote?.takeIf(String::isNotBlank)?.let { CrewDayCard { CrewDayQuiet(it) } }
-            Section("Needs you", list.needsYou) { DayRow(it, open) }
+            if (ready.isEmpty()) Section("Needs you", list.needsYou) { DayRow(it, open) }
             if (canCreate && empty) FirstDay(businessId, actions)
             OpenDays(list, open) { actions.onGrow(businessId) }
             Section("Drafts", list.drafts) { DayRow(it, open) }
@@ -216,6 +222,7 @@ fun CrewDaysTab(
             if (empty && !list.canEdit) CrewDayQuiet("No Crew Days yet.")
         }
     }
+    TakeBack(takingBack, busy, problem, { takingBack = null }, viewModel::withdrawOffer)
     declining?.let { requestId ->
         CrewPane {
             var note by rememberSaveable { mutableStateOf("") }
@@ -294,10 +301,10 @@ private fun Readiness(
 
 /** With an offer out, its answer is the way to a day; a second way beside it would open another one. */
 private fun CrewDayListDto.maySetUp(request: CrewDayRequestDto): Boolean =
-    readiness.ready && request.myOffer?.can?.let { it.confirm || it.withdraw } != true
+    readiness.ready && request.myOffer?.can?.let { it.confirm || it.withdraw || it.decline } != true
 
 /** The server takes an offer only from a crew whose documents were checked. */
-private fun CrewDayListDto.mayOffer(): Boolean = readiness.canOffer ?: (readiness.ready && readiness.documentsVerified != false)
+internal fun CrewDayListDto.mayOffer(): Boolean = readiness.canOffer ?: (readiness.ready && readiness.documentsVerified != false)
 
 @Composable
 private fun OffersWait(list: CrewDayListDto) {
@@ -340,14 +347,28 @@ private fun MyOffer(
     val offer = request.myOffer
     if (request.askedAgain) CrewDayChip("They ask if you're still free", "warn")
     if (offer != null) {
+        // Enough homes said yes: that is the news, not that it was sent.
+        val news = offer.worksText?.takeIf { offer.ready }
         CrewDayStateCard(
             if (offer.can.confirm) "warn" else "info",
-            offer.title ?: "Your offer for ${offer.dateText}",
-            offer.text,
+            news ?: offer.title ?: "Your offer for ${offer.dateText}",
+            offer.text.takeUnless { offer.waitsForHomes },
             deadline = if (offer.can.confirm) offer.confirmByText?.let { "Answer by $it" } else offer.expiresText,
         )
+        if (offer.waitsForHomes) WhatHomesSay(offer, saidAbove = news != null) { onCalendar(offer.id) }
+        // Where homes answer for themselves it would be read as their yeses.
+        offer.fitsText?.takeUnless { offer.waitsForHomes }?.let { CrewDayQuiet(it) }
         if (offer.can.confirm) {
             CrewDayButton("Check your calendar", { onCalendar(offer.id) }, Modifier.testTag("crewDays.offer.calendar.${offer.id}"))
+        }
+        // Its time to answer doesn't run yet, but it can look at its calendar, and say no there.
+        if (offer.waitsForPantopus && !offer.can.confirm) {
+            CrewDayButton(
+                "Check your calendar",
+                { onCalendar(offer.id) },
+                Modifier.testTag("crewDays.offer.calendar.${offer.id}"),
+                CrewDayButtonStyle.Secondary,
+            )
         }
         if (offer.can.withdraw) {
             CrewDayButton(
@@ -465,3 +486,24 @@ private fun DayRow(
         }
     }
 }
+
+/** The question before an offer is taken back that homes have answered. */
+@Composable
+private fun TakeBack(
+    offerId: String?,
+    busy: String?,
+    problem: String?,
+    onClose: () -> Unit,
+    onTake: (String) -> Unit,
+) {
+    offerId ?: return
+    WithdrawSheet(busy == CrewDaysTabViewModel.WITHDRAW + offerId, problem, onClose) { onTake(offerId) }
+}
+
+/** Where homes answer for themselves every yes goes with the offer, so taking it back asks first. */
+private fun withdraw(
+    request: CrewDayRequestDto,
+    offerId: String,
+    ask: (String) -> Unit,
+    now: (String) -> Unit,
+) = if (request.myOffer?.waitsForHomes == true) ask(offerId) else now(offerId)

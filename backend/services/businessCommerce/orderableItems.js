@@ -75,8 +75,10 @@ async function pageUrl(businessId) {
  * pay there.
  */
 async function withCounts(businessId, view) {
-  const [counted, address, page] = await Promise.all([view.ordering_enabled ? counts(businessId) : null, addressPrivate(businessId), pageUrl(businessId)]);
-  return { ...view, ...counted, ...(address === null ? {} : { address_private: address }), ...(page === undefined ? {} : { page_url: page }),
+  const { location_words: words, ...settings } = view;
+  const [counted, address, page, places] = await Promise.all([view.ordering_enabled ? counts(businessId) : null, addressPrivate(businessId), pageUrl(businessId),
+    require('./placeWords').forTeam(businessId, words)]);
+  return { ...settings, ...(places ? { location_words: places } : {}), ...counted, ...(address === null ? {} : { address_private: address }), ...(page === undefined ? {} : { page_url: page }),
     pay_at_pickup_needs: require('../accountPhone').ready() ? 'phone_or_home' : 'home' };
 }
 

@@ -17,6 +17,7 @@ import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { clockTime } from '@/components/storefront/storeWords';
 import { SOFT_BUTTON, Tile } from '@/components/takenCareOf/parts';
 import { useSettling } from '@/components/takenCareOf/useSettling';
+import MissingSheet from './MissingSheet';
 
 /** The words the app holds (contract, section 13). */
 const DID_NOT_SEND = 'That didn’t send. Try again.';
@@ -30,11 +31,15 @@ const OPEN = 'order-help-open';
 const statusOf = (error: unknown) => (error as { statusCode?: number } | null)?.statusCode;
 const isRefusal = (error: unknown) => { const status = statusOf(error); return !!status && status >= 400 && status < 500 && status !== 408; };
 const wordsIn = (error: unknown) => (isRefusal(error) && (error as { message?: string } | null)?.message) || null;
+const codeOf = (error: unknown) => (error as { data?: { code?: string } } | null)?.data?.code;
 const orderIn = (error: unknown) => (error as { data?: { order?: BuyerOrder } } | null)?.data?.order;
 
-type Step = { at: 'why' } | { at: 'words'; reason: string } | { at: 'team'; back: Step | null } | { at: 'done'; title: string; line: string };
+type Step = { at: 'why' } | { at: 'words'; reason: string } | { at: 'items'; reason: string } | { at: 'team'; back: Step | null } | { at: 'done'; title: string; line: string };
 
-export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrder; onOrder: (order: BuyerOrder) => void; onAgain: () => Promise<BuyerOrder | undefined> }) {
+/** What was missing can be chosen from its items now. */
+export const reportsItems = (order: BuyerOrder) => (order.help && CHOOSING.has(order.help.state) ? order.help.reasons.find((reason) => reason.choose_items) : undefined);
+
+export default function OrderHelp({ order, onOrder, onAgain, reporting = 0 }: { order: BuyerOrder; onOrder: (order: BuyerOrder) => void; onAgain: () => Promise<BuyerOrder | undefined>; /** Counts the taps on "Report something missing" elsewhere on the page. */ reporting?: number }) {
   const { isOnline } = useOnlineStatus();
   const { help } = order;
   const shop = order.business.name;
@@ -55,10 +60,15 @@ export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrd
     if (before.current === state) return;
     before.current = state;
     // Answered, or on its way back, while the choices were open: they don't come back by themselves.
-    if (!CHOOSING.has(state)) setStep((now) => (now?.at === 'why' || now?.at === 'words' ? null : now));
+    if (!CHOOSING.has(state)) setStep((now) => (now?.at === 'why' || now?.at === 'words' || now?.at === 'items' ? null : now));
     if (mine.current) setTimeout(() => (document.getElementById(HEADING) ?? document.getElementById(OPEN))?.focus({ preventScroll: true }), 60);
     mine.current = false;
   }, [state]);
+  useEffect(() => {
+    const reason = reporting ? reportsItems(order) : undefined;
+    if (reason) { setProblem(null); setStep({ at: 'items', reason: reason.key }); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reporting]);
   if (!help) return null;
 
   const can = (kind: string) => help.actions.find((action) => action.kind === kind);
@@ -84,7 +94,8 @@ export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrd
       const clear = isRefusal(error) && statusOf(error) !== 409;
       const now = orderIn(error) ?? (clear ? undefined : await onAgain().catch(() => undefined));
       if (now) onOrder(now);
-      if (now && went(now)) return now;
+      // Another one is there already: this one, with other words or items, wasn't taken. The very same is answered as the first was.
+      if (now && codeOf(error) !== 'ALREADY_ASKED' && went(now)) return now;
       mine.current = false;
       setProblem(wordsIn(error) ?? (now ? DID_NOT_SEND : UNSURE));
       return null;
@@ -92,9 +103,18 @@ export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrd
       setBusy(null);
     }
   };
-  const send = async (reason: string, words: string, ask: boolean) => {
-    const now = await run(ask ? 'ask' : 'tell', () => storefrontOrders.askOrderHelp(order.id, { reason, words: words || null, ask }), (after) => (ask ? !CHOOSING.has(after.help?.state ?? 'can_ask') : !!after.help?.told_line));
-    if (!now) return;
+  const send = async (reason: string, words: string, ask: boolean, items?: { id: string; quantity: number }[]) => {
+    const now = await run(ask ? 'ask' : 'tell', () => storefrontOrders.askOrderHelp(order.id, { reason, words: words || null, ...(items ? { items } : {}), ask }), (after) => (ask ? !CHOOSING.has(after.help?.state ?? 'can_ask') : !!after.help?.told_line));
+    if (!now) {
+      // The day is over in which it could be chosen: what they chose goes on in words, for them to send.
+      const later = items && (await onAgain().catch(() => undefined));
+      if (later && CHOOSING.has(later.help?.state ?? '') && !reportsItems(later)) {
+        const chosen = items.map(({ id, quantity }) => `${quantity} × ${order.items.find((line) => line.id === id)?.name}`).join(', ');
+        setTyped((was) => ({ ...was, [reason]: [`${chosen}.`, words].filter(Boolean).join(' ').slice(0, OWN_WORDS) }));
+        setStep((now) => (now?.at === 'items' ? { at: 'words', reason } : now));
+      }
+      return;
+    }
     // Asked: the page itself says how it stands. Told: that is all there is to it.
     if (ask) { close(); setTyped({}); } else setStep({ at: 'done', title: now.help?.told_line ?? `${shop} has your note`, line: 'Nothing else was asked.' });
   };
@@ -130,9 +150,11 @@ export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrd
     } };
     // It was answered, or the money is on its way, while the sheet was open.
     if (!CHOOSING.has(help.state)) return null;
+    // It has a sheet of its own.
+    if (step.at === 'items') return null;
     if (step.at === 'why') return { kind: 'decision', view: {
-      look: LOOKS.money, title: thing, line: [pickedUp ? `Picked up at ${pickedUp}` : `${shop}, order ${order.order_number}`, order.total_text].join(' · '),
-      steps: { title: 'Was something wrong?', list: help.reasons.map(({ key, label }) => ({ label, onPress: () => setStep({ at: 'words', reason: key }) })) },
+      look: LOOKS.money, title: thing, line: [pickedUp ? `${(order.delivery && order.status_text) || 'Picked up'} at ${pickedUp}` : `${shop}, order ${order.order_number}`, order.total_text].join(' · '),
+      steps: { title: 'Was something wrong?', list: help.reasons.map(({ key, label, choose_items: byItem }) => ({ label, onPress: () => setStep({ at: byItem ? 'items' : 'words', reason: key }) })) },
       others: [...(letterTo ? [{ label: letterTo.label, disabled: busy !== null, onPress: () => toTeam(step) }] : []), back(null)],
     } };
     const reason = help.reasons.find(({ key }) => key === step.reason);
@@ -185,6 +207,10 @@ export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrd
           {problem && !step ? <p role="alert" className="mt-3 text-[15px] font-semibold text-app-text">{problem}</p> : null}
           {buttons.length ? <div className="mt-4 flex flex-wrap gap-2.5">{buttons.map((button) => <ActionButton key={button.label} button={button} look={SOFT_BUTTON} className="flex-1 basis-40" />)}</div> : null}
         </section>
+      )}
+      {step?.at === 'items' && CHOOSING.has(help.state) && (
+        <MissingSheet order={order} busy={busy} problem={problem} offline={isOnline ? null : offline} words={typed[step.reason] ?? ''}
+          onWords={(next) => { setTyped((was) => ({ ...was, [step.reason]: next })); setProblem(null); }} onSend={(items, ask) => { void send(step.reason, (typed[step.reason] ?? '').trim(), ask, items); }} onClose={close} />
       )}
       <DecisionSheet opened={opened()} onClose={() => { if (!busy) close(); }} />
     </div>

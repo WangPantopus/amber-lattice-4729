@@ -231,6 +231,8 @@ async function sweep({ steps = 20, size = 200 } = {}) {
     if (data.cleared + data.kept < size) break;
   }
   if (sum.late) logger.error('orderAddress.overdue', { late: sum.late });
+  // The photo of the delivery goes with its address (deliveryProof.js).
+  sum.photos = await require('./deliveryProof').sweep().catch((err) => { logger.error('deliveryProof.sweep_failed', { error: err.message }); return 0; });
   return sum;
 }
 

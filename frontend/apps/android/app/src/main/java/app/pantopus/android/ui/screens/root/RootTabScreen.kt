@@ -4449,7 +4449,15 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BookPage -> {
-                navController.navigate(SchedulingRoutes.publicBooking(pending.slug, pending.service, pending.slot))
+                navController.navigate(
+                    SchedulingRoutes.publicBooking(
+                        pending.slug,
+                        pending.service,
+                        pending.slot,
+                        pending.minutes,
+                        preferredDay = pending.preferredDay,
+                    ),
+                )
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BookOneOff -> {
@@ -6661,6 +6669,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 defaultValue = ""
                             },
                             optionalStringNavArg(SchedulingRoutes.ARG_SLOT),
+                            optionalStringNavArg(SchedulingRoutes.ARG_MINUTES),
+                            optionalStringNavArg(SchedulingRoutes.ARG_PREFERRED_DAY),
                         ),
                 ) { entry ->
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
@@ -11959,6 +11969,9 @@ private fun launchCutFeatureLabel(destination: DeepLinkRouter.Destination): Stri
         is DeepLinkRouter.Destination.BookingDetail,
         DeepLinkRouter.Destination.MyBookings,
         DeepLinkRouter.Destination.MyPackages,
+        is DeepLinkRouter.Destination.BookPage,
+        is DeepLinkRouter.Destination.BookOneOff,
+        is DeepLinkRouter.Destination.ManageBooking,
         -> "Bookings"
         is DeepLinkRouter.Destination.MailTranslation -> "Mail translation"
         DeepLinkRouter.Destination.Earn -> "Earn"
@@ -12480,6 +12493,7 @@ private fun crewDayExternalRoutes(navController: NavHostController) =
             val chat = ChildRoutes.chatConversationFromPicker(businessId, name, initialsFromName(name), verified = false, locality = null)
             navController.navigate(ChildRoutes.withDraft(chat, words))
         },
+        askPantopus = { navController.navigate(ChildRoutes.assistantThread(null, null, context = it, opening = "handed:words")) },
     )
 
 /** The tab args: the business, the sub-tab, and Orders' order and Orders' and Catalog's owner for the bookings screens. */

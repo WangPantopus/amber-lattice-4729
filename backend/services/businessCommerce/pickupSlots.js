@@ -202,15 +202,15 @@ async function openAhead(businessUserId, location, { days, nowMs = Date.now() })
 
 /**
  * Whether a delivery whose card was authorized just now can still be answered in time. Where its hours can't be read only the clock says no:
- * it isn't ended on a guess.
+ * it isn't ended on a guess. `byItself`: the shop accepts this one without a tap, whatever its hours.
  */
-async function stillAnswerable(order, settings, nowMs = Date.now()) {
+async function stillAnswerable(order, settings, { byItself = false, nowMs = Date.now() } = {}) {
   const startMs = Date.parse(order.scheduled_for_at);
   const prepMinutes = order.prep_minutes || settings.default_prep_minutes;
   const sentMs = sentAt(order, nowMs);
   if (!deliveryAnswerable({ open: null, settings, startMs, prepMinutes, nowMs, sentMs })) return false;
   try {
-    const read = settings.auto_accept_prepaid ? null : await hoursOf(order.business_user_id, { id: order.location_id });
+    const read = byItself ? null : await hoursOf(order.business_user_id, { id: order.location_id });
     return deliveryAnswerable({ open: read ? stretches(read.hours, nowMs, startMs) : null, settings, startMs, prepMinutes, nowMs, sentMs });
   } catch (_) {
     return true;

@@ -23,9 +23,10 @@ const { loadBusinessHours, locationZone, openWindows } = require('../scheduling/
 const { dayAndTime, daysFrom, fullClock, inZone } = require('../ai/plainTimes');
 const batches = require('../businessCommerce/batch');
 const settingsOf = require('../businessCommerce/settings');
+const placeWords = require('../businessCommerce/placeWords');
 const pickupSlots = require('../businessCommerce/pickupSlots');
 const { placeName } = require('../businessCommerce/soldAt');
-const { inStock, oldCount } = require('../businessCommerce/storefront');
+const { inStock, oldCount, looksFirst } = require('../businessCommerce/storefront');
 const { askedWords, mentionsAll, choicesSaid, shopNamed } = require('./asked');
 const { avoiding } = require('./avoid');
 const { openStretch, groupAt, clockOf, GROUPS_M } = require('./places');
@@ -56,7 +57,7 @@ const MAYBE_FOOD = new Set([...FOOD_LOOK, 'other']);
 // Refusals that are the shop's or the person's: nothing else there would do better.
 const WHOLE_SHOP = /^(STORE_|UNPUBLISHED|OWN_BUSINESS|BLOCKED)/;
 const ITEM_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, tags, modifiers, fulfillment_modes, prep_minutes, '
-  + 'available_at_location_ids, sort_order, in_stock, track_inventory, stock_quantity, external_provider, updated_at, details, section:category_id(name)';
+  + 'available_at_location_ids, sort_order, in_stock, track_inventory, stock_quantity, external_provider, last_synced_at, updated_at, details, section:category_id(name)';
 // Places of a shop nobody comes to, and those that are somebody's home.
 const NOT_OFFERED = new Set([INTENT_TO_TYPE.HOME_BASED_PRIVATE, INTENT_TO_TYPE.SERVICE_AREA_ONLY, INTENT_TO_TYPE.MAILING_ONLY]);
 
@@ -67,15 +68,15 @@ const ordersOn = (user) => isFeatureEnabled(SWITCH, user && user.role === undefi
 
 /**
  * The places a shop hands orders over at: those with an address it shows and that are nobody's home, else its main one. One whose
- * address isn't shown is only for a shop that wrote how to pick up (`told`): otherwise nobody would learn where to go, not even
+ * address isn't shown is only for a shop that wrote how to pick up there: otherwise nobody would learn where to go, not even
  * once the order was accepted.
  */
-function placesOf(locations, profile, told) {
+function placesOf(locations, profile, settings) {
   const shown = locations.map((row) => ({ row, open: toPublicBusinessLocation(row) }));
   const offered = shown.filter(({ row, open }) => open.address && !NOT_OFFERED.has(row.location_type));
   const main = shown.find(({ row }) => row.id === profile.primary_location_id) || shown.find(({ row }) => row.is_primary) || shown[0];
   const places = offered.length ? offered : main ? [main] : [];
-  return places.filter(({ open }) => open.location && (open.address || told)).map(({ row, open }) => ({
+  return places.filter(({ row, open }) => open.location && (open.address || placeWords.at(settings, row.id).pickup_instructions)).map(({ row, open }) => ({
     id: row.id, main: row.is_primary === true, name: placeName(open), address: [open.address, open.city].filter(Boolean).join(', '), hidden: !open.address,
     timezone: locationZone(row), latitude: open.location.latitude, longitude: open.location.longitude, several: offered.length > 1,
   }));
@@ -104,7 +105,7 @@ async function shopsTakingOrders({ user, where, now }) {
     .select(`business_user_id, ${PUBLIC_LOCATION_COLUMNS}`).in('business_user_id', ids).eq('is_active', true).limit(1000), 50);
   return taking.map(({ profile, row, settings }) => {
     const group = groupOf(row.categories);
-    const places = placesOf(locations.filter((one) => one.business_user_id === profile.business_user_id), profile, Boolean(settings.pickup_instructions))
+    const places = placesOf(locations.filter((one) => one.business_user_id === profile.business_user_id), profile, settings)
       .map((place) => ({ ...place, distance_m: metersBetween(where.point, place) }))
       .filter((place) => place.distance_m <= furthest).sort((a, b) => a.distance_m - b.distance_m).slice(0, MOST_PLACES);
     return { id: profile.business_user_id, name: row.name || row.username, username: row.username, settings, food: FOOD_GROUPS.has(group), looksFood: FOOD_LOOK.has(group), mayBeFood: MAYBE_FOOD.has(group), near: places };
@@ -260,7 +261,7 @@ function choiceFor(item, words) {
 function placeFor({ item, shop, choice }, { now, by }) {
   const listed = Array.isArray(item.available_at_location_ids) ? item.available_at_location_ids : [];
   const prep = item.prep_minutes || shop.settings.default_prep_minutes;
-  const ready = now.plus({ minutes: prep + (shop.settings.auto_accept_prepaid && shop.settings.prepaid_enabled ? 0 : shop.settings.accept_timeout_minutes) });
+  const ready = now.plus({ minutes: prep + (shop.settings.auto_accept_prepaid && shop.settings.prepaid_enabled && !looksFirst(item) ? 0 : shop.settings.accept_timeout_minutes) });
   const sells = (one) => !listed.length || listed.includes(one.id);
   const open = shop.places.filter(sells);
   if (!open.length) {
@@ -274,9 +275,9 @@ function placeFor({ item, shop, choice }, { now, by }) {
   return place ? { place, prep, later } : { why: 'closing' };
 }
 
-/** The same rules once it is known how it is paid: a shop accepts only card orders by itself. */
-function stillInTime({ shop, place, slot }, { mode, prep }, { now, by }) {
-  const byItself = mode === 'prepaid' && shop.settings.auto_accept_prepaid;
+/** The same rules once it is known how it is paid: a shop accepts only card orders by itself, and none whose count is old (stockCheck.js). */
+function stillInTime({ item, shop, place, slot }, { mode, prep }, { now, by }) {
+  const byItself = mode === 'prepaid' && shop.settings.auto_accept_prepaid && !looksFirst(item);
   const ready = now.plus({ minutes: prep + (byItself ? 0 : shop.settings.accept_timeout_minutes) });
   return Boolean(slot) || ((!by || ready.toMillis() + SPARE_MS <= by.toMillis()) && (!place.until || place.until >= ready));
 }
@@ -343,7 +344,7 @@ async function priced(one, { user, now, by, mostCents }) {
   }
   if (!answer.valid) return { refused: refusalOf(answer) };
   if (mostCents && answer.total_cents > mostCents) return { refused: 'thing', why: 'over', cents: answer.total_cents };
-  if (!stillInTime({ shop, place, slot }, { mode, prep: answer.estimated_prep_minutes }, { now, by })) return { refused: 'thing' };
+  if (!stillInTime({ item, shop, place, slot }, { mode, prep: answer.estimated_prep_minutes }, { now, by })) return { refused: 'thing' };
   // Until when the shop answers an order for a later time today is the checkout's own rule too.
   const held = slot && await pickupSlots.check({
     businessUserId: shop.id, settings: shop.settings, location: { id: place.id, timezone: place.timezone }, prepMinutes: answer.estimated_prep_minutes,
@@ -366,7 +367,7 @@ function ideaOf({ item, shop, place, choice, mode, answer, slot, answerBy }, { w
   const withTax = answer.tax_cents > 0 ? ' with tax' : '';
   const slotTimes = slot && [slot.start_at, slot.end_at].map((at) => inZone(at, now.zoneName));
   const ready = slot ? `Pickup ${sameHalf(...slotTimes)}` : `About ${answer.estimated_prep_minutes} minutes once they accept`;
-  const atOnce = card && settings.auto_accept_prepaid;
+  const atOnce = card && settings.auto_accept_prepaid && !looksFirst(item);
   // An order for a later time may give the shop longer: past midnight it is the next day's.
   const deadline = slot && inZone(answerBy, now.zoneName);
   const minutes = slot ? Math.round((deadline.toMillis() - now.toMillis()) / MINUTE_MS) : settings.accept_timeout_minutes;

@@ -5,7 +5,7 @@
  *
  * The row keeps the provider's tokens sealed (tokenCrypto) and nothing here ever returns or logs one: `view` is the
  * only shape that leaves the server, and it has no token, scope, cursor or webhook id in it. What the provider calls
- * the merchant, its locations, where the last sync stopped and a connect that is waiting to be finished are kept
+ * the merchant, its locations, which of the business's places it is at (registerPlace.js), where the last sync stopped and a connect that is waiting to be finished are kept
  * together as JSON in `sync_cursor` (`state`).
  *
  * Disconnecting wipes the tokens from the row first and whatever else happens after.
@@ -25,12 +25,24 @@ const refreshing = new Map();
 
 const bound = (row, field) => `${row.business_user_id}:${row.provider}:${field}`;
 
-/** The JSON kept in sync_cursor: { merchant_label, locations, cursor, pending }. */
+/** Where the kept state can't be read, or its place is none we write: which place the register is at isn't known (registerPlace.js). Never taken for "not answered". */
+const UNKNOWN_PLACE = 'unknown';
+/** It was answered for another of the provider's locations: to be answered again before anything is sent. */
+const ASK_AGAIN = 'again';
+const ANSWERS = ['all', ASK_AGAIN];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The JSON kept in sync_cursor: { merchant_label, locations, cursor, pending, place_id }. `place_id` is only there once it was answered: a place,
+ * 'all', 'again', or 'unknown' for a state that can't be read. So a later write of the state keeps that it isn't known.
+ */
 function stateOf(row) {
-  try {
-    const parsed = row?.sync_cursor ? JSON.parse(row.sync_cursor) : null;
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch (_) { return {}; }
+  if (row?.sync_cursor === null || row?.sync_cursor === undefined) return {};
+  let state = null;
+  try { state = JSON.parse(row.sync_cursor); } catch (_) { /* unreadable, below */ }
+  if (!state || typeof state !== 'object' || Array.isArray(state)) return { place_id: UNKNOWN_PLACE };
+  if (!Object.hasOwn(state, 'place_id')) return state;
+  return { ...state, place_id: ANSWERS.includes(state.place_id) || UUID.test(String(state.place_id)) ? state.place_id : UNKNOWN_PLACE };
 }
 
 async function read(businessUserId, provider) {
@@ -83,6 +95,24 @@ async function patchIfUnchanged(row, change) {
   const { data, error } = await supabaseAdmin.from(TABLE).update(next).eq('id', row.id).eq('updated_at', row.updated_at).select('*');
   if (error) throw new Error(error.message);
   return data?.[0] || null;
+}
+
+/**
+ * A write of the kept state that loses nothing written meanwhile: the row is read, `make` says what to change on it as it is now (null: nothing),
+ * and that is written only if nobody was faster; else once more. Answers the row as it is then, or null when there is none.
+ */
+async function patchState(businessUserId, provider, make) {
+  for (let tries = 0; tries < 8; tries += 1) {
+    // eslint-disable-next-line no-await-in-loop -- again only when somebody wrote the row in between
+    const row = await read(businessUserId, provider);
+    // eslint-disable-next-line no-await-in-loop
+    const change = row ? await make(row) : null;
+    if (!change) return row;
+    // eslint-disable-next-line no-await-in-loop
+    const saved = await patchIfUnchanged(row, change);
+    if (saved) return saved;
+  }
+  throw new PosError('POS_BUSY', "That didn't go through. Please try again.");
 }
 
 /** Seals a provider's tokens as the row's columns. */
@@ -214,4 +244,4 @@ function view(provider, row, { configured, unavailableReason = null, syncedItems
   };
 }
 
-module.exports = { TABLE, stateOf, read, list, byMerchant, isLive, patch, patchIfUnchanged, sealed, accessToken, markNeedsReauth, wipe, syncStatus, view, bound, isoTime };
+module.exports = { TABLE, UNKNOWN_PLACE, ASK_AGAIN, stateOf, read, list, byMerchant, isLive, patch, patchIfUnchanged, patchState, sealed, accessToken, markNeedsReauth, wipe, syncStatus, view, bound, isoTime };

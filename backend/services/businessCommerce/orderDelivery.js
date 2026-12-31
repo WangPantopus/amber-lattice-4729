@@ -95,8 +95,11 @@ const text = (start, end) => {
 /** How far ahead the shop's hours are read: what can be chosen now, and as far again for when a delivery can be ordered next. */
 const HOURS_AHEAD = 2 * DAYS_AHEAD + 1;
 
-/** The shop's hours as times() and nextOrder() need them: null where it accepts by itself, or keeps none. */
-const openFor = ({ ctx, location }) => (ctx.settings.auto_accept_prepaid ? null : slots().openAhead(ctx.business.id, location, { days: HOURS_AHEAD }));
+/**
+ * The shop's hours as times() and nextOrder() need them: null where it accepts by itself, or keeps none. `asksFirst`: such a shop is asked all
+ * the same, as something in the bag was counted too long ago (stockCheck.js), so somebody has to be there to answer.
+ */
+const openFor = ({ ctx, location, asksFirst = false }) => (ctx.settings.auto_accept_prepaid && !asksFirst ? null : slots().openAhead(ctx.business.id, location, { days: HOURS_AHEAD }));
 
 /** The windows the shop brings orders in, each with when it can be ordered for: [{ start, end, askable: [{ from, until }] }], times as luxon has them. */
 function windowsAhead({ way, settings, location, open, prepMinutes, nowMs, days }) {

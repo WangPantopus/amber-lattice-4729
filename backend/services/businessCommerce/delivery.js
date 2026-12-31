@@ -4,7 +4,9 @@
  * A shop's own delivery, as the shop sets it (docs/product/buying-journey): `delivery` in commerce_settings.
  *
  *   { enabled, fee_cents, free_from_cents, min_order_cents, max_miles,
- *     times: [{ day: 0 (Sunday) to 6, from: '11:00', to: '13:00' }], notice_minutes }
+ *     times: [{ day: 0 (Sunday) to 6, from: '11:00', to: '13:00' }], notice_minutes, seal }
+ *
+ *  - `seal`: nothing leaves without a photo of what was packed and the number of its seal (deliverySeal.js). Off until the shop turns it on.
  *
  *  - What it costs is worked out in fulfillmentPrice.js alone, for an order and for the example on the settings screen.
  *  - A stored value that isn't right is never guessed at: the shop then doesn't deliver, and is asked to look at it.
@@ -19,7 +21,7 @@ const shared = require('../businessMoney/shared');
 const fulfillmentPrice = require('./fulfillmentPrice');
 
 /** What the screen starts with for a shop that never set it. Nothing is stored until the shop saves. */
-const START = Object.freeze({ enabled: false, fee_cents: 500, free_from_cents: 5000, min_order_cents: 1500, max_miles: 10, times: Object.freeze([]), notice_minutes: 1440 });
+const START = Object.freeze({ enabled: false, fee_cents: 500, free_from_cents: 5000, min_order_cents: 1500, max_miles: 10, times: Object.freeze([]), notice_minutes: 1440, seal: false });
 const FEE_MAX = 10000;
 const LINE_MAX = 1000000;
 const MILES_MAX = 50;
@@ -41,6 +43,7 @@ const CHECKS = {
   max_miles: (v) => wholeIn(v, 1, MILES_MAX) || `You can deliver 1 to ${MILES_MAX} miles away.`,
   times: (v) => isTimes(v) || 'Choose each day once, and let it end later than it starts.',
   notice_minutes: (v) => wholeIn(v, ...NOTICE) || 'The notice you need can be 1 hour to 7 days.',
+  seal: (v) => typeof v === 'boolean' || 'Choose on or off.',
 };
 const KEYS = Object.keys(CHECKS);
 /** What a shop has to have chosen itself before it can deliver. The notice is a day unless it says otherwise. */
@@ -60,7 +63,8 @@ function resolve(stored) {
   const out = { unset: [], wrong: stored?.delivery !== undefined && stored.delivery !== null && !raw ? [...KEYS] : [] };
   for (const key of KEYS) {
     const value = raw?.[key];
-    if (value === undefined) out.unset.push(key);
+    // Whether it seals is no question a shop has to answer: it doesn't unless it says so.
+    if (value === undefined) { if (key !== 'seal') out.unset.push(key); }
     else if (CHECKS[key](value) !== true) out.wrong.push(key);
     out[key] = out.wrong.includes(key) ? null : value === undefined ? START[key] : value;
   }
