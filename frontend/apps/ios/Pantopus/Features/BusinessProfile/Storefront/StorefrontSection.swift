@@ -107,7 +107,8 @@ struct StorefrontSection: View {
                 .accessibilityIdentifier("storefront.coupon")
         }
         if let closed = storefront.closedLine() {
-            StorefrontNotice(icon: .clock, text: closed, tone: storefront.isOpenForLater ? .info : .warning)
+            let takes = storefront.isOpenForLater || storefront.isOpenForBatch
+            StorefrontNotice(icon: .clock, text: closed, tone: takes ? .info : .warning)
                 .padding(.bottom, Spacing.s2)
                 .accessibilityIdentifier("storefront.closed")
         } else if let minutes = storefront.commerce.defaultPrepMinutes {
