@@ -405,7 +405,10 @@ class GigsRepository
         suspend fun update(
             id: String,
             body: CreateGigBody,
-        ): NetworkResult<CreateGigResponse> = safeApiCall { api.updateGig(id, body) }
+        ): NetworkResult<CreateGigResponse> =
+            safeApiCall {
+                if (body.expectedUpdatedAt == null) api.updateGig(id, body) else api.updateReviewedGig(id, body)
+            }
 
         suspend fun updateQuiet(
             id: String,

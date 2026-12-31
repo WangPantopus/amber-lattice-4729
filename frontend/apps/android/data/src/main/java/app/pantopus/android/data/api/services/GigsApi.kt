@@ -578,8 +578,15 @@ interface GigsApi {
         @Body body: CreateGigBody,
     ): CreateGigResponse
 
-    /** Route backend/routes/gigs.js:3857. An Insights edit can explicitly clear two optional fields. */
-    @PATCH("api/gigs/{id}")
+    /** Older servers must reject the edit instead of dropping its version and offer checks. */
+    @PATCH("api/gigs/{id}/reviewed")
+    suspend fun updateReviewedGig(
+        @Path("id") id: String,
+        @Body body: CreateGigBody,
+    ): CreateGigResponse
+
+    /** Quiet edits send a delta with explicit nulls for a cleared deadline or duration. */
+    @PATCH("api/gigs/{id}/reviewed")
     suspend fun updateQuietGig(
         @Path("id") id: String,
         @Body body: RequestBody,
