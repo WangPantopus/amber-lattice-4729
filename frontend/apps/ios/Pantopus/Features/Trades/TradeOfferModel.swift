@@ -61,8 +61,9 @@ final class TradeOfferModel {
         ListingDetailViewModel.parseOfferAmount(money)
     }
 
-    private var isMoneyRight: Bool {
-        money.trimmingCharacters(in: .whitespaces).isEmpty || (cash ?? 0) > 0
+    /// Nothing, or an amount that can be read; 0 is no money.
+    var isMoneyRight: Bool {
+        money.trimmingCharacters(in: .whitespaces).isEmpty || cash != nil
     }
 
     var canSend: Bool {
@@ -72,6 +73,7 @@ final class TradeOfferModel {
     /// "You give the oak step stool and $20. You get the walnut floor lamp."
     var summary: String {
         guard !chosen.isEmpty else { return "Pick at least one thing." }
+        guard isMoneyRight else { return "Write the money in dollars, like 20 or 12.50." }
         let given = chosen.map { $0.title ?? "an item" } + ((cash ?? 0) > 0 ? [TradeWords.cash(cash ?? 0)] : [])
         return "You give \(TradeWords.listed(given)). You get \(title)."
     }

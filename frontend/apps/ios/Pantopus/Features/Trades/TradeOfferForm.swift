@@ -130,7 +130,7 @@ struct TradeOfferForm<Switcher: View>: View {
             .accessibilityLabel("Note to \(model.first)")
             .accessibilityIdentifier("trade.note")
             .onChange(of: model.note) { _, words in if words.count > 500 { model.note = String(words.prefix(500)) } }
-        line("Your things stay on sale until \(model.first) says yes. Until then you can take your offer back.")
+        line("What you offer stays on sale until \(model.first) says yes. Until then you can take your offer back.")
     }
 
     /// Dollars, with the sign beside what is typed. Only figures are taken.
@@ -215,8 +215,8 @@ struct TradeOfferForm<Switcher: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("trade.refusal")
             }
-            // With nothing picked it says why the button rests; on a big screen it also says what is offered.
-            if model.chosen.isEmpty || WideLayout.isBigScreen {
+            // It says why the button rests; on a big screen it also says what is offered.
+            if model.chosen.isEmpty || !model.isMoneyRight || WideLayout.isBigScreen {
                 line(model.summary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
