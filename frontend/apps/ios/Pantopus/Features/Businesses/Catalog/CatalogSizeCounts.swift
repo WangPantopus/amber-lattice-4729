@@ -283,7 +283,7 @@ struct CatalogSizeRestockSheet: View {
 extension CatalogOptionCounts {
     /// "Small 3 · Medium 5 · Large sold out". A size stays with its number at the end of a line.
     var line: String {
-        options.map { "\($0.name)\u{00A0}\($0.soldOut ? "sold\u{00A0}out" : String($0.left))" }.joined(separator: " \u{00B7} ")
+        options.map { "\($0.name)\u{00A0}\($0.soldOut ? "sold\u{00A0}out" : String($0.left))" }.joined(separator: "\u{00A0}\u{00B7} ")
     }
 
     var againWords: String? {
