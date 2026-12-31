@@ -417,19 +417,23 @@ private struct CrewDayRow: View {
 /// What went wrong, where the person is looking.
 struct CrewDayProblemNote: View {
     let text: String?
+    /// Nothing went wrong: it is only good to know.
+    var isNews = false
 
     var body: some View {
         if let text, !text.isEmpty {
             HStack(alignment: .top, spacing: Spacing.s2) {
-                Icon(.alertCircle, size: 16, color: Theme.Color.error).padding(.top, 1).accessibilityHidden(true)
+                Icon(isNews ? .info : .alertCircle, size: 16, color: isNews ? Theme.Color.info : Theme.Color.error)
+                    .padding(.top, 1)
+                    .accessibilityHidden(true)
                 Text(text)
                     .scaledFont(14)
-                    .foregroundStyle(Theme.Color.error)
+                    .foregroundStyle(isNews ? Theme.Color.appText : Theme.Color.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(Spacing.s3)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.Color.errorBg, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .background(isNews ? Theme.Color.infoBg : Theme.Color.errorBg, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("crewDay.problem")
             // It comes up away from what VoiceOver is reading: the button that was pressed.

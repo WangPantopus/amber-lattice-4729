@@ -391,7 +391,7 @@ function crewDay(day, rows) {
   }
   if (!day.confirmed_at) {
     const more = Math.max(0, day.min_homes - committed);
-    if (pilot.takesNone(day) && more) return state('forming', 'Forming', 'warn', `${committed} of ${day.min_homes} homes committed`, `${pilot.TAKES_NONE} Confirm early at the same prices. If you don't by ${at(day.decide_by)}, it ends and nobody pays.`);
+    if (pilot.takesNone(day) && more) return state('forming', 'Forming', 'warn', `${committed} of ${day.min_homes} homes committed`, `${pilot.TAKES_NONE} Go anyway at the same prices by ${at(day.decide_by)}, or it ends and nobody pays.`);
     if (rules.byHeldCards(day)) {
       const held = rows.filter((b) => b.status === 'booked' && b.hold_state === 'placed').length;
       const near = rules.hoursUntil(day.service_date, day.window_start, day.timezone) <= rules.holdHours(day);
@@ -400,7 +400,7 @@ function crewDay(day, rows) {
       return { ...state('forming', 'Forming', 'info', near ? `${held} of ${day.min_homes} cards hold` : `${committed} of ${day.min_homes} homes committed`,
         `Decided ${at(day.decide_by)}, by cards that hold. ${more ? `${count(more, 'more home')} needed. ` : ''}${near ? (more ? 'No card is asked before enough homes are in.' : 'A home whose card can\'t is asked in private to fix it.') : `Cards are asked ${rules.holdHours(day)} hours before.`} Or go anyway at the same prices. If it falls short, nobody pays.`), progress };
     }
-    return state('forming', 'Forming', 'info', `${committed} of ${day.min_homes} homes committed`, `${count(more, 'more home')} needed by ${at(day.decide_by)}. Confirm early at the same prices, or wait. If it falls short, nobody pays.`);
+    return state('forming', 'Forming', 'info', `${committed} of ${day.min_homes} homes committed`, `${count(more, 'more home')} needed by ${at(day.decide_by)}. Go anyway at the same prices, or wait. If it falls short, nobody pays.`);
   }
   if (day.status === 'in_progress') {
     const todo = rows.filter((b) => rules.ON_ROUTE.includes(b.status) && !b.missed_at).length;

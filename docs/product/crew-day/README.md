@@ -59,6 +59,8 @@ There is no switch: once merged and released it is available, and it does nothin
     other waits for Pantopus. A day Pantopus sets up waits for the crew's yes.
 11. **The waitlist goes first.** A spot that opens is offered to the home that waited longest, for 24 hours, then to the next;
    a newcomer gets a price only when a spot is free beyond the line.
+    Somebody at Pantopus may put a home that is in line before the others, for a reason that stays on record: it gets the next place
+    that opens. That takes no place, price or time from anybody who was asked already (`backend/services/crewDay/line.js`).
 12. **One charge, for the total agreed.** A hold is only ever taken for exactly the current total, by the card the page names.
    A charge that keeps failing for something other than the card is tried less often, and Pantopus is told.
    Of two cards the one given last counts: a request for an earlier one that arrives late is refused, with the visit as it is
@@ -97,6 +99,10 @@ There is no switch: once merged and released it is available, and it does nothin
    the visit has another card, attempt or sum by then, before a bank is asked.
    "Held" and "paid" are only said of a tap's own bill, never of one that another card has. And a charge begins only on the
    visit that was meant: its card, sum and bill, with no card, hold or charge begun since.
+20. **Nobody works two routes at the same time.** Whoever is named on an open day can't be named on another open day of the same crew
+    over the same hours, or where a home of either day moved. Asked when a day opens, when people are added to an open one and when
+    homes are offered other dates; the crew reads who it is and which other day. A day that names nobody goes by the crew's
+    calendar alone (`backend/services/crewDay/oneRoute.js`).
 
 ## What every app must do
 
