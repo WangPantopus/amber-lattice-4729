@@ -189,7 +189,7 @@ async function inWords(line, booking) {
   // Two devices with the same page and card have one and the same yes. Where a server stopped right after this tap's yes had its turn, before its line knew, its card isn't on the visit; where the
   // other device used that yes, it is.
   const another = (one) => one.way === 'card' && !(line.turn === undefined && one.shown === line.yes?.shown && one.card !== booking.payment_method_id);
-  const by = moved && after.some((one) => one.way !== 'card') ? 'date' : newer && after.some(another) ? 'card' : newer && !after.length && shown.outcome === 'needs_bank' ? 'approved' : null;
+  const by = moved && after.some((one) => one.way !== 'card') ? 'date' : newer && after.some(another) ? 'card' : newer && after.some((one) => one.way !== 'card') ? 'date' : newer && !after.length && shown.outcome === 'needs_bank' ? 'approved' : null;
   return by ? { ...shown, text: OVERTAKEN[by] } : shown;
 }
 /**
