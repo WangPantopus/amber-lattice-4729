@@ -941,7 +941,11 @@ async function useCard(given, day, card, { checked = false, agreed = true } = {}
   // A card that can't be held yet is no refused one any more: it is saved, under the yes it was given with.
   const waits = rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'failed' && !await holdsNow(booking, day) ? { hold_state: null, hold_failure: null, hold_fix_by: null } : {};
   const current = await patch(booking.id, { ...card, ...yes, ...waits }, (q) => asRead({ ...booking, hold_attempts: given.hold_attempts })(unclaimed('charge_claimed_at')(unclaimed('hold_claimed_at')(q.eq('status', booking.status).eq('price_cents', booking.price_cents)))));
-  if (!current) throw busyNow();
+  if (!current) {
+    const now = await readBooking(booking.id);
+    // Nobody is asking its card: something else was written on the visit, a word on another date for instance.
+    throw claimLive(now?.hold_claimed_at) || claimLive(now?.charge_claimed_at) ? busyNow() : new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
+  }
   const needsCharge = current.status === 'payment_failed';
   const needsHold = rules.ON_ROUTE.includes(current.status) && current.hold_state === 'failed';
   if (!needsCharge && !needsHold) return { booking: current, approve: null };
@@ -1025,7 +1029,7 @@ async function approval(current, day) {
 async function checkCard(bookingId, seen = null) {
   const booking = await readBooking(bookingId);
   // It isn't the visit any more that was compared a moment ago (./paymentYes.js, mustBeSame).
-  if (seen && !isMeant(seen, booking)) throw require('./paymentYes').goneOn(booking);
+  if (seen && !await stillMeant(seen, booking)) throw require('./paymentYes').goneOn(booking);
   if (!booking?.invoice_id) return booking;
   const invoice = await rail().readInvoice(booking.invoice_id);
   if (!invoice?.payment_id || invoice.status === 'void') return booking;
@@ -1038,7 +1042,7 @@ async function checkCard(bookingId, seen = null) {
     // Written down under a claim like every other hold, and only while the visit still points at this very payment.
     const claimed = await claimToLetGo(booking.id);
     if (!claimed) return readBooking(booking.id);
-    const still = isMeant(booking, claimed) && claimed.invoice_id === invoice.id && rules.ON_ROUTE.includes(claimed.status) && claimed.hold_state !== 'placed'
+    const still = await stillMeant(booking, claimed).catch(async (err) => { await unclaimQuietly(claimed); throw err; }) && claimed.invoice_id === invoice.id && rules.ON_ROUTE.includes(claimed.status) && claimed.hold_state !== 'placed'
       && (await rail().readPayment(payment.id).catch(async (err) => { await unclaimQuietly(claimed); throw err; }))?.payment_status === 'authorized';
     return still ? keepHold(day, claimed, { invoice, payment }, null) : await unclaimQuietly(claimed) || readBooking(booking.id);
   }
@@ -1071,6 +1075,8 @@ const MEANT = ['payment_method_id', 'invoice_id', 'price_cents', 'hold_attempts'
 /** A write only on the visit that `row` is. No clock is in it, and whatever else was written to the visit in between, a note say, does no harm. */
 const asMeant = (row) => (q) => MEANT.reduce((all, key) => (row[key] === null || row[key] === undefined ? all.is(key, null) : all.eq(key, row[key])), q);
 const isMeant = (row, now) => MEANT.every((key) => (row[key] ?? null) === (now?.[key] ?? null));
+/** The same for what a home has approved with its bank: a word on another date raises the number too, and overtakes nothing. Only a yes that has had its turn since does (./paymentYes.js, turnsAfter). */
+const stillMeant = async (row, now) => isMeant(row, now) || (isMeant({ ...row, hold_attempts: now?.hold_attempts }, now) && !(await require('./paymentYes').turnsAfter(now.id, row.hold_attempts || 0)).length);
 async function claimCharge(booking) {
   return patch(booking.id, { charge_claimed_at: nowIso(), charge_attempts: (booking.charge_attempts || 0) + 1 },
     (q) => asMeant(booking)(unclaimed('hold_claimed_at')(unclaimed('charge_claimed_at')(q.in('status', ['done', 'payment_failed']).is('proposal->letting_go->lost', null)))));

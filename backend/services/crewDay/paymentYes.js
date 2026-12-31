@@ -132,6 +132,8 @@ async function doneBefore(booking, way, shown, card) {
 /** A refusal before anything was asked. It takes the visit along as it is now (../../routes/crewDays.js). */
 const refused = (now, message, extra = {}) => Object.assign(new CrewDayError(409, 'QUOTE_CHANGED', message, extra), { now });
 const TURNS = 4;
+// More words on dates than one visit can have between a page and its bank's answer.
+const WORDS = 30;
 /** The yeses that have had their turn after the turn `turn`, each { way, to, turn, shown, card }: what the visit has since may be theirs, also with the same card. One that never got its turn isn't among them. */
 async function turnsAfter(bookingId, turn) {
   const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('way:data->>way, to:data->to, turn:data->turn, shown:data->>shown, card:data->>payment_method_id').eq('booking_id', bookingId).eq('kind', 'card_yes').not('data->turn', 'is', null).limit(1000);
@@ -151,6 +153,10 @@ async function mustBeSame(booking, day, shown) {
   const { pay: _pay, ...rest } = now.proposal || {};
   const told = now.hold_state === 'placed' ? { ...now, hold_state: 'failed' } : now.status === 'paid' ? { ...now, status: 'payment_failed', charge_attempts: now.charge_attempts - 1, proposal: rest } : null;
   if (same(now) || (told && same(told))) return now;
+  // A word on another date raises the visit's number too (./askDate.js, write), and a bank's approval can take minutes. That is no yes and overtakes none: the code still fits with the number of
+  // then, as long as no yes has had its turn since.
+  const last = Math.max(0, ...(await turnsAfter(now.id, 0)).map((one) => Number(one.turn)));
+  for (let number = now.hold_attempts - 1; number >= last && number >= now.hold_attempts - WORDS; number -= 1) if (same({ ...now, hold_attempts: number }) || (told && same({ ...told, hold_attempts: number }))) return now;
   throw goneOn(now);
 }
 
