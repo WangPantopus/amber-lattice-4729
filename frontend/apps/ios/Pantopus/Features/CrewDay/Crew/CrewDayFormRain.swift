@@ -38,7 +38,7 @@ struct CrewDayFormRain: View {
                         CrewDayTimeBox(label: "Until", time: $model.draft.rainUntil)
                     }
                     CrewDayProblemNote(text: model.rainHoursOutside)
-                    CrewDayFormCheck(read: model.rainCheck, identifier: "crewDay.form.rain")
+                    CrewDayFormCheck(read: model.rainCheckNow, identifier: "crewDay.form.rain")
                     CrewDayQuietLine(icon: .clock, text: free)
                 } else {
                     CrewDayWords(text: "Pick the date of the visit first.", isQuiet: true)

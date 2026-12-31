@@ -183,7 +183,7 @@ private struct CrewDayFormPlace: View {
                 CrewDayTimeBox(label: "Until", time: $model.draft.until)
             }
             CrewDayProblemNote(text: model.hoursOutside)
-            CrewDayFormCheck(read: model.check, identifier: "crewDay.form")
+            CrewDayFormCheck(read: model.checkNow, identifier: "crewDay.form")
             if model.asksMinutes { CrewDayFormMinutes(model: model) }
             if model.can("busy") { CrewDayChoice(
                 title: "I have other work that day",

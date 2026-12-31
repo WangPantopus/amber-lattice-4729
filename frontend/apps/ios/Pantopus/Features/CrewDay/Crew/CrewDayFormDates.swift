@@ -7,7 +7,42 @@
 
 import Foundation
 
+/// One date and its hours, as the server was asked about them.
+struct CrewDayAsked: Equatable {
+    let date: Date
+    /// The visit's date, where this is the rain date for it.
+    var rainFor: Date?
+    let start: String
+    let end: String
+}
+
+/// Its answer. It is shown only while the form still says the same: under other hours it would be wrong.
+struct CrewDayDateLook {
+    let asked: CrewDayAsked
+    let read: CrewDayJobsDTO?
+}
+
 extension CrewDayFormModel {
+    /// The visit's date and hours as the form says them; nil while there is no date to ask about.
+    var visitAsked: CrewDayAsked? {
+        guard !isOpenDay, let date = draft.date else { return nil }
+        return CrewDayAsked(date: date, start: CrewDayClock.hour(draft.from), end: CrewDayClock.hour(draft.until))
+    }
+
+    var rainAsked: CrewDayAsked? {
+        guard draft.hasRainDate, can("rain_date"), let date = draft.rainDate else { return nil }
+        let hours = (CrewDayClock.hour(draft.rainFrom), CrewDayClock.hour(draft.rainUntil))
+        return CrewDayAsked(date: date, rainFor: draft.date, start: hours.0, end: hours.1)
+    }
+
+    var checkNow: CrewDayJobsDTO? {
+        check.flatMap { $0.asked == visitAsked ? $0.read : nil }
+    }
+
+    var rainCheckNow: CrewDayJobsDTO? {
+        rainCheck.flatMap { $0.asked == rainAsked ? $0.read : nil }
+    }
+
     /// The crew's other jobs on the day, as hours; nil until they are read.
     var jobs: [CrewDayJobsDTO.Job]? {
         onDate?.jobs
@@ -58,32 +93,24 @@ extension CrewDayFormModel {
 
     /// Daylight and the day's people for the hours as they stand. It only tells: nothing is held or refused.
     func readCheck() async {
-        await ask(into: \.check, isOpenDay ? nil : draft.date, from: draft.from, until: draft.until)
+        await ask(into: \.check, visitAsked)
     }
 
     func readRainCheck() async {
-        let date = draft.hasRainDate && can("rain_date") ? draft.rainDate : nil
-        await ask(into: \.rainCheck, date, rainFor: draft.date, from: draft.rainFrom, until: draft.rainUntil)
+        await ask(into: \.rainCheck, rainAsked)
     }
 
-    /// The hours go by while they are picked, so only those that stay are asked about, and an answer for hours that have
-    /// since changed is dropped.
-    private func ask(
-        into slot: ReferenceWritableKeyPath<CrewDayFormModel, CrewDayJobsDTO?>,
-        _ date: Date?,
-        rainFor visit: Date? = nil,
-        from: Date,
-        until: Date
-    ) async {
-        guard let date else {
+    /// The hours go by while they are picked, so only those that stay are asked about.
+    private func ask(into slot: ReferenceWritableKeyPath<CrewDayFormModel, CrewDayDateLook?>, _ asked: CrewDayAsked?) async {
+        guard let asked else {
             self[keyPath: slot] = nil
             return
         }
         try? await Task.sleep(for: .milliseconds(400))
         guard !Task.isCancelled else { return }
-        let answer = await read(date, rainFor: visit, start: CrewDayClock.hour(from), end: CrewDayClock.hour(until))
+        let answer = await read(asked.date, rainFor: asked.rainFor, start: asked.start, end: asked.end)
         guard !Task.isCancelled else { return }
-        self[keyPath: slot] = answer
+        self[keyPath: slot] = CrewDayDateLook(asked: asked, read: answer)
     }
 
     private func read(_ date: Date, rainFor visit: Date? = nil, start: String? = nil, end: String? = nil) async -> CrewDayJobsDTO? {
