@@ -48,6 +48,10 @@ function moves(b, day, to) {
 }
 
 /** What each way asks the card for, right now: { does, cents, text }, or null while it isn't offered. A way is added here with its first caller. */
+/** Whether this is still one of the dates the crew sent, and the time to pick one hasn't passed. */
+const stillSent = (b, to) => Date.parse(b.proposal?.deadline_at) > Date.now() && (b.proposal.dates || []).some((d) => d.date === to.date && rules.hhmm(d.window_start) === rules.hhmm(to.window_start) && rules.hhmm(d.window_end) === rules.hhmm(to.window_end));
+/** What a yes to a date answers: the home's own request with where it stands and until when, or the crew's list of dates. The same day offered once more is another question. */
+const question = (way, b) => (way === 'date' ? ['id', 'state', 'due_at', 'count'].map((key) => require('./askDate').askOf(b)?.[key] ?? null) : way === 'new_date' ? [b.proposal?.id, b.proposal?.deadline_at] : null);
 const WAYS = {
   /** Another card, or the same one confirmed: takes the place of a hold, holds now, pays finished work, or waits for its day. */
   card(b, day) {
@@ -66,29 +70,31 @@ const WAYS = {
     return { does: 'save', cents, text: `Save this card. We hold ${m(cents)} on it before the visit. ${CHARGED}` };
   },
   /** Asking for another date, and, with `to`, saying yes to the one the crew agreed to. */
-  date: (b, day, to) => (b.status !== 'booked' || b.started_at || !b.payment_method_id || asksBank(b) ? null : moves(b, day, to)),
+  date: (b, day, to) => (b.status !== 'booked' || b.started_at || !b.payment_method_id || asksBank(b) || !(to ? require('./askDate').offers(b, to) : require('./askDate').mayAsk(b, day)) ? null : moves(b, day, to)),
   /** Picking one of the crew's dates. */
-  new_date: (b, day, to) => (b.status !== 'new_dates' || !b.payment_method_id || !to ? null : moves(b, day, to)),
+  new_date: (b, day, to) => (b.status !== 'new_dates' || !b.payment_method_id || !to || !stillSent(b, to) ? null : moves(b, day, to)),
 };
 
 /**
  * Everything a yes is about, as the visit stands. Whatever is different by the time of the tap makes another code. Its card is in it, and `count`: how many yeses to a card are on record. That only
  * goes up, so a tap that was held up on its way never puts an earlier card back, also when the visit has the card again that it had when the tap was made.
  */
-const facts = (way, b, { does, cents }, count, to) => [way, does, to ? [to.date, rules.hhmm(to.window_start), rules.hhmm(to.window_end)] : null, b.id, b.household_user_id || null, cents, b.price_cents, b.tax_cents, CURRENCY, b.payment_method_id || null, count,
+const facts = (way, b, { does, cents }, count, to) => [way, does, question(way, b), to ? [to.date, rules.hhmm(to.window_start), rules.hhmm(to.window_end)] : null, b.id, b.household_user_id || null, cents, b.price_cents, b.tax_cents, CURRENCY, b.payment_method_id || null, count,
   (b.line_items || []).map((item) => [item.kind, item.id, item.label, item.price_cents]), rules.extraHolds(b).map((h) => [h.id, h.amount_cents, Boolean(h.paid)]),
   b.quote_no, TERMS, b.service_date, rules.hhmm(b.window_start), rules.hhmm(b.window_end), b.hold_state === 'placed' ? [b.invoice_id, b.hold_expires_at] : null,
   // A card that was refused has used its yes up: trying again is another one.
   b.status === 'payment_failed' ? b.charge_attempts || 0 : b.hold_state === 'failed' ? b.hold_attempts || 0 : null];
 const codeOf = (list) => `y1.${crypto.createHash('sha256').update(JSON.stringify(list)).digest('base64url').slice(0, 32)}`;
 
-/** The visit and the yeses to a card that are on record for it, in one read: neither can be older than the other. */
+// Of the yeses of one visit at most so many are read. The database cuts a longer answer off without a word (./store.js, MOST_ROWS), far above this; here it is refused instead of miscounted.
+const MOST_YESES = 200;
+/** The visit and the yeses to a card that are on record for it, in one read: neither can be older than the other. `full`: there may be more of them, so nothing goes by their number. */
 async function together(bookingId) {
-  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*, yeses:CrewDayEvent(id, created_at, way:data->>way, shown:data->>shown)').eq('id', bookingId).eq('yeses.kind', 'card_yes').maybeSingle();
+  // A yes to a date gives no card: it isn't counted here, and never makes another yes too old.
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*, yeses:CrewDayEvent(id, created_at, shown:data->>shown)').eq('id', bookingId).eq('yeses.kind', 'card_yes').eq('yeses.data->>way', 'card').limit(MOST_YESES, { referencedTable: 'yeses' }).maybeSingle();
   if (error || !data) throw store.unavailable('card_yeses', error || new Error('the visit is gone'));
   const { yeses, ...now } = data;
-  // A yes to a date gives no card: it never makes another yes too old.
-  return { now, yeses: yeses.filter((one) => one.way === 'card'), mine: (id) => yeses.some((one) => one.id === id) };
+  return { now, yeses, full: yeses.length >= MOST_YESES };
 }
 /** For the page: { shown, total_cents, currency, text }, or null while this way isn't offered. `to`: the date it is about, where one is known. */
 function offer(way, booking, day, count, to = null) {
@@ -106,7 +112,8 @@ async function page(booking, day) {
     return Object.fromEntries(Object.entries({ card: offer('card', booking, day, count), date, new_date: dates.length ? Object.fromEntries(dates) : null }).filter(([, one]) => one));
   };
   if (!Object.keys(all(0)).length) return {};
-  return all((await together(booking.id)).yeses.length);
+  const { yeses, full } = await together(booking.id);
+  return full ? {} : all(yeses.length);
 }
 
 /** The number of one yes: the same words on the same card, tapped twice in one moment or after an answer that got lost, are on record once. */
@@ -125,23 +132,54 @@ async function doneBefore(booking, way, shown, card) {
 /** A refusal before anything was asked. It takes the visit along as it is now (../../routes/crewDays.js). */
 const refused = (now, message, extra = {}) => Object.assign(new CrewDayError(409, 'QUOTE_CHANGED', message, extra), { now });
 const TURNS = 4;
+// More words on dates than one visit can have between a page and its bank's answer.
+const WORDS = 30;
+/** The yeses that have had their turn after the turn `turn`, each { way, to, turn, shown, card }: what the visit has since may be theirs, also with the same card. One that never got its turn isn't among them. */
+async function turnsAfter(bookingId, turn) {
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('way:data->>way, to:data->to, turn:data->turn, shown:data->>shown, card:data->>payment_method_id').eq('booking_id', bookingId).eq('kind', 'card_yes').not('data->turn', 'is', null).limit(1000);
+  if (error) throw store.unavailable('card_yes_turns', error);
+  return data.filter((one) => Number(one.turn) > turn);
+}
+const goneOn = (now) => refused(now, 'This visit has changed while your bank was asking you. Look at how it stands now.');
+/**
+ * When a home comes back from its bank's own page: whether the visit still has the card, the attempt and the sum that its app read before it sent the word on. `shown` is the code of the
+ * visit's card (`yes.card.shown`). Apps from before this send none, and nothing is compared. One that is there and empty, or a visit that offers no card now, is never "the same".
+ */
+async function mustBeSame(booking, day, shown) {
+  if (shown === undefined) return booking;
+  const { now, yeses, full } = await together(booking.id);
+  const same = (visit) => typeof shown === 'string' && shown !== '' && !full && offer('card', visit, day, yeses.length)?.shown === shown;
+  // The bank told us before the app did: this very attempt is held already, or has paid. Paying counts one more attempt, and uses the yes up.
+  const { pay: _pay, ...rest } = now.proposal || {};
+  const told = now.hold_state === 'placed' ? { ...now, hold_state: 'failed' } : now.status === 'paid' ? { ...now, status: 'payment_failed', charge_attempts: now.charge_attempts - 1, proposal: rest } : null;
+  if (same(now) || (told && same(told))) return now;
+  // A word on another date raises the visit's number too (./askDate.js, write), and a bank's approval can take minutes. That is no yes and overtakes none: the code still fits with the number of
+  // then, as long as no yes has had its turn since.
+  const last = Math.max(0, ...(await turnsAfter(now.id, 0)).map((one) => Number(one.turn)));
+  for (let number = now.hold_attempts - 1; number >= last && number >= now.hold_attempts - WORDS; number -= 1) if (same({ ...now, hold_attempts: number }) || (told && same({ ...told, hold_attempts: number }))) return now;
+  throw goneOn(now);
+}
 
 /**
  * At the tap: the yes that came with it, checked against the visit as it is now and put on record. Answers { total_cents, payment_method_id, booking }: what the card may be asked
  * for, which one, and the visit it is for; or { repeated: true } where the same tap did its work already. Refuses everything else, and then nothing was asked, saved or sent.
  *
  * Of two taps from the same page one wins. Its yes goes on record, and only then it takes its turn with a write that needs the visit exactly as it was compared: whoever reads the
- * visit after that sees this yes too, and whoever read it before can't write any more. Everything that follows is written under the same condition (./money.js, useCard).
+ * visit after that sees this yes too, and whoever read it before can't write any more. The turn raises a number of the visit that never comes down, so it hangs on no server's clock. Everything that follows is written under the same condition (./money.js, useCard).
  */
 async function take(way, { booking, day, who, card = null, body, to = null }) {
   const said = body.yes;
   if (!said || typeof said.shown !== 'string') throw new CrewDayError(409, 'REVIEW_PAYMENT', 'Review this payment on the website, or update the app. Nothing was asked of your card.');
   for (let turn = 0; turn < TURNS; turn += 1) {
     /* eslint-disable no-await-in-loop -- the next try only when something else on the visit was written in between */
-    const { now, yeses, mine: known } = await together(booking.id);
+    const { now, yeses, full } = await together(booking.id);
     // The card that comes with the tap, or the one the visit has.
     const asked = card || { payment_method_id: now.payment_method_id, card_brand: now.card_brand, card_last4: now.card_last4 };
     const id = idOf(now.id, way, said.shown, asked);
+    if (full) {
+      if (card && await doneBefore(now, way, said.shown, card)) return { repeated: true, booking: now };
+      throw Object.assign(new CrewDayError(409, 'TOO_MANY_CARDS', 'The card of this visit was changed too often to change it here again. Write to Pantopus support, and we help you.'), { now });
+    }
     const own = yeses.find((one) => one.id === id);
     const others = yeses.filter((one) => one.id !== id);
     const offered = offer(way, now, day, others.length, to);
@@ -153,27 +191,38 @@ async function take(way, { booking, day, who, card = null, body, to = null }) {
       // Another card was given from the very page this tap was made on, or after this one had its turn.
       const late = others.some((one) => one.shown === said.shown || (own && Date.parse(one.created_at) > Date.parse(own.created_at)));
       if (!same && late) throw refused(now, 'Your card for this visit has changed since. Look at it and choose again if you want another one.', { card_changed: true });
-      if (busy) throw Object.assign(require('./money').busyNow(), { now });
+      // This very yes had its turn a moment ago, and its card isn't on the visit yet.
+      const inTurn = own && offer(way, { ...now, hold_attempts: now.hold_attempts - 1 }, day, others.length, to)?.shown === said.shown;
+      if (busy || inTurn) throw Object.assign(require('./money').busyNow(), { now });
       if (asksBank(now)) throw Object.assign(require('./money').asksBank(now), { now });
       throw refused(now, 'The amount or this visit changed. Check both and try again.');
     }
-    if (!known(id)) {
+    const record = { way, shown: offered.shown, text: offered.text, total_cents: offered.total_cents, price_cents: now.price_cents, tax_cents: now.tax_cents, currency: CURRENCY, terms: TERMS, quote_no: now.quote_no,
+      date: now.service_date, ...(to ? { to } : {}), earlier_hold: now.hold_state === 'placed' ? { invoice_id: now.invoice_id, until: now.hold_expires_at } : null,
+      payment_method_id: asked.payment_method_id, card_brand: asked.card_brand, card_last4: asked.card_last4 };
+    if (!own) {
       // Not a line in a log: without this record nobody could show what the home said yes to, so the card isn't asked either.
       const { error } = await supabaseAdmin.from('CrewDayEvent').insert({ id, crew_day_id: day.id, booking_id: now.id, actor_user_id: who.userId || now.household_user_id || null, actor_role: 'household', kind: 'card_yes', visible_to: 'household',
-        data: { way, shown: offered.shown, text: offered.text, total_cents: offered.total_cents, price_cents: now.price_cents, tax_cents: now.tax_cents, currency: CURRENCY, terms: TERMS, quote_no: now.quote_no,
-          date: now.service_date, ...(to ? { to } : {}), earlier_hold: now.hold_state === 'placed' ? { invoice_id: now.invoice_id, until: now.hold_expires_at } : null,
-          payment_method_id: asked.payment_method_id, card_brand: asked.card_brand, card_last4: asked.card_last4 } });
+        data: record });
       if (error && error.code !== '23505') throw store.unavailable('card_yes_kept', error);
     }
-    const ours = await require('./money').patch(now.id, {}, (q) => (now.payment_method_id ? q.eq('payment_method_id', now.payment_method_id) : q.is('payment_method_id', null)).eq('updated_at', now.updated_at));
-    if (ours) return { total_cents: offered.total_cents, payment_method_id: asked.payment_method_id, booking: ours };
+    const { patch, asRead } = require('./money');
+    const ours = await patch(now.id, { hold_attempts: now.hold_attempts + 1 }, (q) => asRead(now)(now.payment_method_id ? q.eq('payment_method_id', now.payment_method_id) : q.is('payment_method_id', null)));
+    if (ours) {
+      // On record with it, before anything comes of it: which turn this yes has had. One that never got its turn has none, and has done nothing.
+      const { error: unturned } = await supabaseAdmin.from('CrewDayEvent').update({ data: { ...record, turn: ours.hold_attempts } }).eq('id', id);
+      if (unturned) throw store.unavailable('card_yes_turn', unturned);
+      // The tap that is running has had its turn, and with a card of its own the visit gets that one (./tries.js).
+      await require('./tries').tell(now.id, () => ({ turn: ours.hold_attempts, ...(card ? { card: card.payment_method_id } : {}) }));
+      return { total_cents: offered.total_cents, payment_method_id: asked.payment_method_id, booking: ours };
+    }
     /* eslint-enable no-await-in-loop */
   }
   throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
 }
 
 /** What a yes to a date keeps on the visit, for the moment it moves (stillCovers). */
-const terms = ({ booking, total_cents, payment_method_id }, to = null) => ({ total_cents, payment_method_id, items: require('./askDate').itemsOf(booking), words: TERMS, at: new Date().toISOString(), ...(to ? { to } : {}), ...(booking.hold_state === 'placed' ? { hold_until: booking.hold_expires_at } : {}) });
+const terms = ({ booking, total_cents, payment_method_id }, to = null) => ({ total_cents, payment_method_id, turn: booking.hold_attempts, items: require('./askDate').itemsOf(booking), words: TERMS, at: new Date().toISOString(), ...(to ? { to } : {}), ...(booking.hold_state === 'placed' ? { hold_until: booking.hold_expires_at } : {}) });
 
 /**
  * Whether the home's earlier yes still allows its visit to move to `to` { date, window_start, window_end } with a new hold in place of the old one: { ok, why }. For the
@@ -181,9 +230,11 @@ const terms = ({ booking, total_cents, payment_method_id }, to = null) => ({ tot
  *  - `none`: no yes to a date is on record;
  *  - `words`: its words don't say that the hold is replaced: those of the reservation, or those beside a yes to this very date;
  *  - `over`: it is older than a day, or the hold it named has ended;
- *  - `changed`: the card, the sum, its parts, or the date and hours are others by now.
+ *  - `changed`: the card, the sum, its parts, or the date and hours are others by now, or another yes of this home had its turn since (`turn`): another card above all, also when the first
+ *    one is back. A hold that the clock places, or a bank that can't be reached, raises the visit's number too and is no yes: it ends nothing. One without a `turn` covers nothing.
+ * Whoever goes on after this writes only on the visit as it was read (./money.js, asRead): a yes that has its turn in between makes that write fail.
  */
-function stillCovers(booking, _day, to, now = Date.now()) {
+async function stillCovers(booking, _day, to, now = Date.now()) {
   const { askOf, itemsOf, inPart, YES_HOURS } = require('./askDate');
   const no = (why) => ({ ok: false, why });
   const { terms: yes, dates = [] } = askOf(booking) || {};
@@ -194,8 +245,8 @@ function stillCovers(booking, _day, to, now = Date.now()) {
   if (!(now - Date.parse(yes.at) <= YES_HOURS * 60 * 60 * 1000) || (yes.hold_until && Date.parse(yes.hold_until) <= now)) return no('over');
   const named = yes.to ? exact : dates.some((d) => d.date === to.date && inPart(d.part, rules.hhmm(to.window_start)));
   // Extra work with a hold of its own: on the new date the whole is one hold, and that is another yes.
-  const same = yes.total_cents === booking.price_cents && yes.payment_method_id === booking.payment_method_id && yes.items === itemsOf(booking) && !rules.extraHolds(booking).length;
-  return named && same ? { ok: true, why: null } : no('changed');
+  const same = Number.isInteger(yes.turn) && yes.total_cents === booking.price_cents && yes.payment_method_id === booking.payment_method_id && yes.items === itemsOf(booking) && !rules.extraHolds(booking).length;
+  return named && same && !(await turnsAfter(booking.id, yes.turn)).length ? { ok: true, why: null } : no('changed');
 }
 
-module.exports = { TERMS, CURRENCY, offer, page, take, terms, doneBefore, stillCovers };
+module.exports = { TERMS, CURRENCY, offer, page, turnsAfter, take, terms, mustBeSame, goneOn, doneBefore, stillCovers };

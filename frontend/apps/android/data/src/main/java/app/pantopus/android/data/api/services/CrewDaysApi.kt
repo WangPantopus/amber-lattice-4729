@@ -11,6 +11,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskedDateAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
+import app.pantopus.android.data.api.models.crewday.CrewDayCheckBody
 import app.pantopus.android.data.api.models.crewday.CrewDayChosenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferResponse
@@ -25,6 +26,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayGrowDto
+import app.pantopus.android.data.api.models.crewday.CrewDayGuestRatingsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHearAgainBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveBody
@@ -187,6 +189,7 @@ interface CrewDaysApi {
     @POST("api/crew-days/visits/{id}/card-check")
     suspend fun checkCard(
         @Path("id") bookingId: String,
+        @Body body: CrewDayCheckBody,
     ): CrewDayVisitResponse
 
     /** Route backend/routes/crewDays.js:96 */
@@ -287,6 +290,13 @@ interface CrewDaysApi {
     suspend fun looksGood(
         @Path("id") bookingId: String,
         @Body body: CrewDayPayBody,
+    ): CrewDayVisitResponse
+
+    /** What became of the tap with this number. One that never arrived is closed in the same step. */
+    @POST("api/crew-days/visits/{id}/tries/{tryId}/settle")
+    suspend fun settleTry(
+        @Path("id") bookingId: String,
+        @Path("tryId") tryId: String,
     ): CrewDayVisitResponse
 
     /** Pays what waits, on the card that is saved. Route backend/routes/crewDays.js, `/visits/:id/pay` */
@@ -547,6 +557,11 @@ interface CrewDayCrewApi {
     suspend fun seasons(
         @Path("businessId") businessId: String,
     ): CrewDaySeasonsDto
+
+    @GET("api/crew-days/business/{businessId}/guest-ratings")
+    suspend fun guestRatings(
+        @Path("businessId") businessId: String,
+    ): CrewDayGuestRatingsDto
 
     @GET("api/crew-days/{id}/result")
     suspend fun result(
