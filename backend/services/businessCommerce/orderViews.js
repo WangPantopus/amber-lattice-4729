@@ -471,11 +471,26 @@ function canRefund(order, payment, perms, gift = null) {
 }
 
 /**
+ * What the ticket says of the shop's own register: that it has the order, why it doesn't, or, once the order ended without a pickup, that somebody has
+ * to cancel it there: Pantopus only ever makes orders there. `todo` is that sentence.
+ */
+function registerLine(order) {
+  if (!order.external_provider) return null;
+  const line = { provider: order.external_provider, external_order_id: order.external_order_id || null, error: order.external_sync_error || null };
+  if (![...RELEASED, 'no_show'].includes(order.status)) return line;
+  const label = order.external_provider === 'shopify' ? 'Shopify' : 'Square';
+  const maybe = !line.external_order_id && require('../posSync/orderPush').mayBeThere(line.error);
+  // Nobody enters an ended order by hand any more.
+  return { ...line, error: null, todo: line.external_order_id ? `Cancel ${order.order_number} in ${label} too, if nobody has yet.`
+    : maybe ? `Look for ${order.order_number} in ${label}. If it’s there, cancel it too.` : null };
+}
+
+/**
  * @param {{ order: object, items: object[], payment: object|null, customer: object, perms: object, payoutReady?: boolean }} parts
  *   `pickupPlace`: which location it is picked up at, for a business with several;
  *   `customer`: customerCard()'s answer; `perms`: { manage, refund, finance (finance.view), payouts (sets up the payout account) }; `timeZone`: the pickup location's
  */
-function businessView({ order, items, payment, customer, perms = {}, payoutReady = true, nowMs = Date.now(), timeZone = null, gift = null, giftCards = false, pickupPlace = null, reward = null, carriers = new Map() }) {
+function businessView({ order, items, payment, customer, perms = {}, payoutReady = true, nowMs = Date.now(), timeZone = null, gift = null, giftCards = false, pickupPlace = null, reward = null, carriers = new Map(), seals = false }) {
   const prepStart = pickupSlots().prepStartMs(order);
   const out = {
     ...core(order, items, payment, { timeZone, gift, giftCards }),
@@ -485,7 +500,7 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
     start_prep_at: prepStart === null ? null : new Date(prepStart).toISOString(),
     scheduled_hold: prepStart !== null && order.status === 'accepted' && nowMs < prepStart - pickupSlots().PREP_ALERT_MINUTES * 60 * 1000,
     status_text: unconfirmed(order) ? 'Closed' : delivery().statusText(order) || BUSINESS_STATUS_WORDS[order.status] || order.status,
-    ...delivery().shopKeys(order, items, { people: carriers, now: nowMs }),
+    ...delivery().shopKeys(order, items, { people: carriers, now: nowMs, seals }),
     customer: {
       first_name: customer?.first_name || (order.customer_user_id ? 'Customer' : 'Guest'),
       is_guest: !order.customer_user_id,
@@ -500,8 +515,7 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
     counter_paid_at: iso(order.counter_paid_at),
     no_show_available_at: order.payment_mode === 'pay_at_pickup' && order.status === 'ready' && !order.counter_paid_at && noShowFromMs(order) !== null
       ? new Date(noShowFromMs(order)).toISOString() : null,
-    external_sync: order.external_provider
-      ? { provider: order.external_provider, external_order_id: order.external_order_id || null, error: order.external_sync_error || null } : null,
+    external_sync: registerLine(order),
     // Setting up payouts is suggested only to whoever can do it.
     show_stripe_unlock_prompt: perms.payouts === true && order.payment_mode === 'pay_at_pickup' && order.status === 'completed' && !payoutReady,
   };
@@ -669,9 +683,8 @@ async function businessCards(orders) {
       location_address: place && !hidden ? [[place.address, place.address2].filter(Boolean).join(' '), place.city, place.state].filter(Boolean).join(', ') || null : null,
       latitude: place && !hidden ? place.location?.latitude ?? null : null,
       longitude: place && !hidden ? place.location?.longitude ?? null : null,
-      pickup_instructions: settings.resolve(profile?.commerce_settings).pickup_instructions,
-      // For an order that was placed for it, also once the shop turned it off.
-      car_side_instructions: settings.resolve(profile?.commerce_settings).car_side_instructions,
+      // Those of the location it was placed for, else the shop's. Where to park also once the shop turned it off.
+      ...require('./placeWords').at(settings.resolve(profile?.commerce_settings), raw?.id),
     });
   }
   return out;
@@ -759,15 +772,16 @@ async function pickupZones(orders) {
 /** Business views of these orders (all one business's), in order. */
 async function businessViews(businessUserId, orders, { perms = {}, payoutReady = true, giftCards = false } = {}) {
   if (!orders.length) return [];
-  const [items, payments, customers, zones, gifts, places, carriers] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders),
-    customerCards(businessUserId, orders), pickupZones(orders), giftOf(orders), pickupNames(businessUserId), delivery().carriersOf(orders)]);
+  const [items, payments, customers, zones, gifts, places, carriers, seals] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders),
+    customerCards(businessUserId, orders), pickupZones(orders), giftOf(orders), pickupNames(businessUserId), delivery().carriersOf(orders),
+    orders.some((o) => delivery().isBrought(o)) ? require('./deliverySeal').isOn(businessUserId).catch(() => false) : false]);
   const asked = perms.refund ? await require('./orderHelp').forShop(orders, customers) : new Map();
   const usedOne = perms.refund ? orders.filter(require('./orderTender').rewardMayComeBack) : [];
   const rewards = await require('./loyalty').usedRewards(businessUserId, usedOne);
   return orders.map((order) => ({ ...businessView({
     order, items: items.get(order.id) || [], payment: payments.get(order.payment_id) || null, customer: customers.get(order.id), perms, payoutReady,
     timeZone: zones.get(order.location_id) || null, pickupPlace: places.get(order.location_id) || null,
-    gift: gifts.get(order.id) || null, giftCards, reward: rewards.get(order.id) || null, carriers,
+    gift: gifts.get(order.id) || null, giftCards, reward: rewards.get(order.id) || null, carriers, seals,
   }), ...(asked.has(order.id) ? { refund_ask: asked.get(order.id) } : {}) }));
 }
 

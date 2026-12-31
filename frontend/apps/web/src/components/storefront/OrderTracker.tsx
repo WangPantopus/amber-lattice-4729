@@ -20,7 +20,7 @@ import { useSocketConnected } from '@/hooks/useSocket';
 import { activityHref } from '@/lib/activityHub';
 import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
-import OrderHelp from '@/components/orderHelp/OrderHelp';
+import OrderHelp, { reportsItems } from '@/components/orderHelp/OrderHelp';
 import { asMyself } from './asMyself';
 import FindMyOrder from './FindMyOrder';
 import GuestOrderGate from './GuestOrderGate';
@@ -56,6 +56,7 @@ export default function OrderTracker({ id }: { id: string }) {
   const [looked, setLooked] = useState(false);
   /** Where a delivery's address stands while it is being changed: up with the order, or below what can be done. */
   const [held, setHeld] = useState<boolean | null>(null);
+  const [reporting, setReporting] = useState(0);
   useEffect(() => {
     if (isToken(id)) setGuest({ token: id, email: '' });
     else {
@@ -213,6 +214,7 @@ export default function OrderTracker({ id }: { id: string }) {
   // Something is wrong with it, or late: what they can do comes before where it goes.
   const wants = Boolean(delivery?.line) && !delivery?.is_called_off;
   const low = held ?? wants;
+  const onMissing = !guest && reportsItems(order) ? () => setReporting((count) => count + 1) : undefined;
   const zone = otherZone(order.pickup_timezone, order.scheduled_for_at);
   const deadline = order.status === 'placed' ? clockTime(order.accept_deadline_at) : null;
   const directions = shop.latitude != null && shop.longitude != null ? { latitude: shop.latitude, longitude: shop.longitude, name: shop.name } : null;
@@ -351,7 +353,7 @@ export default function OrderTracker({ id }: { id: string }) {
           onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); }} />
       )}
 
-      {delivery && !low && <DeliveryCard order={order} guest={guest} onChanging={(open) => setHeld(open ? false : null)} />}
+      {delivery && !low && <DeliveryCard order={order} guest={guest} onChanging={(open) => setHeld(open ? false : null)} onMissing={onMissing} />}
 
       {order.pickup_code && (
         <section className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl border border-app-border bg-app-surface p-5" data-testid="pickup-code">
@@ -385,11 +387,11 @@ export default function OrderTracker({ id }: { id: string }) {
       )}
 
       {order.help && !guest && (
-        <OrderHelp key={order.id} order={order} onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); needsYouChanged(queryClient); }}
+        <OrderHelp key={order.id} order={order} reporting={reporting} onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); needsYouChanged(queryClient); }}
           onAgain={async () => { const { data, isError } = await read.refetch(); return isError || !data || data.needs_proof ? undefined : data.order; }} />
       )}
 
-      {delivery && low && <DeliveryCard order={order} guest={guest} onChanging={(open) => setHeld(open ? true : null)} />}
+      {delivery && low && <DeliveryCard order={order} guest={guest} onChanging={(open) => setHeld(open ? true : null)} onMissing={onMissing} />}
 
       <section className="rounded-2xl border border-app-border bg-app-surface p-5">
         {shop.pickup_instructions && !order.car_side && !CLOSED.has(order.status) && (

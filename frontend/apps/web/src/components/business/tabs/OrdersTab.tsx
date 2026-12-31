@@ -11,6 +11,7 @@ import { apiError } from '@/components/money/money';
 import Drawer from '@/components/storefront/Drawer';
 import { clockTime } from '@/components/storefront/storeWords';
 import DeclineSheet from '../orders/DeclineSheet';
+import DayCount from '../orders/DayCount';
 import type { OpenAddresses } from '../orders/DeliverySteps';
 import DeliverySettings from '../orders/DeliverySettings';
 import OrderingSettings from '../orders/OrderingSettings';
@@ -83,6 +84,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
     url.searchParams.delete('panel');
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`);
   }, [openSettings]);
+  /** A ticket where a photo was just taken stays, in the list it is in, whatever comes in meanwhile. */
+  const [hold, setHold] = useState<{ id: string; view: View } | null>(null);
   const [declining, setDeclining] = useState<QueueOrder | null>(null);
   const [refunding, setRefunding] = useState<{ order: QueueOrder; askId?: string } | null>(null);
   const [offerCards, setOfferCards] = useState(false);
@@ -106,16 +109,16 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   const views = VIEWS.filter((row) => (row.key === 'refunds'
     // It stays while it is looked at, also when the last one was just answered.
     ? !!counts.refunds || (view === 'refunds' && counts.refunds !== null)
-    : row.key === 'out' ? !!counts.out || view === 'out'
+    : row.key === 'out' ? !!counts.out || view === 'out' || hold?.view === 'out'
     : row.key !== 'scheduled' || (laterCount !== undefined && (laterCount > 0 || settings?.scheduled_pickup_enabled === true))));
   // Opens on whatever has something to do: new orders first, then what is being made, then what is waiting, then what is for later.
-  const opening: View = (view && views.some((row) => row.key === view) ? view : null) ?? (counts.new ? 'new' : counts.progress ? 'progress' : counts.ready ? 'ready' : counts.out ? 'out' : counts.scheduled ? 'scheduled' : 'new');
+  const opening: View = hold?.view ?? (view && views.some((row) => row.key === view) ? view : null) ?? (counts.new ? 'new' : counts.progress ? 'progress' : counts.ready ? 'ready' : counts.out ? 'out' : counts.scheduled ? 'scheduled' : 'new');
   const shownView: View = views.some((row) => row.key === opening) ? opening : 'new';
   const scheduled = useScheduledQueue(businessId, shownView === 'scheduled');
   // A list of its own, read as it is opened; the rest come from the one read of everything still to finish.
   const refunds = useRefundAsksQueue(businessId, shownView === 'refunds');
   const list = shownView === 'refunds' ? refunds : shownView === 'completed' ? closed : shownView === 'scheduled' ? scheduled : null;
-  const shown = list ? (list.data?.pages ?? []).flatMap((page) => page.orders) : orders.filter((order) => viewOf(order) === shownView)
+  const shown = list ? (list.data?.pages ?? []).flatMap((page) => page.orders) : orders.filter((order) => (hold?.view === shownView && hold.id === order.id) || viewOf(order) === shownView)
     // Of those on their way, what waits for a decision; at the counter, whoever waits in a car, the longest waiting at the top.
     .sort((a, b) => (shownView === 'out' ? needs(b) - needs(a) : 0) || (a.car_side?.here_at ?? '9').localeCompare(b.car_side?.here_at ?? '9'));
 
@@ -158,7 +161,7 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
 
   const ticket = (order: QueueOrder) => (
     <OrderTicket key={order.id} businessId={businessId} order={order} now={now} defaultPrep={settings?.default_prep_minutes ?? 15} addresses={addresses.current}
-      onChanged={onChanged} onStale={refresh} onDecline={setDeclining} onRefund={(one, askId) => setRefunding({ order: one, askId })} />
+      onChanged={onChanged} onStale={refresh} onHold={(held) => setHold(held ? { id: order.id, view: shownView } : null)} onDecline={setDeclining} onRefund={(one, askId) => setRefunding({ order: one, askId })} />
   );
   // They handled orders until a moment ago: nothing of a customer stays, on the lists or on a sheet over them.
   if (barred) {
@@ -236,6 +239,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
           </button>
         ))}
       </div>
+
+      {shownView === 'completed' && <DayCount key={businessId} businessId={businessId} />}
 
       {(list ?? queue).isPending ? (
         <div className="grid gap-4 lg:grid-cols-2" aria-busy="true" aria-label="Loading orders">{[0, 1].map((n) => <div key={n} className="h-56 animate-pulse rounded-2xl bg-app-surface-sunken" />)}</div>

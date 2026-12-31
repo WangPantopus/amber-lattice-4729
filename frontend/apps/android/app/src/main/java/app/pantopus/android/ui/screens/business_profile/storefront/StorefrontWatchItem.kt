@@ -160,7 +160,7 @@ private fun offerWords(
     shop: StorefrontShop,
 ): String =
     when {
-        !item.inStock -> "We can tell you once, when it's back."
+        item.whyNot != null -> "We can tell you once, when it's back."
         shop.takesLater -> "We can tell you once, when it costs less or a pickup time opens."
         else -> "We can tell you once, when it costs less."
     }
@@ -214,7 +214,7 @@ private fun WatchForm(
     onChange: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val soldOut = !item.inStock
+    val soldOut = item.whyNot != null
     var wish by rememberSaveable { mutableStateOf(if (soldOut) STOCK else PRICE) }
     var price by rememberSaveable { mutableStateOf("") }
     var day by rememberSaveable { mutableStateOf<String?>(null) }

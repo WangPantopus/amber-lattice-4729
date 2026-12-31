@@ -30,6 +30,7 @@ import app.pantopus.android.data.orders.StorefrontBag
 import app.pantopus.android.data.orders.StorefrontBagStore
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.data.orders.capWords
+import app.pantopus.android.data.orders.closedWords
 import app.pantopus.android.data.orders.commerceInstant
 import app.pantopus.android.data.orders.commerceProblem
 import app.pantopus.android.data.orders.commerceWords
@@ -113,6 +114,9 @@ data class StorefrontCheckoutUi(
     val notHere: List<BagLine> get() = bag.lines.filterNot { places.isSold(it.itemId, place) }
     val here: List<BagLine> get() = bag.lines.filter { places.isSold(it.itemId, place) }
 
+    /** Something in it can still be ordered. */
+    val hasSomething: Boolean get() = here.any { line -> soldOut.none { it.itemId == line.itemId && (it.available ?: 0) <= 0 } }
+
     val modes get() = preview?.paymentModesAvailable
     val takesCards: Boolean get() = modes?.prepaid == true
     val takesPickupPay: Boolean get() = modes?.payAtPickup == true
@@ -188,7 +192,7 @@ data class StorefrontCheckoutUi(
         get() =
             !couponOut &&
                 preview != null && !pricing && !placing && !unheard && failed == null && warning == null && !bag.isEmpty && !tipWrong &&
-                !pickup.owesTime && notHere.isEmpty() &&
+                !pickup.owesTime && !pickup.dropped && !pickup.apart && notHere.isEmpty() &&
                 (if (isPrepaid) takesCards else takesPickupPay && pickupRefusal == null)
 }
 
@@ -212,6 +216,7 @@ private fun StorefrontCheckoutUi.orderAs(
         couponCode = bag.couponCode?.takeIf { preview.coupon?.applied == true },
         offerDeliveryId = bag.offerDeliveryId?.takeIf { preview.coupon?.applied == true },
         wayIn = bag.wayIn,
+        originMarks = bag.originMarks,
         scheduledForAt = pickup.chosen?.startAt,
         pickupWindowEndAt = pickup.chosen?.endAt,
         applyLoyaltyReward = true.takeIf { preview.loyalty?.applied == true },
@@ -219,6 +224,64 @@ private fun StorefrontCheckoutUi.orderAs(
         giftCardCode = giftCode?.takeIf { bag.giftCardId == null && preview.giftCard?.applied == true },
         expectedAmountDueCents = preview.amountDueCents?.takeIf { preview.giftCard?.applied == true },
     )
+
+/** As the server just priced it: [way] to pay instead of the one chosen, what stands in the way, and a gift card that is none any more. */
+private fun StorefrontCheckoutUi.pricedBy(
+    preview: OrderPreviewDto,
+    way: String?,
+    warning: OrderWarningDto?,
+    lostCard: String?,
+): StorefrontCheckoutUi =
+    copy(
+        preview = preview,
+        pricing = false,
+        failed = null,
+        payMode = way ?: payMode,
+        warning =
+            warning?.let {
+                closedWords(soldOutLines(it.details)) ?: commerceWords(it.code.orEmpty(), it.details, it.message ?: CANT_ORDER)
+            },
+        warningCode = warning?.code,
+        soldOut = preview.warnings.orEmpty().filter { it.code == CommerceCode.OUT_OF_STOCK }.flatMap { soldOutLines(it.details) },
+        giftCards = if (lostCard == null) giftCards else giftCards?.filterNot { it.id == lostCard },
+    )
+
+/** What stands in the way: what is wrong with the bag itself before the store's being closed, which a later time gets around. */
+private fun PickupTimeUi.inTheWay(
+    preview: OrderPreviewDto,
+    mode: String,
+): OrderWarningDto? {
+    val all = preview.warnings.orEmpty().filter { it.code != null && blocks(it, mode) }
+    return all.firstOrNull { it.code == CommerceCode.NO_SHARED_TIME || it.code == CommerceCode.OUT_OF_STOCK } ?: all.firstOrNull()
+}
+
+/** Pay at pickup's own refusals are drawn beside that choice, and don't stop a card. */
+private fun PickupTimeUi.blocks(
+    warning: OrderWarningDto,
+    mode: String,
+): Boolean =
+    when (warning.code) {
+        in CommerceCode.PICKUP_ONLY -> false
+        CommerceCode.CANNOT_RECEIVE -> mode == OrderPaymentMode.PREPAID
+        // Closed now is no matter to an order for later; its window is still to be chosen.
+        CommerceCode.STORE_CLOSED -> !owesTime && !apart
+        // A time in a batch's window is still to be chosen: the button says so.
+        CommerceCode.PICKUP_TIME_NEEDED -> !owesTime
+        else -> true
+    }
+
+/** The store takes only the other way: the bag moves over to it, and is priced that way. */
+private fun otherWay(
+    prepaid: Boolean,
+    modes: OrderPaymentModesDto,
+): String? =
+    when {
+        prepaid && !modes.prepaid && modes.payAtPickup -> OrderPaymentMode.PAY_AT_PICKUP
+        !prepaid && !modes.payAtPickup && modes.prepaid -> OrderPaymentMode.PREPAID
+        else -> null
+    }
+
+private const val CANT_ORDER = "This can't be ordered right now."
 
 /** The ways of verifying, as the server names them. */
 internal const val VERIFY_PHONE = "phone"
@@ -273,6 +336,9 @@ class StorefrontCheckoutViewModel
         /** The location the pickup windows were last read for. */
         private var timesAt: String? = null
 
+        /** The page says that the store takes orders for later; a batch in the bag has its window all the same. */
+        private var storeOffersLater = false
+
         /** The window a link asked for, until the store's windows have been read once. */
         private var askedPickupAt: String? = null
         private var heardPickupAt: String? = null
@@ -314,6 +380,7 @@ class StorefrontCheckoutViewModel
             _ui.update {
                 val kept = it.takeIf { sameBusiness }
                 val fresh = pickupTimeOf(commerce)
+                storeOffersLater = fresh.offered || commerce == null
                 StorefrontCheckoutUi(
                     businessName = businessName,
                     places = places,
@@ -322,7 +389,7 @@ class StorefrontCheckoutViewModel
                     // The page's word that the store takes no orders for later now (switched off, or paused) wins over
                     // what was read before.
                     pickup =
-                        (kept?.pickup?.takeIf { time -> time.offered && (commerce == null || fresh.offered) } ?: fresh)
+                        (kept?.pickup?.takeIf { time -> time.stands(commerce == null || fresh.offered) } ?: fresh)
                             // Until its window is read, a link that asked for one isn't an order for now.
                             .let { time -> if (askedPickupAt != null && time.offered) time.copy(later = true) else time },
                     giftCode = kept?.giftCode,
@@ -433,19 +500,27 @@ class StorefrontCheckoutViewModel
             timesJob =
                 viewModelScope.launch {
                     val before = _ui.value.pickup
-                    when (val result = orders.pickupSlots(businessId, fresh, timesAt)) {
+                    when (val result = orders.pickupSlots(businessId, fresh, timesAt, items = before.batchBag)) {
                         is NetworkResult.Success -> {
-                            val off = result.data.enabled != true
+                            // A batch has times of its own, also at a store that takes no other orders for later.
+                            val off = result.data.enabled != true && before.batchBag.isEmpty()
                             val asked = askedPickupAt
                             _ui.update {
                                 val read = it.pickup.reading(result.data.days.orEmpty(), result.data.timezone)
                                 it.copy(
-                                    pickup = if (off) PickupTimeUi() else read.copy(offered = true).asking(asked, WINDOW_GONE),
+                                    // A time that was chosen, and a store that takes none for later any more: only a yes makes it for now.
+                                    pickup =
+                                        if (off) {
+                                            PickupTimeUi(dropped = before.chosen != null)
+                                        } else {
+                                            read.copy(offered = true).asking(asked, WINDOW_GONE)
+                                        },
                                     // A link's time at a store that takes none for later: said, not dropped unseen.
                                     notice = if (off && asked != null) NO_LATER else it.notice,
                                 )
                             }
                             askedPickupAt = null
+                            if (off) storeOffersLater = false
                             // The window chosen changed with them, or the store stopped taking orders for later.
                             val sameWindow = before.chosen?.startAt == _ui.value.pickup.chosen?.startAt
                             if (!sameWindow || (before.later && off)) price()
@@ -460,6 +535,27 @@ class StorefrontCheckoutViewModel
                             }
                     }
                 }
+        }
+
+        /**
+         * The server says whether a batch is in the bag, and when it can be picked up: its window's times are read, for this very bag.
+         * One that was in it and isn't any more leaves the store's own times, or none.
+         */
+        private fun knowWindow(preview: OrderPreviewDto) {
+            val window = preview.pickupWindow
+            val time = _ui.value.pickup
+            val apart = preview.warnings.orEmpty().any { it.code == CommerceCode.NO_SHARED_TIME }
+            val items = if (window == null) emptyList() else _ui.value.here.map { it.itemId }.distinct().sorted()
+            _ui.update { it.copy(pickup = time.within(window, items, offered = storeOffersLater || items.isNotEmpty(), apart = apart)) }
+            val now = _ui.value.pickup
+            if (now.later && (items != time.batchBag || !time.later)) readPickupTimes()
+        }
+
+        /** Yes to picking it up as soon as it is ready, instead of at the time that is gone. */
+        fun takeItNow() {
+            if (_ui.value.placing) return
+            _ui.update { it.copy(pickup = it.pickup.copy(dropped = false), notice = null) }
+            price()
         }
 
         /** The chosen window filled up, or went: the others come up to choose from, and the sentence says why. */
@@ -624,40 +720,20 @@ class StorefrontCheckoutViewModel
             }
         }
 
-        /** The store takes only the other way: the bag moves over to it, and is priced that way. */
-        private fun otherWay(
-            prepaid: Boolean,
-            modes: OrderPaymentModesDto,
-        ): String? =
-            when {
-                prepaid && !modes.prepaid && modes.payAtPickup -> OrderPaymentMode.PAY_AT_PICKUP
-                !prepaid && !modes.payAtPickup && modes.prepaid -> OrderPaymentMode.PREPAID
-                else -> null
-            }
-
         private fun show(preview: OrderPreviewDto) {
+            val sent = _ui.value.pickup.chosen
+            knowWindow(preview)
             val current = _ui.value
             val gone = preview.warnings.orEmpty().firstOrNull { it.code in CommerceCode.WINDOW_GONE }
-            if (gone != null && current.pickup.chosen != null) {
+            if (gone != null && sent != null && current.pickup.chosen != null) {
                 return windowGone(gone.message ?: WINDOW_GONE, full = gone.code == CommerceCode.SLOT_FULL)
             }
             val other = preview.paymentModesAvailable?.let { otherWay(current.isPrepaid, it) }
-            val warning = preview.warnings.orEmpty().firstOrNull { it.code != null && blocks(it, other ?: current.payMode) }
+            val warning = current.pickup.inTheWay(preview, other ?: current.payMode)
             val cardGone = preview.giftCard?.applied == false && preview.giftCard.reason in GONE_GIFT_CARD_REASONS
             val rejectedCardId = current.bag.giftCardId?.takeIf { cardGone }
             val refreshCards = rejectedCardId != null && current.giftCards?.any { it.id == rejectedCardId } == true
-            _ui.update {
-                it.copy(
-                    preview = preview,
-                    pricing = false,
-                    failed = null,
-                    payMode = other ?: it.payMode,
-                    warning = warning?.let { w -> commerceWords(w.code.orEmpty(), w.details, w.message ?: CANT_ORDER) },
-                    warningCode = warning?.code,
-                    soldOut = preview.warnings.orEmpty().filter(::isSoldOut).flatMap { w -> soldOutLines(w.details) },
-                    giftCards = if (refreshCards) it.giftCards?.filterNot { card -> card.id == rejectedCardId } else it.giftCards,
-                )
-            }
+            _ui.update { it.pricedBy(preview, other, warning, lostCard = rejectedCardId.takeIf { refreshCards }) }
             if (refreshCards) viewModelScope.launch { readGiftCards() }
             countOn(preview)
             if (other != null) price()
@@ -686,21 +762,6 @@ class StorefrontCheckoutViewModel
             }
             price()
         }
-
-        private fun isSoldOut(warning: OrderWarningDto): Boolean = warning.code == CommerceCode.OUT_OF_STOCK
-
-        /** Pay at pickup's own refusals are drawn beside that choice, and don't stop a card. */
-        private fun blocks(
-            warning: OrderWarningDto,
-            mode: String,
-        ): Boolean =
-            when (warning.code) {
-                in CommerceCode.PICKUP_ONLY -> false
-                CommerceCode.CANNOT_RECEIVE -> mode == OrderPaymentMode.PREPAID
-                // Closed now is no matter to an order for later; its window is still to be chosen.
-                CommerceCode.STORE_CLOSED -> !_ui.value.pickup.owesTime
-                else -> true
-            }
 
         private fun priceFailed(error: NetworkError) {
             val problem = error.commerceProblem("Couldn't price your bag. Check your connection and try again.")
@@ -836,7 +897,7 @@ class StorefrontCheckoutViewModel
                 // No answer at all: it may have been placed. The same tap again finds that order, it never makes a second.
                 null -> refusedWith(if (unheard) LastOrder.MAYBE_PLACED else problem.message)
                 // Its options changed while the bag was up: the price says which line it is.
-                else -> refusedWith(problem.message, repriced = problem.chooseAgain != null)
+                else -> refusedWith(problem.message, repriced = problem.chooseAgain != null || problem.code == CommerceCode.NO_SHARED_TIME)
             }
         }
 
@@ -1005,7 +1066,6 @@ class StorefrontCheckoutViewModel
 
             /** Longer than the half minute the windows are kept for on their way here. */
             const val LOST_MS = 45_000L
-            const val CANT_ORDER = "This can't be ordered right now."
             val GONE_GIFT_CARD_REASONS = setOf("not_found", "no_balance")
         }
     }

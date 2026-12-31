@@ -8,7 +8,9 @@ import type { DeliveryHow, DeliveryWhy, OrderAddress, QueueOrder } from '@pantop
 import BottomSheet from '@/components/ui/BottomSheet';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
+import { DoorPhotoRow, SealRow } from '@/components/storefront/DeliveryPhotos';
 import { clockTime, orderProblem } from '@/components/storefront/storeWords';
+import { DoorSheet, SealSheet, type SealSaid } from './DeliveryPhotoSheets';
 import LeaveOutSheet from './LeaveOutSheet';
 import type { TicketChange } from './OrderTicket';
 
@@ -21,7 +23,7 @@ const WHY: { key: DeliveryWhy; label: string }[] = [
 
 /** The addresses that are open on this page, by order, each with the step of the order it was read at. In memory alone. */
 export type OpenAddresses = Map<string, { address: OrderAddress; rev: number }>;
-type Ask = 'who' | 'done' | 'back' | 'missing';
+type Ask = 'who' | 'done' | 'back' | 'missing' | 'door' | 'seal';
 
 const main = 'flex min-h-[48px] flex-1 basis-40 items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-center text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50';
 const second = 'flex min-h-[48px] items-center justify-center rounded-xl border border-app-border px-4 py-2 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50';
@@ -60,13 +62,15 @@ function About({ order, now }: { order: QueueOrder; now: number }) {
  * What to do next with an order the shop brings: where it goes, on a tap; that it leaves, was delivered or came back; somebody else on the
  * team; something that isn't in it. The server says what this person may do, and refuses a step from a screen that is behind.
  */
-function DeliverySteps({ businessId, order, seen, onChanged, onStale, children }: {
+function DeliverySteps({ businessId, order, seen, onChanged, onStale, onHold, children }: {
   businessId: string;
   order: QueueOrder;
   /** So an open address stays open as its ticket moves to another list. */
   seen: OpenAddresses;
   onChanged: (change: TicketChange) => void;
   onStale: () => void;
+  /** Somebody took a photo here, or typed a number: the list leaves this ticket where it is until that is sent or closed. */
+  onHold?: (held: boolean) => void;
   /** What comes before it leaves: "Packed". */
   children?: ReactNode;
 }) {
@@ -84,11 +88,18 @@ function DeliverySteps({ businessId, order, seen, onChanged, onStale, children }
     setSheet(null);
     toast.info(`${order.order_number} just changed. Look at it again.`);
   }, [sheet, delivery.rev, order.order_number]);
+  const holds = sheet?.ask === 'door' || sheet?.ask === 'seal';
+  useEffect(() => {
+    if (!holds) return undefined;
+    onHold?.(true);
+    return () => onHold?.(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [holds]);
   const may = (action: string) => order.allowed_actions?.includes(action) ?? false;
   const { order_number: number } = order;
   const customer = order.customer.first_name || 'Your customer';
 
-  const step = async (data: { step: 'leave' | 'hand_on' | 'back' | 'done'; by?: string; why?: DeliveryWhy; how?: DeliveryHow }, done: string) => {
+  const step = async (data: { step: 'leave' | 'hand_on' | 'back' | 'done'; by?: string; why?: DeliveryWhy; how?: DeliveryHow; seal?: SealSaid }, done: string) => {
     if (busy) return;
     const rev = sheet?.rev ?? delivery.rev;
     setBusy(true);
@@ -122,17 +133,29 @@ function DeliverySteps({ businessId, order, seen, onChanged, onStale, children }
 
   if (over || !['accepted', 'preparing', 'ready'].includes(order.status)) return null;
   const packed = !may('ready');
+  // At a shop that seals what it brings, nothing leaves before.
+  const leaves = may('delivery_leave') && !delivery.needs_seal;
+  const toCheck = delivery.seal?.check ? delivery.seal.number : null;
+  const sealed = toCheck === null ? [undefined] : (['unbroken', 'broken'] as const);
+  /** One tap for how it was delivered, and with a seal for how that was, too: both answers look alike. */
+  const delivered = (words: string, how: DeliveryHow, id: string, look: string) => sealed.map((seal) => (
+    <button key={`${id}-${seal ?? ''}`} type="button" disabled={busy} data-testid={seal ? `${id}-${seal}` : id} className={seal ? second : look} onClick={() => void step({ step: 'done', how, ...(seal ? { seal } : {}) }, `${number} is delivered.`)}>{words}{seal && `. Its seal is ${seal}`}</button>
+  ));
+  const moved = (words: string) => { setSheet(null); toast.info(words); onStale(); };
   return (
     <div ref={root} data-testid="delivery-steps">
       {delivery.has_address && <Address key={order.id} businessId={businessId} order={order} seen={seen} />}
       <div className="mt-3 flex flex-wrap gap-2">
         {children}
-        {may('delivery_leave') && <button type="button" disabled={busy} data-testid="delivery-leave" className={packed ? main : second} onClick={() => void step({ step: 'leave' }, `${customer} knows ${number} is on its way.`)}>{busy ? 'One moment…' : delivery.state === 'back' ? 'I’m bringing it again' : 'I’m on my way with it'}</button>}
+        {delivery.needs_seal && <button type="button" disabled={busy} data-testid="delivery-seal" className={packed ? main : second} onClick={() => open('seal')}>{delivery.seal ? 'Seal it again' : 'Photo and seal'}</button>}
+        {leaves && <button type="button" disabled={busy} data-testid="delivery-leave" className={packed ? main : second} onClick={() => void step({ step: 'leave' }, `${customer} knows ${number} is on its way.`)}>{busy ? 'One moment…' : delivery.state === 'back' ? 'I’m bringing it again' : 'I’m on my way with it'}</button>}
         {may('delivery_done') && <button type="button" disabled={busy} data-testid="delivery-done" className={main} onClick={() => open('done')}>Delivered</button>}
         {may('delivery_back') && <button type="button" disabled={busy} data-testid="delivery-back" className={second} onClick={() => (delivery.is_called_off ? void step({ step: 'back', why: 'other' }, `${number} is back at the shop.`) : open('back'))}>{delivery.is_called_off ? 'It’s back at the shop' : 'Couldn’t deliver'}</button>}
       </div>
+      {delivery.needs_seal && <p className="mt-2 text-sm text-app-text-secondary">{delivery.seal && !delivery.seal.stands ? 'Something was left out since it was sealed. Take a new photo and seal it again.' : 'It can’t leave without a photo of what’s in it and the number of its seal.'}</p>}
       <div className="mt-1 flex flex-wrap items-center gap-x-4">
-        {may('delivery_leave') && <button type="button" disabled={busy} data-testid="delivery-who" className={quiet} onClick={() => open('who')}>Somebody else left with it</button>}
+        {leaves && delivery.seal && <button type="button" disabled={busy} data-testid="delivery-seal-again" className={quiet} onClick={() => open('seal')}>Seal it again</button>}
+        {leaves && <button type="button" disabled={busy} data-testid="delivery-who" className={quiet} onClick={() => open('who')}>Somebody else left with it</button>}
         {may('delivery_hand_on') && <button type="button" disabled={busy} data-testid="delivery-hand-on" className={quiet} onClick={() => open('who')}>Somebody else has it now</button>}
         {may('delivery_collected') && <button type="button" disabled={busy} data-testid="delivery-collected" className={quiet} onClick={() => void collected()}>{customer} came for it</button>}
         {may('delivery_leave_out') && order.items.some((line) => leftOf(order, line.id) > 0) && <button type="button" disabled={busy} data-testid="delivery-missing" className={quiet} onClick={() => open('missing')}>Something is missing</button>}
@@ -141,10 +164,13 @@ function DeliverySteps({ businessId, order, seen, onChanged, onStale, children }
       {sheet?.ask === 'who' && <WhoSheet businessId={businessId} order={order} out={sheet.out} busy={busy} onClose={() => setSheet(null)}
         onPick={(by, name) => void step({ step: sheet.out ? 'hand_on' : 'leave', by }, sheet.out ? `${name} has ${number} now.` : `${name} brings ${number}. ${customer} knows it is on its way.`)} />}
       {sheet?.ask === 'done' && (
-        <BottomSheet open overTable onClose={() => { if (!busy) setSheet(null); }} title={`How was ${number} delivered?`} subhead={`${customer} is told.`}>
+        <BottomSheet open overTable onClose={() => { if (!busy) setSheet(null); }} title={`How was ${number} delivered?`} subhead={`${toCheck === null ? '' : `Look at seal ${toCheck} first. `}${customer} is told. If you left it at the door, add a photo of it there.`}>
           <div className="grid gap-2 pb-2 sm:grid-cols-2">
-            <button type="button" disabled={busy} data-testid="done-handed" className={main} onClick={() => void step({ step: 'done', how: 'handed' }, `${number} is delivered.`)}>I handed it to somebody</button>
-            <button type="button" disabled={busy} data-testid="done-door" className={second} onClick={() => void step({ step: 'done', how: 'at_door' }, `${number} is delivered.`)}>I left it at the door</button>
+            {delivered('I handed it to somebody', 'handed', 'done-handed', main)}
+            {/* Sent on this trip, and only the step after it was lost. */}
+            {delivery.proof && delivered(`I left it at the door, use the photo from ${clockTime(delivery.proof.taken_at ?? delivery.proof.at, new Date(), order.pickup_timezone)}`, 'at_door', 'done-door-photo', second)}
+            {/* A server that doesn't know photos of a door yet asks for none. */}
+            <button type="button" disabled={busy} data-testid="done-door" className={second} onClick={() => (delivery.proof === undefined ? void step({ step: 'done', how: 'at_door' }, `${number} is delivered.`) : setSheet({ ...sheet, ask: 'door' }))}>{delivery.proof ? 'Add another photo at the door' : 'I left it at the door'}</button>
           </div>
         </BottomSheet>
       )}
@@ -156,6 +182,10 @@ function DeliverySteps({ businessId, order, seen, onChanged, onStale, children }
           <button type="button" disabled={busy} data-testid="delivery-slip" className={`${quiet} mb-2`} onClick={() => void step({ step: 'back', why: 'not_left' }, `${number} is back to packed. ${customer} hears that it hasn’t left yet.`)}>It never left the shop. That was a slip.</button>
         </BottomSheet>
       )}
+      {sheet?.ask === 'door' && <DoorSheet businessId={businessId} order={order} rev={sheet.rev} onClose={() => setSheet(null)} onRefused={moved}
+        onSent={(seal) => step({ step: 'done', how: 'at_door', ...(seal ? { seal } : {}) }, `${number} is delivered.`)} />}
+      {sheet?.ask === 'seal' && <SealSheet businessId={businessId} order={order} rev={sheet.rev} onLook={onStale} onClose={() => setSheet(null)} onRefused={moved}
+        onDone={(next) => { setSheet(null); onChanged({ order: next }); toast.success(`${number} is sealed with ${next.delivery?.seal?.number}.`); }} />}
       {sheet?.ask === 'missing' && <LeaveOutSheet businessId={businessId} order={order} onClose={() => setSheet(null)} onStale={onStale}
         onDone={(next, words) => { setSheet(null); onChanged({ order: next }); toast.success(words); }} />}
     </div>
@@ -245,4 +275,18 @@ function WhoSheet({ businessId, order, out, busy, onPick, onClose }: { businessI
   );
 }
 
-export default Object.assign(DeliverySteps, { About });
+/** The photos of one the shop brings: what was packed with its seal, and once it is delivered the door. */
+function Photos({ businessId, order }: { businessId: string; order: QueueOrder }) {
+  const { proof, seal } = order.delivery!;
+  const zone = order.pickup_timezone;
+  const door = proof && order.status === 'completed' ? <DoorPhotoRow proof={proof} zone={zone} testId="ticket-door-photo" load={() => storefrontOrders.getDeliveryPhoto(businessId, order.id)} /> : null;
+  if (!seal && !door) return null;
+  return (
+    <div className="mt-2">
+      {seal && <SealRow seal={seal} stands={seal.stands} zone={zone} testId="ticket-seal" door={door} waits={Boolean(order.refund_ask?.actions.length)} load={() => storefrontOrders.getDeliverySeal(businessId, order.id)} />}
+      {door}
+    </div>
+  );
+}
+
+export default Object.assign(DeliverySteps, { About, Photos });

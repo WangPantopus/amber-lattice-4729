@@ -8,6 +8,7 @@ import type { BuyerOrder, OrderAddress } from '@pantopus/api/endpoints/storefron
 import BottomSheet from '@/components/ui/BottomSheet';
 import { toast } from '@/components/ui/toast-store';
 import { asMyself } from './asMyself';
+import { DoorPhotoRow, SealRow } from './DeliveryPhotos';
 import { orderProblem } from './storeWords';
 import { ORDERS_KEY } from './useOrders';
 
@@ -26,7 +27,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 
  * Where an order goes that the shop brings, for whoever ordered it: read by itself, only here, and gone from this page's memory with it. While it
  * isn't on its way it can be put right here, in the same ZIP code. Below it, what the shop left out.
  */
-export default function DeliveryCard({ order, guest, onChanging }: { order: BuyerOrder; guest: { token: string; proof?: string } | null; /** While somebody types here, the page leaves this card where it is. */ onChanging: (open: boolean) => void }) {
+export default function DeliveryCard({ order, guest, onChanging, onMissing }: { order: BuyerOrder; guest: { token: string; proof?: string } | null; /** While somebody types here, the page leaves this card where it is. */ onChanging: (open: boolean) => void; /** "What was missing?", while that can be said item by item. */ onMissing?: () => void }) {
   const queryClient = useQueryClient();
   const [changing, setOpen] = useState(false);
   const setChanging = (open: boolean) => { setOpen(open); onChanging(open); };
@@ -65,6 +66,13 @@ export default function DeliveryCard({ order, guest, onChanging }: { order: Buye
               <button type="button" onClick={() => setChanging(true)} data-testid="change-address" className="min-h-11 text-left text-sm font-semibold text-violet-700 hover:underline">Change the address or note</button>
             )}
           </div>
+        </div>
+      )}
+      {!over && order.status === 'completed' && (delivery.proof || delivery.seal) && (
+        <div className="mt-4 border-t border-app-border-subtle pt-2">
+          {delivery.proof && <DoorPhotoRow proof={delivery.proof} testId="delivery-door-photo" load={() => asMyself(() => storefrontOrders.getOwnDeliveryPhoto(order.id, guest?.token, guest?.proof))} />}
+          {delivery.seal && <SealRow seal={delivery.seal} testId="delivery-seal-row" load={() => asMyself(() => storefrontOrders.getOwnDeliverySeal(order.id, guest?.token, guest?.proof))} />}
+          {onMissing && <button type="button" onClick={onMissing} data-testid="report-missing" className="min-h-11 text-left text-sm font-semibold text-violet-700 hover:underline">Report something missing</button>}
         </div>
       )}
       {delivery.left_out.length > 0 && (

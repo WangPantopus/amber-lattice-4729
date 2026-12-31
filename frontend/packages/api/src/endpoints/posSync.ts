@@ -8,6 +8,18 @@ import { del, get, patch, post } from '../client';
 
 export type PosProvider = 'square' | 'shopify' | 'stripe_products';
 
+/** Which of the business's own places a register is at. There only where it is asked: Square, for a business with several places. */
+export interface RegisterPlace {
+  question: string;
+  places: { id: string; name: string }[];
+  /** One of `places` (or one that is closed since), 'all' of them, or null: not said yet. */
+  chosen: string | null;
+  /** What the answer means, in words; null while there is a `problem`. */
+  text: string | null;
+  /** The chosen place is closed: its items are sold nowhere until another is chosen. */
+  problem: string | null;
+}
+
 export interface PosConnection {
   provider: PosProvider | (string & {});
   label: string;
@@ -32,6 +44,7 @@ export interface PosConnection {
   last_sync_status?: 'ok' | 'syncing' | 'error' | (string & {}) | null;
   last_sync_error?: string | null;
   connected_at?: string | null;
+  place?: RegisterPlace;
 }
 
 /** The dashboard's line about each connection. */
@@ -40,6 +53,8 @@ export interface PosConnectionSummary {
   status: string | null;
   last_synced_at: string | null;
   synced_items_count: number | null;
+  /** The place this register is at is closed, in words. */
+  place_problem?: string;
 }
 
 /** Square and Shopify answer where to sign in; Stripe Products is read at once and answers what came in. */
@@ -78,6 +93,12 @@ export const updateConnection = (businessId: string, provider: PosProvider | str
   sync_catalog?: boolean;
   sync_inventory?: boolean;
   push_orders?: boolean;
+  /**
+   * One of `place.places`, or 'all'. 409 POS_PLACES_SET (`details`: { count, names, place }) while items of this register are set to
+   * other places: sent again with `replace_places`, the number the shop said yes to, they move.
+   */
+  place_id?: string;
+  replace_places?: number;
 }) => patch<{ connection: PosConnection }>(`${base(businessId)}/${provider}`, data);
 
 /** The items stay, editable here, unless `keep_items` is false. */

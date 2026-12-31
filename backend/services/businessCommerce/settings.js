@@ -10,6 +10,7 @@
  *    finance.manage; pausing the queue needs only orders.manage.
  *  - The alert phone is never logged.
  *  - Pickup at a chosen later time (Phase C1) is the business's own choice: five keys, off until it turns it on.
+ *  - A location can have its own words for where to come and where to park: one key, `location_words`, read and checked in placeWords.js.
  *  - Its own delivery is one key, `delivery`, read and checked in delivery.js. Only the team's settings screen gets it.
  */
 
@@ -18,6 +19,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const shared = require('../businessMoney/shared');
 const delivery = require('./delivery');
+const placeWords = require('./placeWords');
 const { validTimezone } = require('../../utils/timezone');
 
 const DEFAULTS = Object.freeze({
@@ -80,6 +82,7 @@ function resolve(raw) {
     pickup_instructions: words('pickup_instructions'),
     car_side_enabled: bool('car_side_enabled') && words('car_side_instructions') !== null,
     car_side_instructions: words('car_side_instructions'),
+    location_words: placeWords.read(stored.location_words),
     pause_orders_until: until,
     auto_accept_prepaid: bool('auto_accept_prepaid'),
     sms_alert_enabled: bool('sms_alert_enabled'),
@@ -158,6 +161,8 @@ function teamView(settings, { payoutReady, perms = {} }) {
     can_edit_money: Boolean(perms.manage && perms.money),
     can_pause: Boolean(perms.pause || perms.manage),
   };
+  // By location id; orderableItems.withCounts makes the list of locations of it.
+  out.location_words = settings.location_words;
   if (settings.table_requests_off !== null) out.table_requests_off = settings.table_requests_off;
   if (perms.manage) out.sms_alert_phone_e164 = settings.sms_alert_phone_e164;
   return out;
@@ -166,8 +171,13 @@ function teamView(settings, { payoutReady, perms = {} }) {
 /** Whether this business takes card orders, which is what a gift card pays for: a pause or a closed door aside. `read`: read's answer. */
 const takesCardOrders = ({ settings, profile, payoutReady }) => Boolean(profile?.is_published && settings.ordering_enabled && settings.prepaid_enabled && payoutReady);
 
-/** The public page's `commerce` object (wire contract 3.1). `openNow`: the pickup location's hours say open (or unknown). */
-function publicView(settings, { payoutReady, openNow = true }) {
+/**
+ * The public page's `commerce` object (wire contract 3.1). `openNow`: the pickup location's hours say open (or unknown). `locationId`: which one that
+ * is, and `locations`: the ids of all it has. Where one has words of its own, `location_words` says them for each.
+ */
+function publicView(settings, { payoutReady, openNow = true, locationId = null, locations = [] }) {
+  const { whereToPark } = require('./carSide');
+  const wordsAt = (id) => ({ pickup_instructions: placeWords.at(settings, id).pickup_instructions, car_side_instructions: whereToPark(settings, id) });
   const paused = pausedUntil(settings);
   const prepaid = settings.prepaid_enabled && Boolean(payoutReady);
   const pickup = settings.pay_at_pickup_enabled;
@@ -181,9 +191,9 @@ function publicView(settings, { payoutReady, openNow = true }) {
     pay_at_pickup_cap_text: shared.money(settings.pay_at_pickup_cap_cents),
     default_prep_minutes: settings.default_prep_minutes,
     tax_rate_bps: settings.tax_rate_bps,
-    pickup_instructions: settings.pickup_instructions,
-    // Where to park, only while the shop brings orders out.
-    car_side_instructions: require('./carSide').whereToPark(settings),
+    // Where to come, and where to park only while the shop brings orders out.
+    ...wordsAt(locationId),
+    ...(locations.some((id) => settings.location_words[id]) ? { location_words: locations.map((id) => ({ location_id: id, ...wordsAt(id) })) } : {}),
     // Until when an order can be called off is something to know before ordering.
     accepts_at_once: prepaid && settings.auto_accept_prepaid,
     ...scheduleView(settings),
@@ -211,6 +221,7 @@ const CHECKS = {
   slot_interval_minutes: (v) => SLOT_INTERVALS.includes(v) || 'Pickup times can be 15, 30 or 60 minutes apart.',
   max_orders_per_slot: (v) => v === null || wholeIn(v, 1, 100) || 'Orders for one pickup time can be 1 to 100, or no limit.',
   delivery: (v) => delivery.check(v),
+  location_words: (v) => placeWords.check(v, CHECKS),
   pause_minutes: (v) => [0, 30, 60, 'rest_of_day'].includes(v) || 'Pause for 30 minutes, an hour or the rest of the day.',
 };
 
@@ -225,17 +236,18 @@ function pauseEnd(pauseMinutes, timeZone, nowMs = Date.now()) {
 }
 
 /**
- * Writes only the keys a change touched, those within `delivery` too, and only over what was just read: of two changes at once both stand.
+ * Writes only the keys a change touched, those within `delivery` and `location_words` too, and only over what was just read: of two changes at once both stand.
  * Answers the whole object as it is stored now.
  */
-async function merge(businessUserId, deliveryChange, values) {
+async function merge(businessUserId, deliveryChange, wordsChange, values) {
   for (let attempt = 0; attempt < 6; attempt += 1) {
     const { data: now, error: readError } = await supabaseAdmin.from('BusinessProfile').select('commerce_settings, updated_at')
       .eq('business_user_id', businessUserId).maybeSingle();
     if (readError || !now) break;
     const stored = now.commerce_settings && typeof now.commerce_settings === 'object' ? now.commerce_settings : {};
     if (attempt && deliveryChange) await delivery.mayStand(businessUserId, stored, deliveryChange);
-    const after = { ...stored, ...values, ...(deliveryChange ? { delivery: delivery.merged(stored, deliveryChange) } : {}) };
+    const after = { ...stored, ...values, ...(deliveryChange ? { delivery: delivery.merged(stored, deliveryChange) } : {}),
+      ...(wordsChange ? { location_words: placeWords.merged(stored.location_words, wordsChange) } : {}) };
     const { data: written, error } = await supabaseAdmin.from('BusinessProfile').update({ commerce_settings: after })
       .eq('business_user_id', businessUserId).eq('updated_at', now.updated_at).select('business_user_id');
     if (error) break;
@@ -254,7 +266,7 @@ async function patch(businessUserId, body, perms) {
   for (const key of keys) {
     if (!CHECKS[key]) throw invalid(key, "That setting can't be changed here.");
     const ok = CHECKS[key](body[key]);
-    if (ok !== true) throw invalid(key, ok);
+    if (ok !== true) throw invalid(key === 'location_words' ? placeWords.wrongField(body[key], CHECKS) : key, ok);
   }
   const pauseOnly = keys.length === 1 && keys[0] === 'pause_minutes';
   const notAllowed = (field) => fail(403, 'not_allowed', "Your role on this business's team doesn't allow that.", { field });
@@ -268,14 +280,14 @@ async function patch(businessUserId, body, perms) {
   if (!profile) throw fail(404, 'NOT_FOUND', 'Not found');
   const next = { ...before };
   for (const key of keys) {
-    if (key === 'pause_minutes' || key === 'delivery') continue;
+    if (['pause_minutes', 'delivery', 'location_words'].includes(key)) continue;
     next[key] = ['pickup_instructions', 'car_side_instructions'].includes(key) && typeof body[key] === 'string' ? (body[key].trim() || null) : body[key];
   }
   if (keys.includes('pause_minutes')) {
     next.pause_orders_until = pauseEnd(body.pause_minutes, await shared.businessTimeZone(businessUserId));
   }
   // Turning requests for tables off has nothing to do with how orders are paid or announced.
-  const orders = keys.some((key) => !['table_requests_off', 'delivery'].includes(key));
+  const orders = keys.some((key) => !['table_requests_off', 'delivery', 'location_words'].includes(key));
   if (orders && next.sms_alert_enabled && !next.sms_alert_phone_e164) {
     throw invalid(keys.includes('sms_alert_phone_e164') ? 'sms_alert_phone_e164' : 'sms_alert_enabled', 'Add the phone number to text first.');
   }
@@ -297,11 +309,19 @@ async function patch(businessUserId, body, perms) {
       'Let people order more days ahead than the notice you need, or no pickup time is left to choose.');
   }
   if (keys.includes('delivery')) await delivery.mayStand(businessUserId, profile.commerce_settings, body.delivery);
+  if (keys.includes('location_words')) {
+    // One that was closed meanwhile takes no words any more.
+    if (!(await placeWords.areOpen(businessUserId, Object.keys(body.location_words), before.location_words))) throw invalid('location_words', "One of those locations isn't open any more. Open the settings again.");
+    const words = placeWords.merged(before.location_words, body.location_words);
+    if (!isDeepStrictEqual(words, before.location_words)) next.location_words = words;
+  }
   const changed = Object.keys(next).filter((key) => next[key] !== before[key]);
   if (keys.includes('delivery') && !isDeepStrictEqual(delivery.merged(profile.commerce_settings, body.delivery), profile.commerce_settings?.delivery)) changed.push('delivery');
   let after = profile.commerce_settings;
-  if (changed.length) after = await merge(businessUserId, body.delivery, Object.fromEntries(changed.filter((key) => key !== 'delivery').map((key) => [key, next[key]])));
-  return { settings: next, payoutReady, changed, stored: after };
+  if (changed.length) after = await merge(businessUserId, body.delivery, changed.includes('location_words') ? body.location_words : null,
+    Object.fromEntries(changed.filter((key) => !['delivery', 'location_words'].includes(key)).map((key) => [key, next[key]])));
+  // As it is kept now, with what somebody else saved in the same moment.
+  return { settings: changed.length ? resolve(after) : next, payoutReady, changed, stored: after };
 }
 
 module.exports = {
