@@ -161,10 +161,12 @@ class CrewDayReports
         init {
             scope.launch {
                 // Whoever signs in: what others left goes at once, with or without a connection.
-                combine(network.isOnline, auth.state) { online, _ -> account() to online }
+                combine(network.isOnline, auth.state) { online, _ -> Triple(account(), online, sessionOver()) }
                     .distinctUntilChanged()
-                    .collect { (me, online) ->
+                    .collect { (me, online, over) ->
                         when {
+                            // However it ended, the homes of a route go. What the person wrote has its own rule ([sessionEnded]).
+                            over -> ahead.leave()
                             me == null -> Unit
                             online -> resume()
                             else -> load()
@@ -174,6 +176,12 @@ class CrewDayReports
         }
 
         private fun account(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.takeIf { it !== leaving }?.user?.id
+
+        /** Nobody is signed in, and that is certain: not only that the app hasn't looked yet. */
+        private fun sessionOver(): Boolean {
+            val now = auth.state.value
+            return now != AuthRepository.State.Unknown && now !is AuthRepository.State.SignedIn
+        }
 
         /** Reads what this phone kept for the signed-in person, once. */
         suspend fun load() {
@@ -407,6 +415,8 @@ class CrewDayReports
             withContext(Dispatchers.IO) { store.sweep() }
             val stops = withContext(Dispatchers.IO) { halts.sweep() }
             resume()
+            // A session that ended while none of this was running: the job finds it.
+            if (sessionOver()) ahead.leave()
             val homes = ahead.sweep(account())
             return stops || homes || withContext(Dispatchers.IO) { store.hasAny() }
         }
