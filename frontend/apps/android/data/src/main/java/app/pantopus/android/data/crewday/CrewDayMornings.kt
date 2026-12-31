@@ -49,6 +49,8 @@ data class CrewDayMorningHome(
     val service: String? = null,
     /** What was agreed beyond that, by key: `add_ons`, `extra_work`. */
     val more: List<String> = emptyList(),
+    /** Its place on the route when the list of stops was read: only a name. */
+    val n: Int? = null,
     /** Its worker opened it or its day with a signal. Else the phone knows it from the list of stops alone. */
     val opened: Boolean = true,
     /** The server's own time by which nothing of it is on the phone; null from a server that names none. */

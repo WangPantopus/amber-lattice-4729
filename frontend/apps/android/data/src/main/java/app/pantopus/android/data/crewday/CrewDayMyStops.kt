@@ -64,6 +64,7 @@ private fun CrewDayMyStopDto.kept(
         skipped = state == "skipped",
         service = work.firstOrNull(),
         more = work.drop(1),
+        n = n,
         opened = opened,
         goneAt = goneAt,
     ).takeUnless { it.isGone(now) }

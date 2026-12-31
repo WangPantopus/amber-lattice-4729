@@ -109,8 +109,9 @@ class CrewDayWithoutSignalViewModel
 
         /** By the codes alone there is only the kind of work to tick, in the app's own words; without one the worker writes what was done. */
         suspend fun beginReport(home: CrewDayMorningHome) {
-            val work = if (home.isByCodes(Instant.now())) listOfNotNull(crewDayWork(home.service)) else home.agreed
-            reports.begin(home.home(), home.businessId, work)
+            val byCodes = home.isByCodes(Instant.now())
+            val work = if (byCodes) listOfNotNull(crewDayWork(home.service)) else home.agreed
+            reports.begin(home.home(), home.businessId, work, byCodes)
         }
     }
 
@@ -238,7 +239,7 @@ private fun HomeSteps(
     onStop: () -> Unit,
     onReport: (() -> Unit)?,
 ) {
-    val which = listOfNotNull(home.label, home.details, "yesterday".takeIf { late })
+    val which = listOfNotNull(home.n?.takeIf { home.opened }?.let { "Stop $it" }, home.label, home.details, "yesterday".takeIf { late })
     CrewDayHeading(which.filter(String::isNotBlank).joinToString(", "), style = smallBold)
     if (late || !home.opened) (listOfNotNull(crewDayWork(home.service)) + crewDayMore(home.more)).forEach { CrewDayQuiet(it) }
     if (!late) {

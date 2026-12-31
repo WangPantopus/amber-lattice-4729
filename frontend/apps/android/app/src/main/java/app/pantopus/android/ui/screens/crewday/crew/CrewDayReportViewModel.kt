@@ -116,6 +116,7 @@ class CrewDayReportViewModel
 
         init {
             load()
+            viewModelScope.launch { everyHalfMinute().collect { reports.dayEnded() } }
         }
 
         fun load() {
