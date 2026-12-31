@@ -11,6 +11,7 @@ const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../servic
 const { PANTOPUS_VERIFIED_STATUSES } = require('../utils/businessConstants');
 const { publicHours } = require('../services/scheduling/businessHours');
 const { readByIds } = require('../services/businessMoney/shared');
+const { pickupAt } = require('../services/businessCommerce/soldAt');
 const { trustFor } = require('../services/businessClaim/trust');
 const { text } = require('./sanitize');
 const { toolError } = require('./results');
@@ -70,7 +71,7 @@ async function locationRows(locationIds) {
 }
 
 /**
- * A business's main location with its hours: { row, shown, hours, special } where `shown` carries `is_open_now`.
+ * A business's main location, or the one place its orders are picked up at where that is somebody's home (soldAt.pickupAt), with its hours: { row, shown, hours, special } where `shown` carries `is_open_now`.
  * `row` is the stored row (for publicAddress); null when the business has no active location. `itemIds`: a bag's items; where the
  * main location doesn't sell all of them and another does, that one. `several`: whether it has more than one.
  */
@@ -82,7 +83,7 @@ async function mainLocation(businessUserId, primaryLocationId = null, itemIds = 
   ]);
   if (error || unread) throw new Error((error || unread).message);
   const rows = data || [];
-  const main = rows.find((l) => l.id === primaryLocationId) || rows.find((l) => l.is_primary) || rows[0] || null;
+  const main = pickupAt(rows, primaryLocationId);
   const sellsAll = (row) => (items || []).every(({ available_at_location_ids: at }) => !at?.length || at.includes(row.id));
   const row = main && !sellsAll(main) ? rows.find(sellsAll) || main : main;
   if (!row) return { row: null, shown: null, hours: [], special: [] };
