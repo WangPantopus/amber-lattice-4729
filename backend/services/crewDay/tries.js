@@ -30,7 +30,10 @@ const nowIso = () => new Date().toISOString();
 
 const KIND = 'card_try';
 /** The taps that take a number, each the last part of its address. The home's page lists them. */
-const WAYS = ['pay', 'looks-good', 'problem-answer', 'extra-answer', 'card', 'card-check'];
+const WAYS = ['pay', 'looks-good', 'problem-answer', 'extra-answer', 'card', 'card-check', 'new-date', 'ask-answer'];
+// A yes to a date, picked from the crew's or named by the crew. It can hold the card at once. A no, asking for a date and taking that back take no number.
+const DATES = ['new-date', 'ask-answer'];
+const hoursOf = (b) => [b.service_date, b.window_start, b.window_end].join(' ');
 /** Those whose screen sends neither the sum nor the card: the number is bound to both as they are when it arrives. */
 const UNSAID = ['looks-good', 'card-check'];
 /** What the page lists. Nothing while servers from before this may still run beside this one: they would do such a tap without writing its number down (./switches.js). */
@@ -107,8 +110,11 @@ const pending = (b, id = null, now = Date.now()) => Boolean(money().claimLive(b.
 
 /** What the visit itself says: paid, held since this tap, or moved by it. Null when it says none of these. */
 function seen(b, { try_id: id, before, extra_id: extraId, way }) {
-  // It moved to another day: with its hold there, or its card comes later or stays as it was. While that card is being asked, nobody knows.
-  if (way === 'instead') return String(b.crew_day_id) === String(before.crew_day_id) ? null : b.hold_state === 'placed' ? 'held' : pending(b, id) ? null : 'done';
+  // It moved, to another day of the crew or to another date: with its hold there, or its card comes later or stays as it was. While that card is being asked, nobody knows.
+  if (way === 'instead' || DATES.includes(way)) {
+    const moved = way === 'instead' ? String(b.crew_day_id) !== String(before.crew_day_id) : way === 'new-date' ? before.status === 'new_dates' && rules.ON_ROUTE.includes(b.status) : hoursOf(b) !== hoursOf(before);
+    return !moved ? null : b.hold_state === 'placed' ? 'held' : pending(b, id) ? null : 'done';
+  }
   if (['paid', 'refunded'].includes(b.status)) return ['paid', 'refunded'].includes(before.status) ? null : 'paid';
   const newHold = b.hold_state === 'placed' && (b.invoice_id !== before.invoice_id || before.hold_state !== 'placed');
   if (['card', 'card-check'].includes(way) && newHold && rules.ON_ROUTE.includes(b.status)) return 'held';
@@ -256,7 +262,7 @@ async function run(way, { bookingId, who, body }, act) {
   const { booking } = await require('./bookings').householdBooking(bookingId, who);
   const asked = digest(way, said);
   const line = { try_id: id, state: 'new', way, asked, at: nowIso(), price_cents: booking.price_cents, quote_no: booking.quote_no, payment_method_id: booking.payment_method_id, extra_id: way === 'extra-answer' ? booking.extra?.id || null : null,
-    before: { crew_day_id: booking.crew_day_id, status: booking.status, hold_state: booking.hold_state, invoice_id: booking.invoice_id, hold_attempts: booking.hold_attempts || 0, charge_attempts: booking.charge_attempts || 0 } };
+    before: { crew_day_id: booking.crew_day_id, service_date: booking.service_date, window_start: booking.window_start, window_end: booking.window_end, status: booking.status, hold_state: booking.hold_state, invoice_id: booking.invoice_id, hold_attempts: booking.hold_attempts || 0, charge_attempts: booking.charge_attempts || 0 } };
   if (!await insert(booking, who, line)) return repeated(booking, await read(booking.id, id), asked);
   const note = { id, at: line.at };
   if (!await noted(booking.id, note)) {
