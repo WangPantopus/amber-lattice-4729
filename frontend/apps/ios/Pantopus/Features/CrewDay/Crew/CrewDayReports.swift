@@ -7,7 +7,7 @@
 //  app is opened again, or on the worker's tap. Until the server answers, nobody was told and the household's time to look
 //  hasn't started; every screen says so. It lies in files no backup holds, under the account that made it, and goes when it
 //  was sent, when the worker removes it, on signing out, when the session was ended for safety, and when someone else signs in
-//  here. A session that only ran out leaves it for the same person.
+//  here. A session that only ran out leaves it for the same person; the kept homes go with every session.
 //
 
 import Foundation
@@ -34,7 +34,7 @@ final class CrewDayReports {
     let stops = CrewDayStops()
 
     /// The manager's number of a day, by its reader and day, as it was last read: a stop can outlive its kept route.
-    private var managers: [String: CrewDayPhoneDTO] = [:]
+    private(set) var managers: [String: CrewDayPhoneDTO] = [:]
 
     /// Stops whose address the server opens no more, with what they are called instead. A form that is open still has the old one.
     @ObservationIgnored private var closed: [String: String] = [:]
@@ -235,7 +235,7 @@ final class CrewDayReports {
         }
     }
 
-    /// Its form is open: nothing of it goes while its worker changes it.
+    /// Its form is open: nothing goes while it changes.
     func startChanging(_ homeId: String, dayId: String) {
         changing[homeId] = dayId
     }
@@ -355,13 +355,17 @@ final class CrewDayReports {
     private func settle() {
         switch AuthManager.shared.state {
         case let .signedIn(user): stay { $0 == user.id }
-        case .signedOut: if leavesNothing { stay { _ in false } }
+        case .signedOut:
+            // Homes kept for a morning without signal go with every session, also one that only ran out.
+            managers = [:]
+            keepRoutes([])
+            if leavesNothing { stay { _ in false } }
         case .unknown, .resumable: break
         }
         sendWaiting()
     }
 
-    /// Only a session that ran out keeps the work, for the same person. Signing out, deleting the account and every end for
+    /// Only a session that ran out keeps what the worker wrote, for the same person. Signing out, deleting the account and every end for
     /// safety's sake take it with them: somebody else may hold this device.
     private var leavesNothing: Bool {
         if AuthManager.shared.didSignOutDeliberately { return true }
@@ -402,17 +406,6 @@ extension CrewDayReports {
             routes[at].manager = nil
         }
         CrewDayReportFiles.write(routes)
-    }
-
-    /// Whom the signed-in worker calls about this day; without a day, only where today's routes all name the same number.
-    func manager(of dayId: String?) -> CrewDayPhoneDTO? {
-        guard let account else { return nil }
-        let mine = routes.filter { $0.account == account }
-        guard let dayId else {
-            let numbers = Set(mine.map(\.manager))
-            return numbers.count == 1 ? numbers.first.flatMap(\.self) : nil
-        }
-        return managers["\(account) \(dayId)"] ?? mine.first { $0.dayId == dayId }?.manager
     }
 
     /// What was just read of a day, for later without signal. A day that isn't today's, or isn't theirs any more, leaves none.

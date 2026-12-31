@@ -8,6 +8,17 @@
 import Foundation
 
 extension CrewDayReports {
+    /// Whom the signed-in worker calls about this day; without a day, only where today's routes all name the same number.
+    func manager(of dayId: String?) -> CrewDayPhoneDTO? {
+        guard let account else { return nil }
+        let mine = routes.filter { $0.account == account }
+        guard let dayId else {
+            let numbers = Set(mine.map(\.manager))
+            return numbers.count == 1 ? numbers.first.flatMap(\.self) : nil
+        }
+        return managers["\(account) \(dayId)"] ?? mine.first { $0.dayId == dayId }?.manager
+    }
+
     /// The server says that this home isn't theirs any more, or that its visit went elsewhere: nothing of it stays among the kept.
     func lost(home homeId: String) {
         closeAddresses(ofHome: homeId)
