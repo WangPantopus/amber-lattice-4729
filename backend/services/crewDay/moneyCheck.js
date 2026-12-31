@@ -163,7 +163,7 @@ function compare(mine, bank, now, from = taxFrom(process.env, now), firstSeen = 
   });
   const cards = onCards(mine, bank ? byIntent : null, now);
   const holds = bank ? { ...cards, found: holdCheck.markBank(cards.found, onCards(mine, null, now).found) } : cards;
-  const openOf = mine.payments.reduce((map, p) => map.set(String(p.payee_id), (map.get(String(p.payee_id)) || 0) + p.amount_total - (p.refunded_amount || 0)), new Map());
+  const openOf = mine.payments.reduce((map, p) => map.set(String(p.payee_id), (map.get(String(p.payee_id)) || 0) + Math.max(0, reconcile.real(p.amount_total) - (p.refunded_amount || 0))), new Map());
   const crews = payees.map((id) => reconcile.crew({ business_user_id: id, balance: balanceOf.get(id) || 0, transactions: wallets.get(id).rows, payouts: payouts.get(id) || [], account_known: accountOf.has(id), open_cents: openOf.get(id) || 0, now, first_seen: firstSeen,
     ...(bank && accountOf.has(id) ? { transfers: bank.transfers.filter((t) => t.account_id === accountOf.get(id)), bank_payouts: bank.payouts.filter((p) => p.account_id === accountOf.get(id)) } : {}) }));
   const ourIntents = new Set(mine.payments.map((p) => p.stripe_payment_intent_id));

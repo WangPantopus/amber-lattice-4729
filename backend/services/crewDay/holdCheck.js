@@ -12,7 +12,7 @@
  *  - We never ask a card again by ourselves (the owner of payments, December 30): the home confirms.
  */
 
-const { finder, at, m, sum, newest } = require('./reconcile');
+const { finder, at, real, m, sum, newest } = require('./reconcile');
 
 const DAY = 24 * 60 * 60 * 1000;
 /** Our own record says that the money was taken. */
@@ -40,15 +40,16 @@ const inOrder = (rows, of) => [...rows].sort((a, b) => (of(a) < of(b) ? -1 : of(
  */
 function standOf(p, bank, leaves = false) {
   const nothing = { held: 0, moving: 0, taken: 0, not_known: 0 };
-  if (took(p)) return { ...nothing, taken: Math.max(0, p.amount_total - (p.refunded_amount || 0)) };
+  const total = real(p.amount_total);
+  if (took(p)) return { ...nothing, taken: Math.max(0, total - (p.refunded_amount || 0)) };
   const asked = leaves || ['authorized', 'capture_pending'].includes(p.payment_status);
-  if (bank === undefined) return { ...nothing, [p.payment_status === 'capture_pending' ? 'moving' : 'held']: asked ? p.amount_total : 0 };
+  if (bank === undefined) return { ...nothing, [p.payment_status === 'capture_pending' ? 'moving' : 'held']: asked ? total : 0 };
   const state = bank?.intent_status || (bank?.captured > 0 ? 'succeeded' : null);
-  if (!state) return { ...nothing, not_known: asked ? p.amount_total : 0 };
+  if (!state) return { ...nothing, not_known: asked ? total : 0 };
   const taken = netOf(bank);
-  if (state === 'processing') return { ...nothing, moving: whole(bank.amount) ? bank.amount : p.amount_total };
+  if (state === 'processing') return { ...nothing, moving: whole(bank.amount) ? bank.amount : total };
   if (state !== 'requires_capture') return { ...nothing, taken };
-  return whole(bank.capturable) ? { ...nothing, taken, held: bank.capturable } : { ...nothing, taken, not_known: Math.max(0, p.amount_total - (bank.captured || 0)) };
+  return whole(bank.capturable) ? { ...nothing, taken, held: bank.capturable } : { ...nothing, taken, not_known: Math.max(0, total - (bank.captured || 0)) };
 }
 
 /**
