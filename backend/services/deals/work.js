@@ -191,7 +191,7 @@ function matchView(item, terms, now) {
     gig_id: gig.id, title: gig.title, fit: item.fit,
     when_line: [words.taskWhen(gig, item.zone, now), length].filter(Boolean).join(', '),
     price_line: priced ? `They pay ${words.dollars(Number(gig.price) * 100)}` : 'You name the price',
-    pay_line: item.perHour != null ? `About $${Math.floor(item.perHour / 100)} an hour after travel`
+    pay_line: item.perHour != null ? `About $${Math.floor(item.perHour / 100)} an hour ${takeHome.travelText(terms.trip_minutes, item.sums.travel)}`
       : item.least ? `${words.dollars(item.least)} or more reaches your ${words.dollars(terms.min_net_cents_per_hour)} an hour` : null,
     place_line: `${item.miles} mi`,
     why: item.why || null,
