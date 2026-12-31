@@ -121,6 +121,11 @@ private struct CrewDayOfferCard: View {
         offer.status == "expired"
     }
 
+    /// This home has its visit on that day: what it costs stands on the visit's own page, and may be another sum than the list's.
+    private var isReserved: Bool {
+        offer.openDay?.bookingId != nil
+    }
+
     private var name: String {
         offer.crew?.name ?? "this crew"
     }
@@ -136,7 +141,7 @@ private struct CrewDayOfferCard: View {
                 CrewDayChip(text: isPooled ? "Works for other homes too" : recommended, tone: "info")
             }
             if isEnded { CrewDayChip(text: "This offer has ended", tone: "neutral") }
-            if isPooled { CrewDayPriceForMe(offer: offer) }
+            if isPooled, !isReserved { CrewDayPriceForMe(offer: offer) }
             CrewDayWhen(text: "\(offer.dateText), \(offer.windowText)", isOff: isEnded)
             CrewDayRows(rows: rows)
             if let ends = offer.expiresText, offer.status == "pending" { CrewDayQuietLine(icon: .clock, text: ends) }
@@ -166,10 +171,11 @@ private struct CrewDayOfferCard: View {
 
     /// The same lines in the same order on every offer, so they can be compared.
     private var rows: [CrewDayRows.Row] {
-        var rows = (offer.priceOptions + offer.addOns.map(extra)).map { price in
+        let prices = isReserved ? [] : offer.priceOptions + offer.addOns.map(extra)
+        var rows = prices.map { price in
             CrewDayRows.Row(label: price.label, value: price.priceCents.map(CrewDayMoney.text) ?? "Private price", isStrong: false)
         }
-        if offer.priceOptions.contains(where: { $0.priceCents != nil }) {
+        if !isReserved, offer.priceOptions.contains(where: { $0.priceCents != nil }) {
             rows.append(.init(label: "Tax", value: tax))
         }
         rows.append(.init(label: "Needs", value: offer.needsText))
