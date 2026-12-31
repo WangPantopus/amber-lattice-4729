@@ -21,6 +21,7 @@ import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.time.Duration
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -45,12 +46,20 @@ data class CrewDayMorningHome(
 ) {
     fun isOpen(now: Instant): Boolean = !now.isBefore(instant(onDay.from) ?: Instant.MAX) && !isOver(now)
 
-    fun isOver(now: Instant): Boolean = !now.isBefore(instant(onDay.until) ?: Instant.MIN)
+    /** Its day is over. Work finished then can still be reported: the server takes it as a late report. */
+    fun isLate(now: Instant): Boolean = !now.isBefore(instant(onDay.until) ?: Instant.MIN)
+
+    /** A day after its own: somebody who came home without signal has had the time to write it down. */
+    fun isOver(now: Instant): Boolean = !now.isBefore(instant(onDay.until)?.plus(LATE) ?: Instant.MIN)
 
     /** As much of the home as a stop or a report begins with. */
     fun home() = CrewDayHomeDto(id = homeId, label = label, details = details, managerPhone = manager)
 
     private fun instant(at: String): Instant? = runCatching { Instant.parse(at) }.getOrNull()
+
+    private companion object {
+        val LATE: Duration = Duration.ofDays(1)
+    }
 }
 
 /** One person's, in one file. */

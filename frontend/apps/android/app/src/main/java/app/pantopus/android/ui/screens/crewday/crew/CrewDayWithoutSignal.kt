@@ -55,7 +55,13 @@ internal fun CrewDayHomeDto.morning(
 ): CrewDayMorningHome? =
     onDay?.let { CrewDayMorningHome(id, businessId, dayId, label, details, agreed, startedText != null, it, managerPhone) }
 
-/** What this phone kept of today's homes. It decides nothing: the server checks everything when it arrives. */
+/** A kept home, and whether its day is over: then work is no longer stopped there, only reported. */
+data class CrewDayKeptHome(
+    val home: CrewDayMorningHome,
+    val late: Boolean,
+)
+
+/** What this phone kept of today's homes, and of yesterday's that nobody reported. It decides nothing: the server checks everything when it arrives. */
 @HiltViewModel
 class CrewDayWithoutSignalViewModel
     @Inject
@@ -70,10 +76,13 @@ class CrewDayWithoutSignalViewModel
                 }
             }
 
-        /** Homes whose day it is, without those a stop or a report of this phone's already stands for. */
-        val homes: Flow<List<CrewDayMorningHome>> =
+        /** Without those a stop or a report of this phone's already stands for. */
+        val homes: Flow<List<CrewDayKeptHome>> =
             combine(reports.mornings, reports.stops, reports.reports, clock) { kept, stops, written, now ->
-                kept.filter { it.isOpen(now) && it.homeId !in stops && written[it.homeId]?.isEmpty != false }
+                kept
+                    .filter { it.isOpen(now) && it.homeId !in stops && written[it.homeId]?.isEmpty != false }
+                    .map { CrewDayKeptHome(it, it.isLate(now)) }
+                    .filter { !it.late || it.home.onDay.report }
             }
 
         init {
@@ -129,7 +138,7 @@ internal fun CrewDayWithoutSignal(
     val kept by viewModel.homes.collectAsStateWithLifecycle(emptyList())
     var stopping by rememberSaveable { mutableStateOf<String?>(null) }
     // A sheet that is open stays, also when signal comes back under it.
-    kept.firstOrNull { it.homeId == stopping }?.let { home ->
+    kept.firstOrNull { it.home.homeId == stopping }?.home?.let { home ->
         CrewPane {
             StopSheet(
                 home.label,
@@ -144,22 +153,20 @@ internal fun CrewDayWithoutSignal(
             )
         }
     }
-    val homes = kept.filter(isHere)
+    val homes = kept.filter { isHere(it.home) }
     if (!unread || homes.isEmpty()) return
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    CrewDayCard(title = "Something wrong?", modifier = modifier.testTag("crewDay.withoutSignal")) {
-        CrewDayQuiet("If anyone is hurt or in danger, call 911 first.")
-        CrewDayButton(
-            "Call 911",
-            context::dial911,
-            Modifier.testTag("crewDay.withoutSignal.911"),
-            CrewDayButtonStyle.Secondary,
-            PantopusIcon.Phone,
-        )
-        homes.forEach { home ->
+    // Once all of them are yesterday's, nobody is at work there any more.
+    val working = homes.any { !it.late }
+    CrewDayCard(
+        title = if (working) "Something wrong?" else "Finished work yesterday?",
+        modifier = modifier.testTag("crewDay.withoutSignal"),
+    ) {
+        if (working) DangerFirst()
+        homes.forEach { (home, late) ->
             HomeSteps(
                 home,
+                late,
                 onStop = { stopping = home.homeId },
                 onReport =
                     onReport?.takeIf { home.onDay.report }?.let { open ->
@@ -177,7 +184,7 @@ internal fun CrewDayWithoutSignal(
                 "checked then.",
         )
         onOpenDay?.let { open ->
-            homes.distinctBy { it.dayId }.filter { it.dayId.isNotEmpty() }.forEach { home ->
+            homes.map { it.home }.distinctBy { it.dayId }.filter { it.dayId.isNotEmpty() }.forEach { home ->
                 CrewDayButton(
                     "Finished? Open the day",
                     { open(home) },
@@ -190,21 +197,42 @@ internal fun CrewDayWithoutSignal(
 }
 
 @Composable
+private fun DangerFirst() {
+    CrewDayQuiet("If anyone is hurt or in danger, call 911 first.")
+    CrewDayButton(
+        "Call 911",
+        LocalContext.current::dial911,
+        Modifier.testTag("crewDay.withoutSignal.911"),
+        CrewDayButtonStyle.Secondary,
+        PantopusIcon.Phone,
+    )
+}
+
+@Composable
 private fun HomeSteps(
     home: CrewDayMorningHome,
+    late: Boolean,
     onStop: () -> Unit,
     onReport: (() -> Unit)?,
 ) {
-    CrewDayHeading(listOfNotNull(home.label, home.details).filter(String::isNotBlank).joinToString(", "), style = smallBold)
-    CrewDayButton(
-        if (home.started) "Stop work" else "Report a problem",
-        onStop,
-        Modifier.testTag("crewDay.withoutSignal.stop"),
-        CrewDayButtonStyle.Stop,
-        PantopusIcon.TriangleAlert,
-    )
+    val which = listOfNotNull(home.label, home.details, "yesterday".takeIf { late })
+    CrewDayHeading(which.filter(String::isNotBlank).joinToString(", "), style = smallBold)
+    if (!late) {
+        CrewDayButton(
+            if (home.started) "Stop work" else "Report a problem",
+            onStop,
+            Modifier.testTag("crewDay.withoutSignal.stop"),
+            CrewDayButtonStyle.Stop,
+            PantopusIcon.TriangleAlert,
+        )
+    }
     onReport?.let {
-        CrewDayButton("Report finished work", { it() }, Modifier.testTag("crewDay.withoutSignal.report"), CrewDayButtonStyle.Secondary)
+        CrewDayButton(
+            if (late) "Send a late report" else "Report finished work",
+            { it() },
+            Modifier.testTag("crewDay.withoutSignal.report"),
+            CrewDayButtonStyle.Secondary,
+        )
     }
 }
 
