@@ -80,11 +80,10 @@ final class CrewDayFormModel {
         var addOns: [CrewDayPriceInput] = []
         /// To the homes, with an offer.
         var note = ""
+        /// Which team goes and what it brings; nil until picked, and for all the team has.
+        var teamId: String?
+        var equipment: [String]?
     }
-
-    static let reach: [(value: Int, words: String)] = [
-        (200, "Just this street"), (400, "A few blocks"), (800, "About half a mile")
-    ]
 
     let businessId: String
     let start: CrewDayStart
@@ -92,6 +91,8 @@ final class CrewDayFormModel {
     let editing: String?
     private(set) var phase = CrewDayPhase<CrewDayListDTO>.loading
     private(set) var saved: CrewDayDetailDTO?
+    /// The business's teams, where it runs several routes (`CrewDayFormTeam`).
+    var teams: CrewDayTeamsDTO?
     var draft = Draft()
     private(set) var original = Draft()
     /// Its other jobs on the date, and what may be on it (`CrewDayFormDates`).
@@ -170,6 +171,7 @@ final class CrewDayFormModel {
             } else {
                 begin(list)
             }
+            await readTeams(list)
             phase = .loaded(list)
             fillPlaces()
             original = draft
@@ -304,7 +306,7 @@ final class CrewDayFormModel {
         }
         if draft.date == nil { return "Pick the date." }
         if draft.hasRainDate, draft.rainDate == nil { return "Pick the rain date, or turn it off." }
-        return missingMinutes
+        return missingTeam ?? missingMinutes
     }
 
     /// What is missing before it can be sent; nil once nothing is.

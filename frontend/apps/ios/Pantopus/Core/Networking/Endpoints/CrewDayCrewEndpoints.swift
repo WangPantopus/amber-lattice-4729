@@ -7,6 +7,26 @@
 
 import Foundation
 
+/// The team a form asks about, and what the day would be, so the answer can say what is in the way for that team.
+struct CrewDayJobsTeam {
+    let id: String
+    /// Nil: all the team has.
+    let equipment: [String]?
+    let service: String
+    let place: CrewDayPoint?
+    let radius: Int
+
+    var query: [String: String] {
+        var query = ["team_id": id, "service": service, "radius_m": String(radius)]
+        query["equipment_ids"] = equipment?.joined(separator: ",")
+        if let place {
+            query["latitude"] = String(place.latitude)
+            query["longitude"] = String(place.longitude)
+        }
+        return query
+    }
+}
+
 enum CrewDayCrewEndpoints {
     private static let base = CrewDayEndpoints.base
 
@@ -40,9 +60,11 @@ enum CrewDayCrewEndpoints {
         day: String? = nil,
         rainFor: String? = nil,
         start: String? = nil,
-        end: String? = nil
+        end: String? = nil,
+        team: CrewDayJobsTeam? = nil
     ) -> Endpoint {
-        let query = ["date": date, "day": day, "rain_for": rainFor, "start": start, "end": end].compactMapValues { $0 }
+        var query = ["date": date, "day": day, "rain_for": rainFor, "start": start, "end": end].compactMapValues { $0 }
+        query.merge(team?.query ?? [:]) { first, _ in first }
         return Endpoint(method: .get, path: "\(base)/business/\(businessId)/jobs", query: query)
     }
 

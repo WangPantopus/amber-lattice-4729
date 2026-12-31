@@ -45,10 +45,18 @@ struct CrewDayFormRain: View {
                 }
             }
         }
-        .task(id: [model.draft.hasRainDate ? model.draft.rainDate : nil, model.draft.date]) { await model.readRainDate() }
-        .task(id: [model.draft.hasRainDate ? model.draft.rainDate : nil, model.draft.date, model.draft.rainFrom, model.draft.rainUntil]) {
+        .task(id: "\(model.hoursKey(rain, visit)) \(model.teamKey)") { await model.readRainDate() }
+        .task(id: "\(model.hoursKey(rain, visit, model.draft.rainFrom, model.draft.rainUntil)) \(model.teamKey)") {
             await model.readRainCheck()
         }
+    }
+
+    private var rain: Date? {
+        model.draft.hasRainDate ? model.draft.rainDate : nil
+    }
+
+    private var visit: Date {
+        model.draft.date ?? .distantPast
     }
 
     private var free: String {

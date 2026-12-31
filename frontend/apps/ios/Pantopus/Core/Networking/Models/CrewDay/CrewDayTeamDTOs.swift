@@ -152,6 +152,19 @@ struct CrewDayTeamsDTO: Decodable, Hashable {
     }
 }
 
+/// A day's team as its crew reads it: who it is, what it brings and what is missing. Homes never read it.
+struct CrewDayDayTeamDTO: Decodable, Hashable {
+    struct Thing: Decodable, Hashable, Identifiable {
+        @Kept var id: String
+        @Kept var name: String
+    }
+
+    @Kept var id: String
+    @Kept var name: String
+    @KeptList var equipment: [Thing]
+    @KeptList var needs: [String]
+}
+
 /// `GET /business/:id/schedule`: what takes each team's time, and what takes everybody's.
 struct CrewDayScheduleDTO: Decodable, Hashable {
     struct Entry: Decodable, Hashable {

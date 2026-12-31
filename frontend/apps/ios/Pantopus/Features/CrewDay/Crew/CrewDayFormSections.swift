@@ -29,6 +29,7 @@ struct CrewDayFormSections: View {
                 CrewDayProblemNote(text: model.serviceOutside)
             }
         }
+        if model.asksTeam { CrewDayFormTeam(model: model) }
         if model.can("service_date") { CrewDayFormPlace(model: model, list: list) }
         if model.can("capacity") { CrewDayFormHomes(model: model, list: list) }
         if model.can("rain_date") { CrewDayFormRain(model: model) }
@@ -198,8 +199,12 @@ private struct CrewDayFormPlace: View {
             }
             if model.draft.hasOtherWork { CrewDayFormOtherWork(model: model) }
         }
-        .task(id: "\(model.draft.hasOtherWork) \(model.draft.date?.timeIntervalSince1970 ?? 0)") { await model.readDate() }
-        .task(id: [model.draft.date, model.draft.from, model.draft.until]) { await model.readCheck() }
+        .task(id: "\(model.draft.hasOtherWork) \(model.draft.date?.timeIntervalSince1970 ?? 0) \(model.teamKey)") {
+            await model.readDate()
+        }
+        .task(id: "\(model.hoursKey(model.draft.date, model.draft.from, model.draft.until)) \(model.teamKey)") {
+            await model.readCheck()
+        }
     }
 
     private var reach: [(value: Int, words: String)] {

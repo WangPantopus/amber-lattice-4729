@@ -8,13 +8,18 @@
 import Foundation
 
 extension CrewDayFormModel {
-    /// The crew's other jobs on the day, as hours; nil until they are read.
+    /// What takes this team's time on the day, as hours (the crew's, without teams); nil until it is read.
     var jobs: [CrewDayJobsDTO.Job]? {
-        onDate?.jobs
+        onDate?.jobs.filter { !$0.otherTeam }
     }
 
     var rainJobs: [CrewDayJobsDTO.Job]? {
-        onRainDate?.jobs
+        onRainDate?.jobs.filter { !$0.otherTeam }
+    }
+
+    /// Other teams' jobs that day: shown, and no time of this one's.
+    var otherTeamJobs: [CrewDayJobsDTO.Job] {
+        onDate?.jobs.filter(\.otherTeam) ?? []
     }
 
     /// The first date an offer sent now can name; it moves with time, so the server may still say that it is too late.
@@ -43,7 +48,7 @@ extension CrewDayFormModel {
         onDate = read ?? CrewDayJobsDTO.none
         if let rule = read?.rule { keepInside(rule, from: \.from, until: \.until) }
         if draft.hasOtherWork, can("busy"), draft.busy.isEmpty {
-            draft.busy = (read?.jobs ?? []).map { Hours(from: CrewDayClock.time($0.start), until: CrewDayClock.time($0.end)) }
+            draft.busy = (jobs ?? []).map { Hours(from: CrewDayClock.time($0.start), until: CrewDayClock.time($0.end)) }
         }
     }
 
@@ -93,7 +98,8 @@ extension CrewDayFormModel {
             day: editing,
             rainFor: visit.map(CrewDayClock.day(_:)),
             start: start,
-            end: end
+            end: end,
+            team: jobsTeam
         ))
     }
 

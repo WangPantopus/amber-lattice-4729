@@ -328,7 +328,7 @@ struct CrewDaysTabView: View {
             title: askedAgain ? "They ask if you're still free" : enough ?? offer.title ?? "Your offer",
             words: askedAgain ? "Your offer ended. A new one says yes." : offer.text ?? ""
         ) {
-            CrewDayWords(text: "\(offer.dateText), \(offer.windowText)", isQuiet: true)
+            CrewDayWords(text: [offer.dateText, offer.windowText, offer.teamName].compactMap(\.self).joined(separator: ", "), isQuiet: true)
             // On a street that shares its offers how many fit would be taken for how many said yes.
             if !offer.isPooled, let fits = offer.fitsText, !fits.isEmpty { CrewDayQuietLine(icon: .users, text: fits) }
             if offer.isPooled, offer.status == "pending" {
@@ -391,7 +391,9 @@ struct CrewDayDayRow: View {
             Text("\(day.dateText), \(day.streetLabel)")
                 .scaledFont(15.5, weight: .semibold)
                 .foregroundStyle(Theme.Color.appText)
-            Text("\(day.title), \(day.windowText)").scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary)
+            Text([day.title, day.windowText, day.teamName].compactMap(\.self).joined(separator: ", "))
+                .scaledFont(13.5)
+                .foregroundStyle(Theme.Color.appTextSecondary)
             Text(count).scaledFont(14).foregroundStyle(Theme.Color.appTextStrong).padding(.top, 2)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Spacing.s2) { chips }
