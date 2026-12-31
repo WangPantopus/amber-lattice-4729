@@ -178,6 +178,9 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     setSheet(null);
     setProblem((now) => now || "You can't ask for another day right now. Your visit stays as it is.");
   }, [cantAsk]);
+  // Paid, by whatever tap: what was said about one that didn't go through is over.
+  const isPaid = visit.status === 'paid';
+  useEffect(() => { if (isPaid) setProblem(''); }, [isPaid]);
   // "Use another card and try again" is over with the question it was about.
   const refusedIsOver = Boolean(dateRefused) && !visit?.asks?.some((ask) => ask.id === dateRefused && ask.state === 'offered');
   useEffect(() => { if (refusedIsOver) { setDateRefused(null); setProblem(''); } }, [refusedIsOver]);
@@ -278,6 +281,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       if (tap.numbered && error instanceof BankRefused) {
         const heard = await crewDays.settleTap(id, tap.id, who).catch(() => null);
         if (heard) setVisit(heard.booking);
+        // Paid by another tap meanwhile: then that the bank said no to this one is nothing to say.
+        if (heard && paidMeanwhile(tap, heard.booking)) { endTap(tap, heard); return { booking: heard.booking } as T; }
         if (heard && endTap(tap, heard)) throw error;
         throw await open();
       }
@@ -287,6 +292,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       const now = await asItStands(error);
       if (now) { setVisit(now); if (now.yes?.card || !cardFor.yes) setCardFor(now); }
       if (now) endTap({ ...tap, ended: !tap.numbered }, { booking: now, ...(became ? { try: became } : {}), byPage: !tap.numbered }); else setDoubt({ tap: endedTap(id, who, tap), text: became?.text ?? null });
+      if (now && paidMeanwhile(tap, now)) return { booking: now } as T;
       throw error;
     }
     if (personOf(who) !== tap.session) throw notMine();
@@ -298,10 +304,18 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   };
   /** The visit as it is now: from the refusal itself, or read anew. Null where that fails. */
   const asItStands = (error: unknown): Promise<Visit | null> => { const told = visitOf(error); return told ? Promise.resolve(told) : crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null); };
+  /** The visit is paid, and wasn't as this tap went out. */
+  const paidMeanwhile = (tap: SentTap, now: Visit) => now.status === 'paid' && !tap.was.startsWith('paid|');
   /** The bank's own page, a step with a number of its own. */
-  const atBank = (approve: crewDays.CrewDayApprove, about: SentTap['about']) => {
+  const atBank = async (approve: crewDays.CrewDayApprove, about: SentTap['about']) => {
     const ask = (tryId?: string, out?: () => void) => approveWithBank(id, approve, who, tryId, out);
-    return about === 'hold' && !visit.tries?.includes('card-check') ? ask() : tapped('card-check', about, ask);
+    if (about === 'hold' && !visit.tries?.includes('card-check')) return ask();
+    let saidYes = false;
+    try { return await tapped('card-check', about, (tryId, out) => ask(tryId, () => { out?.(); saidYes = true; })); } catch (error) {
+      // Somebody asked about this number while the bank's page was open, and that closed it. The bank's yes still has to reach us: once more, under a number of its own.
+      if (!saidYes || apiError(error).code !== 'TRY_CLOSED') throw error;
+      return tapped('card-check', about, (tryId) => crewDays.checkCard(id, who, tryId));
+    }
   };
   /** A tap didn't end in a payment. The page is read again before anything else is pressed. */
   const notPaid = async (error: unknown) => {
@@ -361,7 +375,9 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       setBank(null);
       showStanding();
     } catch (error) {
-      if (!asked) await notPaid(error); else if (!(error instanceof NotKnown)) setProblem(apiError(error).message);
+      // Only while the bank itself said no, or its page didn't open, can it be asked again.
+      if (asked && !(error instanceof BankRefused)) setBank(null);
+      if (asked && error instanceof BankRefused) setProblem(error.message); else await notPaid(error);
     } finally { setBusy(''); }
   };
   // Straight from the code or the price check: the review opens by itself, with everything they need to decide.
