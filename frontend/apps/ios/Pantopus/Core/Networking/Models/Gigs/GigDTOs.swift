@@ -19,6 +19,8 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
     public let category: String?
     public let status: String?
     public let createdAt: String?
+    /// Echo this exact value when editing from Insights. A Date round trip loses database precision.
+    public let updatedAt: String?
     public let deadline: String?
     public let isUrgent: Bool?
     public let tags: [String]?
@@ -105,6 +107,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, title, description, price, category, status
         case createdAt = "created_at"
+        case updatedAt = "updated_at"
         case deadline
         case isUrgent = "is_urgent"
         case tags
@@ -164,6 +167,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         category = try c.decodeIfPresent(String.self, forKey: .category)
         status = try c.decodeIfPresent(String.self, forKey: .status)
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt)
+        updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
         deadline = try c.decodeIfPresent(String.self, forKey: .deadline)
         isUrgent = try c.decodeIfPresent(Bool.self, forKey: .isUrgent)
         tags = try c.decodeIfPresent([String].self, forKey: .tags)
@@ -272,7 +276,8 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         timeWindowEnd: String? = nil,
         requirements: [GigRequirementRow]? = nil,
         scopeVersion: Int? = nil,
-        words: GigTaskWords? = nil
+        words: GigTaskWords? = nil,
+        updatedAt: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -281,6 +286,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         self.category = category
         self.status = status
         self.createdAt = createdAt
+        self.updatedAt = updatedAt
         self.deadline = deadline
         self.isUrgent = isUrgent
         self.tags = tags
@@ -937,6 +943,8 @@ public struct UpdateGigBody: Encodable, Sendable, Equatable {
     /// The time it can be done in, when its start moved.
     public let timeWindowStart: String?
     public let timeWindowEnd: String?
+    public let expectedUpdatedAt: String?
+    public let quietEdit: Bool?
 
     public init(
         title: String?,
@@ -956,10 +964,13 @@ public struct UpdateGigBody: Encodable, Sendable, Equatable {
         location: CreateGigLocation?,
         requirements: [GigRequirementChoice]? = nil,
         timeWindowStart: String? = nil,
-        timeWindowEnd: String? = nil
+        timeWindowEnd: String? = nil,
+        quietEditVersion: String? = nil
     ) {
         self.timeWindowStart = timeWindowStart
         self.timeWindowEnd = timeWindowEnd
+        expectedUpdatedAt = quietEditVersion
+        quietEdit = quietEditVersion == nil ? nil : true
         self.title = title
         self.description = description
         self.category = category
@@ -994,6 +1005,8 @@ public struct UpdateGigBody: Encodable, Sendable, Equatable {
         case requirements
         case timeWindowStart = "time_window_start"
         case timeWindowEnd = "time_window_end"
+        case expectedUpdatedAt = "expected_updated_at"
+        case quietEdit = "quiet_edit"
     }
 }
 

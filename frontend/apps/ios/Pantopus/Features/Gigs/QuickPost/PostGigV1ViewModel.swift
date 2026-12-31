@@ -331,6 +331,10 @@ struct TaskInsightEdit: Identifiable {
         LaunchFeatures.openGigs && AuthManager.shared.requestSessionGeneration == session
             && GigDetailViewModel.currentSignedInUserId() == poster
     }
+
+    var dispatchGuard: @MainActor @Sendable () throws -> Void {
+        { guard isCurrent else { throw CancellationError() } }
+    }
 }
 
 @Observable
@@ -353,6 +357,7 @@ public final class PostGigV1ViewModel {
     /// from `GET /api/gigs/:id` and `submit()` goes to `PATCH`.
     public let editGigId: String?
     private var insightEdit: TaskInsightEdit?
+    private var quietEditVersion: String?
 
     convenience init(editFromInsights task: TaskInsightEdit) {
         self.init(editGigId: task.id)
@@ -449,7 +454,11 @@ public final class PostGigV1ViewModel {
     }
 
     public var canAttemptSubmit: Bool {
-        state.loadState == .ready && !state.isSubmitting && !hasUploadsInFlight && (!isEditMode || hasEdits)
+        guard state.loadState == .ready, !state.isSubmitting, !hasUploadsInFlight else { return false }
+        if let task = insightEdit {
+            guard task.isCurrent, quietEditVersion != nil, state.form.photos.allSatisfy({ $0.uploadedURL != nil }) else { return false }
+        }
+        return !isEditMode || hasEdits
     }
 
     /// Edit mode: fetch the gig and prefill every field. Create mode:
@@ -458,14 +467,10 @@ public final class PostGigV1ViewModel {
         guard let editGigId, !editLoaded, insightEdit?.isCurrent != false else { return }
         state.loadState = .loading
         do {
-            let response: GigDetailResponse = try await api.request(GigsEndpoints.detail(id: editGigId))
-            if let task = insightEdit {
-                guard task.isCurrent, response.gig.id == task.id, response.gig.userId == task.poster,
-                      response.gig.status == "open", response.gig.acceptedBy == nil else {
-                    state.loadState = .error("This task is no longer available to edit.")
-                    return
-                }
-            }
+            let response: GigDetailResponse = try await api.request(
+                GigsEndpoints.detail(id: editGigId, dispatchGuard: insightEdit?.dispatchGuard)
+            )
+            if let task = insightEdit, !loadQuietVersion(response.gig, task: task) { return }
             prefill(from: response.gig)
             editLoaded = true
             state.loadState = .ready
@@ -477,8 +482,7 @@ public final class PostGigV1ViewModel {
 
     public func retry() {
         if isEditMode, !editLoaded {
-            // The edit prefill never landed — refetch instead of showing
-            // an empty form against a PATCH submit.
+            // An initial read failed or the server refused a stale edit. Start from the latest saved task.
             Task { await load() }
         } else {
             state.loadState = .ready
@@ -558,6 +562,13 @@ public final class PostGigV1ViewModel {
     }
 
     public func updateScheduledAt(_ date: Date) {
+        if insightEdit != nil, let window = loadedWindow, let original = loadedForm?.deadline,
+           abs(original.timeIntervalSince(window.end)) < 60, let deadline = state.form.deadline {
+            let length = window.end.timeIntervalSince(window.start)
+            if abs(deadline.timeIntervalSince(state.form.scheduledAt) - length) < 60 {
+                state.form.deadline = date.addingTimeInterval(length)
+            }
+        }
         state.form.scheduledAt = date
     }
 
@@ -604,7 +615,7 @@ public final class PostGigV1ViewModel {
     /// Caps the grid at `PostGigV1SampleData.maxPhotos` — extra calls
     /// are ignored. The first photo is the gig's cover.
     public func addPhotoData(_ data: Data) {
-        guard state.form.photos.count < PostGigV1SampleData.maxPhotos, !data.isEmpty else { return }
+        guard insightEdit?.isCurrent != false, state.form.photos.count < PostGigV1SampleData.maxPhotos, !data.isEmpty else { return }
         let photo = PostGigV1Photo(id: UUID().uuidString, imageData: data, status: .uploading)
         state.form.photos.append(photo)
         startUpload(photoId: photo.id)
@@ -635,13 +646,13 @@ public final class PostGigV1ViewModel {
     /// `file_type: "gig_photo"` — the V2 wizard's exact mechanism). The
     /// resulting URL rides the create/update body's `attachments`.
     func performUpload(photoId: String) async {
-        guard let photo = state.form.photos.first(where: { $0.id == photoId }) else { return }
+        guard insightEdit?.isCurrent != false, let photo = state.form.photos.first(where: { $0.id == photoId }) else { return }
         do {
             let response = try await uploader.uploadFile(
                 .photo(photo.imageData, name: "gig-\(photoId.prefix(6))"),
                 formFields: ["file_type": "gig_photo"]
             )
-            guard let index = state.form.photos.firstIndex(where: { $0.id == photoId }) else { return }
+            guard insightEdit?.isCurrent != false, let index = state.form.photos.firstIndex(where: { $0.id == photoId }) else { return }
             state.form.photos[index].status = .uploaded(url: response.file.url)
         } catch {
             guard let index = state.form.photos.firstIndex(where: { $0.id == photoId }) else { return }
@@ -665,10 +676,10 @@ public final class PostGigV1ViewModel {
     /// backend-issued gig id is stored in `state.postedGigId` and
     /// returned so the caller can route to the task; on failure the
     /// message surfaces via `loadState = .error(_)` and `retry()`
-    /// returns to the still-filled form.
+    /// restores the form unless a refused edit requires a fresh read.
     @discardableResult
     public func submit() async -> String? {
-        guard canAttemptSubmit, insightEdit?.isCurrent != false else { return nil }
+        guard canAttemptSubmit else { return nil }
         let errors = validate(form: state.form)
         guard errors.isEmpty, let place = state.form.place else {
             state.validationErrors = errors
@@ -680,7 +691,11 @@ public final class PostGigV1ViewModel {
         do {
             let response: CreateGigResponse = if let editGigId {
                 try await api.request(
-                    GigsEndpoints.update(id: editGigId, body: buildUpdateBody(from: state.form, place: place))
+                    GigsEndpoints.update(
+                        id: editGigId,
+                        body: buildUpdateBody(from: state.form, place: place),
+                        dispatchGuard: insightEdit?.dispatchGuard
+                    )
                 )
             } else {
                 try await GigAdultAsk.send(
@@ -688,9 +703,21 @@ public final class PostGigV1ViewModel {
                     api: api
                 )
             }
+            if let task = insightEdit {
+                guard task.isCurrent else { return nil }
+                guard response.gig.id == task.id else { throw APIError.invalidResponse }
+            }
             state.postedGigId = response.gig.id
             return response.gig.id
         } catch {
+            guard insightEdit?.isCurrent != false else { return nil }
+            if insightEdit != nil, let failure = error as? APIError, requiresReload(failure) {
+                editLoaded = false
+                quietEditVersion = nil
+                let reason = failure.errorDescription ?? "This task changed."
+                state.loadState = .error("\(reason) Retry reloads the task and discards your unsaved edits.")
+                return nil
+            }
             let fallback = isEditMode
                 ? "Couldn't save your changes. Please try again."
                 : "Couldn't post your task. Please try again."
@@ -906,11 +933,12 @@ extension PostGigV1ViewModel {
         let changedPay = loadedForm?.priceType != form.priceType || loadedForm?.price != form.price
         let moved = loadedForm?.scheduledAt != form.scheduledAt
         // Another start takes the rest of the time with it, or helpers would be offered hours of the old day.
-        let window = moved && GigScopeFlags.shared.isOn ? loadedWindow.flatMap { window in
+        let window = moved && (insightEdit != nil || GigScopeFlags.shared.isOn) ? loadedWindow.flatMap { window in
             window.start == form.scheduledAt ? nil : (start: form.scheduledAt, length: window.end.timeIntervalSince(window.start))
         } : nil
         // A task that closed with its window closes with it on the new day too.
-        let isWindowsEnd = window != nil && loadedWindow.map { abs($0.end.timeIntervalSince(form.deadline ?? .distantPast)) < 60 } == true
+        let isWindowsEnd = insightEdit == nil && window != nil &&
+            loadedWindow.map { abs($0.end.timeIntervalSince(form.deadline ?? .distantPast)) < 60 } == true
         let closes = isWindowsEnd ? window.map { $0.start.addingTimeInterval($0.length) } : form.deadline
         return UpdateGigBody(
             title: loadedForm?.title == form.title ? nil : form.title.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -930,7 +958,8 @@ extension PostGigV1ViewModel {
             location: place == loadedForm?.place ? nil : Self.gigLocation(place),
             requirements: loadedForm?.requirements == form.requirements ? nil : requirements(from: form),
             timeWindowStart: window.map { DealTimes.iso($0.start) },
-            timeWindowEnd: window.map { DealTimes.iso($0.start.addingTimeInterval($0.length)) }
+            timeWindowEnd: window.map { DealTimes.iso($0.start.addingTimeInterval($0.length)) },
+            quietEditVersion: quietEditVersion
         )
     }
 
@@ -986,6 +1015,27 @@ extension PostGigV1ViewModel {
 
     // MARK: - Edit-mode prefill
 
+    private func loadQuietVersion(_ gig: GigDTO, task: TaskInsightEdit) -> Bool {
+        guard task.isCurrent, gig.id == task.id, gig.userId == task.poster,
+              gig.status == "open", gig.acceptedBy == nil, gig.engagementMode != "instant_accept" else {
+            state.loadState = .error("This task is no longer available to edit.")
+            return false
+        }
+        guard let version = gig.updatedAt, !version.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            state.loadState = .error("Couldn’t check the latest version of this task. Please retry.")
+            return false
+        }
+        quietEditVersion = version
+        return true
+    }
+
+    private func requiresReload(_ failure: APIError) -> Bool {
+        switch failure {
+        case .clientError(status: 409, message: _), .forbidden, .notFound, .unauthorized: true
+        default: false
+        }
+    }
+
     private func prefill(from gig: GigDTO) {
         var form = PostGigV1Form()
         form.category = GigsCategory(backendKey: gig.category) ?? .all
@@ -1037,6 +1087,7 @@ extension PostGigV1ViewModel {
            !(latitude == 0 && longitude == 0) {
             form.place = PostGigV1Place(address: form.location, latitude: latitude, longitude: longitude)
         }
+        loadedWindow = nil
         if let start = DealTimes.date(gig.timeWindowStart), let end = DealTimes.date(gig.timeWindowEnd), end > start {
             loadedWindow = (start, end)
             form.scheduledAt = start
