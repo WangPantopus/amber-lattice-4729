@@ -193,7 +193,14 @@ async function writeCount(itemId, { counted, inStock, now, extra = {} }) {
     if (!row) return false;
     const left = Math.max(0, counted - ((await heldPieces([itemId])).get(itemId) || 0));
     const next = { track_inventory: true, stock_quantity: left, in_stock: inStock && left > 0 };
-    if (Object.keys(next).every((key) => row[key] === next[key])) return false;
+    if (Object.keys(next).every((key) => row[key] === next[key])) {
+      // The same count, said again now.
+      if (extra.last_synced_at) {
+        const { error: stampError } = await supabaseAdmin.from('BusinessCatalogItem').update({ last_synced_at: extra.last_synced_at }).eq('id', itemId);
+        if (stampError) throw new Error(stampError.message);
+      }
+      return false;
+    }
     const { data: saved, error: writeError } = await supabaseAdmin.from('BusinessCatalogItem').update({ ...next, ...extra, updated_at: now })
       .eq('id', itemId).eq('updated_at', row.updated_at).select('id');
     if (writeError) throw new Error(writeError.message);
@@ -451,6 +458,14 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
     const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ last_synced_at: now })
       .eq('business_user_id', businessUserId).eq('external_provider', provider).neq('status', 'archived');
     if (error) throw new Error(error.message);
+  }
+  // Of a part of it (some items, or the first of very many): only those were looked at. A count nobody renews is called old (storefront.oldCount).
+  if (!everything && knows.stock) {
+    const seen = [...incoming.keys()].filter((key) => have.has(key)).map((key) => have.get(key).id);
+    for (let i = 0; i < seen.length; i += 100) {
+      const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ last_synced_at: now }).in('id', seen.slice(i, i + 100)).neq('status', 'archived');
+      if (error) throw new Error(error.message);
+    }
   }
 
   // Removed at the provider: archived here.

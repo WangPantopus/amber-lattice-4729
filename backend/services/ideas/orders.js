@@ -56,7 +56,7 @@ const MAYBE_FOOD = new Set([...FOOD_LOOK, 'other']);
 // Refusals that are the shop's or the person's: nothing else there would do better.
 const WHOLE_SHOP = /^(STORE_|UNPUBLISHED|OWN_BUSINESS|BLOCKED)/;
 const ITEM_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, tags, modifiers, fulfillment_modes, prep_minutes, '
-  + 'available_at_location_ids, sort_order, in_stock, track_inventory, stock_quantity, external_provider, updated_at, details, section:category_id(name)';
+  + 'available_at_location_ids, sort_order, in_stock, track_inventory, stock_quantity, external_provider, last_synced_at, updated_at, details, section:category_id(name)';
 // Places of a shop nobody comes to, and those that are somebody's home.
 const NOT_OFFERED = new Set([INTENT_TO_TYPE.HOME_BASED_PRIVATE, INTENT_TO_TYPE.SERVICE_AREA_ONLY, INTENT_TO_TYPE.MAILING_ONLY]);
 

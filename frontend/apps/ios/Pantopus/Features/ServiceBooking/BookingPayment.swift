@@ -42,7 +42,9 @@ struct BookingPayment {
     /// For a booking left unpaid: the server says each time what it is paid with.
     func finish() async -> Outcome {
         do {
+            let session = AuthManager.shared.requestSessionGeneration
             let answer: BookingPayResponse = try await client.request(ServiceBookingEndpoints.pay(manageToken: manageToken))
+            try AuthManager.shared.requireRequestSession(session)
             if answer.paid == true { return .paid }
             guard let secret = answer.clientSecret, !secret.isEmpty else { return .tryAgain(message: Self.notStarted) }
             return await take(clientSecret: secret)

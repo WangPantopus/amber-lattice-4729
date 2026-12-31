@@ -60,7 +60,7 @@ const itemsOf = (b) => crypto.createHash('sha256').update(JSON.stringify((b.line
 /** Whether this visit can ask to move now. */
 function mayAsk(b, day, now = DateTime.now()) {
   return b.status === 'booked' && Boolean(day.confirmed_at) && !b.started_at && !b.missed_at && !b.cant_get_in_at && b.hold_state !== 'failed' && b.problem_status !== 'open' && !rules.extraOpen(b)
-    && !rules.stopped(b) && !live(b) && !moving(b) && !b.proposal?.letting_go && (askOf(b)?.count || 0) < TIMES && now < lastMoment(b, day);
+    && !rules.stopped(b) && !live(b) && !moving(b) && !b.proposal?.letting_go && !b.proposal?.late_holds && (askOf(b)?.count || 0) < TIMES && now < lastMoment(b, day);
 }
 /** What the page needs to ask: { until_text, first_date, last_date, card_text, total_cents, card_last4 } or null. */
 function canAsk(b, day) {
@@ -106,7 +106,7 @@ const noteFrom = (value) => {
   if (String(value ?? '').length > 300) throw invalid('Keep it to 300 characters.', 'note');
   return value ? rules.withoutContact(String(value)) : null;
 };
-const unchanged = (b) => (q) => q.eq('updated_at', b.updated_at).is('started_at', null);
+const unchanged = (b) => (q) => money.asRead(b)(q.is('started_at', null));
 const write = (b, fields) => bookings().transition(b, ['booked'], { proposal: withAsk(b, fields) }, unchanged(b));
 const event = (day, booking, actor, kind, data) => store.addEvent({ day, booking, ...actor, kind, data, visibleTo: 'both' });
 const changedMeanwhile = () => new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
@@ -264,7 +264,7 @@ async function finishMoves() {
   const result = { moves_finished: 0, moves_waiting: 0, moves_ended: 0 };
   const rows = await require('./clock').everyRow(() => supabaseAdmin.from('CrewDayBooking').select('*')
     // A hold that was lost is asked about whatever became of its visit.
-    .or(`and(status.in.(${rules.ON_ROUTE.join(',')}),or(proposal->date_ask->>state.eq.moving,proposal->letting_go.not.is.null)),proposal->letting_go->lost.not.is.null`), 'moves_waiting');
+    .or(`and(status.in.(${rules.ON_ROUTE.join(',')}),or(proposal->date_ask->>state.eq.moving,proposal->letting_go.not.is.null)),proposal->letting_go->lost.not.is.null,proposal->late_holds.not.is.null`), 'moves_waiting');
   const days = await store.daysById(rows.map((b) => b.crew_day_id));
   for (const booking of rows) {
     /* eslint-disable no-await-in-loop -- a few, each with its own bank call */
@@ -350,4 +350,4 @@ function view(b, day, side, { crewName = 'The crew', works = true } = {}) {
   return { ...base, title: home ? 'You asked for another day' : 'This home asked for another day', answer_text: answers[state] };
 }
 
-module.exports = { finishMoves, moving, movedByItself, ask, answerCrew, answerHome, takeBack, endUnanswered, canAsk, view, askOf, live, askedText, timeText, bothText, waiting: live };
+module.exports = { itemsOf, inPart, YES_HOURS, finishMoves, moving, movedByItself, ask, answerCrew, answerHome, takeBack, endUnanswered, canAsk, view, askOf, live, askedText, timeText, bothText, waiting: live };
