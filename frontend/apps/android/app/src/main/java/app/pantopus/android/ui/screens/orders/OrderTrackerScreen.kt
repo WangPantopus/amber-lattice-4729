@@ -116,7 +116,7 @@ fun OrderTrackerScreen(
                 .testTag("orderTracker"),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            ContentDetailTopBar(title = if (ui.order?.delivery == null) "Your pickup pass" else "Your order", onBack = onBack)
+            ContentDetailTopBar(title = if (ui.order?.let { it.delivery == null } == true) "Your pickup pass" else "Your order", onBack = onBack)
             val order = ui.order
             val failed = ui.failed
             when {
