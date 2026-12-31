@@ -289,7 +289,7 @@ async function move({ booking, day, to, consent, card_ok: cardOk = null, who }) 
   if (!(await bankIsKnown(booking))) throw UNSURE();
   await writeYes(booking, day, there, who, shown);
 
-  const { data: answer, error } = await supabaseAdmin.rpc('crew_day_booking_move', { p_booking: booking.id, p_updated_at: booking.updated_at, p_to: there.id, p_proposal: takenAlong(booking, shown.hold) });
+  const { data: answer, error } = await supabaseAdmin.rpc('crew_day_booking_move', { p_booking: booking.id, p_updated_at: booking.updated_at, p_hold_attempts: booking.hold_attempts || 0, p_to: there.id, p_proposal: takenAlong(booking, shown.hold) });
   if (error) {
     // It may have moved and only the answer is lost: the row says it.
     const now = await money.readBooking(booking.id);
