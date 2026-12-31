@@ -804,12 +804,12 @@ async function jobsFor(businessUserId, date, street = null) {
   // Whose each job is, for a business with teams (./teams.js, only).
   const withTeams = teams.on();
   const more = withTeams ? ', team_id, equipment_ids' : '';
+  // When somebody is busy in a calendar of their own, outside Pantopus: the hours alone.
+  const outside = await calendars.jobs(businessUserId, from.minus({ days: 1 }).toMillis(), from.plus({ days: 2 }).toMillis());
   const whose = (row) => (withTeams ? { team_id: row.team_id, equipment: row.equipment_ids || [] } : {});
   // Each list to its end, and none of it if a part can't be read: a job that is left out is a place that isn't there.
   const every = (what, query) => require('./clock').everyRow(query, `jobs_${what}`);
-  const [outside, bookings, asked, days, visits] = await Promise.all([
-    // When somebody is busy in a calendar of their own, outside Pantopus: the hours alone.
-    calendars.jobs(businessUserId, from.minus({ days: 1 }).toMillis(), from.plus({ days: 2 }).toMillis()),
+  const [bookings, asked, days, visits] = await Promise.all([
     // A booking takes the time around it too, as the booking pages count it. One from before that was written down has only its own.
     every('bookings', () => supabaseAdmin.from('Booking').select(`id, start_at, end_at, guard_start, guard_end${withTeams ? ', host_user_id' : ''}`).eq('owner_type', 'business').eq('owner_id', businessUserId).in('status', ['pending', 'confirmed'])
       .or(`and(guard_start.lt.${end},guard_end.gt.${start}),and(guard_start.is.null,start_at.lt.${end},end_at.gt.${start}),and(guard_end.is.null,start_at.lt.${end},end_at.gt.${start})`)),
