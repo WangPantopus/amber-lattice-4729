@@ -72,6 +72,8 @@ function of({ booking, date_text: date, holds, payments, claimed = false, now })
   const said = holds.filter((h) => !gone.has(String(h.invoice_id)));
   const own = new Set([...said.map((h) => String(h.invoice_id)), ...(letting && !letting.cents ? [String(letting.invoice_id)] : [])]);
   const names = new Set([...own, ...(letting ? [String(letting.invoice_id)] : []), ...late.map((one) => String(one.invoice_id))]);
+  // Those that only have to go, by their bill: whatever the bank says of one stands in its own line, and nowhere else.
+  const going = new Set([...late, ...(letting?.cents && !said.some((h) => String(h.invoice_id) === String(letting.invoice_id)) ? [letting] : [])].map((one) => String(one.invoice_id)));
   const standing = all.filter((one) => one.held > 0);
   const beside = standing.filter((one) => !names.has(one.invoice));
   const sums = { said: sum(holds, (h) => h.cents), held: sum(standing.filter((one) => own.has(one.invoice)), (one) => one.held), beside: sum(standing.filter((one) => !own.has(one.invoice)), (one) => one.held), under_way: sum(all, (one) => one.moving), not_known: sum(all, (one) => one.not_known),
@@ -84,7 +86,7 @@ function of({ booking, date_text: date, holds, payments, claimed = false, now })
   // Two authorizations for one hold: both can be taken, also where together they come to the right sum. Said once, with everything of theirs in it.
   const across = beside.length > 0 && standing.length > 1;
   const doubled = across ? [] : [...names].map((invoice) => all.filter((one) => one.invoice === invoice && one.held + one.moving > 0)).filter((rows) => rows.length > 1);
-  for (const one of all.filter((x) => x.moving > 0 && !doubled.flat().includes(x))) find.missing('hold_processing', one.moving, one.payment.updated_at, `${m(one.moving)} for the visit on ${date} is under way at the bank, neither held nor taken yet.`, more(one.payment.id));
+  for (const one of all.filter((x) => x.moving > 0 && !going.has(x.invoice) && !doubled.flat().includes(x))) find.missing('hold_processing', one.moving, one.payment.updated_at, `${m(one.moving)} for the visit on ${date} is under way at the bank, neither held nor taken yet.`, more(one.payment.id));
   const says = (h) => `The visit on ${date} says that ${m(h.cents)} ${h.ref ? 'for extra work ' : ''}is held`;
   const saying = said.length ? `says that ${m(sum(said, (h) => h.cents))} is held` : 'names no hold';
   let handled = new Set();
@@ -110,11 +112,18 @@ function of({ booking, date_text: date, holds, payments, claimed = false, now })
   }
   const leaves = (one) => {
     const cents = one.cents ?? booking.price_cents;
-    find.unexplained('hold_late', cents, one.since, `A hold of ${m(cents)} belongs to the visit on ${date} no longer. The bank is asked to let it go, and hasn't said yet that it is gone. No other card is asked before that.`, more(one.invoice_id, { late: find.old(one.since, DAY) }));
+    const rows = all.filter((x) => x.invoice === String(one.invoice_id));
+    const [held, moving, unclear] = ['held', 'moving', 'not_known'].map((key) => sum(rows, (x) => x[key]));
+    // What the bank said in this look, if it was asked. Gone is only what it called gone itself.
+    const says = !rows.some((x) => x.asked) ? 'The bank is asked to let it go, and our record doesn\'t say yet that it is gone.'
+      : held ? `The bank still holds ${held === cents ? 'all' : m(held)} of it, and is asked to let it go.`
+        : moving ? `At the bank ${moving === cents ? 'it' : `${m(moving)} of it`} is under way, neither held nor taken yet.`
+          : unclear ? 'The bank hasn\'t said yet what became of it.' : 'The bank has let it go, and only our own record still has to be put right.';
+    find.unexplained('hold_late', cents, one.since, `A hold of ${m(cents)} belongs to the visit on ${date} no longer. ${says} No other card is asked before that.`, more(one.invoice_id, { late: find.old(one.since, DAY) }));
     handled.add(String(one.invoice_id));
   };
   for (const one of late.filter((x) => !handled.has(String(x.invoice_id)))) leaves(one);
-  if (letting?.cents && !handled.has(String(letting.invoice_id)) && !said.some((h) => String(h.invoice_id) === String(letting.invoice_id))) leaves(letting);
+  if (letting && going.has(String(letting.invoice_id)) && !handled.has(String(letting.invoice_id))) leaves(letting);
   if (letting && !handled.has(String(letting.invoice_id))) {
     const cents = said.find((h) => String(h.invoice_id) === String(letting.invoice_id))?.cents ?? booking.price_cents;
     if (letting.lost) find.unexplained('hold_lost', cents, letting.since, `The visit on ${date} lost its hold of ${m(cents)}. The bank is asked, and hasn't said yet that nothing stands or was taken. No card is asked again before that.`, more(null, { late: find.old(letting.since, DAY) }));
