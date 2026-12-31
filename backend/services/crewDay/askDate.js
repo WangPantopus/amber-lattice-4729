@@ -175,7 +175,6 @@ async function move(booking, day, to, side, note = askOf(booking).crew_note || n
   if (failure) return { failure };
   await event(day, moved, { actorRole: 'system' }, 'date_moved', { from, to });
   await notices().visitMoved(day, moved).catch(() => {});
-  await require('./moved').placeOpened(day, moved);
   return { moved };
 }
 
@@ -211,7 +210,6 @@ async function answerCrew(booking, day, userId, body = {}) {
   pilot.mustFit(day, to, { field: 'date' });
   await require('./insured').mustToMove(day, to.date);
   if (pilot.binds(day)) await require('./duty').mayMove(day, to.date);
-  if (!await require('./moved').hasPlace(day, booking, date)) throw new CrewDayError(409, 'TIME_TAKEN', `${dayText(date)} is full by now. Pick another day.`, { field: 'date' });
   const busy = await clash(day, to);
   if (busy) throw new CrewDayError(409, 'TIME_TAKEN', `You're busy ${dayText(date)}, ${busy.time_text}. Pick another time.`, { field: 'window_start' });
   const named = asked.dates.some((d) => d.date === date && inPart(d.part, start));
@@ -246,7 +244,6 @@ async function answerHome(booking, day, who, body = {}) {
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'Answer the extra work first. Then you can move your visit.');
   pilot.mustFit(day, asked.offer);
   if (pilot.binds(day)) await require('./duty').mayMove(day, asked.offer.date, 'household');
-  if (!await require('./moved').hasPlace(day, booking, asked.offer.date)) throw new CrewDayError(409, 'TIME_TAKEN', 'That day just filled up. Your visit stays as it is.');
   if (await clash(day, asked.offer)) throw new CrewDayError(409, 'TIME_TAKEN', 'The crew has something else at that time by now. Your visit stays as it is.');
   await require('./insured').mustStillReach(day, asked.offer.date, 'Your visit stays as it is.');
   // The last thing before anything moves: the yes to this very date, on record.
@@ -306,7 +303,7 @@ async function finishMoves() {
         continue; // eslint-disable-line no-continue
       }
       const { offer: to, agreed_by: side, crew_note: note, due_at: until } = askOf(booking);
-      const lost = Date.parse(until) <= Date.now() || day.status !== 'open' || Boolean(await clash(day, to)) || !await require('./moved').hasPlace(day, booking, to.date);
+      const lost = Date.parse(until) <= Date.now() || day.status !== 'open' || Boolean(await clash(day, to));
       if (lost) {
         await endWaiting(booking, day);
         result.moves_ended += 1;
