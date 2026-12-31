@@ -1962,7 +1962,8 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
       if (reclaimsSlot) await releaseListingSlot(existing, 'status_update_failed');
       return res.status(500).json({ error: 'Failed to update listing status' });
     }
-    if ((existing.status === 'active' && status !== 'active' && isAddressAttachedListing(existing)) || (held && !soldToBuyer && !['active', 'pending_pickup'].includes(status))) {
+    // Sold to the buyer whose card was held: that sale gives it back (afterSale).
+    if (!soldToBuyer && ((existing.status === 'active' && status !== 'active' && isAddressAttachedListing(existing)) || (held && !['active', 'pending_pickup'].includes(status)))) {
       await releaseListingSlot(existing, 'status_change');
     }
     if (status !== existing.status && status !== 'pending_pickup' && !soldToBuyer && !takenBack) await listingOfferService.releaseCheckouts(id);
