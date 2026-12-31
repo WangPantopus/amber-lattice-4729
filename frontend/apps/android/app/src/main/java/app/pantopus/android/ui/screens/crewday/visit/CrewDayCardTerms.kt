@@ -45,7 +45,11 @@ class CrewDayCardTerms(
     /** Stripe's form is open for this, and not for a reservation or for extra work. */
     val formOpen: Boolean get() = kept.get<String>(FORM) != null
 
-    private var refused = interrupted
+    /**
+     * What stands here has to be read anew: it was refused, or it is from before the app was closed. The server's code changes with each
+     * card that is given, so terms from then may only keep the sheet open until the first read.
+     */
+    private var refused = interrupted || _read.value != null
 
     /** A payment got no answer, and the visit hasn't been read since. */
     var unsure = interrupted
