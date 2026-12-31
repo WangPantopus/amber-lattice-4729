@@ -187,7 +187,7 @@ async function purgeRuleRuns(cutoff) {
   return removed;
 }
 
-// Your weeks and requests to someone at home older than 90 days, and refunds asked for after a year. One still open is closed
+// Your weeks, requests to someone at home and reminders to order again older than 90 days, and refunds asked for after a year. One still open is closed
 // first (services/homeAsks.js, services/businessCommerce/orderHelp.js).
 // `at`: what counts instead of when it was made: the day a table is for.
 async function purgeKinds(kinds, cutoff, at = 'created_at') {
@@ -210,7 +210,7 @@ async function assistantAgentPurge({ now = Date.now() } = {}) {
   const steps = await purgeSteps(cutoff);
   const requests = await purgeEmptyChatRequests(cutoff);
   const ruleRuns = await purgeRuleRuns(new Date(now - RULE_RUNS_KEEP_MS).toISOString());
-  const weeks = await purgeKinds(['your_week', 'house_job', 'home_ask'], cutoff);
+  const weeks = await purgeKinds(['your_week', 'house_job', 'home_ask', 'order_reminder'], cutoff);
   const answers = await purgeKinds(['deal_again'], new Date(now - RULE_RUNS_KEEP_MS).toISOString());
   const refunds = await purgeKinds(['refund_ask'], new Date(now - RULE_RUNS_KEEP_MS).toISOString());
   const tables = await purgeKinds(['table_ask'], cutoff, 'outcome->>at');

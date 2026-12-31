@@ -107,7 +107,7 @@ async function markPaused(userId, now) {
 }
 
 /**
- * Resume everything, sending nothing late: a check-back that came due meanwhile closes unsent, a rule's next time is
+ * Resume everything, sending nothing late: a check-back that came due meanwhile closes unsent, a reminder to order again goes on with its next date, a rule's next time is
  * worked out from now, a plan alert starts with plans posted from now on, a series that ran out ends without a notice, and
  * what still waited for quiet hours to end is dropped.
  * All of that comes first, so a failure leaves the person paused and the tap can be made again.
@@ -117,6 +117,7 @@ async function resume(userId, now = new Date()) {
   // First, so that one turned on in between can't start by this.
   await require('../deals/store').suspendAll(userId);
   await require('./followUps').closeMissed(userId, now);
+  await require('./orderReminders').goOnAfterPause(userId, now);
   await require('./rules').restartAfterPause(userId, now.getTime());
   await require('./memory').alertsStartFrom(userId, now);
   await require('../plans/planSeries').closeFinished(userId, now.getTime());
