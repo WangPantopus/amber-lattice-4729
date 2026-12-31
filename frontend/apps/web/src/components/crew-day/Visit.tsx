@@ -93,6 +93,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const { id } = visit;
   const { day, state } = visit;
   const crewName = day.crew?.name ?? 'the crew';
+  // The backup date is for a visit that stands on the day's own date. One that moved, to it or elsewhere, isn't in that rain.
+  const rainDate = visit.visit.date === day.service_date ? day.rain_date : null;
   // A date was refused because its terms are others by now: `read`, the visit couldn't be read after it; `terms`, it was, and the server offers none at this moment.
   const [unread, setUnread] = useState<'read' | 'terms' | null>(null);
   const wasRead = useCallback((booking: Visit) => setUnread((now) => (now === 'terms' && !offersDate(booking) ? now : null)), []);
@@ -722,9 +724,9 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
           {visit.steps && visit.steps.length > 0 && !settled && !held && !cardAsked && <Card title="Step by step" className={reviewing ? 'order-7' : 'order-3'}><Steps steps={visit.steps} /></Card>}
           {visit.problem?.history && visit.problem.history.length > 0 && <Card title="What happened" className="order-3"><CaseHistory history={visit.problem.history} /></Card>}
           {work && <Card title={`What ${crewName} sent`} className="order-3"><div className="space-y-3"><Photos photos={work.photos} label="Photo of the finished work" lead /><p className="text-sm leading-5 text-app-text-strong">{work.summary}</p><p className="text-[0.8125rem] leading-5 text-app-text-secondary">{work.received_text ?? `Reported ${whenIn(work.done_at, day.timezone)}`}</p><p className="flex items-start gap-2 text-[0.8125rem] leading-5 text-app-text-secondary"><Lock className="mt-0.5 h-4 w-4 flex-none" aria-hidden />Only you, {crewName} and Pantopus support see these photos.</p></div></Card>}
-          {!settled && !(work && total !== null) && (day.included.length > 0 || day.excluded.length > 0 || (!work && (day.prep_note || day.rain_date))) && (
+          {!settled && !(work && total !== null) && (day.included.length > 0 || day.excluded.length > 0 || (!work && (day.prep_note || rainDate))) && (
             <Card title="What's included" className="order-5"><Checks items={day.included} />
-              <div className="mt-3 space-y-2">{day.excluded.length > 0 && <Term name="Extra">{day.excluded.join('. ')}.</Term>}{day.prep_note && !work && <Term name="Before the visit">{day.prep_note}</Term>}{day.rain_date && !work && <Term name="Rain date">{day.rain_date.text}</Term>}</div></Card>
+              <div className="mt-3 space-y-2">{day.excluded.length > 0 && <Term name="Extra">{day.excluded.join('. ')}.</Term>}{day.prep_note && !work && <Term name="Before the visit">{day.prep_note}</Term>}{rainDate && !work && <Term name="Rain date">{rainDate.text}</Term>}</div></Card>
           )}
           {visit.asks?.some((ask) => !['open', 'offered', 'moving'].includes(ask.state)) && <div className="order-2 empty:hidden"><AskEnded asks={visit.asks} /></div>}
           {visit.can_share_address && !asked.some((ask) => ask.kind === 'address') && (
