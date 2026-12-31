@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import Image from 'next/image';
 import * as api from '@pantopus/api';
 import type { ListingOffer } from '@pantopus/api';
@@ -118,19 +119,21 @@ export default function OfferModal({ listing, existingOffer, onOfferSent, onClos
   const canSubmit = isFree || (amount && parseFloat(amount) > 0);
   const thumbnailUri = listing.media_urls?.[0];
 
+  // On document.body, over the lower bar: inside the page that bar and the "+" covered the trade's last button.
   if (instead) {
-    return (
-      <div className="fixed inset-0 bg-black/30 z-50 flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
+    return createPortal(
+      <div className="fixed inset-0 bg-black/30 z-[60] flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
         <div role="dialog" aria-modal="true" aria-labelledby="trade-offer-title" className="relative bg-app-surface rounded-t-2xl sm:rounded-2xl w-full max-w-md md:max-w-3xl max-h-[92dvh] overflow-y-auto p-4" onClick={e => e.stopPropagation()}>
           <button type="button" aria-label="Close" onClick={onClose} className="absolute right-3 top-3 flex h-11 w-11 items-center justify-center rounded-full text-app-text-secondary hover:bg-app-hover">✕</button>
           {instead}
         </div>
-      </div>
+      </div>,
+      document.body,
     );
   }
 
-  return (
-    <div className="fixed inset-0 bg-black/30 z-50 flex items-center justify-center p-4" onClick={onClose}>
+  return createPortal(
+    <div className="fixed inset-0 bg-black/30 z-[60] flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-app-surface rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-app-border">
@@ -281,6 +284,7 @@ export default function OfferModal({ listing, existingOffer, onOfferSent, onClos
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
