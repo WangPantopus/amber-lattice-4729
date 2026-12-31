@@ -49,6 +49,9 @@ internal fun ListingComposeFormState.updateRequest(
     change: ItemChange?,
     point: PlacePoint?,
 ) = UpdateListingRequest(
+    // Both or neither: left out, a listing's trades stay as they were.
+    openToTrades = openToTrades.takeIf { asksTrades },
+    tradePreferences = tradeWish.trim().takeIf { asksTrades },
     title = title.trim(),
     description = bodyText.trim(),
     price = submittedPrice,
@@ -73,6 +76,9 @@ internal fun ListingComposeFormState.updateRequest(
     item = change?.item,
     handoff = change?.handoff,
 )
+
+/** "Open to trades" is for something with a price or a say on one: not for what is wanted or given for free. */
+internal val ListingComposeFormState.asksTrades: Boolean get() = !asksBudget && !isFree
 
 /** The name of the meet point; what was typed before they chose their own address stays here. */
 private val ListingComposeFormState.meetName: String?

@@ -270,6 +270,9 @@ data class ListingComposeFormState(
     val item: ItemDraft = ItemDraft(),
     /** While editing: what the listing said when the form was opened. Null where it says none of it. */
     val itemRead: ItemRead? = null,
+    /** "Open to trades" and what they would like: asked on Edit listing. */
+    val openToTrades: Boolean = false,
+    val tradeWish: String = "",
 ) {
     /** Given for nothing: it has no price, and nor has bringing it. Something wanted is never given. */
     val isFree: Boolean

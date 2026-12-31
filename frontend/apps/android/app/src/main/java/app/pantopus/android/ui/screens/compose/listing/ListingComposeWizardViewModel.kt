@@ -78,6 +78,9 @@ data class ListingComposeUiState(
     val fromDraft: Boolean = false,
 )
 
+/** As long as the server keeps a wish. */
+private const val TRADE_WISH_MAX = 500
+
 /**
  * Drives the six-step + success Snap & Sell wizard. Submits to
  * `POST /api/listings` (`backend/routes/listings.js:426`) via
@@ -555,6 +558,16 @@ open class ListingComposeWizardViewModel
                 }
                 current.copy(form = form)
             }
+            persist()
+        }
+
+        fun setOpenToTrades(on: Boolean) {
+            _state.update { it.copy(form = it.form.copy(openToTrades = on)) }
+            persist()
+        }
+
+        fun setTradeWish(words: String) {
+            _state.update { it.copy(form = it.form.copy(tradeWish = words.take(TRADE_WISH_MAX))) }
             persist()
         }
 
