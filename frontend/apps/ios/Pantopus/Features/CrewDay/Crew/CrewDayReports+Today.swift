@@ -8,15 +8,21 @@
 import Foundation
 
 extension CrewDayReports {
-    /// Whom the signed-in worker calls about this day; without a day, only where today's routes all name the same number.
+    /// Whom the signed-in worker calls about this day; without a day, only where the days still going all name the same number.
     func manager(of dayId: String?) -> CrewDayPhoneDTO? {
         guard let account else { return nil }
         let mine = routes.filter { $0.account == account }
         guard let dayId else {
-            let numbers = Set(mine.map(\.manager))
+            // A day that has ended has lost its number, and says nothing about whom to call now.
+            let numbers = Set(mine.filter { !$0.stops.allSatisfy { $0.isPast == true } }.map(\.manager))
             return numbers.count == 1 ? numbers.first.flatMap(\.self) : nil
         }
         return managers["\(account) \(dayId)"] ?? mine.first { $0.dayId == dayId }?.manager
+    }
+
+    /// An unsent stop shows its manager's number on its own card. One whose day has ended has none left to show.
+    var waitingStopHasNumber: Bool {
+        stops.mine.contains { $0.isWaiting && (manager(of: $0.dayId) ?? $0.manager) != nil }
     }
 
     /// The server says that this home isn't theirs any more, or that its visit went elsewhere: nothing of it stays among the kept.

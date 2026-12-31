@@ -331,8 +331,8 @@ struct CrewDayUnreadPage<Value: Sendable & Equatable>: View {
         CrewDayPanel(title: "Something wrong?", identifier: "crewDay.unread.stop") {
             CrewDayWords(text: "You can stop work without a connection. Until it's sent, call your manager.")
             CrewDayProblemButton(title: "Stop work or report a problem", perform: onStop)
-            // An unsent stop above has the number already.
-            if !CrewDayReports.shared.stops.mine.contains(where: \.isWaiting) { CrewDayCallManager(dayId: dayId) }
+            // An unsent stop above that has a number shows it already.
+            if !CrewDayReports.shared.waitingStopHasNumber { CrewDayCallManager(dayId: dayId) }
         }
         .environment(\.mainButtonKind, .business)
     }
