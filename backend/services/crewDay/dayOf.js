@@ -13,6 +13,7 @@
 const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
 const rules = require('./rules');
 const store = require('./store');
 const days = require('./days');
