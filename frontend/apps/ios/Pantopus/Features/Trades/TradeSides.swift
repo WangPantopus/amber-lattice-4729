@@ -55,7 +55,8 @@ struct TradeThingRow: View {
     }
 
     private func under(opens: Bool) -> String {
-        if isDone { return "Marked sold" }
+        // Put back on sale since, it says what it asks again.
+        if isDone, thing.status == "sold" { return "Marked sold" }
         return [TradeWords.price(thing), opens ? "See photos and details" : ""]
             .filter { !$0.isEmpty }
             .joined(separator: " \u{00B7} ")
