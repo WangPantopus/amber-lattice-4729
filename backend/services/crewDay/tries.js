@@ -124,11 +124,11 @@ function view(line, booking) {
  * It ended without money. `asked`: its card was asked and refused, as far as the visit says; else none was refused for it. `now`: the tap itself has just answered. Later only a
  * refusal that the visit didn't have before is one: a card that was asked and whose answer got lost wasn't refused by anybody.
  */
-function without(b, { before, way }, now = false) {
+function without(b, { before, way }, now = false, asked = true) {
   if (way === 'card-check' && (again.bankAsks(b) || (b.hold_state === 'failed' && b.hold_failure === 'authentication_required'))) return 'needs_bank';
   const charge = b.status === 'payment_failed' && (now ? b.charge_attempts > before.charge_attempts : before.status !== 'payment_failed');
   // A hold that is gone, or that ended for another card the home has yet to confirm, was refused by nobody.
-  const hold = b.hold_state === 'failed' && ![again.LOST, again.CONFIRM].includes(b.hold_failure) && (now ? b.hold_attempts > before.hold_attempts : before.hold_state !== 'failed');
+  const hold = b.hold_state === 'failed' && ![again.LOST, again.CONFIRM].includes(b.hold_failure) && (now ? asked && b.hold_attempts > before.hold_attempts : before.hold_state !== 'failed');
   if (!charge && !hold) return again.bankAsks(b) && b.charge_attempts > before.charge_attempts ? 'needs_bank' : 'refused';
   return again.bankAsks(b) || b.hold_failure === 'authentication_required' ? 'needs_bank' : again.waits(b) ? 'refused' : 'declined';
 }
@@ -237,7 +237,8 @@ function answered(b, line, result, ctx) {
   const got = seen(b, line);
   if (got) return got;
   if (pending(b, line.try_id)) return null;
-  const failed = without(b, line, true);
+  // `hold_attempts` also goes up when a card only takes its turn (./paymentYes.js): without a claim to ask it, nobody refused it.
+  const failed = without(b, line, true, ctx.asked);
   // It answered without an error, but the visit had changed and took nothing of it.
   return failed === 'refused' && b.status !== 'payment_failed' && (ctx.asked || !ctx.missed || !ctx.terms) ? 'done' : failed;
 }
