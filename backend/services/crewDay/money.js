@@ -27,6 +27,7 @@ const clock = require('./clock');
 const notices = require('./notices');
 const cards = require('./cards');
 const again = require('./again');
+const tries = require('./tries');
 
 const { CrewDayError } = rules;
 // A claim older than this belongs to a run that died; the next run may take the home again.
@@ -44,10 +45,13 @@ async function readBooking(id) {
   return data || null;
 }
 
-async function patch(bookingId, fields, guard = (q) => q) {
-  const { data, error } = await guard(supabaseAdmin.from('CrewDayBooking').update({ ...fields, updated_at: nowIso() }).eq('id', bookingId))
+async function patch(bookingId, given, guard = (q) => q) {
+  // A tap with a number writes only while the visit still notes it (./tries.js).
+  const { fields, still, wrote } = tries.fenced(bookingId, given);
+  const { data, error } = await still(guard(supabaseAdmin.from('CrewDayBooking').update({ ...fields, updated_at: nowIso() }).eq('id', bookingId)))
     .select('*').maybeSingle();
   if (error) throw store.unavailable('money_write', error);
+  wrote(data);
   return data || null;
 }
 
@@ -315,6 +319,8 @@ async function authorize(day, whole, { onSession = false, part = false } = {}) {
   const booking = part ? whole : rules.basePart(whole);
   const invoice = await makeInvoice(day, booking, { part });
   try {
+    // Before its bank is asked: this bill is what the tap that is running did (./tries.js).
+    await tries.tell(whole.id, (line) => ({ bills: [...(line.bills || []), invoice.id] }));
     const sheet = await rail().startPayment(invoice, payerOf(booking, invoice), {
       paymentMethodId: booking.payment_method_id, offSession: !onSession, attemptKey: invoice.id, expectedTotalCents: booking.price_cents,
     });
@@ -365,9 +371,11 @@ const unclaim = (booking) => patch(booking.id, { hold_claimed_at: null }, own(bo
 /** The claim to let go of something of this visit, whatever its status: the visit as it is now, or null while somebody asks one of its cards. */
 const claimToLetGo = (bookingId) => quietPatch(bookingId, { hold_claimed_at: nowIso() }, (q) => unclaimed('charge_claimed_at')(unclaimed('hold_claimed_at')(q)));
 /** Such a claim changes nothing of the visit, so its time stamp stays: whoever read it before may still write what it was about to. */
-async function quietPatch(bookingId, fields, guard) {
-  const { data, error } = await guard(supabaseAdmin.from('CrewDayBooking').update(fields).eq('id', bookingId)).select('*').maybeSingle();
+async function quietPatch(bookingId, given, guard) {
+  const { fields, still, wrote } = tries.fenced(bookingId, given);
+  const { data, error } = await still(guard(supabaseAdmin.from('CrewDayBooking').update(fields).eq('id', bookingId))).select('*').maybeSingle();
   if (error) throw store.unavailable('money_claim', error);
+  wrote(data);
   return data || null;
 }
 const unclaimQuietly = (booking) => quietPatch(booking.id, { hold_claimed_at: null }, own(booking));
@@ -436,7 +444,7 @@ async function placeHold(row, day, { quiet = false, first = false, yes = false, 
 }
 
 /** What of a visit's bank is still asked, for whoever writes `proposal` anew: it goes on, whatever becomes of the visit. */
-const marksOf = (booking) => Object.fromEntries(['letting_go', 'late_holds', 'new_card'].filter((key) => booking.proposal?.[key]).map((key) => [key, booking.proposal[key]]));
+const marksOf = (booking) => Object.fromEntries(['letting_go', 'late_holds', 'new_card', 'try'].filter((key) => booking.proposal?.[key]).map((key) => [key, booking.proposal[key]]));
 /** Another hold beside the one that `letting_go` is about, once each. */
 const besides = (booking, one) => [...(booking.proposal?.late_holds || []).filter((other) => other.invoice_id !== one.invoice_id), one];
 
@@ -966,8 +974,10 @@ async function approval(current, day) {
 }
 
 /** After the household approved a payment with its bank (its app says so, or the webhook does): what Stripe says now. */
-async function checkCard(bookingId) {
+async function checkCard(bookingId, seen = null) {
   const booking = await readBooking(bookingId);
+  // It isn't the visit any more that was compared a moment ago (./paymentYes.js, mustBeSame).
+  if (seen && !isMeant(seen, booking)) throw require('./paymentYes').goneOn(booking);
   if (!booking?.invoice_id) return booking;
   const invoice = await rail().readInvoice(booking.invoice_id);
   if (!invoice?.payment_id || invoice.status === 'void') return booking;
@@ -980,7 +990,7 @@ async function checkCard(bookingId) {
     // Written down under a claim like every other hold, and only while the visit still points at this very payment.
     const claimed = await claimToLetGo(booking.id);
     if (!claimed) return readBooking(booking.id);
-    const still = claimed.invoice_id === invoice.id && rules.ON_ROUTE.includes(claimed.status) && claimed.hold_state !== 'placed'
+    const still = isMeant(booking, claimed) && claimed.invoice_id === invoice.id && rules.ON_ROUTE.includes(claimed.status) && claimed.hold_state !== 'placed'
       && (await rail().readPayment(payment.id).catch(async (err) => { await unclaimQuietly(claimed); throw err; }))?.payment_status === 'authorized';
     return still ? keepHold(day, claimed, { invoice, payment }, null) : await unclaimQuietly(claimed) || readBooking(booking.id);
   }
@@ -1008,13 +1018,19 @@ async function mayCapture(invoice) {
 const reviewed = (booking) => Boolean(booking.household_confirmed_at) || Date.parse(booking.charge_due_at) <= Date.now();
 
 /** Never beside a card check of the same visit: while the bank's approval is being opened, or something is let go, a charge waits for its next turn. Nor before the bank has answered about a hold that was lost. */
+// The columns by which a visit is known as the one that was meant: its card, sum and bill, and that no card, hold or charge has begun since.
+const MEANT = ['payment_method_id', 'invoice_id', 'price_cents', 'hold_attempts', 'charge_attempts'];
+/** A write only on the visit that `row` is. No clock is in it, and whatever else was written to the visit in between, a note say, does no harm. */
+const asMeant = (row) => (q) => MEANT.reduce((all, key) => (row[key] === null || row[key] === undefined ? all.is(key, null) : all.eq(key, row[key])), q);
+const isMeant = (row, now) => MEANT.every((key) => (row[key] ?? null) === (now?.[key] ?? null));
 async function claimCharge(booking) {
   return patch(booking.id, { charge_claimed_at: nowIso(), charge_attempts: (booking.charge_attempts || 0) + 1 },
-    (q) => unclaimed('hold_claimed_at')(unclaimed('charge_claimed_at')(q.in('status', ['done', 'payment_failed']).is('proposal->letting_go->lost', null).eq('charge_attempts', booking.charge_attempts || 0))));
+    (q) => asMeant(booking)(unclaimed('hold_claimed_at')(unclaimed('charge_claimed_at')(q.in('status', ['done', 'payment_failed']).is('proposal->letting_go->lost', null)))));
 }
 
 // Their own tap, on a card given or approved this moment.
-const JUST_GIVEN = ['new_card', 'approved'];
+// A bank's yes (`approved`) is for the one payment it was asked about, and no permission to ask for another.
+const JUST_GIVEN = ['new_card'];
 /** What the household agreed to when it reserved is exactly what is due. */
 async function reservedFor(booking) {
   const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('booking_id', booking.id).eq('kind', 'quote_accepted').order('created_at', { ascending: false }).limit(1).maybeSingle();
@@ -1275,7 +1291,13 @@ async function confirm(booking, day, who, { charge_ok: said = null } = {}) {
   }
   let confirmed = booking;
   if (!booking.household_confirmed_at) {
-    confirmed = await patch(booking.id, { household_confirmed_at: nowIso(), ...marked }, (q) => { const same = q.eq('status', 'done').is('household_confirmed_at', null); return pay ? asRead(booking)(same) : same; }) || await readBooking(booking.id);
+    confirmed = await patch(booking.id, { household_confirmed_at: nowIso(), ...marked }, (q) => { const same = q.eq('status', 'done').is('household_confirmed_at', null); return pay ? asRead(booking)(same) : same; });
+    if (!confirmed) {
+      // Somebody of this home was quicker, or the visit has changed since it was looked at: then this tap says nothing about how it is now.
+      confirmed = await readBooking(booking.id);
+      if (confirmed.status === 'paid') return confirmed;
+      if (!confirmed.household_confirmed_at) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
+    }
     await store.addEvent({ day, booking: confirmed, actorUserId: who.userId, actorRole: 'household', kind: 'household_confirmed', visibleTo: 'both' });
   }
   return charge(confirmed, { reason: 'confirmed' });
@@ -1608,11 +1630,11 @@ async function releaseUnfinished(before) {
  * due longest first; one that was tried before waits behind those nobody has tried yet.
  */
 async function runCharges({ now = new Date() } = {}) {
-  const rows = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, charge_attempts, charge_due_at, updated_at').eq('status', 'done')
+  const rows = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(`id, charge_due_at, updated_at, ${MEANT.join(', ')}`).eq('status', 'done')
     .or('problem_status.is.null,problem_status.neq.open').or(`charge_due_at.lte.${now.toISOString()},household_confirmed_at.not.is.null`), 'charges_due');
   // One that keeps failing for something other than its card waits longer between tries; Pantopus was told.
   // And a household's yes that a stopped server left unfinished: each is tried like any other.
-  rows.push(...await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, charge_attempts, charge_due_at, updated_at').eq('status', 'payment_failed')
+  rows.push(...await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(`id, charge_due_at, updated_at, ${MEANT.join(', ')}`).eq('status', 'payment_failed')
     .or('problem_status.is.null,problem_status.neq.open').not('proposal->pay->approved->>at', 'is', null).lte('updated_at', new Date(now.getTime() - 5 * 60 * 1000).toISOString()), 'yes_unfinished'));
   const due = rows.filter((b) => !(b.charge_attempts > QUIET_TRIES && now - Date.parse(b.updated_at) < 6 * 60 * 60 * 1000))
     .sort(by((b) => Number(b.charge_attempts > 0), (b) => Date.parse(b.charge_due_at) || 0));

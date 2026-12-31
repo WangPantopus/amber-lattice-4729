@@ -1315,7 +1315,8 @@ async function couponBookingTerms({ pageSlug, eventTypeSlug, businessUserId, sub
   if (!page || !page.is_live || page.owner_type !== 'business' || page.owner_id !== businessUserId) return null;
   const { data: eventType } = await supabaseAdmin.from('EventType').select('*')
     .eq('page_id', page.id).ilike('slug', eventTypeSlug).eq('is_active', true).maybeSingle();
-  if (!eventType || eventType.owner_type !== 'business' || !payments.isPriced(eventType) || eventType.requires_approval
+  if (!eventType || eventType.owner_type !== 'business' || eventType.owner_id !== businessUserId
+    || !payments.isPriced(eventType) || eventType.requires_approval
     || String(eventType.currency || 'USD').toUpperCase() !== 'USD' || eventType.price_cents !== subtotalCents) return null;
   const { money } = require('../businessMoney/shared');
   const booked = pricedWithCoupon(eventType, netCents);
