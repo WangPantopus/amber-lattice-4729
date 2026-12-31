@@ -407,7 +407,7 @@ const read = async (businessUserId, itemId) => answerFor(await readItem(business
 const audited = (item, actorUserId, action, metadata = {}) => Promise.resolve()
   .then(() => require('../businessActing').audit({ businessUserId: item.business_user_id, actorUserId, action, targetType: TABLE, targetId: item.id, metadata })).catch(() => null);
 
-const OWN = ['batch', 'batch_past', 'counted_at'];
+const OWN = ['batch', 'batch_past', 'counted_at', 'count_since'];
 
 /** An item's `details` about to be written, with its batch and the time of its count as `stored` has them: none that was sent, and never without what it has. */
 const ownDetails = (details, stored) => ({

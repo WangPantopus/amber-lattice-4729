@@ -32,14 +32,18 @@ const namesOf = (items) => {
   return more ? `${some.join(', ')} and ${more} more` : some.join(' and ');
 };
 
-/** What the notice says of these items, or null for nothing to ask: { title, body }. */
-function wordsFor(items, nowMs = Date.now()) {
-  const old = items.filter((item) => storefront.oldCount(item, nowMs));
+/**
+ * What the notice says of these items, or null for nothing to ask: { title, body }. `byItself`: the shop accepts card orders by itself, and none with a count
+ * that nobody has dated either.
+ */
+function wordsFor(items, { nowMs = Date.now(), byItself = false } = {}) {
+  const undated = (item) => byItself && storefront.inStock(item) && storefront.countIsUndated(item) && !storefront.oldCount(item, nowMs);
+  const old = items.filter((item) => storefront.oldCount(item, nowMs) || undated(item));
   const byHand = old.filter((item) => !REGISTER[item.external_provider]);
   const silent = [...new Set(old.map((item) => REGISTER[item.external_provider]).filter(Boolean))].sort();
   const register = silent.length ? `${silent.join(' and ')} ${silent.length > 1 ? "haven't" : "hasn't"} sent your stock for over two days. Check the connection.` : null;
   if (byHand.length) {
-    return { title: 'Do you still have these?', body: [`${isAre(byHand.length)} over a week old: ${namesOf(byHand)}. Say if ${byHand.length === 1 ? "it's" : "they're"} still right.`, register].filter(Boolean).join(' ') };
+    return { title: 'Do you still have these?', body: [`${isAre(byHand.length)} ${byHand.some(undated) ? 'old or never confirmed' : 'over a week old'}: ${namesOf(byHand)}. Say if ${byHand.length === 1 ? "it's" : "they're"} still right.`, register].filter(Boolean).join(' ') };
   }
   return register ? { title: 'Your stock may be out of date', body: register } : null;
 }
@@ -60,7 +64,8 @@ async function goodHour(profile, nowMs) {
 
 /** Asks one shop, if there is something to ask and nobody was asked for a week. Answers how many people were told. */
 async function askShop(profile, items, nowMs) {
-  const words = wordsFor(items, nowMs);
+  const { auto_accept_prepaid: auto, prepaid_enabled: cards } = settingsOf.resolve(profile.commerce_settings);
+  const words = wordsFor(items, { nowMs, byItself: auto && cards });
   if (!words) return 0;
   const { getTeamMembersWithPermissions, onSeveralTeams } = require('../../utils/businessPermissions');
   const shopId = profile.business_user_id;

@@ -35,8 +35,8 @@ export default function HowToGetIt({ item, store }: { item: PublicCatalogItem; s
       : later && slots.isSuccess ? 'No pickup times are open in the next few days.' : commerce.open_for_orders_now || (later && slots.isPending) ? null : 'Closed right now.',
   ].filter(Boolean).join(' ');
   const street = place ? [store.places.length > 1 ? place.label : null, streetLine(place), place.city].filter(Boolean).join(', ') : '';
-  // A shop that accepts right away still looks first where the count is old (backend stockCheck.js).
-  const cancel = commerce.accepts_at_once && !(item as ShopItem).stock_unsure ? `${store.businessName} accepts card orders right away, so you can’t cancel after you pay.`
+  // A shop that accepts right away still looks first where the count is old or undated (backend stockCheck.js).
+  const cancel = commerce.accepts_at_once && !(item as ShopItem).looks_first ? `${store.businessName} accepts card orders right away, so you can’t cancel after you pay.`
     : `Cancel free until ${store.businessName} accepts.`;
   const ahead = later && commerce.min_schedule_lead_minutes ? `To choose a time, order at least ${noticeText(commerce.min_schedule_lead_minutes)} before it` : null;
 

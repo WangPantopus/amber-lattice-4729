@@ -25,7 +25,7 @@ const batches = require('../businessCommerce/batch');
 const settingsOf = require('../businessCommerce/settings');
 const pickupSlots = require('../businessCommerce/pickupSlots');
 const { placeName } = require('../businessCommerce/soldAt');
-const { inStock, oldCount } = require('../businessCommerce/storefront');
+const { inStock, oldCount, looksFirst } = require('../businessCommerce/storefront');
 const { askedWords, mentionsAll, choicesSaid, shopNamed } = require('./asked');
 const { avoiding } = require('./avoid');
 const { openStretch, groupAt, clockOf, GROUPS_M } = require('./places');
@@ -260,7 +260,7 @@ function choiceFor(item, words) {
 function placeFor({ item, shop, choice }, { now, by }) {
   const listed = Array.isArray(item.available_at_location_ids) ? item.available_at_location_ids : [];
   const prep = item.prep_minutes || shop.settings.default_prep_minutes;
-  const ready = now.plus({ minutes: prep + (shop.settings.auto_accept_prepaid && shop.settings.prepaid_enabled && !oldCount(item) ? 0 : shop.settings.accept_timeout_minutes) });
+  const ready = now.plus({ minutes: prep + (shop.settings.auto_accept_prepaid && shop.settings.prepaid_enabled && !looksFirst(item) ? 0 : shop.settings.accept_timeout_minutes) });
   const sells = (one) => !listed.length || listed.includes(one.id);
   const open = shop.places.filter(sells);
   if (!open.length) {
@@ -276,7 +276,7 @@ function placeFor({ item, shop, choice }, { now, by }) {
 
 /** The same rules once it is known how it is paid: a shop accepts only card orders by itself, and none whose count is old (stockCheck.js). */
 function stillInTime({ item, shop, place, slot }, { mode, prep }, { now, by }) {
-  const byItself = mode === 'prepaid' && shop.settings.auto_accept_prepaid && !oldCount(item);
+  const byItself = mode === 'prepaid' && shop.settings.auto_accept_prepaid && !looksFirst(item);
   const ready = now.plus({ minutes: prep + (byItself ? 0 : shop.settings.accept_timeout_minutes) });
   return Boolean(slot) || ((!by || ready.toMillis() + SPARE_MS <= by.toMillis()) && (!place.until || place.until >= ready));
 }
@@ -366,7 +366,7 @@ function ideaOf({ item, shop, place, choice, mode, answer, slot, answerBy }, { w
   const withTax = answer.tax_cents > 0 ? ' with tax' : '';
   const slotTimes = slot && [slot.start_at, slot.end_at].map((at) => inZone(at, now.zoneName));
   const ready = slot ? `Pickup ${sameHalf(...slotTimes)}` : `About ${answer.estimated_prep_minutes} minutes once they accept`;
-  const atOnce = card && settings.auto_accept_prepaid && !oldCount(item);
+  const atOnce = card && settings.auto_accept_prepaid && !looksFirst(item);
   // An order for a later time may give the shop longer: past midnight it is the next day's.
   const deadline = slot && inZone(answerBy, now.zoneName);
   const minutes = slot ? Math.round((deadline.toMillis() - now.toMillis()) / MINUTE_MS) : settings.accept_timeout_minutes;
