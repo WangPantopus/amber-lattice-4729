@@ -26,14 +26,29 @@ extension InviteeReviewConfirmViewModel {
         )
     }
 
+    /// Only the original review may open checkout or push the receipt after a booking is created.
+    func receive(_ response: PublicBookingCreateResponse, event: PublicEventTypeView, visit: UUID) async {
+        guard attempt.current else { return }
+        guard paymentScreen.visit == visit else { return stopForReview(.checkOriginal) }
+        guard matchesReview(response, event: event) else { return stopForReview(.checkOriginal) }
+        if SchedulingFeatureFlags.paidEnabled, let secret = response.clientSecret, !secret.isEmpty {
+            unpaidToken = response.manageToken
+            unpaidBookingId = response.booking.id
+            await pay(manageToken: response.manageToken, clientSecret: secret)
+        } else {
+            finish(manageToken: response.manageToken)
+        }
+    }
+
     /// Takes the payment for the booking that was just made (`clientSecret`), or asks the server again what one that
     /// is still unpaid is paid with.
     func pay(manageToken: String, clientSecret: String? = nil) async {
-        guard attempt.current, let id = unpaidBookingId, unpaidToken == manageToken else { return }
+        guard attempt.current, let visit = paymentScreen.visit, let id = unpaidBookingId, unpaidToken == manageToken else { return }
         state = .confirming
         let payment = BookingPayment(manageToken: manageToken, client: client, bookingId: id) { [weak self] in
             guard let self else { return false }
-            return attempt.current && unpaidBookingId == id && unpaidToken == manageToken && state == .confirming
+            return paymentScreen.visit == visit && attempt.current && unpaidBookingId == id &&
+                unpaidToken == manageToken && state == .confirming
         }
         let outcome = if let clientSecret {
             await payment.take(clientSecret: clientSecret)
@@ -42,7 +57,7 @@ extension InviteeReviewConfirmViewModel {
         }
         guard payment.current else {
             // A cancelled check can leave this same review visible. Keep the booking and allow only a status check.
-            if Task.isCancelled, attempt.current, unpaidBookingId == id, unpaidToken == manageToken, state == .confirming {
+            if attempt.current, unpaidBookingId == id, unpaidToken == manageToken, state == .confirming {
                 settles = true
                 show(title: "Check your payment", message: BookingPayment.settlingWords)
             }

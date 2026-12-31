@@ -12,11 +12,11 @@ import Foundation
 extension InviteeManageBookingViewModel {
     /// "Pay $60.00", while their own booking waits to be paid for; "Check again" while its payment settles.
     var payNow: BookingPayNow? {
-        guard !paymentClosed, let booking = response?.booking, let amount = response?.money?.payNow,
+        guard !paymentClosed, let visit = paymentScreen.visit, let booking = response?.booking, let amount = response?.money?.payNow,
               let session = paymentSession, session == AuthManager.shared.requestSessionGeneration else { return nil }
         let payment = BookingPayment(manageToken: token, client: client, bookingId: booking.id) { [weak self] in
             guard let self else { return false }
-            return !paymentClosed && state == .loaded && session == paymentSession &&
+            return paymentScreen.visit == visit && !paymentClosed && state == .loaded && session == paymentSession &&
                 response?.booking == booking && response?.money?.payNow == amount
         }
         let title = checksAgain ? "Check again" : paysAgain ? "Try again" : "Pay \(amount)"

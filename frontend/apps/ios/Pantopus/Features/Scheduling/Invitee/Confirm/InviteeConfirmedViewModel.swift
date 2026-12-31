@@ -23,6 +23,7 @@ final class InviteeConfirmedViewModel {
     let manageToken: String
     private let push: @MainActor (SchedulingRoute) -> Void
     private let client: SchedulingClient
+    let paymentScreen = BookingPaymentScreen()
     /// The checks found nothing yet: the founder's words, and Check again.
     private(set) var settles = false
     private(set) var isChecking = false
@@ -300,11 +301,12 @@ final class InviteeConfirmedViewModel {
     }
 
     private var pendingPayment: BookingPayment? {
-        guard state == .loaded, let booking, stage == .paying, let session = paymentSession,
+        guard state == .loaded, let visit = paymentScreen.visit, let booking, stage == .paying, let session = paymentSession,
               session == AuthManager.shared.requestSessionGeneration else { return nil }
         return BookingPayment(manageToken: manageToken, client: client, bookingId: booking.id) { [weak self] in
             guard let self else { return false }
-            return paymentSession == session && state == .loaded && self.booking == booking && stage == .paying
+            return paymentScreen.visit == visit && paymentSession == session && state == .loaded &&
+                self.booking == booking && stage == .paying
         }
     }
 

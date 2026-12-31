@@ -29,6 +29,7 @@ final class InviteeManageBookingViewModel {
     let token: String
     private let push: @MainActor (SchedulingRoute) -> Void
     let client: SchedulingClient
+    let paymentScreen = BookingPaymentScreen()
 
     private(set) var state: State = .loading
     private(set) var response: ManageBookingResponse?

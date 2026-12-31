@@ -35,6 +35,7 @@ struct InviteeConfirmedView: View {
                         .accessibilityLabel("Close")
                 }
             }
+            .bookingPaymentScreen(viewModel.paymentScreen)
             .task { await viewModel.load() }
             // Moved, cancelled or paid for on the screen it opens: what it says here goes with it.
             .onBookingsChanged { await viewModel.readAgain() }

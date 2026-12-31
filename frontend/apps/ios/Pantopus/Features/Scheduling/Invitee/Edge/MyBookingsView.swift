@@ -67,6 +67,7 @@ struct MyBookingsView: View {
         }
         .navigationTitle(embedded ? ActivityHubView.title : "My bookings")
         .navigationBarTitleDisplayMode(.inline)
+        .bookingPaymentScreen(viewModel.paymentScreen)
         .accessibilityIdentifier("scheduling.myBookings")
     }
 

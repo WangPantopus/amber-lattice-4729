@@ -47,6 +47,7 @@ final class InviteeReviewConfirmViewModel {
 
     let push: @MainActor (SchedulingRoute) -> Void
     let client: SchedulingClient
+    let paymentScreen = BookingPaymentScreen()
 
     var state: State = .loading
     /// Made and waiting to be paid for (`InviteeReviewConfirmViewModel+Pay.swift`).
@@ -281,7 +282,7 @@ final class InviteeReviewConfirmViewModel {
     // MARK: - Confirm
 
     func confirm() async {
-        guard attempt.current, state == .ready, !slotTakenActive, let event = eventType,
+        guard attempt.current, let visit = paymentScreen.visit, state == .ready, !slotTakenActive, let event = eventType,
               !needsDetails, canSubmit(event) else { return }
         inlineBanner = nil
         asksAgain = false
@@ -320,17 +321,12 @@ final class InviteeReviewConfirmViewModel {
                     eventTypeSlug: eventTypeSlug,
                     request,
                     signedIn: attempt.signedIn
-                ) { [attempt] in try attempt.checkDispatch() }
+                ) { [attempt, paymentScreen] in
+                    guard paymentScreen.visit == visit else { throw CancellationError() }
+                    try attempt.checkDispatch()
+                }
             )
-            guard attempt.current else { return }
-            guard matchesReview(response, event: event) else { return stopForReview(.checkOriginal) }
-            if SchedulingFeatureFlags.paidEnabled, let secret = response.clientSecret, !secret.isEmpty {
-                unpaidToken = response.manageToken
-                unpaidBookingId = response.booking.id
-                await pay(manageToken: response.manageToken, clientSecret: secret)
-            } else {
-                finish(manageToken: response.manageToken)
-            }
+            await receive(response, event: event, visit: visit)
         } catch let error as SchedulingError {
             if attempt.current { handle(error) }
         } catch {

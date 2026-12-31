@@ -34,6 +34,7 @@ final class MyBookingsViewModel {
 
     private let push: @MainActor (SchedulingRoute) -> Void
     private let client: SchedulingClient
+    let paymentScreen = BookingPaymentScreen()
 
     private(set) var state: State = .loading
     /// It or its bill waits to be paid: above both lists, wherever the visit is.
@@ -151,10 +152,11 @@ final class MyBookingsViewModel {
 
     /// Pays for a booking that was left unpaid, and keeps its time. One at a time.
     func payNow(_ booking: BookingDTO) async {
-        guard openingId == nil, let session = paymentSession, booking.money?.payNow != nil else { return }
+        guard openingId == nil, let visit = paymentScreen.visit,
+              let session = paymentSession, booking.money?.payNow != nil else { return }
         let current: @MainActor @Sendable () -> Bool = { [weak self] in
             guard let self else { return false }
-            return !Task.isCancelled && session == AuthManager.shared.requestSessionGeneration &&
+            return !Task.isCancelled && paymentScreen.visit == visit && session == AuthManager.shared.requestSessionGeneration &&
                 paymentSession == session && openingId == booking.id && toPay.contains(booking)
         }
         openingId = booking.id

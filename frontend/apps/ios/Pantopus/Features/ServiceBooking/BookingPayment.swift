@@ -7,7 +7,30 @@
 //  left unpaid. Nothing here says a booking is paid; the server does.
 //
 
-import Foundation
+import SwiftUI
+
+/// One appearance of the screen that started a payment. A Task can retain its model after Back.
+/// The card form is presented over it. Returning to the app from the bank is not a new appearance.
+@MainActor
+@Observable
+final class BookingPaymentScreen {
+    private(set) var visit: UUID? = UUID()
+
+    func appear() {
+        if visit == nil { visit = UUID() }
+    }
+
+    func leave() {
+        visit = nil
+    }
+}
+
+extension View {
+    func bookingPaymentScreen(_ screen: BookingPaymentScreen) -> some View {
+        onAppear { screen.appear() }
+            .onDisappear { screen.leave() }
+    }
+}
 
 @MainActor
 struct BookingPayment {
@@ -84,9 +107,11 @@ struct BookingPayment {
         switch (heard, sheet) {
         case let (.closed(message), _):
             return .closed(message: message ?? "It wasn't paid for in time. Pick a time again.")
-        case (.paid, _), (_, .paid):
-            // The card went through: whatever the server has heard so far, the booking's own screen reads it.
+        case (.paid, _):
             return .paid
+        case (_, .paid):
+            // A card result alone can only start a status check for the same appointment.
+            return .settling
         case let (_, .declined(message)), let (_, .failed(message)):
             return .declined(message: message)
         case (.notPaid, _):
