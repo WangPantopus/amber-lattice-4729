@@ -47,8 +47,9 @@ BEGIN
   SELECT crew_day_id INTO source FROM public."CrewDayBooking" WHERE id = p_booking;
   IF NOT FOUND THEN RETURN 'changed'; END IF;
   -- Both days in the order of their ids, so that two moves across each other never wait for one another. The visit after them.
-  PERFORM 1 FROM public."CrewDay" WHERE id IN (source, p_to) ORDER BY id FOR UPDATE;
-  SELECT * INTO b FROM public."CrewDayBooking" WHERE id = p_booking FOR UPDATE;
+  -- NO KEY: a line for the visit's history (a message, a note) holds the visit and then its day for its foreign keys. It goes on beside this, or the two would wait for one another.
+  PERFORM 1 FROM public."CrewDay" WHERE id IN (source, p_to) ORDER BY id FOR NO KEY UPDATE;
+  SELECT * INTO b FROM public."CrewDayBooking" WHERE id = p_booking FOR NO KEY UPDATE;
   IF NOT FOUND THEN RETURN 'changed'; END IF;
   -- It went to a third day while this waited: that day isn't locked, and it isn't the visit the home saw.
   IF b.crew_day_id IS DISTINCT FROM source THEN RETURN 'changed'; END IF;

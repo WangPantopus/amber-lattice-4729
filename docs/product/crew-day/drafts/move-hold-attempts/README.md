@@ -1,6 +1,14 @@
-# Draft: moving to another open day asks for `hold_attempts` too (second revision)
+# Draft: moving to another open day asks for `hold_attempts` too (third revision)
 
-A draft to be read. No number of its own. The first revision (`094cc56e58780919bdc4949b93324f21668ee1f67ea6971412c23ab0210b2cea`) was accepted as `20261229401120` and stands in #8359, held. This one would take its place there, because of the gap below.
+A draft to be read. No number of its own. The second revision (`b188063172c8fc9749be6a537701fb3005f4ab5d25c5944d58e9efdf91d8d26d`) was approved as `20261229401120` and stands in #8359. This one differs from it in two locks and a comment.
+
+**Why.** Each line of a visit's history (a message, a note, a yes) holds the visit and then its day for its foreign keys, `FOR KEY SHARE`. The move locks the days first and the visit second, `FOR UPDATE`, which has to wait for those. So the two can wait for one another, and the database ends one of them. Seen on two real servers: 3 of 25 simultaneous rounds ended with "deadlock detected" and an error for the home. Nothing was moved or held wrongly. In a fixed sequence it was the history line that was lost.
+
+**The change:** `FOR NO KEY UPDATE` for both days and the visit, as `20261229400821` does for the same reason. It still keeps out every other writer, and lets a line that only points at the visit pass. The move changes no key.
+
+**Played:** in the fixed sequence one of the two is ended with `FOR UPDATE`, and both go through with this. All 43 checks on the empty database are right. 40 simultaneous rounds on two real servers had no deadlock; the approved version had none in 40 either that time, so those rounds alone prove nothing.
+
+## What the second revision repaired
 
 **The gap.** The claim to hold a card (`claimHold` in `money.js`, on `dev` today) asks for `hold_attempts` alone, not for `updated_at`. The first revision moved a visit without raising that number. So the run that places holds could read a visit on its old day, the home moved it to a day far ahead, and the run then held its card at once. Played on a real server: it did. #8308 closes the same gap for a new date by letting every move raise the number.
 
@@ -10,7 +18,7 @@ A draft to be read. No number of its own. The first revision (`094cc56e58780919b
 
 | File | SHA-256 |
 |---|---|
-| `DRAFT-a-crew_day_move_hold_attempts.sql` | `b188063172c8fc9749be6a537701fb3005f4ab5d25c5944d58e9efdf91d8d26d` |
+| `DRAFT-a-crew_day_move_hold_attempts.sql` | `9760f553f817fdbf5454a8fc909c58c267f4b7d1e97c07e3032cb18dd5b7171e` |
 | `way-back.sql` | `5bf23816beb86b0bbf74dea36b5f70e01067200b42582608d765e322526fd2af` |
 
 **What it does.** `crew_day_booking_move` moved a visit if its `updated_at` was still the one that was read. Two servers can leave the same one, so a card that took its turn in that moment could be moved over. `hold_attempts` goes up by one with every such turn, and the move asks for both now.
