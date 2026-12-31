@@ -129,7 +129,8 @@ struct CrewDayTeamAreaFields: View {
                 CrewDayAddressField(
                     label: "The middle of the area",
                     hint: draft.latitude == nil ? nil : "The team works around this place.",
-                    placeholder: "Address or street",
+                    // Only the point is kept, so a saved area has no words to put back in the box.
+                    placeholder: draft.latitude == nil ? "Address or street" : "Saved place. Type to change it",
                     unpicked: "Pick an address from the list.",
                     typed: $draft.typed,
                     isPicked: draft.latitude != nil,
