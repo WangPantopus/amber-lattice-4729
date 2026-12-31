@@ -350,10 +350,10 @@ async function authorize(day, whole, { onSession = false, part = false } = {}) {
 // ── Holds ──────────────────────────────────────────────────────
 
 /** Whether a hold still stands through the visit, a report that comes late and the 24 hours to look at it. */
-function covers(booking, day) {
+function covers(booking, day, { spare = 0 } = {}) {
   if (booking.hold_state !== 'placed' || !booking.hold_expires_at) return false;
   const end = rules.localInstant(booking.service_date, booking.window_end, day.timezone);
-  return Date.parse(booking.hold_expires_at) >= end.plus({ hours: rules.LATE_REPORT_HOURS + rules.CHARGE_DELAY_HOURS }).toMillis();
+  return Date.parse(booking.hold_expires_at) >= end.plus({ hours: rules.LATE_REPORT_HOURS + rules.CHARGE_DELAY_HOURS + spare }).toMillis();
 }
 
 /** When a failed card has to be fixed: in good time before the visit, and never sooner than an hour from now. */
@@ -741,7 +741,7 @@ async function letGoForSure(given, { card = null, lost = false, all = false } = 
 async function moveVisit(booking, day, fields, { agreed = null, covered = null } = {}) {
   const next = { ...booking, ...fields };
   const apart = rules.extraHolds(booking).length > 0;
-  const keeps = !apart && covers(next, day);
+  const keeps = !apart && covers(next, day, { spare: rules.MOVED_SPARE_HOURS });
   // Too few homes yet, or nobody there for that date: nothing is asked now, as for a date that is far ahead.
   const soon = await holdsNow(next, day);
   if (claimLive(booking.hold_claimed_at) || claimLive(booking.charge_claimed_at)) return { failure: 'busy' };

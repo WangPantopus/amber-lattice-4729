@@ -21,6 +21,27 @@ enum CrewDayStopReason: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// What may be done at a home on its day without having read anything that morning (`on_day`). It allows nothing by itself:
+/// the server checks everything when it arrives.
+struct CrewDayOnDayDTO: Decodable, Hashable {
+    struct Reason: Decodable, Hashable {
+        @Kept var key: String
+        /// False: only for work that has begun.
+        @Kept var beforeStart: Bool
+
+        private enum CodingKeys: String, CodingKey {
+            case key
+            case beforeStart = "before_start"
+        }
+    }
+
+    /// Midnight where the visit is, and the next one.
+    let from: String
+    let until: String
+    @Kept var report: Bool
+    @KeptList var stop: [Reason]
+}
+
 /// A stop as its crew reads it.
 struct CrewDayStopDTO: Decodable, Hashable {
     struct Report: Decodable, Hashable {
