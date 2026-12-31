@@ -195,6 +195,10 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const load = useCallback(() => { const turn = begin(); return crewDays.readDay(dayId).then((d) => { if (turn.show(d)) setProblem(''); }).catch((error) => { if (turn.wanted()) setProblem(apiError(error).message); }); }, [dayId, begin]);
   useEffect(() => { void load(); const timer = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 30_000); return () => clearInterval(timer); }, [load]);
   useEffect(() => { if (wanted) setHomeId(wanted); }, [wanted]);
+  const readTeam = useCallback(() => businessIam.getTeamMembers(businessId).then((r) => setTeam(r.members.flatMap((m) => (m.user ? [{ id: m.user.id, name: m.user.name || m.user.username || 'Team member' }] : [])))), [businessId]);
+  // Who works the route is said by name on the page; a read that fails leaves the count.
+  const named = Boolean(day?.can_edit && day.assigned_user_ids.length);
+  useEffect(() => { if (named && !team) void readTeam().catch(() => {}); }, [named, team, readTeam]);
   const shareable = day?.can.share;
   const past = day?.can_edit && day.past_customers > 0;
   useEffect(() => {
@@ -243,7 +247,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const openTeam = () => {
     open('team');
     setPicked(day?.assigned_user_ids ?? []);
-    if (!team) businessIam.getTeamMembers(businessId).then((r) => setTeam(r.members.flatMap((m) => (m.user ? [{ id: m.user.id, name: m.user.name || m.user.username || 'Team member' }] : [])))).catch(() => setProblem("We couldn't read your team. Check your connection, close this and open it again."));
+    if (!team) readTeam().catch(() => setProblem("We couldn't read your team. Check your connection, close this and open it again."));
   };
   if (!day) return <div className="mx-auto max-w-sm space-y-4 px-4 py-16 text-center">{problem ? <><p role="alert" className="text-sm text-app-text">{problem}</p><button type="button" className={secondaryButton} onClick={() => void load()}>Try again</button></> : <p role="status" className="text-sm text-app-text-secondary">Opening the Crew Day…</p>}</div>;
 
@@ -267,10 +271,12 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const stepping = onDay ? (shownRoute?.stops ?? []).filter((home) => home.actions.some((a) => STEPS.includes(a.key) || (a.key === 'stop_report' && a.style === 'primary' && !home.stop?.urgent))) : [];
   const nextStop = stepping.reduce<crewDays.CrewDayHome | undefined>((best, home) => (best && turn(best) <= turn(home) ? best : home), undefined);
   const crewNames = day.assigned_user_ids.length;
+  const names = day.assigned_user_ids.map((id) => team?.find((member) => member.id === id)?.name);
+  const routeWho = !crewNames ? 'Nobody picked yet' : names.every(Boolean) ? names.join(', ') : `${crewNames} ${crewNames === 1 ? 'person' : 'people'} picked`;
   const tools: Tool[] = [
     ...(can.message_all ? [{ key: 'message', icon: MessageSquare, title: 'Message every home', line: 'One private message each', act: () => open('message') }] : []),
     ...(can.move ? [{ key: 'move', icon: CloudRain, title: day.rain_date ? `Move to ${day.rain_date.date_text}` : 'Move for rain', line: bound && !day.rain_date ? 'This day has no rain date' : 'Each home takes a new date or cancels free', act: () => open('move') }] : []),
-    ...(day.can_edit ? [{ key: 'team', icon: Users, title: 'Who works this route', line: crewNames ? `${crewNames} ${crewNames === 1 ? 'person' : 'people'} picked` : 'Nobody picked yet', act: openTeam }] : []),
+    ...(day.can_edit ? [{ key: 'team', icon: Users, title: 'Who works this route', line: routeWho, act: openTeam }] : []),
     ...(day.past_customers > 0 && day.can_edit && day.status === 'open' && day.committed < day.capacity ? [{ key: 'past', icon: Users, title: 'Invite past customers nearby', line: 'Choose who hears about this day', act: () => open('past') }] : []),
     ...(can.repeat ? [{ key: 'repeat', icon: Repeat, title: 'Repeat this route', line: 'The same street and prices on a new date', act: () => router.push(`/app/businesses/${businessId}/crew-days/new?repeat=${day.id}`) }] : []),
   ];
