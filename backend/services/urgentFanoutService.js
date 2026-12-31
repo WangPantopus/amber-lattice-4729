@@ -96,4 +96,42 @@ async function setUrgentWindow(input) {
   return { revision: result.data };
 }
 
-module.exports = { hasOrdinaryTiming, setUrgentWindow };
+// Only the signed-in helper may read their own choice. A saved window can
+// still be stopped after a lost grant. It never authorizes delivery on its own.
+async function getUrgentWindow({ user } = {}) {
+  if (!isUuid(user?.id) || user.accountType !== 'individual') throw denied();
+  const db = require('../config/supabaseAdmin');
+  const read = async () => {
+    const { data, error } = await db.from('HelperPreference')
+      .select('paused, urgent_revision, urgent_until, urgent_occupancy_id, urgent_membership_version, urgent_radius_miles, urgent_categories, urgent_channels')
+      .eq('user_id', user.id).maybeSingle();
+    if (error || (data && revision.validate(data.urgent_revision, { convert: false }).error)) throw unconfirmed();
+    return data;
+  };
+  try {
+    const row = await read();
+    const off = {
+      revision: row?.urgent_revision ?? 0, configured: !!row, paused: row?.paused === true, enabled: false, active: false,
+    };
+    if (!row || row.paused || !(Date.parse(row.urgent_until) > Date.now())) return off;
+
+    const { data: home, error } = await db.from('HomeOccupancy').select('home_id')
+      .eq('id', row.urgent_occupancy_id).eq('user_id', user.id)
+      .eq('membership_version', row.urgent_membership_version).eq('is_active', true).maybeSingle();
+    if (error) throw unconfirmed();
+    const version = home && await membershipForStart(user.id, home.home_id, row.urgent_until);
+    // A simultaneous stop or replacement must not leave an active badge on a stale read.
+    const latest = await read();
+    if (latest?.urgent_revision !== row.urgent_revision) throw unconfirmed();
+    if (latest.paused || !(Date.parse(row.urgent_until) > Date.now())) return off;
+    if (!version || version !== row.urgent_membership_version) return { ...off, enabled: true };
+    return {
+      ...off, enabled: true, active: true, until: row.urgent_until,
+      radius_miles: row.urgent_radius_miles, categories: row.urgent_categories, channels: row.urgent_channels,
+    };
+  } catch {
+    throw unavailable('Could not check your urgent availability. Please try again.');
+  }
+}
+
+module.exports = { hasOrdinaryTiming, getUrgentWindow, setUrgentWindow };
