@@ -1671,6 +1671,12 @@ async function quickStockToggle(businessUserId, itemId, body, actorId, tries = 0
   if (batches.stateOf(item) === 'open' && body.in_stock && (count === null || (!hasCount && !(item.stock_quantity > 0)))) {
     throw invalid('stock_quantity', 'This is offered as a batch. Enter how many are left.');
   }
+  // Back in stock at 0 without a number stops counting an item with one count. Its sizes are never let go like that: each would sell without a limit.
+  if (body.in_stock && !hasCount && item.track_inventory && !(item.stock_quantity > 0)) {
+    if (split) throw refusalOf(stockSplit.noneLeftRefusal(item));
+    // An older server can have made a batch of an item with sizes. The batch over, its count is still the one that says how many.
+    if (item.details?.batch && item.details.stock_split) throw invalid('stock_quantity', 'This was offered as a batch. Enter how many are left.');
+  }
   const next = { in_stock: body.in_stock, updated_at: new Date().toISOString() };
   if (hasCount && count === null) Object.assign(next, { track_inventory: false, stock_quantity: null });
   else if (hasCount) Object.assign(next, { track_inventory: true, stock_quantity: count, in_stock: count > 0 && body.in_stock });
@@ -1687,8 +1693,9 @@ async function quickStockToggle(businessUserId, itemId, body, actorId, tries = 0
     next.details = details;
   }
   let write = supabaseAdmin.from('BusinessCatalogItem').update(next).eq('id', itemId).eq('business_user_id', businessUserId);
-  // Its options and its details are written with it only as they were read: a size somebody marked in between is looked at again.
-  const asRead = Boolean(next.modifiers || next.details || seen !== undefined);
+  // Its options and its details are written with it only as they were read: a size somebody marked in between is looked at again. So is an item that
+  // isn't counted any more by this: somebody can have given its sizes their counts.
+  const asRead = Boolean(next.modifiers || next.details || seen !== undefined || next.track_inventory === false);
   if (asRead) write = write.eq('updated_at', item.updated_at);
   const { data: saved, error: saveError } = await write.select(STOCK_COLUMNS).maybeSingle();
   if (!saveError && !saved && asRead && tries < 5) return quickStockToggle(businessUserId, itemId, body, actorId, tries + 1);

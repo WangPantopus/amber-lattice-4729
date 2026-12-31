@@ -77,6 +77,8 @@ function wholeCountRefusal(item) {
   return fail(409, 'COUNTED_BY_OPTION', `This item has a count for each ${wordFor(group)}: ${spoken(group, split.cells)}. Change those counts. If you don't see them, update Pantopus or use the website.`,
     { details: { stock_quantity: item.stock_quantity } });
 }
+/** The one-tap switch, back in stock, for the whole item while nothing of it is left. */
+const noneLeftRefusal = (item) => invalid(`None is left of any ${wordFor(groupIn(item.modifiers, splitOf(item).group_id))}. Enter how many you have of each.`, 'stock_quantity');
 const batchRefusal = (item) => fail(409, 'COUNTED_BY_OPTION', `This item has a count for each ${wordFor(groupIn(item.modifiers, splitOf(item).group_id))}. Go back to one count for the item, then offer a batch.`, {});
 
 const changedRefusal = (changed) => fail(409, 'COUNT_CHANGED', `${changed.map(({ name, left }) => `${name} changed while you were looking: ${left} now.`).join(' ')} Please look again.`,
@@ -218,4 +220,4 @@ function shortLines(lines, itemOf, placeId) {
   return [...short.values()];
 }
 
-module.exports = { splitOf, optionsNow, teamView, forSave, applied, withCount, ranOut, shortLines, wholeCountRefusal, batchRefusal, followed, stored, groupIn, MOST };
+module.exports = { splitOf, optionsNow, teamView, forSave, applied, withCount, ranOut, shortLines, wholeCountRefusal, noneLeftRefusal, batchRefusal, followed, stored, groupIn, MOST };

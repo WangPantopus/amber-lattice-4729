@@ -92,6 +92,7 @@ All have `error` (the sentence to show), `code`, and often `field`. **Nothing wa
 | 400 `VALIDATION`, `option_counts` | "This is offered as a batch, which has one count. End the batch first." | It has a batch |
 | 400 `VALIDATION`, `modifiers` | "Each Size has its own count, so people have to choose exactly one. Keep it required, with one choice, or go back to one count for the item." | The group was changed while it is counted |
 | 400 `VALIDATION`, `stock_quantity` | "None of Medium is left. Enter how many you have." | The switch, back in stock at 0 |
+| 400 `VALIDATION`, `stock_quantity` | "None is left of any Size. Enter how many you have of each." | The switch for the whole item, `{ "in_stock": true }`, while its total is 0: ask how many of each. An item with one count for everything stops being counted there, as today |
 | 400 `VALIDATION`, `stock_quantity` | "Medium has no count of its own. Give each Size its count in the item first." | A count for a size of an item that is counted as one |
 | 409 `COUNTED_BY_OPTION` | "This item has a count for each Size. Go back to one count for the item, then offer a batch." | `POST …/batch` |
 | 409 `ITEM_BUSY` | "Somebody else is changing this item. Please try again." | Very rare |
