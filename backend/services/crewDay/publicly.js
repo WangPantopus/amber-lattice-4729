@@ -13,6 +13,7 @@
 
 const { DateTime } = require('luxon');
 
+const lengths = require('./lengths');
 const pilot = require('./pilot');
 const rules = require('./rules');
 
@@ -27,10 +28,11 @@ function lastTime(timezone, now = Date.now()) {
 }
 const before = (iso, at) => Boolean(iso) && Date.parse(iso) <= at;
 
-/** How many homes had reserved at that time, also those that left since. */
-function reservedAt(rows, at) {
-  return rows.filter((b) => before(b.quote_accepted_at || b.consent_at, at) && (rules.COMMITTED.includes(b.status) || rules.doneFree(b) || (b.status === 'cancelled' && b.cancelled_at && !before(b.cancelled_at, at)))).length;
+/** The homes that had reserved at that time, also those that left since. */
+function thereAt(rows, at) {
+  return rows.filter((b) => before(b.quote_accepted_at || b.consent_at, at) && (rules.COMMITTED.includes(b.status) || rules.doneFree(b) || (b.status === 'cancelled' && b.cancelled_at && !before(b.cancelled_at, at))));
 }
+const reservedAt = (rows, at) => thereAt(rows, at).length;
 /** Whether everybody may know that it goes ahead. A crew that said so by itself says nothing about homes; a minimum that was reached does. */
 const goesAhead = (day, at) => Boolean(day.confirmed_at) && (day.confirmed_by !== 'minimum' || before(day.confirmed_at, at));
 
@@ -49,6 +51,9 @@ function forNew(day, rows, now = Date.now()) {
   const none = pilot.takesNone(day) ? pilot.TAKES_NONE : pilot.binds(day) && !pilot.dutyStands(day, day.service_date) ? pilot.dutyText('guest', day.service_date) : null;
   return none ? { key: 'closed', label: 'Not taking new homes', text: none } : standing(day, rows, now);
 }
-const isFull = (day, rows, now = Date.now()) => Boolean(day.pilot?.places?.none) || reservedAt(rows, lastTime(day.timezone, now)) >= day.capacity;
+/** Full when nobody new fits: on a day that mixes short and long homes, when none of its kinds does. */
+const isFull = (day, rows, now = Date.now()) => { const there = thereAt(rows, lastTime(day.timezone, now)); return Boolean(day.pilot?.places?.none) || there.length >= day.capacity || Boolean(lengths.kept(day)) && !lengths.openWith(day, there).some(Boolean); };
+/** Whether one price still takes a home, on a day that mixes lengths; on any other day all of them do until it is full. */
+const isOpenFor = (day, rows, optionId, now = Date.now()) => !isFull(day, rows, now) && (!lengths.kept(day) || lengths.openFor(day, thereAt(rows, lastTime(day.timezone, now)), optionId));
 
-module.exports = { lastTime, before, reservedAt, goesAhead, standing, forNew, isFull, NEIGHBORS };
+module.exports = { lastTime, before, reservedAt, goesAhead, standing, forNew, isFull, isOpenFor, thereAt, NEIGHBORS };

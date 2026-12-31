@@ -19,6 +19,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const tokenCrypto = require('../posSync/tokenCrypto');
 const busy = require('./busy');
+const lengths = require('./lengths');
 const providers = require('./calendarProviders');
 const rules = require('./rules');
 const store = require('./store');
@@ -254,17 +255,24 @@ async function backInLine(given, rows) {
   const places = require('./places');
   const day = await places.keep(given);
   if (!day.minutes_per_home) return 0;
-  const lost = await places.lostToCalendars(day);
-  if (!lost) return 0;
+  const free = await places.withoutCalendars(day);
+  const mixed = lengths.kept(day) && lengths.kept(free.day);
+  // Where homes take different times, a long one may have lost its place while as many homes fit as before.
+  if (!free.lost && !mixed) return 0;
   const all = (await store.bookingsByDay([day.id])).get(String(day.id));
   const asking = all.filter((b) => rules.ASKING.includes(b.status) && !(b.quote_expires_at && Date.parse(b.quote_expires_at) <= Date.now()));
   if (!asking.length) return 0;
   const since = await askedAt(asking.map((b) => b.id));
   const offered = asking.filter((b) => since.has(String(b.id))).sort((a, b) => since.get(String(b.id)) - since.get(String(a.id)));
   const committed = all.filter((b) => rules.COMMITTED.includes(b.status)).length;
-  const over = Math.min(lost, offered.length - places.leftOf(day, committed));
+  let gone;
+  if (mixed) {
+    const inOrder = [...offered].reverse();
+    const [still, would] = [day, free.day].map((one) => lengths.fitting(one, all, inOrder));
+    gone = offered.filter((b) => would.has(String(b.id)) && !still.has(String(b.id)));
+  } else gone = offered.slice(0, Math.max(0, Math.min(free.lost, offered.length - places.leftOf(day, committed))));
   let back = 0;
-  for (const home of offered.slice(0, Math.max(0, over))) {
+  for (const home of gone) {
     try {
       /* eslint-disable no-await-in-loop -- a few homes, one after the other */
       // Whoever reserves in this very moment keeps it: then this finds another status and leaves it.

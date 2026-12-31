@@ -24,6 +24,8 @@ const paidRoutes = require('./paidRoutes');
 const checks = require('./checks');
 const pilot = require('./pilot');
 const compare = require('./compare');
+const lengths = require('./lengths');
+const packages = require('./packages');
 const places = require('./places');
 const teams = require('./teams');
 const calendars = require('./calendars');
@@ -68,6 +70,8 @@ function parseOptions(list, existing = [], service = null) {
   if (!Array.isArray(list) || list.length < 1 || list.length > 6) {
     throw invalid('Add one to six price options.', 'price_options');
   }
+  const packaged = packages.parse(list, existing, service, { newId: () => optionId('opt'), kept: compare.kept, priceOf: (value, field, label) => money(value, { field, label }) });
+  if (packaged) return packaged;
   const known = new Set(existing.map((o) => o.id));
   const seen = new Set();
   return list.map((raw, i) => {
@@ -163,15 +167,20 @@ function freeMinutes(windowStart, windowEnd, busy = []) {
   return to - from - busy.reduce((sum, span) => sum + Math.max(0, Math.min(to, minutesOf(span.end)) - Math.max(from, minutesOf(span.start))), 0);
 }
 
-/** Homes that fit the time left, each in one stretch: two short gaps never make one visit. */
-function homesThatFit(windowStart, windowEnd, busy, minutesPerHome) {
+/** The free stretches of the window, in minutes. */
+function stretchesOf(windowStart, windowEnd, busy) {
   const [from, to] = [minutesOf(rules.hhmm(windowStart)), minutesOf(rules.hhmm(windowEnd))];
-  let [homes, at] = [0, from];
+  const out = [];
+  let at = from;
   for (const span of [...busy, { start: windowEnd, end: windowEnd }]) {
-    homes += Math.max(0, Math.floor((Math.min(to, minutesOf(rules.hhmm(span.start))) - at) / minutesPerHome));
+    out.push(Math.min(to, minutesOf(rules.hhmm(span.start))) - at);
     at = Math.max(at, minutesOf(rules.hhmm(span.end)));
   }
-  return homes;
+  return out.filter((minutes) => minutes > 0);
+}
+/** Homes that fit the time left, each in one stretch: two short gaps never make one visit. */
+function homesThatFit(windowStart, windowEnd, busy, minutesPerHome) {
+  return stretchesOf(windowStart, windowEnd, busy).reduce((homes, minutes) => homes + Math.floor(minutes / minutesPerHome), 0);
 }
 
 function parseTime(value, field, label) {
@@ -228,10 +237,13 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
   const capacity = integer(pick('capacity'), { field: 'capacity', label: 'How many homes you can take', ...rules.CAPACITY });
   const busy = parseBusy(pick('busy'), windowStart, windowEnd);
   const saidMinutes = pick('minutes_per_home') == null ? null : integer(pick('minutes_per_home'), { field: 'minutes_per_home', label: 'The minutes a home takes', ...MINUTES });
-  const { options: priceOptions, minutes: minutesPerHome } = kindMinutes(parseOptions(pick('price_options'), base.price_options || [], pick('service')),
-    { raw: input.price_options, sent: input.minutes_per_home === undefined ? undefined : saidMinutes, before: { options: base.price_options || [], minutes: base.minutes_per_home ?? null } });
+  const listed = parseOptions(pick('price_options'), base.price_options || [], pick('service'));
+  const { options: priceOptions, minutes: minutesPerHome } = kindMinutes(listed,
+    { raw: packages.rawMinutes(listed, input.price_options), sent: input.minutes_per_home === undefined ? undefined : saidMinutes, before: { options: base.price_options || [], minutes: base.minutes_per_home ?? null } });
   if (minutesPerHome) {
-    const fits = homesThatFit(windowStart, windowEnd, busy, minutesPerHome);
+    // Where a day may mix lengths, the most homes are all of the shortest kind.
+    const kinds = lengths.on() ? lengths.kindsOf({ price_options: priceOptions, minutes_per_home: minutesPerHome }) : null;
+    const fits = homesThatFit(windowStart, windowEnd, busy, kinds ? kinds[0].minutes : minutesPerHome);
     if (capacity > fits) {
       throw invalid(fits > 0 ? `Only ${fits} ${fits === 1 ? 'home fits' : 'homes fit'} in the time you have left that day.` : 'Your other jobs take the whole window.', 'capacity');
     }
@@ -240,6 +252,11 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
   if (!['guaranteed', 'conditional'].includes(commitment)) throw invalid('Choose a guaranteed day or a group minimum.', 'commitment');
   const conditional = commitment === 'conditional';
   const minHomes = conditional ? integer(pick('min_homes'), { field: 'min_homes', label: 'The minimum', min: 2, max: capacity }) : null;
+  // Else a few long homes could take the time, and the day never reach its minimum.
+  if (minHomes && minutesPerHome && lengths.on()) {
+    const always = homesThatFit(windowStart, windowEnd, busy, minutesPerHome);
+    if (minHomes > always) throw invalid(`${always === 1 ? 'Only 1 home fits' : `Only ${always} homes fit`} if each takes ${minutesPerHome} minutes, so the minimum can't be higher${always < 2 ? '. Make it a guaranteed day' : ''}.`, 'min_homes');
+  }
   const startsAt = rules.localInstant(serviceDate, windowStart, timezone);
   const closesRaw = input.booking_closes_at !== undefined ? input.booking_closes_at
     : (input.service_date !== undefined || input.window_start !== undefined ? null : base.booking_closes_at);
@@ -425,6 +442,7 @@ async function open(day, userId, { reviewed = false, asSent = false, checked = f
   parseForm(day.commitment === 'conditional' ? { decide_by: start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() } : {}, day);
   if (!reviewed && !asSent) mustSayTax(day, 'draft');
   await teams.mustFit(day);
+  await packages.mayBeSeen(day);
   await require('./oneRoute').mustBeFree(day);
   // Staff who only looked at the documents say nothing about anybody's calendar: the crew did when it sent the day.
   if (!reviewed) await calendars.mustRead(day, { checked, userId });
@@ -495,6 +513,7 @@ async function create(userId, body = {}, { operatorId = null, from = null } = {}
     await require('./alarms').mustBeTested();
     pilot.mustTake('crew', { ...form, business_user_id: businessUserId });
     mustSayTax(form, 'day');
+    await packages.mayBeSeen(form);
   }
   // Null for a business without teams, and while that part is off.
   const its = await teams.pick(businessUserId, body.team_id === undefined ? { ...body, team_id: itsTeam } : body);
@@ -567,6 +586,8 @@ async function edit(dayId, userId, body = {}) {
     }
     // A home whose kind went before anybody said minutes for one counts with the day's number, so that never goes down while it is there.
     if (byKind && ['open', 'in_progress'].includes(day.status) && committed.some((b) => !kept.has(b.option_id))) form.minutes_per_home = Math.max(form.minutes_per_home, day.minutes_per_home || 0);
+    // The same for one with a private price that its crew said minutes for.
+    if (form.minutes_per_home && ['open', 'in_progress'].includes(day.status)) form.minutes_per_home = Math.max(form.minutes_per_home, ...committed.map((b) => lengths.saidFor(b) || 0));
     form.price_options = await compare.withUsualPrices(day.business_user_id, form.price_options, { ...day, ...form }, rows);
     const follows = { center_latitude: ['center'], center_longitude: ['center'], timezone: ['center'], title: ['title', 'service', 'street_label'],
       booking_closes_at: ['booking_closes_at', 'service_date', 'window_start'], decide_by: ['decide_by', 'commitment', 'service_date', 'window_start'],
@@ -576,9 +597,14 @@ async function edit(dayId, userId, body = {}) {
     if (asked.includes('minutes_per_home') && [...day.price_options, ...form.price_options].some((o) => o.minutes)) changes.price_options = form.price_options;
   }
   // On a day that takes homes: no more than fit beside what came onto the calendar since. The number that stands already is no change.
-  if ((changes.capacity !== undefined || changes.minutes_per_home > (day.minutes_per_home || 0)) && ['open', 'in_progress'].includes(day.status)) {
-    const { capacity, pilot: kept } = await places.change(day, changes.capacity ?? day.capacity, changes.minutes_per_home);
+  const relength = Boolean(lengths.kept(day)) && lengths.changed(day, { ...day, ...changes });
+  if ((changes.capacity !== undefined || changes.minutes_per_home > (day.minutes_per_home || 0) || relength) && ['open', 'in_progress'].includes(day.status)) {
+    const { capacity, pilot: kept } = await places.change(day, changes.capacity ?? day.capacity, changes.minutes_per_home, changes.price_options);
     if (changes.capacity !== undefined) changes = { ...changes, capacity, ...(kept ? { pilot: { ...kept, ...(changes.pilot || {}), places: kept.places } } : {}) };
+  }
+  // Its kinds or their minutes changed: which mixes fit is worked out anew, in the same save.
+  if ((changes.price_options || changes.minutes_per_home) && ['open', 'in_progress'].includes(day.status) && (lengths.kept(day) || await lengths.ready())) {
+    changes.pilot = await places.recount(day, { ...day, ...changes }, (await store.bookingsByDay([day.id])).get(String(day.id)));
   }
   // On a day that is open whoever comes on has to be free then. A draft asks when it opens.
   const comesOn = ['open', 'in_progress'].includes(day.status) ? (team.assigned_user_ids || []).filter((id) => !(day.assigned_user_ids || []).map(String).includes(id)) : [];
@@ -600,7 +626,7 @@ async function edit(dayId, userId, body = {}) {
   const updated = await require('./oneRoute').taking(its ? after : day, comesOn, () => update(day, { ...changes, ...team }), things);
   if (team.assigned_user_ids) await require('./people').teamChanged(updated, day.assigned_user_ids, updated.assigned_user_ids, userId).catch((err) => logger.warn('crewDay.team_unsaved', { crewDayId: day.id, error: err.message }));
   await store.addEvent({ day: updated, actorUserId: userId, actorRole: 'crew', kind: 'day_edited', data: { fields: [...asked, ...Object.keys(team)] }, visibleTo: 'crew' });
-  if (changes.capacity > day.capacity) await require('./bookings').offerSpots(day.id).catch(() => {});
+  if (changes.capacity > day.capacity || (lengths.kept(updated) && changes.price_options)) await require('./bookings').offerSpots(day.id).catch(() => {});
   return updated;
 }
 
@@ -711,7 +737,8 @@ async function saveTemplate(businessUserId, userId, service, body = {}) {
   await editorOf(businessUserId, userId);
   if (!rules.SERVICES[service]) throw invalid('Pick a service.', 'service');
   const number = (key, label, limits) => (body[key] == null ? null : integer(body[key], { field: key, label, ...limits }));
-  const { options, minutes } = kindMinutes(parseOptions(body.price_options, [], service), { raw: body.price_options, sent: number('minutes_per_home', 'The minutes a home takes', MINUTES), before: { options: [], minutes: null } });
+  const listed = parseOptions(body.price_options, [], service);
+  const { options, minutes } = kindMinutes(listed, { raw: packages.rawMinutes(listed, body.price_options), sent: number('minutes_per_home', 'The minutes a home takes', MINUTES), before: { options: [], minutes: null } });
   const row = {
     business_user_id: businessUserId, service, price_options: await compare.withUsualPrices(businessUserId, options), add_ons: parseAddOns(body.add_ons),
     included: parseLines(body.included, { field: 'included', max: 6, words: 'six things the crew does' }), excluded: parseLines(body.excluded, { field: 'excluded', max: 4, words: 'four things that are extra' }),
@@ -868,5 +895,5 @@ async function usualPrices(businessUserId) {
 
 module.exports = {
   parseForm, taxSaid, mustSayTax, taxText, crewAccess, requireCrew, requireRoute, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, decide, review, jobsOn,
-  usualPrices, update, rainClashes, jobsFor, toShow, homeZone, onDate, editorOf, withUsualPrices: compare.withUsualPrices, homesThatFit, templatesOf, saveTemplate, removeTemplate,
+  usualPrices, update, rainClashes, jobsFor, toShow, homeZone, onDate, editorOf, withUsualPrices: compare.withUsualPrices, homesThatFit, stretchesOf, templatesOf, saveTemplate, removeTemplate,
 };
