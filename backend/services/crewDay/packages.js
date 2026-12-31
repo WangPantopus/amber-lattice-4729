@@ -285,18 +285,19 @@ function proofFrom(booking, day, body, paths) {
   return { proof, ...(rest.length ? { proof_rest: rest } : {}), ...(note ? { proof_note: note } : {}) };
 }
 /**
- * { proof, proof_note } for a page. `events`: the visit's. `signed`: the photos of the report that are still there. One may have been taken out since: the photo
+ * { proof, proof_note } for a page. `events`: the visit's. `signed`: the links to the photos of the report. One may have been taken out since: the photo
  * that came in its place shows the same, and what no photo shows any more isn't named.
  */
 function proofView(booking, day, events, signed) {
   const said = events.filter((e) => e.kind === 'work_reported' && e.data?.proof).pop()?.data;
   if (!said) return { proof: [], proof_note: null };
-  const [needed, of] = [proofNeeded(booking, day), (key) => said.proof[key] || []];
+  const [needed, of, now] = [proofNeeded(booking, day), (key) => said.proof[key] || [], booking.photo_paths || []];
   const first = new Set([...Object.values(said.proof).flat(), ...(said.proof_rest || [])]);
-  const later = signed.filter((photo) => !first.has(photo.path));
-  const lost = needed.filter(({ key }) => of(key).some((path) => !signed.some((photo) => photo.path === path)));
-  const shows = ({ key }) => [...signed.filter((photo) => of(key).includes(photo.path)), ...(lost.length === 1 && lost[0].key === key ? later : [])];
-  return { proof: needed.map((one) => ({ ...one, photos: shows(one) })).filter((one) => one.photos.length || !of(one.key).length), proof_note: said.proof_note || null };
+  const later = now.filter((path) => !first.has(path));
+  const lost = needed.filter(({ key }) => of(key).some((path) => !now.includes(path)));
+  const shows = ({ key }) => [...of(key).filter((path) => now.includes(path)), ...(lost.length === 1 && lost[0].key === key ? later : [])];
+  return { proof: needed.map((one) => ({ ...one, paths: shows(one) })).filter((one) => one.paths.length || !of(one.key).length)
+    .map(({ paths, ...one }) => ({ ...one, photos: signed.filter((photo) => paths.includes(photo.path)) })), proof_note: said.proof_note || null };
 }
 
 module.exports = { KINDS, on, has, crewOf, labelOf, setup, parse, rawMinutes, mayBeSeen, fitOf, chosen, scopeOf, saidFor, withScope, keep, forInvitation, mustStillStand, view, found, proofNeeded, proofFrom, proofView };
