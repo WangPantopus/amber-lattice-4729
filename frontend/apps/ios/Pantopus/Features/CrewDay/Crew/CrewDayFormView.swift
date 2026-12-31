@@ -42,6 +42,10 @@ struct CrewDayFormView: View {
             return "The street, date and hours stay as homes agreed to them. To move the day, use Move for rain. "
                 + "Homes that reserved keep their prices."
         }
+        if model.pool != nil {
+            return "It opens nothing and doesn't block your calendar. Each home says for itself whether it works. You read when several "
+                + "do, and open your day when you like. Other crews never see it."
+        }
         if model.offered != nil {
             return "An offer lasts 24 hours and blocks nothing on your calendar. If they choose you, you check your calendar first. "
                 + "Other crews never see it."

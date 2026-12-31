@@ -67,12 +67,14 @@ export interface StorefrontCommerce {
   accepts_at_once?: boolean;
   /** The shop brings orders out to the car, and where to park. Null while it doesn't; absent from an older server. */
   car_side_instructions?: string | null;
+  /** Only where one of its locations has words of its own: what counts at each. The two above are its main location's. */
+  location_words?: { location_id: string; pickup_instructions: string | null; car_side_instructions: string | null }[];
   /** The items, or what of them can be ordered, couldn't be read this time: not a shop with nothing to sell. */
   catalog_unread?: boolean;
 }
 
 /** An item on a shop's page. `stock_unsure`: the shop counted it by hand a while ago, and it may have run out since. */
-export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean; batch?: ItemBatch };
+export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean; /** Where orders are accepted right away, one with this waits for the shop. */ looks_first?: boolean; batch?: ItemBatch };
 
 // ---- The business's settings ----
 
@@ -90,6 +92,8 @@ export interface CommerceSettings {
   /** Orders are brought out to the car, and where to park. Absent from an older server. */
   car_side_enabled?: boolean;
   car_side_instructions?: string | null;
+  /** For a shop with several locations: what each one says in place of the two texts above; null where the shop's counts. */
+  location_words?: { location_id: string; name: string; is_primary: boolean; pickup_instructions: string | null; car_side_instructions: string | null }[];
   pause_orders_until: string | null;
   paused: boolean;
   auto_accept_prepaid: boolean;
@@ -190,6 +194,8 @@ export type CommerceSettingsPatch = Partial<Pick<CommerceSettings,
   pause_minutes?: PauseLength;
   /** Only the keys that change. What decides a charge needs finance.manage. */
   delivery?: DeliverySettingsPatch;
+  /** By location: only the texts that change; null, and the shop's counts there again. */
+  location_words?: Record<string, { pickup_instructions?: string | null; car_side_instructions?: string | null }>;
 };
 
 // ---- The bag, priced by the server ----
@@ -728,7 +734,8 @@ export interface QueueOrder extends OrderCore {
     /** While it waits for an answer: "refund" with its `amount_cents` and the request's `ask_id`, and "decline_refund". */
     actions: { kind: string; label: string; style: string; amount_cents?: number; ask_id?: string }[];
   } | null;
-  external_sync: { provider: string; external_order_id: string | null; error: string | null } | null;
+  /** The shop's own register. `todo`: the order ended, and somebody has to cancel it there. */
+  external_sync: { provider: string; external_order_id: string | null; error: string | null; todo?: string | null } | null;
   show_stripe_unlock_prompt: boolean;
   /** What this person may do to it now. `cancel` is declineOrder on an order already accepted. */
   allowed_actions?: (QueueAction | (string & {}))[];
@@ -1052,9 +1059,10 @@ export const refundOrder = (businessId: string, orderId: string, data: {
 
 /**
  * "Sold out" and back (orders.manage or catalog.edit). A count starts keeping track of it, null stops; an item whose
- * count ran out stops being counted when it is simply put back in stock. With `option`, only that size or extra.
+ * count ran out stops being counted when it is simply put back in stock. With `option`, only that size or extra. With
+ * `seen_quantity`, only if the count is still that: 409 COUNT_CHANGED, with the number it is, when something was sold since.
  */
-export const setItemStock = (businessId: string, itemId: string, data: { in_stock: boolean; stock_quantity?: number | null; option?: { group_id: string; option_id: string } }) =>
+export const setItemStock = (businessId: string, itemId: string, data: { in_stock: boolean; stock_quantity?: number | null; seen_quantity?: number; option?: { group_id: string; option_id: string } }) =>
   patch<{ item: StockItem }>(`/api/businesses/${encodeURIComponent(businessId)}/catalog/items/${encodeURIComponent(itemId)}/stock`, data);
 
 // ---- One batch: so many of one thing, for one pickup window, until a last moment to order ----
@@ -1127,6 +1135,11 @@ export const takeBackItemBatch = (businessId: string, itemId: string, ordinary =
 /** What became of a batch, in finished words: drawn as the rows of a mail campaign's results. Money only for whoever may see it. */
 export interface BatchResults { version: number; sections: { key: string; title: string; rows: ResultsRow[] }[]; note: string | null }
 export const getBatchResults = (businessId: string, itemId: string) => get<BatchResults>(`${batchPath(businessId, itemId)}/results`);
+
+/** One pickup day counted for the shop (orders.manage), in finished words. Without `day` it is the latest one with orders. */
+export interface PickupDay { version: number; day: string; today: string; title: string; rows: ResultsRow[]; note: string }
+export const getPickupDay = (businessId: string, day?: string | null) =>
+  get<PickupDay>(`/api/businesses/${encodeURIComponent(businessId)}/pickup-day${day ? `?day=${encodeURIComponent(day)}` : ''}`);
 
 /** Lets people order these items (catalog.edit; up to 500). One that can't be ordered as it stands by now stays as it is. */
 export const makeItemsOrderable = (businessId: string, itemIds: string[]) =>
