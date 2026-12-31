@@ -279,6 +279,8 @@ const updateListingSchema = Joi.object({
   availableUntil: Joi.date().iso().allow(null),
   tags: Joi.array().items(Joi.string().max(50)).max(3),
   ingredients: Joi.array().items(Joi.string().max(200)).max(50).allow(null),
+  openToTrades: Joi.boolean(),
+  tradePreferences: Joi.string().max(500).allow('', null),
   bestByDate: Joi.date().iso().allow(null),
   ...dealItemFields,
 }).min(1);
