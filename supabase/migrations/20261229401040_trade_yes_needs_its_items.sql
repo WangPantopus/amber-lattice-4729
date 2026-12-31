@@ -10,7 +10,8 @@
 --    Ten minutes are far more than lie between two steps of one request, or between two clocks. An empty time counts as long ago.
 --  * It is asked of trades that are accepted now. One that was refused or called off holds nothing up, however new it is.
 --  * And of trades completed in the last minute: such a server completes the trade first and marks its items sold after that, so for a moment they are still kept, for that trade. Within that
---    minute nobody can put them back on sale honestly: take_listing_back refuses it for just as long.
+--    minute nobody can put them back on sale honestly: take_listing_back refuses it for just as long. A minute is less than two clocks can differ, so the database writes this time itself:
+--    "ListingTrade".updated_at, when the trade is completed. completed_at stays what the server wrote, which compares it to find out whether it was its own step.
 --  * Until 20261229400660 an item that went back on sale left its accepted trade standing. Such a trade stands in nobody's way, and stays as it is.
 --
 -- New since the number was reserved: only this is left here. What goes back on sale beside a trade or a buyer, and take_listing_back, follow in 20261229401070.
@@ -22,7 +23,7 @@ SET LOCAL lock_timeout = '5s';
 CREATE FUNCTION public.trade_just_took_item(p_listing_id uuid) RETURNS boolean
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
  SELECT EXISTS (SELECT FROM public."ListingTrade" WHERE ((status = 'accepted' AND responded_at > clock_timestamp() - interval '10 minutes')
-   OR (status = 'completed' AND completed_at > clock_timestamp() - interval '1 minute'))
+   OR (status = 'completed' AND updated_at > clock_timestamp() - interval '1 minute'))
   AND (target_listing_id = p_listing_id OR p_listing_id = ANY (offered_listing_ids)));
 $$;
 
@@ -42,5 +43,11 @@ END $$;
 CREATE TRIGGER trade_yes_needs_its_items BEFORE UPDATE OF status ON public."ListingTrade"
  FOR EACH ROW WHEN (OLD.status = 'proposed' AND NEW.status = 'accepted') EXECUTE FUNCTION public.trade_yes_needs_its_items();
 
-REVOKE ALL ON FUNCTION public.trade_just_took_item(uuid), public.trade_yes_needs_its_items() FROM PUBLIC, anon, authenticated, service_role;
+-- When a trade was completed, by the one clock that everybody here reads.
+CREATE FUNCTION public.trade_completed_by_this_clock() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$ BEGIN NEW.updated_at := clock_timestamp(); RETURN NEW; END $$;
+CREATE TRIGGER trade_completed_by_this_clock BEFORE UPDATE OF status ON public."ListingTrade"
+ FOR EACH ROW WHEN (OLD.status = 'accepted' AND NEW.status = 'completed') EXECUTE FUNCTION public.trade_completed_by_this_clock();
+
+REVOKE ALL ON FUNCTION public.trade_just_took_item(uuid), public.trade_yes_needs_its_items(), public.trade_completed_by_this_clock() FROM PUBLIC, anon, authenticated, service_role;
 COMMIT;
