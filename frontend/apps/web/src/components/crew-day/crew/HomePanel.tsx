@@ -222,7 +222,7 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
   return (
     <><div key="home" className="space-y-4">
       <div ref={top} className="flex scroll-mt-20 items-start justify-between gap-3"><div className="min-w-0"><h2 ref={heading} tabIndex={-1} className="text-xl font-bold leading-7 text-app-text outline-none">{home.address?.line ?? home.label}</h2>
-        <p className="text-sm leading-5 text-app-text-secondary">{[home.address ? home.label : null, home.details, home.visit_text].filter(Boolean).join(', ')}</p></div><Chip tone={home.state.tone}>{home.state.label}</Chip></div>
+        <p className="text-sm leading-5 text-app-text-secondary">{[home.address ? home.label : null, home.details, home.visit_text].filter(Boolean).join(', ')}</p>{home.moved_text && home.moved_text !== home.state.label && <p className="text-sm leading-5 text-app-text-strong">{home.moved_text}</p>}</div><Chip tone={home.state.tone}>{home.state.label}</Chip></div>
       {home.state.line && <p className="text-sm leading-5 text-app-text-strong">{home.state.line}</p>}
       {home.started_text && !home.photos.length && <p className="text-sm leading-5 text-app-text-secondary">{home.started_text}</p>}
       {home.report_by_text && <p role="status" className={`rounded-xl p-3 text-sm font-medium leading-5 text-app-text ${home.report_late ? 'bg-app-warning-bg' : 'bg-app-surface-sunken'}`}>{home.report_by_text}</p>}

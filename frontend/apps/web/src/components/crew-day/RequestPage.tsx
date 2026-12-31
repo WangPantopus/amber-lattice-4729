@@ -181,7 +181,9 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
           {request.last_no && !checking && !request.offer && <StateCard tone="neutral" title="That day won't take place" body={request.last_no.text}>{request.last_no.note && <p className="mt-1 text-sm leading-5 text-app-text-strong">“{request.last_no.note}”</p>}</StateCard>}
           <Problem>{problem}</Problem>
           {opened && <Card>{opened.crew && <CrewLine crew={opened.crew} href={opened.crew.username ? `/b/${opened.crew.username}` : null} />}<div className={opened.crew ? 'mt-3' : ''}><When>{opened.date_text}, {opened.window_text}</When></div></Card>}
-          {request.offer && <Link href={`/crew-day/${request.offer.code}?via=request`} className={primaryButton}>Check my price</Link>}
+          {request.offer && (request.offer.booking_id
+            ? <Link href={`/app/crew-days/bookings/${request.offer.booking_id}`} className={primaryButton}>Open my visit</Link>
+            : <Link href={`/crew-day/${request.offer.code}?via=request`} className={primaryButton}>Check my price</Link>)}
           {(can.ask_others || can.still_right || can.renew) && (
             <div className="space-y-2.5">
               {can.ask_others && !others.some((one) => one.key === 'ask_others') && <button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void run('others', () => crewDays.changeRequest(id, { ask_others: true }), 'Other local crews hear about your street now.')}><Busy on={busy === 'others'}>Ask other crews too</Busy></button>}
