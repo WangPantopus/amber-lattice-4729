@@ -972,8 +972,10 @@ async function approval(current, day) {
 }
 
 /** After the household approved a payment with its bank (its app says so, or the webhook does): what Stripe says now. */
-async function checkCard(bookingId) {
+async function checkCard(bookingId, seen = null) {
   const booking = await readBooking(bookingId);
+  // Another payment stands on it than on the visit that was compared a moment ago (./paymentYes.js, mustBeSame).
+  if (seen && booking?.invoice_id !== seen.invoice_id) return booking;
   if (!booking?.invoice_id) return booking;
   const invoice = await rail().readInvoice(booking.invoice_id);
   if (!invoice?.payment_id || invoice.status === 'void') return booking;

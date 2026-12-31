@@ -16,6 +16,7 @@ const { answer, asHousehold } = require('../services/crewDay/http');
 const days = require('../services/crewDay/days');
 const bookings = require('../services/crewDay/bookings');
 const reads = require('../services/crewDay/reads');
+const paymentYes = require('../services/crewDay/paymentYes');
 const tries = require('../services/crewDay/tries');
 const dayOf = require('../services/crewDay/dayOf');
 const money = require('../services/crewDay/money');
@@ -154,7 +155,11 @@ router.post('/visits/:id/reserve', visit('reserve', (id, who, body) => bookings.
 tap('card', 'card', bookings.useCard);
 tap('pay', 'pay', bookings.payAgain);
 // After the household approved a hold with its bank: what Stripe says now.
-tap('card-check', 'card_check', async (id, who) => { const { booking } = await own(id, who); return rules.asking(booking) ? walkUp.checked(booking, who) : money.checkCard(id); });
+tap('card-check', 'card_check', async (id, who, said) => {
+  const { booking, day } = await own(id, who);
+  const now = await paymentYes.mustBeSame(booking, day, said?.shown);
+  return rules.asking(now) ? walkUp.checked(now, who) : money.checkCard(id, said?.shown === undefined ? null : now);
+});
 router.post('/visits/:id/leave', visit('leave', (id, who) => bookings.leave(id, who)));
 router.put('/visits/:id/access', visit('access', (id, who, body) => bookings.access(id, who, body)));
 router.post('/visits/:id/gate-ready', visit('gate_ready', (id, who) => dayOf.gateReady(id, who)));

@@ -103,6 +103,20 @@ async function doneBefore(booking, way, shown, card) {
 /** A refusal before anything was asked. It takes the visit along as it is now (../../routes/crewDays.js). */
 const refused = (now, message, extra = {}) => Object.assign(new CrewDayError(409, 'QUOTE_CHANGED', message, extra), { now });
 const TURNS = 4;
+/**
+ * When a home comes back from its bank's own page: whether the visit still has the card, the attempt and the sum that its app read before it sent the word on. `shown` is the code of the
+ * visit's card (`yes.card.shown`). Apps from before this send none, and nothing is compared. One that is there and empty, or a visit that offers no card now, is never "the same".
+ */
+async function mustBeSame(booking, day, shown) {
+  if (shown === undefined) return booking;
+  const { now, yeses, full } = await together(booking.id);
+  const same = (visit) => typeof shown === 'string' && shown !== '' && !full && offer('card', visit, day, yeses.length)?.shown === shown;
+  // The bank told us before the app did: this very attempt is held already, or has paid. Paying counts one more attempt, and uses the yes up.
+  const { pay: _pay, ...rest } = now.proposal || {};
+  const told = now.hold_state === 'placed' ? { ...now, hold_state: 'failed' } : now.status === 'paid' ? { ...now, status: 'payment_failed', charge_attempts: now.charge_attempts - 1, proposal: rest } : null;
+  if (same(now) || (told && same(told))) return now;
+  throw refused(now, 'This visit has changed while your bank was asking you. Look at how it stands now.');
+}
 
 /**
  * At the tap: the yes that came with it, checked against the visit as it is now and put on record. Answers { total_cents, payment_method_id, booking }: what the card may be asked
@@ -178,4 +192,4 @@ function stillCovers(booking, _day, to, now = Date.now()) {
   return named && same ? { ok: true, why: null } : no('changed');
 }
 
-module.exports = { TERMS, CURRENCY, offer, page, take, doneBefore, stillCovers };
+module.exports = { TERMS, CURRENCY, offer, page, take, mustBeSame, doneBefore, stillCovers };

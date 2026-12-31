@@ -93,6 +93,8 @@ There is no switch: once merged and released it is available, and it does nothin
    same number is done once, however often it comes. "Check again" asks what became of that very number
    (`POST /visits/:id/tries/:try_id/settle`), and one that never arrived is closed by the question. The button comes back only
    when that tap is over and nothing else is being asked: not after a time, not from silence (`services/crewDay/tries.js`).
+   The bank's own page belongs to one card: its word comes with the code of the card the app has read, and is refused when
+   the visit has another card, attempt or sum by then, before a bank is asked.
 
 ## What every app must do
 
