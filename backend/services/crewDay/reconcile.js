@@ -117,7 +117,8 @@ const beforeWork = (booking) => !['done', 'payment_failed', 'paid', 'refunded'].
 /** Collects what doesn't agree. `ids` stand on every one of them. */
 function finder(ids, now) {
   const found = [];
-  const add = (state, what, cents, since, text, more = {}) => { if (cents) found.push({ key: [ids.payment_id || ids.booking_id || ids.business_user_id || 'all', what, more.ref].filter(Boolean).join(':'), state, what, cents: Math.abs(cents), since: since || null, late: false, text, ...ids, ...more }); };
+  const push = (state, what, cents, since, text, more = {}) => found.push({ key: [ids.payment_id || ids.booking_id || ids.business_user_id || 'all', what, more.ref].filter(Boolean).join(':'), state, what, cents: Math.abs(cents), since: since || null, late: false, text, ...ids, ...more });
+  const add = (state, what, cents, ...rest) => { if (cents) push(state, what, cents, ...rest); };
   const age = (since) => (at(since) === null ? Infinity : now - at(since));
   return {
     found,
@@ -125,7 +126,8 @@ function finder(ids, now) {
     waits: (what, cents, since, usual, text, more) => add('waits', what, cents, since, text, { late: age(since) > usual, ...more }),
     known: (what, cents, since, text, more) => add('known', what, cents, since, text, more),
     unexplained: (what, cents, since, text, more) => add('unexplained', what, cents, since, text, more),
-    uncompared: (what, cents, since, text, more) => add('uncompared', what, cents || 1, since, text, more),
+    /** Stays in the list also where nothing is left of it, as a charge that went back whole. */
+    uncompared: (what, cents, since, text, more) => push('uncompared', what, cents || 0, since, text, more),
     /** Not there yet, or not there: a wait at first, then nobody can explain it. */
     missing: (what, cents, since, text, more) => add(age(since) > GRACE ? 'unexplained' : 'waits', what, cents, since, text, more),
   };
