@@ -12,8 +12,8 @@ All of this is off. The rules of [Crew Day](README.md) hold here too.
    business's one subscription, not Crew Day. It recommends keeping or pausing the plan only from finished months and settled days.
 3. **One sponsor for one day, paid before anything is offered.** Its price has to cover every credit, every bonus, what collecting it cost and
    Pantopus's work. Unused credits go back to it. A credit taken away for fraud, or a sponsor that takes its money back, is Pantopus's loss
-<<<<<<< HEAD
-   and never a home's. It learns how many homes got a credit and never which (`backend/services/crewDay/sponsors.js`).
+   and never a home's. It learns how many homes got a credit and never which (`backend/services/crewDay/sponsors.js`). A credit that no card
+   takes doesn't keep it from ending: that money stays kept for its home until staff write down how it was settled.
 4. **A bank payment on its way is no money.** A returning home on a trip that goes ahead in any case can pay from its bank account, once, for
    one sum it agreed to. Its card is held as before and stays the cover: charged only if the bank doesn't pay, never beside it. Until the
    money has arrived the visit isn't paid, the crew has earned nothing, nothing else is charged and the price stays. A debit that failed is
@@ -21,7 +21,3 @@ All of this is off. The rules of [Crew Day](README.md) hold here too.
    it, what was asked stays as a record, and staff look at money that arrives after its visit is gone.
 5. **A wallet is offered only where it was seen working**, for paying now and for a charge days later apart, and only when the device says it
    has it. In every other case the card form is what it always was (`backend/services/crewDay/wallets.js`).
-=======
-   and never a home's. It learns how many homes got a credit and never which (`backend/services/crewDay/sponsors.js`). A credit that no card
-   takes doesn't keep it from ending: that money stays kept for its home until staff write down how it was settled.
->>>>>>> claude/crew-day-sponsor
