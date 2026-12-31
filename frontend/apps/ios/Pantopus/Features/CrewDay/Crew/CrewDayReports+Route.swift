@@ -7,15 +7,27 @@
 
 import Foundation
 
-/// Taken before a read goes out. What comes back after another sign-in, or after the server took something away, is kept nowhere.
+/// Taken before a read goes out. What comes back after another sign-in, the same person's too, or after the server took
+/// something away, is neither shown nor kept.
 struct CrewDayAsked: Equatable {
     let account: String?
+    let session: Int
     let losses: Int
 }
 
 extension CrewDayReports {
     var asked: CrewDayAsked {
-        CrewDayAsked(account: account, losses: losses)
+        CrewDayAsked(account: account, session: AuthManager.shared.requestSessionGeneration, losses: losses)
+    }
+
+    /// A page's read. An answer that was overtaken is thrown away and asked for again; after three it waits for the next one.
+    func current<T: Sendable>(_ read: @MainActor () async throws -> T) async throws -> T {
+        for _ in 0..<3 {
+            let asked = asked
+            let answer = try await read()
+            if asked == self.asked { return answer }
+        }
+        throw CancellationError()
     }
 
     /// What the crew's own words were copied from isn't this worker's any more; their photos, note and ticks stay.
@@ -39,7 +51,7 @@ extension CrewDayReports {
             closeAddresses(ofDay: day.id, except: Set(homes.map(\.id)), as: CrewDayReport.namelessPlace)
         }
         stops.wasRead(dayId: day.id)
-        managers["\(account) \(day.id)"] = day.managerPhone
+        heard(manager: day.managerPhone, dayId: day.id)
         keepRoutes(routes.filter { $0.dayId != day.id } + CrewDayKeptRoute.all(of: day, businessId: businessId, account: account))
     }
 
@@ -77,6 +89,8 @@ extension CrewDayReports {
         let open = Set(homes.filter { $0.address != nil }.map(\.id))
         open.forEach { closed[$0] = nil }
         for home in homes where !open.contains(home.id) {
+            // Newly closed: a loss, so an older answer can't bring the address back.
+            if closed[home.id] == nil { losses += 1 }
             closed[home.id] = home.label
             if let report = report(of: home.id), !report.place.hasSuffix(home.label) { replace(report) }
         }

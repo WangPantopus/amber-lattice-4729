@@ -37,8 +37,10 @@ final class CrewDayReports {
 
     /// The manager's number of a day, by its reader and day, as it was last read: a stop can outlive its kept route.
     var managers: [String: CrewDayPhoneDTO] = [:]
-    /// How often the server has taken something away since the app was opened: a read begun before is kept nowhere.
+    /// How often something was taken away since the app was opened: an answer to a read begun before is thrown away.
     var losses = 0
+    /// The days, by reader, for which the last word was that there is no number.
+    var numberless: Set<String> = []
 
     /// Stops whose address the server opens no more, with what they are called instead. A form that is open still has the old one.
     @ObservationIgnored var closed: [String: String] = [:]
@@ -254,7 +256,7 @@ final class CrewDayReports {
         var report = given
         do {
             let isKnown = !asksFirst(report.homeId)
-            if let isOver = try await isHeld(&report, isKnown: isKnown) { return isOver }
+            if let isOver = try await isHeld(&report) { return isOver }
             for photo in given.photos where photo.path == nil {
                 // Its day ended while the photos went up: the next try reads the server's answer as for one that is over.
                 if isKnown, asksFirst(report.homeId) { return false }
@@ -327,7 +329,7 @@ final class CrewDayReports {
         case let .signedIn(user): stay { $0 == user.id }
         case .signedOut:
             // Homes kept for a morning without signal go with every session, also one that only ran out.
-            managers = [:]
+            (managers, losses) = ([:], losses + 1)
             keepRoutes([])
             if leavesNothing { stay { _ in false } }
         case .unknown, .resumable: break
@@ -358,16 +360,13 @@ final class CrewDayReports {
 
 extension CrewDayReports {
     /// Whether it may go is asked before a photo leaves the phone, each time: the worker may have been taken off the route since
-    /// it was written. Nil when it goes; else whether that is all, or it is tried again later. `isKnown`: a home of a day that is
-    /// still running here. Where the server says "wait" for one of those, the report goes and the server's own words say why.
-    private func isHeld(_ report: inout CrewDayReport, isKnown: Bool) async throws -> Bool? {
+    /// it was written. Nil when it goes; else whether that is all, or it is tried again later. Where the server says "wait", the
+    /// report and its photos stay here until a later try hears a yes.
+    private func isHeld(_ report: inout CrewDayReport) async throws -> Bool? {
         let leave = try await leave(for: report.homeId)
         guard stillWaiting(report) != nil else { return true }
         switch leave {
         case .goes:
-            behind.remove(report.homeId)
-            return nil
-        case .waits where isKnown:
             behind.remove(report.homeId)
             return nil
         case .waits:
@@ -430,8 +429,14 @@ extension CrewDayReports {
     /// A home's own page says it too. None there means none any more: the owner took it off, or the route is somebody else's.
     func heard(manager phone: CrewDayPhoneDTO?, dayId: String) {
         guard let account else { return }
-        managers["\(account) \(dayId)"] = phone
-        guard phone == nil else { return }
+        let key = "\(account) \(dayId)"
+        managers[key] = phone
+        guard phone == nil else {
+            numberless.remove(key)
+            return
+        }
+        // The first word that there is none counts as a loss, so an older answer can't bring one back.
+        if numberless.insert(key).inserted { losses += 1 }
         forgetNumbers(days: [dayId])
         guard routes.contains(where: { $0.account == account && $0.dayId == dayId && $0.manager != nil }) else { return }
         for at in routes.indices where routes[at].account == account && routes[at].dayId == dayId {
@@ -478,6 +483,7 @@ extension CrewDayReports {
         let numbered = { (kept: [CrewDayKeptRoute]) in Set(kept.filter { $0.manager != nil }.map(\.dayId)) }
         let unnumbered = Set(before.map(\.dayId)).subtracting(after.map(\.dayId))
             .union(numbered(before).subtracting(numbered(after)))
+        if !gone.isEmpty || !unnumbered.isEmpty { losses += 1 }
         routes = next
         CrewDayReportFiles.write(next)
         trim { gone.contains($0.homeId) }
