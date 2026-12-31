@@ -129,13 +129,14 @@ function own(b, { before, way, bills = [], turn: since = before.hold_attempts, c
   return (b.invoice_id && (bills.includes(b.invoice_id) || (way !== 'card' && b.invoice_id === before.invoice_id))) || (b.hold_attempts || 0) === since || Boolean(card && !bills.length && !later && b.payment_method_id === card);
 }
 /**
- * The line as `seen` needs it, with the yeses that had their turn after this one's: asked only where nothing else tells. `later`: there is one. `redated`: one of them was to a date. That one found
- * the visit where it was, so this tap hadn't moved it.
+ * The line as `seen` needs it, with the yeses that had their turn after this one's: asked only where nothing else tells. `later`: there is one. `redated`: one of them was to a date, or for a
+ * date to another day of the crew. The next one to a day found the visit where this one had, `stayed`: this tap hadn't moved it.
  */
 async function withLater(bookingId, line) {
-  if (!line.turn || !(DATES.includes(line.way) || (line.card && !line.bills?.length))) return line;
+  if (!line.turn || !(line.way === 'instead' || DATES.includes(line.way) || (line.card && !line.bills?.length))) return line;
   const after = await require('./paymentYes').turnsAfter(bookingId, line.turn);
-  return { ...line, later: after.length > 0, redated: after.some((one) => one.way === 'new_date' || (one.way === 'date' && one.to)) };
+  const next = after.filter((one) => one.way === 'instead').sort((a, b) => a.turn - b.turn)[0];
+  return { ...line, later: after.length > 0, redated: after.some((one) => ['new_date', 'instead'].includes(one.way) || (one.way === 'date' && one.to)), stayed: line.way === 'instead' && next?.crew_day_id === line.before.crew_day_id };
 }
 /** What the visit itself says, with this tap's own money: paid, held since, or moved by it. Null when it says none of these, also where another card has paid or is held. */
 function seen(b, line) {
@@ -144,7 +145,7 @@ function seen(b, line) {
   if (way === 'instead' || DATES.includes(way)) {
     const moved = way === 'instead' ? String(b.crew_day_id) !== String(before.crew_day_id) : way === 'new-date' ? before.status === 'new_dates' && rules.ON_ROUTE.includes(b.status) : hoursOf(b) !== hoursOf(before);
     // Moved by this very tap: it has had its turn, and no other yes to a date since. Another time on the same day takes none (./late.js).
-    if (!moved || (DATES.includes(way) && (line.redated || (!line.turn && b.service_date !== before.service_date)))) return null;
+    if (!moved || line.stayed || (DATES.includes(way) && (line.redated || (!line.turn && b.service_date !== before.service_date)))) return null;
     // Its own bill, or where it had asked none yet, what the clock held on the same card with this tap's yes.
     if (b.hold_state === 'placed' && (own(b, line) || (!bills.length && !line.later && b.payment_method_id === line.payment_method_id))) return 'held';
     return pending(b, id) ? null : 'done';
