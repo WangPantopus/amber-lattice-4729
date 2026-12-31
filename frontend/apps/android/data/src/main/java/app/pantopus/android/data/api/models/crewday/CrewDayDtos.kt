@@ -977,6 +977,8 @@ data class CrewDayRequestDto(
     val detail: String? = null,
     /** To a crew setting up a day for it: who hears, and what they said. */
     @Json(name = "setup_note") val setupNote: String? = null,
+    /** Its running offers side by side; null with fewer than two, and from an older server. */
+    val beside: CrewDayBesideDto? = null,
     /** Each home answers for itself; null where one home chooses for its street. */
     val pool: CrewDayPoolDto? = null,
     /** The same, to a crew that may not offer there yet. */
