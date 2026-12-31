@@ -59,7 +59,8 @@ const countChanged = (now) => ({ code: 'COUNT_CHANGED', stock_quantity: now,
  * (posSync/registerPlace.js). `error.code` 'SOLD_AT_REGISTER' says so in its message, and nothing is written.
  * `option_counts`, not a column: a count for each size (stockSplit.js). `error.refusal` is what to answer where a count can't be saved as it was sent.
  * `seen_quantity`, not a column: the count the form opened with. A count is written only over that one, so that what was sold
- * meanwhile isn't counted back in: else `error.code` 'COUNT_CHANGED', and nothing is written. An older app sends none.
+ * meanwhile isn't counted back in: else `error.code` 'COUNT_CHANGED', and nothing is written. An older app sends none. The same where its sizes are counted
+ * for the first time: what was sold since the form opened is in no number that was typed.
  */
 async function saveForm(businessUserId, itemId, sent) {
   const batches = require('./batch');
@@ -71,10 +72,11 @@ async function saveForm(businessUserId, itemId, sent) {
     const next = { ...body, ...writes };
     const split = stockSplit.forSave(row, next, optionCounts);
     if (split?.refused) { refused = { code: split.refused.code, message: split.refused.error, refusal: split.refused }; return null; }
-    if (seen !== undefined && writes.stock_quantity !== undefined) {
+    const count = optionCounts && !stockSplit.countsBy(row, optionCounts.group_id) ? split.columns.stock_quantity : writes.stock_quantity;
+    if (seen !== undefined && count !== undefined) {
       const now = row.track_inventory === true && Number.isSafeInteger(row.stock_quantity) ? row.stock_quantity : null;
       // The same number as it is by now is written: a save sent again after its answer was lost.
-      if (now !== seen && now !== writes.stock_quantity) { refused = countChanged(now); return null; }
+      if (now !== seen && now !== count) { refused = countChanged(now); return null; }
     }
     // Asked after the item was read: a register's place that is chosen in between changes the item, and it is asked again.
     if (body.available_at_location_ids !== undefined && row.external_provider === 'square') {
@@ -135,4 +137,4 @@ async function saveImported(businessUserId, rows) {
   }
 }
 
-module.exports = { countedBySize, saveForm, saveRegisterOptions, saveImported };
+module.exports = { countedBySize, saveUnchanged, saveForm, saveRegisterOptions, saveImported };

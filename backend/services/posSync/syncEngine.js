@@ -35,9 +35,9 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { clip } = require('./shared');
 const { keepSoldOut } = require('../businessCommerce/storefront');
-const { saveRegisterOptions } = require('../businessCommerce/itemSaves');
+const { saveRegisterOptions, saveUnchanged } = require('../businessCommerce/itemSaves');
 const { syncServiceBookings } = require('../scheduling/serviceBooking');
-const { batchOf } = require('../businessCommerce/batch');
+const { batchOf, ownDetails } = require('../businessCommerce/batch');
 
 const KINDS = new Set(['service', 'product', 'menu_item', 'class', 'rental', 'membership', 'event', 'other']);
 const ORDERABLE_KINDS = new Set(['product', 'menu_item']);
@@ -330,12 +330,15 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
       byName.set(key, null);
       adopted.add(row.id);
       updated += 1;
+      // The register counts it from here on: what each size had by hand goes, or it would be back, long out of date, once the register is disconnected.
+      const { stock_split: bySize, ...rest } = row.details || {};
+      const kept = bySize && knows.stock ? { details: rest } : {};
       const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({
-        external_provider: provider, external_id: item.external_id, external_variation_id: item.external_variation_id, ...soldAt, updated_at: now,
+        external_provider: provider, external_id: item.external_id, external_variation_id: item.external_variation_id, ...soldAt, ...kept, updated_at: now,
       }).eq('id', row.id).is('external_provider', null);
       if (error) throw new Error(error.message);
       // From here it is an item this provider owns: the pass below brings its price, stock and the rest in line.
-      have.set(keyOf(item.external_id, item.external_variation_id), { ...row, external_id: item.external_id, external_variation_id: item.external_variation_id });
+      have.set(keyOf(item.external_id, item.external_variation_id), { ...row, ...kept, external_id: item.external_id, external_variation_id: item.external_variation_id });
       fresh.splice(fresh.indexOf(item), 1);
     }
   }
@@ -445,7 +448,10 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
     if (detailsChanged) change.details = details;
     const changes = Object.keys(change).length > 0;
     if (changes) {
-      const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ ...change, updated_at: now }).eq('id', row.id);
+      // The row was read before the photos were copied. What an order took of a size since then is in `details`, and stays as it is by now.
+      const { error } = change.details ? await saveUnchanged({ businessUserId, itemId: row.id, columns: 'details', select: 'id',
+        write: (latest) => ({ ...change, details: ownDetails(details, latest.details) }) })
+        : await supabaseAdmin.from('BusinessCatalogItem').update({ ...change, updated_at: now }).eq('id', row.id);
       if (error) throw new Error(error.message);
     }
     const moved = count ? await writeCount(row.id, count) : false;

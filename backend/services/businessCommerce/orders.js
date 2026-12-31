@@ -1682,8 +1682,10 @@ async function quickStockToggle(businessUserId, itemId, body, actorId, tries = 0
   else if (hasCount) Object.assign(next, { track_inventory: true, stock_quantity: count, in_stock: count > 0 && body.in_stock });
   else if (body.in_stock && item.track_inventory && !(item.stock_quantity > 0)) Object.assign(next, { track_inventory: false, stock_quantity: null });
   // Back on sale with every size marked sold out, nobody could order it: then the sizes are back too.
-  if (body.in_stock && nothingToChoose(split && next.track_inventory !== false ? stockSplit.optionsNow(item) : item.modifiers)) {
-    next.modifiers = item.modifiers.map((group) => (nothingToChoose([group]) ? { ...group, options: group.options.map(({ sold_out: _was, ...one }) => one) } : group));
+  // Counted by size, one of which none is left can't be chosen either, whether or not it is marked.
+  const asOrdered = split && next.track_inventory !== false ? stockSplit.optionsNow(item) : item.modifiers;
+  if (body.in_stock && nothingToChoose(asOrdered)) {
+    next.modifiers = item.modifiers.map((group, at) => (nothingToChoose([asOrdered[at]]) ? { ...group, options: group.options.map(({ sold_out: _was, ...one }) => one) } : group));
   }
   const time = storefront.countTime(item, next, { counted: hasCount, at: next.updated_at });
   if (time) next.details = { ...item.details, ...time };

@@ -9,7 +9,9 @@ part is built to this page; until it is merged, nothing here answers as written.
 - `stock_quantity` stays the item's **total**: the sum of its sizes. Never add it up in the app and never send it for such an item.
 - Only for an item that the shop counts itself. Not where a register (`external_provider` `square` or `shopify`) sends the count, and not while the
   item has a batch.
-- Counting and the "Sold out" switch are two things. A size marked sold out keeps its count.
+- Counting and the "Sold out" switch are two things. A size marked sold out keeps its count. With every size that has some left marked, the item is sold out;
+  the item's switch then takes the marks off.
+- An item that a register takes over loses its counts by size. If its group is taken away by an older server, it has one count again, its total.
 - A size at 0 is sold out for customers by itself. An order that is declined, cancelled or runs out gives back to the same size. If that size was
   removed meanwhile, nothing is given back.
 
@@ -57,10 +59,12 @@ No `option_counts`: one count for the item, or none, as always.
 | Field | |
 |---|---|
 | `left` | How many there are, 0 to 100,000 |
-| `seen` | The number the form opened with. Send it always when the item had one; leave it out for a size that had none |
+| `seen` | The number the form opened with. Send it always when the item had one; leave it out for a size that had none. If somebody gave that size a count meanwhile, another number for it is refused with `COUNT_CHANGED`: from then on the form has a `seen` for it |
 
 - `left` equal to `seen` means "not touched": what was sold meanwhile stays sold. Sizes that aren't listed stay as they are too.
 - Starting to count by size, or adding a size, needs a `left` for each size that has none yet.
+- Starting to count by size, send `seen_quantity` beside it: the item's one count as the form opened with it, or null. Sold meanwhile: `COUNT_CHANGED`, with
+  the count it is now in `details.stock_quantity`. Nothing is asked where the item is counted by that group already.
 - `"option_counts": null` ends it: the item has one count again, `stock_quantity` if it is sent, else the total as it is.
 - Leave the field out when nothing about the counts changed. Don't send `stock_quantity` or `track_inventory` beside it.
 - Removing a size takes its count out of the total. A renamed size keeps its count.
@@ -84,6 +88,7 @@ All have `error` (the sentence to show), `code`, and often `field`. **Nothing wa
 | Status, code | Sentence | When |
 |---|---|---|
 | 409 `COUNT_CHANGED` | "Medium changed while you were looking: 4 now. Please look again." | A size was sold or changed since `seen`. `details.options` has `{ option_id, name, left }` for each one: show the new number, keep the rest of the form |
+| 409 `COUNT_CHANGED` | "The count changed while this was open: 7 now. Nothing was saved. Please look again." | The one count moved since `seen_quantity`, and its sizes were about to be counted instead. No `details.options` |
 | 409 `COUNTED_BY_OPTION` | "This item has a count for each Size: Small 3, Medium 5, Large 0. Change those counts. If you don't see them, update Pantopus or use the website." | One whole count was sent for it, by an older app. `details.stock_quantity` is the total |
 | 400 `VALIDATION`, `option_counts` | "Enter how many you have of each Size." | A size has no count yet |
 | 400 `VALIDATION`, `option_counts` | "To count each Size, people have to choose exactly one. Make it required, with one choice." | Not required, or more than one may be chosen |

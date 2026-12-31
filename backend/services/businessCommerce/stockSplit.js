@@ -7,7 +7,8 @@
  *
  * One group of the item's options is counted: one that has to be chosen, with one choice. `stock_quantity` stays the item's total, so whatever reads that
  * stays right. An order takes from its size, and gives back to it, in the database (place_business_order, transition_business_order), under the item's lock.
- * It isn't used while the item isn't counted, where a register sends the count, or while the item has a batch, here as there. The database also knows
+ * It isn't used while the item isn't counted, where a register sends the count, while the item has a batch, or once its group isn't on the item any more
+ * (taken away by something that knows nothing of it), here as there. The database also knows
  * a cell's `place_id`, for when a shop's places are counted one by one; nothing writes one yet, but what is read here goes by it.
  *
  * A server from before this writes a total without the sizes. Then no size sells more than it has, nor all together more than the total, and the shop is
@@ -31,7 +32,8 @@ const wordFor = (group) => String(group?.name || 'choice');
 /** The item's split where it is used, or null. The item was read with its `details` and its count. */
 function splitOf(item) {
   const split = item?.details?.stock_split;
-  return split && Array.isArray(split.cells) && tracked(item) && !item.details.batch && !COUNTED_BY_A_REGISTER.has(item.external_provider) ? split : null;
+  return split && Array.isArray(split.cells) && tracked(item) && !item.details.batch && !COUNTED_BY_A_REGISTER.has(item.external_provider)
+    && groupIn(item.modifiers, split.group_id) ? split : null;
 }
 
 /** How many of one option are left, `placeId`: at that place. Never more than the item's total. */
@@ -40,6 +42,9 @@ function leftOf(item, split, optionId, placeId = null) {
     && (cell.place_id == null || !placeId || cell.place_id === placeId));
   return Math.min(Math.max(0, item.stock_quantity), cells.reduce((sum, cell) => sum + Math.max(0, Number(cell.left) || 0), 0));
 }
+
+/** Whether this group of the item is counted already. */
+const countsBy = (item, groupId) => String(splitOf(item)?.group_id) === String(groupId);
 
 /** The item's options as a customer can choose them: a size of which none is left is sold out. For reading only, never to be saved. */
 function optionsNow(item, placeId = null) {
@@ -109,7 +114,8 @@ function forSave(row, next, sent) {
   const off = next.track_inventory === false || next.stock_quantity === null;
   if (sent === undefined || sent === null) {
     const whole = Number.isSafeInteger(next.stock_quantity);
-    if (!had) return row?.details?.stock_split && (whole || off) ? { split: null, columns: {}, counted: whole } : null;
+    // One that isn't used is let go, or it would be back with old numbers once its group is. (Beside a batch it waits for the batch to end.)
+    if (!had) return row?.details?.stock_split && (whole || off || (next.modifiers !== undefined && !row.details.batch)) ? { split: null, columns: {}, counted: whole } : null;
     if (sent === null || off) return { split: null, columns: {}, counted: whole };
     if (whole && next.stock_quantity !== row.stock_quantity) return { refused: wholeCountRefusal(row) };
     // The number it has, sent back: the sizes stay, and with them whether it is on sale.
@@ -139,7 +145,9 @@ function forSave(row, next, sent) {
   if (sent.counts.some(({ option_id: id }) => !optionsOf(group).some((option) => String(option.id) === id))) {
     return { refused: invalid("One of those choices isn't on this item any more. Please look again.") };
   }
-  const now = had && String(had.group_id) === String(group.id) ? followed(had, row.modifiers, group)
+  const goesOn = countsBy(row, group.id);
+  const own = new Set(goesOn ? had.cells.map((cell) => String(cell.option_id)) : []);
+  const now = goesOn ? followed(had, row.modifiers, group)
     : optionsOf(group).map((option) => ({ option_id: String(option.id), left: 0, counted: false }));
   const said = new Map(sent.counts.map((one) => [one.option_id, one]));
   const changed = [];
@@ -148,7 +156,8 @@ function forSave(row, next, sent) {
     const one = said.get(cell.option_id);
     // Not touched in the form: what was sold since it was opened stays sold.
     if (!one || (cell.counted && one.left === one.seen)) return cell;
-    if (cell.counted && one.seen != null && one.seen !== cell.left && one.left !== cell.left) {
+    // Without `seen` the form knew of no count of it: somebody else has given it one since.
+    if (cell.counted && one.left !== cell.left && (one.seen == null ? own.has(cell.option_id) : one.seen !== cell.left)) {
       changed.push({ option_id: cell.option_id, name: String(optionsOf(group).find((option) => String(option.id) === cell.option_id).name || ''), left: cell.left });
     }
     counted = true;
@@ -220,4 +229,4 @@ function shortLines(lines, itemOf, placeId) {
   return [...short.values()];
 }
 
-module.exports = { splitOf, optionsNow, teamView, forSave, applied, withCount, ranOut, shortLines, wholeCountRefusal, noneLeftRefusal, batchRefusal, followed, stored, groupIn, MOST };
+module.exports = { splitOf, countsBy, optionsNow, teamView, forSave, applied, withCount, ranOut, shortLines, wholeCountRefusal, noneLeftRefusal, batchRefusal, followed, stored, groupIn, MOST };

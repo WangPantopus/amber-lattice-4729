@@ -431,10 +431,10 @@ const updateCatalogItemSchema = createCatalogItemSchema.fork(
 const createCategoryRequestSchema = createCategorySchema.keys({ client_request_id: Joi.string().uuid().allow(null) });
 const createCatalogItemRequestSchema = createCatalogItemSchema.keys({ client_request_id: Joi.string().uuid().allow(null) });
 
-// Item photos must be uploaded files: an outside link would show its owner who viewed the business and when,
-// and its picture could change after posting.
 /** A count that can't be saved as it was sent, in the words the screen shows (services/businessCommerce/stockSplit.js). */
 const refuseCounts = (res, { status, ...said }) => res.status(status).json(said);
+// Item photos must be uploaded files: an outside link would show its owner who viewed the business and when,
+// and its picture could change after posting.
 const CATALOG_OUTSIDE_IMAGE_ERROR = 'Attach photos by uploading them.';
 
 const createPageSchema = Joi.object({
