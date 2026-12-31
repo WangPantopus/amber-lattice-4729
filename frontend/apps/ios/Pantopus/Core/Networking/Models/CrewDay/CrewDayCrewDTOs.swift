@@ -134,6 +134,8 @@ struct CrewDayListDTO: Decodable, Hashable {
     @KeptList var active: [CrewDayCardDTO]
     @KeptList var drafts: [CrewDayCardDTO]
     @KeptList var past: [CrewDayCardDTO]
+    /// Nil from an older server, and where it couldn't be read: then what is kept stays.
+    @KeptPart var myStops: CrewDayMyStopsDTO?
     @KeptList var requests: [Street]
     /// With no street waiting: how one gets here.
     @KeptPart var requestsNote: String?
@@ -154,6 +156,7 @@ struct CrewDayListDTO: Decodable, Hashable {
         case usualPrices = "usual_prices"
         case requestsNote = "requests_note"
         case paidRoutes = "paid_routes"
+        case myStops = "my_stops"
         case holdTexts = "hold_texts"
     }
 }
@@ -283,9 +286,11 @@ struct CrewDayHomePageDTO: Decodable, Hashable, Identifiable {
         @Kept var title: String
         @Kept var windowStart: String
         @Kept var windowEnd: String
+        /// The street's own, for when its day ends.
+        @KeptPart var timezone: String?
 
         private enum CodingKeys: String, CodingKey {
-            case id, title
+            case id, title, timezone
             case windowStart = "window_start"
             case windowEnd = "window_end"
         }
