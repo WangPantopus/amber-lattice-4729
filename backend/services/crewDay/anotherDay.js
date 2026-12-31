@@ -286,10 +286,12 @@ async function move({ booking, day, to, consent, card_ok: cardOk = null, who }) 
   if (why === 'full') throw GONE('DAY_FULL', 'That day filled up. Your visit stays as it is.');
   if (why) throw GONE('DAY_CLOSED', 'That day doesn\'t take this visit any more. Your visit stays as it is.');
   const shown = mustAgree(booking, there, rows, consent, cardOk);
+  // Which attempt of its card was read has to be known: a missing one is never taken for none.
+  if (!Number.isInteger(booking.hold_attempts)) throw CHANGED();
   if (!(await bankIsKnown(booking))) throw UNSURE();
   await writeYes(booking, day, there, who, shown);
 
-  const { data: answer, error } = await supabaseAdmin.rpc('crew_day_booking_move', { p_booking: booking.id, p_updated_at: booking.updated_at, p_hold_attempts: booking.hold_attempts || 0, p_to: there.id, p_proposal: takenAlong(booking, shown.hold) });
+  const { data: answer, error } = await supabaseAdmin.rpc('crew_day_booking_move', { p_booking: booking.id, p_updated_at: booking.updated_at, p_hold_attempts: booking.hold_attempts, p_to: there.id, p_proposal: takenAlong(booking, shown.hold) });
   if (error) {
     // It may have moved and only the answer is lost: the row says it.
     const now = await money.readBooking(booking.id);
