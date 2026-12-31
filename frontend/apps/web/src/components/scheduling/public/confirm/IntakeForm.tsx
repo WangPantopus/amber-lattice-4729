@@ -49,12 +49,17 @@ export function useBookingActor(signedIn: boolean | null, id?: string) {
     if (signedIn === null || changed) return;
     account.current ??= id;
     const check = () => { current(); };
+    // A session can change while the profile loads, before listeners are attached,
+    // or while the browser has frozen this page in its Back history.
+    check();
     const unsubscribe = onTokenChange(check);
+    window.addEventListener("pageshow", check);
     window.addEventListener("storage", check);
     window.addEventListener("focus", check);
     return () => {
       unsubscribe();
       window.removeEventListener("storage", check);
+      window.removeEventListener("pageshow", check);
       window.removeEventListener("focus", check);
     };
   }, [changed, signedIn, id, current]);
