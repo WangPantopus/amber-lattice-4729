@@ -363,20 +363,29 @@ private fun DatesSheet(
 ) {
     var picked by rememberSaveable(proposal.id) { mutableStateOf(proposal.dates.firstOrNull()?.date.orEmpty()) }
     val price = visit.agreement?.let { "Same ${crewDollars(it.totalCents)}. " }.orEmpty()
+    val terms = visit.yes?.newDate?.get(picked)?.takeIf { it.isWhole }
+    val old by viewModel.termsOld.collectAsStateWithLifecycle()
+    val checking by viewModel.checking.collectAsStateWithLifecycle()
+    val note by viewModel.payNote.collectAsStateWithLifecycle()
     CrewDaySheet("Pick a date", onClose, "crewDay.dates", subhead = price + "Answer by ${proposal.deadlineText.orEmpty()}.") {
         Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             proposal.dates.forEach { date ->
                 CrewDayChoice(picked == date.date, { picked = date.date }, date.dateText, detail = date.windowText)
             }
         }
-        proposal.cardText?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         CrewDayProblem(problem)
-        CrewDayButton(
-            "Book this date",
-            { viewModel.pickDate(picked) },
-            busy = busy == CrewDayVisitViewModel.DATES,
-            enabled = picked.isNotEmpty(),
-        )
+        if (old || note != null) {
+            TermsAgain(checking, viewModel::checkAgain)
+        } else {
+            (terms?.text ?: proposal.cardText)?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
+            CrewDayButton(
+                "Book this date",
+                { viewModel.pickDate(picked, terms) },
+                Modifier.testTag("crewDay.dates.book"),
+                busy = busy == CrewDayVisitViewModel.DATES,
+                enabled = picked.isNotEmpty(),
+            )
+        }
         CrewDayButton("None of these, cancel free", onNoDate, style = CrewDayButtonStyle.Quiet)
     }
 }

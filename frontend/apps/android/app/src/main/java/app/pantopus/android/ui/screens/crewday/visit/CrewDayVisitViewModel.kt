@@ -12,6 +12,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayChargeOkDto
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
 import app.pantopus.android.data.api.models.crewday.CrewDayNamedDateBody
+import app.pantopus.android.data.api.models.crewday.CrewDayNewDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPayDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
@@ -115,6 +116,7 @@ class CrewDayVisitViewModel
 
         override suspend fun read(): NetworkResult<CrewDayVisitDto> {
             val began = cardTerms.reading()
+            val refusals = datesRefused
             val note = notes.of(id)
             val answer = askedFirst(note)
             // Only where the page can take it now: else what stands there from before would have its buttons back.
@@ -125,6 +127,7 @@ class CrewDayVisitViewModel
             val result = answer?.visitAlone()?.takeIf { it is NetworkResult.Success } ?: quietly(note, repository.visit(id))
             if (result is NetworkResult.Success) {
                 paidMeanwhile(result.data, note)
+                if (refusals == datesRefused && mayRefresh) _termsOld.value = false
                 if (result.data.isPaid) unsay(paid = true)
                 // Nothing was noted any more when this read began: another page of this visit has seen the end of it.
                 if (note == null && mayRefresh) _payNote.value = notes.of(id)
@@ -286,6 +289,8 @@ class CrewDayVisitViewModel
             val now = (answer as? NetworkResult.Success)?.data?.booking
             val over = judged(note, answer)
             now?.let(::show)
+            // Asked after any refusal, so this is the visit with what changed.
+            if (now != null) _termsOld.value = false
             if (!over) return now != null
             if (now == null) refresh()
             if (now != null && _payNote.value == null) cardTerms.follow(now, cardTerms.reading())
@@ -337,6 +342,7 @@ class CrewDayVisitViewModel
         private fun paying(
             key: String,
             tap: CrewDayPayTap,
+            notice: String? = null,
             call: suspend (tryId: String?) -> NetworkResult<CrewDayVisitResponse>,
         ) {
             if (busy.value != null || _payNote.value != null) return
@@ -344,7 +350,7 @@ class CrewDayVisitViewModel
             working(key)
             viewModelScope.launch {
                 val note = noted(tap) ?: return@launch
-                ended(key, note, sending(note) { call(note.tryId) })
+                ended(key, note, sending(note) { call(note.tryId) }, notice)
             }
         }
 
@@ -365,13 +371,14 @@ class CrewDayVisitViewModel
             key: String,
             note: CrewDayPayNote,
             answer: NetworkResult<CrewDayVisitResponse>,
+            notice: String? = null,
         ) {
             val over = judged(note, answer)
             (answer as? NetworkResult.Success)?.data?.booking?.let(::show)
             working(null)
             when {
                 !over -> unknown()
-                answer is NetworkResult.Success -> went(key, answer.data)
+                answer is NetworkResult.Success -> went(key, answer.data, notice)
                 answer is NetworkResult.Failure -> {
                     sayOf(note.ofMine(answer), answer.error.crewDayMessage)
                     refresh()
@@ -382,8 +389,10 @@ class CrewDayVisitViewModel
         private suspend fun went(
             key: String,
             answer: CrewDayVisitResponse,
+            notice: String? = null,
         ) {
-            finish(key)
+            // The server's own sentence says more than ours.
+            finish(key, notice.takeIf { answer.tried?.text == null })
             if (answer.approve == null && answer.tried?.again == true) say(answer.tried?.text)
             if (answer.booking == null) refresh()
             askBank(answer.approve)
@@ -471,14 +480,53 @@ class CrewDayVisitViewModel
 
         fun gateReady() = step("gate_ready", "We told the crew.") { repository.gateReady(id) }
 
-        fun pickDate(date: String) {
+        /** One of the crew's dates, for exactly the [terms] that stood beside it. */
+        fun pickDate(
+            date: String,
+            terms: CrewDayYesTermsDto?,
+        ) {
             val proposal = visit?.proposal ?: return
-            step(DATES, "New date saved at the same price.") { repository.pickDate(id, proposal.id, date) }
+            dateYes(DATES, CrewDayPayTap.NewDate, "New date saved at the same price.") {
+                repository.pickDate(id, CrewDayNewDateBody(proposal.id, date, terms?.yes(), it))
+            }
+        }
+
+        // ── A yes to a date ──
+
+        private val _termsOld = MutableStateFlow(false)
+
+        /**
+         * A yes to a date was refused because something had changed, and what stands now hasn't been read yet: nobody can agree to the terms
+         * from before.
+         */
+        val termsOld: StateFlow<Boolean> = _termsOld.asStateFlow()
+
+        /** So a read that began before the refusal doesn't count as having seen what changed. */
+        private var datesRefused = 0
+
+        private fun <T> refusedDate(answer: NetworkResult<T>) {
+            if ((answer as? NetworkResult.Failure)?.error?.code != CHANGED) return
+            datesRefused += 1
+            _termsOld.value = true
+        }
+
+        /** It can hold the card anew. With a number it is noted as every such tap; a server without one for it is asked as before. */
+        private fun dateYes(
+            key: String,
+            tap: CrewDayPayTap,
+            notice: String?,
+            call: suspend (tryId: String?) -> NetworkResult<CrewDayVisitResponse>,
+        ) {
+            if (visit?.numbers(tap) == true) {
+                paying(key, tap, notice) { number -> call(number).also(::refusedDate) }
+            } else {
+                step(key, notice) { call(null).also(::refusedDate).visitAlone() }
+            }
         }
 
         fun cancelDates() {
             val proposal = visit?.proposal ?: return
-            step(NO_DATE) { repository.pickDate(id, proposal.id, "cancel") }
+            step(NO_DATE) { repository.pickDate(id, CrewDayNewDateBody(proposal.id, "cancel")).visitAlone() }
         }
 
         // ── What was asked as a step of its own ──
@@ -491,14 +539,21 @@ class CrewDayVisitViewModel
         /** The card wasn't good for the new day; another one can be, and the same answer after it. */
         val askCard: StateFlow<Boolean> = _askCard.asStateFlow()
 
-        /** [answer]: `share`, `no`, or `yes` for exactly the sum and the card that stood beside it. */
+        /** [answer]: `share`, `no`, or `yes` for exactly the sum and the card, or the [terms], that stood beside it. */
         fun answerAsk(
             ask: CrewDayAskDto,
             answer: String,
-        ) = step("$ASK$answer") {
-            val body = CrewDayAskAnswerBody(ask.id, answer, cardOk = ask.card?.takeIf { answer == "yes" }?.yes())
-            repository.answerAsk(id, body).also {
-                _askCard.value = (it as? NetworkResult.Failure)?.error?.crewDayCode == CARD_DECLINED
+            terms: CrewDayYesTermsDto? = null,
+        ) {
+            if (answer != "yes" || !ask.holdsCard) {
+                step("$ASK$answer") { repository.answerAsk(id, CrewDayAskAnswerBody(ask.id, answer)).visitAlone() }
+                return
+            }
+            dateYes("$ASK$answer", CrewDayPayTap.AskAnswer, null) { number ->
+                val body = CrewDayAskAnswerBody(ask.id, answer, cardOk = ask.card?.yes(), yes = terms?.yes(), tryId = number)
+                repository.answerAsk(id, body).also {
+                    _askCard.value = (it as? NetworkResult.Failure)?.error?.crewDayCode == CARD_DECLINED
+                }
             }
         }
 
@@ -507,7 +562,7 @@ class CrewDayVisitViewModel
             ask: CrewDayAskDto,
             keep: List<String>,
         ) = step(ASK_PHOTO, "Sent to the crew.") {
-            repository.answerAsk(id, CrewDayAskAnswerBody(ask.id, "photo", keep + askPhotos.paths)).also {
+            repository.answerAsk(id, CrewDayAskAnswerBody(ask.id, "photo", keep + askPhotos.paths)).visitAlone().also {
                 if (it is NetworkResult.Success) askPhotos.clear()
             }
         }
@@ -515,11 +570,12 @@ class CrewDayVisitViewModel
         fun askDate(
             dates: List<CrewDayNamedDateBody>,
             note: String,
+            terms: CrewDayYesTermsDto?,
         ) {
             val shown = visit?.canAskDate ?: return
             val yes = CrewDayChargeOkDto(shown.totalCents, shown.cardLast4).takeIf { shown.cardText.isNotBlank() }
             step(ASK_DATE, "Sent. Your visit stays until they agree.") {
-                repository.askDate(id, CrewDayAskDateBody(dates, note.trim().ifEmpty { null }, yes))
+                repository.askDate(id, CrewDayAskDateBody(dates, note.trim().ifEmpty { null }, yes, terms?.yes())).also(::refusedDate)
             }
         }
 
@@ -1009,6 +1065,7 @@ class CrewDayVisitViewModel
 
             private const val NOT_STARTED =
                 "This couldn't start, because your phone couldn't save it first. Nothing was sent. Free up some space, then try again."
+            private const val CHANGED = 409
             private const val CHECKED = "checked"
             private const val CHECK = "card_check"
 

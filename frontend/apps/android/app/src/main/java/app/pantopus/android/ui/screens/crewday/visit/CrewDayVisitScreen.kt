@@ -101,11 +101,15 @@ private fun CrewDayVisitSheet.fits(
      * older server, which knows no yes, still opens the sheet without them.
      */
     card: CrewDayCardRead?,
+    /** A tap whose end nobody knows. */
+    open: Boolean,
 ): Boolean =
     when (this) {
         CrewDayVisitSheet.Reserve -> visit.canReserve()
         CrewDayVisitSheet.Card -> card != null || (visit.yes == null && visit.actions.any { it.key == "fix_card" })
-        CrewDayVisitSheet.Dates, CrewDayVisitSheet.NoDate -> visit.proposal != null
+        // While nobody knows whether a date was taken, the page says so, and not a sheet over it.
+        CrewDayVisitSheet.Dates -> visit.proposal != null && !open
+        CrewDayVisitSheet.NoDate -> visit.proposal != null
         CrewDayVisitSheet.AskPhoto -> visit.photoAsk() != null
         CrewDayVisitSheet.AskDate -> visit.canAskDate != null
         else -> true
@@ -143,7 +147,7 @@ fun CrewDayVisitScreen(
         sheet = next
     }
     // What a sheet asks can go away under it (the last spot went, so there is no quote): it closes, and the page says why.
-    val showing = sheet?.takeIf { visit != null && it.fits(visit, card.takeUnless { unknown }) }
+    val showing = sheet?.takeIf { visit != null && it.fits(visit, card.takeUnless { unknown }, open = payNote?.known == false) }
     LaunchedEffect(sheet, showing, visit == null) {
         if (visit != null && showing == null) sheet = null
     }
@@ -212,7 +216,7 @@ fun CrewDayVisitScreen(
                 if (doubt) {
                     val checking by viewModel.checking.collectAsStateWithLifecycle()
                     val checked by viewModel.payChecked.collectAsStateWithLifecycle()
-                    PayUnknown(checked, checking, viewModel::checkAgain)
+                    PayUnknown(checked, payNote?.kind, checking, viewModel::checkAgain)
                 }
                 val crew: @Composable () -> Unit = {
                     page.day.crew?.let { crew ->

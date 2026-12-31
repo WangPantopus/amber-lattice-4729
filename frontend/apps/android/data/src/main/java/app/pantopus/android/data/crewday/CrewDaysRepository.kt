@@ -176,12 +176,11 @@ open class CrewDaysRepository
 
         open suspend fun gateReady(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.gateReady(id) }
 
-        /** [choice]: one of the dates offered, or `cancel`. */
+        /** One of the dates offered, or `cancel`. */
         open suspend fun pickDate(
             id: String,
-            proposalId: String,
-            choice: String,
-        ): NetworkResult<CrewDayVisitDto> = visitOf { api.pickDate(id, CrewDayNewDateBody(proposalId, choice)) }
+            body: CrewDayNewDateBody,
+        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.pickDate(id, body) }
 
         open suspend fun answerExtra(
             id: String,
@@ -213,7 +212,7 @@ open class CrewDaysRepository
         open suspend fun answerAsk(
             id: String,
             body: CrewDayAskAnswerBody,
-        ): NetworkResult<CrewDayVisitDto> = visitOf { api.answerAsk(id, body) }
+        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.answerAsk(id, body) }
 
         open suspend fun askDate(
             id: String,
