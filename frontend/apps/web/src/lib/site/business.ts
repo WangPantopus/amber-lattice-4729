@@ -7,7 +7,7 @@
 import { cache } from 'react';
 import type { Metadata } from 'next';
 import { API_BASE_URL, IOS_APP_STORE_APP_ID } from '@pantopus/utils';
-import type { StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
+import type { ItemBatch, StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { summarizeText, type PublicFetchResult } from '@/lib/publicShare';
 import { ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from './jsonLd';
@@ -60,6 +60,8 @@ export interface PublicBusinessCatalogItem {
   category_name?: string | null;
   is_orderable?: boolean;
   in_stock?: boolean;
+  /** One batch with a last moment to order; absent for an item without one. */
+  batch?: ItemBatch;
 }
 
 export interface PublicBusinessPageSummary {
@@ -294,20 +296,26 @@ const SCHEMA_ITEMS = 100;
 // The kinds of place whose menu a search engine reads as one (schema.org's FoodEstablishment).
 const FOOD_PLACES = new Set(['FoodEstablishment', 'Restaurant', 'CafeOrCoffeeShop', 'Bakery']);
 
-/** One catalog item's offer: its price (or its range), and whether it can be had where people order it here. */
-function offerOf(item: PublicBusinessCatalogItem, ordering: boolean) {
+/** One catalog item's offer: its own link, its price (or its range), and whether it can be had where people order it here. */
+function offerOf(item: PublicBusinessCatalogItem, ordering: boolean, pageUrl: string) {
   const price = (cents: number) => (cents / 100).toFixed(2);
   const known = typeof item.price_cents === 'number' && Number.isFinite(item.price_cents) && item.price_cents >= 0;
   const currency = item.currency || 'USD';
   const ranged = known && typeof item.price_max_cents === 'number' && item.price_max_cents > item.price_cents!;
+  const ordered = ordering && item.is_orderable === true;
+  const inStock = item.in_stock !== false;
   return {
     '@type': 'Offer',
+    // The link the shop itself hands out for this item (business/catalog/ItemShare): it opens on the item.
+    url: `${pageUrl}?${ordered ? 'order=1&' : ''}item=${item.id}`,
     ...(ranged
       ? { priceSpecification: { '@type': 'PriceSpecification', minPrice: price(item.price_cents!), maxPrice: price(item.price_max_cents!), priceCurrency: currency } }
       : known ? { price: price(item.price_cents!), priceCurrency: currency } : {}),
-    ...(ordering && item.is_orderable ? {
-      availability: `https://schema.org/${item.in_stock === false ? 'OutOfStock' : 'InStock'}`,
+    ...(ordered ? {
+      availability: `https://schema.org/${inStock ? 'InStock' : 'OutOfStock'}`,
       availableDeliveryMethod: 'https://schema.org/OnSitePickup',
+      // A batch's last moment to order: said only while it can still be had.
+      ...(inStock && item.batch?.state === 'open' ? { availabilityEnds: item.batch.order_until } : {}),
     } : {}),
   };
 }
@@ -451,7 +459,7 @@ export function businessJsonLd(data: PublicBusinessPayload, slug?: string) {
   });
   const dishes = FOOD_PLACES.has(businessType) ? sold.filter((item) => item.kind === 'menu_item') : [];
   const offerFor = (item: PublicBusinessCatalogItem) => ({
-    ...offerOf(item, ordering),
+    ...offerOf(item, ordering, mainUrl),
     itemOffered: { '@type': item.kind === 'product' || item.kind === 'menu_item' ? 'Product' : 'Service', ...aboutItem(item) },
   });
   const offerGroups = inGroups(sold.filter((item) => !dishes.includes(item)));
@@ -460,7 +468,7 @@ export function businessJsonLd(data: PublicBusinessPayload, slug?: string) {
     ? offerGroups.map((group) => ({ '@type': 'OfferCatalog', name: group.name ?? 'More', itemListElement: group.items.map(offerFor) }))
     : (offerGroups[0]?.items ?? []).map(offerFor);
   const menuId = `${mainUrl}#menu`;
-  const dish = (item: PublicBusinessCatalogItem) => ({ '@type': 'MenuItem', ...aboutItem(item), offers: offerOf(item, ordering) });
+  const dish = (item: PublicBusinessCatalogItem) => ({ '@type': 'MenuItem', ...aboutItem(item), offers: offerOf(item, ordering, mainUrl) });
   const menuSections = inGroups(dishes);
   const menu = dishes.length ? {
     '@type': 'Menu',
