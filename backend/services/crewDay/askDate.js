@@ -111,8 +111,10 @@ async function ask(booking, day, who, body = {}) {
   const dates = datesFrom(booking, day, body.dates);
   const paymentYes = require('./paymentYes');
   const agreed = body.yes ? await paymentYes.take('date', { booking, day, who, body }) : null;
-  const asked = await bookings().transition(booking, ['booked'], { proposal: withAsk(booking, { id: crypto.randomUUID(), state: 'open', dates, note: noteFrom(body.note), terms: agreed && paymentYes.terms(booking, agreed), asked_at: nowIso(), due_at: dueIn(booking, day, ANSWER_HOURS),
-    offer: null, crew_note: null, count: (askOf(booking)?.count || 0) + 1 }) }, unchanged(booking));
+  // From here on the visit as the yes found it.
+  const visit = agreed?.booking || booking;
+  const asked = await bookings().transition(visit, ['booked'], { proposal: withAsk(visit, { id: crypto.randomUUID(), state: 'open', dates, note: noteFrom(body.note), terms: agreed && paymentYes.terms(agreed), asked_at: nowIso(), due_at: dueIn(visit, day, ANSWER_HOURS),
+    offer: null, crew_note: null, count: (askOf(visit)?.count || 0) + 1 }) }, unchanged(visit));
   await event(day, asked, { actorUserId: who.userId || null, actorRole: 'household' }, 'date_asked', { dates, note: askOf(asked).note });
   await notices().dateAsked(day, asked, askedText(dates)).catch(() => {});
   return asked;
@@ -222,8 +224,8 @@ async function answerHome(booking, day, who, body = {}) {
   if (await clash(day, asked.offer)) throw new CrewDayError(409, 'TIME_TAKEN', 'The crew has something else at that time by now. Your visit stays as it is.');
   // The last thing before anything moves: the yes to this very date, on record.
   const paymentYes = require('./paymentYes');
-  const terms = paymentYes.terms(booking, await paymentYes.take('date', { booking, day, who, body, to: asked.offer }), asked.offer);
-  const { moved, failure } = await move(booking, day, asked.offer, 'household', undefined, terms);
+  const agreed = await paymentYes.take('date', { booking, day, who, body, to: asked.offer });
+  const { moved, failure } = await move(agreed.booking, day, asked.offer, 'household', undefined, paymentYes.terms(agreed, asked.offer));
   if (moved) return moved;
   if (failure === 'busy') {
     const now = await bookings().loadBooking(booking.id);
