@@ -14,8 +14,8 @@
 const RULES = { agreed: false };
 const PURPOSE = 'crew_day_credit';
 const TRIED = 100;
-/** So often a card may refuse the same credit. */
-const TRIES = 3;
+/** A no that is about this moment and not about the card: asked again later. */
+const LATER = ['balance_insufficient', 'insufficient_funds', 'lock_timeout'];
 
 const bank = () => {
   if (!RULES.agreed) throw Object.assign(new Error('Funded credits are not agreed with payments yet'), { code: 'CREDITS_NOT_READY' });
@@ -34,17 +34,25 @@ async function look(credit, payment) {
   return { home: refunds.data.find((one) => mine(one, credit) && !['failed', 'canceled'].includes(one.status))?.id || null, crew: transfers.data.find((one) => mine(one, credit))?.id || null };
 }
 
-/** Back to the card that paid the visit: the refund's id. One that failed at the bank counts as none, and is asked for under the next number; null once the card refused it too often. */
+/**
+ * Back to the card that paid the visit: the refund's id, or null where the card doesn't take it. Once one refund to a card has failed, the bank turns down every later one
+ * of the same payment, so the first failure is the last word: a person settles it.
+ */
 async function toHome(credit, payment) {
   const stripe = bank();
   const { data } = await stripe.refunds.list({ payment_intent: payment.stripe_payment_intent_id, limit: TRIED });
   const asked = data.filter((one) => mine(one, credit));
   const there = asked.find((one) => !['failed', 'canceled'].includes(one.status));
   if (there) return there.id;
-  if (asked.length >= TRIES) return null;
-  const made = await stripe.refunds.create({ payment_intent: payment.stripe_payment_intent_id, amount: credit.home_cents, metadata: about(credit) }, { idempotencyKey: `${group(credit)}_home_${asked.length}` });
-  if (['failed', 'canceled'].includes(made.status)) throw Object.assign(new Error('The bank refused the credit'), { type: 'StripeInvalidRequestError' });
-  return made.id;
+  if (asked.length) return null;
+  try {
+    const made = await stripe.refunds.create({ payment_intent: payment.stripe_payment_intent_id, amount: credit.home_cents, metadata: about(credit) }, { idempotencyKey: `${group(credit)}_home` });
+    return ['failed', 'canceled'].includes(made.status) ? null : made.id;
+  } catch (err) {
+    // Turned down without a refund to show for it, also because another refund of this payment failed before. It would be the same every time.
+    if (refused(err) && !LATER.includes(err.code)) return null;
+    throw err;
+  }
 }
 
 /** How a refund that was asked for stands: 'arrived', 'waits' (to a bank account it takes days), or false where the bank refused it, which it can do days after a yes. */

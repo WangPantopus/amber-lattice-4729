@@ -877,3 +877,6 @@ const bankWithoutVisit = (debit) => team('Bank money for a visit that is gone', 
 /** Staff: a home's bank took its money back before the visit was paid. Nothing goes on until they decide (./debits.js, decide). */
 const bankTookBack = (day, debit) => team('A bank took a Crew Day payment back', day, { type: visit('problem_opened'), body: `${rules.formatReceipt(debit.cents)} for a home on ${day.title}. The visit isn't paid and nothing is charged. Decide whether the card pays or nobody does.` });
 Object.assign(module.exports, { bankWithoutVisit, bankTookBack });
+/** Staff: a home's bank didn't take a credit back. A card then takes no later one either (./creditBank.js). */
+const creditNotTaken = (day, credit) => team('A Crew Day credit couldn\'t go back', day, { type: visit('problem_opened'), body: `The bank of a home on ${day.title} didn't take ${rules.formatReceipt(credit.home_cents)} back, and it isn't sent again. Ask the home how it wants the money.` });
+Object.assign(module.exports, { creditNotTaken });
