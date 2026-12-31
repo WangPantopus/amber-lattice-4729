@@ -87,6 +87,8 @@ final class CrewDayVisitModel {
     }
 
     func show(_ visit: CrewDayVisitDTO) {
+        // Whatever kept it from being paid is over.
+        if visit.status == "paid", self.visit?.status != "paid" { problem = nil }
         phase = .loaded(visit)
         clearUnsure(visit)
         // Another window may have a tap of its own on its way.

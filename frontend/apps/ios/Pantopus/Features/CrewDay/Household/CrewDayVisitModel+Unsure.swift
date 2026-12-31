@@ -69,7 +69,11 @@ extension CrewDayVisitModel {
     func bank(_ key: String) -> CrewDayCardFlow.Bank {
         { open in
             let check = try self.noted(key, CrewDayEndpoints.cardCheck(visit: self.id), isApproval: true, after: self.noted?.id)
-            await open()
+            if let id = self.noted?.id {
+                CrewDayUnsure.atBank.insert(id)
+                await open()
+                CrewDayUnsure.atBank.remove(id)
+            }
             return try await self.told(APIClient.shared.request(check))
         }
     }
@@ -189,6 +193,8 @@ extension CrewDayVisitModel {
         } else if !attempt.known {
             pendingWords = attempt.text
         } else if attempt.again {
+            // "Another one is still under way" isn't so any more. What became of this tap still is.
+            if mark.isOver, problem != nil { problem = attempt.text }
             answered(mark)
         } else {
             isOver(mark, attempt)
@@ -199,7 +205,7 @@ extension CrewDayVisitModel {
     /// "Check again": what became of that very tap.
     func checkPayment() async {
         guard let mark = unsure, isFree else { return }
-        if mark.isUnderWay {
+        if !mark.mayBeAsked {
             pendingWords = "It's still on its way. \(mark.please) Check again in a moment."
             return
         }
