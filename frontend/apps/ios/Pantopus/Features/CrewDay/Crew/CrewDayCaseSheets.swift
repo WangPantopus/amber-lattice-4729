@@ -136,7 +136,7 @@ struct CrewDayCaseSheet: View {
             CrewDayTextBox(
                 label: "Note",
                 text: $text,
-                hint: "The household and Pantopus support see this.",
+                hint: "Write a short note. The household and Pantopus support see this.",
                 problem: pressed && words.isEmpty ? "Write a short note." : nil,
                 limit: 1000,
                 lines: 3...8,
