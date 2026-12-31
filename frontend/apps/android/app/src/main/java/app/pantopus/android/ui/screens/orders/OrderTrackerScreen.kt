@@ -25,7 +25,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,7 +40,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -414,13 +412,9 @@ private val BuyerOrderDto.wentBack: String?
 
 private val STEPS = listOf("Sent", "Accepted", "Ready", "Picked up")
 
-// Four names side by side: any larger and "Accepted" breaks in the middle of the word.
-private const val STEP_TEXT_MAX = 1.35f
-
 @Composable
 private fun StepBar(step: Int) {
     val palette = commercePalette
-    val density = LocalDensity.current
     Row(
         modifier =
             Modifier
@@ -449,15 +443,14 @@ private fun StepBar(step: Int) {
                             },
                         ),
                 )
-                CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(STEP_TEXT_MAX))) {
-                    Text(
-                        label,
-                        color = if (index <= step) palette.text else palette.textSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = if (index == step) FontWeight.Bold else FontWeight.Medium,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+                Text(
+                    label,
+                    color = if (index <= step) palette.text else palette.textSecondary,
+                    // Four names side by side: any larger and "Accepted" breaks in the middle of the word.
+                    fontSize = with(LocalDensity.current) { (12 * fontScale.coerceAtMost(1.35f)).dp.toSp() },
+                    fontWeight = if (index == step) FontWeight.Bold else FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                )
             }
         }
     }
