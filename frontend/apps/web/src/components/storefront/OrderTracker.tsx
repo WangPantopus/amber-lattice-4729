@@ -334,7 +334,7 @@ export default function OrderTracker({ id }: { id: string }) {
       )}
 
       {order.car_side && !pending && (
-        <CarSide key={order.id} order={order} guest={guest} onStale={() => void queryClient.invalidateQueries({ queryKey: ORDERS_KEY })}
+        <CarSide key={`car-${order.id}`} order={order} guest={guest} onStale={() => void queryClient.invalidateQueries({ queryKey: ORDERS_KEY })}
           onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); }} />
       )}
 
