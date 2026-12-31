@@ -136,6 +136,7 @@ fun BusinessOrdersScreen(
         }
         ToastHost(controller = toast)
     }
+    DayCountFollows(ui)
     BusinessOrdersSheets(ui, viewModel)
 }
 
@@ -198,8 +199,10 @@ private fun Queue(
     val dragged by list.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(dragged) { if (dragged) moved = true }
     val focusAt = rows.indexOfFirst { it.id == ui.focusId }
+    // Above the orders: the counter's buttons, the offer of cards and, under Completed, the day's count.
+    val above = 1 + (if (ui.unlockTotal != null) 1 else 0) + (if (ui.tab == OrdersQueueTab.Completed) 1 else 0)
     LaunchedEffect(focusAt) {
-        if (!moved && focusAt >= 0) list.scrollToItem(focusAt + if (ui.unlockTotal != null) 2 else 1)
+        if (!moved && focusAt >= 0) list.scrollToItem(focusAt + above)
     }
     LazyColumn(
         state = list,
@@ -210,6 +213,9 @@ private fun Queue(
         item(key = "controls") { CounterControls(ui, viewModel) }
         ui.unlockTotal?.let { total ->
             item(key = "unlock") { CardsUnlockBanner(total, onOpenPayments, viewModel::dismissUnlock) }
+        }
+        if (ui.tab == OrdersQueueTab.Completed) {
+            item(key = "day") { BusinessDayCount() }
         }
         if (rows.isEmpty()) {
             item(key = "empty.${ui.tab.key}") { QueueEmpty(ui) }

@@ -12,6 +12,7 @@ import { Busy, Card, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard,
 import { CaseFacts, CaseHistory, OfferBody } from './Case';
 import { AlarmOfCase, AlarmsLink, AlarmsWaiting, useAlarms } from './AdminAlarms';
 import DutyList, { needsSomebody } from './AdminDuty';
+import AdminLine from './AdminLine';
 import { dayOf } from './adminWords';
 import Gates from './AdminGates';
 import EconomicsLink, { CaseMinutes } from './AdminEconomics';
@@ -23,6 +24,7 @@ import { LinkAgainCard } from './AdminPeople';
 import PilotLink from './AdminPilot';
 import HoldProof from './AdminProof';
 import WhatIfLink from './AdminWhatIf';
+import RiskLink from './AdminRisk';
 import { Stopped } from './crew/Stop';
 import DayForm, { blankForm } from './crew/DayForm';
 
@@ -306,6 +308,7 @@ export default function AdminCrewDays() {
             <MoneyCheckLink />
             <JourneyLink />
             <WhatIfLink />
+            <RiskLink />
             <h3 className="text-base font-bold text-app-text">The pilot so far</h3>
             <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">{NUMBERS.map(([key, label, kind]) => <div key={key} className="rounded-xl border border-app-border bg-app-surface p-3"><dt className="text-xs leading-4 text-app-text-secondary">{label}</dt><dd className="mt-0.5 text-lg font-bold tabular-nums text-app-text">{kind === 'money' ? formatCents(list.summary[key]) : kind === 'min' ? `${list.summary[key]} min` : list.summary[key]}</dd></div>)}</dl>
           </div>
@@ -348,6 +351,7 @@ export function AdminCrewDay({ dayId }: { dayId: string }) {
         <Field label="What the crew said">{(p) => <TextArea {...p} rows={2} maxLength={1000} value={pilot.note ?? ''} onChange={(e) => setPilot({ ...pilot, note: e.target.value })} />}</Field><button type="submit" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy)}>Save notes</button></form></Card>
       {page.gates === null ? <p className="text-sm leading-5 text-app-text-secondary">We couldn&apos;t read whether this day may take new homes.</p> : <Gates gates={page.gates ?? []} title="Before this day takes new homes" />}
       <DutyList duty={page.duty ?? []} staff={page.staff} onDuty={load} />
+      {page.line === null ? <p className="text-sm leading-5 text-app-text-secondary">We couldn&apos;t read this day&apos;s waiting line.</p> : page.line && <AdminLine line={page.line} visits={visits} onChange={(line) => setPage((now) => now && { ...now, line })} />}
       <h2 className="text-lg font-bold text-app-text">Visits {visits.length}</h2>
       {visits.map((visit) => <div key={visit.id} id={`visit-${visit.id}`} tabIndex={-1} className="scroll-mt-20 outline-none"><VisitCase visit={visit} staff={page.staff} onChange={load} /></div>)}
       {['open', 'in_progress', 'pending_review', 'awaiting_crew'].includes(day.status) && <Card title="Call off this day"><div className="space-y-3"><Field label="Why, for the crew and the homes">{(p) => <TextArea {...p} rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />}</Field><Problem>{problem}</Problem><button type="button" className={secondaryButton} disabled={Boolean(busy) || !note.trim()} onClick={() => { if (window.confirm('Call off this day? Every home is told and nobody is charged.')) void run('cancel', () => crewDays.adminCancel(day.id, note.trim())); }}><Busy on={busy === 'cancel'}>Call it off</Busy></button></div></Card>}
