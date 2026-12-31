@@ -6,11 +6,14 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -59,6 +62,7 @@ internal class ListingTrade(
     private val reviewed: MutableState<TradeDto?>,
     private val way: MutableState<String>,
     private val tradeOnly: MutableState<Boolean>,
+    private val page: SaveableStateRegistry?,
 ) {
     private val card = cardTrade(ui.trades, item.listingId)
     private val bar = tradeDock(card)
@@ -132,11 +136,21 @@ internal class ListingTrade(
             return
         }
         val head: @Composable () -> Unit = { OfferHead(listing, way.value, { way.value = it }, onClose) }
-        // What is typed one way is still there after a look at the other.
-        rememberSaveableStateHolder().SaveableStateProvider(way.value) {
-            if (way.value == OFFER_TRADE) Form(listing, head) else money(head)
+        KeptWithPage {
+            // What is typed one way is still there after a look at the other.
+            rememberSaveableStateHolder().SaveableStateProvider(way.value) {
+                if (way.value == OFFER_TRADE) Form(listing, head) else money(head)
+            }
         }
     }
+
+    /**
+     * A sheet is a window of its own, and what it saves is lost on a trip to another page. What is typed in it is kept
+     * with this page instead, so it is there after "List something" and Back; a closed sheet forgets it.
+     */
+    @Composable
+    private fun KeptWithPage(content: @Composable () -> Unit) =
+        CompositionLocalProvider(LocalSaveableStateRegistry provides page, content = content)
 
     /** The questions, the review and the sheet of a trade on its own. */
     @OptIn(ExperimentalMaterial3Api::class)
@@ -150,7 +164,9 @@ internal class ListingTrade(
             onDismissRequest = { tradeOnly.value = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
-            Form(listing) { OfferHead(listing, way = null, onWay = {}, onClose = { tradeOnly.value = false }) }
+            KeptWithPage {
+                Form(listing) { OfferHead(listing, way = null, onWay = {}, onClose = { tradeOnly.value = false }) }
+            }
         }
     }
 
@@ -193,6 +209,7 @@ internal fun rememberListingTrade(
     val reviewed = remember { mutableStateOf<TradeDto?>(null) }
     val way = rememberSaveable { mutableStateOf(OFFER_MONEY) }
     val tradeOnly = rememberSaveable { mutableStateOf(false) }
+    val page = LocalSaveableStateRegistry.current
     LaunchedEffect(Unit) { trades.load(item.listingId) }
     LaunchedEffect(ui.revision) { if (ui.revision > 0) item.readAgain() }
     LaunchedEffect(ui.said) {
@@ -201,5 +218,5 @@ internal fun rememberListingTrade(
             trades.saidShown()
         }
     }
-    return ListingTrade(item, trades, routes, ui, say, closeOfferSheet, onViewOffers, asked, reviewed, way, tradeOnly)
+    return ListingTrade(item, trades, routes, ui, say, closeOfferSheet, onViewOffers, asked, reviewed, way, tradeOnly, page)
 }
