@@ -21,6 +21,7 @@ const paidRoutes = require('../services/crewDay/paidRoutes');
 const payouts = require('../services/crewDay/payouts');
 const people = require('../services/crewDay/people');
 const { CrewDayError } = require('../services/crewDay/rules');
+const teams = require('../services/crewDay/teams');
 const pilot = require('../services/crewDay/pilot');
 const proof = require('../services/crewDay/proof');
 const economics = require('../services/crewDay/economics');
@@ -29,7 +30,6 @@ const duty = require('../services/crewDay/duty');
 const checks = require('../services/crewDay/checks');
 const trials = require('../services/crewDay/trials');
 const switches = require('../services/crewDay/switches');
-const teams = require('../services/crewDay/teams');
 
 const router = express.Router();
 router.use(verifyToken, requireAdmin);
@@ -53,8 +53,6 @@ router.post('/payouts/:businessId/hold', answer('admin_payouts_hold', async (req
 // The pilot's order of routes, and what staff write down between them (services/crewDay/trials.js).
 // Every switch in one list, to read (services/crewDay/switches.js).
 router.get('/switches', answer('admin_switches', async () => switches.page()));
-// Pantopus's yes to homes a mile apart, for one team (services/crewDay/teams.js).
-router.put('/teams/:teamId/far', answer('admin_team_far', (req) => teams.setFar(req.params.teamId, req.user.id, req.body || {})));
 router.get('/pilot-steps', answer('admin_pilot_steps', () => trials.page()));
 router.post('/pilot-steps', answer('admin_pilot_steps_write', (req) => trials.write(req.user.id, req.body || {})));
 router.get('/money-check', answer('admin_money_check', () => checks.moneyPage()));
@@ -66,6 +64,8 @@ router.get('/risk', answer('admin_risk', () => checks.risk()));
 // It writes nothing. A POST because staff may type the company's own figures, which must not stand in an address or in a log.
 router.post('/what-if', answer('admin_what_if', (req) => checks.whatIf(req.body || {})));
 router.post('/exposure/review', answer('admin_exposure_review', (req) => paidRoutes.review(req.user.id, req.body || {})));
+// Pantopus's yes to homes a mile apart, for one team (services/crewDay/teams.js).
+router.put('/teams/:teamId/far', answer('admin_team_far', (req) => teams.setFar(req.params.teamId, req.user.id, req.body || {})));
 // Who is woken, and until when nobody has it.
 router.get('/alarms', answer('admin_alarms', () => alarms.page()));
 router.post('/alarms/test', answer('admin_alarm_test', (req) => alarms.test(req.user.id)));

@@ -66,6 +66,11 @@ There is no switch: once merged and released it is available, and it does nothin
    a newcomer gets a price only when a spot is free beyond the line.
     Somebody at Pantopus may put a home that is in line before the others, for a reason that stays on record: it gets the next place
     that opens. That takes no place, price or time from anybody who was asked already (`backend/services/crewDay/line.js`).
+    Off (`CREW_DAY_MIXED_LENGTHS`): short and long homes on one day. The day keeps which mixes of its kinds fit, each home in one
+    free stretch, and the database lets nobody in beyond them. Then a free place goes to the first in line whom it fits; a home that
+    needs a longer one keeps its rank, reads why at 9 AM or 5 PM, and comes before anybody new (`backend/services/crewDay/lengths.js`).
+    On such a day a home that moves away gives its time back, so it comes back, or joins others of the day on a rain date, only
+    while the time is there: the server says so before anybody agrees, and the database looks at every new date and new hours.
 12. **One charge, for the total agreed.** A hold is only ever taken for exactly the current total, by the card the page names.
    A charge that keeps failing for something other than the card is tried less often, and Pantopus is told.
    Of two cards the one given last counts: a request for an earlier one that arrives late is refused, with the visit as it is
@@ -138,6 +143,24 @@ There is no switch: once merged and released it is available, and it does nothin
     says yes to an offer, only that team's other offers over those hours close. What changes later cancels nothing: homes keep their
     visits, the crew reads what to do, and nobody new gets a place that the team can't serve. Homes never read a team
     (`backend/services/crewDay/teams.js`, `travel.js`).
+
+## Packages
+
+A crew can offer two fixed packages of a kind of work instead of its own list of prices: gutters, driveways, windows or yard work, each behind a
+switch of its own, all off (`packages.js`; questions and bounds in `scopes.js`, the same for every crew).
+
+- A day has packages or own prices, never both. Beside the packages there is always a private price. The crew says the prices, the minutes of the
+  work and of the way, and what it can do; Pantopus fills in none of it.
+- A home answers a few questions. Its answers alone choose the package: nothing is concluded from a photo, from another answer or from what is known
+  about the property. "Not sure", and an app that doesn't ask, lead to the private price.
+- Answers hold for the home they were given for: a new note keeps them, another home or address starts without any.
+- Another answer before reserving is a new price with a new yes. An agreed price never moves by itself: what the crew finds at the door becomes a
+  proposal for extra work, which the home decides on.
+- The report says which photo shows what, for driveways, windows and yards also from before the work. Without one the crew says why, and the home reads it.
+  For gutters a report from an app that names none counts with all its photos. The other three open only once every app in use can name them.
+- For driveways, windows and yard work the sales tax has to be looked up for the day and again for each home (`workTax.js`). No lookup is connected
+  yet, so no such day opens. A crew also says that its insurance covers driveways and windows.
+- The answers stand beside the price, and no invoice carries them.
 
 ## What every app must do
 

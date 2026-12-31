@@ -11,12 +11,15 @@
  *  - Beside it, in `pilot.places`: { known, zone?, wanted?, room?, none?, jobs? }. `known`: the jobs that stood on the calendar when the day opened, which
  *    the crew had before it; only on a pilot day do they count too, since it has one team. `wanted`: the number the crew set. `none`: nobody
  *    new at all, where the day's number can't go as low as it should (a day has one place at least, and never fewer than its minimum).
+ *    `mixes`: only where homes take different lengths (./lengths.js); then the most homes of any mix is what fits.
  *    `zone`: only where the crew's main address has another clock than the street: whose hours `known` is in.
  */
 
 const logger = require('../../utils/logger');
 const bookings = () => require('./bookings');
 const days = () => require('./days');
+const lengths = require('./lengths');
+const mixes = require('./mixes');
 const pilot = require('./pilot');
 const rules = require('./rules');
 const store = require('./store');
@@ -67,7 +70,20 @@ function fitting(day, jobs, rows = []) {
   return Math.max(0, fits - Math.ceil(extra / day.minutes_per_home));
 }
 
+/** What the day keeps of its mixes beside these jobs, or null; and how many homes fit, of any mix. */
+async function mixed(day, jobs, rows = []) {
+  const stretches = days().stretchesOf(rules.hhmm(day.window_start), rules.hhmm(day.window_end), together([...(day.busy || []), ...jobs]));
+  const kept = await lengths.workedOut(day, stretches, rows);
+  return { mixes: kept, fits: kept ? mixes.mostOf(kept.fit) : fitting(day, jobs, rows) };
+}
+const withMixes = (kept) => (kept ? { mixes: kept } : {});
+
 const homes = (n) => `${n} ${n === 1 ? 'home' : 'homes'}`;
+/** "Only 2 homes of 55 minutes fit that day.", or of any mix where a day has one. */
+function onlyFit(fits, minutes, kept, jobs, none = 'No home') {
+  const of = kept ? '' : ` of ${minutes} minutes`;
+  return `${fits ? `Only ${homes(fits)}${of} ${fits === 1 ? 'fits' : 'fit'} that day${kept ? ', of any length' : ''}.` : `${none}${of} fits that day.`}${because(jobs)}`;
+}
 const because = (jobs) => (jobs.length ? ` Also on your calendar: ${jobs.map((job) => `${job.what}, ${rules.formatWindow(job.start, job.end)}`).join('; ')}.` : '');
 const seen = (jobs) => jobs.slice(0, 5).map(({ what, start, end }) => ({ what, start, end }));
 
@@ -79,11 +95,11 @@ async function atOpening(day, { asSent = false } = {}) {
   }
   const { jobs, zone: other } = await calendarOf(day);
   const zone = other ? { zone: other } : {};
-  if (!inPilot(day.business_user_id) && !ofTeam(day)) return { places: { known: jobs.flatMap(keysOf), ...zone } };
-  const fits = fitting(day, jobs);
+  if (!inPilot(day.business_user_id) && !ofTeam(day)) return { places: { known: jobs.flatMap(keysOf), ...zone, ...withMixes((await mixed(day, [])).mixes) } };
+  const { mixes: kept, fits } = await mixed(day, jobs);
   // An offer that a home chose already: it opens with what it said, and the number goes down by itself.
-  if (day.capacity > fits && !asSent) throw new CrewDayError(422, 'VALIDATION', `${fits ? `Only ${homes(fits)} of ${day.minutes_per_home} minutes ${fits === 1 ? 'fits' : 'fit'} that day.` : `No home of ${day.minutes_per_home} minutes fits that day.`}${because(jobs)}`, { field: 'capacity' });
-  return { places: { known: [], ...zone } };
+  if (day.capacity > fits && !asSent) throw new CrewDayError(422, 'VALIDATION', onlyFit(fits, day.minutes_per_home, kept, jobs), { field: 'capacity' });
+  return { places: { known: [], ...zone, ...withMixes(kept) } };
 }
 function mustSayMinutes(form) {
   if (RULES.asked && !form.minutes_per_home) throw new CrewDayError(422, 'VALIDATION', 'Say how many minutes one home takes, your way there included. A day never takes more homes than fit.', { field: 'minutes_per_home' });
@@ -100,7 +116,7 @@ function knownNow(day, jobs, was) {
   return [...new Set([...was.known, ...jobs.filter((job) => !cameLater(job)).flatMap(keysOf)])];
 }
 
-/** What the day's number should be now: { capacity, places }. */
+/** What the day's number should be now: { capacity, places }, and `mixes`: what fits by the hours alone, whether or not its team can go. */
 async function worked(day) {
   const [{ jobs, zone: other }, rows] = await Promise.all([calendarOf(day), store.bookingsByDay([day.id]).then((all) => (all.get(String(day.id)) || []).filter((b) => rules.COMMITTED.includes(b.status)))]);
   const was = nowOf(day);
@@ -113,14 +129,20 @@ async function worked(day) {
   const [here, away] = [rows.filter((b) => b.service_date === day.service_date), rows.filter((b) => b.service_date !== day.service_date)];
   // A home that moved to another date keeps its place in the count, and takes no time here.
   const why = await teams().blocks(day);
-  const room = why ? 0 : Math.min(wanted, fitting(day, later, here) + away.length);
+  const { mixes: kept, fits } = await mixed(day, later, here);
+  const room = why ? 0 : Math.min(wanted, fits + away.length);
   const least = Math.max(1, day.commitment === 'conditional' ? day.min_homes : 1);
   const capacity = Math.max(room, rows.length, least);
   const none = capacity > Math.max(room, rows.length);
-  return { capacity, later, places: { known, ...(zone ? { zone } : {}), ...(capacity !== wanted || none ? { wanted, room, ...(none ? { none } : {}), ...(why ? { why } : {}), jobs: seen(later) } : {}) } };
+  // Nobody comes to a team that can't go, of whatever length: not somebody new, nor a home that moved away.
+  const keeps = why && kept ? lengths.asTheyAre(kept, day, rows) : kept;
+  return { capacity, later, mixes: kept, places: { known, ...(zone ? { zone } : {}), ...withMixes(keeps), ...(capacity !== wanted || none ? { wanted, room, ...(none ? { none } : {}), ...(why ? { why } : {}), jobs: seen(later) } : {}) } };
 }
 
+// The database hands an object back with its keys in another order.
+const sorted = (_, value) => (value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value);
 const same = (a, b) => a.capacity === b.capacity && ['known', 'jobs'].every((key) => JSON.stringify((a.places[key] || []).map((one) => (typeof one === 'string' ? one : [one.what, one.start, one.end]))) === JSON.stringify((b.places[key] || []).map((one) => (typeof one === 'string' ? one : [one.what, one.start, one.end]))))
+  && JSON.stringify(a.places.mixes ?? null, sorted) === JSON.stringify(b.places.mixes ?? null, sorted)
   && ['wanted', 'room', 'none', 'zone', 'why'].every((key) => (a.places[key] ?? null) === (b.places[key] ?? null)) && Boolean(a.places.known) === Boolean(b.places.known);
 
 /** This day with the number that holds now, written down where it changed. Before anybody is given a place, and at every run of the clock. */
@@ -146,20 +168,30 @@ async function keep(given) {
 
 /**
  * The crew sets another number on a day that is open: { capacity, pilot }, or nothing when it is the number that stands. `minutes`: what the longest kind of home
- * takes from now on, when that changes with it: then the number that stands has to fit as well.
+ * takes from now on, when that changes with it: then the number that stands has to fit as well. `options`: its kinds from now on.
  */
-async function change(given, capacity, minutes = given.minutes_per_home) {
-  const longer = minutes > (given.minutes_per_home || 0);
+async function change(given, capacity, minutes = given.minutes_per_home, options = given.price_options) {
+  // On a day that mixes lengths any other length can be too long for the number that stands.
+  const longer = minutes > (given.minutes_per_home || 0) || (Boolean(lengths.kept(given)) && lengths.changed(given, { ...given, minutes_per_home: minutes, price_options: options }));
   if (!minutes || (capacity === given.capacity && !longer)) return { capacity };
-  const day = { ...given, minutes_per_home: minutes };
+  const day = { ...given, minutes_per_home: minutes, price_options: options };
   const { later } = await worked(day);
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => rules.COMMITTED.includes(b.status));
-  const fits = fitting(day, later, rows.filter((b) => b.service_date === day.service_date)) + rows.filter((b) => b.service_date !== day.service_date).length;
+  const now = await mixed(day, later, rows.filter((b) => b.service_date === day.service_date));
+  const fits = now.fits + rows.filter((b) => b.service_date !== day.service_date).length;
   // Fewer than before is always possible.
-  if ((capacity > day.capacity || longer) && capacity > fits) throw new CrewDayError(422, 'VALIDATION', `${fits ? `Only ${homes(fits)} of ${day.minutes_per_home} minutes ${fits === 1 ? 'fits' : 'fit'} that day.` : `No other home of ${day.minutes_per_home} minutes fits that day.`}${because(later)}`, { field: 'capacity' });
+  if ((capacity > day.capacity || longer) && capacity > fits) throw new CrewDayError(422, 'VALIDATION', onlyFit(fits, day.minutes_per_home, now.mixes, later, 'No other home'), { field: 'capacity' });
   if (capacity === day.capacity) return { capacity };
   const { wanted: _wanted, room: _room, none: _none, why: _why, jobs: _jobs, ...rest } = nowOf(day);
   return { capacity, pilot: { ...(day.pilot || {}), places: rest } };
+}
+
+/** The day as it is about to be saved, with its kinds or minutes changed: what it keeps, and that whoever reserved still fits. */
+async function recount(was, day, rows) {
+  const { places, mixes: byHours } = await worked(day);
+  if (lengths.changed(was, day)) lengths.mustStillFit(day, byHours, rows);
+  const { mixes: _was, ...rest } = nowOf(day);
+  return { ...(day.pilot || {}), places: { ...rest, ...withMixes(places.mixes) } };
 }
 
 /** For whoever plans the day: why it takes fewer homes than they set, or null. */
@@ -170,4 +202,4 @@ function view(day) {
     text: `You set ${homes(wanted)}. ${room ? `${room} ${room === 1 ? 'fits' : 'fit'} now` : 'None fits now'}.${why ? ` ${why}` : because(jobs)} Every home that reserved keeps its visit. Nobody new gets a place that doesn't fit.` };
 }
 
-module.exports = { RULES, inPilot, leftOf, jobsOf, fitting, atOpening, mustSayMinutes, keep, change, view };
+module.exports = { RULES, inPilot, leftOf, jobsOf, fitting, atOpening, mustSayMinutes, keep, change, recount, view };
