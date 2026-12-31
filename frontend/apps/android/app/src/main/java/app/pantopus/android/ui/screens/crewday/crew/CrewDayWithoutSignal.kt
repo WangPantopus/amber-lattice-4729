@@ -31,6 +31,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
+import app.pantopus.android.ui.screens.crewday.CrewDayLinkRow
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.mine.crewDayMore
 import app.pantopus.android.ui.screens.crewday.mine.crewDayWork
@@ -128,6 +129,35 @@ internal fun everyHalfMinute(): Flow<Instant> =
     }
 
 private const val TICK_MS = 30_000L
+
+/**
+ * Where Business Mode itself can't load: one way to what this phone keeps of this business's homes, for the person signed
+ * in. It names no home and no address; the Crew Days page it opens shows them, with or without signal.
+ */
+@Composable
+internal fun CrewDayKeptWork(
+    businessId: String,
+    onOpen: () -> Unit,
+    viewModel: CrewDayWithoutSignalViewModel = hiltViewModel(),
+    unsent: CrewDayUnsentReportsViewModel = hiltViewModel(),
+) {
+    val homes by viewModel.homes.collectAsStateWithLifecycle(emptyList())
+    val reports by unsent.unsent.collectAsStateWithLifecycle(emptyList())
+    val stops by unsent.stops.collectAsStateWithLifecycle(emptyList())
+    val kept =
+        homes.any { it.home.businessId == businessId } ||
+            reports.any { it.businessId == businessId } ||
+            stops.any { it.businessId == businessId }
+    if (!kept) return
+    CrewDayCard(modifier = Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s3).testTag("crewDay.keptWork")) {
+        CrewDayLinkRow(
+            PantopusIcon.Smartphone,
+            "Crew Day work kept on this phone",
+            onOpen,
+            detail = "Open it to report a problem or finished work.",
+        )
+    }
+}
 
 /**
  * Where a page got no answer today: what to do if something is wrong, at each home it is about. The homes are the ones this
