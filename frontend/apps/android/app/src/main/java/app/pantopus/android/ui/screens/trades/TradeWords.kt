@@ -38,6 +38,14 @@ internal val TradeDto.first: String
 
 internal val TradeListingDto.name: String get() = title ?: "An item that was deleted"
 
+private val OWN_ARTICLE = listOf("the ", "a ", "an ")
+
+/** "the Walnut floor lamp", as a sentence names it: a title that starts with its own article keeps it. */
+internal val TradeListingDto.theName: String
+    get() = if (OWN_ARTICLE.any { name.startsWith(it, ignoreCase = true) }) name else "the $name"
+
+internal fun String.capitalFirst(): String = replaceFirstChar { it.uppercase() }
+
 internal fun tradeMoney(dollars: Double): String = ListingOffersViewModel.formatPrice(dollars)
 
 internal fun listed(words: List<String>): String =

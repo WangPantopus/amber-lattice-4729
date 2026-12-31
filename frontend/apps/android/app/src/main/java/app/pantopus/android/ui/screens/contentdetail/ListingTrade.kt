@@ -113,7 +113,7 @@ internal class ListingTrade(
     private fun putBack() =
         item.putBackOnSale(
             onDone = {
-                say("It’s back on sale.", ToastKind.Success)
+                say("It’s on sale again.", ToastKind.Success)
                 trades.load(item.listingId)
             },
             onError = { say(it, ToastKind.Error) },

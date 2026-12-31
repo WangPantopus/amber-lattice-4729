@@ -149,7 +149,7 @@ private fun Waiting(
         )
     }
     if (keptFor != null) {
-        TradeNote(PantopusIcon.Lock, "You can’t accept this while ${trade.target.name} is kept for $keptFor.")
+        TradeNote(PantopusIcon.Lock, "You can’t accept this while ${trade.target.theName} is kept for $keptFor.")
     }
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
         if (trade.may("decline")) {

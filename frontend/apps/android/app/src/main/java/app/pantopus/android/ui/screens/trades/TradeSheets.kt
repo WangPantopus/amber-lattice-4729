@@ -94,7 +94,7 @@ internal fun TradeQuestionSheet(
                 title = "Take your offer back?",
                 body =
                     "${trade.first} can’t accept it any more, and nobody gets a message about it. " +
-                        "You can make a new one while ${trade.target.name} is on sale.",
+                        "You can make a new one while ${trade.target.theName} is on sale.",
                 answers =
                     listOf(
                         Answer("Take it back", CareButtonKind.Destructive, "trade.confirm", then(viewModel::takeBack)),
@@ -139,11 +139,11 @@ private fun PutBackSheet(
     onClose: () -> Unit,
 ) {
     val trade = question.trade
-    val mine = trade.iGive().firstOrNull { it.id == question.itemId }?.name ?: "item"
+    val mine = trade.iGive().firstOrNull { it.id == question.itemId }?.theName ?: "it"
     val theirs = trade.iGet().map { it.name }
     val unchanged = if (theirs.size == 1) "isn’t" else "aren’t"
     QuestionSheet(
-        title = "Put the $mine back on sale?",
+        title = "Put $mine back on sale?",
         body =
             "People can find it and make offers again. The trade with ${trade.first} stays finished, " +
                 "and their ${listed(theirs)} $unchanged changed.",
@@ -167,7 +167,8 @@ private fun CallOffSheet(
     then: ((TradeDto) -> Unit) -> () -> Unit,
     onClose: () -> Unit,
 ) {
-    val items = listed(trade.everything().map { it.name })
+    // What the reader gives is named first.
+    val items = listed((trade.iGive() + trade.iGet()).map { it.theName })
     val saidByThem = trade.swap?.saidByThem == true && trade.swap?.saidByMe != true
     val callOff = Answer("Call it off", CareButtonKind.Destructive, "trade.confirm", then(viewModel::callOff))
     if (saidByThem && trade.may("say_swapped")) {
@@ -187,9 +188,10 @@ private fun CallOffSheet(
         return
     }
     val who = if (trade.side == PROPOSER) "You" else trade.first
+    val said = if (trade.swap?.saidByMe == true) " You said you’d swapped." else ""
     QuestionSheet(
         title = "Call off the trade?",
-        body = "$items go back on sale right away. ${trade.first} is told that you called it off.",
+        body = "${items.capitalFirst()} go back on sale right away. ${trade.first} is told that you called it off.$said",
         note = "You can’t bring this trade back. $who can make a new offer.",
         answers = listOf(callOff, Answer("Keep the trade", CareButtonKind.Filled, "trade.keep", onClose)),
         onClose = onClose,
@@ -199,8 +201,9 @@ private fun CallOffSheet(
 /** "You have the stool and the $20 · Mara has the lamp": what each of the two holds once they have swapped. */
 private fun whoHasWhat(trade: TradeDto): List<Pair<String, String>> {
     val money = trade.cashSupplement.takeIf { it > 0 }?.let(::tradeMoney)
-    val mine = trade.iGet().map { it.name } + listOfNotNull(money.takeIf { trade.side == OWNER })
-    val theirs = trade.iGive().map { it.name } + listOfNotNull(money.takeIf { trade.side == PROPOSER })
+    val cash = money?.let { "the $it" }
+    val mine = trade.iGet().map { it.theName } + listOfNotNull(cash.takeIf { trade.side == OWNER })
+    val theirs = trade.iGive().map { it.theName } + listOfNotNull(cash.takeIf { trade.side == PROPOSER })
     return listOf("You have" to listed(mine), "${trade.first} has" to listed(theirs))
 }
 

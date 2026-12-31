@@ -121,9 +121,11 @@ private fun OfferedByMe(
     when {
         lost ->
             TradeBox(
-                title = "${trade.target.name} ${if (trade.target.status == "sold") "is sold" else "isn’t on sale now"}",
+                title =
+                    trade.target.theName.capitalFirst() +
+                        if (trade.target.status == "sold") " is sold" else " isn’t on sale now",
                 line =
-                    "${trade.first} can’t accept your offer now. If it comes back on sale, they could." +
+                    "${trade.first} can’t accept your offer now. If ${trade.target.theName} comes back on sale, they could." +
                         given.onSaleStill(),
                 icon = PantopusIcon.AlertCircle,
                 tone = TradeTone.Warn,
@@ -376,7 +378,7 @@ private fun Ended(trade: TradeDto) {
             TradeBox(
                 title = "This trade has ended",
                 line =
-                    "${trade.first} marked ${trade.target.name} as sold." +
+                    "${trade.first} marked ${trade.target.theName} as sold." +
                         if (given.isEmpty()) "" else " If you did swap, mark your ${listed(given)} as sold too.",
                 icon = PantopusIcon.Undo2,
             )
@@ -386,16 +388,17 @@ private fun Ended(trade: TradeDto) {
 
 private fun calledOffLine(trade: TradeDto): String? {
     if (!trade.everything().all { it.available }) return null
-    val theirs = listed(trade.iGet().map { it.name })
-    val mine = listed(trade.iGive().map { it.name })
-    return "Your $mine is on sale again, and so is $theirs."
+    val theirs = trade.iGet().map { it.theName }
+    val mine = trade.iGive().map { it.name }
+    return "Your ${listed(mine)} ${isAre(mine)} on sale again, and so ${isAre(theirs)} ${listed(theirs)}."
 }
 
 /** What the proposer put in that can still be said to be theirs to sell. */
 private fun TradeDto.stillMine(): List<String> = offeredListings.filter { it.available && it.title != null }.map { it.name }
 
-private fun List<String>.onSaleStill(): String =
-    if (isEmpty()) "" else " Your ${listed(this)} ${if (size > 1) "are" else "is"} still on sale."
+private fun List<String>.onSaleStill(): String = if (isEmpty()) "" else " Your ${listed(this)} ${isAre(this)} still on sale."
+
+private fun isAre(things: List<String>): String = if (things.size > 1) "are" else "is"
 
 // MARK: - The card
 

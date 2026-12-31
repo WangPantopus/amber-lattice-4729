@@ -94,7 +94,12 @@ class ListingTradesViewModel
 
         fun takeBack(trade: TradeDto) = act(trade, "You took your offer back.") { trades.cancel(trade.id) }
 
-        fun callOff(trade: TradeDto) = act(trade, "Called off. It’s on sale again.") { trades.cancel(trade.id) }
+        fun callOff(trade: TradeDto) = act(trade, calledOffSaid(trade)) { trades.cancel(trade.id) }
+
+        private fun calledOffSaid(trade: TradeDto): String {
+            val mine = trade.iGive().map { it.theName }
+            return "Called off. ${listed(mine).capitalFirst()} ${if (mine.size > 1) "are" else "is"} on sale again."
+        }
 
         fun saySwapped(trade: TradeDto) = act(trade) { trades.swapped(trade.id) }
 
