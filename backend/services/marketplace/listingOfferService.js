@@ -1637,14 +1637,15 @@ async function recordSale(offer, payment) {
 async function afterSale(offer, payment, at, { late = false } = {}) {
   const offerId = offer.id;
   await recordSale(offer, payment);
+  let noted = null;
   if (payment) {
-    const noted = await noteSaleOnPayment(payment.id, at) || await noteSaleOnPayment(payment.id, at);
+    noted = await noteSaleOnPayment(payment.id, at) || await noteSaleOnPayment(payment.id, at);
     if (noted === 'done') return;
   }
   // Anyone else who was paying for it isn't buying it any more.
   await releaseCheckouts(offer.listing_id);
-  // (An offer that was let go before, and is only said to be this sale now, took nothing off.)
-  if (['charge', 'sell'].includes(offer.ending_note?.what)) await givePlaceBack(offer, 'offer_sold');
+  // Once per sale: a card sale that couldn't be noted comes by here again (settleUnfinishedSales). (An offer that was let go before, and is only said to be this sale now, took nothing off.)
+  if ((!payment || noted) && ['charge', 'sell'].includes(offer.ending_note?.what)) await givePlaceBack(offer, 'offer_sold');
 
   // Notify both parties to review
   const [buyerName, sellerName] = await Promise.all([
