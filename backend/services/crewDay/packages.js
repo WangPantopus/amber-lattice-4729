@@ -234,6 +234,13 @@ function view(booking, day) {
   return { package: scope.package, label: labelOf(day.service, scope.package), answers, reasons: scope.reasons || [] };
 }
 
+/** The same for whoever works there, with `questions`: what they can answer anew at the door (found, below). Empty once that is over. */
+function forCrew(booking, day) {
+  const its = view(booking, day);
+  const crew = crewOf(day.price_options);
+  return its && { ...its, questions: crew && rules.ON_ROUTE.includes(booking.status) ? asked(day.service, crew) : [] };
+}
+
 /** POST /homes/:id/scope { answers }: what the crew finds at the door, set against what was agreed. Writes nothing. */
 async function found(bookingId, userId, body = {}) {
   const { booking, day } = await require('./bookings').crewBooking(bookingId, userId);
@@ -300,4 +307,4 @@ function proofView(booking, day, events, signed) {
     .map(({ paths, ...one }) => ({ ...one, photos: signed.filter((photo) => paths.includes(photo.path)) })), proof_note: said.proof_note || null };
 }
 
-module.exports = { KINDS, on, has, crewOf, labelOf, setup, parse, rawMinutes, mayBeSeen, fitOf, chosen, scopeOf, saidFor, withScope, keep, forInvitation, mustStillStand, view, found, proofNeeded, proofFrom, proofView };
+module.exports = { KINDS, on, has, crewOf, labelOf, setup, parse, rawMinutes, mayBeSeen, fitOf, chosen, scopeOf, saidFor, withScope, keep, forInvitation, mustStillStand, view, forCrew, found, proofNeeded, proofFrom, proofView };
