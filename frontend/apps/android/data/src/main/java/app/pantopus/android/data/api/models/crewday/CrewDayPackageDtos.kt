@@ -31,3 +31,57 @@ data class CrewDayPackageAskDto(
     val key: String,
     val ask: String = "",
 )
+
+/** What a home is asked where the crew sends packages, and what this person answered before for a home of theirs. */
+@JsonClass(generateAdapter = true)
+data class CrewDayQuestionsDto(
+    val questions: List<CrewDayHomeQuestionDto> = emptyList(),
+    val said: List<CrewDaySaidDto> = emptyList(),
+    val text: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayHomeQuestionDto(
+    val key: String,
+    val ask: String = "",
+    val options: List<CrewDayAnswerDto> = emptyList(),
+)
+
+/** [value] is a number, a word or yes/no; "Not sure" is no value and is offered under every question by the app. */
+@JsonClass(generateAdapter = true)
+data class CrewDayAnswerDto(
+    val value: Any? = null,
+    val label: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDaySaidDto(
+    @Json(name = "home_id") val homeId: String = "",
+    val answers: Map<String, Any?> = emptyMap(),
+)
+
+/** What the answers come to: `ask`, `standard`, `extended`, `estimate` or `no`; an unknown word reads like `ask`. */
+@JsonClass(generateAdapter = true)
+data class CrewDayPackageFitDto(
+    val outcome: String = "",
+    @Json(name = "option_id") val optionId: String? = null,
+    val missing: List<String>? = null,
+    val reasons: List<String>? = null,
+    val text: String? = null,
+)
+
+/** The package a visit was priced by, and what was answered about the home. */
+@JsonClass(generateAdapter = true)
+data class CrewDayPackageDto(
+    val label: String = "",
+    val answers: List<CrewDayAnsweredDto> = emptyList(),
+    val reasons: List<String> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayAnsweredDto(
+    val key: String = "",
+    val ask: String = "",
+    val value: Any? = null,
+    val label: String = "",
+)

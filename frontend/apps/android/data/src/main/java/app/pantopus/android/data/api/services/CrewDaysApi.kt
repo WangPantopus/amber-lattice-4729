@@ -122,6 +122,27 @@ interface CrewDaysApi {
         @Body body: CrewDayQuoteBody,
     ): CrewDayQuoteResponse
 
+    /** [quote], with answers to the crew's questions. */
+    @POST("api/crew-days/public/{code}/quote")
+    suspend fun quoteAnswered(
+        @Path("code") code: String,
+        @Body body: RequestBody,
+    ): CrewDayQuoteResponse
+
+    /** [start], with answers to the crew's questions. */
+    @POST("api/crew-days/public/{code}/start")
+    suspend fun startAnswered(
+        @Path("code") code: String,
+        @Body body: RequestBody,
+    ): CrewDayVisitResponse
+
+    /** [setDetails], with answers to the crew's questions. */
+    @POST("api/crew-days/visits/{id}/details")
+    suspend fun setDetailsAnswered(
+        @Path("id") bookingId: String,
+        @Body body: RequestBody,
+    ): CrewDayVisitResponse
+
     /** The open days a crew chose to be found by, on its page. Route backend/routes/crewDays.js:42 */
     @GET("api/crew-days/public/business/{businessId}")
     suspend fun forBusiness(

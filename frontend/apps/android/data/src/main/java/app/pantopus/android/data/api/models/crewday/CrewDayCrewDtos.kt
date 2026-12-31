@@ -443,6 +443,7 @@ data class CrewDayHomeDto(
     @Json(name = "net_cents") val netCents: Int? = null,
     val included: List<String> = emptyList(),
     @Json(name = "can_message") val canMessage: Boolean = false,
+    @Json(name = "package") val pack: CrewDayPackageDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
