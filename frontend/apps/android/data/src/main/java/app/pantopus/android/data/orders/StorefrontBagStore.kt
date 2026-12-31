@@ -67,6 +67,8 @@ data class StorefrontBag(
     val note: String = "",
     /** Where the person found the business (wire contract `way_in`). */
     val wayIn: String? = null,
+    /** The server's word that it showed them the business that way ([ShownMarks]): the order sends it. Kept with the bag, as the app may be closed first. */
+    val originMarks: List<String>? = null,
     /** The location chosen to pick it up at; null until someone chooses. */
     val locationId: String? = null,
     /** What Pantopus said this bag costs when it suggested it, until something in it changes. */
@@ -295,7 +297,8 @@ class StorefrontBagStore
                     if (next.isEmpty && next.offerDeliveryId == null) {
                         prefs.remove(key)
                     } else {
-                        prefs[key] = adapter.toJson(next.copy(at = System.currentTimeMillis()))
+                        val marks = ShownMarks.forBag(businessId, next.wayIn, next.originMarks)
+                        prefs[key] = adapter.toJson(next.copy(at = System.currentTimeMillis(), originMarks = marks))
                     }
                 }
             }
@@ -321,6 +324,7 @@ class StorefrontBagStore
 
             /** Sign-out: no bag of the last account stays on the phone. */
             suspend fun forgetAccounts(context: Context) {
+                ShownMarks.forget()
                 context.storefrontBags.edit { it.clear() }
             }
         }

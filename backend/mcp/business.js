@@ -11,6 +11,7 @@ const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../servic
 const { PANTOPUS_VERIFIED_STATUSES } = require('../utils/businessConstants');
 const { publicHours } = require('../services/scheduling/businessHours');
 const { readByIds } = require('../services/businessMoney/shared');
+const { pickupAt } = require('../services/businessCommerce/soldAt');
 const { trustFor } = require('../services/businessClaim/trust');
 const { text } = require('./sanitize');
 const { toolError } = require('./results');
@@ -70,18 +71,37 @@ async function locationRows(locationIds) {
 }
 
 /**
- * A business's main location with its hours: { row, shown, hours, special } where `shown` carries `is_open_now`.
- * `row` is the stored row (for publicAddress); null when the business has no active location.
+ * A business's main location, or the one place its orders are picked up at where that is somebody's home (soldAt.pickupAt), with its hours: { row, shown, hours, special } where `shown` carries `is_open_now`.
+ * `row` is the stored row (for publicAddress); null when the business has no active location. `itemIds`: a bag's items; where the
+ * main location isn't offered by the bag or doesn't sell all of them, the one eligible alternative.
+ * `needsChoice`: the shopper must choose on the store page. `several`: the business has more than one location.
  */
-async function mainLocation(businessUserId, primaryLocationId = null) {
-  const { data, error } = await supabaseAdmin.from('BusinessLocation').select(PUBLIC_LOCATION_COLUMNS)
-    .eq('business_user_id', businessUserId).eq('is_active', true).order('sort_order');
-  if (error) throw new Error(error.message);
+async function mainLocation(businessUserId, primaryLocationId = null, itemIds = []) {
+  const [{ data, error }, { data: items, error: unread }] = await Promise.all([
+    supabaseAdmin.from('BusinessLocation').select(PUBLIC_LOCATION_COLUMNS)
+      .eq('business_user_id', businessUserId).eq('is_active', true).order('sort_order'),
+    itemIds.length ? supabaseAdmin.from('BusinessCatalogItem').select('id, available_at_location_ids').eq('business_user_id', businessUserId).in('id', itemIds) : { data: [] },
+  ]);
+  if (error || unread) throw new Error((error || unread).message);
   const rows = data || [];
-  const row = rows.find((l) => l.id === primaryLocationId) || rows.find((l) => l.is_primary) || rows[0] || null;
+  const main = pickupAt(rows, primaryLocationId);
+  const sellsAll = (row) => (items || []).every(({ available_at_location_ids: at }) => !at?.length || at.includes(row.id));
+  let row = main;
+  if (main && itemIds.length) {
+    // Match the store's pickupPlaces. A hidden primary is only offered when there are no customer-facing locations.
+    const places = rows.filter((candidate) => {
+      const shown = toPublicBusinessLocation(candidate);
+      return shown.address && !shown.is_home_based;
+    });
+    const eligible = (places.length ? places : [main]).filter(sellsAll);
+    if (!eligible.includes(main)) {
+      if (eligible.length !== 1) return { needsChoice: true };
+      row = eligible[0];
+    }
+  }
   if (!row) return { row: null, shown: null, hours: [], special: [] };
   const read = await publicHours([toPublicBusinessLocation(row)]);
-  return { row, shown: read.locations[0], hours: read.hours || [], special: read.special_hours || [] };
+  return { row, shown: read.locations[0], hours: read.hours || [], special: read.special_hours || [], several: rows.length > 1 };
 }
 
 /**

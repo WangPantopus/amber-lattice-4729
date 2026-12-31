@@ -39,11 +39,11 @@ async function product(now = Date.now()) {
   return { missing, shown: proofs, reasons: [...missing.map((key) => `Not shown yet: ${PROOFS[key]}.`), ...compared.product], differences: compared.money };
 }
 /**
- * All three, for staff: [{ key, open, reasons, no_new_day }]. `full`: the sentence that says there is no room, or null. `no_new_day`: homes
+ * All three, for staff: [{ key, open, reasons, no_new_day }]. `full`: the sentence that says there is no room, or null. `untold`: that nobody on staff could be told of a lost hold (./lostHolds.js), or null. `no_new_day`: homes
  * still reserve on days that are open, but no day opens and nobody joins at the truck, and why: nobody has heard a test alarm.
  */
-function all({ config, stopped, alarm, product: shows, full }) {
-  const reasons = { money: [...config.missing.map((what) => `Missing: ${what}.`), ...stopped.map((one) => one.text), ...shows.differences, ...(full ? [full] : [])], people: alarm.ok ? [] : [`Nobody can be woken. ${alarm.why || ''}`.trim()], product: shows.reasons };
+function all({ config, stopped, alarm, product: shows, full, untold = null }) {
+  const reasons = { money: [...config.missing.map((what) => `Missing: ${what}.`), ...stopped.map((one) => one.text), ...shows.differences, ...(full ? [full] : [])], people: [...(alarm.ok ? [] : [`Nobody can be woken. ${alarm.why || ''}`.trim()]), ...(untold ? [untold] : [])], product: shows.reasons };
   const untested = alarm.ok && alarm.tested === false ? `No new day can be opened. ${alarm.why || ''}`.trim() : null;
   return KEYS.map((key) => ({ key, open: !reasons[key].length, reasons: reasons[key], no_new_day: key === 'people' ? untested : null }));
 }

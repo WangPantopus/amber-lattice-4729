@@ -90,6 +90,23 @@ function detailText(job, timeZone) {
   return paid ? `You paid ${paid} on ${on}` : `Your visit on ${on}`;
 }
 
+/**
+ * Which of these jobs to ask about: { ask, answered, unread }. `answered`: a Crew Day visit whose person was asked before, as a guest by its private link, and rated it or
+ * said "Not now" (./crewDay/guestRating.js). It may still get a public review, but nobody asks for one again. `unread`: nobody knows, so nobody asks now either.
+ */
+async function toAsk(jobs) {
+  const invoices = jobs.filter((job) => job.source === 'invoice');
+  if (!invoices.length) return { ask: jobs, answered: [], unread: [] };
+  try {
+    const said = await require('./crewDay/guestRating').saidOf(invoices.map((job) => job.source_id));
+    const isAnswered = (job) => job.source === 'invoice' && said.has(String(job.source_id));
+    return { ask: jobs.filter((job) => !isAnswered(job)), answered: jobs.filter(isAnswered), unread: [] };
+  } catch (err) {
+    logger.warn('businessReviews.asked_before_unread', { error: err.message, count: invoices.length });
+    return { ask: jobs.filter((job) => job.source !== 'invoice'), answered: [], unread: invoices };
+  }
+}
+
 /** What this person can review at this business now (api/reviews.md). Answers { status, body }. */
 async function eligible({ userId, businessUserId }) {
   const [{ data, error }, timeZone] = await Promise.all([
@@ -102,22 +119,48 @@ async function eligible({ userId, businessUserId }) {
   }
   if (!data.business) return { status: 200, body: { business_id: businessUserId, eligible: [], my_review: null } };
   const name = data.business.name || 'this business';
+  const { ask, answered } = await toAsk(data.eligible.filter((job) => FIELD_OF[job.source]));
+  const opening = (job) => ({
+    source: job.source,
+    post: { [FIELD_OF[job.source]]: job.source_id },
+    prompt: `How was ${name}?`,
+    detail_text: detailText(job, timeZone),
+    happened_at: job.happened_at,
+    closes_at: job.closes_at,
+    paid_customer: job.paid_customer === true,
+  });
   return {
     status: 200,
     body: {
       business_id: businessUserId,
-      eligible: data.eligible.filter((job) => FIELD_OF[job.source]).map((job) => ({
-        source: job.source,
-        post: { [FIELD_OF[job.source]]: job.source_id },
-        prompt: `How was ${name}?`,
-        detail_text: detailText(job, timeZone),
-        happened_at: job.happened_at,
-        closes_at: job.closes_at,
-        paid_customer: job.paid_customer === true,
-      })),
+      eligible: ask.map(opening),
+      // May be reviewed too, but was asked about before: a list of its own, so that no page or app from before asks again.
+      ...(answered.length ? { answered: answered.map(opening) } : {}),
       my_review: data.my_review || null,
     },
   };
+}
+
+// What reviews_waiting answers at once, and at most.
+const [WAITING, WAITING_MOST] = [20, 50];
+/**
+ * Of the newest job at each business those that may be asked about, 20 at most. What was answered before takes nobody's place: behind it come the next job at the same business
+ * and, when the list was full, the businesses after it.
+ */
+async function notAnswered(userId, jobs, read) {
+  let { ask, answered, unread } = await toAsk(jobs);
+  if ((answered.length || unread.length) && read >= WAITING) {
+    const { data: more, error } = await supabaseAdmin.rpc('reviews_waiting', { p_user_id: userId, p_limit: WAITING_MOST });
+    if (error) throw new Error(error.message);
+    ({ ask, answered, unread } = await toAsk((more || []).filter((job) => FIELD_OF[job.source])));
+  }
+  const behind = await Promise.all(answered.map(async ({ business_user_id: business }) => {
+    const { data, error } = await supabaseAdmin.rpc('review_eligibility', { p_user_id: userId, p_business_user_id: business });
+    if (error) throw new Error(error.message);
+    const [next] = (await toAsk((data?.eligible || []).filter((job) => FIELD_OF[job.source]))).ask;
+    return next ? { ...next, business_user_id: business } : null;
+  }));
+  return [...ask, ...behind.filter(Boolean)].sort((a, b) => Date.parse(b.happened_at) - Date.parse(a.happened_at)).slice(0, WAITING);
 }
 
 /**
@@ -126,9 +169,9 @@ async function eligible({ userId, businessUserId }) {
  */
 async function waiting(userId) {
   const [{ data: jobs, error }, timeZone] = await Promise.all([
-    supabaseAdmin.rpc('reviews_waiting', { p_user_id: userId, p_limit: 20 }), timeZoneOf(userId).catch(() => null)]);
+    supabaseAdmin.rpc('reviews_waiting', { p_user_id: userId, p_limit: WAITING }), timeZoneOf(userId).catch(() => null)]);
   if (error) throw new Error(error.message);
-  const known = (jobs || []).filter((job) => FIELD_OF[job.source]);
+  const known = await notAnswered(userId, (jobs || []).filter((job) => FIELD_OF[job.source]), (jobs || []).length);
   if (known.length === 0) return [];
   const { data: rows, error: readError } = await supabaseAdmin.from('User').select('id, name, username, profile_picture_url')
     .in('id', known.map((job) => job.business_user_id));
@@ -229,6 +272,7 @@ async function releaseUnasked(asks, since) {
   return released;
 }
 
+const NUDGE_ROUNDS = 10;
 /**
  * "How was your visit?" a day after someone paid or came, or their quote was done: one notice in the app, no push, once a business in 30 days
  * (claim_review_nudges claims each customer before anything is sent; one whose notice then couldn't be made is released
@@ -239,28 +283,43 @@ async function sendNudges({ limit = 100 } = {}) {
   try {
     // When this run claimed, less five minutes for a clock that differs from the database's.
     const claimedFrom = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-    const { data, error } = await supabaseAdmin.rpc('claim_review_nudges', { p_limit: limit });
-    if (error) throw new Error(error.message);
     const { createNotification } = require('./notificationService');
     const unmade = [];
-    for (const ask of data || []) {
-      const idempotencyKey = `review-nudge:${ask.source}:${ask.source_id}:${ask.user_id}`;
-      const made = await createNotification({
-        userId: ask.user_id,
-        type: 'review_nudge',
-        title: `How was your visit with ${ask.business_name}?`,
-        body: 'Leave a quick review.',
-        icon: '⭐',
-        link: `/b/${ask.business_username}?review=1`,
-        metadata: { business_user_id: ask.business_user_id, review: { [FIELD_OF[ask.source]]: ask.source_id } },
-        idempotencyKey,
-        sendPush: false,
-      });
-      if (made) sent += 1;
-      else unmade.push({ ...ask, idempotencyKey });
+    const keyOf = (ask) => `review-nudge:${ask.source}:${ask.source_id}:${ask.user_id}`;
+    let [claimed, answeredBefore, failure] = [0, 0, null];
+    // One batch, and another as long as a full one held somebody who isn't to be asked now: they take nobody's turn.
+    for (let round = 0; round < NUDGE_ROUNDS; round += 1) {
+      /* eslint-disable no-await-in-loop -- batch after batch */
+      const { data, error } = await supabaseAdmin.rpc('claim_review_nudges', { p_limit: limit });
+      if (error) { failure = error; break; }
+      const { ask: asks, answered, unread } = await toAsk(data || []);
+      claimed += (data || []).length;
+      // Their claim stands: they were asked, only somewhere else.
+      answeredBefore += answered.length;
+      // Nobody knows: the claim is given back at the end, and they come again at the next run.
+      unmade.push(...unread.map((ask) => ({ ...ask, idempotencyKey: keyOf(ask) })));
+      for (const ask of asks) {
+        const idempotencyKey = keyOf(ask);
+        const made = await createNotification({
+          userId: ask.user_id,
+          type: 'review_nudge',
+          title: `How was your visit with ${ask.business_name}?`,
+          body: 'Leave a quick review.',
+          icon: '⭐',
+          link: `/b/${ask.business_username}?review=1`,
+          metadata: { business_user_id: ask.business_user_id, review: { [FIELD_OF[ask.source]]: ask.source_id } },
+          idempotencyKey,
+          sendPush: false,
+        });
+        if (made) sent += 1;
+        else unmade.push({ ...ask, idempotencyKey });
+      }
+      if ((data || []).length < limit || !(answered.length + unread.length)) break;
+      /* eslint-enable no-await-in-loop */
     }
     const released = await releaseUnasked(unmade, claimedFrom);
-    if (data?.length) logger.info('businessReviews.nudges', { claimed: data.length, sent, released });
+    if (claimed) logger.info('businessReviews.nudges', { claimed, sent, released, answered_before: answeredBefore });
+    if (failure) throw new Error(failure.message);
   } catch (err) {
     logger.warn('businessReviews.nudges_failed', { error: err.message });
   }

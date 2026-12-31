@@ -6,8 +6,9 @@ import { crewDays } from '@pantopus/api';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { apiError, parseDollars } from '@/components/money/money';
 import { OfferTerms } from '../Offers';
+import KindMinutes, { hasOwn, inOrder, longest, wrongKind } from './KindMinutes';
 import OfferPreview, { clock } from './OfferPreview';
-import { limitsLine, limitsOf, outside, usePilotDate } from './pilot';
+import { limitsLine, limitsOf, onlyPayouts, outside, usePilotDate } from './pilot';
 import PriceFor from './PriceFor';
 import SameWork, { askAgain } from './SameWork';
 import WorthIt from './WorthIt';
@@ -147,7 +148,7 @@ function Folded({ title, line, open, onToggle, children }: { title: string; line
 // What a crew typed on a new day, for this tab only and a day at most: a reload in between loses nothing.
 const KEPT = 'pantopus.crew-day-form.';
 const KEPT_MS = 24 * 60 * 60 * 1000;
-interface Kept { form: Form; tax: string; useTime: boolean; note?: string; hours?: number; cost?: number | null; at: number }
+interface Kept { form: Form; tax: string; useTime: boolean; note?: string; hours?: number; days?: number; cost?: number | null; at: number }
 const readKept = (key: string): Kept | null => {
   try {
     const kept = JSON.parse(window.sessionStorage.getItem(KEPT + key) || 'null') as Kept | null;
@@ -162,11 +163,12 @@ export const dropKept = (key: string) => { try { window.sessionStorage.removeIte
  * may still change (null: all of them). `fill` starts from the other jobs of the date, as hours, so only the time left is
  * offered.
  */
-export default function DayForm({ businessId, dayId = null, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit, pantopus = false, saved = false, steps = false, keepAs = null, offering = null, nextRoute = null }: {
+export default function DayForm({ businessId, dayId = null, start: given, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit, pantopus = false, saved = false, steps = false, keepAs = null, offering = null, pool = null, nextRoute = null }: {
+  /** The street is a pool: the offer stands for days, homes say yes for themselves, and the crew opens its day when it likes. */ pool?: { least: number; usual: number } | null;
   /** For a saved draft: what the pilot's next paid day has to be. A new day finds it in `list`. */ nextRoute?: Route | null;
   /** The saved day this form is for. */ dayId?: string | null;
-  businessId: string; start: Form; list: Pick<crewDays.CrewDayList, 'services' | 'usual_prices' | 'limits'> & { /** What Pantopus keeps from a customer new to the crew. Null: whoever fills this in doesn't know the crew's rate. */ fee_pct: number | null } & Partial<Pick<crewDays.CrewDayList, 'readiness' | 'paid_routes' | 'templates' | 'pilot'>>; editable?: string[] | null; fill?: boolean; submitLabel: string; draftLabel?: string;
-  onSubmit: (form: Form, open: boolean, said: { note: string; hours: number }) => Promise<void>; pantopus?: boolean; /** A day that is there already: what it still needs is asked when it opens. */ saved?: boolean;
+  businessId: string; start: Form; list: Pick<crewDays.CrewDayList, 'services' | 'usual_prices' | 'limits'> & { /** What Pantopus keeps from a customer new to the crew. Null: whoever fills this in doesn't know the crew's rate. */ fee_pct: number | null } & Partial<Pick<crewDays.CrewDayList, 'hold_texts' | 'readiness' | 'paid_routes' | 'templates' | 'pilot'>>; editable?: string[] | null; fill?: boolean; submitLabel: string; draftLabel?: string;
+  onSubmit: (form: Form, open: boolean, said: { note: string; hours: number; days: number }) => Promise<void>; pantopus?: boolean; /** A day that is there already: what it still needs is asked when it opens. */ saved?: boolean;
   /** The street these terms are an offer to: its place and service are its own, and sending opens nothing. */ offering?: string | null;
   steps?: boolean; /** Keeps what is typed in this tab under this name. */ keepAs?: string | null;
 }) {
@@ -203,11 +205,12 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const [busy, setBusy] = useState<'open' | 'draft' | null>(null);
   const [problem, setProblem] = useState('');
   // The server's sentence about one of these two, shown beside it.
-  const [refused, setRefused] = useState<{ field: 'capacity' | 'minutes_per_home'; text: string } | null>(null);
+  const [refused, setRefused] = useState<{ field: string; text: string } | null>(null);
   const [pressed, setPressed] = useState(false);
   const [step, setStep] = useState<StepKey>('work');
   const [note, setNote] = useState(kept?.note ?? '');
   const [hours, setHours] = useState(kept?.hours ?? 24);
+  const [days, setDays] = useState(kept?.days ?? pool?.usual ?? 14);
   // What a stop costs this crew, for the estimate on this page alone: it is never sent.
   const [cost, setCost] = useState<number | null>(kept?.cost ?? null);
   // The first day the server would take, once it refused a nearer one.
@@ -219,6 +222,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const heading = useRef<HTMLOListElement>(null);
   const can = (field: string) => !editable || editable.includes(field);
   const set = (change: Partial<Form>) => { setProblem(''); setRefused(null); setEarliest(null); setTemplated(''); setForm((now) => ({ ...now, ...change })); };
+  const setPrices = (price_options: Price[]) => set(inOrder(price_options));
   const { service_date: date } = form;
   // How long one home takes this crew: as its template says, or a fair start.
   const ownMinutes = list.templates?.find((one) => one.service === form.service)?.minutes_per_home ?? null;
@@ -229,8 +233,8 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   useEffect(() => {
     if (!keepAs) return;
     if (!touched.current) { touched.current = true; return; }
-    try { window.sessionStorage.setItem(KEPT + keepAs, JSON.stringify({ form, tax, useTime, note, hours, cost, at: Date.now() } satisfies Kept)); } catch { /* It still works on this page. */ }
-  }, [keepAs, form, tax, useTime, note, hours, cost]);
+    try { window.sessionStorage.setItem(KEPT + keepAs, JSON.stringify({ form, tax, useTime, note, hours, days, cost, at: Date.now() } satisfies Kept)); } catch { /* It still works on this page. */ }
+  }, [keepAs, form, tax, useTime, note, hours, days, cost]);
 
   useEffect(() => {
     if (!(useTime || asksMinutes) || !date || pantopus) { setJobs(null); return undefined; }
@@ -247,18 +251,21 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
 
   // What else takes that day's time. A pilot crew is one team, so its calendar counts also where it lists nothing here.
   const taken = useMemo(() => [...(useTime ? form.busy : []), ...(asksMinutes ? jobs ?? [] : [])], [useTime, asksMinutes, form.busy, jobs]);
+  // The server's own number for an open day can be longer than its longest kind: a home reserved one that is gone since, and counts with it until it leaves.
+  const stays = !can('minutes_per_home') && hasOwn(start.price_options) && (start.minutes_per_home ?? 0) > (longest(start.price_options) ?? 0) ? start.minutes_per_home ?? 0 : 0;
+  const counts = Math.max(form.minutes_per_home ?? 0, stays);
   // What fits, to say as they type; the server has the last word.
   const fits = useMemo(() => {
-    if (!(useTime || asksMinutes) || !form.minutes_per_home) return null;
+    if (!(useTime || asksMinutes) || !counts) return null;
     const to = minutes(form.window_end);
     let [homes, at] = [0, minutes(form.window_start)];
     // Each free stretch by itself: what is left of two is never added up.
     for (const job of [...taken].sort((a, b) => a.start.localeCompare(b.start))) {
-      homes += Math.max(0, Math.floor((Math.min(to, minutes(job.start)) - at) / form.minutes_per_home));
+      homes += Math.max(0, Math.floor((Math.min(to, minutes(job.start)) - at) / counts));
       at = Math.max(at, minutes(job.end));
     }
-    return homes + Math.max(0, Math.floor((to - at) / form.minutes_per_home));
-  }, [useTime, asksMinutes, form.minutes_per_home, form.window_start, form.window_end, taken]);
+    return homes + Math.max(0, Math.floor((to - at) / counts));
+  }, [useTime, asksMinutes, counts, form.window_start, form.window_end, taken]);
   const inTime = taken.length > 0 ? 'in the time left' : 'in these hours';
   // Filling a gap: as many homes as fit in the time that is left, until the crew picks a number itself.
   const ownHomes = useRef(!fill || Boolean(kept) || saved || Boolean(first?.capacity));
@@ -279,7 +286,10 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const keep = (cents: number) => (feePct === null ? null : keeps(cents, rateOk ? rate : 0, feePct));
   const noStreet = !form.street_label.trim() || !form.center.latitude;
   // An open day keeps the minutes it opened with.
-  const minutesWrong = !asksMinutes || !can('minutes_per_home') ? null : !form.minutes_per_home ? MINUTES_ASK : form.minutes_per_home < 10 || form.minutes_per_home > 600 ? 'Between 10 and 600 minutes for one home.' : null;
+  /** Each kind with its own minutes, where they are asked: beside the day's number, or on an open day beside its prices. */
+  const kindsAsked = can('minutes_per_home') ? useTime || asksMinutes : !pantopus && can('price_options') && Boolean(form.minutes_per_home || hasOwn(form.price_options));
+  const kindWrong = kindsAsked ? wrongKind(form.price_options) : null;
+  const minutesWrong = kindWrong ? kindWrong.text : !asksMinutes || !can('minutes_per_home') ? null : !form.minutes_per_home ? MINUTES_ASK : form.minutes_per_home < 10 || form.minutes_per_home > 600 ? 'Between 10 and 600 minutes for one home.' : null;
   const noPrice = !form.price_options.some((o) => o.label.trim() && (o.needs_look || o.price_cents));
 
   /** What a step still needs, in words; null when it is complete. */
@@ -295,7 +305,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
     if (noPrice) return 'Set at least one price.';
     const half = [...form.price_options, ...form.add_ons].find((o) => !o.needs_look && !o.price_cents);
     if (half) return `Set a price for ${half.label.trim() ? `"${half.label.trim()}"` : 'every line'}, or choose to look at each one.`;
-    if (!rateOk) return 'Enter the sales tax as a percent, like 8.7.';
+    if (!rateOk) return 'Enter the sales tax as a percent from 0 to 15, like 8.7.';
     return null;
   };
   const goTo = (key: StepKey) => {
@@ -350,16 +360,19 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
     if (why) { if (why === TAX_ASK && step === 'preview') goTo('prices'); stop(why); return; }
     setBusy(open ? 'open' : 'draft');
     try {
-      await onSubmit({ ...form, tax_rate_bp: rate, ...(pantopus ? {} : { not_taxed: said.none && rate === 0 }), busy: useTime ? form.busy : [], minutes_per_home: useTime || asksMinutes ? form.minutes_per_home : null, included: form.included.map((v) => v.trim()).filter(Boolean), excluded: form.excluded.map((v) => v.trim()).filter(Boolean),
-        ...(form.commitment === 'guaranteed' ? { show_count: false } : {}) }, open, { note: note.trim(), hours });
+      // Minutes that aren't asked here any more go: null takes a kind's own away.
+      const price_options = kindsAsked || !hasOwn(form.price_options) ? form.price_options : form.price_options.map((price) => ({ ...price, minutes: null }));
+      await onSubmit({ ...form, price_options, tax_rate_bp: rate, ...(pantopus ? {} : { not_taxed: said.none && rate === 0 }), busy: useTime ? form.busy : [], minutes_per_home: useTime || asksMinutes ? form.minutes_per_home : null, included: form.included.map((v) => v.trim()).filter(Boolean), excluded: form.excluded.map((v) => v.trim()).filter(Boolean),
+        ...(form.commitment === 'guaranteed' ? { show_count: false } : {}) }, open, { note: note.trim(), hours, days });
     } catch (error) {
       setEarliest((error as { data?: { earliest_date?: string } })?.data?.earliest_date ?? null);
       setBusy(null);
       const field = (error as { data?: { field?: string } })?.data?.field;
-      if ((field === 'capacity' || field === 'minutes_per_home') && can(field)) {
+      const ofKind = /^price_options\.\d+\.minutes$/.test(field ?? '');
+      if (field && (ofKind || ((field === 'capacity' || field === 'minutes_per_home') && can(field)))) {
         const at: StepKey = field === 'capacity' ? 'prices' : 'work';
         if (steps && step !== at) goTo(at);
-        if (field === 'minutes_per_home') setFolds((now) => ({ ...now, trip: true }));
+        if (field !== 'capacity') setFolds((now) => ({ ...now, trip: true }));
         setRefused({ field, text: apiError(error).message });
         setTimeout(() => toFirstMissing(box.current), 0);
         return;
@@ -397,16 +410,25 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
               return;
             }
             // Which homes a price is for was said in the last work's own questions, and so was what it is compared with.
-            set({ service: e.target.value, not_taxed: false, ...itsMinutes, price_options: form.price_options.map(({ takes: _takes, usual_item_id: _usual, ...one }) => askAgain(one)), ...(service && JSON.stringify(form.included) === JSON.stringify(service.included) ? { included: next?.included ?? [] } : {}) }); }}>{list.services.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}</Field>
+            set({ service: e.target.value, not_taxed: false, ...itsMinutes, price_options: form.price_options.map(({ takes: _takes, usual_item_id: _usual, minutes: _minutes, ...one }) => askAgain(one)), ...(service && JSON.stringify(form.included) === JSON.stringify(service.included) ? { included: next?.included ?? [] } : {}) }); }}>{list.services.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>}</Field>
     </>
   );
   const calendar = asksMinutes && !useTime && jobs?.length ? ` On your calendar: ${[...new Set(jobs.map((job) => `${job.what}, ${job.time_text}`))].join('; ')}.` : '';
   const fitsText = fits === null ? '' : fits > 0 ? `${fits} ${fits === 1 ? 'home fits' : 'homes fit'} ${inTime}.` : `No home fits ${inTime}.`;
+  const refusedKind = Number(/^price_options\.(\d+)\.minutes$/.exec(refused?.field ?? '')?.[1] ?? -1);
+  const mixed = `${fitsText || (counts ? '' : 'Fill in each kind to see how many homes fit.')}${counts ? ` Until a day can mix short and long homes, each one counts as ${counts} minutes.` : ''}${calendar}`.trim();
+  const kinds = kindsAsked && <KindMinutes prices={form.price_options} day={form.minutes_per_home} wrong={refusedKind >= 0 ? { index: refusedKind, text: refused?.text ?? '' } : pressed ? kindWrong : null} note={mixed} onChange={setPrices} />;
   const minutesField = (
-    <Field label="Minutes for one home" error={refused?.field === 'minutes_per_home' ? refused.text : pressed ? minutesWrong : null}
-      hint={asksMinutes ? `Your way there included, so a day never takes more homes than fit.${fitsText && ` ${fitsText}`}${calendar}` : fitsText || undefined}>
-      {(p) => <TextInput {...p} type="number" inputMode="numeric" min={10} max={600} step={5} value={form.minutes_per_home ?? ''} onChange={(e) => set({ minutes_per_home: e.target.value ? Number(e.target.value) : null })} />}
-    </Field>
+    <div className="space-y-3">
+      {/* With a number for each kind the day's own is the longest of them, and no field. */}
+      {hasOwn(form.price_options) ? <p className="text-sm leading-5 text-app-text"><strong className="font-semibold">Minutes for one home.</strong> Your way there included, so a day never takes more homes than fit.{refused?.field === 'minutes_per_home' && <span role="alert" className="block text-app-error">{refused.text}</span>}</p> : (
+        <Field label="Minutes for one home" error={refused?.field === 'minutes_per_home' ? refused.text : pressed ? minutesWrong : null}
+          hint={asksMinutes ? `Your way there included, so a day never takes more homes than fit.${fitsText && ` ${fitsText}`}${calendar}` : fitsText || undefined}>
+          {(p) => <TextInput {...p} type="number" inputMode="numeric" min={10} max={600} step={5} value={form.minutes_per_home ?? ''} onChange={(e) => set({ minutes_per_home: e.target.value ? Number(e.target.value) : null })} />}
+        </Field>
+      )}
+      {kinds}
+    </div>
   );
   const tripFields = (
     <>
@@ -462,8 +484,8 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const priceRows = (
     <>
         <fieldset className="space-y-3"><legend className="mb-1.5 text-sm font-semibold text-app-text">Kinds of homes</legend>
-          {form.price_options.map((price, i) => <div key={price.id ?? i} className="space-y-2"><PriceRow keep={keep} kind="Home" index={i} price={price} untaxed={said.none} usual={list.usual_prices} onChange={(next) => set({ price_options: form.price_options.map((o, j) => (j === i ? next : o)) })} onRemove={form.price_options.length > 1 ? () => set({ price_options: form.price_options.filter((_, j) => j !== i) }) : null} /><PriceFor service={form.service} index={i} price={price} onChange={(takes) => set({ price_options: form.price_options.map((one, k) => (k === i ? { ...one, takes } : one)) })} /></div>)}
-          {form.price_options.length < 6 && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => set({ price_options: [...form.price_options, { label: '', price_cents: null, needs_look: false }] })}><Plus className="h-4 w-4" aria-hidden />Add a kind of home</button>}</fieldset>
+          {form.price_options.map((price, i) => <div key={price.id ?? i} className="space-y-2"><PriceRow keep={keep} kind="Home" index={i} price={price} untaxed={said.none} usual={list.usual_prices} onChange={(next) => setPrices(form.price_options.map((o, j) => (j === i ? next : o)))} onRemove={form.price_options.length > 1 ? () => setPrices(form.price_options.filter((_, j) => j !== i)) : null} /><PriceFor service={form.service} index={i} price={price} onChange={(takes) => set({ price_options: form.price_options.map((one, k) => (k === i ? { ...one, takes } : one)) })} /></div>)}
+          {form.price_options.length < 6 && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => setPrices([...form.price_options, { label: '', price_cents: null, needs_look: false }])}><Plus className="h-4 w-4" aria-hidden />Add a kind of home</button>}</fieldset>
         <fieldset className="space-y-3"><legend className="mb-1.5 text-sm font-semibold text-app-text">Extras</legend>
           {form.add_ons.map((price, i) => <PriceRow key={price.id ?? i} keep={keep} kind="Extra" index={i} price={price} usual={[]} onChange={(next) => set({ add_ons: form.add_ons.map((o, j) => (j === i ? next : o)) })} onRemove={() => set({ add_ons: form.add_ons.filter((_, j) => j !== i) })} />)}
           {form.add_ons.length < 4 && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => set({ add_ons: [...form.add_ons, { label: '', price_cents: null, needs_look: true }] })}><Plus className="h-4 w-4" aria-hidden />Add an extra</button>}</fieldset>
@@ -491,7 +513,8 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
         <Choice crew name="crew-day-visibility" checked={form.discoverable} onChange={() => set({ discoverable: true })} title="Also people nearby on Pantopus" detail="It shows on your page and to homes inside the area." />
     </div>
   );
-  const cancelLine = <p className="text-sm leading-5 text-app-text-secondary">Homes can cancel free any time before you start the work. Their card is held 24 to 48 hours before, and charged after they&apos;ve seen the work.</p>;
+  // Pantopus fills this in without the crew's page, whose words these are otherwise; a crew's page without them comes from a server where the older hours are right.
+  const cancelLine = <p className="text-sm leading-5 text-app-text-secondary">Homes can cancel free any time before you start the work. {list.hold_texts ? `${list.hold_texts[form.commitment]} They're charged after the home has seen the work.` : pantopus ? `Their card is held ${form.commitment === 'conditional' ? '36 hours before the visit at the earliest, and not before the trip can go ahead' : '24 hours before the visit, or right away if they book later'}. They're charged after they've seen the work.` : "Their card is held 24 to 48 hours before, and charged after they've seen the work."}</p>;
   const draft = draftLabel && <button type="button" className={secondaryButton} disabled={busy !== null} onClick={() => void submit(false)}><Busy on={busy === 'draft'}>{draftLabel}</Busy></button>;
 
   if (!steps) {
@@ -503,7 +526,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
         {minimum}
         {rain}
         {capacity && <Card>{capacity}</Card>}
-        <Card title="Prices"><div className="space-y-4">{priceIntro}{priceRows}{taxAndReply}</div></Card>
+        <Card title="Prices"><div className="space-y-4">{priceIntro}{priceRows}{!can('minutes_per_home') && kinds}{taxAndReply}</div></Card>
         <Card title="What homes should know"><div className="space-y-5">{know}</div></Card>
         <Card title="Who can find it">{find}</Card>
         {cancelLine}
@@ -532,7 +555,8 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const leaves = (total: number) => (keep(total) ?? 0) - taxIn(total) - (cost ?? 0);
   const signed = (cents: number) => (cents < 0 ? `−${dollars(-cents)}` : dollars(cents));
   const priced = form.price_options.filter((o) => o.label.trim() && !o.needs_look && o.price_cents);
-  const blocked = list.readiness && (!list.readiness.ready || (offering && !(list.readiness.can_offer ?? list.readiness.documents_verified)));
+  // In a pool a crew may offer before it can be paid: homes read that booking isn't open yet.
+  const blocked = !(pool && onlyPayouts(list.readiness)) && list.readiness && (!list.readiness.ready || (offering && !(list.readiness.can_offer ?? list.readiness.documents_verified)));
   const paused = !offering && list.paid_routes && !list.paid_routes.open ? list.paid_routes.text : null;
   const columns = 'flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start lg:gap-8';
   const side = 'contents lg:sticky lg:top-20 lg:block lg:space-y-5';
@@ -595,10 +619,10 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
             {blocked && offering && <StateCard tone="warn" title="Not ready to send offers yet" body={list.readiness?.offer_text ?? 'Publish your page, set up payouts and have Pantopus check your documents first.'} />}
             {blocked && !offering && <StateCard tone="warn" title="Not ready to open yet" body={`${list.readiness?.missing.includes('publish_page') ? 'Publish your page' : ''}${(list.readiness?.missing.length ?? 0) > 1 ? ' and set up payouts' : list.readiness?.missing.includes('set_up_payouts') ? 'Set up payouts' : ''} first. Keep this as a draft and open it then.`} />}
             {!blocked && paused && <StateCard tone="neutral" title="Paid bookings aren't open right now" body={paused} />}
-            {offering && !blocked && <StateCard tone="info" title={`An offer to ${offering}`} body="It opens nothing and doesn't block your calendar. If a home picks it, you check your calendar and say yes or no. Other crews never see it." />}
+            {offering && !blocked && <StateCard tone="info" title={`An offer to ${offering}`} body={pool ? "It opens nothing and doesn't block your calendar. Each home says for itself whether it works. You read when several do, and open your day when you like. Other crews never see it." : "It opens nothing and doesn't block your calendar. If a home picks it, you check your calendar and say yes or no. Other crews never see it."} />}
             {offering && <Card title="With your offer"><div className="space-y-4">
               <Field label="A note to the homes (optional)" hint="Phone numbers and email addresses are taken out.">{(p) => <TextArea {...p} rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="We're on the next street that morning." />}</Field>
-              <Field label="It lasts">{(p) => <select {...p} className={inputClass} value={hours} onChange={(e) => setHours(Number(e.target.value))}>{[24, 18, 12].map((n) => <option key={n} value={n}>{n} hours</option>)}</select>}</Field></div></Card>}
+              <Field label={pool ? 'How long your offer stands' : 'It lasts'}>{(p) => <select {...p} className={inputClass} value={pool ? days : hours} onChange={(e) => (pool ? setDays : setHours)(Number(e.target.value))}>{pool ? [...new Set([pool.usual, 10, 7, 5, pool.least])].filter((n) => n >= pool.least && n <= pool.usual).sort((a, b) => b - a).map((n) => <option key={n} value={n}>{n} days</option>) : [24, 18, 12].map((n) => <option key={n} value={n}>{n} hours</option>)}</select>}</Field></div></Card>}
             {!offering && !blocked && !paused && list.readiness?.documents_verified === false && <StateCard tone="info" title="Pantopus looks at it first" body="We check a crew's first days until its documents are verified. Homes can book once we've opened it." />}
             {priced.length > 0 && feePct !== null && <Card title="Only you see this"><Rows rows={[...priced.map((o) => ({ label: `You keep, ${o.label}`, value: dollars(keep(o.price_cents ?? 0) ?? 0) })), ...(rate > 0 && rateOk ? [{ label: `Sales tax to set aside, ${priced[0].label}`, value: `−${dollars(taxIn(priced[0].price_cents ?? 0))}` }] : []), ...(cost ? [{ label: 'Your cost for each stop', value: `−${dollars(cost)}` }] : []),
               ...(homesThatFit > 0 ? [{ label: <>{homesThatFit === 1 ? 'If one home books' : `If ${homesThatFit} homes book`}<span className="block text-[0.8125rem] font-normal text-app-text-secondary">{priced[0].label}{cost ? ', after your costs' : ', before your costs'}</span></>, value: signed(homesThatFit * leaves(priced[0].price_cents ?? 0)), strong: true }] : []),
