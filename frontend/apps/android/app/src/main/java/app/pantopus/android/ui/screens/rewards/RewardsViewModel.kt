@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.rewards
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.rewards.GiftCardDto
+import app.pantopus.android.data.api.models.rewards.GiftCardReminderDto
 import app.pantopus.android.data.api.models.rewards.LoyaltyCardDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
@@ -33,6 +34,11 @@ data class RewardsUi(
     val giftCards: List<GiftCardDto>? = null,
     /** The gift cards couldn't be read and none are on screen: said, with a way to ask again, not drawn as "off". */
     val giftCardsUnread: Boolean = false,
+    /** Where the gift cards work and what comes back on them, in the server's words. */
+    val giftCardsAbout: String? = null,
+    val reminder: GiftCardReminderDto? = null,
+    /** What the reminder's switch was just set to, until the server has answered. */
+    val reminderAsked: Boolean? = null,
     /** Adding a gift card by its code. */
     val adding: Boolean = false,
     val claiming: Boolean = false,
@@ -60,7 +66,7 @@ class RewardsViewModel
             job =
                 viewModelScope.launch {
                     val punched = async { rewards.myCards() }
-                    val held = async { rewards.myGiftCards() }
+                    val held = async { rewards.myGiftCardList() }
                     val cards = punched.await()
                     val gifts = held.await()
                     _ui.update { ui ->
@@ -73,14 +79,32 @@ class RewardsViewModel
                             // One bad read leaves what is shown; off says so.
                             giftCards =
                                 when (gifts) {
-                                    is Offered.Yes -> gifts.value
+                                    is Offered.Yes -> gifts.value.giftCards.orEmpty()
                                     Offered.No -> null
                                     is Offered.Unread -> ui.giftCards
                                 },
                             giftCardsUnread = gifts is Offered.Unread && ui.giftCards == null,
+                            giftCardsAbout = (gifts as? Offered.Yes)?.value?.aboutText ?: ui.giftCardsAbout,
+                            // One being changed right now keeps what the change says.
+                            reminder = if (gifts is Offered.Yes && ui.reminderAsked == null) gifts.value.lowBalance else ui.reminder,
                         )
                     }
                 }
+        }
+
+        /** Turns the reminder on or off; it stays as it was when the server doesn't say yes. */
+        fun setReminder(on: Boolean) {
+            if (_ui.value.reminderAsked != null) return
+            _ui.update { it.copy(reminderAsked = on) }
+            viewModelScope.launch {
+                when (val result = rewards.setGiftCardReminder(on)) {
+                    is NetworkResult.Success -> _ui.update { it.copy(reminder = result.data, reminderAsked = null) }
+                    is NetworkResult.Failure -> {
+                        _ui.update { it.copy(reminderAsked = null) }
+                        _notices.emit(result.error.commerceProblem("Couldn't save that. Please try again.").message)
+                    }
+                }
+            }
         }
 
         fun startAdding(on: Boolean) = _ui.update { it.copy(adding = on, claimError = null) }

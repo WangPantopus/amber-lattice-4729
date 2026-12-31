@@ -90,6 +90,11 @@ final class RewardsModel {
     private(set) var cardsOff = false
     /// The gift cards couldn't be read, and none were before: the screen says so.
     private(set) var giftCardsFailed = false
+    /// Where the gift cards work and what comes back on them, in the server's words.
+    private(set) var giftCardsAbout: String?
+    private(set) var reminder: GiftCardReminderDTO?
+    /// What the switch was just set to, until the server has answered.
+    private(set) var reminderAsked: Bool?
     private(set) var isAdding = false
     private(set) var codeProblem: String?
     var toast: ToastMessage?
@@ -121,7 +126,7 @@ final class RewardsModel {
     }
 
     private enum GiftCardsRead {
-        case found([GiftCardDTO])
+        case found(MyGiftCardsResponse)
         /// Not found: gift cards are off for this person.
         case off
         case failed
@@ -129,8 +134,11 @@ final class RewardsModel {
 
     private func apply(_ found: GiftCardsRead) {
         switch found {
-        case let .found(cards):
-            giftCards = cards
+        case let .found(answer):
+            giftCards = answer.giftCards
+            giftCardsAbout = answer.aboutText
+            // One being changed right now keeps what the change says.
+            if reminderAsked == nil { reminder = answer.lowBalance }
             giftCardsFailed = false
         case .off:
             giftCards = nil
@@ -175,11 +183,26 @@ final class RewardsModel {
     private func readGiftCards() async -> GiftCardsRead {
         do {
             let answer: MyGiftCardsResponse = try await StorefrontAPI.send(GiftCardEndpoints.mine(), api: api)
-            return .found(answer.giftCards)
+            return .found(answer)
         } catch let failure as StorefrontFailure {
             return failure.refusal?.status == 404 ? .off : .failed
         } catch {
             return .failed
+        }
+    }
+
+    /// Turns the reminder on or off; it stays as it was when the server doesn't say yes.
+    func setReminder(_ on: Bool) async {
+        guard reminderAsked == nil, reminder?.on != on else { return }
+        reminderAsked = on
+        defer { reminderAsked = nil }
+        do {
+            let answer: GiftCardReminderResponse = try await StorefrontAPI.send(GiftCardEndpoints.lowBalance(on: on), api: api)
+            reminder = answer.lowBalance
+        } catch let failure as StorefrontFailure {
+            toast = ToastMessage(text: failure.message(or: "Couldn't save that. Please try again."), kind: .error)
+        } catch {
+            toast = ToastMessage(text: "Couldn't save that. Please try again.", kind: .error)
         }
     }
 
