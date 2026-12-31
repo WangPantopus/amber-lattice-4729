@@ -45,6 +45,7 @@ struct TradeWholeView: View {
                         .padding(.bottom, Spacing.s8)
                 }
                 .refreshable { await model.read() }
+                .overlay(alignment: .bottom) { said }
                 footer(trade)
             } else {
                 DealSkeleton().padding(Spacing.s4)
@@ -55,11 +56,23 @@ struct TradeWholeView: View {
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("trade.whole")
+        .onAppear { model.pageToast = nil }
         .navigationDestination(item: $opened) { place in
             ItemPlaceView(place: place) { opened = nil }
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
                 .pushedPage(place)
+        }
+    }
+
+    /// Why an answer didn't go through, above the buttons: the page behind can't be seen.
+    @ViewBuilder private var said: some View {
+        if let toast = model.pageToast {
+            ToastView(message: toast)
+                .padding(.bottom, Spacing.s3)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .dismissToast(after: toast) { model.pageToast = nil }
+                .accessibilityIdentifier("trade.said")
         }
     }
 

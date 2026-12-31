@@ -40,6 +40,8 @@ final class ListingTradesModel {
     var review: TransactionReviewSheetTarget?
     /// The one opened as a page of its own, by id.
     var looking: TradeLook?
+    /// Said on that page, which covers the one behind it.
+    var pageToast: ToastMessage?
 
     /// Said once after an answer: the words, and whether it went wrong.
     @ObservationIgnored var onSaid: (@MainActor (String, Bool) -> Void)?
@@ -131,6 +133,14 @@ final class ListingTradesModel {
         }
     }
 
+    private func say(_ words: String, isError: Bool) {
+        if looking == nil {
+            onSaid?(words, isError)
+        } else {
+            pageToast = ToastMessage(text: words, kind: isError ? .error : .success)
+        }
+    }
+
     /// `yes`, `not_yet` or `take_back`, of the swap. A yes that can't be taken is said, with what is left to do.
     func swapped(_ trade: ListingTradeDTO, _ answer: String) async {
         guard busyId == nil else { return }
@@ -141,7 +151,7 @@ final class ListingTradesModel {
             if refusal.forGood {
                 sheet = .cannotFinish(trade.id, words: refusal.words)
             } else {
-                onSaid?(refusal.words, true)
+                say(refusal.words, isError: true)
             }
         }
         await read()
@@ -167,9 +177,9 @@ final class ListingTradesModel {
         busyId = trade.id
         let refusal = await call()
         if let refusal {
-            onSaid?(refusal, true)
+            say(refusal, isError: true)
         } else if let said {
-            onSaid?(said, false)
+            say(said, isError: false)
         }
         await read()
         await onChanged?()
