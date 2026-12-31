@@ -72,14 +72,16 @@ class CrewDaysTabViewModel
     ) : CrewDayStepsViewModel<CrewDayListDto>() {
         val businessId: String = kept.get<String>(BUSINESS_ID_KEY).orEmpty()
 
-        override suspend fun read(): NetworkResult<CrewDayListDto> =
-            repository.list(businessId).also { read ->
+        override suspend fun read(): NetworkResult<CrewDayListDto> {
+            val asked = reports.beforeReading()
+            return repository.list(businessId).also { read ->
                 when (read) {
-                    is NetworkResult.Success -> read.data.myStops?.let { reports.keepStops(businessId, it) }
+                    is NetworkResult.Success -> read.data.myStops?.let { reports.keepStops(businessId, it, asked) }
                     // Refused: whether this person is still on the team is said by their own list alone.
                     is NetworkResult.Failure -> if (read.error.code in REFUSED) reports.askStops(businessId)
                 }
             }
+        }
 
         fun arrive() {
             viewModelScope.launch { refresh(quiet = false) }

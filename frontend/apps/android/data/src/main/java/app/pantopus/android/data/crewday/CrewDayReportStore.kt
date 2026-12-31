@@ -72,6 +72,8 @@ data class CrewDayReport(
     val begunAt: Long = 0,
     /** Photos a report went out with whose answer never came: it may have arrived, and the first one stands. */
     val posted: List<String> = emptyList(),
+    /** The whole of it was sent at least once, also without photos: where no answer came, it may have arrived. */
+    val tried: Boolean = false,
     /** When its day ends, by the server; null where that wasn't said. */
     val until: String? = null,
     /** [agreed] is in the app's own words for Pantopus's keys: nothing in it was copied from anybody. */

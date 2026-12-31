@@ -15,6 +15,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
+import app.pantopus.android.data.crewday.CrewDayReadTicket
 import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
@@ -62,13 +63,19 @@ class CrewDayHomeViewModel
             }
         }
 
-        override suspend fun read(): NetworkResult<CrewDayHomeDto> = repository.home(id).also { keptAhead(it) }
+        override suspend fun read(): NetworkResult<CrewDayHomeDto> {
+            val asked = reports.beforeReading()
+            return repository.home(id).also { keptAhead(it, asked) }
+        }
 
         /** For when the signal goes: as the server has it now, also right after a tap. */
-        private suspend fun keptAhead(answer: NetworkResult<CrewDayHomeDto>) {
+        private suspend fun keptAhead(
+            answer: NetworkResult<CrewDayHomeDto>,
+            asked: CrewDayReadTicket,
+        ) {
             if (answer is NetworkResult.Failure) reports.homeRefused(id, answer.error)
             val home = (answer as? NetworkResult.Success)?.data ?: return
-            reports.keepHome(id, home.morning(businessId, home.day?.id.orEmpty(), home.agreedWork(home.included)))
+            reports.keepHome(id, home.morning(businessId, home.day?.id.orEmpty(), home.agreedWork(home.included)), asked)
         }
 
         fun send(text: String) {
@@ -218,7 +225,8 @@ class CrewDayHomeViewModel
         /** `here`, `skip`, `access-restored` or `resume`: a tap and nothing to write. */
         fun simple(key: String) =
             step(key, SIMPLE_STEPS[key]) {
-                repository.homeStep(id, key.replace('_', '-')).also { keptAhead(it) }
+                val asked = reports.beforeReading()
+                repository.homeStep(id, key.replace('_', '-')).also { keptAhead(it, asked) }
             }
 
         /** Kept on the phone first, so it holds without signal; the page says that nobody was told until the server has it. */

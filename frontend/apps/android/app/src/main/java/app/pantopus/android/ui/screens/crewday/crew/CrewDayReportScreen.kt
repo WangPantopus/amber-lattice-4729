@@ -339,7 +339,7 @@ private fun ColumnScope.InThisReport(
         CrewDayRows(
             listOfNotNull(
                 report.photos.maxOfOrNull { it.takenAt }?.let { CrewDayRowText("Last photo added", clock(it)) },
-                CrewDayRowText("Received by Pantopus", if (report.posted.isEmpty()) "Not yet" else "Not known yet"),
+                CrewDayRowText("Received by Pantopus", if (report.posted.isEmpty() && !report.tried) "Not yet" else "Not known yet"),
             ),
         )
     }
