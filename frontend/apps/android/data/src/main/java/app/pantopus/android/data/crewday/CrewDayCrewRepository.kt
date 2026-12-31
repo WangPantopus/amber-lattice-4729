@@ -17,6 +17,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayEtaBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayGrowDto
+import app.pantopus.android.data.api.models.crewday.CrewDayGuestRatingsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayJobDto
@@ -115,9 +116,13 @@ open class CrewDayCrewRepository
             form: CrewDayForm,
             note: String,
             hours: Int,
+            /** On a street where homes decide one by one, in place of [hours]. */
+            days: Int? = null,
         ): NetworkResult<CrewDayMyOfferDto> =
             crewDayCall {
-                val body = form.offer(note, hours).put("business_id", businessId).body()
+                val offer = form.offer(note, hours).put("business_id", businessId)
+                days?.let { offer.put("days", it) }
+                val body = offer.body()
                 requireNotNull(api.makeOffer(requestId, body).offer) { "no offer in the answer" }
             }
 
@@ -168,6 +173,9 @@ open class CrewDayCrewRepository
         ): NetworkResult<CrewDayResultsDto> = crewDayCall { api.results(businessId, before) }
 
         open suspend fun seasons(businessId: String): NetworkResult<CrewDaySeasonsDto> = crewDayCall { api.seasons(businessId) }
+
+        open suspend fun guestRatings(businessId: String): NetworkResult<CrewDayGuestRatingsDto> =
+            crewDayCall { api.guestRatings(businessId) }
 
         open suspend fun result(dayId: String): NetworkResult<CrewDayResultDto> =
             crewDayCall { requireNotNull(api.result(dayId).result) { "no result in the answer" } }

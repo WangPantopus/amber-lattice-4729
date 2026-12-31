@@ -125,7 +125,7 @@ async function gaveBack(booking) {
   const unanswered = booking.problem_status === 'open' && since;
   const settled = unanswered ? await bookings.transition(booking, ['paid', 'refunded'], { proposal: booking.proposal }, asRead(booking)) : await settle(booking, day, operatorId, resolution, note);
   if (!unanswered && settled.status === 'paid') await money.resumePayout(settled);
-  await notices.problemUpdate(day, settled, [`We refunded ${rules.formatReceipt(to - from)} to ${cards.label(settled)}. Your bank can take a few days to show it.`, note].filter(Boolean).join(' ')).catch(() => {});
+  await notices.problemUpdate(day, settled, [`${await cards.refundedText(settled, to - from)} Your bank can take a few days to show it.`, note].filter(Boolean).join(' ')).catch(() => {});
   return settled;
 }
 
@@ -179,7 +179,7 @@ async function operatorAction(bookingId, operatorId, body = {}) {
       body.action === 'release' && booking.status === 'done' && !looking ? { charge_due_at: nowIso() } : {});
     if (settled.status === 'paid') await money.resumePayout(settled);
     const after = body.action === 'release' && settled.status === 'done' && !looking ? await money.charge(settled, { reason: 'released' }) : settled;
-    await tell(after, after.status === 'paid' && settled.status === 'done' ? `We charged ${rules.formatReceipt(after.price_cents)} to ${cards.label(after)}.` : looking ? `We checked the crew's late report. We'll charge ${rules.formatReceipt(after.price_cents)} ${rules.formatDeadline(after.charge_due_at, day.timezone)}, unless you report a problem.` : 'Your case is closed.');
+    await tell(after, after.status === 'paid' && settled.status === 'done' ? await cards.chargedText(after) : looking ? `We checked the crew's late report. We'll charge ${rules.formatReceipt(after.price_cents)} ${rules.formatDeadline(after.charge_due_at, day.timezone)}, unless you report a problem.` : 'Your case is closed.');
     return after;
   }
   if (body.action !== 'refund') throw invalid('Pick note, clear, release, refund or resolve.', 'action');
@@ -215,7 +215,7 @@ async function operatorAction(bookingId, operatorId, body = {}) {
     pay: again.mark(booking, total, { by: 'support' }),
     line_items: [...booking.line_items, { kind: 'credit', id: crypto.randomUUID(), label: 'Taken off by Pantopus support', price_cents: -amount }] });
   const after = await money.chargeLower(lowered);
-  await tell(after, `We took ${rules.formatReceipt(amount)} off.${after.status === 'paid' ? ` We charged ${rules.formatReceipt(total)} to ${cards.label(after)}.` : ''}`);
+  await tell(after, `We took ${rules.formatReceipt(amount)} off.${after.status === 'paid' ? ` ${await cards.chargedText(after)}` : ''}`);
   return after;
 }
 
