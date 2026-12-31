@@ -31,7 +31,7 @@ import SeasonReminder from './SeasonReminder';
 import Thread from './Thread';
 import { calendarFile, keepClaim } from './visitExtras';
 import { useShown } from './newest';
-import { CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, arrived, askingAs, cardOn, dropTap, endOf, endedTap, lostTap, noteTap, personOf, sending, travelling, tryOf, visitOf, type SentTap } from './lostTap';
+import { CANT_TELL, CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, arrived, askingAs, cardOn, dropTap, endOf, endedTap, isPerson, lostTap, noteTap, personOf, sending, travelling, tryOf, visitOf, type SentTap } from './lostTap';
 import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, whenIn } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
@@ -61,8 +61,9 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const [visit, keepVisit, begin] = useShown(first);
   // Whose page this is. After somebody else signed in, in whatever tab, nothing goes out from here, and no answer to it is shown.
   const [person] = useState(() => personOf(who));
-  const mine = useCallback(() => personOf(who) === person, [who, person]);
-  const ours = useMemo(() => askingAs(mine), [mine]);
+  const mine = useCallback(() => isPerson(who, person), [who, person]);
+  const unknown = person === null ? CANT_TELL : undefined;
+  const ours = useMemo(() => askingAs(mine, unknown), [mine, unknown]);
   const setVisit = useCallback((next: SetStateAction<Visit>) => { if (mine()) keepVisit(next); }, [mine, keepVisit]);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [busy, setBusy] = useState('');
@@ -327,7 +328,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
    * it, the page says so in the place of every button that pays, looks it up at once, and this ends with `NotKnown`.
    */
   const tapped = async <T extends { booking: Visit; try?: crewDays.CrewDayTry; approve?: crewDays.CrewDayApprove | null }>(way: SentTap['way'], about: SentTap['about'], send: (tryId?: string, out?: () => void, tap?: SentTap) => Promise<T>, shown?: string): Promise<T> => {
-    if (!mine()) throw new NotStarted(CHANGED_HERE);
+    if (!mine()) throw new NotStarted(unknown ?? CHANGED_HERE);
     const before = lostTap(id, who);
     if (before) { setSheet(null); setDoubt({ tap: before, text: null }); throw new NotKnown(); }
     const tap = noteTap(visit, who, way, about, shown);
@@ -391,9 +392,9 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       out?.();
       return ours(() => crewDays.checkCard(id, who, tryId, was.shown));
     };
-    const ask = (tryId?: string, out?: () => void, opened?: SentTap) => approveWithBank(id, approve, who, () => tell(tryId, out, opened));
+    const ask = (tryId?: string, out?: () => void, opened?: SentTap) => approveWithBank(id, approve, who, mine, () => tell(tryId, out, opened));
     if (about === 'hold' && !visit.tries?.includes('card-check')) {
-      if (!mine()) throw new NotStarted(CHANGED_HERE);
+      if (!mine()) throw new NotStarted(unknown ?? CHANGED_HERE);
       return ask().catch((error) => { if (error instanceof Elsewhere && mine()) return { booking: error.visit }; throw error; });
     }
     try { return await tapped('card-check', about, ask, was?.shown); } catch (error) {
