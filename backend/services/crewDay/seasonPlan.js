@@ -60,9 +60,10 @@ const cyclesOf = (businessId) => clock.everyRow(() => supabaseAdmin.from('CrewDa
 /** A paid month, as its bill says it. Safe to repeat; a newer version tells of an earlier end or of money that went back. */
 async function recordCycle(cycle) {
   mustBeOn();
-  const put = () => funds.call('crew_day_season_cycle_put', { p: cycle });
-  // The same month told twice at one moment can look like a second plan. By now the other one is written down: asked again it is known, and only another plan is still refused.
-  const row = await put().catch((err) => { if (err.code === 'PLAN_TWICE') return put(); throw err; });
+  // The same month told twice at one moment can look like a second plan, or the two wait for each other and the database ends one. Nothing is written then, and by the next
+  // try the other one stands: it is known, and only another plan is still refused.
+  const put = (left) => funds.call('crew_day_season_cycle_put', { p: cycle }).catch((err) => { if (left > 0 && ['PLAN_TWICE', 'UNAVAILABLE'].includes(err.code)) return put(left - 1); throw err; });
+  const row = await put(2);
   if (row.refunded_cents > 0) await stopFund(row, 'The plan\'s money went back.');
   return row;
 }
