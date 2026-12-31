@@ -117,7 +117,8 @@ struct CrewDayWorksForMe: View {
             // Said where the tap was, not at the top of a long page.
             guard let problem = model.problem else { return }
             model.toast = ToastMessage(text: problem, kind: .error)
-            model.problem = nil
+            // Where the offer went away with it, the reason stays at the top of the page: there is nothing left here to read it by.
+            if model.request?.offers.first(where: { $0.id == offer.id })?.can?.works == true { model.problem = nil }
         }
     }
 }

@@ -149,6 +149,10 @@ struct CrewDayCalendarCheckView: View {
             )
             .crewDaySection(.leading, 0)
         }
+        // An offer that ended under the tap has no foot any more, and why nothing happened still has to be read.
+        if !hasSteps(offer), model.problem != nil || model.heard != nil {
+            answered.frame(maxWidth: .infinity, alignment: .leading).crewDaySection(.leading, 0)
+        }
         // A yes whose answer was lost on the way: the day is there all the same.
         if let dayId = offer.crewDayId {
             PrimaryButton(title: "Open your Crew Day") { open(.replacing(.crewDay(businessId: businessId, dayId: dayId))) }
@@ -200,11 +204,7 @@ struct CrewDayCalendarCheckView: View {
 
     private func dock(_ check: CrewDayCalendarCheckDTO) -> some View {
         CrewDayDock {
-            if let heard = model.heard {
-                CrewDayStateCard(tone: "info", title: "Pantopus looks for somebody on duty", words: heard)
-                    .accessibilityIdentifier("crewDay.calendarCheck.heard")
-            }
-            CrewDayProblemNote(text: model.problem)
+            answered
             if isPooled { pooledSteps(check) } else if check.offer.can?.withdraw == true {
                 GhostButton(title: "Take it back", isLoading: model.busy == "withdraw", isEnabled: model.busy == nil) {
                     await model.withdraw()
@@ -230,6 +230,15 @@ struct CrewDayCalendarCheckView: View {
                     .accessibilityIdentifier("crewDay.calendarCheck.decline")
             }
         }
+    }
+
+    /// What became of the last tap.
+    @ViewBuilder private var answered: some View {
+        if let heard = model.heard {
+            CrewDayStateCard(tone: "info", title: "Pantopus looks for somebody on duty", words: heard)
+                .accessibilityIdentifier("crewDay.calendarCheck.heard")
+        }
+        CrewDayProblemNote(text: model.problem)
     }
 
     /// Opening and taking back stand side by side here: nobody waits for this crew's answer.
