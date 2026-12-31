@@ -87,11 +87,19 @@ struct CrewDayOffersView: View {
                 VStack(alignment: .leading, spacing: Spacing.s3) { CrewDayWorksIntro(request: request) }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .crewDaySection(.leading, 20)
+                beside(request, 21)
                 cards(running, of: request, isClosed: false, from: 22)
             }
         } else {
+            beside(request, 1)
             cards(request.offers, of: request, isClosed: closed != nil, from: 2)
         }
+    }
+
+    /// Beside the introduction where there is room, between it and the offers on a phone.
+    @ViewBuilder
+    private func beside(_ request: CrewDayRequestDTO, _ order: Int) -> some View {
+        if let beside = request.beside, beside.offers.count > 1 { CrewDaySideBySide(beside: beside).crewDaySection(.trailing, order) }
     }
 
     private func cards(_ offers: [CrewDayProposalDTO], of request: CrewDayRequestDTO, isClosed: Bool, from order: Int) -> some View {
@@ -136,7 +144,7 @@ private struct CrewDayOfferCard: View {
                 CrewDayChip(text: isPooled ? "Works for other homes too" : recommended, tone: "info")
             }
             if isEnded { CrewDayChip(text: "This offer has ended", tone: "neutral") }
-            if isPooled { CrewDayPriceForMe(offer: offer) }
+            CrewDayPriceForMe(offer: offer)
             CrewDayWhen(text: "\(offer.dateText), \(offer.windowText)", isOff: isEnded)
             CrewDayRows(rows: rows)
             if let ends = offer.expiresText, offer.status == "pending" { CrewDayQuietLine(icon: .clock, text: ends) }

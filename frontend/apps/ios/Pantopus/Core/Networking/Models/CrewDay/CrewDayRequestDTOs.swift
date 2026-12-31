@@ -81,13 +81,15 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
     @KeptPart var homesText: String?
     @KeptPart var endsText: String?
     @KeptList var offers: [CrewDayProposalDTO]
+    /// Nil with fewer than two offers that still run.
+    @KeptPart var beside: CrewDayBesideDTO?
     @KeptList var steps: [CrewDayStepDTO]
     @Kept var joined: Bool
     /// Nil from a server that has no page for a request.
     @KeptPart var can: Can?
 
     private enum CodingKeys: String, CodingKey {
-        case id, service, status, crew, offer, months, fit, neighbors, offers, steps, joined, can, alternatives, pool
+        case id, service, status, crew, offer, months, fit, neighbors, offers, steps, joined, can, alternatives, pool, beside
         case nextWord = "next_word"
         case serviceLabel = "service_label"
         case streetLabel = "street_label"
