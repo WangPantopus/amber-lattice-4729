@@ -10,6 +10,7 @@ export interface SentTap {
   way: crewDays.CrewDayTapWay; /** What the page speaks of: a payment, a hold on another card, extra work, or a new date. */ about: 'pay' | 'hold' | 'extra' | 'date';
   /** The server knows how it ended, and says that nothing new may be tapped yet. */ ended: boolean;
   was: string; session: string;
+  /** For the bank's own approval: the code of the card it was about, which says nothing by itself. */ shown?: string;
   /** What is stored there, where nobody can read it: which tap it was isn't known any more. It blocks, until somebody has the visit read anew. */ raw?: string;
 }
 
@@ -58,10 +59,10 @@ function write(visitId: string, who: crewDays.CrewDayHousehold, tap: SentTap) {
 }
 
 /** Written down before anything is sent. Null where this browser can't keep it, or nobody is signed in any more: then nothing may go out. */
-export function noteTap(visit: crewDays.CrewDayVisit, who: crewDays.CrewDayHousehold, way: SentTap['way'], about: SentTap['about']): SentTap | null {
+export function noteTap(visit: crewDays.CrewDayVisit, who: crewDays.CrewDayHousehold, way: SentTap['way'], about: SentTap['about'], shown?: string): SentTap | null {
   try {
     if (!who && getAuthToken() === null) return null;
-    const tap: SentTap = { id: crypto.randomUUID(), numbered: Boolean(visit.tries?.includes(way)), way, about, ended: false, was: standing(visit), session: sessionOf(who) };
+    const tap: SentTap = { id: crypto.randomUUID(), numbered: Boolean(visit.tries?.includes(way)), way, about, ended: false, was: standing(visit), session: sessionOf(who), ...(shown ? { shown } : {}) };
     if (write(visit.id, who, tap)) return tap;
     dropTap(visit.id, tap);
   } catch { /* This browser keeps nothing. */ }
@@ -99,6 +100,10 @@ export function endedTap(visitId: string, who: crewDays.CrewDayHousehold, tap: S
   if (stands(visitId, tap)) write(visitId, who, ended);
   return ended;
 }
+/** Which card, sum and hold stand on the visit. Null where the server names no code for them: then nothing counts as the same. */
+export const cardOn = (visit: crewDays.CrewDayVisit) => (visit.yes?.card?.shown ? { shown: visit.yes.card.shown, card: visit.agreement?.card_text ?? null, total: visit.agreement?.total_cents ?? null } : null);
+/** The bank's word was for a card, a sum or a hold that is another one by now, or that is held or paid already: it isn't sent, and the visit as it stands is all there is to show. */
+export class Elsewhere extends Error { constructor(readonly visit: crewDays.CrewDayVisit) { super(); } }
 /** The visit as it is now, where a refusal brings it along. */
 export const visitOf = (error: unknown) => (error as { data?: { booking?: crewDays.CrewDayVisit } } | null)?.data?.booking ?? null;
 /** What the server says of a tap's number, also in a refusal. */
