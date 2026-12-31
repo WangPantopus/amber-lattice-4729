@@ -31,7 +31,7 @@ import SeasonReminder from './SeasonReminder';
 import Thread from './Thread';
 import { calendarFile, keepClaim } from './visitExtras';
 import { useShown } from './newest';
-import { NotKnown, NotStarted, arrived, dropTap, endOf, endedTap, lostTap, noteTap, sending, travelling, tryOf, type SentTap } from './lostTap';
+import { CHANGED_HERE, NotKnown, NotStarted, arrived, dropTap, endOf, endedTap, lostTap, noteTap, personOf, sending, travelling, tryOf, visitOf, type SentTap } from './lostTap';
 import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, whenIn } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
@@ -102,6 +102,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     setDoubt({ tap: end === 'ended' ? endedTap(id, who, tap) : tap, text: tryOf(heard)?.text ?? (heard.onItsWay ? ON_ITS_WAY : null) });
     return false;
   }, [id, who, setDoubt]);
+  // Whose page this is. After somebody else signed in, in whatever tab, nothing goes out from here and nothing is asked.
+  const [person] = useState(() => personOf(who));
   // This page was left: what it has not sent yet isn't under way any more.
   const left = useRef(new AbortController());
   useEffect(() => { const page = new AbortController(); left.current = page; return () => page.abort(); }, []);
@@ -112,6 +114,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
    * that knows none, the visit itself has to tell. Answers with the tap it speaks of. `pressed`: somebody asks, so the payment company may be asked too.
    */
   const lookUp = useCallback(async (tap: SentTap, pressed: boolean): Promise<{ tap: SentTap; heard: Heard }> => {
+    // Another person by now: their sign-in asks nothing about this tap.
+    if (tap.raw === undefined && personOf(who) !== tap.session) return { tap, heard: { ...await crewDays.readVisit(id, who) } };
     // Under way in this very moment, here or in another tab: asking would close it. Once its line is over the visit is read again.
     if (await travelling(tap)) {
       if (!awaited.current.has(tap.id)) { awaited.current.add(tap.id); void arrived(tap).then(() => readAgain.current()); }
@@ -126,7 +130,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     const next = doubt.current?.tap.id === tap.id && lostTap(id, who)?.id === tap.id ? noteTap(booking, who, 'card-check', tap.about) : null;
     if (!next) return { tap, heard };
     setDoubt({ tap: next, text: null });
-    try { return { tap: next, heard: await sending(next, () => crewDays.checkCard(id, who, next.id)) }; } catch (error) {
+    try { return { tap: next, heard: await sending(next, () => lostTap(id, who)?.id === next.id, () => crewDays.checkCard(id, who, next.id)) }; } catch (error) {
       const became = tryOf(error);
       return { tap: next, heard: became ? { ...await crewDays.readVisit(id, who), try: became } : { booking } };
     }
@@ -226,9 +230,9 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     } catch (error) {
       if (error instanceof NotKnown || error instanceof NotStarted) throw error;
       // The yes was for terms that are gone, also after a refused card, or the earlier hold is being let go: the visit as it stands now.
-      const stale = ['CARD_DECLINED', 'QUOTE_CHANGED', 'REVIEW_PAYMENT', 'HOLD_CHANGING', 'HOLD_STAYS', 'NOT_EDITABLE'].includes(String(apiError(error).code));
+      const stale = ['CARD_DECLINED', 'QUOTE_CHANGED', 'REVIEW_PAYMENT', 'HOLD_CHANGING', 'HOLD_STAYS', 'NOT_EDITABLE', 'CHANGED'].includes(String(apiError(error).code));
       if (!cardAsked && !stale) throw error;
-      const now = await crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null);
+      const now = await asItStands(error);
       if (!cardAsked) {
         // A tap before this one paid it, and its answer never came.
         if (now?.status === 'paid') return { booking: now };
@@ -257,13 +261,18 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
    * it, the page says so in the place of every button that pays, looks it up at once, and this ends with `NotKnown`.
    */
   const tapped = async <T extends { booking: Visit; try?: crewDays.CrewDayTry; approve?: crewDays.CrewDayApprove | null }>(way: SentTap['way'], about: SentTap['about'], send: (tryId?: string, out?: () => void) => Promise<T>): Promise<T> => {
+    if (person !== null && personOf(who) !== person) throw new NotStarted(CHANGED_HERE);
     const before = lostTap(id, who);
     if (before) { setSheet(null); setDoubt({ tap: before, text: null }); throw new NotKnown(); }
     const tap = noteTap(visit, who, way, about);
     if (!tap) throw new NotStarted();
     const open = async (text: string | null = null) => { setBank(null); setSheet(null); setDoubt({ tap, text }); await look(tap); return new NotKnown(); };
+    // The answer came to somebody else's sign-in: it says nothing to them, and nothing is asked or written for it.
+    const notMine = () => { setBank(null); setSheet(null); setProblem('Your sign-in changed in this browser. Load this page again to see how your visit stands.'); return new NotKnown(); };
     let answer: T;
-    try { answer = await sending(tap, (out) => send(tap.numbered ? tap.id : undefined, out), way === 'card-check', left.current.signal); } catch (error) {
+    try { answer = await sending(tap, () => lostTap(id, who)?.id === tap.id, (out) => send(tap.numbered ? tap.id : undefined, out), way === 'card-check', left.current.signal); } catch (error) {
+      if (error instanceof NotStarted) { dropTap(id, tap); throw error; }
+      if (personOf(who) !== tap.session) throw notMine();
       if (who && ['off', 'ended', 'account'].includes(String(goneLink(error)?.why))) throw error;
       // The bank's own page ended without a yes, and no word of it went to us: its number is closed before anything else is offered.
       if (tap.numbered && error instanceof BankRefused) {
@@ -274,18 +283,21 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       }
       const became = tryOf(error);
       if (tap.numbered ? became?.id !== tap.id || !became.known : nobodyKnows(error)) throw await open(became?.text ?? (apiError(error).status === 503 ? apiError(error).message : null));
-      // A refusal carries no visit. The note goes together with the page as it stands now, or the old one would offer its button and its old terms again.
-      const now = await crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null);
+      // The note goes together with the page as it stands now, or the old one would offer its button and its old terms again. Most refusals carry no visit.
+      const now = await asItStands(error);
       if (now) { setVisit(now); if (now.yes?.card || !cardFor.yes) setCardFor(now); }
       if (now) endTap({ ...tap, ended: !tap.numbered }, { booking: now, ...(became ? { try: became } : {}), byPage: !tap.numbered }); else setDoubt({ tap: endedTap(id, who, tap), text: became?.text ?? null });
       throw error;
     }
+    if (personOf(who) !== tap.session) throw notMine();
     // The bank said yes and the payment isn't there yet: not a refusal.
     const unheard = tap.numbered ? answer.try?.id !== tap.id || !answer.try.known : way === 'card-check' && about === 'pay' && answer.booking.status === 'payment_failed';
     if (unheard) { setVisit(answer.booking); throw await open(answer.try?.text); }
     if (tap.numbered) endTap(tap, answer); else dropTap(id, tap);
     return answer;
   };
+  /** The visit as it is now: from the refusal itself, or read anew. Null where that fails. */
+  const asItStands = (error: unknown): Promise<Visit | null> => { const told = visitOf(error); return told ? Promise.resolve(told) : crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null); };
   /** The bank's own page, a step with a number of its own. */
   const atBank = (approve: crewDays.CrewDayApprove, about: SentTap['about']) => {
     const ask = (tryId?: string, out?: () => void) => approveWithBank(id, approve, who, tryId, out);
@@ -295,7 +307,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const notPaid = async (error: unknown) => {
     if (error instanceof NotKnown) return;
     if (error instanceof NotStarted) { setProblem(error.message); return; }
-    const now = await crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null);
+    const now = await asItStands(error);
     if (now) setVisit(now);
     if (now?.status === 'paid') { showStanding(); return; }
     // Refused: the page says so itself, with what is still due.
