@@ -18,10 +18,10 @@ import { dayOf, firstOf, listed, offeredWords, titleOf, endedAlone, mineOf, alon
 
 type Trade = listings.ListingTrade;
 
-/** The one to show of the trades about an item (newest first, as the server sends them). */
+/** The one to show of the trades about an item (newest first, as the server sends them): an agreed one, then an offer waiting for my answer. */
 export function cardTrade(trades: Trade[], listingId: string): Trade | null {
   const waiting = (side: Trade['side']) => trades.find((trade) => trade.status === 'proposed' && trade.side === side && (side === 'proposer' || trade.target_listing.id === listingId));
-  const open = trades.find((trade) => trade.status === 'accepted') ?? waiting('proposer') ?? waiting('owner');
+  const open = trades.find((trade) => trade.status === 'accepted') ?? waiting('owner') ?? waiting('proposer');
   if (open) return open;
   const last = trades[0];
   if (!last) return null;

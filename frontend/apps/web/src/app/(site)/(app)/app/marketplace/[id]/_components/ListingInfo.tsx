@@ -36,7 +36,7 @@ export default function ListingInfo({ listing, stands, children }: ListingInfoPr
     <>
       {/* Price & Title */}
       <div className="bg-app-surface rounded-xl border border-app-border p-6 mb-6">
-        <div className="flex max-[260px]:flex-wrap items-start justify-between gap-4 mb-3">
+        <div className="flex flex-wrap items-start justify-between gap-4 mb-3">
           <div>
             {listing.is_wanted ? (
               <div>
