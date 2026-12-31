@@ -17,7 +17,10 @@ AS $$
   SELECT count(*)::integer FROM public."CrewDayBooking" b JOIN public."CrewDay" d ON d.id = b.crew_day_id
     WHERE b.crew_day_id = p_day_id AND b.id IS DISTINCT FROM p_except
       AND b.status = ANY (ARRAY['booked', 'new_dates', 'on_the_way', 'done', 'paid', 'payment_failed'])
-      AND (d.confirmed_at IS NULL OR b.service_date IS NOT DISTINCT FROM d.service_date);
+      AND (d.confirmed_at IS NULL OR b.service_date IS NOT DISTINCT FROM d.service_date
+        -- A day that moved as a whole, or was called off, keeps the homes that went with it. Whoever had left before stays away.
+        OR ((d.proposed_dates IS NOT NULL OR d.pilot->'duty'->(d.service_date::text)->>'off_at' IS NOT NULL)
+          AND COALESCE(b.new_date_choice, b.proposal)->>'left_day' IS DISTINCT FROM 'true'));
 $$;
 REVOKE ALL ON FUNCTION public.crew_day_places_taken(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.crew_day_places_taken(uuid, uuid) TO service_role;

@@ -91,7 +91,7 @@ async function offerHome(day, given, proposal) {
     const { letting_go: asked } = booking.proposal || {};
     if (asked) kept.letting_go = { ...asked, lost: true };
     try {
-      moved = await bookings().transition(booking, ['booked', 'new_dates', 'on_the_way'], { status: 'new_dates', hold_attempts: (booking.hold_attempts || 0) + 1, proposal: { ...proposal, ...kept }, ...closed, new_date_choice: null, eta_start: null, eta_end: null,
+      moved = await bookings().transition(booking, ['booked', 'new_dates', 'on_the_way'], { status: 'new_dates', hold_attempts: (booking.hold_attempts || 0) + 1, proposal: { ...proposal, ...kept, left_day: require('./moved').left(booking) || undefined }, ...closed, new_date_choice: null, eta_start: null, eta_end: null,
         gate_ready_at: null, reminder_sent_at: null, route_position: null }, (q) => money.asRead(booking)(q.is('started_at', null)));
     } catch (err) {
       if (err.code === 'CHANGED' && attempt < 2) continue;
@@ -138,7 +138,7 @@ async function proposeDates(dayId, userId, body = {}) {
   await require('./oneRoute').mustBeFree(day, day.assigned_user_ids, { dates });
   // A home that has another date by its own wish isn't in this rain, nor in the pilot one that took the rain date. A day from before
   // may move again: its homes go with it from wherever the last rain put them.
-  const apart = (b) => b.service_date !== day.service_date && (bound || require('./askDate').movedByItself(b));
+  const apart = (b) => b.service_date !== day.service_date && (bound || require('./askDate').movedByItself(b) || require('./moved').left(b));
   const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => !apart(b) && ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at);
   if (!homes.length) throw new CrewDayError(409, 'NO_HOMES', 'No reserved home is waiting for this visit.');
   // One date for all of them: homes of this day that moved there before may have taken the time. With more dates each home reads which are left.
@@ -197,6 +197,7 @@ async function answerDate(bookingId, who, body = {}) {
   await require('./paidRoutes').mustNotBeStopped('picking');
   await require('./insured').mustStillReach(day, pick.date, proposal.dates.length > 1 ? 'Pick another of the dates, or cancel free.' : 'You can cancel free, or ask the crew for another date.');
   if (!await lengths.hasRoom(day, booking, pick)) throw new CrewDayError(409, 'TIME_TAKEN', `${rules.formatDay(pick.date)} just filled up. ${proposal.dates.length > 1 ? 'Pick another of the dates, or cancel free.' : 'You can cancel free, or ask the crew for another date.'}`, { field: 'choice' });
+  answer.left_day = require('./moved').leaves(booking, day, pick.date);
   // The pick is also the yes to hold the card for that date.
   // Other dates, another answer or out of time when the visit is read again: that is said, and not that a sum changed.
   const agreed = await require('./paymentYes').take('new_date', { booking, day, who, body, to: pick }).catch((err) => { if (err.now) mustAnswer(err.now, body); throw err; });
