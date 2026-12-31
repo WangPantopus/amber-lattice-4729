@@ -126,7 +126,7 @@ private fun StopReason.choice() = StopChoice(key, title, detail, icon)
 internal fun CrewDayMorningHome.stopChoices(): List<StopChoice> =
     onDay.stop.filter { it.beforeStart || started }.map { reason ->
         StopReason.entries.firstOrNull { it.key == reason.key }?.choice() ?: StopChoice(reason.key, reason.text)
-    }
+    }.filter { it.title.isNotBlank() }
 
 @Composable
 @Suppress("LongParameterList")

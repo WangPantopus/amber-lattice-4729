@@ -26,6 +26,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRowDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
+import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
@@ -66,11 +67,21 @@ class CrewDaysTabViewModel
     @Inject
     constructor(
         private val repository: CrewDayCrewRepository,
+        private val reports: CrewDayReports,
         kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayListDto>() {
         val businessId: String = kept.get<String>(BUSINESS_ID_KEY).orEmpty()
 
-        override suspend fun read(): NetworkResult<CrewDayListDto> = repository.list(businessId)
+        override suspend fun read(): NetworkResult<CrewDayListDto> {
+            val asked = reports.beforeReading()
+            return repository.list(businessId).also { read ->
+                when (read) {
+                    is NetworkResult.Success -> read.data.myStops?.let { reports.keepStops(businessId, it, asked) }
+                    // Refused: whether this person is still on the team is said by their own list alone.
+                    is NetworkResult.Failure -> if (read.error.code in REFUSED) reports.askStops(businessId)
+                }
+            }
+        }
 
         fun arrive() {
             viewModelScope.launch { refresh(quiet = false) }
@@ -109,6 +120,7 @@ class CrewDaysTabViewModel
             const val TEMPLATE = "template"
             const val BUSINESS_ID_KEY = "businessId"
             const val DECLINE = "decline"
+            private val REFUSED = setOf(403, 404)
         }
     }
 
