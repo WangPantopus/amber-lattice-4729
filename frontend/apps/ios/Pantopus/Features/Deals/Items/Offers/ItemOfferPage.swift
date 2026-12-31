@@ -293,6 +293,9 @@ struct ItemOfferButtons: View {
             taken
         } else if offer.status == "completed" {
             DealBottomBar(primary: message)
+        } else if let pass {
+            // Kept for somebody else, or off sale: the server offers no yes, so no other price either.
+            DealBottomBar(quiet: suggest ?? pass, last: suggest == nil ? nil : pass, why: isOnline ? nil : DealWords.offline)
         }
     }
 
@@ -307,13 +310,17 @@ struct ItemOfferButtons: View {
         }
     }
 
+    /// An offer for discussion, where the server has its form.
+    private var suggest: DealAct? {
+        guard let propose = offer.propose, propose.form != nil else { return nil }
+        return DealAct(title: propose.label, isEnabled: isOnline && model.busy == nil, identifier: "itemOffer.suggest") {
+            onSuggest(offer)
+        }
+    }
+
     /// Another price for the whole; not for something free, nor while the two discuss it.
     private var another: DealAct? {
-        if let propose = offer.propose, propose.form != nil {
-            return DealAct(title: propose.label, isEnabled: isOnline && model.busy == nil, identifier: "itemOffer.suggest") {
-                onSuggest(offer)
-            }
-        }
+        if let suggest { return suggest }
         guard offer.view.totalCents > 0, offer.talk?.isLive != true else { return nil }
         return DealAct(
             title: "Ask for another price",

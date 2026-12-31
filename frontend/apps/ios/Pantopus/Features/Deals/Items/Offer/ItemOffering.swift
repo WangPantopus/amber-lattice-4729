@@ -170,6 +170,7 @@ struct OffersOnItem: ViewModifier {
         return MyItemOfferSheet(
             title: listing.rawListing?.title ?? "",
             offer: offer,
+            isOnSale: listing.rawListing.map { $0.status == "active" } ?? true,
             zone: offer.view?.terms?.window?.zone ?? listing.rawListing?.item?.handoff?.zone,
             model: model,
             pay: listing.canPay ? DealAct(

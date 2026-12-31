@@ -357,6 +357,7 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
     // MARK: - Local data
 
     private var offers: [ListingOfferDTO] = []
+    private var keptFor: String?
     private(set) var listing: ListingDTO?
     private var loadedAtLeastOnce = false
     private var sort: ListingOffersSort = .highestOffer
@@ -429,6 +430,7 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
         case let (.success(detail), .success(items)):
             listing = detail
             offers = items
+            keptFor = await readKeptFor()
             loadedAtLeastOnce = true
             rebuild()
         case let (.failure(error), _), let (_, .failure(error)):
@@ -436,6 +438,14 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
                 state = .error(message: error.errorDescription ?? "Couldn't load offers.")
             }
         }
+    }
+
+    /// Asked only while the item is off sale with an offer still open: an agreed trade may be what keeps it.
+    private func readKeptFor() async -> String? {
+        let hasOpen = offers.contains { [.pending, .countered].contains(ListingOfferStatus.fromRaw($0.status)) }
+        guard hasOpen, listing?.status != "active" else { return nil }
+        let trades = await TradeRequests.list(listingId: listingId, api: api)
+        return trades?.first { $0.status == "accepted" }.map(TradeWords.first)
     }
 
     private func fetchListing() async -> Result<ListingDTO, APIError> {
@@ -478,7 +488,8 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
                 askingPrice: listing?.price,
                 isLeading: dto.id == leadingId,
                 now: nowSnapshot,
-                callbacks: callbacks(for: dto)
+                callbacks: callbacks(for: dto),
+                keptFor: keptFor
             )
             return Self.row(
                 offer: dto,
@@ -537,6 +548,8 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
         public let isLeading: Bool
         public let now: Date
         public let callbacks: RowCallbacks
+        /// The first name of who the item is kept for in an agreed trade: until that ends, an offer can only be declined.
+        public let keptFor: String?
 
         public init(
             index: Int,
@@ -544,7 +557,8 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
             askingPrice: Double?,
             isLeading: Bool,
             now: Date,
-            callbacks: RowCallbacks
+            callbacks: RowCallbacks,
+            keptFor: String? = nil
         ) {
             self.index = index
             self.total = total
@@ -552,6 +566,7 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
             self.isLeading = isLeading
             self.now = now
             self.callbacks = callbacks
+            self.keptFor = keptFor
         }
     }
 
@@ -853,6 +868,7 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
     ) -> RowModel {
         let status = ListingOfferStatus.fromRaw(offer.status)
         let footer = footerFor(status: status)
+        let isKept = context.keptFor != nil && (status == .pending || status == .countered)
         let buyerName = displayName(for: offer.buyer)
         let tone = ListingOffersAvatarTone.deterministic(for: offer.buyer?.id ?? offer.id)
         let amount = Self.formatPrice(offer.amount)
@@ -894,7 +910,9 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
             metaTail: metaTail(for: offer, index: context.index, total: context.total, now: context.now),
             note: offer.message?.isEmpty == false ? offer.message : nil,
             highlight: context.isLeading ? .leading : nil,
-            footer: footerActions(for: footer, callbacks: context.callbacks)
+            footer: isKept
+                ? keptFooter(for: context.keptFor ?? "", callbacks: context.callbacks)
+                : footerActions(for: footer, callbacks: context.callbacks)
         )
     }
 
@@ -1100,6 +1118,16 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
             .sorted { ($0.amount ?? 0) > ($1.amount ?? 0) }
             .first { ListingOfferStatus.fromRaw($0.status) == .pending }?
             .id
+    }
+
+    /// No yes and no other price while it is kept: only the no, and who has it.
+    private static func keptFooter(for name: String, callbacks: RowCallbacks) -> RowFooter {
+        var message = AttributedString("Kept for \(name). You can accept this if it goes back on sale.")
+        message.foregroundColor = Theme.Color.appTextSecondary
+        return RowFooter(
+            actions: [RowFooterAction(title: "Decline", icon: .x, variant: .ghost, handler: callbacks.onDecline)],
+            message: message
+        )
     }
 
     private static func footerActions(

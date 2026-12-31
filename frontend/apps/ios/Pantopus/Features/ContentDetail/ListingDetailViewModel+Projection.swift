@@ -250,7 +250,8 @@ extension ListingDetailViewModel {
     /// looked for. Their own offer that isn't over keeps its button.
     private static func insteadOfAnOffer(on listing: ListingDTO, myOffer: ListingOfferDTO?) -> ContentDetailDock? {
         let message = ContentDetailDockButton(label: "Message", icon: .send)
-        if listing.status == "pending_pickup" {
+        // Whoever has an offer of money waiting keeps the way to it, so that they can take it back.
+        if listing.status == "pending_pickup", myOffer == nil {
             return ContentDetailDock(
                 secondary: message,
                 primary: ContentDetailDockButton(label: "Pickup pending", icon: .clock, enabled: false)

@@ -349,7 +349,16 @@ public struct ListingDetailView: View {
                     .foregroundStyle(Theme.Color.error)
                     .accessibilityIdentifier("listingDetailWithdrawError")
             }
-            if countered { acceptCounterButton(amount: amount) }
+            if countered, viewModel.rawListing?.status == "active" {
+                acceptCounterButton(amount: amount)
+            } else if countered {
+                // Kept for somebody else, or off sale: a yes would be refused.
+                Text(MyItemOfferSheet.notNow)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("listingDetail.counterNotNow")
+            }
             Button {
                 Task { await withdraw() }
             } label: {
