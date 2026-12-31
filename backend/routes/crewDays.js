@@ -16,6 +16,7 @@ const { answer, asHousehold } = require('../services/crewDay/http');
 const days = require('../services/crewDay/days');
 const bookings = require('../services/crewDay/bookings');
 const reads = require('../services/crewDay/reads');
+const paymentYes = require('../services/crewDay/paymentYes');
 const tries = require('../services/crewDay/tries');
 const dayOf = require('../services/crewDay/dayOf');
 const money = require('../services/crewDay/money');
@@ -137,7 +138,7 @@ router.get('/visits/:id', answer('visit', async (req) => {
 router.post('/visits/:id/details', visit('details', (id, who, body) => bookings.details(id, who, body)));
 router.post('/visits/:id/share-address', visit('share_address', (id, who, body) => bookings.shareAddress(id, who, body)));
 // What the crew asked while it works out the price: a photo, the address, or a plain no.
-router.post('/visits/:id/ask-answer', visit('ask_answer', async (id, who, body) => { const { booking, day } = await own(id, who); const by = !body.id ? asks.answer : late.askOf(booking)?.id === body.id ? late.answerHome : askDate.askOf(booking)?.id === body.id ? askDate.answerHome : asks.answer; return by(booking, day, who, body); }));
+tap('ask-answer', 'ask_answer', async (id, who, body) => { const { booking, day } = await own(id, who); const by = !body.id ? asks.answer : late.askOf(booking)?.id === body.id ? late.answerHome : askDate.askOf(booking)?.id === body.id ? askDate.answerHome : asks.answer; return by(booking, day, who, body); });
 // Another day, asked by a home that has reserved. Its visit stays until both said yes.
 router.post('/visits/:id/ask-date', visit('ask_date', async (id, who, body) => { const { booking, day } = await own(id, who); return askDate.ask(booking, day, who, body); }));
 router.post('/visits/:id/ask-end', visit('ask_end', async (id, who, body) => { const { booking, day } = await own(id, who); return askDate.takeBack(booking, day, who, body); }));
@@ -157,11 +158,15 @@ router.post('/visits/:id/reserve', visit('reserve', (id, who, body) => bookings.
 tap('card', 'card', bookings.useCard);
 tap('pay', 'pay', bookings.payAgain);
 // After the household approved a hold with its bank: what Stripe says now.
-tap('card-check', 'card_check', async (id, who) => { const { booking } = await own(id, who); return rules.asking(booking) ? walkUp.checked(booking, who) : money.checkCard(id); });
+tap('card-check', 'card_check', async (id, who, said) => {
+  const { booking, day } = await own(id, who);
+  const now = await paymentYes.mustBeSame(booking, day, said?.shown);
+  return rules.asking(now) ? walkUp.checked(now, who) : money.checkCard(id, said?.shown === undefined ? null : now);
+});
 router.post('/visits/:id/leave', visit('leave', (id, who) => bookings.leave(id, who)));
 router.put('/visits/:id/access', visit('access', (id, who, body) => bookings.access(id, who, body)));
 router.post('/visits/:id/gate-ready', visit('gate_ready', (id, who) => dayOf.gateReady(id, who)));
-router.post('/visits/:id/new-date', visit('new_date', (id, who, body) => changes.answerDate(id, who, body)));
+tap('new-date', 'new_date', changes.answerDate);
 // Another open day of the same crew, with the home's own yes (services/crewDay/anotherDay.js). 409 while it is off.
 tap('instead', 'instead', async (id, who, body) => {
   const { booking, day } = await own(id, who);

@@ -93,6 +93,12 @@ There is no switch: once merged and released it is available, and it does nothin
    same number is done once, however often it comes. "Check again" asks what became of that very number
    (`POST /visits/:id/tries/:try_id/settle`), and one that never arrived is closed by the question. The button comes back only
    when that tap is over and nothing else is being asked: not after a time, not from silence (`services/crewDay/tries.js`).
+   The bank's own page belongs to one card: its word comes with the code of the card the app has read, and is refused when
+   the visit has another card, attempt or sum by then, before a bank is asked.
+   "Held" and "paid" are only said of a tap's own bill, never of one that another card has. And a charge begins only on the
+   visit that was meant: its card, sum and bill, with no card, hold or charge begun since.
+   A yes to a date is such a tap too, picked or named by the crew, since it can hold the card at once. A visit moves and
+   gives up the hold of its old date in one write, so a server that stops in between leaves none behind.
 
 ## What every app must do
 
