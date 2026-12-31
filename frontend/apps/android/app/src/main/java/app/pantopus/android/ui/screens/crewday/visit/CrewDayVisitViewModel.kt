@@ -126,6 +126,7 @@ class CrewDayVisitViewModel
             if (result is NetworkResult.Success) {
                 paidMeanwhile(result.data, note)
                 if (refusals == datesRefused && mayRefresh) _termsOld.value = false
+                if (result.data.isPaid) unsay(paid = true)
                 // Nothing was noted any more when this read began: another page of this visit has seen the end of it.
                 if (note == null && mayRefresh) _payNote.value = notes.of(id)
                 if (_payNote.value == null && cardTerms.follow(result.data, began)) clearProblem()
@@ -195,8 +196,7 @@ class CrewDayVisitViewModel
             val over = note.isOver(answer)
             val now = (answer as? NetworkResult.Success)?.data?.booking
             val free = over && (note.tryId == null || (now != null && (now.isPaid || note.ofMine(answer)?.again == true)))
-            // What only held while something else was open is over with it. A refusal of the card itself stays.
-            if (free && problem.value != null && problem.value == saidMeanwhile) clearProblem()
+            if (free) unsay(paid = now?.isPaid == true)
             when {
                 free -> notes.forget(id, note)
                 over && !note.known -> notes.known(id, note)
@@ -274,19 +274,29 @@ class CrewDayVisitViewModel
             if (now == null) refresh()
             if (now != null && _payNote.value == null) cardTerms.follow(now, cardTerms.reading())
             clearProblem()
-            note.ofMine(answer)?.let { if (it.outcome in WENT_THROUGH) finish(CHECKED, it.text) else sayOf(it, it.text) }
+            val mine = note.ofMine(answer)
+            when {
+                mine != null && mine.outcome in WENT_THROUGH -> finish(CHECKED, mine.text)
+                now?.isPaid != true -> sayOf(mine, mine?.text)
+            }
             return true
         }
 
-        /** The sentence about a tap that is over while something else of the visit is still open. */
-        private var saidMeanwhile: String? = null
+        /** What was last said about a tap, and whether it only holds while something else of the visit is still open. */
+        private var saidOfTap: Pair<String, Boolean>? = null
 
         private fun sayOf(
             tried: CrewDayTryDto?,
             text: String?,
         ) {
-            saidMeanwhile = text.takeIf { tried?.known == true && !tried.again }
+            saidOfTap = text?.let { it to (tried?.known == true && !tried.again) }
             say(text)
+        }
+
+        /** Beside a visit that is [paid] nothing says that a tap didn't go through. Else a refusal of the card itself stays. */
+        private fun unsay(paid: Boolean) {
+            val (text, meanwhile) = saidOfTap ?: return
+            if ((paid || meanwhile) && problem.value == text) clearProblem()
         }
 
         /** The last tap this page has noted. */
@@ -881,22 +891,32 @@ class CrewDayVisitViewModel
             kept[AT_BANK] = false
             val note = notes.of(id)?.takeIf { it.kind == CrewDayPayTap.Check.name }
             if (result == CrewDayCardResult.Done) {
-                if (note == null) step(CHECK) { repository.checkCard(id).visitAlone() } else viewModelScope.launch { approved(note) }
+                val numbers = visit?.numbers(CrewDayPayTap.Check) == true
+                if (note == null && !numbers) {
+                    step(CHECK) { repository.checkCard(id).visitAlone() }
+                } else {
+                    // Its number may be closed by now. The bank's yes goes out all the same, with a new one.
+                    viewModelScope.launch { approved(note ?: noted(CrewDayPayTap.Check)) }
+                }
                 return
             }
             note?.let(notes::landed)
             val said = (result as? CrewDayCardResult.Refused)?.message ?: "Your bank didn't approve this. Try another card."
-            say(said)
+            sayOf(null, said)
             viewModelScope.launch {
                 // Its word never goes out: the number is closed, so that a new tap may follow.
                 val closed = note?.tryId?.let { settled(note, repository.settleTry(id, it)) } == true
                 if (!closed) refresh()
-                if (visit?.isPaid != true) say(said)
+                if (visit?.isPaid != true) sayOf(null, said)
             }
         }
 
         /** The bank's page has closed with a yes. What that means for the visit only the server says, by this very number. */
-        private suspend fun approved(note: CrewDayPayNote?) {
+        private suspend fun approved(
+            note: CrewDayPayNote?,
+            /** A number that was closed before it arrived: the word goes once more. */
+            more: Boolean = true,
+        ) {
             if (note == null) return
             if (busy.value != null) {
                 notes.landed(note)
@@ -905,7 +925,10 @@ class CrewDayVisitViewModel
             }
             clearProblem()
             working(CHECK)
-            ended(CHECK, note, sending(note) { repository.checkCard(id, note.tryId) })
+            val answer = sending(note) { repository.checkCard(id, note.tryId) }
+            ended(CHECK, note, answer)
+            val stillAsks = _payNote.value == null && visit?.offersPaying == true
+            if (more && stillAsks && note.neverChecked(answer)) approved(noted(CrewDayPayTap.Check), more = false)
         }
 
         /** A sheet opened anew starts with a new card: one saved for an earlier try is not used without being shown. */
