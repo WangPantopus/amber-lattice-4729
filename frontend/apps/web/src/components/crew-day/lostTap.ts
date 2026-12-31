@@ -17,13 +17,17 @@ const KEY = 'pantopus.crew-day-tap.';
 /** A private link and an account can both open the same visit in one tab: each has a place of its own. */
 const place = (visitId: string, session: string) => `${KEY}${session === 'link' ? 'link' : 'account'}.${visitId}`;
 
-/** This browser couldn't write the tap down, so it never went out. */
-export class NotStarted extends Error { constructor() { super("This couldn't start, because your browser couldn't save it first. Nothing was sent."); } }
+/** The tap never went out: this browser couldn't write it down, or something else changed first. */
+export class NotStarted extends Error { constructor(message = "This couldn't start, because your browser couldn't save it first. Nothing was sent.") { super(message); } }
+/** Somebody signed in or out in this browser since the page was opened, or the note went: this page speaks for nobody any more. */
+export const CHANGED_HERE = "This couldn't start, because your sign-in changed in this browser. Nothing was sent. Load this page again.";
 /** The tap went out and nobody knows its end: the page says so itself, and there is nothing to add. */
 export class NotKnown extends Error {}
 
 /** Whose tap it is. The mark changes whenever somebody signs in or out in this browser. A private link belongs to nobody signed in. Throws where the browser keeps nothing. */
 const sessionOf = (who: crewDays.CrewDayHousehold) => (who ? 'link' : `account:${window.localStorage.getItem(AUTH_SESSION_CHANGE_KEY) ?? ''}`);
+/** The same, or null where the browser keeps nothing. */
+export const personOf = (who: crewDays.CrewDayHousehold) => { try { return sessionOf(who); } catch { return null; } };
 /** How the visit stands about its money, in the server's own terms. */
 const standing = (visit: crewDays.CrewDayVisit) => [visit.status, visit.state.title, ...visit.actions.map((action) => action.key).filter((key) => ['looks_good', 'fix_card', 'approve_extra'].includes(key))].join('|');
 
@@ -95,6 +99,8 @@ export function endedTap(visitId: string, who: crewDays.CrewDayHousehold, tap: S
   if (stands(visitId, tap)) write(visitId, who, ended);
   return ended;
 }
+/** The visit as it is now, where a refusal brings it along. */
+export const visitOf = (error: unknown) => (error as { data?: { booking?: crewDays.CrewDayVisit } } | null)?.data?.booking ?? null;
 /** What the server says of a tap's number, also in a refusal. */
 export const tryOf = (answer: unknown) => (answer as { try?: crewDays.CrewDayTry; data?: { try?: crewDays.CrewDayTry } } | null)?.try ?? (answer as { data?: { try?: crewDays.CrewDayTry } } | null)?.data?.try ?? null;
 
@@ -106,14 +112,15 @@ const locks = () => (typeof navigator !== 'undefined' && 'locks' in navigator ? 
 /**
  * Sends a tap that was written down, and marks it as under way until its answer is there or its line broke. `waits`: something comes before the request, such as the bank's own page;
  * `send` says with `out` that the request goes now. Whoever leaves the page before that (`left`) takes the mark along, for the bank's page may never end then: the note stays, and the
- * next reading asks about it.
+ * next reading asks about it. `mine`: that the note is still there and the same person signed in. It is looked at again right before anything goes out, however long that took.
  */
-export async function sending<T>(tap: SentTap, send: (out: () => void) => Promise<T>, waits = false, left?: AbortSignal): Promise<T> {
+export async function sending<T>(tap: SentTap, mine: () => boolean, send: (out: () => void) => Promise<T>, waits = false, left?: AbortSignal): Promise<T> {
   let isOut = !waits;
   let work: Promise<T> | null = null;
   let begun = () => {};
   const started = new Promise<void>((done) => { begun = done; });
-  const start = () => { work ??= send(() => { isOut = true; }); begun(); return work; };
+  const out = () => { if (!mine()) throw new NotStarted(CHANGED_HERE); isOut = true; };
+  const start = () => { work ??= mine() ? send(out) : Promise.reject(new NotStarted(CHANGED_HERE)); begun(); return work; };
   const gone = new Promise<void>((done) => {
     const leave = () => { if (!isOut) done(); };
     if (left?.aborted) leave(); else left?.addEventListener('abort', leave, { once: true });
