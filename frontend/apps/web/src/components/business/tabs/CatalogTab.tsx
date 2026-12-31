@@ -186,7 +186,7 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
           <LanePicker registers={posConnections !== null} onPick={(lane) => setImporting({ lane, resume: null })} />
         </section>
       )}
-      {commerce?.ordering_enabled && !ordering && (canStock || canEdit) && <OldCounts businessId={businessId} items={items} waits={commerce.auto_accept_prepaid === true && commerce.prepaid_enabled === true} />}
+      {commerce?.ordering_enabled && !ordering && (canStock || canEdit) && <OldCounts businessId={businessId} items={items} canEdit={canEdit} waits={commerce.auto_accept_prepaid === true && commerce.prepaid_enabled === true} />}
       {importOn && !ordering && registers.length > 0 && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-app bg-surface px-4 py-3 text-sm" data-testid="pos-summary">
           <span className="min-w-0 text-app">

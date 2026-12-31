@@ -13,7 +13,7 @@ import { setCatalogItemStatus } from '../shared/useBusinessCatalog';
 import { useSellingLocations } from '../shared/SoldAt';
 import { onlyAt } from '../shared/placeNames';
 import OptionStock from './OptionStock';
-import StockSwitch, { SyncedPill } from '../shared/StockSwitch';
+import StockSwitch, { SizeLine, SyncedPill } from '../shared/StockSwitch';
 import BulkBar from './BulkBar';
 import ItemShare from './ItemShare';
 import { canBeBatch } from './batchTimes';
@@ -217,6 +217,7 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
                     </div>
                     {item.batch && <div className={`text-xs ${item.batch.state === 'open' ? 'text-app-strong' : 'text-app-muted'}`} data-testid={`batch-line-${item.id}`}>
                       <span className="block">Batch: {item.batch.pickup_line}</span><span className="block">{item.batch.state === 'off' ? 'Orders stopped' : item.batch.order_line}</span></div>}
+                    <SizeLine item={item} />
                     {!picking && !archived.shown && stock && item.is_orderable && (!item.batch || item.batch.state === 'open') && <OptionStock businessId={businessId} item={item} />}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">

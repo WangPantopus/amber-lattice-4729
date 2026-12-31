@@ -65,7 +65,8 @@ export function useStockSwitch(businessId: string) {
     put({ in_stock: inStock });
     try {
       const answer = await api.storefrontOrders.setItemStock(businessId, item.id, { in_stock: inStock });
-      put({ in_stock: answer.item.in_stock, track_inventory: answer.item.track_inventory, stock_quantity: answer.item.stock_quantity });
+      // Its sizes too: the switch can end their count, or give back the ones that were marked.
+      put({ in_stock: answer.item.in_stock, track_inventory: answer.item.track_inventory, stock_quantity: answer.item.stock_quantity, modifiers: answer.item.modifiers, option_counts: answer.item.option_counts });
       toast.success(inStock ? `${item.name} is back in stock.` : `${item.name} is marked sold out everywhere.`);
     } catch (error) {
       put({ in_stock: !inStock });

@@ -2,8 +2,9 @@ import { useCallback, useId, useRef } from 'react';
 import type { CatalogCategory } from '@pantopus/api';
 import Field from './Field';
 import PriceField from './PriceField';
-import { CATALOG_KINDS, kindLabel, ORDERED_KINDS, type CatalogItemForm } from './catalogItemForm';
+import { CATALOG_KINDS, countedGroup, kindLabel, ORDERED_KINDS, type CatalogItemForm } from './catalogItemForm';
 import ItemOptions from './ItemOptions';
+import SizeCounts from './SizeCounts';
 import ItemPhoto from './ItemPhoto';
 import CategoryPicker from './CategoryPicker';
 import SoldAt from './SoldAt';
@@ -62,10 +63,11 @@ export default function CatalogItemFields({ businessId, form, onChange, categori
           {form.is_orderable && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field label="Minutes to make" value={form.prep_minutes} onChange={(v) => onChange({ prep_minutes: v })} placeholder="Your usual time" inputMode="numeric" maxLength={3} />
-              <Field label="How many are left" value={form.stock} onChange={(v) => onChange({ stock: v })} placeholder="Not counted" inputMode="numeric" maxLength={6} hint="Empty means you don’t count them." />
+              {!countedGroup(form) && <Field label="How many are left" value={form.stock} onChange={(v) => onChange({ stock: v })} placeholder="Not counted" inputMode="numeric" maxLength={6} hint="Empty means you don’t count them." />}
             </div>
           )}
-          {form.is_orderable && <ItemOptions groups={form.modifiers} onChange={(modifiers) => onChange({ modifiers })} />}
+          {form.is_orderable && <SizeCounts form={form} onChange={onChange} />}
+          {form.is_orderable && <ItemOptions groups={form.modifiers} onChange={(modifiers) => onChange({ modifiers })} counted={countedGroup(form)?.id ?? null} />}
         </fieldset>
       )}
       <SoldAt businessId={businessId} kind={form.kind} value={form.sold_at} onChange={setSoldAt} />

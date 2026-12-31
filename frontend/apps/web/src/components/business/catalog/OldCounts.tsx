@@ -1,11 +1,13 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import type { CatalogItem } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { catalogKey } from '../shared/useBusinessCatalog';
+import { SizeLine } from '../shared/StockSwitch';
 import type { ItemRow } from './ItemList';
 
 // Shown at once; the rest with a tap.
@@ -25,9 +27,11 @@ const dayText = (at: string) => {
  * What was counted by hand over a week ago, and at a shop that accepts by itself what nobody has dated: "Still right", or the number there is now. Nothing where every count is fresh. A register's count isn't here:
  * that one is the register's to renew.
  */
-export default function OldCounts({ businessId, items, waits }: {
+export default function OldCounts({ businessId, items, waits, canEdit = false }: {
   businessId: string;
   items: ItemRow[];
+  /** May open an item: where its sizes are counted one by one, that is where their numbers are changed. */
+  canEdit?: boolean;
   /** The shop accepts card orders by itself, and not one with an old count. */
   waits: boolean;
 }) {
@@ -52,7 +56,7 @@ export default function OldCounts({ businessId, items, waits }: {
     try {
       const { item: saved } = await api.storefrontOrders.setItemStock(businessId, item.id, { in_stock: count > 0, stock_quantity: count, seen_quantity: item.stock_quantity as number });
       queryClient.setQueryData<CatalogItem[]>(catalogKey(businessId), (now) => now?.map((row) => (row.id === item.id
-        ? { ...row, in_stock: saved.in_stock, track_inventory: saved.track_inventory, stock_quantity: saved.stock_quantity, old_count: undefined, count_undated: undefined } as ItemRow : row)));
+        ? { ...row, in_stock: saved.in_stock, track_inventory: saved.track_inventory, stock_quantity: saved.stock_quantity, option_counts: saved.option_counts, old_count: undefined, count_undated: undefined } as ItemRow : row)));
       setTyped(({ [item.id]: _gone, ...rest }) => rest);
       if (!quiet) toast.success(count === 0 ? `${item.name} is marked sold out.` : count === item.stock_quantity ? `${item.name}: ${count}, still right.` : `${item.name}: ${count} now.`);
       return true;
@@ -97,11 +101,16 @@ export default function OldCounts({ businessId, items, waits }: {
               <div className="min-w-0 flex-1 basis-40">
                 <p className="truncate text-sm font-semibold text-app">{item.name}</p>
                 <p className="text-xs text-app-secondary">{item.stock_quantity} left{at ? ` · counted ${dayText(at)}` : ' · not confirmed yet'}</p>
+                <SizeLine item={item} />
               </div>
               <form className="flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); if (count !== null) void keep(item, count); }}>
-                <input type="number" inputMode="numeric" min={0} max={MOST} step={1} aria-label={`How many of ${item.name} you have`} value={typed[item.id] ?? String(item.stock_quantity)}
-                  onChange={(event) => setTyped((now) => ({ ...now, [item.id]: event.target.value }))} onFocus={(event) => event.currentTarget.select()} disabled={saving.has(item.id)}
-                  className="h-11 w-20 rounded-lg border border-app-strong bg-surface px-3 text-sm text-app focus:border-violet-500 focus:ring-2 focus:ring-violet-500" />
+                {/* Counted by size, one number for all of them says nothing: they are still right, or changed in the item. */}
+                {item.option_counts ? (canEdit && <Link href={`/app/business/${businessId}/catalog/${item.id}/edit`} aria-label={`Change the counts of ${item.name}`}
+                  className="inline-flex min-h-11 items-center text-sm font-semibold text-violet-700 hover:underline">Change</Link>) : (
+                  <input type="number" inputMode="numeric" min={0} max={MOST} step={1} aria-label={`How many of ${item.name} you have`} value={typed[item.id] ?? String(item.stock_quantity)}
+                    onChange={(event) => setTyped((now) => ({ ...now, [item.id]: event.target.value }))} onFocus={(event) => event.currentTarget.select()} disabled={saving.has(item.id)}
+                    className="h-11 w-20 rounded-lg border border-app-strong bg-surface px-3 text-sm text-app focus:border-violet-500 focus:ring-2 focus:ring-violet-500" />
+                )}
                 <button type="submit" disabled={count === null || saving.has(item.id)}
                   className="min-h-11 min-w-28 rounded-lg border border-violet-300 bg-surface px-3 text-sm font-semibold text-violet-700 hover:bg-violet-100 disabled:opacity-60">
                   {saving.has(item.id) ? 'Saving…' : count === 0 ? 'Sold out' : same || count === null ? 'Still right' : `Save ${count}`}
