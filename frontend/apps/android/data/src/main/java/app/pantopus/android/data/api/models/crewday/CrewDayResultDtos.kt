@@ -178,6 +178,8 @@ data class CrewDayStatementHomeDto(
     val id: String = "",
     val label: String = "",
     val state: String? = null,
+    /** Set for a home now on another date: it is in none of this day's estimates. */
+    @Json(name = "moved_text") val movedText: String? = null,
     @Json(name = "basis_text") val basisText: String? = null,
     @Json(name = "paid_cents") val paidCents: Int? = null,
     @Json(name = "refunded_cents") val refundedCents: Int = 0,

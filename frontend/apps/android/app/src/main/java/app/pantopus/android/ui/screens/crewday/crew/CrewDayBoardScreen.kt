@@ -267,7 +267,10 @@ private fun BoardFirst(
         )
     }
     if (day.can.confirmEarly) {
-        CrewDayButton("Confirm with ${homes(day.committed)}", { onSheet(CrewDayBoardSheet.Confirm) }, Modifier.testTag("crewDay.confirm"))
+        // The server's words count only the homes that are sure; an older server says none, and every taken spot counts.
+        val words = day.confirmWith?.button ?: "Confirm with ${homes(day.committed)}"
+        CrewDayButton(words, { onSheet(CrewDayBoardSheet.Confirm) }, Modifier.testTag("crewDay.confirm"))
+        day.confirmWith?.fixingText?.let { CrewDayQuiet(it) }
     }
     day.rain?.let { rain ->
         CrewDayCard(title = "Answers to the new dates") {
@@ -314,6 +317,7 @@ internal fun HomeRow(
             val line = home.state.line.orEmpty()
             CrewDayQuiet(listOfNotNull(home.details, price?.takeUnless { it in line }).filter(String::isNotBlank).joinToString(", "))
             if (line.isNotEmpty()) Text(line, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
+            home.movedText?.takeUnless { it == home.state.label }?.let { CrewDayQuiet(it) }
             home.aboutText?.let { about -> home.minutes?.let { CrewDayQuiet("$about, $it minutes") } }
             Row(modifier = Modifier.padding(top = Spacing.s1), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 CrewDayChip(home.state.label, home.state.tone)
@@ -498,6 +502,7 @@ private fun Money(
         )
         // Each rate in the server's words: who pays the card's fee goes with it.
         money.rates.filter { it.text.isNotBlank() }.forEach { Text(it.text, style = PantopusTextStyle.small, color = ink) }
+        money.moved?.text?.let { Text(it, style = PantopusTextStyle.small, color = ink) }
         HorizontalDivider(color = ink.copy(alpha = FADED))
         if (real.any { it.second > 0 }) {
             CrewDayRows(

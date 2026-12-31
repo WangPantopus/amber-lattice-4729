@@ -49,7 +49,7 @@ internal fun CrewDayBoardSheets(
     when (sheet) {
         null -> Unit
         CrewDayBoardSheet.Share -> CrewDayShareSheet(day, onPreview = { actions.onOpenInvitation(day.code) }, onClose)
-        CrewDayBoardSheet.Confirm -> ConfirmSheet(day, busy, problem, viewModel::confirm, onClose)
+        CrewDayBoardSheet.Confirm -> ConfirmSheet(day, busy, problem, { viewModel.confirm(day.confirmWith?.homes) }, onClose)
         CrewDayBoardSheet.Move ->
             CrewDaySheet(
                 "Move for rain",
@@ -125,7 +125,9 @@ private fun ConfirmSheet(
     onConfirm: () -> Unit,
     onClose: () -> Unit,
 ) {
-    CrewDaySheet("Go ahead with ${homes(day.committed)}?", onClose, "crewDay.confirmSheet") {
+    // Refused because the homes changed, the sheet stays and reads the new count; with none sure there is nothing to confirm.
+    val title = day.confirmWith?.title ?: if (day.can.confirmEarly) "Go ahead with ${homes(day.committed)}?" else "Not yet"
+    CrewDaySheet(title, onClose, "crewDay.confirmSheet") {
         Text(
             "Every home keeps the price it agreed to, and hears now that the day is on. It stays on even if one cancels. " +
                 "New homes can still join.",
@@ -133,13 +135,16 @@ private fun ConfirmSheet(
             color = PantopusColors.appTextStrong,
         )
         day.money?.let { CrewDayRows(listOf(CrewDayRowText("Projected for you", crewDollars(it.projectedNetCents), strong = true))) }
+        day.confirmWith?.fixingText?.let { CrewDayQuiet(it) }
         CrewDayProblem(problem)
-        CrewDayButton(
-            "Confirm the day",
-            onConfirm,
-            Modifier.testTag("crewDay.confirm.button"),
-            busy = busy == CrewDayBoardViewModel.CONFIRM,
-        )
+        if (day.can.confirmEarly) {
+            CrewDayButton(
+                "Confirm the day",
+                onConfirm,
+                Modifier.testTag("crewDay.confirm.button"),
+                busy = busy == CrewDayBoardViewModel.CONFIRM,
+            )
+        }
         CrewDayButton("Keep waiting", onClose, style = CrewDayButtonStyle.Secondary)
     }
 }
