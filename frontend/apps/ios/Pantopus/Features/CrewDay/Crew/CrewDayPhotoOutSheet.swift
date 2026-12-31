@@ -47,15 +47,19 @@ struct CrewDayPhotoOutSheet: View {
             if isOnly {
                 CrewDayField(label: "It's the report's only photo. Add one that takes its place.", isGroup: true) {
                     CrewDayPhotoPicker(tray: tray, label: "Add a photo")
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("crewDay.photoOut.photos")
                 }
             }
             CrewDayQuietLine(icon: .info, text: "Pantopus keeps it. You and the home can read that a photo was taken out.")
         } dock: {
             CrewDayProblemNote(text: model.problem ?? (pressed ? missing : nil))
             PrimaryButton(title: "Take it out", isLoading: model.busy == "photo_out", isEnabled: !tray.isBusy) { await takeOut() }
-                .accessibilityIdentifier("crewDay.step.send")
+                .accessibilityIdentifier("crewDay.photoOut.take")
         }
         .environment(\.mainButtonKind, .business)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("crewDay.photoOut")
     }
 
     private func takeOut() async {
