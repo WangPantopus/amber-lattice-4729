@@ -411,15 +411,19 @@ async function payoutRefused(businessId, payoutId) {
   const title = 'Your bank didn\'t accept a payout';
   const body = 'Open Pantopus to see what to do.';
   const link = `/app/businesses/${businessId}/dashboard?tab=payments`;
-  const told = [];
-  for (const userId of people) {
-    // eslint-disable-next-line no-await-in-loop -- a few people
-    const made = await notificationService.createNotification({ userId, type: 'payout_failed', title, body, icon: '❌', link, metadata: { business_id: businessId }, context: 'personal', idempotencyKey: `payout-failed:${payoutId}:${userId}`, orThrow: true });
-    if (made) told.push(userId);
-  }
   // The plain email: the one for Crew Days has their name over it.
   const html = `<p>${title}. ${body}</p><p><a href="${rules.webUrl(link)}">Open Pantopus</a></p>`;
-  if (told.length) queueEmail(async () => { for (const to of await addressesOf(told)) await emailService.sendEmail({ to, subject: title, html, text: `${title}. ${body} ${rules.webUrl(link)}` }); }); // eslint-disable-line no-await-in-loop
+  const text = `${title}. ${body} ${rules.webUrl(link)}`;
+  /* eslint-disable no-await-in-loop -- a few people */
+  for (const userId of people) {
+    const key = `payout-failed:${payoutId}:${userId}`;
+    await notificationService.createNotification({ userId, type: 'payout_failed', title, body, icon: '❌', link, metadata: { business_id: businessId, letter: 'due' }, context: 'personal', idempotencyKey: key, orThrow: true });
+    // The notice itself keeps whether its letter went, and one message alone can take it: so a message that comes again sends the letters still due, and none twice.
+    const taken = await supabaseAdmin.from('Notification').update({ metadata: { business_id: businessId, letter: 'sent' } }).eq('user_id', userId).eq('idempotency_key', key).eq('metadata->>letter', 'due').select('id');
+    if (taken.error) throw store.unavailable('payout_refused_letter', taken.error);
+    if (taken.data.length) queueEmail(async () => { for (const to of await addressesOf([userId])) await emailService.sendEmail({ to, subject: title, html, text }); });
+  }
+  /* eslint-enable no-await-in-loop */
 }
 /** Nothing was charged: the household approves the payment anew, and the crew reads that it waits. */
 async function paymentWaits(day, booking, gone) {
