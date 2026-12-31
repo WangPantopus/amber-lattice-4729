@@ -1,6 +1,6 @@
 # Trades: requests and answers
 
-For the website, iPhone and Android. The server part is being built to this page; until it is merged, no address here answers as written.
+For the website, iPhone and Android. The server part is being built to this page; until it is merged, no address here answers as written. The map's own search (`/listings/in-bounds`) doesn't say whether an item is open to trades.
 Every address is under `/api` and needs a signed-in person. Fields are in `snake_case`, times in ISO 8601 (UTC).
 
 ## An item
@@ -66,8 +66,9 @@ Any address below that changes a trade answers `{ "trade": trade }` in this form
 | `take_back_swapped` | the same with `{ "answer": "take_back" }` | Takes back my own yes |
 | `review` | `POST /transaction-reviews` | After both yeses, once for each trade |
 
+- `accept` is missing while something in the offer isn't on sale. `decline` is still there.
 - `POST /listings/:id/trades` takes `{ "offeredListingIds": ["…"], "message": "…", "cashSupplement": 20 }`. At least one item, the message up to 500
-  characters and optional, the money 0 or more and optional.
+  characters and optional, the money 0 or more and optional. The same offer sent twice is one offer.
 - After my first yes, `can` has `take_back_swapped`; `say_swapped` is gone, and a second yes from me changes nothing and answers the trade as it is.
 - When the other one said yes and I haven't, `can` has `say_swapped` and `say_not_yet`. That is the screen "Did you two swap?".
 - The review takes `context: "listing_trade"`, `trade_id`, `reviewed_id` (`other_person.id`), `rating` from 1 to 5, and as optional `comment`,
@@ -85,7 +86,7 @@ Any address below that changes a trade answers `{ "trade": trade }` in this form
 | 400 | `OWN_ITEM` | This is your own item. |
 | 403 | `NOT_YOURS` | This trade is between two other people. |
 | 403 | none | This action isn't available for this listing. (One of the two has blocked the other. It never says who. Calling off still works.) |
-| 404 | none | Trade not found |
+| 404 | none | Trade not found, or: Listing not found |
 | 409 | `NOT_ON_SALE` | This item isn't on sale right now. |
 | 409 | `TRADE_CLOSED` | This trade was already answered or has ended. |
 | 409 | `OFFER_ENDED` | This offer ended after 7 days without an answer. |
