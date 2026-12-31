@@ -538,7 +538,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   // Reported meanwhile: that nothing is charged is what the page says then, and the payment waits for the report.
   const doubtful = uncertain && !settled && visit.problem?.status !== 'open';
   // It takes the place of the server's own words, which may still ask for the payment. Once its end is known, those stand again, with a word why there is no button.
-  const blocked = payWaits !== null || actions.some(waits);
+  const blocked = payWaits !== null || actions.some(waits) || dateAsk?.state === 'offered';
   const held = doubtful && !unsure?.tap.ended && (unsure?.tap.raw === undefined || blocked);
   const heldBack = doubtful && unsure?.tap.ended && blocked ? unsure : null;
   const bankAsks = bank !== null && !unsure && visit.problem?.status !== 'open';
