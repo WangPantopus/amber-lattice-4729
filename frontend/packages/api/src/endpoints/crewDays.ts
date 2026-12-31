@@ -36,6 +36,8 @@ export interface CrewDayOffer {
   service_date: string; window_start: string; window_end: string; date_text: string; window_text: string;
   booking_closes_at: string; booking_closes_text: string;
   commitment: 'guaranteed' | 'conditional'; confirmed: boolean; min_homes: number | null; decide_by: string | null; decide_by_text: string | null;
+  /** The minimum is counted in cards that hold, so enough homes alone don't decide it yet. Left out by an older server. */
+  decided_by_cards?: boolean;
   included: string[]; excluded: string[]; outside_only: boolean; prep_note: string | null; reply_hours: number; tax_included: boolean;
   price_from: CrewDayOption | null; price_options: CrewDayOption[]; add_ons: CrewDayOption[];
   /** The date the crew would offer if it rains. Each home still chooses it or cancels free. */
