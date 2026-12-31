@@ -25,6 +25,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayGrowDto
+import app.pantopus.android.data.api.models.crewday.CrewDayGuestRatingsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHearAgainBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveBody
@@ -547,6 +548,11 @@ interface CrewDayCrewApi {
     suspend fun seasons(
         @Path("businessId") businessId: String,
     ): CrewDaySeasonsDto
+
+    @GET("api/crew-days/business/{businessId}/guest-ratings")
+    suspend fun guestRatings(
+        @Path("businessId") businessId: String,
+    ): CrewDayGuestRatingsDto
 
     @GET("api/crew-days/{id}/result")
     suspend fun result(

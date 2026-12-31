@@ -238,9 +238,7 @@ struct CrewDayPageView: View {
         let state = day.card.state
         return VStack(spacing: Spacing.s3) {
             CrewDayStateCard(tone: state.tone, title: state.title, words: state.body) {
-                if state.key == "forming", let needed = day.offer.minHomes, needed > 0 {
-                    CrewDayProgress(committed: min(day.card.committed, needed), needed: needed)
-                }
+                CrewDayProgress(day.card, minHomes: day.offer.minHomes)
             }
             if model.sheet == nil, model.problemAt == nil,
                model.problemKey != CrewDayWalkUps.key { CrewDayProblemNote(text: model.problem) }
