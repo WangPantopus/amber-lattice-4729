@@ -123,11 +123,6 @@ final class CrewDayFormModel {
         if isGap { draft.hasOtherWork = true }
     }
 
-    /// Guaranteed visits around the jobs a day already has: one home is enough, and nobody waits for a group.
-    var isGap: Bool {
-        start == .remaining
-    }
-
     var list: CrewDayListDTO? {
         phase.value
     }
