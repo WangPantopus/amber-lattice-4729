@@ -170,7 +170,15 @@ function fitInto(freeMinutes, crew) {
   return TIERS.filter((tier) => { const needs = occupied(crew.tiers?.[tier], crew.between); return needs !== null && needs <= freeMinutes; });
 }
 
+/** Which answers a package of this crew takes, for each question it still asks: { stories: [1], … }. */
+const takesFor = (service, tier, crew) => Object.fromEntries(Object.entries(SCOPES[service] || {}).filter(([key]) => !settledBy(service, key, crew)).map(([key, one]) => [key, one.values.filter((value) => suits(one, value, tier, crew))]));
+/** What the crew can do itself makes a question needless: then any of its answers, else null. */
+function settledBy(service, key, crew) {
+  const one = SCOPES[service]?.[key];
+  return one?.crew && one.needs === undefined && can(crew || {}, one.crew) ? one.values : null;
+}
+
 /** The answers an ordinary home gives to a question: what a crew's smallest package is for. */
 const usual = (service, key) => SCOPES[service]?.[key]?.fits.standard || [];
 
-module.exports = { usual, TIERS, UNSURE, PREPARED, questions, isAnswer, words, together, assess, estimated, fitInto };
+module.exports = { takesFor, settledBy, usual, TIERS, UNSURE, PREPARED, questions, isAnswer, words, together, assess, estimated, fitInto };

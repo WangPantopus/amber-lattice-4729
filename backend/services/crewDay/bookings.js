@@ -24,6 +24,7 @@ const rules = require('./rules');
 const store = require('./store');
 const guests = require('./guests');
 const lengths = require('./lengths');
+const packages = require('./packages');
 const cards = require('./cards');
 const money = require('./money');
 const notices = require('./notices');
@@ -155,7 +156,9 @@ async function quote(code, body = {}, user = null) {
   // One of the signed-in person's own homes is known by its id: its point never leaves the server.
   const own = body.home_id && user ? (await store.myHomes(user.id, { pricing: true })).find((h) => String(h.id) === String(body.home_id)) : null;
   const point = own?.point || pointOf(body);
-  const price = priceFor(day, body.option_id, body.add_on_ids || []);
+  const { fit, ...chosen } = packages.chosen(day, body, { half: true });
+  if (fit && !fit.option_id) return { in_area: rules.inArea(day, point), price_cents: null, tax_cents: 0, needs_look: false, line_items: [], message: null, fit };
+  const price = priceFor(day, chosen.option_id, body.add_on_ids || []);
   const reaches = rules.inArea(day, point);
   const line = own?.line || text(body.address_line, 120) || 'this address';
   return {
@@ -164,6 +167,7 @@ async function quote(code, body = {}, user = null) {
     tax_cents: price.tax_cents,
     needs_look: price.needs_look,
     line_items: price.line_items,
+    ...(fit ? { fit } : {}),
     message: reaches ? (price.needs_look ? `The crew sets this price itself, within ${day.reply_hours} hours. No card needed to ask.` : null) : outOfArea(day, line),
   };
 }
@@ -199,7 +203,7 @@ async function detailsFrom(day, body, userId, sameHome = false) {
   const price = priceFor(day, body.option_id, body.add_on_ids || []);
   // Sharing the address for a price is the household's own choice, for the address it is made for: another one starts closed.
   const sharing = body.share_address === undefined && sameHome ? {} : { proposal: sharedAddress(body.share_address === true) };
-  return { ...(sameHome ? {} : await homeFrom(day, body, userId)), ...sharing, option_id: price.option_id, add_on_ids: price.add_on_ids, line_items: price.line_items,
+  return { ...(sameHome ? {} : await homeFrom(day, body, userId)), ...sharing, option_id: price.option_id, add_on_ids: price.add_on_ids, line_items: packages.withScope(price.line_items, body.scope),
     request_note: text(body.note, 500) };
 }
 
@@ -248,10 +252,10 @@ async function placeFor(given, booking, { spotOpened = false, hasPlace = false }
   if (!fits && !walking) return { status: 'waitlisted', price_cents: null, tax_cents: 0, reply_due_at: null, quote_expires_at: null };
   const price = priceFor(day, booking.option_id, booking.add_on_ids);
   if (price.needs_look) {
-    return { status: 'price_pending', price_cents: null, tax_cents: 0, line_items: price.line_items, quote_expires_at: null, quote_scope: null,
+    return { status: 'price_pending', price_cents: null, tax_cents: 0, line_items: packages.keep(booking, price.line_items), quote_expires_at: null, quote_scope: null,
       reply_due_at: answerBy(day, day.reply_hours), reply_late_at: null };
   }
-  return { status: 'price_offered', price_cents: price.price_cents, tax_cents: price.tax_cents, line_items: price.line_items, reply_due_at: null,
+  return { status: 'price_offered', price_cents: price.price_cents, tax_cents: price.tax_cents, line_items: packages.keep(booking, price.line_items), reply_due_at: null,
     quote_scope: null, quote_no: (booking.quote_no || 0) + 1, quote_expires_at: walking ? walkUp().priceUntil(day) : answerBy(day, spotOpened ? WAITLIST_ANSWER_HOURS : 24 * rules.HORIZON_DAYS) };
 }
 
@@ -309,8 +313,9 @@ const codeAnswer = (booking) => ({ code_sent: { booking_id: booking.id, email: b
  * account it waits for the code sent to the email address; until then nobody sees it.
  * Answers { booking } or { code_sent }.
  */
-async function start(code, user, body = {}) {
+async function start(code, user, sent = {}) {
   const day = await liveDayByCode(code);
+  const body = packages.chosen(day, sent);
   const requestId = typeof body.client_request_id === 'string' ? body.client_request_id.trim() : '';
   if (requestId.length < 8 || requestId.length > 100) throw invalid('Reload the page and try again.', 'client_request_id');
   const message = text(body.message, 1000);
@@ -460,8 +465,9 @@ async function applyDetails(day, booking, who, details) {
 }
 
 /** POST /bookings/:id/details: what a home needs, added to a question or corrected before it reserves. Priced again. */
-async function details(bookingId, who, body = {}) {
+async function details(bookingId, who, sent = {}) {
   const { booking, day } = await householdBooking(bookingId, who);
+  const body = packages.chosen(day, sent, { before: packages.scopeOf(booking) });
   if (!['question', 'waitlisted', ...rules.ASKING].includes(booking.status)) {
     throw new CrewDayError(409, 'NOT_EDITABLE', 'Your visit is reserved. Message the crew to change what it includes.');
   }
@@ -518,7 +524,7 @@ async function sendQuote(bookingId, userId, body = {}) {
   const asked = (booking.line_items || []).filter((item) => item.kind !== 'quote' || item.asked);
   const quoted = await transition(booking, rules.ASKING, {
     status: 'price_offered', price_cents: total, tax_cents: rules.taxInside(total, day.tax_rate_bp), quote_scope: scope, quote_no: booking.quote_no + 1,
-    line_items: [{ kind: 'quote', id: 'quote', label: detailsLabel({ line_items: asked }).slice(0, 200), price_cents: total, ...(minutes ? { minutes } : {}) }],
+    line_items: [{ kind: 'quote', id: 'quote', label: detailsLabel({ line_items: asked }).slice(0, 200), price_cents: total, ...(minutes ? { minutes } : {}), ...(packages.scopeOf(booking) ? { scope: packages.scopeOf(booking) } : {}) }],
     quote_expires_at: answerBy(day, 72), reply_due_at: null, reply_late_at: null, crew_read_at: nowIso(), proposal: asks.ended(booking),
   }, (q) => q.eq('quote_no', booking.quote_no));
   await store.addEvent({ day, booking: quoted, actorUserId: userId, actorRole: 'crew', kind: 'quote_sent', visibleTo: 'both',
@@ -559,6 +565,7 @@ async function reserve(bookingId, who, body = {}) {
   if (Number(body.quote_no) !== booking.quote_no || Number(body.total_cents) !== booking.price_cents) {
     throw new CrewDayError(409, 'QUOTE_CHANGED', 'The price changed. Check it and reserve again.');
   }
+  await packages.mustStillStand(booking, day, who);
   if (body.consent !== true) throw invalid('Tick the box to agree to the hold and the charge.', 'consent');
   // An app made before this was asked sends nothing, and nothing is kept as said.
   if (body.may_arrange === false) throw invalid('Tick this to go on, or ask the owner to book.', 'may_arrange');
