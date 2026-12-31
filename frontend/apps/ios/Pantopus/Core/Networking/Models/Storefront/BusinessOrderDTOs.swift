@@ -359,6 +359,17 @@ public struct CatalogItemStockBody: Encodable, Sendable, Hashable {
     public let inStock: Bool
     /// Only this size or extra; nil is the whole item.
     public let option: Option?
+    /// How many there are, typed in or said to be still right; nil leaves the count.
+    public var stockQuantity: Int?
+    /// The number they saw: the server refuses (409 `COUNT_CHANGED`) when something was sold since.
+    public var seenQuantity: Int?
+
+    public init(inStock: Bool, option: Option? = nil, stockQuantity: Int? = nil, seenQuantity: Int? = nil) {
+        self.inStock = inStock
+        self.option = option
+        self.stockQuantity = stockQuantity
+        self.seenQuantity = seenQuantity
+    }
 
     public struct Option: Encodable, Sendable, Hashable {
         public let groupId: String
@@ -373,5 +384,7 @@ public struct CatalogItemStockBody: Encodable, Sendable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case option
         case inStock = "in_stock"
+        case stockQuantity = "stock_quantity"
+        case seenQuantity = "seen_quantity"
     }
 }
