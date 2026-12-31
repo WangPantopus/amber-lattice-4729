@@ -151,10 +151,13 @@ private fun Writing(
     val unchecked by viewModel.check.photos.collectAsStateWithLifecycle()
     val unread by viewModel.check.unread.collectAsStateWithLifecycle()
     val missing = missing(report, reading, unchecked.size)
+    val skipped by viewModel.skipped.collectAsStateWithLifecycle()
     Column(modifier = Modifier.fillMaxSize()) {
         CrewDayColumn(modifier = Modifier.weight(1f)) {
             Where(report)
-            if (!online) {
+            if (skipped) {
+                Skipped(online)
+            } else if (!online) {
                 CrewDayStateCard(
                     "warn",
                     "No signal. You can still finish",
@@ -173,13 +176,17 @@ private fun Writing(
             if (report.agreed.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                     CrewDayHeading("What was done?", style = smallBold)
-                    report.agreed.forEach { line ->
-                        CrewDayChoice(line in report.ticked, { viewModel.tick(line) }, line, multiple = true)
+                    val words by viewModel.words.collectAsStateWithLifecycle()
+                    report.agreed.forEachIndexed { at, line ->
+                        val shown = words.takeIf { it.size == report.agreed.size }?.get(at) ?: line
+                        CrewDayChoice(line in report.ticked, { viewModel.tick(line) }, shown, multiple = true)
                     }
                 }
             }
+            val more by viewModel.more.collectAsStateWithLifecycle()
+            more.forEach { CrewDayQuiet(it) }
             CrewDayField(
-                label = if (report.agreed.isEmpty()) "Note for the household" else "Note for the household (optional)",
+                label = if (report.agreed.isEmpty()) "Say what you did" else "Note for the household (optional)",
                 value = report.note,
                 onValue = viewModel::write,
                 placeholder = "Back left downspout was slow. It drains now.",
@@ -204,6 +211,20 @@ private fun Writing(
         }
     }
 }
+
+private fun wayInFirst(online: Boolean): String =
+    (if (online) "Say that there is a way in first." else "When you have a signal again, say that there is a way in first.") +
+        " Then your report can go."
+
+/** Said where it is written, so that nobody is surprised by the refusal. */
+@Composable
+private fun Skipped(online: Boolean) =
+    CrewDayStateCard(
+        "warn",
+        "You marked this home as skipped",
+        wayInFirst(online),
+        Modifier.testTag("crewDay.report.skipped"),
+    )
 
 @Composable
 private fun Where(report: CrewDayReport) =
@@ -242,6 +263,7 @@ private fun Waiting(
     viewModel: CrewDayReportViewModel,
 ) = CrewDayColumn(stands = "${report.stage}$sending") {
     val unsure = report.posted.isNotEmpty()
+    val skipped by viewModel.skipped.collectAsStateWithLifecycle()
     Where(report)
     if (sending) {
         CrewDayStateCard("info", "Sending your report", "Keep the app open if you can. If it stops, it goes on by itself.")
@@ -250,10 +272,11 @@ private fun Waiting(
             "warn",
             if (unsure) "We don't know yet if it arrived" else "Saved on this phone. Not sent yet",
             (if (unsure) "No answer came back. If it did arrive, it isn't sent twice. " else "The household hasn't received it. ") +
-                if (online) {
-                    "We couldn't get through, and keep trying."
-                } else {
-                    "It goes by itself once you're online, also if you close the app."
+                when {
+                    skipped -> wayInFirst(online)
+                    report.problem != null -> report.problem
+                    online -> "We couldn't get through, and keep trying."
+                    else -> "It goes by itself once you're online, also if you close the app."
                 },
             icon = PantopusIcon.Smartphone,
         ) {
@@ -316,7 +339,7 @@ private fun ColumnScope.InThisReport(
         CrewDayRows(
             listOfNotNull(
                 report.photos.maxOfOrNull { it.takenAt }?.let { CrewDayRowText("Last photo added", clock(it)) },
-                CrewDayRowText("Received by Pantopus", if (report.posted.isEmpty()) "Not yet" else "Not known yet"),
+                CrewDayRowText("Received by Pantopus", if (report.posted.isEmpty() && !report.tried) "Not yet" else "Not known yet"),
             ),
         )
     }

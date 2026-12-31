@@ -37,6 +37,9 @@ struct BusinessOrdersChip: View {
                         .scaledFont(13.5, weight: .semibold)
                 }
             }
+            // "Now 447" stays on one line: the row scrolls, or the bar below takes it.
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(isOn ? Theme.Color.appTextInverse : Theme.Color.appTextSecondary)
             .padding(.horizontal, Spacing.s3)
             .frame(minHeight: 36)

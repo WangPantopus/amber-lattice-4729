@@ -181,6 +181,8 @@ final class StorefrontCheckoutModel {
             closedChoseSchedule = false
             isScheduling = false
         }
+        // The other place has hours of its own.
+        if bag?.owesTime == true, takesSchedule { (isScheduling, timeLost) = (true, "Choose your pickup time again.") }
         changed()
     }
 

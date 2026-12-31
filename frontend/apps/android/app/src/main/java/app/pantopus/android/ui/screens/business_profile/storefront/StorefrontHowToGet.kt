@@ -166,7 +166,7 @@ internal fun StorefrontHowToGet(
         ) {
             HowRow(PantopusIcon.Store, "Pickup, free", listOf(whenOf(item, commerce, prep, later, first), address.orEmpty()))
             HorizontalDivider(color = palette.borderSubtle)
-            HowRow(PantopusIcon.Clock, aheadWords(commerce, later), listOf(cancelWords(shop)))
+            HowRow(PantopusIcon.Clock, aheadWords(commerce, later), listOf(cancelWords(shop, item)))
         }
     }
 }
@@ -231,8 +231,11 @@ private fun aheadWords(
     commerce.minScheduleLeadMinutes?.takeIf { later }?.let { "To choose a time, order at least ${noticeWords(it)} before it" }
         ?: "Changed your mind?"
 
-private fun cancelWords(shop: StorefrontShop): String =
-    if (shop.commerce.acceptsAtOnce == true) {
+private fun cancelWords(
+    shop: StorefrontShop,
+    item: StorefrontItem,
+): String =
+    if (shop.commerce.acceptsAtOnce == true && !item.looksFirst) {
         "${shop.name} accepts card orders right away, so you can't cancel after you pay."
     } else {
         "Cancel free until ${shop.name} accepts."
