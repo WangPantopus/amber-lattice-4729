@@ -219,7 +219,7 @@ private fun Form(
     Until(ui, viewModel::until)
     Column(modifier = Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Words(ui.firstLine, commercePalette.text, weight = FontWeight.SemiBold)
-        Words("One notice. Nothing is ordered by itself.", commercePalette.textSecondary)
+        Words("One notice each time. Nothing is ordered by itself.", commercePalette.textSecondary)
     }
     Refusal(ui, viewModel::tryAgain)
     CommerceButton(
@@ -362,6 +362,7 @@ private fun Five(
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Words(one.shopName ?: "a shop", commercePalette.accent, weight = FontWeight.SemiBold)
+                    one.what?.let { Words(it, commercePalette.text) }
                     Words(one.line, commercePalette.textSecondary)
                 }
                 PantopusIconImage(

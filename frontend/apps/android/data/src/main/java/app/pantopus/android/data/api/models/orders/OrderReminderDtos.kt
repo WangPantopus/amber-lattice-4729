@@ -43,8 +43,9 @@ data class OrderReminderDto(
     /** The words to show. */
     val line: String,
     @Json(name = "next_line") val nextLine: String,
-    /** In the person's own list only. */
+    /** In the person's own list only: the shop, and what that order was ("Country loaf and 2 more"). */
     @Json(name = "shop_name") val shopName: String? = null,
+    val what: String? = null,
 ) {
     val isPaused: Boolean get() = state == "paused"
 }
