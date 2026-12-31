@@ -85,8 +85,8 @@ internal fun tradeDay(iso: String?): String =
     iso?.let { runCatching { OffsetDateTime.parse(it).atZoneSameInstant(ZoneId.systemDefault()).format(DAY) }.getOrNull() }.orEmpty()
 
 /**
- * The one to show of the trades about an item (newest first, as the server sends them): the standing one, else what is
- * finished, else what this person still has to hear about.
+ * The one to show of the trades about an item (newest first, as the server sends them): the standing one, else an offer
+ * waiting for this person's answer, else their own waiting offer, else what is finished or still to be heard about.
  */
 internal fun cardTrade(
     trades: List<TradeDto>,
@@ -95,7 +95,7 @@ internal fun cardTrade(
     fun waiting(side: String) =
         trades.firstOrNull { it.status == TradeStatus.PROPOSED && it.side == side && (side == PROPOSER || it.target.id == listingId) }
 
-    val open = trades.firstOrNull { it.status == TradeStatus.ACCEPTED } ?: waiting(PROPOSER) ?: waiting(OWNER)
+    val open = trades.firstOrNull { it.status == TradeStatus.ACCEPTED } ?: waiting(OWNER) ?: waiting(PROPOSER)
     return open ?: trades.firstOrNull()?.takeIf { it.status == TradeStatus.COMPLETED || it.isStillToHear() }
 }
 
