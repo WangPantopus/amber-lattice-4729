@@ -184,6 +184,8 @@ struct CrewDayCaseSheet: View {
             identifier: "crewDay.case.date"
         )
         .onChange(of: date) { _, _ in keepToDay() }
+        // Why a day or time was refused no longer holds once another one is picked.
+        .onChange(of: [date, from, until]) { _, _ in model.problem = nil }
         CrewDayBeside(spacing: Spacing.s3, alignment: .top) {
             CrewDayTimeBox(label: "From", time: $from)
             CrewDayTimeBox(label: "Until", time: $until)

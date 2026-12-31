@@ -35,6 +35,8 @@ data class StorefrontItem(
     val prepMinutes: Int? = null,
     /** The shop counted it by hand a while ago, and it may have run out since. */
     val stockUnsure: Boolean = false,
+    /** Where orders are accepted right away, one with this waits for the shop. */
+    val looksFirst: Boolean = false,
     /** Its pickup window and last moment to order, where it is offered as a batch. */
     val batch: ItemBatchDto? = null,
     /** What it costs brought, and when it can come first; null unless the shop brings it. */
@@ -168,6 +170,7 @@ data class StorefrontItem(
             onlyAt = onlyAt,
             prepMinutes = dto.prepMinutes,
             stockUnsure = dto.stockUnsure == true,
+            looksFirst = dto.looksFirst == true,
             batch = dto.batch,
             delivery = dto.delivery,
         )

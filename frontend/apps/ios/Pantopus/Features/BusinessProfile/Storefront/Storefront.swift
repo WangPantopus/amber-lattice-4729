@@ -20,6 +20,8 @@ struct StorefrontItem: Hashable, Identifiable {
     let lowStock: Bool
     /// Counted by hand a while ago: it may have run out since.
     var stockUnsure = false
+    /// Where orders are accepted right away, one with this waits for the shop.
+    var looksFirst = false
     var prepMinutes: Int?
     private(set) var options: [StorefrontModifierGroupDTO]
     /// The locations it is sold at; nil is every one.
@@ -113,6 +115,7 @@ extension StorefrontItem {
             inStock: fields?.inStock ?? true,
             lowStock: fields?.lowStock ?? false,
             stockUnsure: fields?.stockUnsure ?? false,
+            looksFirst: fields?.looksFirst ?? false,
             prepMinutes: fields?.prepMinutes,
             options: fields?.modifiers.filter { !$0.options.isEmpty } ?? [],
             soldAt: fields?.soldAt,
