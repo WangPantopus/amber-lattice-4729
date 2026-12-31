@@ -8,9 +8,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -222,14 +225,16 @@ private fun Answers(
             .fillMaxWidth()
             .background(PantopusColors.appSurface)
             .navigationBarsPadding()
-            .padding(horizontal = Spacing.s5, vertical = Spacing.s3),
+            .padding(horizontal = Spacing.s5, vertical = Spacing.s3)
+            // Both answers are as tall as the taller one, at the largest text too.
+            .height(IntrinsicSize.Min),
     horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
 ) {
     if (trade.may("decline")) {
         CareButton(
             "Decline",
             onAsk,
-            Modifier.weight(1f).testTag("trade.decline"),
+            Modifier.weight(1f).fillMaxHeight().testTag("trade.decline"),
             kind = CareButtonKind.Outlined,
             enabled = !busy,
         )
@@ -238,7 +243,7 @@ private fun Answers(
         CareButton(
             "Accept trade",
             { viewModel.accept(trade) },
-            Modifier.weight(1f).testTag("trade.accept"),
+            Modifier.weight(1f).fillMaxHeight().testTag("trade.accept"),
             kind = CareButtonKind.Filled,
             enabled = trade.may("accept"),
             busy = busy,
