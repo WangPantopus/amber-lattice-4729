@@ -35,7 +35,7 @@ const SHOWN = 200;
 // Never an address, a note or a name: they aren't needed here, so they aren't read.
 const HOME = 'id, crew_day_id, status, quote_accepted_at, price_cents, refunded_cents, paid_at, invoice_id, extra, case:proposal->case, day:crew_day_id(business_user_id)';
 // What a visit says of its holds, before its money is taken.
-const HOLDING = 'id, crew_day_id, status, hold_state, service_date, started_at, price_cents, invoice_id, hold_expires_at, hold_claimed_at, charge_claimed_at, extra, letting_go:proposal->letting_go, day:crew_day_id(business_user_id)';
+const HOLDING = 'id, crew_day_id, status, hold_state, service_date, started_at, price_cents, invoice_id, hold_expires_at, hold_claimed_at, charge_claimed_at, extra, letting_go:proposal->letting_go, late_holds:proposal->late_holds, day:crew_day_id(business_user_id)';
 // As long as money.js lets somebody ask or charge a card.
 const CLAIM_MS = 15 * 60 * 1000;
 const BEFORE_PAID = ['booked', 'new_dates', 'on_the_way', 'done'];
@@ -75,7 +75,7 @@ async function ours() {
   // Before the payments: a hold is written down before its visit says that it is placed, so one that is placed meanwhile is never taken for a missing one.
   const holding = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(HOLDING)
     // Every visit that isn't paid yet. A lost hold is asked about until its bank has answered, whatever became of its visit.
-    .or(`status.in.(${BEFORE_PAID.join(',')}),proposal->letting_go->lost.not.is.null`), 'check_holds');
+    .or(`status.in.(${BEFORE_PAID.join(',')}),proposal->letting_go->lost.not.is.null,proposal->late_holds.not.is.null`), 'check_holds');
   const closed = new Set((await byIds(holding.flatMap((b) => [b.invoice_id, ...rules.extraHolds(b).map((h) => h.invoice_id)]), 'BusinessInvoice', 'id, status', 'id', 'check_hold_invoices')).filter((i) => i.status === 'void').map((i) => String(i.id)));
   const [dated, undated, paidHomes, visitInvoices] = await Promise.all([
     clock.everyRow(() => ofCrewDays().not('captured_at', 'is', null), 'check_payments'),
@@ -316,7 +316,10 @@ async function openNow(now = Date.now()) {
   const byBank = (whole?.data.found || []).filter((one) => one.what.startsWith('bank_') && (OPEN.includes(one.state) || words.has(one.mark)))
     .map((one) => ({ ...one, late: false, text: one.text || 'Only the bank\'s record shows this.', seen_at: whole.created_at }));
   const fromBank = byBank.filter((one) => !words.has(one.mark));
-  return { seen, last, open: onceEach([...seen.uncompared, ...seen.unexplained, ...fromBank]), settled: [...seen.settled, ...byBank.filter((one) => words.has(one.mark)).map((one) => ({ ...one, state: 'settled', settled: words.get(one.mark) }))] };
+  // A hold that only has to go is known to our own record too, by the same key: what the bank said of it is a sentence and nothing else, so its last word stands there, with its time.
+  const said = new Map((whole?.data.found || []).filter((one) => one.what === 'hold_late' && one.text).map((one) => [one.key, one]));
+  const lastWord = (one) => { const word = one.what === 'hold_late' ? said.get(one.key) : null; return word && word.cents === one.cents && word.text !== one.text ? { ...one, text: word.text, seen_at: whole.created_at } : one; };
+  return { seen, last, open: onceEach([...seen.uncompared, ...seen.unexplained.map(lastWord), ...fromBank]), settled: [...seen.settled, ...byBank.filter((one) => words.has(one.mark)).map((one) => ({ ...one, state: 'settled', settled: words.get(one.mark) }))] };
 }
 /** Why there is no whole check to rely on, or null. */
 function notWhole(last, now) {

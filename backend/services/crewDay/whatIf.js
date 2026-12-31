@@ -21,6 +21,13 @@ const VISITS = [0, 150, 250, 350];
 const EXAMPLE = { price_cents: 20000, tax_rate_bp: 880, stops: 4, routes_for_a_failed_one: 4 };
 const MONTH_DAYS = 30;
 const COMPANY = ['contribution_cents', 'households', 'introduced', 'own'];
+/** What the page asks staff for, in its words. `money`: typed in dollars, sent in whole cents. All four are of the same month. */
+const FIELDS = [
+  { key: 'contribution_cents', label: 'What the company has left in a month', hint: 'After its direct costs, with the paid visits of that month in it.', money: true },
+  { key: 'households', label: 'Paying households', hint: 'At least one.', money: false },
+  { key: 'introduced', label: 'Paid visits from homes Pantopus introduced', hint: 'In that month. 0 when there were none.', money: false },
+  { key: 'own', label: 'Paid visits from crews\' own customers', hint: 'In that month. 0 when there were none.', money: false },
+];
 const NOT_A_FORECAST = 'A scenario, not a forecast. Nobody has shown that so many homes want this, or that crews have the time.';
 
 const m = (cents) => `${cents < 0 ? '-' : ''}${rules.formatReceipt(Math.abs(Math.round(cents)))}`;
@@ -52,7 +59,7 @@ function whatIf({ rates, card_fee_cents: card, config, company = null }) {
   });
   const without = company && company.contribution_cents - company.introduced * spare - company.own * own;
   return {
-    changes_nothing: true, text: NOT_A_FORECAST,
+    changes_nothing: true, text: NOT_A_FORECAST, company_fields: FIELDS,
     example: { price_cents: EXAMPLE.price_cents, tax_cents: charge.cents - EXAMPLE.price_cents, total_cents: charge.cents, stops: EXAMPLE.stops, text: `One visit of ${m(EXAMPLE.price_cents)} and ${m(charge.cents - EXAMPLE.price_cents)} tax, ${EXAMPLE.stops} on a route, and one route that didn't run for every ${EXAMPLE.routes_for_a_failed_one} that did.` },
     spare: { cents: spare, text: `${m(spare)} from a place that is free on a route that runs anyway` }, shared: { cents: shared, text: `${m(shared)} once it bears its part of the route` }, own: { cents: own, text: `${m(own)} from a visit of a crew's own customer` },
     scenarios,

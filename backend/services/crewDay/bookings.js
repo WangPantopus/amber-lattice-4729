@@ -99,9 +99,9 @@ async function committedCount(dayId) {
 async function transition(booking, from, given, also = (q) => q) {
   // Whoever writes `proposal` anew takes along what its bank is still asked about, and never writes over a hold that got lost since the visit was read.
   const marks = given.proposal === undefined ? {} : money.marksOf(booking);
-  const fields = Object.keys(marks).length ? { ...given, proposal: { ...marks, ...given.proposal } } : given;
+  const { fields, still, wrote } = require('./tries').fenced(booking.id, Object.keys(marks).length ? { ...given, proposal: { ...marks, ...given.proposal } } : given);
   const guard = given.proposal === undefined || marks.letting_go ? also : (q) => also(q).is('proposal->letting_go', null);
-  const { data, error } = await guard(supabaseAdmin.from('CrewDayBooking').update({ ...fields, updated_at: nowIso() }).eq('id', booking.id).in('status', from))
+  const { data, error } = await still(guard(supabaseAdmin.from('CrewDayBooking').update({ ...fields, updated_at: nowIso() }).eq('id', booking.id).in('status', from)))
     .select('*').maybeSingle();
   if (error) {
     if (/CREW_DAY_FULL/.test(error.message)) throw new CrewDayError(409, 'DAY_FULL', 'This Crew Day filled up while you were reserving.');
@@ -116,6 +116,7 @@ async function transition(booking, from, given, also = (q) => q) {
     throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't save that. Please try again.");
   }
   if (!data) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
+  wrote(data);
   return data;
 }
 
@@ -396,9 +397,11 @@ async function addTo(day, live, who, details, message) {
   return booking;
 }
 
+// Whoever's answer to the code got lost has a visit, and its link in their email. One sentence for every id, known or not, so that nobody learns from it whether there is one.
+const AFTER_CODE = 'No request waits for this code. If your code went through before, your visit is there: open the link in our email. If not, start your request again.';
 async function unverified(bookingId) {
   const booking = await loadBooking(bookingId);
-  if (!booking || booking.status !== 'unverified' || !booking.contact_email) throw new CrewDayError(404, 'NOT_FOUND', 'Start your request again.');
+  if (!booking || booking.status !== 'unverified' || !booking.contact_email) throw new CrewDayError(404, 'NOT_FOUND', AFTER_CODE);
   const day = await store.getDay(booking.crew_day_id);
   if (!day || !rules.LIVE_DAY_STATUSES.includes(day.status)) throw dayNotFound();
   return { booking, day };
@@ -696,7 +699,9 @@ async function offerSpots(dayId) {
     const { data: waiting, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', day.id).eq('status', 'waitlisted')
       .order('created_at').order('id').limit(rules.CAPACITY.max + passed.size);
     if (error) throw store.unavailable('waitlist', error);
-    const next = waiting.find((b) => !passed.has(b.id));
+    // Whoever staff put first, for a reason on record, comes before those that waited longer (./line.js).
+    const first = await require('./line').firstOnes(day.id);
+    const next = [...first, ...waiting].find((b) => !passed.has(b.id));
     if (!next) return offered;
     const { data: asking, error: askingError } = await supabaseAdmin.from('CrewDayBooking').select('id').eq('crew_day_id', day.id).in('status', rules.ASKING);
     if (askingError) throw store.unavailable('waitlist_asking', askingError);
@@ -706,7 +711,10 @@ async function offerSpots(dayId) {
       const placed = await transition(next, ['waitlisted'], await placeFor(day, next, { spotOpened: true }));
       offered += placed.status === 'waitlisted' ? 0 : 1;
       if (placed.status === 'waitlisted') passed.add(next.id);
-      else await afterPlaced(day, placed, { spotOpened: true });
+      else {
+        await afterPlaced(day, placed, { spotOpened: true });
+        if (first.some((b) => b.id === next.id)) await require('./line').used(day, placed);
+      }
     } catch (err) {
       // Somebody else asked it, or it just changed: looked at again. Any other fault is its own, and the next in line has its turn.
       if (err.code !== 'CHANGED') { passed.add(next.id); logger.warn('crewDay.waitlist_home_skipped', { bookingId: next.id, error: err.message }); }

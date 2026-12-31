@@ -22,7 +22,7 @@ const LOST = 'hold_lost';
 // The home gave another card, and its bank took its time to end the earlier hold: the home confirms the new card before it is asked.
 const CONFIRM = 'card_confirm';
 /** Somebody at Pantopus was told of it: its bank has taken the money, or hasn't answered for a while. */
-const lookedInto = (b) => Boolean(b?.proposal?.letting_go?.told_at);
+const lookedInto = (b) => Boolean(b?.proposal?.letting_go) && require('./lostHolds').remembered(b.proposal).some((one) => one.told_at);
 const WHY = { ended: 'hold_ended', lower: 'price_lowered', changed: 'total_changed' };
 const m = (cents) => rules.formatReceipt(cents);
 
