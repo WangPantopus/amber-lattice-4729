@@ -336,7 +336,7 @@ class ListingOffersViewModel
                             tint = RowChip.Tint.Status(status.chipVariant),
                         ),
                     )
-                val kept = status == ListingOfferStatus.Pending && keptFor != null
+                val kept = keptFor != null && (status == ListingOfferStatus.Pending || status == ListingOfferStatus.Countered)
                 if (kept) {
                     val tint = RowChip.Tint.Status(StatusChipVariant.Info)
                     chips.add(RowChip(text = "Kept for $keptFor", icon = PantopusIcon.Lock, tint = tint))
@@ -798,7 +798,8 @@ class ListingOffersViewModel
                         index = index,
                         total = total,
                         askingPrice = listingSnapshot?.price,
-                        isLeading = dto.id == leadingId,
+                        // No offer leads while the item is somebody's already.
+                        isLeading = dto.id == leadingId && keptFor == null,
                         now = now,
                         callbacks = callbacksFor(dto),
                         onSale = listingSnapshot?.takesAYes != false,

@@ -56,21 +56,24 @@ class TradeListRoutes(
     val onSeeItem: () -> Unit,
 )
 
-/** The trades about one item, for its offers list: how many there are, who one keeps it for, and their cards. */
+/** The trades about one item, for its offers list. */
 internal class TradeList(
+    /** How many are offered for it. */
     val count: Int,
+    /** Who an agreed trade keeps it for, whether they asked for it or get it for something of theirs. */
     val keptFor: String?,
-    val cards: @Composable () -> Unit,
+    /** The cards of those offered for it; null when there are none. */
+    val cards: (@Composable () -> Unit)?,
 )
 
-/** What an offers list draws for trades; null when there is nothing to draw. */
+/** What an offers list draws for trades. */
 @Composable
 internal fun rememberTradeList(
     listingId: String,
     routes: TradeListRoutes,
     viewModel: ListingTradesViewModel = hiltViewModel(),
     onSaid: (String) -> Unit,
-): TradeList? {
+): TradeList {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     var question by remember { mutableStateOf<TradeQuestion?>(null) }
     LaunchedEffect(listingId) { viewModel.load(listingId) }
@@ -84,8 +87,10 @@ internal fun rememberTradeList(
     val mine = ui.trades.filter { it.side == OWNER && it.target.id == listingId }
     val kept = mine.firstOrNull { it.status == TradeStatus.ACCEPTED }
     val waiting = mine.filter { it.status == TradeStatus.PROPOSED }
-    if (kept == null && waiting.isEmpty()) return null
-    return TradeList(waiting.size + if (kept == null) 0 else 1, kept?.first) {
+    // Mine may also be what I give in a trade I offered: it is kept just the same.
+    val keptFor = ui.trades.firstOrNull { it.status == TradeStatus.ACCEPTED }?.first
+    if (kept == null && waiting.isEmpty()) return TradeList(0, keptFor, null)
+    return TradeList(waiting.size + if (kept == null) 0 else 1, keptFor) {
         Column(
             modifier = Modifier.fillMaxWidth().testTag("trade.list"),
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),

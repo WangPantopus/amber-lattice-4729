@@ -103,7 +103,7 @@ fun OfferInboxScreen(
             if (inbox == null) {
                 InboxWaiting(ui, viewModel::retry)
             } else {
-                InboxList(inbox, pick, routes, hasTrades = trades != null)
+                InboxList(inbox, pick, routes, hasTrades = trades?.cards != null)
                 trades?.cards?.invoke()
                 // After the yes (31B) what comes next stands right here.
                 taken?.let { AfterYes(it, viewModel, routes) }

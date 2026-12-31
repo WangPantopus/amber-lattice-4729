@@ -115,7 +115,7 @@ fun ListingOffersScreen(
         ListOfRowsScreen(
             title = "Listing offers",
             // With a trade to show, the list is not empty, though no money is offered.
-            state = if (trades != null && state is ListOfRowsUiState.Empty) ListOfRowsUiState.Loaded(emptyList(), false) else state,
+            state = if (trades?.cards != null && state is ListOfRowsUiState.Empty) ListOfRowsUiState.Loaded(emptyList(), false) else state,
             tail = trades?.cards,
             onRefresh = { viewModel.refresh() },
             onEndReached = { viewModel.loadMoreIfNeeded() },
