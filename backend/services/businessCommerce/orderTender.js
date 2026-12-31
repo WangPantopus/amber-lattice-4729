@@ -336,7 +336,8 @@ async function capture(order) {
     const taken = await giftCards.ledger({ card: cardOf(order), kind: 'capture', amountCents: null, orderId: order.id, key: `capture:${order.id}` });
     if (taken.ok === true) {
       await giftCards.returnFee(order.gift_card_id);
-      await require('./giftCardReminder').afterSpending(order);
+      // Not waited for: nobody's Accept is held up by a notice. It never throws; a rejection couldn't escape either.
+      void require('./giftCardReminder').afterSpending(order).catch((err) => logger.warn('giftCards.low_not_told', { orderId: order.id, error: err?.message }));
     }
     if (taken.ok === true || taken.error === 'ORDER_ALREADY_CAPTURED') return true;
     logger.error('orderTender.capture_refused', { orderId: order.id, error: taken.error });
