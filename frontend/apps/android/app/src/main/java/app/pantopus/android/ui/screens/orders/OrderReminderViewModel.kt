@@ -30,9 +30,12 @@ import javax.inject.Inject
 data class OrderReminderProblem(
     val words: String,
     val canRetry: Boolean = false,
+    /** The server's code, when it was the one that said no. */
+    val code: String? = null,
+) {
     /** "Choose how often, a day, and an end within 90 days.": the end is what it is about. */
-    val isAboutEnd: Boolean = false,
-)
+    val isAboutEnd: Boolean get() = code == "REMINDER_TERMS"
+}
 
 data class OrderReminderUi(
     /** Null until it was read; a read that failed shows nothing of this. */
@@ -98,6 +101,9 @@ class OrderReminderViewModel
         private var lastTry: (suspend () -> NetworkResult<OrderReminderAnswerDto>)? = null
         private var hasDay = false
 
+        /** Counts the changes sent, so a read that started before one is dropped. */
+        private var changes = 0
+
         /** The day of the week they picked it up, where the shop is: the day they are likely to want again. */
         fun pickedUp(
             completedAt: String?,
@@ -112,9 +118,10 @@ class OrderReminderViewModel
 
         fun read() {
             if (_ui.value.busy) return
+            val before = changes
             viewModelScope.launch {
                 val result = orders.reorderReminder(orderId)
-                if (_ui.value.busy) return@launch
+                if (_ui.value.busy || changes != before) return@launch
                 if (result is NetworkResult.Success) {
                     _ui.update { it.copy(answer = result.data) }
                 } else if (result is NetworkResult.Failure && result.error.code == NOT_FOUND) {
@@ -131,7 +138,8 @@ class OrderReminderViewModel
                     choosing = true,
                     every = now?.everyDays ?: it.every,
                     weekday = now?.weekday ?: it.weekday,
-                    endsOn = now?.endsOn ?: it.endsOn,
+                    // Without one, the end starts as late as it may be again: an old one is often before the first date.
+                    endsOn = now?.endsOn,
                     problem = null,
                     ended = false,
                     five = emptyList(),
@@ -140,11 +148,18 @@ class OrderReminderViewModel
 
         fun cancel() = _ui.update { it.copy(choosing = false, problem = null, five = emptyList()) }
 
-        fun every(days: Int) = _ui.update { it.copy(every = days) }
+        fun every(days: Int) = _ui.update { it.copy(every = days, problem = it.problemAfterAnEdit(days != it.every)) }
 
-        fun day(weekday: Int) = _ui.update { it.copy(weekday = weekday) }
+        fun day(weekday: Int) = _ui.update { it.copy(weekday = weekday, problem = it.problemAfterAnEdit(weekday != it.weekday)) }
 
-        fun until(day: String) = _ui.update { it.copy(endsOn = day, problem = it.problem?.takeUnless { p -> p.isAboutEnd }) }
+        fun until(day: String) =
+            _ui.update {
+                val another = day != it.chosenEnd
+                it.copy(endsOn = day, problem = it.problemAfterAnEdit(another)?.takeUnless { p -> another && p.isAboutEnd })
+            }
+
+        /** "Try again" sends what was asked before, so it goes once the choice is another. */
+        private fun OrderReminderUi.problemAfterAnEdit(another: Boolean) = problem?.takeUnless { another && it.canRetry }
 
         fun remind() {
             val ui = _ui.value
@@ -171,6 +186,7 @@ class OrderReminderViewModel
         private fun act(send: suspend () -> NetworkResult<OrderReminderAnswerDto>) {
             if (_ui.value.busy) return
             lastTry = send
+            changes++
             _ui.update { it.copy(busy = true, problem = null, ended = false, five = emptyList()) }
             viewModelScope.launch {
                 // Once pressed it is sent, also when the page is left meanwhile.
@@ -196,17 +212,19 @@ class OrderReminderViewModel
             }
             // Changed somewhere else: show how it stands, and keep what was chosen.
             val (code, now) = orders.reminderRefusal(error)
-            val problem = OrderReminderProblem(error.message, isAboutEnd = code == "REMINDER_TERMS")
+            val problem = OrderReminderProblem(error.message, code = code)
             _ui.update { it.copy(busy = false, answer = now ?: it.answer, problem = problem) }
-            if (code == "REMINDER_LIMIT") {
+            if (code == LIMIT) {
                 val five = (orders.reorderReminders() as? NetworkResult.Success)?.data?.reminders.orEmpty()
-                _ui.update { it.copy(five = five) }
+                // Not if they have closed the choice meanwhile: the list never stands without its refusal.
+                _ui.update { if (it.problem?.code == LIMIT) it.copy(five = five) else it }
             }
         }
 
         private companion object {
             const val NOT_FOUND = 404
             const val TIMED_OUT = 408
+            const val LIMIT = "REMINDER_LIMIT"
             val REFUSALS = 400..499
             const val AGAIN = "We couldn’t do that right now. Please try again."
         }

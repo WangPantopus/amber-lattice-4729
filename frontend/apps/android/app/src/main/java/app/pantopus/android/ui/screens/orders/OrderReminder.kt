@@ -336,6 +336,11 @@ private fun Refusal(
             CommerceTone.Bad.colors().ink,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }.testTag("orderReminder.problem"),
         )
+        // Over the form, "this is how it stands now" needs the lines themselves.
+        ui.shown?.reminder?.takeIf { ui.choosing && problem.code == "REMINDER_CHANGED" }?.let {
+            Words(it.line, commercePalette.text)
+            Words(it.nextLine, commercePalette.text)
+        }
         if (problem.canRetry) LinkButton("Try again", "retry", enabled = !ui.busy, onClick = onRetry)
     }
 }
