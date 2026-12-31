@@ -83,7 +83,7 @@ function of(request, shown, offers, home) {
       { key: 'day', label: 'Earliest day', text: 'The earliest day first.', ids: ids([...came].sort((a, b) => a.service_date.localeCompare(b.service_date) || rules.hhmm(a.window_start).localeCompare(rules.hhmm(b.window_start)))) },
       { key: 'came', label: 'As they came', text: 'The offer that came first is first.', ids: ids(came) },
     ],
-    text: `${told ? '' : 'Say which months and days suit you, and what your home is like, to see what fits you. '}No crew can pay for a place, and none is recommended.`,
+    text: `${told ? '' : 'Say which months and days suit you, and what your home is like, to see what fits you. '}No crew can pay for a place, and Pantopus recommends none.`,
   };
 }
 
