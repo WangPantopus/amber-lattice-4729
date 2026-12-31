@@ -3857,6 +3857,12 @@ router.patch('/:id/reviewed', verifyToken, validate(
 ), saveGigEdits);
 router.patch('/:id', verifyToken, validate(updateGigSchema), saveGigEdits);
 
+// Android reports PostgREST's UTC offset as Z. Match that spelling without
+// passing through Date, which would discard the last three version digits.
+function matchesEditVersion(expected, stored) {
+  return typeof stored === 'string' && (expected === stored || expected === stored.replace(/\+00:00$/, 'Z'));
+}
+
 async function saveGigEdits(req, res) {
   try {
     const { id } = req.params;
@@ -3885,7 +3891,7 @@ async function saveGigEdits(req, res) {
     }
 
     const { expected_updated_at: expected, quiet_edit: quiet, ...updateData } = req.body;
-    if (expected !== undefined && (existingGig.status !== 'open' || expected !== existingGig.updated_at)) {
+    if (expected !== undefined && (existingGig.status !== 'open' || !matchesEditVersion(expected, existingGig.updated_at))) {
       return res.status(409).json({ code: 'GIG_EDIT_CHANGED', error: 'This task changed. Reopen it before editing.' });
     }
     if (existingGig.status !== 'open') {
