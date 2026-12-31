@@ -52,9 +52,12 @@ const isDealPage = (pathname: string) => isDealRoom(pathname) || (/^\/app\/gigs(
 // An order has its own buttons down to its last line ("Take it back", "Something was wrong"), and the button sat on them.
 const isOneOrder = (pathname: string) => /^\/app\/orders\/[^/]+\/?$/.test(pathname);
 
+// A trade that was offered has "Decline" and "Accept trade" along the bottom of a phone.
+const isOneTrade = (pathname: string) => /^\/app\/marketplace\/[^/]+\/trades\/[^/]+\/?$/.test(pathname);
+
 /** Whether a quick-actions button (global or page-level) floats over this route. */
 export function routeHasFab(pathname: string): boolean {
-  return !isBusinessChat(pathname) && !isDealPage(pathname) && !isOneOrder(pathname) && !ROUTES_WITHOUT_FAB.some((r) => pathname === r || pathname.startsWith(`${r}/`));
+  return !isBusinessChat(pathname) && !isDealPage(pathname) && !isOneOrder(pathname) && !isOneTrade(pathname) && !ROUTES_WITHOUT_FAB.some((r) => pathname === r || pathname.startsWith(`${r}/`));
 }
 
 interface UnifiedFABProps {

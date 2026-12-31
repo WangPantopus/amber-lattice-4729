@@ -156,13 +156,13 @@ export default function ConfirmDialog() {
         {description && (
           <p
             id="confirm-dialog-desc"
-            className="mt-2 text-sm text-app-text-secondary dark:text-app-text-muted"
+            className="mt-2 whitespace-pre-line text-sm text-app-text-secondary dark:text-app-text-muted"
           >
             {description}
           </p>
         )}
 
-        <div className="mt-6 flex justify-end gap-3">
+        <div className={`mt-6 flex justify-end gap-3 ${state.options.other ? 'flex-wrap' : ''}`}>
           <button
             ref={cancelBtnRef}
             type="button"
@@ -176,6 +176,15 @@ export default function ConfirmDialog() {
           >
             {cancelLabel}
           </button>
+          {state.options.other ? (
+            <button
+              type="button"
+              onClick={answer(false, state.options.other.onPress)}
+              className="px-4 py-2 text-sm font-medium rounded-lg text-app-text-strong border border-app-border hover:bg-app-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 transition-colors"
+            >
+              {state.options.other.label}
+            </button>
+          ) : null}
           <button
             ref={confirmBtnRef}
             type="button"

@@ -12,6 +12,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { handoverOf } from '@/components/deals/items/useHandover';
 import { useNotices } from '@/components/deals/useNotices';
 import { changeListingStatus } from '@/lib/listingStatus';
+import { TRADES_KEY, askEndsTrade } from '@/components/trades/trades';
 import { REFRESH_COOLDOWN_DAYS, STATUS_OPTIONS } from './listing-detail.types';
 import type { ListingDetail, ListingQuestion, ListingStatus, User } from '@pantopus/types';
 import type { ListingOffer } from '@pantopus/api';
@@ -288,8 +289,11 @@ export function useListingDetail() {
   };
 
   const handleStatusChange = async (status: string) => {
+    const queries = () => { void queryClient.invalidateQueries({ queryKey: [TRADES_KEY] }); };
+    const ends = await askEndsTrade(listingId, status, () => { queries(); void refreshOffer(); });
+    if (ends === false) return;
     // Sold and archived take the listing off the marketplace (browse lists active listings only), so ask first.
-    if (status === 'sold' || status === 'archived') {
+    if (ends === null && (status === 'sold' || status === 'archived')) {
       const yes = await confirmStore.open({
         title: status === 'sold' ? 'Mark this listing sold?' : 'Archive this listing?',
         description: 'It comes off the marketplace and stops taking offers.',
@@ -301,6 +305,7 @@ export function useListingDetail() {
     try {
       if (!(await changeListingStatus(listingId, status as ListingStatus))) return;
       // With the offers: a sale's card above says that it is off sale, or whom it is kept for, and that may be over now.
+      queries();
       await refreshOffer();
       toast.success(`Listing marked ${status.replace(/_/g, ' ')}.`);
     } catch (err) {

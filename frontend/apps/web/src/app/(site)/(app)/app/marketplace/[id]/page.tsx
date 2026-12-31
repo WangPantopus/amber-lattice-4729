@@ -2,6 +2,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Frown } from 'lucide-react';
 import ReportModal from '@/components/ui/ReportModal';
 import ErrorState from '@/components/ui/ErrorState';
@@ -17,8 +18,10 @@ import QASection from './_components/QASection';
 import SimilarListings from './_components/SimilarListings';
 import MessageSellerModal from './_components/MessageSellerModal';
 import OfferModal from './_components/OfferModal';
-import TradeModal from './_components/TradeModal';
 import ReviewModal from './_components/ReviewModal';
+import TradeCard from '@/components/trades/TradeCard';
+import TradeOffer, { OfferWay } from '@/components/trades/TradeOffer';
+import { TRADES_KEY, firstOf, tradeToShow, useTrades } from '@/components/trades/trades';
 import AskCard from '@/components/deals/items/AskCard';
 import { FactsCard, HandoffCard } from '@/components/deals/items/ItemParts';
 import { SellCard } from '@/components/deals/items/SellSheet';
@@ -38,6 +41,7 @@ import ChangeAudience from '@/components/deals/private/ChangeAudience';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { launchFeatures } from '@/lib/featureFlags';
 import { toast } from '@/components/ui/toast-store';
+import type { ListingTrade } from '@pantopus/api';
 
 export default function Page() {
   // With the Marketplace hidden there is no listing to look at, only what is still held for its two people.
@@ -117,8 +121,23 @@ function ListingDetailPage() {
     if (lastOffer && !['completed', 'withdrawn'].includes(lastOffer.status)) toast.info(endedWords(lastOffer, itemOf(listing)?.can_offer ?? false, listing?.status === 'archived'));
   }, [offerId, showOfferModal, setShowOfferModal, lastOffer, listing]);
 
-  const [showTradeModal, setShowTradeModal] = useState(false);
+  const client = useQueryClient();
+  const [showTradeOffer, setShowTradeOffer] = useState(false);
   const [showReviewModal, setShowReviewModal] = useState(false);
+
+  // The trades of this item that this person has a part in: offered for it, or with it.
+  const trades = useTrades(listingId, !!user && !!listing).data;
+  const trade = tradeToShow(trades);
+  const tradesWaiting = isOwner ? (trades ?? []).filter((one) => one.side === 'owner' && one.status === 'proposed').length : 0;
+  const [tradeToReview, setTradeToReview] = useState<ListingTrade | null>(null);
+  // What the other one does changes the item too: read again when their trade stands differently.
+  const tradeStands = trade ? `${trade.id}:${trade.status}` : null;
+  const stoodAs = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!trades) return;
+    if (stoodAs.current !== undefined && stoodAs.current !== tradeStands) void refreshOffer();
+    stoodAs.current = tradeStands;
+  }, [trades, tradeStands, refreshOffer]);
 
   // ── Loading state ──────────────────────────────────────────
   if (loading) {
@@ -157,9 +176,13 @@ function ListingDetailPage() {
   }
 
   const images: string[] = listing.media_urls || [];
+  const canTrade = !!listing.open_to_trades && !isOwner && !listing.is_wanted && listing.status === 'active' && !existingOffer;
+  const offerWay = canTrade ? <OfferWay way="money" onChange={() => { setShowOfferModal(false); setShowTradeOffer(true); }} /> : null;
+  const sellerName = (listing.creator?.displayName || listing.creator?.handle || 'the seller').replace(/\s+\S\.$/, '');
   const reviewedName = (isOwner ? toReview?.buyer : toReview?.seller)?.displayName || (isOwner ? 'the buyer' : 'the seller');
   // What its seller confirmed, and its hours: null while the server has none of it.
   const item = itemOf(listing);
+  const offersPage = item ? offersPath(listingId) : `/app/listing-offers?${new URLSearchParams({ listingId, title: listing.title || 'Listing' })}`;
   const movedTo = (listing as { moved_to?: { line: string; link: string } } | null)?.moved_to ?? null;
 
   return (
@@ -201,7 +224,9 @@ function ListingDetailPage() {
 
         <ListingGallery images={images} title={listing.title} />
 
-        <ListingInfo listing={listing} stands={stands} />
+        <ListingInfo listing={listing} stands={stands}>
+          {trade ? <TradeCard trade={trade} waiting={tradesWaiting} offersHref={isOwner && openOfferCount + tradesWaiting > 0 ? offersPage : undefined} onChanged={() => { void refreshOffer(); }} onReview={setTradeToReview} /> : null}
+        </ListingInfo>
 
         {item && isOwner && !movedTo && !listing.is_wanted && !listing.is_free ? <SellCard listingId={listingId} className="mb-6" /> : null}
         {item && isOwner && listing.status === 'active' ? <WaitingQuestions listingId={listingId} /> : null}
@@ -234,8 +259,8 @@ function ListingDetailPage() {
           onMessageSeller={() => setShowMessageModal(true)}
           onReport={() => setShowReportModal(true)}
           onMakeOffer={() => setShowOfferModal(true)}
-          activeOfferCount={isOwner ? openOfferCount : 0}
-          offersHref={item ? offersPath(listingId) : undefined}
+          activeOfferCount={isOwner ? openOfferCount + tradesWaiting : 0}
+          offersHref={offersPage}
           canOffer={item?.can_offer}
           listingIsFree={listing.is_free}
           hasExistingOffer={!!existingOffer}
@@ -253,15 +278,6 @@ function ListingDetailPage() {
             deliveryAvailable={listing.delivery_available}
             isAddressAttached={listing.is_address_attached}
           />
-        )}
-
-        {listing.open_to_trades && !isOwner && (
-          <div className="mb-6">
-            <button onClick={() => setShowTradeModal(true)}
-              className="w-full flex items-center justify-center gap-2 py-3 border border-emerald-500 text-emerald-600 rounded-xl font-semibold text-sm hover:bg-emerald-50 transition">
-              &#x1F501; Propose a Trade
-            </button>
-          </div>
         )}
 
         {isOwner && movedTo ? null : <QASection
@@ -312,6 +328,7 @@ function ListingDetailPage() {
           listingId={listingId}
           item={item}
           condition={listing.condition ? CONDITION_LABELS[listing.condition] ?? listing.condition : null}
+          way={offerWay}
           open={showOfferModal}
           onClose={() => setShowOfferModal(false)}
           onSent={() => { void offerChanged(); }}
@@ -321,18 +338,22 @@ function ListingDetailPage() {
         <OfferModal
           listing={listing}
           existingOffer={existingOffer}
+          way={offerWay}
           onOfferSent={handleOfferSent}
           onClose={() => setShowOfferModal(false)}
         />
       )}
 
-      {/* Trade Modal */}
-      <TradeModal
-        open={showTradeModal}
-        onClose={() => setShowTradeModal(false)}
-        listing={listing}
-        onTradeProposed={handleStatusChange}
-      />
+      {canTrade || showTradeOffer ? (
+        <TradeOffer
+          listing={listing}
+          seller={sellerName}
+          open={showTradeOffer}
+          onClose={() => setShowTradeOffer(false)}
+          onMoney={() => { setShowTradeOffer(false); setShowOfferModal(true); }}
+          onSent={() => { void client.invalidateQueries({ queryKey: [TRADES_KEY, listingId] }); void refreshOffer(); }}
+        />
+      ) : null}
 
       {/* Review Modal */}
       <ReviewModal
@@ -345,6 +366,18 @@ function ListingDetailPage() {
         context="listing_sale"
         onReviewSubmitted={() => { void refreshOffer(); }}
       />
+
+      {tradeToReview?.other_person ? (
+        <ReviewModal
+          open
+          onClose={() => setTradeToReview(null)}
+          reviewedId={tradeToReview.other_person.id}
+          reviewedName={firstOf(tradeToReview)}
+          tradeId={tradeToReview.id}
+          context="listing_trade"
+          onReviewSubmitted={() => { void client.invalidateQueries({ queryKey: [TRADES_KEY] }); }}
+        />
+      ) : null}
 
       {/* Report Modal */}
       <ReportModal

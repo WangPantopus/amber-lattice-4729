@@ -556,22 +556,41 @@ export async function completeTransaction(listingId: string, offerId: string, an
 
 export type TradeStatus = 'proposed' | 'accepted' | 'declined' | 'completed' | 'cancelled';
 
+/** An item of a trade. One that was deleted has only its `id`. */
+export interface TradeItem {
+  id: string;
+  title?: string;
+  price?: number | null;
+  is_free?: boolean;
+  condition?: string | null;
+  media_url?: string | null;
+  status?: ListingStatus;
+  /** On sale now. */
+  available: boolean;
+}
+
+export type TradeStep = 'accept' | 'decline' | 'take_back' | 'call_off' | 'say_swapped' | 'say_not_yet' | 'take_back_swapped' | 'review';
+
+/** A trade as the person who asks sees it (docs/product/trades/api.md). */
 export interface ListingTrade {
   id: string;
-  target_listing_id: string;
-  target_user_id: string;
-  proposer_id: string;
-  offered_listing_ids: string[];
-  message?: string;
   status: TradeStatus;
+  ended: 'taken_back' | 'no_answer' | 'called_off' | null;
+  /** owner: it is for my item. proposer: I offered it. */
+  side: 'owner' | 'proposer';
+  other_person: ListingCreator | null;
+  target_listing: TradeItem;
+  offered_listings: TradeItem[];
   cash_supplement: number;
-  responded_at?: string;
-  completed_at?: string;
+  message: string | null;
   created_at: string;
-  updated_at: string;
-  target_listing?: Listing;
-  offered_listings?: Listing[];
-  proposer?: ListingCreator;
+  expires_at: string;
+  responded_at: string | null;
+  completed_at: string | null;
+  swap: { said_by_me: boolean; said_by_them: boolean; said_at: string | null } | null;
+  reviewed_by_me: boolean;
+  /** What I may ask for now. */
+  can: TradeStep[];
 }
 
 /** What a saved search for items is narrowed by; only what is set. */
@@ -687,8 +706,9 @@ export async function respondToTrade(
   return post(`/api/trades/${tradeId}/respond`, { action });
 }
 
-export async function completeTrade(tradeId: string): Promise<{ trade: ListingTrade }> {
-  return post(`/api/trades/${tradeId}/complete`);
+/** The second yes finishes the trade. */
+export async function answerSwapped(tradeId: string, answer: 'yes' | 'not_yet' | 'take_back'): Promise<{ trade: ListingTrade }> {
+  return post(`/api/trades/${tradeId}/swapped`, { answer });
 }
 
 export async function cancelTrade(tradeId: string): Promise<{ trade: ListingTrade }> {
@@ -822,6 +842,7 @@ export async function createTransactionReview(params: {
   reviewed_id: string;
   context: string;
   offer_id?: string;
+  trade_id?: string;
   listing_id?: string;
   rating: number;
   comment?: string;

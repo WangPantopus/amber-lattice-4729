@@ -33,6 +33,8 @@ import { useHandover } from './useHandover';
 import YouReceive, { Receives } from './YouReceive';
 import { INBOX_KEY, useInbox } from './useItems';
 import { useItemTalkStep } from './useItemTalk';
+import TradeRows from '@/components/trades/TradeRows';
+import { useTrades } from '@/components/trades/trades';
 
 const LIVE = ['pending', 'countered'];
 const talkName = (state: string) => (['open', 'agreed'].includes(state) ? 'For discussion' : 'Discussion ended');
@@ -253,6 +255,7 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
   const allowed = useDealPage(useDealItems(), pathname, listing);
   const read = useInbox(listingId, allowed);
   const page = read.data;
+  const hasTrades = (useTrades(listingId, allowed).data ?? []).some((trade) => trade.side === 'owner');
   // What is kept for a buyer, and how it changes hands, also for a moment after it ended.
   const handing = useHandover(listingId, allowed);
   const ended = handing.offer && !page?.offers.some((offer) => offer.id === handing.offer?.id) ? handing.offer : null;
@@ -332,7 +335,7 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
         {wide ? null : <h2 className="text-[21px] font-bold leading-7 text-app-text" data-testid="inbox.count">{heading}</h2>}
         <p className="break-words text-[15px] leading-6 text-app-text-secondary"><Link href={listing} className="font-semibold text-primary-600 hover:underline">{page.title}</Link>{page.asking_line ? ` · ${page.asking_line}` : ''}</p>
       </div>
-      {page.empty ? <InfoCard tone="plain" title={page.empty.title} line={page.empty.line} testId="inbox.empty" /> : null}
+      {page.empty && !hasTrades ? <InfoCard tone="plain" title={page.empty.title} line={page.empty.line} testId="inbox.empty" /> : null}
       {ended ? <HandoverCard listingId={listingId} offer={ended} seller marked /> : null}
       {page.no_pick ? <InfoCard tone="warn" title={page.no_pick} testId="inbox.noPick" /> : null}
       {offers.length ? (
@@ -346,6 +349,7 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
           ))}
         </ul>
       ) : null}
+      <TradeRows listingId={listingId} on={allowed} current={beside?.row} />
       {page.talks.length ? (
         <section aria-label="For discussion" className="space-y-2.5" data-testid="inbox.talks">
           <Caption>For discussion</Caption>

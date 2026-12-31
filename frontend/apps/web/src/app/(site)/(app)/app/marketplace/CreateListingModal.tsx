@@ -10,6 +10,7 @@ import { CATEGORIES, CONDITIONS, CONDITION_LABELS, LISTING_TYPE_TEMPLATES, type 
 import type { ListingCategory, ListingCondition, ListingLocationPrecision, ListingLayer, ListingType } from '@pantopus/types';
 import { CategoryIcon } from './iconMap';
 import { toast } from '@/components/ui/toast-store';
+import TradesSwitch from '@/components/trades/TradesSwitch';
 import { InlineDraftHelper } from '@/components/ai-assistant';
 import { getErrorMessage } from '@pantopus/utils';
 import type { dealItems, privateItems } from '@pantopus/api';
@@ -59,7 +60,7 @@ type LocationMode = 'meetup' | 'neighborhood' | 'none' | 'exact';
 /** What is kept of a listing that isn't posted yet, for this account on this device: everything typed, but its photos. */
 interface KeptListing {
   type: ListingTypeKey; title: string; description: string; price: string; category: string; condition: string; meetup: string; negotiable: boolean; location: LocationMode; item: ItemDraft;
-  budget?: string; delivery?: boolean; ingredients?: string; bestBy?: string;
+  budget?: string; delivery?: boolean; ingredients?: string; bestBy?: string; trades?: { on: boolean; wish: string };
 }
 /** How long typing has to rest before it is kept. */
 const KEEP_AFTER_MS = 500;
@@ -125,7 +126,7 @@ export default function CreateListingModal({
   // New fields for mobile parity
   const [meetupPreference, setMeetupPreference] = useState('flexible');
   const [deliveryAvailable, setDeliveryAvailable] = useState(false);
-  const [openToTrades] = useState(false);
+  const [trades, setTrades] = useState({ on: false, wish: '' });
   const [isNegotiable, setIsNegotiable] = useState(false);
   // Food & Baked Goods: the server refuses an offer of food without ingredients and a best-by date
   const [ingredients, setIngredients] = useState('');
@@ -191,6 +192,8 @@ export default function CreateListingModal({
   const needsFoodDetails = isFood && selectedType !== 'wanted_request';
   const foodDetailsMissing = needsFoodDetails && (ingredientList.length === 0 || !bestByDate);
   const isFree = selectedType === 'free_item';
+  /** Trades are for a thing with a price, not for a gift or a wish. */
+  const tradable = selectedType === 'sell_item' && template?.layer === 'goods' && audience !== 'private';
   const offersItem = itemsOn && template?.layer === 'goods' && selectedType !== 'wanted_request';
   const factList = useFactList({ category, kind: item.kind, text: `${title}\n${description}`, enabled: offersItem });
   // What was confirmed for people it fits only is proposed again, never taken along.
@@ -234,16 +237,16 @@ export default function CreateListingModal({
     const kept = nothingTyped ? readDraft<KeptListing>('listing', String(account))?.data : null;
     if (!kept || !(kept.type in LISTING_TYPE_TEMPLATES)) return;
     setSelectedType(kept.type); setTitle(kept.title); setDescription(kept.description); setPrice(kept.price); setCategory(kept.category); setCondition(kept.condition);
-    setMeetupPreference(kept.meetup); setIsNegotiable(kept.negotiable); setLocationMode(kept.location); setItem({ ...EMPTY_ITEM, ...kept.item }); setFromDraft(true); setStep('form');
+    setMeetupPreference(kept.meetup); setIsNegotiable(kept.negotiable); setTrades(kept.trades ?? { on: false, wish: '' }); setLocationMode(kept.location); setItem({ ...EMPTY_ITEM, ...kept.item }); setFromDraft(true); setStep('form');
     setBudgetMax(kept.budget ?? ''); setDeliveryAvailable(!!kept.delivery); setIngredients(kept.ingredients ?? ''); setBestByDate(kept.bestBy ?? '');
   }, [account, nothingTyped]);
   // What only people it fits may see isn't left on this device, and neither is what was private until now.
   const mayKeep = !!account && !!selectedType && !hidden && !replacing;
   const keepListing = (): boolean => mayKeep && keepDraft('listing', String(account), {
     type: selectedType, title, description, price, category, condition, meetup: meetupPreference, negotiable: isNegotiable, location: locationMode, item,
-    budget: budgetMax, delivery: deliveryAvailable, ingredients, bestBy: bestByDate,
+    budget: budgetMax, delivery: deliveryAvailable, ingredients, bestBy: bestByDate, trades,
   } satisfies KeptListing);
-  const startOver = () => { dropDraft('listing'); setFromDraft(false); setTitle(''); setDescription(''); setPrice(''); setBudgetMax(''); setIngredients(''); setBestByDate(''); setCategory('other'); setItem(EMPTY_ITEM); setStep('type'); };
+  const startOver = () => { dropDraft('listing'); setFromDraft(false); setTitle(''); setDescription(''); setPrice(''); setBudgetMax(''); setIngredients(''); setBestByDate(''); setCategory('other'); setItem(EMPTY_ITEM); setTrades({ on: false, wish: '' }); setStep('type'); };
 
   // Kept while it is typed, and once more as the form closes. Posted, there is nothing to keep.
   const posted = useRef(false);
@@ -254,7 +257,7 @@ export default function CreateListingModal({
     if (!title && !description) return undefined;
     const rest = setTimeout(() => keepNow.current(), KEEP_AFTER_MS);
     return () => clearTimeout(rest);
-  }, [title, description, price, budgetMax, category, condition, selectedType, meetupPreference, deliveryAvailable, isNegotiable, locationMode, item, ingredients, bestByDate, hidden, replacing]);
+  }, [title, description, price, budgetMax, category, condition, selectedType, meetupPreference, deliveryAvailable, isNegotiable, trades, locationMode, item, ingredients, bestByDate, hidden, replacing]);
   useEffect(() => () => keepNow.current(), []);
   /** It is up: what was kept of it goes. What takes the place of something leaves another draft alone. */
   const clearDraft = () => { posted.current = true; if (!replacing) dropDraft('listing'); };
@@ -396,7 +399,8 @@ export default function CreateListingModal({
         budgetMax: selectedType === 'wanted_request' && budgetMax ? parseFloat(budgetMax) : undefined,
         meetupPreference,
         deliveryAvailable,
-        openToTrades,
+        openToTrades: tradable && trades.on,
+        tradePreferences: tradable && trades.on && trades.wish.trim() ? trades.wish.trim() : undefined,
         isNegotiable,
         ...(needsFoodDetails ? { ingredients: ingredientList, bestByDate } : {}),
         ...(privateOn ? { audience } : {}),
@@ -615,6 +619,8 @@ export default function CreateListingModal({
                   </label>}
                 </div>
               )}
+
+              {tradable ? <TradesSwitch value={trades} onChange={setTrades} /> : null}
 
               {/* Budget max (for wanted) */}
               {selectedType === 'wanted_request' && (

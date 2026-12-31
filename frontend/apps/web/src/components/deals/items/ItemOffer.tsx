@@ -3,7 +3,7 @@
 // A buyer's offer on an item (drawing 30, then 05A; contract 07, section 5): the form, then the whole of it as the server reads
 // it, then the send. Where the listing changed meanwhile, both are shown and nothing goes out. It is never kept to send later.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { dealItems } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
@@ -24,7 +24,7 @@ const OVER = ['OFFER_EXISTS', 'LISTING_UNAVAILABLE', 'LISTING_ENDED', 'LISTING_W
 
 interface Change { key: string; line: string; was: string | null }
 
-export default function ItemOffer({ listingId, open, onClose, onSent, onGone, item = null, condition = null, known = {}, start = null }: {
+export default function ItemOffer({ listingId, open, onClose, onSent, onGone, item = null, condition = null, known = {}, start = null, way = null }: {
   listingId: string; open: boolean; onClose: () => void;
   /** It is there: the page behind it is read again. */
   onSent: () => void;
@@ -36,6 +36,8 @@ export default function ItemOffer({ listingId, open, onClose, onSent, onGone, it
   condition?: string | null;
   /** The same from a page that has no listing: what it said, by what it is about. */
   known?: Record<string, string>;
+  /** "Money | A trade", for an item that is open to trades. */
+  way?: ReactNode;
   /** Terms to begin with, as a match has them: they are reviewed at once. */
   start?: dealItems.ItemTerms | null;
 }) {
@@ -144,6 +146,7 @@ export default function ItemOffer({ listingId, open, onClose, onSent, onGone, it
         <p className="pr-10 text-[14px] font-semibold text-app-text-secondary">Your offer</p>
         <h2 id={id} tabIndex={-1} className="break-words pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">{form.title}</h2>
       </div>
+      {way}
       {changes ? (
         <div className="space-y-2" data-testid="itemOffer.changed">
           <InfoCard tone="warn" title="The listing changed. Look at it before you go on." line="Nothing was sent. Your price and note are still here." status />

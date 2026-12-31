@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { ArrowLeftRight } from 'lucide-react';
 import { formatTimeAgo } from '@pantopus/ui-utils';
 import {
   CONDITION_LABELS,
@@ -19,12 +20,14 @@ import Badge from '@/components/deals/Badge';
 import { listingDollars } from '@/lib/listingPrice';
 
 interface ListingInfoProps {
+  /** Between the price and the description: what this person has going on with the item. */
+  children?: ReactNode;
   listing: ListingDetail;
   /** How the sale stands, in the server's own words, or 'above' when a card over the listing says it. Then the page has none of its own beside it ("Pending pickup" of something nobody paid for). */
   stands?: deals.Badge | 'above' | null;
 }
 
-export default function ListingInfo({ listing, stands }: ListingInfoProps) {
+export default function ListingInfo({ listing, stands, children }: ListingInfoProps) {
   const [descExpanded, setDescExpanded] = useState(false);
 
   const description = listing.description || '';
@@ -111,6 +114,9 @@ export default function ListingInfo({ listing, stands }: ListingInfoProps) {
           <span className="flex items-center gap-1 px-2.5 py-1 bg-app-surface-sunken text-app-text-secondary text-sm rounded-full">
             Posted {formatTimeAgo(listing.created_at)}
           </span>
+          {listing.open_to_trades && listing.status === 'active' ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-3 py-1 text-xs font-medium text-primary-700 dark:bg-primary-950/40 dark:text-primary-300" data-testid="listing.trades"><ArrowLeftRight aria-hidden className="h-3 w-3" />Open to trades</span>
+          ) : null}
         </div>
 
         {/* Context tags */}
@@ -144,6 +150,8 @@ export default function ListingInfo({ listing, stands }: ListingInfoProps) {
           </div>
         )}
       </div>
+
+      {children}
 
       {/* Description */}
       {description && (

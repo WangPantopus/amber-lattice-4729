@@ -1,12 +1,14 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, type ReactNode } from 'react';
 import Image from 'next/image';
 import * as api from '@pantopus/api';
 import type { ListingOffer } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 
 interface OfferModalProps {
+  /** "Money | A trade", for an item that is open to trades. */
+  way?: ReactNode;
   listing: {
     id: string;
     title: string;
@@ -19,7 +21,7 @@ interface OfferModalProps {
   onClose: () => void;
 }
 
-export default function OfferModal({ listing, existingOffer, onOfferSent, onClose }: OfferModalProps) {
+export default function OfferModal({ listing, existingOffer, way, onOfferSent, onClose }: OfferModalProps) {
   const isFree = listing.is_free === true;
   const askingPrice = listing.price ?? 0;
 
@@ -128,6 +130,8 @@ export default function OfferModal({ listing, existingOffer, onOfferSent, onClos
             </svg>
           </button>
         </div>
+
+        {way && !ownOffer ? <div className="px-6 py-4">{way}</div> : null}
 
         {/* Listing preview */}
         <div className="flex items-center gap-3 px-6 py-4 bg-app-surface-sunken border-b border-app-border">

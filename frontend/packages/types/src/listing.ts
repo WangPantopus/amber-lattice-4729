@@ -120,6 +120,10 @@ export interface Listing {
   // Negotiable
   is_negotiable?: boolean;
 
+  /** Not said by a server that has no trades yet. */
+  open_to_trades?: boolean;
+  trade_preferences?: string | null;
+
   // Wanted listings
   is_wanted?: boolean;
   budget_max?: number | null;

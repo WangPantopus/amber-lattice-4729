@@ -11,6 +11,8 @@ import type { ListingDetail } from '@pantopus/types';
 import LocationPicker, { type SelectedLocation } from '@/components/LocationPicker';
 import { CategoryIcon } from '../../iconMap';
 import { toast } from '@/components/ui/toast-store';
+import TradesSwitch from '@/components/trades/TradesSwitch';
+import { askEndsTrade } from '@/components/trades/trades';
 import { CATEGORIES } from '../../constants';
 import { fetchMe } from '@/lib/me';
 import { EMPTY_ITEM, itemChange, itemDraft, itemOf, itemProblem, type ItemDraft } from '@/components/deals/items/draft';
@@ -61,6 +63,8 @@ export default function EditListingPage() {
   // Food & Baked Goods: what buyers read about it. Someone looking for food (Wanted) gives neither.
   const [isWanted, setIsWanted] = useState(false);
   const [isNegotiable, setIsNegotiable] = useState(false);
+  /** null: the server doesn't say, so nothing is asked and nothing is sent. */
+  const [trades, setTrades] = useState<{ on: boolean; wish: string } | null>(null);
   /** What they would pay at most, for something wanted: it has no price. */
   const [budgetMax, setBudgetMax] = useState('');
   const [ingredients, setIngredients] = useState('');
@@ -120,6 +124,7 @@ export default function EditListingPage() {
         setPrice(listing.price != null && !listing.is_free ? String(listing.price) : '');
         setIsWanted(!!listing.is_wanted);
         setIsNegotiable(!!listing.is_negotiable);
+        setTrades(listing.open_to_trades === undefined || (listing.layer !== 'goods' && !listing.open_to_trades) ? null : { on: listing.open_to_trades, wish: listing.trade_preferences || '' });
         setBudgetMax(Number(listing.budget_max) > 0 ? String(listing.budget_max) : '');
         setIngredients((listing.ingredients || []).join(', '));
         setBestByDate(listing.best_by_date || '');
@@ -177,6 +182,7 @@ export default function EditListingPage() {
         category,
         condition,
         ...(isWanted ? {} : { isFree, isNegotiable: isNegotiable && !isFree }),
+        ...(isWanted || !trades ? {} : { openToTrades: trades.on && !isFree, tradePreferences: trades.wish.trim() }),
       };
 
       if (isWanted) {
@@ -256,6 +262,7 @@ export default function EditListingPage() {
 
   // ── Delete ──────────────────────────────────────────────────
   const handleDelete = async () => {
+    if (await askEndsTrade(listingId, 'gone', () => {}) === false) { setShowDeleteConfirm(false); return; }
     setDeleting(true);
     try {
       await api.listings.deleteListing(listingId);
@@ -440,6 +447,7 @@ export default function EditListingPage() {
                 </label>
               )}
             </div>}
+            {isWanted || isFree || !trades ? null : <TradesSwitch value={trades} onChange={setTrades} />}
 
             {/* Condition chips */}
             <div>

@@ -11,6 +11,7 @@ import { getAuthToken } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import ErrorState from '@/components/ui/ErrorState';
 import { changeListingStatus } from '@/lib/listingStatus';
+import { askEndsTrade } from '@/components/trades/trades';
 import { Tag } from 'lucide-react';
 import type { Listing } from '@pantopus/types';
 import { ListArchetype } from '@/components/archetypes';
@@ -87,6 +88,7 @@ export default function MyListingsPage() {
   const listings = filter === 'all' ? allListings : allListings.filter((l) => l.status === filter);
 
   const handleQuickStatus = async (listingId: string, status: string) => {
+    if (await askEndsTrade(listingId, status, loadListings) === false) return;
     try {
       if (!(await changeListingStatus(listingId, status as ListingStatus))) return;
       loadListings();
