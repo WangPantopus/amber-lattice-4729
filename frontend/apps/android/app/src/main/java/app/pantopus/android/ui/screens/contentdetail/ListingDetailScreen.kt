@@ -378,7 +378,7 @@ private fun HeldOfferButton(
     items: ListingItemRoutes?,
     showMyOffer: () -> Unit,
 ) {
-    val label = viewModel.heldOfferLabel() ?: return
+    val label = viewModel.heldOffer.collectAsStateWithLifecycle().value ?: return
     val modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s5, vertical = Spacing.s2).testTag("listingDetail.heldOffer")
     // The newer item pages keep an offer on a page of its own.
     CareButton(label, { if (!openedItemOffer(viewModel, items)) showMyOffer() }, modifier, kind = CareButtonKind.Outlined)

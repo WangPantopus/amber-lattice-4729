@@ -88,8 +88,12 @@ class ListingDetailViewModel
         /** Current listing snapshot — null until the first fetch resolves. */
         fun listingSnapshot(): ListingDto? = rawListing
 
+        private val _heldOffer = MutableStateFlow<String?>(null)
+
         /** "Your offer $60" for the page's body: on something held, the bar only says "Pickup pending". */
-        fun heldOfferLabel(): String? {
+        val heldOffer: StateFlow<String?> = _heldOffer.asStateFlow()
+
+        private fun heldOfferLabel(): String? {
             val offer = myOffer?.takeIf { rawListing?.status == "pending_pickup" && !isOwnedByMe() } ?: return null
             return offer.amount?.takeIf { it > 0 }?.let { "Your offer ${Projection.usd(it)}" } ?: "Your offer"
         }
@@ -336,6 +340,8 @@ class ListingDetailViewModel
         private fun rebuild() {
             val listing = rawListing ?: return
             val confirm = confirmSnapshot()
+            // Its own flow: taking the offer back changes nothing else on a held item's page.
+            _heldOffer.value = heldOfferLabel()
             val shown = Projection.project(listing, isOwnedByMe(), checkoutButton(), myOffer, hasBadge(), isPuttingBack)
             _state.value =
                 ContentDetailUiState.Loaded(
