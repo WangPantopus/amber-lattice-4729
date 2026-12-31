@@ -397,6 +397,28 @@ async function payoutHold(day, { on, next_review: next, at }) {
     body: on ? `Pantopus is looking at your Crew Days. What homes pay from now on waits, and we look again on ${rules.formatDay(next)}. What they paid before goes out as planned, unless a case is open. Questions? Write to us.`
       : 'We\'re done looking. What waited goes out next, or once its usual wait is over.' });
 }
+/**
+ * A crew's own bank refused a payout (../../stripe/stripeWebhooks.js, handlePayout): once for each, to the people who see its money. Only a business that was paid for a Crew Day; nobody else's
+ * payouts are told of here. Throws where it can't be stored: then the bank's message is answered with an error and comes again.
+ */
+async function payoutRefused(businessId, payout) {
+  const { data, error } = await supabaseAdmin.from('Payment').select('id').eq('payee_id', businessId).not('metadata->>crew_day_booking_id', 'is', null).not('captured_at', 'is', null).limit(1);
+  if (error) throw store.unavailable('payout_refused_crew', error);
+  if (!data.length) return;
+  const owner = await getBusinessPrimaryOwnerId(businessId);
+  const people = [...new Set([...(owner ? [owner] : []), ...await getTeamMembersWithPermissions(businessId, ['profile.edit', 'finance.view'])].map(String))];
+  if (!people.length) throw store.unavailable('payout_refused_people', new Error('nobody who sees its money could be read'));
+  const title = `Your bank didn't accept a payout of ${rules.formatReceipt(payout.amount)}`;
+  const body = 'The money is still in your payout account at Stripe. Check your bank details there, so that it can go out again.';
+  const link = `/app/businesses/${businessId}/dashboard?tab=payments`;
+  const told = [];
+  for (const userId of people) {
+    // eslint-disable-next-line no-await-in-loop -- a few people
+    const made = await notificationService.createNotification({ userId, type: visit('payout_failed'), title, body, icon: '🧰', link, metadata: { business_id: businessId }, context: 'personal', idempotencyKey: `crew-day-payout-failed:${payout.id}:${userId}`, orThrow: true });
+    if (made) told.push(userId);
+  }
+  if (told.length) queueEmail(async () => { for (const address of await addressesOf(told)) await email(address, { subject: title, lead: body, button: 'Open your payments', link, settings: true, footer: 'You got this because your business was paid for a Crew Day on Pantopus.' }); }); // eslint-disable-line no-await-in-loop
+}
 /** Nothing was charged: the household approves the payment anew, and the crew reads that it waits. */
 async function paymentWaits(day, booking, gone) {
   const { title, body } = again.household(booking, await crewName(day), gone);
@@ -837,7 +859,7 @@ async function problemOpened(day, booking) {
 module.exports = {
   yesOpened, yesEnding, holdUnknown, dateWaits, settled, addressNote, linkForGuest, linkAgain, linkRenewed, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn,
   extraProposed, extraReminder, extraEnded, extraNoted, alarm, dutyWanted, dutyAsked, dutyStands, dutyOff, dutyCalledOff, dutyGone, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, homeJoined, walkUpJoined,
-  walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding,
+  walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, payoutRefused, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding,
   refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered,
   dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn,
   dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck,
