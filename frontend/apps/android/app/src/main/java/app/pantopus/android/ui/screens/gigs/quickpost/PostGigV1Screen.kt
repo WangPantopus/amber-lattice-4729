@@ -194,6 +194,10 @@ fun PostGigV1Screen(
 
     LaunchedEffect(pendingEvent) {
         when (val event = pendingEvent) {
+            PostGigV1Event.CloseEditor -> {
+                viewModel.acknowledgeEvent()
+                onDismiss()
+            }
             is PostGigV1Event.Posted -> {
                 viewModel.acknowledgeEvent()
                 onPosted(event.gigId)
@@ -221,6 +225,7 @@ fun PostGigV1Screen(
                 PostGigV1Content(
                     state = s,
                     isEditMode = viewModel.isEditMode,
+                    quietEdit = viewModel.quietEdit,
                     holdCard = {
                         GigHoldCardSection(
                             price = s.form.price.toDoubleOrNull()?.takeIf { it > 0.0 },
@@ -331,6 +336,7 @@ fun PostGigV1Content(
     state: PostGigV1UiState.Content,
     actions: PostGigV1Actions,
     isEditMode: Boolean = false,
+    quietEdit: Boolean = false,
     /** Need now's card. */
     holdCard: @Composable () -> Unit = {},
 ) {
@@ -415,14 +421,17 @@ fun PostGigV1Content(
     }
 
     FormFieldGroup(title = "Photos") {
-        PhotosGrid(
-            photos = form.photos,
-            canAdd = form.photos.size < PostGigV1SampleData.MAX_PHOTOS,
-            onAdd = actions.onAddPhoto,
-            onTakePhoto = actions.onTakePhoto,
-            onRemove = actions.onRemovePhoto,
-            onRetry = actions.onRetryPhoto,
-        )
+        if (quietEdit) DealNote("To add photos, edit this task from My Tasks.")
+        if (!quietEdit || form.photos.isNotEmpty()) {
+            PhotosGrid(
+                photos = form.photos,
+                canAdd = !quietEdit && form.photos.size < PostGigV1SampleData.MAX_PHOTOS,
+                onAdd = actions.onAddPhoto,
+                onTakePhoto = actions.onTakePhoto,
+                onRemove = actions.onRemovePhoto,
+                onRetry = actions.onRetryPhoto,
+            )
+        }
     }
 
     FormFieldGroup(title = "Location") {

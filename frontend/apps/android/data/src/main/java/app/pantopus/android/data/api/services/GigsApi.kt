@@ -52,6 +52,7 @@ import app.pantopus.android.data.api.models.gigs.ReportNoShowResponse
 import app.pantopus.android.data.api.models.gigs.StartGigBody
 import app.pantopus.android.data.api.models.gigs.WorkerAckBody
 import app.pantopus.android.data.api.models.gigs.WorkerAckResponse
+import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
@@ -575,5 +576,12 @@ interface GigsApi {
     suspend fun updateGig(
         @Path("id") id: String,
         @Body body: CreateGigBody,
+    ): CreateGigResponse
+
+    /** Route backend/routes/gigs.js:3857. An Insights edit can explicitly clear two optional fields. */
+    @PATCH("api/gigs/{id}")
+    suspend fun updateQuietGig(
+        @Path("id") id: String,
+        @Body body: RequestBody,
     ): CreateGigResponse
 }
