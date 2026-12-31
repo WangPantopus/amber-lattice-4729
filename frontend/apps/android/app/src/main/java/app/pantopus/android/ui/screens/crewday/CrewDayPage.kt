@@ -96,15 +96,13 @@ fun <T> CrewDayPage(
             OfflineBannerHost(isOffline = !online && !saysOffline) {
                 CompositionLocalProvider(LocalHostedInTab provides crew) {
                     // Kept work over a page that can't be read may be long, so the words and "Try again" take their height first.
-                    if (above != null && state is CrewDayUiState.Error && !state.closed) {
-                        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-                            Box(modifier = Modifier.weight(1f, fill = false)) { Column { above() } }
-                            Box(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                                ErrorState(message = state.message, onRetry = onRetry, modifier = Modifier.padding(vertical = Spacing.s4))
-                            }
-                        }
-                    } else {
-                        above?.invoke()
+                    // It stands at one place in both, so a sheet open over it stays open when the page can be read again.
+                    val cramped = above != null && state is CrewDayUiState.Error && !state.closed
+                    Column(
+                        modifier = if (cramped) Modifier.fillMaxSize() else Modifier,
+                        verticalArrangement = if (cramped) Arrangement.Center else Arrangement.Top,
+                    ) {
+                        Column(modifier = if (cramped) Modifier.weight(1f, fill = false) else Modifier) { above?.invoke() }
                         when (state) {
                             CrewDayUiState.Loading -> CrewDaySkeleton()
                             is CrewDayUiState.Error ->
@@ -116,6 +114,14 @@ fun <T> CrewDayPage(
                                         ctaTitle = "Go back",
                                         onCta = onBack,
                                     )
+                                } else if (cramped) {
+                                    Box(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                                        ErrorState(
+                                            message = state.message,
+                                            onRetry = onRetry,
+                                            modifier = Modifier.padding(vertical = Spacing.s4),
+                                        )
+                                    }
                                 } else {
                                     ErrorState(message = state.message, onRetry = onRetry)
                                 }
