@@ -164,6 +164,7 @@ async function move(booking, day, to, side, note = askOf(booking).crew_note || n
   await require('./paidRoutes').mustNotBeStopped(side);
   const proposal = withAsk(booking, { state: 'answered', terms, offer: to, crew_note: note, closed_at: nowIso() });
   const from = { date: booking.service_date, window_start: booking.window_start, window_end: booking.window_end };
+  proposal.left_day = require('./moved').leaves(booking, day, to.date);
   const { booking: moved, failure } = await money.moveVisit(booking, day, { service_date: to.date, window_start: to.window_start, window_end: to.window_end, proposal, new_date_choice: null, eta_start: null, eta_end: null,
     gate_ready_at: null, reminder_sent_at: null, route_position: null }, { agreed: terms, covered });
   if (failure === 'bank') {

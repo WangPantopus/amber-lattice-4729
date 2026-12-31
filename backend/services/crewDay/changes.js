@@ -87,6 +87,8 @@ async function offerHome(day, given, proposal) {
     /* eslint-disable no-await-in-loop -- the next try only after something else changed the home, a stop above all */
     if (attempt) booking = await bookings().loadBooking(given.id);
     const { kept, closed = {} } = caseMoves(booking);
+    // Whether it had left the day by itself (./moved.js): that stays so, whatever it is offered now.
+    kept.left_day = require('./moved').left(booking) || undefined;
     // Its bank is still being asked about an earlier hold: that goes on, whatever date comes next. Until it has answered no card is asked for the new one.
     const { letting_go: asked } = booking.proposal || {};
     if (asked) kept.letting_go = { ...asked, lost: true };
@@ -140,7 +142,7 @@ async function proposeDates(dayId, userId, body = {}) {
   await require('./calendars').mustBeFree(day, { dates });
   // A home that has another date by its own wish isn't in this rain, nor in the pilot one that took the rain date. A day from before
   // may move again: its homes go with it from wherever the last rain put them.
-  const apart = (b) => b.service_date !== day.service_date && (bound || require('./askDate').movedByItself(b));
+  const apart = (b) => b.service_date !== day.service_date && (bound || require('./askDate').movedByItself(b) || require('./moved').left(b));
   const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => !apart(b) && ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at);
   if (!homes.length) throw new CrewDayError(409, 'NO_HOMES', 'No reserved home is waiting for this visit.');
   // One date for all of them: homes of this day that moved there before may have taken the time. With more dates each home reads which are left.
@@ -201,6 +203,7 @@ async function answerDate(bookingId, who, body = {}) {
   await require('./paidRoutes').mustNotBeStopped('picking');
   await require('./insured').mustStillReach(day, pick.date, proposal.dates.length > 1 ? 'Pick another of the dates, or cancel free.' : 'You can cancel free, or ask the crew for another date.');
   if (!await lengths.hasRoom(day, booking, pick)) throw new CrewDayError(409, 'TIME_TAKEN', `${rules.formatDay(pick.date)} just filled up. ${proposal.dates.length > 1 ? 'Pick another of the dates, or cancel free.' : 'You can cancel free, or ask the crew for another date.'}`, { field: 'choice' });
+  answer.left_day = require('./moved').leaves(booking, day, pick.date);
   // The pick is also the yes to hold the card for that date.
   // Other dates, another answer or out of time when the visit is read again: that is said, and not that a sum changed.
   const agreed = await require('./paymentYes').take('new_date', { booking, day, who, body, to: pick }).catch((err) => { if (err.now) mustAnswer(err.now, body); throw err; });

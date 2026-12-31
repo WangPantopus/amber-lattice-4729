@@ -5,7 +5,7 @@
  * any more: it holds no place there, and the money expected from that day is without it.
  *
  *  - Only once the day goes ahead for sure. Before that every home counts for the minimum, as ever. A day that moved as a whole, for rain or because Pantopus had nobody,
- *    keeps all its homes.
+ *    keeps the homes that went with it. One that had left before stays away: its place may be somebody else's by then. `left_day` says so on the visit itself.
  *  - The database counts the places under the day's lock (crew_day_places_taken, 20261231125616). Until it has that function a moved home keeps its place, on every page too:
  *    nobody reads that a place is free and is turned away then. The money and the row go right without it.
  *  - A place that opens this way is given like any other: whoever waits comes first, and homes read it at the two fixed times (./publicly.js). A way back to the day's own date is
@@ -20,20 +20,34 @@ const store = require('./store');
 
 const NOBODY = '00000000-0000-0000-0000-000000000000';
 let known = false;
-let askedAt = 0;
-/** Whether the database gives such a place away. Asked once a minute until it does. */
-async function ready() {
-  if (known || Date.now() - askedAt < 60000) return known;
-  askedAt = Date.now();
+let missingAt = 0;
+let asking = null;
+async function ask() {
   const { data, error } = await supabaseAdmin.rpc('crew_day_places_taken', { p_day_id: NOBODY, p_except: NOBODY });
   known = !error && data === 0;
-  if (error && !['PGRST202', '42883'].includes(error.code)) logger.warn('crewDay.moved_unread', { error: error.message });
+  // Only a clear no is kept for a minute. After anything else the next read asks again.
+  if (['PGRST202', '42883'].includes(error?.code)) missingAt = Date.now();
+  else if (error) logger.warn('crewDay.moved_unread', { error: error.message });
+}
+/**
+ * Whether the database gives such a place away. Whatever reads a day's homes to count them waits for this first (./store.js, bookingsByDay), so a server that has only
+ * just started says the same as every other. Asked until the answer is yes, and by all who wait at once.
+ */
+async function ready() {
+  if (known || Date.now() - missingAt < 60000) return known;
+  asking = asking || ask().catch((err) => logger.warn('crewDay.moved_unread', { error: err.message })).finally(() => { asking = null; });
+  await asking;
   return known;
 }
 
-const own = (day) => Boolean(day?.confirmed_at) && !day.proposed_dates && !pilot.calledOff(day);
+/** The whole day was moved, or called off: whoever is on another date since then went with it. */
+const whole = (day) => Boolean(day.proposed_dates) || pilot.calledOff(day);
+/** Whether this home left the day by itself. The date it picked last says it, else what was kept when it was offered another one or moved to one it asked for. */
+const left = (b) => Boolean((b.new_date_choice || b.proposal)?.left_day);
+/** For whoever writes a home's new date: whether it leaves by itself with it. On the day's own date it is back. */
+const leaves = (b, day, date) => date !== day.service_date && (left(b) || !whole(day));
 /** Whether this home isn't on the day's own date any more. */
-const away = (b, day) => own(day) && Boolean(b.service_date) && b.service_date !== day.service_date;
+const away = (b, day) => Boolean(day?.confirmed_at && b.service_date) && b.service_date !== day.service_date && (!whole(day) || left(b));
 /** The same, and its place is somebody else's to take. */
 const gone = (b, day) => known && away(b, day);
 /** Whether this home has one of the day's places. */
@@ -54,7 +68,7 @@ const later = (b, day) => away(b, day) && ['booked', 'new_dates', 'on_the_way'].
 
 /** Whether this home can come (back) to this date. */
 async function hasPlace(day, booking, date) {
-  if (date !== day.service_date || !await ready() || !own(day) || booking.service_date === day.service_date) return true;
+  if (date !== day.service_date || !await ready() || !away(booking, day)) return true;
   const now = await require('./places').keep(await store.getDay(day.id));
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => b.id !== booking.id);
   return require('./places').leftOf(now, rows.filter((b) => holds(b, now)).length) > 0;
@@ -82,4 +96,4 @@ function moneyOf(day, rows, shares) {
     text: `${theirs.length === 1 ? '1 home' : `${theirs.length} homes`} moved to another day and ${theirs.length === 1 ? 'isn\'t' : 'aren\'t'} counted here: ${rules.formatMoney(sum('pays_cents'))}.` };
 }
 
-module.exports = { ready, away, gone, goneBy, holds, later, hasPlace, placeOpened, text, named, moneyOf };
+module.exports = { ready, left, leaves, away, gone, goneBy, holds, later, hasPlace, placeOpened, text, named, moneyOf };
