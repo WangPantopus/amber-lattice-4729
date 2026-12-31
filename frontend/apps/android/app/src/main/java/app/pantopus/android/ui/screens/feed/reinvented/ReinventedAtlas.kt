@@ -62,6 +62,7 @@ import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -105,7 +106,9 @@ internal fun ReinventedAtlasList(
             (info.visibleItemsInfo.lastOrNull()?.index ?: -1) >= info.totalItemsCount - 6
         }
     }
-    LaunchedEffect(nearEnd, state.cursor) { if (nearEnd && state.cursor != null) onMore() }
+    LaunchedEffect(nearEnd, state.cursor, state.moreFailed) {
+        if (nearEnd && state.cursor != null && !state.moreFailed) onMore()
+    }
     val days = remember(moments) { moments.groupBy { atlasDay(it.createdAt) } }
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
@@ -139,6 +142,31 @@ internal fun ReinventedAtlasList(
             }
             items(dayMoments, key = { it.id }) { moment -> AtlasTile(moment) { onOpen(moment) } }
         }
+        if (state.moreFailed) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "moreFailed") {
+                AtlasMoreRetryFooter(onRetry = onMore)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AtlasMoreRetryFooter(onRetry: () -> Unit) {
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onRetry)
+                .padding(vertical = Spacing.s4)
+                .testTag("reinventedPulse.atlas.retryMore"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "Couldn't load more · Try again",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.primary600,
+        )
     }
 }
 
@@ -260,25 +288,35 @@ internal fun ReinventedAtlasItem(
 private const val ATLAS_INTRO = "My Atlas: every Moment you take is kept here for you alone, after it fades for everyone else."
 private const val ATLAS_EMPTY = "Nothing here yet. The Moments you post from now on are kept here."
 
+private val ATLAS_DAY_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
+private val ATLAS_DAY_YEAR_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+private val ATLAS_TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+
+private fun parseAtlasInstant(iso: String?): Instant? =
+    iso?.let { raw ->
+        runCatching { OffsetDateTime.parse(raw).toInstant() }
+            .recoverCatching { Instant.parse(raw) }
+            .getOrNull()
+    }
+
 /** "Today", "Yesterday", or "Nov 24" (with the year when it isn't this year), in the phone's own time zone. */
 internal fun atlasDay(iso: String?): String {
-    val instant = iso?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return "Earlier"
+    val instant = parseAtlasInstant(iso) ?: return "Earlier"
     val zone = ZoneId.systemDefault()
     val day = instant.atZone(zone).toLocalDate()
     val today = LocalDate.now(zone)
     return when (day) {
         today -> "Today"
         today.minusDays(1) -> "Yesterday"
-        else -> day.format(DateTimeFormatter.ofPattern(if (day.year == today.year) "MMM d" else "MMM d, yyyy", Locale.US))
+        else -> day.format(if (day.year == today.year) ATLAS_DAY_FORMAT else ATLAS_DAY_YEAR_FORMAT)
     }
 }
 
 /** "3:42 PM", in the phone's own time zone; null when it can't be read. */
 private fun atlasTime(iso: String?): String? =
-    iso
-        ?.let { runCatching { Instant.parse(it) }.getOrNull() }
+    parseAtlasInstant(iso)
         ?.atZone(ZoneId.systemDefault())
-        ?.format(DateTimeFormatter.ofPattern("h:mm a", Locale.US))
+        ?.format(ATLAS_TIME_FORMAT)
 
 /** A kept Moment of My Atlas as a pin on the map; none for one with no place. */
 internal fun MomentDto.asKeptPin(): ReinventedMapItem? {

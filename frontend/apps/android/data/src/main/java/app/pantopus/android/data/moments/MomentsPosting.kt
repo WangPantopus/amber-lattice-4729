@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
@@ -97,6 +99,7 @@ class MomentsPosting
         private val network: NetworkMonitor,
     ) {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val diskMutex = Mutex()
         private val jobs = ConcurrentHashMap<String, Job>()
         private val media = ConcurrentHashMap<String, MomentMediaFile>()
         private val prepared = ConcurrentHashMap<String, Prepared>()
@@ -156,12 +159,12 @@ class MomentsPosting
             media[moment.id] = file
             ready?.let { prepared[moment.id] = Prepared(it.video, MP4, it.poster, it.frames) }
             moment.series?.let { seriesParts[moment.id] = Part(it.id, it.index) }
-            writeNote(Note.of(moment, file, latitude, longitude, account))
+            val note = Note.of(moment, file, latitude, longitude, account)
             _posts.update { list ->
                 list.filterNot { it.momentId == moment.id } +
                     MomentPosting(moment.id, moment.kind, latitude, longitude, author = moment.author)
             }
-            run(moment.id)
+            run(moment.id, note)
             MomentUploadWorker.schedule(context, moment.id)
         }
 
@@ -198,32 +201,52 @@ class MomentsPosting
          * it) goes too. For a part of a longer video, the parts after it go as well; the ones before it stay.
          */
         fun discard(momentId: String) {
-            (seriesParts[momentId] ?: readNotes().firstOrNull { it.momentId == momentId }?.part)?.let(::dropLaterParts)
+            val part = seriesParts[momentId]
+            if (part != null) dropLaterParts(part)
             drop(momentId)
+            scope.launch {
+                val diskPart = part ?: diskMutex.withLock { readNotes() }.firstOrNull { it.momentId == momentId }?.part
+                if (diskPart != null) dropLaterPartsAsync(diskPart)
+            }
         }
 
         private fun drop(momentId: String) {
             jobs.remove(momentId)?.cancel()
             MomentUploadWorker.cancel(context, momentId)
-            // A part not picked up yet after a restart has only its note and its file.
-            readNotes().firstOrNull { it.momentId == momentId }?.let { dropNote(it, deleteFile = true) }
-            forget(momentId)
+            fromPulse.remove(momentId)
+            val removedMedia = media.remove(momentId)
+            val removedPrepared = prepared.remove(momentId)
+            refused.remove(momentId)
+            seriesParts.remove(momentId)
             _posts.update { list -> list.filterNot { it.momentId == momentId } }
-            scope.launch { repository.delete(momentId) }
+            scope.launch {
+                diskMutex.withLock {
+                    // A part not picked up yet after a restart has only its note and its file.
+                    readNotes().firstOrNull { it.momentId == momentId }?.let { dropNote(it, deleteFile = true) }
+                    deleteMediaFiles(removedMedia, removedPrepared)
+                    removeNote(momentId)
+                }
+                repository.delete(momentId)
+            }
         }
 
         /** A part that won't go up: the parts of its video after it go too (contract v3.11), the ones before it stay. */
         private fun dropLaterParts(part: Part) {
+            val later = seriesParts.filterValues { it.after(part) }.keys.toSet()
+            later.forEach(::drop)
+        }
+
+        private suspend fun dropLaterPartsAsync(part: Part) {
             val later =
                 seriesParts.filterValues { it.after(part) }.keys +
-                    readNotes().filter { it.part?.after(part) == true }.map { it.momentId }
+                    diskMutex.withLock { readNotes() }.filter { it.part?.after(part) == true }.map { it.momentId }
             later.toSet().forEach(::drop)
         }
 
         /** A part of a longer video waits until the parts before it are in: they go up one after another, in order. */
         private suspend fun awaitTurn(momentId: String) {
             val part = seriesParts[momentId] ?: return
-            notesChanged.first { readNotes().none { note -> note.part?.let { part.after(it) } == true } }
+            notesChanged.first { diskMutex.withLock { readNotes() }.none { note -> note.part?.let { part.after(it) } == true } }
         }
 
         /**
@@ -235,9 +258,9 @@ class MomentsPosting
             if (!resuming.compareAndSet(false, true)) return
             scope.launch {
                 try {
-                    val notes = readNotes()
+                    val notes = diskMutex.withLock { readNotes() }
                     // Another account's leftovers never go up as this one (sign-out clears them; this is the belt).
-                    notes.filter { it.userId != userId }.forEach { dropNote(it, deleteFile = true) }
+                    diskMutex.withLock { notes.filter { it.userId != userId }.forEach { dropNote(it, deleteFile = true) } }
                     // A longer video's parts come back in part order, whatever order the folder lists their notes in.
                     val pending =
                         notes
@@ -251,14 +274,14 @@ class MomentsPosting
                         val file = File(note.path)
                         when {
                             !file.exists() -> {
-                                dropNote(note, deleteFile = false)
+                                diskMutex.withLock { dropNote(note, deleteFile = false) }
                                 if (server?.state == UPLOADING) repository.delete(note.momentId)
-                                note.part?.let(::dropLaterParts)
+                                note.part?.let { dropLaterPartsAsync(it) }
                             }
                             mine != null && server?.state != UPLOADING -> {
-                                dropNote(note, deleteFile = true)
+                                diskMutex.withLock { dropNote(note, deleteFile = true) }
                                 // Deleted or ended meanwhile, never in: the parts after it don't go up on their own.
-                                if (server == null) note.part?.let(::dropLaterParts)
+                                if (server == null) note.part?.let { dropLaterPartsAsync(it) }
                             }
                             else -> restore(note, file, server?.author)
                         }
@@ -285,7 +308,7 @@ class MomentsPosting
             fromPulse.clear()
             shownOnMap.value = emptySet()
             _posts.value = emptyList()
-            MomentMedia.clear(context)
+            scope.launch { diskMutex.withLock { MomentMedia.clear(context) } }
         }
 
         private fun restore(
@@ -362,7 +385,7 @@ class MomentsPosting
             momentId: String,
             userId: String,
         ): BackgroundUpload? {
-            val note = readNotes().firstOrNull { it.momentId == momentId } ?: return BackgroundUpload.DONE
+            val note = diskMutex.withLock { readNotes() }.firstOrNull { it.momentId == momentId } ?: return BackgroundUpload.DONE
             if (note.userId != userId) return BackgroundUpload.GAVE_UP
             val file = File(note.path)
             // No answer about it: try again once the job runs again.
@@ -370,14 +393,14 @@ class MomentsPosting
             val server = mine.firstOrNull { it.id == momentId }
             return when {
                 !file.exists() -> {
-                    dropNote(note, deleteFile = false)
+                    diskMutex.withLock { dropNote(note, deleteFile = false) }
                     if (server?.state == UPLOADING) repository.delete(momentId)
-                    note.part?.let(::dropLaterParts)
+                    note.part?.let { dropLaterPartsAsync(it) }
                     BackgroundUpload.GAVE_UP
                 }
                 // It got in, ended or was deleted meanwhile.
                 server?.state != UPLOADING -> {
-                    dropNote(note, deleteFile = true)
+                    diskMutex.withLock { dropNote(note, deleteFile = true) }
                     BackgroundUpload.DONE
                 }
                 else -> {
@@ -389,10 +412,14 @@ class MomentsPosting
 
         private fun stageOf(momentId: String): MomentPosting.Stage? = _posts.value.firstOrNull { it.momentId == momentId }?.stage
 
-        private fun run(momentId: String) {
+        private fun run(
+            momentId: String,
+            noteToWrite: Note? = null,
+        ) {
             jobs[momentId]?.cancel()
             jobs[momentId] =
                 scope.launch {
+                    noteToWrite?.let { diskMutex.withLock { writeNote(it) } }
                     val file = media[momentId] ?: return@launch
                     try {
                         upload(momentId, file)
@@ -442,7 +469,7 @@ class MomentsPosting
                 when (val result = repository.uploadMedia(momentId, filePart, posterPart, frameParts)) {
                     is NetworkResult.Success -> {
                         // The file is in: nothing is left to pick up after a restart, and the next part may go up.
-                        removeNote(momentId)
+                        diskMutex.withLock { removeNote(momentId) }
                         finish(momentId, result.data)
                         return
                     }
@@ -459,7 +486,7 @@ class MomentsPosting
          * After a refusal for good (too long, unreadable, ended) or the last try, the posting ring says what went wrong:
          * true when the upload gave up.
          */
-        private fun gaveUp(
+        private suspend fun gaveUp(
             momentId: String,
             error: NetworkError,
             attempt: Int,
@@ -469,7 +496,7 @@ class MomentsPosting
             if (lasting) refused += momentId
             fail(momentId, error.postingMessage(repository.knownLimits))
             // Refused for good: the parts of its video after it won't go up either (contract v3.11).
-            if (error.code in ENDS_PARTS) seriesParts[momentId]?.let(::dropLaterParts)
+            if (error.code in ENDS_PARTS) seriesParts[momentId]?.let { dropLaterPartsAsync(it) }
             return true
         }
 
@@ -520,14 +547,25 @@ class MomentsPosting
         }
 
         /** The upload is over, one way or another: its files and its note leave the phone. */
-        private fun forget(momentId: String) {
+        private suspend fun forget(momentId: String) {
             refused.remove(momentId)
             seriesParts.remove(momentId)
-            media.remove(momentId)?.let { runCatching { it.file.delete() } }
-            prepared.remove(momentId)?.let { files ->
+            val removedMedia = media.remove(momentId)
+            val removedPrepared = prepared.remove(momentId)
+            diskMutex.withLock {
+                deleteMediaFiles(removedMedia, removedPrepared)
+                removeNote(momentId)
+            }
+        }
+
+        private fun deleteMediaFiles(
+            removedMedia: MomentMediaFile?,
+            removedPrepared: Prepared?,
+        ) {
+            removedMedia?.let { runCatching { it.file.delete() } }
+            removedPrepared?.let { files ->
                 runCatching { (listOfNotNull(files.file, files.poster) + files.frames).forEach { it.delete() } }
             }
-            removeNote(momentId)
         }
 
         private fun noteFile(momentId: String): File = File(MomentMedia.outbox(context), "$momentId.json")
@@ -643,11 +681,11 @@ class MomentsPosting
                         path = json.getString("path"),
                         durationMs = json.optLong("durationMs"),
                         recordedHere = json.optBoolean("recordedHere"),
-                        latitude = if (json.has("latitude")) json.getDouble("latitude") else null,
-                        longitude = if (json.has("longitude")) json.getDouble("longitude") else null,
-                        seriesId = if (json.has("seriesId")) json.getString("seriesId") else null,
+                        latitude = if (!json.isNull("latitude")) json.getDouble("latitude") else null,
+                        longitude = if (!json.isNull("longitude")) json.getDouble("longitude") else null,
+                        seriesId = if (!json.isNull("seriesId")) json.getString("seriesId") else null,
                         seriesIndex = json.optInt("seriesIndex"),
-                        businessId = if (json.has("businessId")) json.getString("businessId") else null,
+                        businessId = if (!json.isNull("businessId")) json.getString("businessId") else null,
                     )
                 }
             }

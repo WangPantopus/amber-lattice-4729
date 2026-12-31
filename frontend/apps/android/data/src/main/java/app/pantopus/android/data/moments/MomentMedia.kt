@@ -322,7 +322,8 @@ object MomentMedia {
         onProgress: (Float) -> Unit,
     ): PreparedVideo {
         val unchanged = marks.isEmpty && placement == null
-        val asRecorded = unchanged && source.recordedHere && part == null && source.file.length() in 1..maxBytes
+        val sourceBytes = if (unchanged && source.recordedHere && part == null) withContext(Dispatchers.IO) { source.file.length() } else 0L
+        val asRecorded = unchanged && source.recordedHere && part == null && sourceBytes in 1..maxBytes
         val video =
             if (asRecorded) {
                 source.file
@@ -337,7 +338,7 @@ object MomentMedia {
                 }
             }
         onProgress(1f)
-        val duration = videoDurationMs(video).takeIf { it > 0 } ?: part?.durationMs ?: source.durationMs
+        val duration = withContext(Dispatchers.IO) { videoDurationMs(video) }.takeIf { it > 0 } ?: part?.durationMs ?: source.durationMs
         val frames =
             withContext(Dispatchers.IO) {
                 val retriever = MediaMetadataRetriever()
@@ -421,9 +422,9 @@ object MomentMedia {
         placement: MomentPlacement?,
         onProgress: (Float) -> Unit,
     ): File {
-        val (width, height) = displaySize(source.file)
+        val (dimensions, out) = withContext(Dispatchers.IO) { displaySize(source.file) to newFile(context, "mp4") }
+        val (width, height) = dimensions
         val shortSide = min(width, height)
-        val out = newFile(context, "mp4")
         val presentation =
             when {
                 // Placed: each frame onto the 9:16 canvas at its placement (the canvas is the export's size).
@@ -435,6 +436,7 @@ object MomentMedia {
         val marked = overlay?.let { listOf(OverlayEffect(ImmutableList.of(BitmapOverlay.createStaticBitmapOverlay(it)))) }.orEmpty()
         return withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { continuation ->
+                var poll: kotlinx.coroutines.Job? = null
                 val transformer =
                     Transformer
                         .Builder(context)
@@ -451,6 +453,7 @@ object MomentMedia {
                                     composition: Composition,
                                     exportResult: ExportResult,
                                 ) {
+                                    poll?.cancel()
                                     if (continuation.isActive) continuation.resume(out)
                                 }
 
@@ -459,7 +462,8 @@ object MomentMedia {
                                     exportResult: ExportResult,
                                     exportException: ExportException,
                                 ) {
-                                    out.delete()
+                                    poll?.cancel()
+                                    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { runCatching { out.delete() } }
                                     if (continuation.isActive) continuation.resumeWithException(exportException)
                                 }
                             },
@@ -486,7 +490,7 @@ object MomentMedia {
                         .build()
                 transformer.start(item, out.path)
                 val holder = ProgressHolder()
-                val poll =
+                poll =
                     kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
                         while (continuation.isActive) {
                             if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) onProgress(holder.progress / 100f)
@@ -494,9 +498,9 @@ object MomentMedia {
                         }
                     }
                 continuation.invokeOnCancellation {
-                    poll.cancel()
+                    poll?.cancel()
                     transformer.cancel()
-                    out.delete()
+                    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { runCatching { out.delete() } }
                 }
             }
         }

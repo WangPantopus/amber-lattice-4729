@@ -10,10 +10,13 @@ import app.pantopus.android.data.pulse.TogetherRepository
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -76,6 +79,9 @@ class MomentsUnsent
 
         /** In a composer now: not offered over the list. */
         private val out = ConcurrentHashMap.newKeySet<String>()
+        private val keptIds = ConcurrentHashMap.newKeySet<String>()
+        private val sendingIds = ConcurrentHashMap.newKeySet<String>()
+        private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         private val _waiting = MutableStateFlow<List<UnsentMoment>>(emptyList())
 
@@ -101,18 +107,23 @@ class MomentsUnsent
         suspend fun keep(moment: UnsentMoment) =
             withContext(Dispatchers.IO) {
                 out += moment.id
+                keptIds += moment.id
                 runCatching { file(moment.id).writeText(write(moment)) }
-                    .onFailure { timber.log.Timber.tag("Moments").w(it, "couldn't keep the Moment") }
+                    .onFailure {
+                        keptIds -= moment.id
+                        timber.log.Timber.tag("Moments").w(it, "couldn't keep the Moment")
+                    }
                 Unit
             }
 
-        fun holds(id: String): Boolean = file(id).exists()
+        fun holds(id: String): Boolean = id in keptIds
 
         /** The server has it, or the person let it go. Its files are not this list's to remove. */
         fun forget(id: String) {
             out -= id
-            file(id).delete()
+            keptIds -= id
             _waiting.value = _waiting.value.filterNot { it.id == id }
+            ioScope.launch { runCatching { file(id).delete() } }
         }
 
         /** The composer that held it is gone without an answer to "Discard this Moment?": it is offered over the list. */
@@ -123,10 +134,17 @@ class MomentsUnsent
         /** Reads what [account] has waiting; what is older than a day goes, with its files. */
         suspend fun load(account: String) =
             withContext(Dispatchers.IO) {
-                val kept = folder().listFiles().orEmpty().mapNotNull { file -> runCatching { read(file.readText()) }.getOrNull() }
+                val kept =
+                    folder().listFiles().orEmpty().mapNotNull { candidate ->
+                        runCatching { read(candidate.readText()) }.getOrNull() ?: run {
+                            runCatching { candidate.delete() }
+                            null
+                        }
+                    }
                 val now = System.currentTimeMillis()
                 val (fresh, old) = kept.partition { now - it.created <= MomentMedia.LIBRARY_WINDOW_MS }
                 old.forEach(::discard)
+                fresh.forEach { keptIds += it.id }
                 _waiting.value =
                     fresh
                         .filter { it.account == account && it.id !in out && it.parts.all { part -> part.files.all(File::exists) } }
@@ -135,7 +153,8 @@ class MomentsUnsent
 
         fun discard(moment: UnsentMoment) {
             forget(moment.id)
-            moment.parts.flatMap { it.files }.forEach { it.delete() }
+            val files = moment.parts.flatMap { it.files }
+            ioScope.launch { files.forEach { runCatching { it.delete() } } }
         }
 
         /**
@@ -146,28 +165,36 @@ class MomentsUnsent
             moment: UnsentMoment,
             here: suspend () -> Triple<Double, Double, Instant>?,
         ): String? {
-            val made = mutableListOf<MomentDto>()
-            for (part in moment.parts) {
-                when (val answer = make(part, here)) {
-                    is Made.Yes -> made += answer.moment
-                    is Made.No -> return answer.why
-                }
-            }
-            forget(moment.id)
-            made.zip(moment.parts).forEach { (dto, part) ->
-                posting.madeFromPulse(dto.id)
-                val video = part.video
-                val photo = part.photo
-                when {
-                    video != null -> {
-                        val file = MomentMediaFile.Video(video.video, video.durationMs, recordedHere = true)
-                        posting.start(dto, file, dto.latitude, dto.longitude, video, account = moment.account)
+            if (!sendingIds.add(moment.id)) return null
+            try {
+                val made = mutableListOf<MomentDto>()
+                for (part in moment.parts) {
+                    when (val answer = make(part, here)) {
+                        is Made.Yes -> made += answer.moment
+                        is Made.No -> return answer.why
                     }
-                    photo != null -> posting.start(dto, MomentMediaFile.Photo(photo), dto.latitude, dto.longitude, account = moment.account)
-                    else -> posting.posted(dto)
                 }
+                forget(moment.id)
+                made.zip(moment.parts).forEach { (dto, part) ->
+                    posting.madeFromPulse(dto.id)
+                    val video = part.video
+                    val photo = part.photo
+                    when {
+                        video != null -> {
+                            val file = MomentMediaFile.Video(video.video, video.durationMs, recordedHere = true)
+                            posting.start(dto, file, dto.latitude, dto.longitude, video, account = moment.account)
+                        }
+                        photo != null -> {
+                            val file = MomentMediaFile.Photo(photo)
+                            posting.start(dto, file, dto.latitude, dto.longitude, account = moment.account)
+                        }
+                        else -> posting.posted(dto)
+                    }
+                }
+                return null
+            } finally {
+                sendingIds.remove(moment.id)
             }
-            return null
         }
 
         private sealed interface Made {
@@ -302,7 +329,7 @@ class MomentsUnsent
             )
         }
 
-        private fun JSONObject.path(key: String): File? = if (has(key)) File(getString(key)) else null
+        private fun JSONObject.path(key: String): File? = if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }?.let(::File)
 
         internal companion object {
             /** Under the app's own files; sign-out empties it ([MomentMedia.clear]). */

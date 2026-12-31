@@ -62,6 +62,7 @@ import app.pantopus.android.ui.screens.shared.form.maxLength
 import app.pantopus.android.ui.screens.shared.form.required
 import app.pantopus.android.ui.sky.SkyPlaceKind
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -418,6 +419,8 @@ class PulseComposeViewModel
          * changes, mirroring RN's `precheckDone` flag.
          */
         private var precheckDone = false
+        private var precheckJob: Job? = null
+        private var loadForEditJob: Job? = null
 
         // "Before you ask", and the check before posting (AI phase 2 contract §6.5, §6.6).
 
@@ -1018,15 +1021,15 @@ class PulseComposeViewModel
          * be sent.
          */
         fun runPrecheck() {
-            viewModelScope.launch { runPrecheckSuspending() }
+            precheckJob?.cancel()
+            precheckJob = viewModelScope.launch { runPrecheckSuspending() }
         }
 
         private suspend fun runPrecheckSuspending() {
-            if (isEditing) return
             val target = postingTarget
-            if (target != null && !target.isPlaceTarget) return
             val body = trimmedValue(PulseComposeField.Body)
-            if (body.isEmpty() || precheckDone) return
+            val skipTarget = isEditing || (target != null && !target.isPlaceTarget)
+            if (skipTarget || body.isEmpty() || precheckDone) return
             val result =
                 precheckRepo.precheck(
                     PostPrecheckRequest(
@@ -1038,6 +1041,7 @@ class PulseComposeViewModel
                         longitude = target?.targetLongitude ?: freshGpsFix?.longitude,
                     ),
                 )
+            if (trimmedValue(PulseComposeField.Body) != body) return
             precheckDone = true
             // Fail open — never block the composer on a precheck error.
             val data = (result as? NetworkResult.Success)?.data ?: return
@@ -1357,7 +1361,11 @@ class PulseComposeViewModel
                     PICKER_DATE_TIME_PATTERN.matches(trimmed) -> null
                     ISO_DATE_ONLY_PATTERN.matches(trimmed) -> null
                     trimmed.contains('T') &&
-                        runCatching { java.time.Instant.parse(trimmed) }.isSuccess -> null
+                        (
+                            runCatching { java.time.OffsetDateTime.parse(trimmed).toInstant() }
+                                .recoverCatching { java.time.Instant.parse(trimmed) }
+                                .isSuccess
+                        ) -> null
                     else -> message
                 }
             }
@@ -1444,13 +1452,22 @@ class PulseComposeViewModel
             earlierAnswersJob?.cancel()
             earlierAnswersQuery = ""
             viewModelScope.launch {
-                val editingId = editingPostId
-                if (editingId != null) {
-                    handleUpdate(editingId)
-                } else {
-                    if (needsSecondLook()) return@launch
-                    refreshGpsFixIfNeeded()
-                    handleCreate()
+                try {
+                    val editingId = editingPostId
+                    if (editingId != null) {
+                        handleUpdate(editingId)
+                    } else {
+                        if (needsSecondLook()) return@launch
+                        refreshGpsFixIfNeeded()
+                        handleCreate()
+                    }
+                } catch (cancelled: CancellationException) {
+                    if (_state.value is PulseComposeUiState.Submitting) _state.value = PulseComposeUiState.Idle
+                    throw cancelled
+                } catch (_: Throwable) {
+                    val message = "Couldn't post. Try again."
+                    _state.value = PulseComposeUiState.Error(message)
+                    _toast.value = PulseComposeToast(message, isError = true)
                 }
             }
         }
@@ -1905,19 +1922,21 @@ class PulseComposeViewModel
          */
         fun loadForEdit() {
             val editingId = editingPostId ?: return
+            loadForEditJob?.cancel()
             _prefillState.value = PulseComposePrefillState.Loading
-            viewModelScope.launch {
-                when (val result = repo.detail(editingId)) {
-                    is NetworkResult.Success -> {
-                        applyPrefill(result.data.post)
-                        _prefillState.value = PulseComposePrefillState.Ready
-                    }
-                    is NetworkResult.Failure -> {
-                        val message = result.error.message.ifBlank { "Couldn't load this post. Try again." }
-                        _prefillState.value = PulseComposePrefillState.Error(message)
+            loadForEditJob =
+                viewModelScope.launch {
+                    when (val result = repo.detail(editingId)) {
+                        is NetworkResult.Success -> {
+                            applyPrefill(result.data.post)
+                            _prefillState.value = PulseComposePrefillState.Ready
+                        }
+                        is NetworkResult.Failure -> {
+                            val message = result.error.message.ifBlank { "Couldn't load this post. Try again." }
+                            _prefillState.value = PulseComposePrefillState.Error(message)
+                        }
                     }
                 }
-            }
         }
 
         /** Seed every field + selector from the saved post + rebaseline. */

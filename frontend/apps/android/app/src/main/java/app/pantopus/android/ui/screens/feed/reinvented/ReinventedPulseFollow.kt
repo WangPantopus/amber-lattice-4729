@@ -257,6 +257,13 @@ class ReinventedFollowViewModel
                     if (first != null) refresh(fromTop = true)
                 }
             }
+            viewModelScope.launch {
+                auth.state
+                    .map { (it as? AuthRepository.State.SignedIn)?.user?.id }
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .collect { kept.clear() }
+            }
         }
 
         /** Answered or solved on its own page: the post's card says so on the way back, where it stands. */
@@ -386,10 +393,13 @@ class ReinventedFollowViewModel
             val cursor = now.list.cursor ?: return
             val from = listedFrom
             if (now.list.loadingMore || reading?.isActive == true) return
+            val mine = serial
             _state.update { it.copy(list = it.list.copy(loadingMore = true, moreFailed = false)) }
             val revision = cards.actionRevision
             reads {
-                when (val answer = repository.listInBox(area, from, chip, filters, cursor, ownNew.first(circle = false))) {
+                val answer = repository.listInBox(area, from, chip, filters, cursor, ownNew.first(circle = false))
+                if (serial != mine) return@reads
+                when (answer) {
                     is NetworkResult.Success -> show(answer.data, appending = true, revision = revision, area = area, from = from)
                     is NetworkResult.Failure -> moreFailed(answer.error)
                 }

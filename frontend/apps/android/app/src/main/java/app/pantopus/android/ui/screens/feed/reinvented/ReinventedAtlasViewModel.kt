@@ -24,6 +24,7 @@ data class ReinventedAtlasState(
     val moments: List<MomentDto>? = null,
     val cursor: String? = null,
     val loadingMore: Boolean = false,
+    val moreFailed: Boolean = false,
     val failed: Boolean = false,
     /** The person's kept Moments in the map's view, for the pins. */
     val onMap: List<MomentDto> = emptyList(),
@@ -69,9 +70,11 @@ class ReinventedAtlasViewModel
             val now = _state.value
             val cursor = now.cursor ?: return
             if (now.loadingMore || reading?.isActive == true) return
-            _state.update { it.copy(loadingMore = true) }
+            _state.update { it.copy(loadingMore = true, moreFailed = false) }
             read(cursor)
         }
+
+        fun retryMore() = loadMore()
 
         /** The map, at the Atlas, settled on a box: the kept Moments in it are its pins. */
         fun moved(next: ReinventedBox) {
@@ -122,6 +125,7 @@ class ReinventedAtlasViewModel
             if (error == NetworkError.NotFound) GONE else error.displayMessage("Couldn't delete it. Try again.")
 
         private fun read(cursor: String?) {
+            reading?.cancel()
             reading =
                 viewModelScope.launch {
                     when (val answer = repository.atlas(cursor)) {
@@ -132,10 +136,22 @@ class ReinventedAtlasViewModel
                                     moments = if (cursor == null) fresh else (now.moments.orEmpty() + fresh).distinctBy { it.id },
                                     cursor = answer.data.nextCursor,
                                     loadingMore = false,
+                                    moreFailed = false,
                                     failed = false,
                                 )
                             }
-                        is NetworkResult.Failure -> _state.update { it.copy(loadingMore = false, failed = it.moments == null) }
+                        is NetworkResult.Failure ->
+                            if (cursor != null && answer.error.cursorOver) {
+                                read(cursor = null)
+                            } else {
+                                _state.update {
+                                    it.copy(
+                                        loadingMore = false,
+                                        failed = it.moments == null,
+                                        moreFailed = cursor != null && it.moments != null,
+                                    )
+                                }
+                            }
                     }
                 }
         }

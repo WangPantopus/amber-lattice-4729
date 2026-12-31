@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.services.GeoApi
 import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.data.location.LocationProvider
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -89,6 +90,8 @@ class PulsePostTargetPickerViewModel
                     val response = geoApi.reverse(coordinate.latitude, coordinate.longitude)
                     val locality = response.normalized.localityLabel
                     if (locality.isNotEmpty()) label = locality
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (_: Exception) {
                     // keep coordinate fallback
                 }

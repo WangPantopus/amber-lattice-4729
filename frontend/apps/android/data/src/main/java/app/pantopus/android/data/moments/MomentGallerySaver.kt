@@ -18,6 +18,7 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import app.pantopus.android.data.api.models.moments.MomentDto
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.OutputStream
@@ -37,28 +38,36 @@ object MomentGallerySaver {
         moment: MomentDto,
     ): Boolean =
         withContext(Dispatchers.IO) {
-            runCatching {
+            try {
                 when (moment.kind) {
                     "video" -> {
-                        val url = moment.mediaUrl ?: return@runCatching false
+                        val url = moment.mediaUrl ?: return@withContext false
                         insert(context, video = true, name = "Moment-${moment.id.take(8)}.mp4", mime = "video/mp4") { out ->
                             download(url, out)
                         }
                     }
                     "photo" -> {
-                        val url = moment.mediaUrl ?: return@runCatching false
+                        val url = moment.mediaUrl ?: return@withContext false
                         insert(context, video = false, name = "Moment-${moment.id.take(8)}.jpg", mime = "image/jpeg") { out ->
                             download(url, out)
                         }
                     }
                     else -> {
                         val card = renderTextCard(moment.text.orEmpty(), moment.background)
-                        insert(context, video = false, name = "Moment-${moment.id.take(8)}.png", mime = "image/png") { out ->
-                            card.compress(Bitmap.CompressFormat.PNG, 100, out)
-                        }.also { card.recycle() }
+                        try {
+                            insert(context, video = false, name = "Moment-${moment.id.take(8)}.png", mime = "image/png") { out ->
+                                card.compress(Bitmap.CompressFormat.PNG, 100, out)
+                            }
+                        } finally {
+                            card.recycle()
+                        }
                     }
                 }
-            }.getOrDefault(false)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                false
+            }
         }
 
     private fun insert(

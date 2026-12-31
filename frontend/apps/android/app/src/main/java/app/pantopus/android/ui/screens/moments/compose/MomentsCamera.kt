@@ -126,9 +126,14 @@ fun MomentsCameraPreview(
     DisposableEffect(front, lifecycleOwner, videoCapture) {
         val future = ProcessCameraProvider.getInstance(context)
         var provider: ProcessCameraProvider? = null
+        var disposed = false
         future.addListener(
             {
                 provider = runCatching { future.get() }.getOrNull()
+                if (disposed) {
+                    provider?.unbindAll()
+                    return@addListener
+                }
                 val ready = provider ?: return@addListener failed("The camera isn't available.")
                 val selector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
                 val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
@@ -146,6 +151,7 @@ fun MomentsCameraPreview(
             ContextCompat.getMainExecutor(context),
         )
         onDispose {
+            disposed = true
             recording?.stop()
             provider?.unbindAll()
         }
@@ -178,7 +184,7 @@ fun MomentsCameraPreview(
         if (recording != null) return@start
         val file = MomentMedia.newFile(context, "mp4")
         if (flash) camera?.cameraControl?.enableTorch(true)
-        recording =
+        val started =
             startRecording(context, videoCapture, file, maxVideoMs) { event ->
                 when (event) {
                     is VideoRecordEvent.Start -> recordingChanged(true)
@@ -201,6 +207,12 @@ fun MomentsCameraPreview(
                     else -> Unit
                 }
             }
+        recording = started
+        if (started == null) {
+            if (flash) camera?.cameraControl?.enableTorch(false)
+            runCatching { file.delete() }
+            failed("Couldn't record the video.")
+        }
     }
     controller.stopVideo = { recording?.stop() }
 

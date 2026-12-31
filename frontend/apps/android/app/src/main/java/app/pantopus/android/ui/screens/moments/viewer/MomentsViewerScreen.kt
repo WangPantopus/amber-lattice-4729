@@ -329,8 +329,17 @@ fun MomentsViewerScreen(
     }
     // Save to Photos from the More menu says how it went in the viewer's own note (no sheet is up to say it).
     var savingFromMenu by remember { mutableStateOf<MomentDto?>(null) }
-    val saveToPhotos: (MomentDto) -> Unit = { saved ->
-        scope.launch { toast.show(if (MomentGallerySaver.save(context, saved)) "Saved to Photos" else "Couldn't save to Photos.") }
+    var savingToPhotos by remember { mutableStateOf(false) }
+    val saveToPhotos: (MomentDto) -> Unit = save@{ saved ->
+        if (savingToPhotos) return@save
+        savingToPhotos = true
+        scope.launch {
+            try {
+                toast.show(if (MomentGallerySaver.save(context, saved)) "Saved to Photos" else "Couldn't save to Photos.")
+            } finally {
+                savingToPhotos = false
+            }
+        }
     }
     val menuStorage =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -583,13 +592,16 @@ fun MomentsViewerScreen(
                 turning = true
                 settling?.cancel()
                 scope.launch {
-                    val end = -step * width
-                    animate(pageX, end, animationSpec = tween(TURN_MS, easing = LinearOutSlowInEasing)) { value, _ -> pageX = value }
-                    turned = state.ringIndex to end
-                    pageX = 0f
-                    if (step > 0) viewModel.nextRing() else viewModel.previousRing()
-                    turning = false
-                    handling = false
+                    try {
+                        val end = -step * width
+                        animate(pageX, end, animationSpec = tween(TURN_MS, easing = LinearOutSlowInEasing)) { value, _ -> pageX = value }
+                        turned = state.ringIndex to end
+                        pageX = 0f
+                        if (step > 0) viewModel.nextRing() else viewModel.previousRing()
+                    } finally {
+                        turning = false
+                        handling = false
+                    }
                 }
             }
         }

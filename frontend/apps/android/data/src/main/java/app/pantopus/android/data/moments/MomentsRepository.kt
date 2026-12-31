@@ -182,6 +182,7 @@ class MomentsRepository
         /** Sign-out: the next person on this phone starts with no rings, nothing watched and nothing queued. */
         fun clearAccount() {
             _rings.value = emptyList()
+            _scheduled.value = emptyList()
             _heightsOn.value = false
             _floatSun.value = null
             _guessSpots.value = emptyList()
@@ -189,6 +190,7 @@ class MomentsRepository
             _reported.value = emptySet()
             _mapNote.value = null
             _mapMove.value = null
+            lastLimits = null
             playback = null
         }
 

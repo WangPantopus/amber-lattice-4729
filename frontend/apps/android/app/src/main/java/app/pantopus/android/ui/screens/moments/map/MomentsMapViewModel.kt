@@ -217,8 +217,8 @@ class MomentsMapViewModel
     ) : ViewModel() {
         /** The "Elevation" chip's last choice on this phone, per account (`MomentsHeights.kt`). */
         private val choices = context.getSharedPreferences(HEIGHTS_PREFS, Context.MODE_PRIVATE)
-        private val heightTagsOffKey: String? =
-            (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id?.let { "$it.heightTagsOff" }
+        private val heightTagsOffKey: String?
+            get() = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id?.let { "$it.heightTagsOff" }
 
         private val _state =
             MutableStateFlow(MomentsMapUiState(heightTagsOff = heightTagsOffKey?.let { choices.getBoolean(it, false) } ?: false))
@@ -233,12 +233,21 @@ class MomentsMapViewModel
         /** The Sky: your own Moments waiting to share later, for your row (`MomentsScheduledCell.kt`). */
         val scheduled = repository.scheduled
 
+        private val deletingScheduled = mutableSetOf<String>()
+
         /** Deletes one before its time; [onDone] hears whether it went. */
         fun deleteScheduled(
             id: String,
             onDone: (Boolean) -> Unit,
         ) {
-            viewModelScope.launch { onDone(repository.delete(id) is NetworkResult.Success) }
+            if (!deletingScheduled.add(id)) return
+            viewModelScope.launch {
+                try {
+                    onDone(repository.delete(id) is NetworkResult.Success)
+                } finally {
+                    deletingScheduled.remove(id)
+                }
+            }
         }
 
         private val viewCenter = MutableStateFlow<Pair<Double, Double>?>(null)
@@ -315,7 +324,10 @@ class MomentsMapViewModel
 
         /** The map has just opened on you: its first read there looks around once ([lookAroundIfOpening]). */
         private var looksAround = false
+        private var locateJob: Job? = null
         private var fetching: Job? = null
+        private var emptyPlaceJob: Job? = null
+        private var lookAroundJob: Job? = null
         private var labeledAt: Pair<Double, Double>? = null
         private var labeling: Job? = null
 
@@ -346,26 +358,28 @@ class MomentsMapViewModel
 
         /** Finds where the map opens: a fresh fix, else the home. Called when the tab appears. */
         fun locate(waitForFix: Boolean = false) {
-            viewModelScope.launch {
-                val fix = if (locations.hasLocationPermission()) locations.gpsFix() else null
-                val center =
-                    fix?.let { MomentsCenter(it.latitude, it.longitude, fromGps = true) }
-                        ?: locations.home()?.let { MomentsCenter(it.latitude, it.longitude, fromGps = false) }
-                if (center == null && waitForFix && locations.hasLocationPermission()) {
-                    locations.newFix()?.let { fresh ->
-                        val here = MomentsCenter(fresh.latitude, fresh.longitude, fromGps = true)
-                        looksAround = true
-                        _state.update { it.copy(center = here, locating = false, locationMissing = false) }
-                        return@launch
+            locateJob?.cancel()
+            locateJob =
+                viewModelScope.launch {
+                    val fix = if (locations.hasLocationPermission()) locations.gpsFix() else null
+                    val center =
+                        fix?.let { MomentsCenter(it.latitude, it.longitude, fromGps = true) }
+                            ?: locations.home()?.let { MomentsCenter(it.latitude, it.longitude, fromGps = false) }
+                    if (center == null && waitForFix && locations.hasLocationPermission()) {
+                        locations.newFix()?.let { fresh ->
+                            val here = MomentsCenter(fresh.latitude, fresh.longitude, fromGps = true)
+                            looksAround = true
+                            _state.update { it.copy(center = here, locating = false, locationMissing = false) }
+                            return@launch
+                        }
                     }
+                    if (center != null) looksAround = true
+                    _state.update {
+                        it.copy(center = center ?: it.center, locating = false, locationMissing = center == null && it.center == null)
+                    }
+                    // "Show my location" is also "look again".
+                    refresh()
                 }
-                if (center != null) looksAround = true
-                _state.update {
-                    it.copy(center = center ?: it.center, locating = false, locationMissing = center == null && it.center == null)
-                }
-                // "Show my location" is also "look again".
-                refresh()
-            }
         }
 
         /** "Use my home" from the area pill. */
@@ -456,12 +470,13 @@ class MomentsMapViewModel
 
         /** M3's line names where you'd post from: the place at your location, else the area in view. */
         private fun emptyPlace() {
-            if (_state.value.emptyPlace != null) return
+            if (_state.value.emptyPlace != null || emptyPlaceJob?.isActive == true) return
             val center = _state.value.center?.takeIf { it.fromGps } ?: return
-            viewModelScope.launch {
-                val preview = repository.placePreview(center.latitude, center.longitude)
-                (preview as? NetworkResult.Success)?.data?.placeLabel?.let { place -> _state.update { it.copy(emptyPlace = place) } }
-            }
+            emptyPlaceJob =
+                viewModelScope.launch {
+                    val preview = repository.placePreview(center.latitude, center.longitude)
+                    (preview as? NetworkResult.Success)?.data?.placeLabel?.let { place -> _state.update { it.copy(emptyPlace = place) } }
+                }
         }
 
         /** Names the area in view for the pill: the neighborhood when zoomed in, the town when zoomed out. */
@@ -604,16 +619,18 @@ class MomentsMapViewModel
             val liveOnly = _liveOnly.value
             val shows = { ring: MomentRingDto -> ring.postedSince(cutoff)?.takeIf { !liveOnly || it.liveAt(checkedAt) } }
             val nothingInView = rings.none { !it.noLocation && area.box.holds(it.latitude, it.longitude) && shows(it) != null }
-            viewModelScope.launch {
-                val found =
-                    lookAround(center.latitude, center.longitude, nothingInView, repository.watched.value) { box, zoom ->
-                        repository.lookAt(box.south, box.west, box.north, box.east, zoom)?.mapNotNull(shows)
-                    }
-                // Unless the map was moved, a spot opened or the center changed while it looked.
-                val now = _state.value
-                val still = viewport?.box?.isAbout(area.box) == true && now.center == center && now.spot == null
-                if (still) frameMove(found, center.latitude, center.longitude, area.box)?.let(repository::frame)
-            }
+            lookAroundJob?.cancel()
+            lookAroundJob =
+                viewModelScope.launch {
+                    val found =
+                        lookAround(center.latitude, center.longitude, nothingInView, repository.watched.value) { box, zoom ->
+                            repository.lookAt(box.south, box.west, box.north, box.east, zoom)?.mapNotNull(shows)
+                        }
+                    // Unless the map was moved, a spot opened or the center changed while it looked.
+                    val now = _state.value
+                    val still = viewport?.box?.isAbout(area.box) == true && now.center == center && now.spot == null
+                    if (still) frameMove(found, center.latitude, center.longitude, area.box)?.let(repository::frame)
+                }
         }
 
         private data class Viewport(
