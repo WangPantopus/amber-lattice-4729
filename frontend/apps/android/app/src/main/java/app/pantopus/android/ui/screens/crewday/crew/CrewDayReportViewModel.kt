@@ -93,6 +93,11 @@ class CrewDayReportViewModel
                 }
             }.stateIn(viewModelScope, SharingStarted.Eagerly, CrewDayUiState.Loading)
 
+        /** The crew skipped this home, and nobody has said yet that there is a way in. */
+        val skipped: StateFlow<Boolean> =
+            combine(reports.mornings, everyHalfMinute()) { homes, now -> homes.any { it.homeId == homeId && it.needsWayIn(now) } }
+                .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
         /** Photos wait here to be looked at before one joins the report. */
         val check = CrewDayPhotoCheck(viewModelScope, kept, "crewDay.report.check")
 

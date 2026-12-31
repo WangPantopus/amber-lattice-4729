@@ -21,6 +21,7 @@ import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.time.Duration
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -42,15 +43,44 @@ data class CrewDayMorningHome(
     val started: Boolean = false,
     val onDay: CrewDayOnDayDto = CrewDayOnDayDto(),
     val manager: CrewDayPhoneDto? = null,
+    /** It was skipped when this was read: on its day the server first wants to hear that there is a way in. */
+    val skipped: Boolean = false,
+    /** The kind of work, by Pantopus's own key (`gutter_cleaning`): the app has the words for it. */
+    val service: String? = null,
 ) {
     fun isOpen(now: Instant): Boolean = !now.isBefore(instant(onDay.from) ?: Instant.MAX) && !isOver(now)
 
-    fun isOver(now: Instant): Boolean = !now.isBefore(instant(onDay.until) ?: Instant.MIN)
+    /** Its day is over. Work finished then can still be reported: the server takes it as a late report. */
+    fun isLate(now: Instant): Boolean = !now.isBefore(instant(onDay.until) ?: Instant.MIN)
+
+    /** A day after its own: somebody who came home without signal has had the time to write it down. */
+    fun isOver(now: Instant): Boolean = !now.isBefore(instant(onDay.until)?.plus(LATE) ?: Instant.MIN)
+
+    /** Its report is refused until somebody says that there is a way in. After midnight it goes as a late one all the same. */
+    fun needsWayIn(now: Instant): Boolean = skipped && !isLate(now)
+
+    /**
+     * After its day only the stop itself stays, for a late report: "Home A", the server's times and the kind of work. Nothing anybody
+     * typed, no phone number, and nothing that says how far the work had come: the worker says what was done.
+     */
+    fun asOf(now: Instant): CrewDayMorningHome =
+        if (isLate(now)) {
+            CrewDayMorningHome(homeId, businessId, dayId, label, onDay = onDay.copy(stop = emptyList()), service = service)
+        } else {
+            this
+        }
+
+    /** When something of it goes: at the end of its day, and a day after that. */
+    fun ends(): List<Instant> = instant(onDay.until)?.let { listOf(it, it.plus(LATE)) }.orEmpty()
 
     /** As much of the home as a stop or a report begins with. */
     fun home() = CrewDayHomeDto(id = homeId, label = label, details = details, managerPhone = manager)
 
     private fun instant(at: String): Instant? = runCatching { Instant.parse(at) }.getOrNull()
+
+    private companion object {
+        val LATE: Duration = Duration.ofDays(1)
+    }
 }
 
 /** One person's, in one file. */
@@ -159,7 +189,8 @@ class CrewDayMornings
             account: String,
             homes: List<CrewDayMorningHome>,
         ) {
-            val coming = homes.filterNot { it.isOver(Instant.now()) }
+            val now = Instant.now()
+            val coming = homes.filterNot { it.isOver(now) }.map { it.asOf(now) }
             val same = coming == _kept.value && coming.size == homes.size
             _kept.value = coming
             if (same) return

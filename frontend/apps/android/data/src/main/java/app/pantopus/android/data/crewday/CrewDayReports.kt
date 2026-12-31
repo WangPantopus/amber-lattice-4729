@@ -27,6 +27,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -111,7 +112,25 @@ class CrewDayReports
             homeId: String,
             home: CrewDayMorningHome?,
         ) {
-            keepMornings(listOfNotNull(home)) { it.homeId == homeId }
+            load()
+            // A home's own page doesn't name the kind of work; its day did.
+            val before = ahead.kept.value.firstOrNull { it.homeId == homeId }?.service
+            keepMornings(listOfNotNull(home?.copy(service = home.service ?: before))) { it.homeId == homeId }
+        }
+
+        /** The server was asked for that day and refused: taken off its route, or it is gone. Nothing of it stays. */
+        suspend fun dayRefused(
+            dayId: String,
+            error: NetworkError,
+        ) {
+            if (error.code in GONE) keepDay(dayId, emptyList())
+        }
+
+        suspend fun homeRefused(
+            homeId: String,
+            error: NetworkError,
+        ) {
+            if (error.code in GONE) keepHome(homeId, null)
         }
 
         /** The server has a stop or a report from here: without signal nothing more is offered there until it is read again. */
@@ -127,7 +146,9 @@ class CrewDayReports
             load()
             val me = account() ?: return
             ahead.keep(me, homes, { account() == me }, replaced)
-            if (homes.isNotEmpty()) CrewDayReportWorker.lookAfter(context)
+            if (homes.isEmpty()) return
+            CrewDayReportWorker.lookAfter(context)
+            CrewDayReportWorker.lookAfterAt(context, homes.flatMap { it.ends() }.toSet())
         }
 
         private val _sending = MutableStateFlow<Set<String>>(emptySet())
@@ -141,10 +162,12 @@ class CrewDayReports
         init {
             scope.launch {
                 // Whoever signs in: what others left goes at once, with or without a connection.
-                combine(network.isOnline, auth.state) { online, _ -> account() to online }
+                combine(network.isOnline, auth.state) { online, _ -> Triple(account(), online, sessionOver()) }
                     .distinctUntilChanged()
-                    .collect { (me, online) ->
+                    .collect { (me, online, over) ->
                         when {
+                            // However it ended, the homes of a route go. What the person wrote has its own rule ([sessionEnded]).
+                            over -> ahead.leave()
                             me == null -> Unit
                             online -> resume()
                             else -> load()
@@ -154,6 +177,12 @@ class CrewDayReports
         }
 
         private fun account(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.takeIf { it !== leaving }?.user?.id
+
+        /** Nobody is signed in, and that is certain: not only that the app hasn't looked yet. */
+        private fun sessionOver(): Boolean {
+            val now = auth.state.value
+            return now != AuthRepository.State.Unknown && now !is AuthRepository.State.SignedIn
+        }
 
         /** Reads what this phone kept for the signed-in person, once. */
         suspend fun load() {
@@ -388,6 +417,8 @@ class CrewDayReports
             withContext(Dispatchers.IO) { store.sweep() }
             val stops = withContext(Dispatchers.IO) { halts.sweep() }
             resume()
+            // A session that ended while none of this was running: the job finds it.
+            if (sessionOver()) ahead.leave()
             val homes = ahead.sweep(account())
             return stops || homes || withContext(Dispatchers.IO) { store.hasAny() }
         }
@@ -431,7 +462,8 @@ class CrewDayReports
             if (stop.problem != null) return false
             _sending.update { it + stop.homeId }
             return try {
-                halts.send(stop).also { if (it) forgetMorning(stop.homeId) }
+                // Heard, or refused for good: either way the server has spoken about this home since it was kept.
+                halts.send(stop).also { if (it || mine(stop.homeId)?.problem != null) forgetMorning(stop.homeId) }
             } finally {
                 _sending.update { it - stop.homeId }
             }
@@ -451,8 +483,18 @@ class CrewDayReports
             return Delivery.LATER.takeIf { mine(report.homeId) != null }
         }
 
+        /** After its day nothing leaves the phone before the server has said that this home is still this person's. Null: it is. */
+        private suspend fun stillTheirs(report: CrewDayReport): Delivery? {
+            val now = Instant.now()
+            if (ahead.kept.value.any { it.homeId == report.homeId && !it.isLate(now) }) return null
+            return when (val home = repository.home(report.homeId)) {
+                is NetworkResult.Success -> null
+                is NetworkResult.Failure -> failed(report.homeId, home.error)
+            }
+        }
+
         private suspend fun deliver(report: CrewDayReport): Delivery {
-            photosUp(report)?.let { return it }
+            (stillTheirs(report) ?: photosUp(report))?.let { return it }
             val now = all.value[report.homeId] ?: return Delivery.DONE
             val paths = now.photos.mapNotNull { it.path }
             mark(now.homeId) { it.copy(posted = (it.posted + paths).distinct()) }
@@ -496,6 +538,8 @@ class CrewDayReports
         ): Delivery {
             val code = error.code
             val waits = code == null || code in WAIT || code >= SERVER_FAULT
+            // Not this person's any more, or the visit moved or was canceled: what was written stays, the kept home goes.
+            if (code in GONE || error.crewDayCode == NOT_ON_ROUTE) forgetMorning(homeId)
             return if (waits) Delivery.LATER else refuse(homeId, error.crewDayMessage, closed = code in GONE)
         }
 
@@ -544,5 +588,6 @@ class CrewDayReports
             /** Signed out for now, timed out, asked too often. */
             val WAIT = setOf(401, 408, 429)
             private val GONE = setOf(403, 404)
+            private const val NOT_ON_ROUTE = "NOT_ON_ROUTE"
         }
     }

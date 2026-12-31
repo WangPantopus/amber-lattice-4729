@@ -62,13 +62,14 @@ class CrewDayHomeViewModel
             }
         }
 
-        override suspend fun read(): NetworkResult<CrewDayHomeDto> =
-            repository.home(id).also {
-                if (it is NetworkResult.Success) {
-                    val home = it.data
-                    reports.keepHome(id, home.morning(businessId, home.day?.id.orEmpty(), home.agreedWork(home.included)))
-                }
-            }
+        override suspend fun read(): NetworkResult<CrewDayHomeDto> = repository.home(id).also { keptAhead(it) }
+
+        /** For when the signal goes: as the server has it now, also right after a tap. */
+        private suspend fun keptAhead(answer: NetworkResult<CrewDayHomeDto>) {
+            if (answer is NetworkResult.Failure) reports.homeRefused(id, answer.error)
+            val home = (answer as? NetworkResult.Success)?.data ?: return
+            reports.keepHome(id, home.morning(businessId, home.day?.id.orEmpty(), home.agreedWork(home.included)))
+        }
 
         fun send(text: String) {
             if (_writing.value.sending || text.isBlank()) return
@@ -215,7 +216,10 @@ class CrewDayHomeViewModel
         fun startWork() = step("start") { repository.startWork(id) }
 
         /** `here`, `skip`, `access-restored` or `resume`: a tap and nothing to write. */
-        fun simple(key: String) = step(key, SIMPLE_STEPS[key]) { repository.homeStep(id, key.replace('_', '-')) }
+        fun simple(key: String) =
+            step(key, SIMPLE_STEPS[key]) {
+                repository.homeStep(id, key.replace('_', '-')).also { keptAhead(it) }
+            }
 
         /** Kept on the phone first, so it holds without signal; the page says that nobody was told until the server has it. */
         fun stopWork(
