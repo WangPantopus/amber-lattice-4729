@@ -79,12 +79,13 @@ async function paidParts(booking) {
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, payment:payment_id(stripe_payment_method_id, payment_method_brand, payment_method_last4)').in('id', all.map((one) => one.id).filter(Boolean));
   if (error) throw store.unavailable('paid_cards', error);
   const known = [booking, ...extras.flatMap((hold) => [hold.on, hold.card])].filter((one) => one?.payment_method_id && one.card_last4);
-  // A card that paid and is no longer the visit's: what the home said yes to with it is on record.
+  // A card that paid and is no longer the visit's: the home said yes with it, or has it among its saved cards. Found by its own number at Stripe, never by what it looks like.
   const others = data.map((one) => one.payment).filter((one) => one?.stripe_payment_method_id && !one.payment_method_last4 && !known.some((card) => card.payment_method_id === one.stripe_payment_method_id)).map((one) => one.stripe_payment_method_id);
   if (others.length) {
-    const { data: said, error: unread } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('booking_id', booking.id).eq('kind', 'card_yes').in('data->>payment_method_id', others).limit(50);
-    if (unread) throw store.unavailable('paid_cards_said', unread);
-    known.push(...said.map((one) => one.data).filter((one) => one.card_last4));
+    const [yeses, saved] = await Promise.all([supabaseAdmin.from('CrewDayEvent').select('data').eq('booking_id', booking.id).eq('kind', 'card_yes').in('data->>payment_method_id', others).limit(50),
+      booking.household_user_id ? supabaseAdmin.from('PaymentMethod').select('payment_method_id:stripe_payment_method_id, card_brand, card_last4').eq('user_id', booking.household_user_id).in('stripe_payment_method_id', others) : { data: [] }]);
+    if (yeses.error || saved.error) throw store.unavailable('paid_cards_said', yeses.error || saved.error);
+    known.push(...[...yeses.data.map((one) => one.data), ...saved.data].filter((one) => one.card_last4));
   }
   return all.reduce((list, { id, what, cents }) => {
     const payment = data.find((one) => String(one.id) === String(id))?.payment;
