@@ -272,6 +272,7 @@ private fun Waiting(
             (if (unsure) "No answer came back. If it did arrive, it isn't sent twice. " else "The household hasn't received it. ") +
                 when {
                     skipped -> wayInFirst(online)
+                    report.problem != null -> report.problem
                     online -> "We couldn't get through, and keep trying."
                     else -> "It goes by itself once you're online, also if you close the app."
                 },

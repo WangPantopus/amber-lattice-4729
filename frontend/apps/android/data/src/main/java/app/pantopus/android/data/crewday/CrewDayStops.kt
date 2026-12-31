@@ -45,8 +45,15 @@ data class CrewDayKeptStop(
     val problem: String? = null,
     /** The crew's manager, kept with the stop: it is needed most where there is no signal to ask for it. */
     val manager: CrewDayPhoneDto? = null,
+    /** When its day ends, by the server; null where that wasn't said. */
+    val until: String? = null,
 ) {
     val isHurt: Boolean get() = reason == HURT
+
+    fun end(): Instant = dayEnd(until, pressedAt)
+
+    /** Once its day is over the manager's number goes. What the worker wrote, and why, stay until it is sent. */
+    fun asOf(now: Instant): CrewDayKeptStop = if (manager == null || now.isBefore(end())) this else copy(manager = null)
 
     companion object {
         const val HURT = "hurt"
@@ -158,11 +165,20 @@ class CrewDayStops
             stop: CrewDayKeptStop,
             allowed: () -> Boolean = { true },
         ) = disk.withLock {
-            if (!allowed()) return@withLock
-            _kept.update { it + (stop.homeId to stop) }
-            withContext(Dispatchers.IO) { runCatching { store.save(stop) } }
+            if (allowed()) write(stop)
+        }
+
+        internal suspend fun dayEnded(now: Instant) =
+            disk.withLock {
+                _kept.value.values.filter { it.asOf(now) != it }.forEach { write(it) }
+            }
+
+        /** Under [disk]. Also a try that began before midnight writes what may still be kept. */
+        private suspend fun write(stop: CrewDayKeptStop) {
+            val kept = stop.asOf(Instant.now())
+            _kept.update { it + (kept.homeId to kept) }
+            withContext(Dispatchers.IO) { runCatching { store.save(kept) } }
                 .onFailure { Timber.w(it, "Couldn't keep a Crew Day stop on this phone") }
-            Unit
         }
 
         internal suspend fun remove(homeId: String) =

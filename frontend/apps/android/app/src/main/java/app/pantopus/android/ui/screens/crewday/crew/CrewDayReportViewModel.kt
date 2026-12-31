@@ -213,6 +213,7 @@ class CrewDayUnsentReportsViewModel
 
         init {
             viewModelScope.launch { reports.load() }
+            viewModelScope.launch { everyHalfMinute().collect { reports.dayEnded() } }
         }
 
         fun addToStop(

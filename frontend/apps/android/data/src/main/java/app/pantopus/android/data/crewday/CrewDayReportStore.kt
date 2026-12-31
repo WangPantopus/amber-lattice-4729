@@ -27,6 +27,16 @@ data class CrewDayReportPhoto(
     val path: String? = null,
 )
 
+/** The end of a day as the server said it; without its word that of the day of [then], where this phone is. */
+internal fun dayEnd(
+    until: String?,
+    then: Long,
+): Instant {
+    until?.let { runCatching { Instant.parse(it) }.getOrNull() }?.let { return it }
+    val zone = ZoneId.systemDefault()
+    return ZonedDateTime.ofInstant(Instant.ofEpochMilli(then), zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant()
+}
+
 /**
  * One home's report of finished work, as it is on this phone. [label] is the crew's own name for the home ("Home A"): the
  * street is never kept, since the phone has to forget it when the server closes it.
@@ -60,11 +70,7 @@ data class CrewDayReport(
 ) {
     val isEmpty: Boolean get() = photos.isEmpty() && ticked.isEmpty() && note.isBlank()
 
-    /** The end of its day; without the server's word that of the day it was begun, where this phone is. */
-    fun end(): Instant =
-        until?.let { runCatching { Instant.parse(it) }.getOrNull() }
-            ?: ZonedDateTime.ofInstant(Instant.ofEpochMilli(begunAt), ZoneId.systemDefault()).toLocalDate().plusDays(1)
-                .atStartOfDay(ZoneId.systemDefault()).toInstant()
+    fun end(): Instant = dayEnd(until, begunAt)
 
     /** Once its day is over only the worker's own stays: photos, note and ticks. */
     fun asOf(now: Instant): CrewDayReport = if (now.isBefore(end())) this else stripped()

@@ -249,13 +249,15 @@ class CrewDayReports
                 loadedFor = me
             }
             writeChanged()
+            halts.dayEnded(Instant.now())
         }
 
-        /** What was copied into a report goes with the end of its day, also while its page is open. */
+        /** What goes with the end of a day from a begun report and an unsent stop, also while its page is open. */
         suspend fun dayEnded() {
             val now = Instant.now()
             all.update { reports -> reports.mapValues { it.value.asOf(now) } }
             writeChanged()
+            halts.dayEnded(now)
         }
 
         /** Not this person's any more: from what they had begun there goes what wasn't theirs. */
@@ -290,6 +292,7 @@ class CrewDayReports
         ) {
             load()
             val me = account() ?: return
+            val until = home.onDay?.until ?: ahead.kept.value.firstOrNull { it.homeId == home.id }?.onDay?.until
             hold(
                 CrewDayKeptStop(
                     me,
@@ -301,9 +304,11 @@ class CrewDayReports
                     note.trim(),
                     System.currentTimeMillis(),
                     manager = home.managerPhone,
+                    until = until,
                 ),
             )
             CrewDayReportWorker.lookAfter(context)
+            mine(home.id)?.let { CrewDayReportWorker.lookAfterAt(context, setOf(it.end())) }
             sendStop(home.id)
         }
 
@@ -564,9 +569,13 @@ class CrewDayReports
             return ahead.kept.value.any { it.homeId == homeId && !it.isLate(now) }
         }
 
-        /** After its day nothing leaves the phone before the server has said that this home is still this person's. Null: it is. */
+        /**
+         * Nothing leaves the phone before the server has said that this home is still this person's: after its day, and also on it where
+         * the worker never opened the home. Null: it is theirs.
+         */
         private suspend fun stillTheirs(report: CrewDayReport): Delivery? {
-            if (runsNow(report.homeId)) return null
+            val now = Instant.now()
+            if (ahead.kept.value.any { it.homeId == report.homeId && it.opened && !it.isLate(now) }) return null
             return when (val asked = repository.myStop(report.homeId)) {
                 is NetworkResult.Success -> answered(report, asked.data)
                 // An older server doesn't know the question. Any other answer is none.
@@ -599,6 +608,10 @@ class CrewDayReports
                     drop(report.homeId)
                     forgetMorning(report.homeId)
                     Delivery.DONE
+                }
+                "wait" -> {
+                    mark(report.homeId) { it.copy(problem = NOT_YET) }
+                    Delivery.LATER
                 }
                 else -> Delivery.LATER
             }
@@ -708,5 +721,6 @@ class CrewDayReports
             private const val NOT_ON_TEAM = "NOT_ON_TEAM"
             private const val WAY_IN_FIRST = "You skipped this home. Say that there is a way in first."
             private const val NOT_TAKEN = "No report is taken for this home any more."
+            private const val NOT_YET = "Something else has to happen at this home first. Your report goes by itself once it can."
         }
     }
