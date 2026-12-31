@@ -92,7 +92,7 @@ struct TradeWholeView: View {
             }
             if TradeWords.isGone(trade) {
                 let stays = !trade.isMine && trade.targetListing.isOnSale
-                    ? " \(TradeWords.title(trade.targetListing)) is still on sale." : ""
+                    ? " Your \(TradeWords.title(trade.targetListing)) is still on sale." : ""
                 DealCard(
                     title: "This can\u{2019}t be accepted any more",
                     line: "Something in this trade isn\u{2019}t available now.\(stays)",
