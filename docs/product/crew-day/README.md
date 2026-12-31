@@ -60,6 +60,8 @@ There is no switch: once merged and released it is available, and it does nothin
    time. A crew's calendar is used as hours, never whose job it was. Whoever sent a photo can cover a part of it, which is then
    gone from the file, and one that is left out or replaced is deleted from the storage once nothing of the visit uses it
    (`backend/services/crewDay/photoGone.js`).
+   Stored photos that nothing names, because the answer to the upload got lost or they came after the report, are listed for staff with
+   their count once they are a week old (`backend/services/crewDay/photoList.js`). The clock looks once a day and deletes nothing.
 10. **Who can open a day.** A published business with payouts on. One whose documents Pantopus has checked opens at once; any
     other waits for Pantopus. A day Pantopus sets up waits for the crew's yes.
 11. **The waitlist goes first.** A spot that opens is offered to the home that waited longest, for 24 hours, then to the next;
