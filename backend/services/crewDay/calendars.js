@@ -28,6 +28,7 @@ const days = () => require('./days');
 const teams = () => require('./teams');
 const bookings = () => require('./bookings');
 const { CrewDayError } = rules;
+const LIVE = ['open', 'in_progress'];
 const TABLE = 'CrewDayCalendar';
 const LINKS = 'ConnectedCalendar';
 const SELECT = '*, link:calendar_id!inner(id, user_id, provider, status, access_token_enc, refresh_token_enc, updated_at)';
@@ -187,17 +188,25 @@ const others = (day, list) => list.filter((job) => !job.calendar || !isItself(da
 const lines = (rows, names) => rows.map((row) => ({ id: row.calendar_id, name: names.get(row.calendar_id), read_text: readText(row) }));
 /**
  * Before a promise: every calendar of this day is read now. One that can't be stops it, until whoever does it says that they looked themselves (`checked`), which stays on record.
+ * So does a busy time of exactly the day's hours while the day isn't open yet: it may be the crew's own note of it, or something else, and only they know. On an open day it is the day.
  * `people`, `team`: only those that come onto the day.
  */
 async function mustRead(day, { people, team, checked = false, userId = null } = {}) {
   if (!on()) return;
   const rows = await lately(day.business_user_id, about(day, await rowsOf(day.business_user_id), { people, team }), NOW_MS);
   const unread = rows.filter((row) => !within(row, NOW_MS + 10 * 1000));
-  if (!unread.length) return;
-  const names = await whose(day.business_user_id, unread);
-  const said = [...new Set(unread.map((row) => its(names.get(row.calendar_id))))];
-  if (checked !== true) throw refuse('CALENDAR_STALE', `We can't read ${said.join(' and ')} right now, so we don't know whether that time is free. Look at it, then say that you did.`, { field: 'calendar_checked', calendars: lines(unread, names) });
-  if (day.id) await store.addEvent({ day, actorUserId: userId, actorRole: 'crew', kind: 'calendar_checked', data: { calendar_ids: unread.map((row) => row.calendar_id) }, visibleTo: 'operator' });
+  const same = LIVE.includes(day.status) ? [] : rows.filter((row) => spansOf(row).some((span) => isItself(day, span)));
+  if (!unread.length && !same.length) return;
+  if (checked !== true) {
+    const names = await whose(day.business_user_id, rows);
+    const said = (list) => { const all = [...new Set(list.map((row) => its(names.get(row.calendar_id))))]; return { text: all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}` : all[0], many: all.length > 1 }; };
+    const [closed, exact] = [unread, same].map(said);
+    const asks = [unread.length ? `We can't read ${closed.text} right now, so we don't know whether that time is free. Look at it, then say that you did.` : null,
+      same.length ? `${exact.text} ${exact.many ? 'are' : 'is'} busy at exactly these hours. Is that this Crew Day? If it's something else, pick another time.` : null].filter(Boolean);
+    const tick = [unread.length ? 'I looked at the calendar myself.' : null, same.length ? 'That busy time is this Crew Day.' : null].filter(Boolean);
+    throw refuse(unread.length ? 'CALENDAR_STALE' : 'CALENDAR_SAME', asks.join(' '), { field: 'calendar_checked', tick_text: tick.join(' '), calendars: lines([...new Set([...unread, ...same])], names) });
+  }
+  if (day.id) await store.addEvent({ day, actorUserId: userId, actorRole: 'crew', kind: 'calendar_checked', data: { calendar_ids: unread.map((row) => row.calendar_id), ...(same.length ? { same_hours: same.map((row) => row.calendar_id) } : {}) }, visibleTo: 'operator' });
 }
 
 /** Refuses when somebody or a team that comes onto this day, or any of it on other `dates`, is busy then. The crew's own other jobs of that day are its own affair. */

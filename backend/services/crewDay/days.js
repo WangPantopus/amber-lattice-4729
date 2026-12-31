@@ -747,7 +747,8 @@ async function jobsOn(businessUserId, userId, date, { day: dayId = null, rain_fo
   const own = day && String(day.business_user_id) === String(businessUserId) ? day : null;
   const { jobs, main_timezone: _main, ...rest } = await jobsFor(businessUserId, date, own?.timezone);
   const { its, names, asDay } = await ofForm(businessUserId, date, own, rest.timezone, { start, end, team, ...form });
-  const mine = its && new Set((await teams.only(asDay, jobs)).map((job) => job.id));
+  // Without its date: a busy time of exactly these hours is theirs too.
+  const mine = its && new Set((await teams.only({ ...asDay, service_date: null }, jobs)).map((job) => job.id));
   const { daylight, team: people } = await require('./dateCheck').look({ businessUserId, date, day: own, zone: rest.timezone, asked: { start, end, team }, ofTeam: its && asDay });
   return { ...rest, jobs: jobs.map((job) => ({ ...toShow(job), ...(names ? { team_name: names.get(job.team_id) || null, other_team: mine ? !mine.has(job.id) : false } : {}) })), daylight, team: people, pilot_day: pilot.takesPart(businessUserId) ? await week().forDate(date, { day: own, rainFor }) : null };
 }
