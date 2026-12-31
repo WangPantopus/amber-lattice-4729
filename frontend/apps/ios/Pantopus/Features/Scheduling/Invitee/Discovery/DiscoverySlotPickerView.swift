@@ -33,7 +33,6 @@ struct DiscoverySlotPickerView: View {
         .navigationTitle("Pick a time")
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }
-        .onAppear { viewModel.consumeSlotTakenSignal() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.slotPicker")
         .sheet(isPresented: $showTimezoneSheet) {
@@ -84,6 +83,13 @@ struct DiscoverySlotPickerView: View {
         switch viewModel.phase {
         case let .error(message):
             errorState(message)
+        case .expiredOpening:
+            EmptyState(
+                icon: .link,
+                headline: "Open the link again",
+                subcopy: "We couldn’t check this opening in time. Reopen the original link to check its start and length."
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .paused:
             pausedScroll
         case .loading, .ready:
@@ -97,7 +103,7 @@ struct DiscoverySlotPickerView: View {
             // day's times on the right; elsewhere one column in this order.
             WideColumns {
                 summaryHeader.schedulingSection(.leading, order: 0)
-                if !viewModel.hosts.isEmpty {
+                if !viewModel.hosts.isEmpty || viewModel.missingHost != nil {
                     hostPicker.schedulingSection(.leading, order: 1)
                 }
                 if viewModel.showsPlaceTimes {
@@ -113,9 +119,10 @@ struct DiscoverySlotPickerView: View {
                     monthAnchor: viewModel.monthAnchor,
                     selectedDate: viewModel.selectedDate,
                     availableDays: viewModel.availableDays,
-                    selectedSlotStart: viewModel.selectedSlotStart,
+                    selectedSlotStart: viewModel.oneOffToken == nil ? viewModel.selectedSlotStart : nil,
                     dstHint: viewModel.dstHint,
                     opensDaysWithNoTimes: true,
+                    showsFinishTimes: viewModel.oneOffToken != nil,
                     onSelectDate: { viewModel.selectDate($0) },
                     onSelectSlot: { viewModel.selectSlot($0) },
                     onChangeMonth: { delta in Task { await viewModel.changeMonth(delta) } },
@@ -143,6 +150,11 @@ struct DiscoverySlotPickerView: View {
             Text("Who would you like?")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
+            if let host = viewModel.missingHost {
+                Text("\(host.name) is no longer listed. Choose who you’d like before picking a time.")
+                    .pantopusTextStyle(.caption)
+                    .foregroundStyle(Theme.Color.warning)
+            }
             if WideLayout.isBigScreen {
                 // Everyone in sight, on as many lines as it takes: scrolled past the column's edge they would run over
                 // the day's times beside it.
@@ -258,6 +270,23 @@ struct DiscoverySlotPickerView: View {
             Spacer(minLength: Spacing.s0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+extension DiscoverySlotPickerViewModel {
+    var summaryDetail: String? {
+        guard let eventType else { return nil }
+        let minutes = oneOffToken == nil ? openingMinutes ?? eventType.defaultDuration ?? eventType.durations?.first : nil
+        let duration = minutes.map(EdgeFormat.duration)
+        let trailing = hostName.map { "with \($0)" }
+            ?? DiscoveryLocation.label(mode: eventType.locationMode, detail: eventType.locationDetail)
+        let details = [duration, trailing].compactMap { $0 }
+        return details.isEmpty ? nil : details.joined(separator: " · ")
+    }
+
+    var missingHost: BookingHostDTO? {
+        guard let host, !hosts.contains(where: { $0.id == host.id }) else { return nil }
+        return host
     }
 }
 
