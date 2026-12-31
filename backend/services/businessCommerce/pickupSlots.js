@@ -138,6 +138,86 @@ function lastMoment({ open, settings, scheduledMs, prepMinutes }) {
   return answers ? Math.min(answers.end, scheduledMs - takes, scheduledMs - settings.min_schedule_lead_minutes * MINUTE) : null;
 }
 
+// ── A delivery ───────────────────────────────────────────────
+//
+// The shop answers an order it brings within 24 hours, and two hours before its window at the latest, whichever comes first (V2.4, M45): the
+// buyer waits at home for it, and the card is held meanwhile. Pickup, at the counter or at the car, keeps its own rule above.
+
+const DELIVERY_ANSWER_MS = DAY;
+const DELIVERY_BEFORE_MS = 120 * MINUTE;
+/** So long a checkout has for its card (orders.sweepUnpaid). The shop's time to answer begins only then. */
+const CHECKOUT_MS = 15 * MINUTE;
+
+/** The last moment to answer a delivery, whenever it was ordered: two hours before its window, or when preparing it must start. */
+const deliveryLatest = (startMs, prepMinutes) => startMs - Math.max(DELIVERY_BEFORE_MS, prepMinutes * MINUTE);
+
+/** Until when the shop answers a delivery that reaches it now (ms). */
+const deliveryDeadline = (startMs, prepMinutes, nowMs) => Math.min(nowMs + DELIVERY_ANSWER_MS, deliveryLatest(startMs, prepMinutes));
+
+/**
+ * When a delivery for `startMs` can be ordered, in order: [{ from, until }], in ms. Only while the shop is open for its whole time to answer, in one
+ * go, before the deadline an order would get then, also when its card took as long as a checkout has. So none runs out that nobody could
+ * have seen. `open`: stretches() that reach to its window; null: always, for a shop that keeps no hours or accepts by itself.
+ */
+function deliveryAskable({ open, settings, startMs, prepMinutes }) {
+  const answer = settings.accept_timeout_minutes * MINUTE;
+  const latest = deliveryLatest(startMs, prepMinutes);
+  if (!open) return [{ from: -Infinity, until: latest - answer - CHECKOUT_MS }];
+  const out = [];
+  for (const w of open) {
+    const from = w.start + answer - DELIVERY_ANSWER_MS;
+    const until = Math.min(w.end, latest) - answer - CHECKOUT_MS;
+    // Before the shop's next opening is within the limit nobody can order; a stretch that is too short or too late answers nothing.
+    if (until <= from || Math.min(w.end, latest) - w.start < answer) continue;
+    const last = out[out.length - 1];
+    if (last && from <= last.until) last.until = Math.max(last.until, until);
+    else out.push({ from, until });
+  }
+  return out;
+}
+
+/** Whether the shop is open for its whole time to answer a delivery that reaches it at `nowMs`. `open`: as for deliveryAskable. */
+function deliveryAnswerable({ open, settings, startMs, prepMinutes, nowMs }) {
+  const by = deliveryDeadline(startMs, prepMinutes, nowMs);
+  const answer = settings.accept_timeout_minutes * MINUTE;
+  return open ? open.some((w) => Math.min(w.end, by) - Math.max(w.start, nowMs) >= answer) : by - nowMs >= answer;
+}
+
+/** The place's open stretches for the next `days` days, for the deliveries that start there; null when it keeps no hours. Throws (503) when they can't be read. */
+async function openAhead(businessUserId, location, { days, nowMs = Date.now() }) {
+  let read;
+  try {
+    read = await hoursOf(businessUserId, location);
+  } catch (_) {
+    throw fail(503, 'UNAVAILABLE', "We couldn't load delivery times. Please try again.");
+  }
+  return read ? stretches(read.hours, nowMs, nowMs + days * DAY) : null;
+}
+
+/** Whether a delivery whose card was authorized just now can still be answered in time. True where its hours can't be read: it isn't ended on a guess. */
+async function stillAnswerable(order, settings, nowMs = Date.now()) {
+  const startMs = Date.parse(order.scheduled_for_at);
+  const prepMinutes = order.prep_minutes || settings.default_prep_minutes;
+  try {
+    const read = settings.auto_accept_prepaid ? null : await hoursOf(order.business_user_id, { id: order.location_id });
+    return deliveryAnswerable({ open: read ? stretches(read.hours, nowMs, startMs) : null, settings, startMs, prepMinutes, nowMs });
+  } catch (_) {
+    return true;
+  }
+}
+
+/**
+ * When the team is reminded of a delivery nobody answered (ms): an hour before the end of the last time it is open before the deadline, so
+ * that somebody is there; two minutes after that time began, where it is shorter. Throws when the hours can't be read.
+ */
+async function deliveryReminderAt(order) {
+  const [placed, deadline] = [Date.parse(order.placed_at), Date.parse(order.accept_deadline_at)];
+  const read = await hoursOf(order.business_user_id, { id: order.location_id });
+  const last = read ? stretches(read.hours, placed, deadline).filter((w) => w.start < deadline).pop() : null;
+  const [from, until] = last ? [Math.max(last.start, placed), Math.min(last.end, deadline)] : [placed, deadline];
+  return Math.max(from + 2 * MINUTE, until - 60 * MINUTE);
+}
+
 /** The hours a location is scheduled by: { hours, zone }, or null when it keeps none (or nobody knows where it is). */
 async function hoursOf(businessUserId, location) {
   if (!location?.id) return null;
@@ -316,10 +396,12 @@ async function isFull({ businessUserId, settings, location, slot }) {
  * time. Never null: where the hours can't be read, or leave no room for the business's whole accept time (its card took
  * a while), the order waits as long as any scheduled order may (5 days, or until preparing must start), never only
  * minutes at a closed shop. One with no time left at all gets a minute, and then expires like any other.
+ * A delivery has a rule of its own (deliveryDeadline).
  */
 async function acceptDeadline(order, settings, nowMs = Date.now()) {
   const scheduledMs = Date.parse(order.scheduled_for_at);
   const prepMinutes = order.prep_minutes || settings.default_prep_minutes;
+  if (order.fulfillment_mode === 'local_delivery') return iso(Math.max(deliveryDeadline(scheduledMs, prepMinutes, nowMs), nowMs + MINUTE));
   const cap = Math.min(nowMs + ACCEPT_WITHIN_MS, scheduledMs - prepMinutes * MINUTE);
   let deadline = null;
   try {
@@ -364,7 +446,7 @@ function payoutAfter(order, capturedAt = null) {
 
 module.exports = {
   list, keptList, forget, asked, check, isFull, acceptDeadline, answerableFrom, prepStartMs, msOf, payoutAfter, pickupText, slotCounts, SLOT_FULL, COUNTED, PREP_ALERT_MINUTES,
-  LATER_DAY_ACCEPT_MINUTES, ACCEPT_WITHIN_MS,
+  LATER_DAY_ACCEPT_MINUTES, ACCEPT_WITHIN_MS, CHECKOUT_MS, DELIVERY_ANSWER_MS, deliveryAskable, openAhead, stillAnswerable, deliveryReminderAt,
   // For the checks of this module alone.
-  _internals: { stretches, answerFrom, deadlineIn, lastMoment, dayLabel, rangeText },
+  _internals: { deliveryDeadline, deliveryAnswerable, stretches, answerFrom, deadlineIn, lastMoment, dayLabel, rangeText },
 };

@@ -56,7 +56,7 @@ const delivery = require('./orderDelivery');
 const orderAddress = require('./orderAddress');
 const { patientRpc: orderRpc } = require('./patientRpc');
 
-const UNPAID_CHECKOUT_MS = 15 * 60 * 1000;
+const UNPAID_CHECKOUT_MS = slots.CHECKOUT_MS;
 const STALE_OPEN_MS = 24 * 60 * 60 * 1000;
 const NO_SHOW_WINDOW_MS = 60 * 24 * 60 * 60 * 1000;
 const MAX_OPEN_PICKUP = 2;
@@ -279,10 +279,15 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
   // A later pickup time: whether it can still be had (and is not full). The shop being closed now is no refusal then.
   let slot = null;
   let closedNow = false;
+  const open = bring ? await delivery.openFor({ ctx, location }) : null;
+  const goes = bring ? delivery.times({ way: bring.way, settings: ctx.settings, location, open, prepMinutes: priced.prepMinutes }) : [];
   if (bring) {
+    // No time it could be answered for now: said with when there is one again.
+    const again = goes.length || priced.bring.refusal ? null : delivery.nextOrder({ way: bring.way, settings: ctx.settings, location, open, prepMinutes: priced.prepMinutes });
+    if (again) priced.bring.refusal = delivery.refusal('later', again);
     if (priced.bring.refusal) warnings.push(priced.bring.refusal);
     else if (!bring.address) warnings.push({ status: 422, code: 'ADDRESS_NEEDED', message: 'Enter where it goes.' });
-    const found = await broughtAt(ctx, bring, location, want, priced.prepMinutes);
+    const found = await broughtAt(ctx, bring, location, want, priced.prepMinutes, open);
     slot = found.slot || null;
     if (!want) warnings.push({ status: 422, code: 'TIME_NEEDED', message: 'Choose a delivery time.' });
     else if (found.refusal) warnings.push(found.refusal);
@@ -342,7 +347,7 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     discount_cents: priced.discountCents, discount_text: priced.discountCents > 0 ? `-${shared.money(priced.discountCents)}` : shared.money(0),
     // Not known until there is an address: then it is left out of the total and said to be, never shown as zero.
     ...(bring && !priced.bring.taxKnown ? { tax_cents: null, tax_text: null } : { tax_cents: priced.taxCents, tax_text: shared.money(priced.taxCents) }),
-    ...(bring ? { fulfillment: delivery.view(priced.bring, bring.way, delivery.times({ way: bring.way, settings: ctx.settings, location, prepMinutes: priced.prepMinutes })) } : {}),
+    ...(bring ? { fulfillment: delivery.view(priced.bring, bring.way, goes) } : {}),
     ...(ways ? { fulfillment_options: ways } : {}),
     tip_cents: priced.tipCents, tip_text: shared.money(priced.tipCents),
     platform_buyer_fee_cents: 0,
@@ -377,13 +382,13 @@ async function keepAddress(order, body) {
 }
 
 /** The delivery time asked for, with until when the shop answers: { slot } or { refusal }. */
-async function broughtAt(ctx, bring, location, want, prepMinutes) {
-  const found = delivery.check({ want, way: bring.way, settings: ctx.settings, location, prepMinutes });
+async function broughtAt(ctx, bring, location, want, prepMinutes, open) {
+  const found = delivery.check({ want, way: bring.way, settings: ctx.settings, location, open, prepMinutes });
   if (!found.slot) return found;
-  const order = { business_user_id: ctx.business.id, location_id: location.id, scheduled_for_at: found.slot.scheduled_for_at, prep_minutes: prepMinutes };
+  const order = { business_user_id: ctx.business.id, location_id: location.id, fulfillment_mode: delivery.MODE, scheduled_for_at: found.slot.scheduled_for_at, prep_minutes: prepMinutes };
   const now = Date.now();
   const [by, later] = await Promise.all([now, now + 5 * 60 * 1000].map((ms) => slots.acceptDeadline(order, ctx.settings, ms)));
-  // An open shop answers within so many minutes of the order; else by a time that stands still.
+  // Within 24 hours of the order; or by a time that stands still, before it leaves.
   return { slot: { ...found.slot, accept_deadline_at: by, accept_within_minutes: by === later ? null : Math.round((Date.parse(by) - now) / 60000) } };
 }
 
@@ -464,9 +469,12 @@ async function close(order, to, { from, patch = {}, by }) {
 const couponForLater = (order) => order.status === 'pending_payment' && Boolean(order.scheduled_for_at && order.coupon_redemption_id);
 const endCouponForLater = (order) => endForCoupon(order, "Your coupon can't be used for a later pickup time yet");
 
-/** A checkout that can't go on with its coupon ends unsent: the shop never hears of it. Answers the order as it stands. */
-async function endForCoupon(order, why) {
-  logger.info('businessOrders.checkout_ended_for_coupon', { orderId: order.id });
+/** A checkout that can't go on with its coupon ends unsent. */
+const endForCoupon = (order, why) => endUnsent(order, why, 'coupon');
+
+/** A checkout that can't go on ends unsent: the shop never hears of it. Answers the order as it stands. */
+async function endUnsent(order, why, over) {
+  logger.info(`businessOrders.checkout_ended_for_${over}`, { orderId: order.id });
   try {
     return await close(order, 'cancelled', { from: ['pending_payment'], by: 'checkout', patch: { decline_reason: why } });
   } catch (err) {
@@ -682,7 +690,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   let slot = null;
   if (bring) {
     if (priced.bring.refusal) throw refusalError(priced.bring.refusal);
-    const found = await broughtAt(ctx, bring, location, want, priced.prepMinutes);
+    const found = await broughtAt(ctx, bring, location, want, priced.prepMinutes, await delivery.openFor({ ctx, location }));
     if (found.refusal) throw refusalError(found.refusal);
     slot = found.slot;
   } else if (want) {
@@ -884,6 +892,9 @@ async function keepCoupon(order, payment, { started = false } = {}) {
   throw fail(409, 'COUPON_INVALID', 'This coupon is being used somewhere else right now.', { details: { reason: kept.reason } });
 }
 
+/** One the shop brings, with a window it has to answer before (pickupSlots, "A delivery"). */
+const forDelivery = (order) => order.fulfillment_mode === delivery.MODE && Boolean(order.scheduled_for_at);
+
 // ── The card is authorized ───────────────────────────────────
 
 /**
@@ -927,6 +938,9 @@ async function markAuthorized(order, { source = 'confirm' } = {}) {
     }
   }
   const ctx = await settingsOf.read(order.business_user_id);
+  // A delivery whose card came too late for the shop to answer in time ends unsent: it would only run out, with the card held till then.
+  if (forDelivery(order) && !(await slots.stillAnswerable(order, ctx.settings))
+    && !payments.isKept(order.payment_id ? await payments.authorization(order) : null)) return endUnsent(order, 'It was too late for that delivery time', 'time');
   const moved = await transition(order.id, ['pending_payment'], 'placed', {
     // An order for a later time is answered by the business's next opening, not within minutes of a closed shop.
     accept_deadline_at: order.scheduled_for_at ? await slots.acceptDeadline(order, ctx.settings)
@@ -2045,6 +2059,7 @@ const REMIND_AFTER_MS = 2 * 60 * 1000;
  * An order for a later pickup time may have been placed while the shop was closed, with until its next opening to be
  * answered: its reminder waits until the shop has been able to answer for two minutes, never the middle of the night.
  * One that has to be answered before the shop opens (a batch of a shop closed until its pickup) is reminded of in its last hour.
+ * A delivery has up to a day: its reminder comes while somebody is there, an hour before that ends (slots.deliveryReminderAt).
  */
 async function sweepReminders({ limit = 50 } = {}) {
   const now = Date.now();
@@ -2056,10 +2071,18 @@ async function sweepReminders({ limit = 50 } = {}) {
     .or(`scheduled_for_at.is.null,accept_deadline_at.lte."${scheduledDue}"`)
     .order('placed_at').limit(limit);
   if (error) throw new Error(error.message);
+  // Read by themselves: those not due for hours never crowd out the orders for now.
+  const { data: brought, error: broughtError } = await supabaseAdmin.from('BusinessOrder').select('*').eq('status', 'placed').is('sms_reminder_sent_at', null)
+    .eq('fulfillment_mode', delivery.MODE).not('scheduled_for_at', 'is', null)
+    .lte('placed_at', new Date(now - REMIND_AFTER_MS).toISOString()).gt('accept_deadline_at', new Date(now).toISOString())
+    .order('accept_deadline_at').limit(4 * limit);
+  if (broughtError) throw new Error(broughtError.message);
   let sent = 0;
-  for (const order of data || []) {
+  for (const order of [...(data || []).filter((one) => !forDelivery(one)), ...(brought || [])]) {
     try {
-      if (order.scheduled_for_at) {
+      if (forDelivery(order)) {
+        if (now < await slots.deliveryReminderAt(order)) continue;
+      } else if (order.scheduled_for_at) {
         // Hours that couldn't be read just now are asked again on the next run: nobody is woken on a guess.
         const from = await slots.answerableFrom(order);
         if (from !== null && now < from + REMIND_AFTER_MS && from + REMIND_AFTER_MS < Date.parse(order.accept_deadline_at)) continue;
