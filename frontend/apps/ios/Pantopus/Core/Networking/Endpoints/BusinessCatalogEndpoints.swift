@@ -121,6 +121,15 @@ public enum BusinessCatalogEndpoints {
         )
     }
 
+    /// The same route with only the counts by size: how many are left of each. Requires `catalog.edit`.
+    static func setSizeCounts(businessId: String, itemId: String, groupId: String, counts: [CatalogSizeCount]) -> Endpoint {
+        Endpoint(
+            method: .patch,
+            path: "/api/businesses/\(businessId)/catalog/items/\(itemId)",
+            body: CatalogItemCountsBody(optionCounts: CatalogSizeCountsBody(groupId: groupId, counts: counts))
+        )
+    }
+
     /// `DELETE /api/businesses/:businessId/catalog/items/:itemId` —
     /// archives the item (`status = 'archived'`). Requires
     /// `catalog.manage`. Route `backend/routes/businesses.js:2469`.

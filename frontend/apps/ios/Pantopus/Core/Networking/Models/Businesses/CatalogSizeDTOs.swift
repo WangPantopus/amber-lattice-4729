@@ -67,3 +67,12 @@ struct CatalogSizeCountsBody: Encodable {
         case groupId = "group_id"
     }
 }
+
+/// The item's counts by size alone (`PATCH …/catalog/items/:itemId`).
+struct CatalogItemCountsBody: Encodable {
+    let optionCounts: CatalogSizeCountsBody
+
+    private enum CodingKeys: String, CodingKey {
+        case optionCounts = "option_counts"
+    }
+}

@@ -44,6 +44,21 @@ extension BusinessCatalogViewModel {
         } catch {}
     }
 
+    /// The counts by size, asked in place of the item's switch. Nil once saved, else the server's words.
+    func restock(_ row: BusinessCatalogItemRow, groupId: String, counts: [CatalogSizeCount]) async -> String? {
+        do {
+            let _: BusinessCatalogItemEnvelope = try await StorefrontAPI.send(
+                BusinessCatalogEndpoints.setSizeCounts(businessId: businessId, itemId: row.id, groupId: groupId, counts: counts),
+                api: client
+            )
+            await refresh()
+            return nil
+        } catch {
+            await refresh()
+            return (error as? StorefrontFailure)?.message(or: "Couldn't change that. Try again.") ?? "Couldn't change that. Try again."
+        }
+    }
+
     /// What the business is asked about, in the catalog's own order. Nothing while it takes no orders.
     var countsToAsk: [BusinessCatalogItemRow] {
         guard takesOrders else { return [] }

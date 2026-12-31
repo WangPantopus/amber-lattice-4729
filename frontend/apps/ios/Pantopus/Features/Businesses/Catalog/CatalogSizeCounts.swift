@@ -180,6 +180,106 @@ struct CatalogSizeCountsSection: View {
     }
 }
 
+extension BusinessCatalogItemRow {
+    /// Counted by size with none left: its own switch can't say how many, so the sizes are asked.
+    var asksBySize: Bool {
+        optionCounts != nil && stockQuantity == 0
+    }
+}
+
+/// "How many are left of each Size": one field each, asked in place of the switch. A field left empty stays as it is.
+@MainActor
+struct CatalogSizeRestockSheet: View {
+    let name: String
+    let counts: CatalogOptionCounts
+    /// Saves them; answers the server's words where it refused.
+    let onSave: @MainActor ([CatalogSizeCount]) async -> String?
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var typed: [String: String] = [:]
+    @State private var refused: String?
+    @State private var isSaving = false
+
+    /// Every size with what it has and what was typed; nil while nothing was typed, or something can't be saved.
+    private var entered: [CatalogSizeCount]? {
+        let rows = counts.options.map { size -> CatalogSizeCount? in
+            let text = typed[size.optionId] ?? ""
+            guard let left = text.isEmpty ? size.left : Int(text), left <= CatalogSizesDraft.most else { return nil }
+            return CatalogSizeCount(optionId: size.optionId, left: left, seen: size.left)
+        }
+        let all = rows.compactMap { $0 }
+        return all.count == rows.count && typed.values.contains { !$0.isEmpty } ? all : nil
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    Text("How many are left of each \(counts.groupName.isEmpty ? "one" : counts.groupName)")
+                        .scaledFont(17, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    fields
+                    if let refused {
+                        Text(refused)
+                            .scaledFont(14, weight: .semibold)
+                            .foregroundStyle(Theme.Color.error)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("businessCatalog.restock.refused")
+                    }
+                }
+                .padding(Spacing.s4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(Theme.Color.appBg)
+            .navigationTitle(name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(isSaving)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isSaving ? "Saving\u{2026}" : "Save") { save() }
+                        .disabled(entered == nil || isSaving)
+                        .accessibilityIdentifier("businessCatalog.restock.save")
+                }
+            }
+        }
+        .frame(idealHeight: 440)
+        .dismissesKeyboardOnTapOutside()
+        .keepsTypedWords(typed.values.contains { !$0.isEmpty }, isBusy: isSaving)
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
+    }
+
+    private var fields: some View {
+        FittingColumns(minimum: 120, most: 3, spacing: Spacing.s3) {
+            ForEach(counts.options, id: \.optionId) { size in
+                PantopusTextField(
+                    size.name,
+                    text: Binding(
+                        get: { typed[size.optionId] ?? "" },
+                        set: { typed[size.optionId] = String($0.filter(\.isNumber).prefix(6)) }
+                    ),
+                    placeholder: String(size.left),
+                    keyboardType: .numberPad,
+                    identifier: "businessCatalog.restock.\(size.optionId)"
+                )
+            }
+        }
+    }
+
+    private func save() {
+        guard let entered else { return }
+        isSaving = true
+        Task {
+            refused = await onSave(entered)
+            isSaving = false
+            if refused == nil { dismiss() }
+        }
+    }
+}
+
 extension CatalogOptionCounts {
     /// "Small 3 · Medium 5 · Large sold out". A size stays with its number at the end of a line.
     var line: String {

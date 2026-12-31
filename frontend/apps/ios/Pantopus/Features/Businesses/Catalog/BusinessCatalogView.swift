@@ -30,6 +30,8 @@ public struct BusinessCatalogView: View {
     @State private var linked: BusinessCatalogItemRow?
     /// "Offer a batch" is open (`+Batch`).
     @State var batching: OfferBatchTarget?
+    /// The item whose sizes are asked for, in place of its switch.
+    @State var restocking: BusinessCatalogItemRow?
     @State var filter = BusinessCatalogFilter()
     /// The item Insights' "Update … stock" asked for: its editor opens over the list, once.
     @State private var asked: String?
@@ -149,6 +151,7 @@ public struct BusinessCatalogView: View {
             )
         }
         .sheet(item: $batching) { OfferBatchSheet(catalog: viewModel, target: $0) }
+        .sheet(item: $restocking) { restockSheet($0) }
         .sheet(isPresented: $isImporting) {
             CatalogImportSheet(
                 businessId: viewModel.businessId,
