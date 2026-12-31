@@ -31,7 +31,7 @@ import SeasonReminder from './SeasonReminder';
 import Thread from './Thread';
 import { calendarFile, keepClaim } from './visitExtras';
 import { useShown } from './newest';
-import { CANT_TELL, CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, arrived, askingAs, cardOn, dropTap, endOf, endedTap, isPerson, lostTap, noteTap, personOf, sending, travelling, tryOf, visitOf, type SentTap } from './lostTap';
+import { CANT_TELL, CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, arrived, askingAs, beforeAgain, cardOn, dropTap, endOf, endedTap, isPerson, lostTap, noteTap, personOf, sameTerms, sending, travelling, tryOf, visitOf, type SentTap } from './lostTap';
 import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, whenIn } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
@@ -46,6 +46,8 @@ const offersDate = (visit: Visit) => Boolean(visit.yes?.date || visit.yes?.new_d
 /** Exactly the terms that stood beside the button. */
 const yesTo = (terms: crewDays.CrewDayYesTerms): crewDays.CrewDayYes => ({ shown: terms.shown, total_cents: terms.total_cents });
 
+/** The bank would have been asked again for something that is another one by now. */
+const TERMS_CHANGED = "The amount, the card or something else about this visit changed, so your bank wasn't asked. Please read it again.";
 /** How often an open page looks again: sooner while something is about to happen. */
 const EVERY_MS = 20_000;
 const SOON_MS = 4_000;
@@ -80,6 +82,9 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   // The bank asked its own customer and nobody approved yet; and a payment nobody has an answer about.
   // `before`: the visit as it came with the bank's question.
   const [bank, setBank] = useState<{ approve: crewDays.CrewDayApprove; before: Visit } | null>(null);
+  // An approval is only for what it was given for: once another card, sum or term stands on the page it is over, and that asks for a yes of its own.
+  const bankStands = bank !== null && (busy === 'pay' || sameTerms(bank.before, visit));
+  useEffect(() => { if (bank && !bankStands) setBank(null); }, [bank, bankStands]);
   // A tap whose end isn't known, also from before a reload. Only what the server says of that very tap ends it, never the clock.
   const [unsure, setUnsure] = useState<Doubt | null>(() => { const tap = lostTap(first.id, who); return tap && { tap, text: null }; });
   const doubt = useRef(unsure);
@@ -103,7 +108,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const asking = useRef(false);
   const reservable = useRef(false);
   reservable.current = canReserve(visit);
-  asking.current = bank !== null;
+  asking.current = bankStands;
 
   /** What the server says of a tap. True once a new one may be offered. */
   const endTap = useCallback((tap: SentTap, heard: Heard) => {
@@ -377,9 +382,10 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
    * The bank's own page, a step with a number of its own. Its yes belongs to the card, the sum and the hold it was given for (`before`): the visit is read first, and when any of them is another one,
    * or nobody can tell, the yes isn't sent. The code of what was compared goes along, so that the server can look once more.
    */
-  const atBank = async (approve: crewDays.CrewDayApprove, about: SentTap['about'], before: Visit): Promise<{ booking: Visit }> => {
+  const atBank = async (approve: crewDays.CrewDayApprove, about: SentTap['about'], before: Visit, /** The bank was asked with this approval before. */ again = false): Promise<{ booking: Visit }> => {
     const was = cardOn(before);
     let saidYes = false;
+    let changed = false;
     // `opened`: the note this page of the bank was opened for. A hold at a server without numbers has none.
     const tell = async (tryId?: string, out?: () => void, opened?: SentTap) => {
       saidYes = true;
@@ -392,12 +398,13 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       out?.();
       return ours(() => crewDays.checkCard(id, who, tryId, was.shown));
     };
-    const ask = (tryId?: string, out?: () => void, opened?: SentTap) => approveWithBank(id, approve, who, mine, () => tell(tryId, out, opened));
+    const ask = (tryId?: string, out?: () => void, opened?: SentTap) => approveWithBank(id, approve, who, mine, () => tell(tryId, out, opened), again ? () => beforeAgain(id, who, before, opened?.id ?? null, () => ours(() => crewDays.readVisit(id, who))).catch((error) => { changed = error instanceof Elsewhere; throw error; }) : undefined);
+    const shownAnew = (answer: { booking: Visit }) => { if (changed && answer.booking.status !== 'paid') setProblem(TERMS_CHANGED); return answer; };
     if (about === 'hold' && !visit.tries?.includes('card-check')) {
       if (!mine()) throw new NotStarted(unknown ?? CHANGED_HERE);
-      return ask().catch((error) => { if (error instanceof Elsewhere && mine()) return { booking: error.visit }; throw error; });
+      return ask().catch((error) => { if (error instanceof Elsewhere && mine()) return shownAnew({ booking: error.visit }); throw error; });
     }
-    try { return await tapped('card-check', about, ask, was?.shown); } catch (error) {
+    try { return shownAnew(await tapped('card-check', about, ask, was?.shown)); } catch (error) {
       // Somebody asked about this number while the bank's page was open, and that closed it: at the server, or here with its note. The bank's yes still has to reach us: once more, under a number of its own.
       const closed = apiError(error).code === 'TRY_CLOSED' || (error instanceof NotStarted && mine());
       if (!saidYes || !closed) throw error;
@@ -447,34 +454,20 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   /** The yes to exactly the sum and the card that stand beside the button. */
   const payNow = async () => {
     const shown = visit.pay;
-    if (busy) return;
-    // The server takes no payment at this moment, as while a bank is still asked about an earlier hold. The press pays nothing and uses no approval from before: it shows how the visit stands now.
-    if (!shown) {
-      setBusy('check');
-      setProblem('');
-      try {
-        const { booking } = await ours(() => crewDays.readVisit(id, who));
-        setVisit(booking);
-        setBank(null);
-        showStanding();
-      } catch (error) {
-        const gone = who ? goneLink(error) : null;
-        if (gone && gone.why !== 'unknown') onGone?.(gone); else setProblem(error instanceof NotMine ? error.message : "We couldn't read your visit. Please try again.");
-      }
-      setBusy('');
-      return;
-    }
+    if (busy || (!shown && !bankStands)) return;
     setBusy('pay');
     setProblem('');
-    let asked = bank;
+    const again = bankStands;
+    let asked = again ? bank : null;
     try {
       if (!asked) {
-        const answer = await tapped('pay', 'pay', (tryId) => ours(() => crewDays.payVisit(id, chargeOk(shown), who, tryId)));
+        const answer = await tapped('pay', 'pay', (tryId) => ours(() => crewDays.payVisit(id, chargeOk(shown!), who, tryId)));
         asked = answer.approve ? { approve: answer.approve, before: answer.booking } : null;
         if (!asked) { setVisit(answer.booking); showStanding(); return; }
         setBank(asked);
+        setVisit(asked.before);
       }
-      const { booking } = await atBank(asked.approve, 'pay', asked.before);
+      const { booking } = await atBank(asked.approve, 'pay', asked.before, again);
       setVisit(booking);
       setBank(null);
       showStanding();
@@ -628,7 +621,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const noCard = (action: { key: string }) => action.key === 'fix_card' && !extraOpen && !cardOffered;
   // While a tap isn't over nothing that pays or holds may be pressed. The answer to extra work waits as a whole.
   const waits = (action: { key: string }) => unsure !== null && (['looks_good', 'fix_card', 'approve_extra', 'pick_date'].includes(action.key) || (unsure.tap.about === 'extra' && action.key === 'decline_extra'));
-  const main = actions.filter((action) => !noCard(action) && !waits(action) && action.style !== 'quiet' && !(settled && action.key === 'receipt') && !((payWaits || bank) && action.key === 'fix_card' && visit.status === 'payment_failed'));
+  const main = actions.filter((action) => !noCard(action) && !waits(action) && action.style !== 'quiet' && !(settled && action.key === 'receipt') && !((payWaits || bankStands) && action.key === 'fix_card' && visit.status === 'payment_failed'));
   const quiet = actions.filter((action) => !noCard(action) && !waits(action) && action.style === 'quiet' && !(extraOpen && action.key === 'fix_card'));
   // Once there is an agreement, leaving it is a quiet line at the end, unless it is all there is to do.
   const quietLast = Boolean(agreement) && (main.length > 0 || settled || reviewing);
@@ -655,7 +648,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const blocked = payWaits !== null || actions.some(waits) || Boolean(dateAsk?.card);
   const held = doubtful && !unsure?.tap.ended && (unsure?.tap.raw === undefined || blocked);
   const heldBack = doubtful && unsure?.tap.ended && blocked ? unsure : null;
-  const bankAsks = bank !== null && !unsure && visit.problem?.status !== 'open';
+  const bankAsks = bankStands && !unsure && visit.problem?.status !== 'open';
   const column = 'contents lg:flex lg:min-w-0 lg:flex-col lg:gap-5';
   const rows = [...(address ? [{ label: 'Home', value: address }] : []), ...items.map((item) => ({ label: item.label, value: dollars(item.price_cents) }))];
   const scope = quote?.scope || agreement?.scope;
@@ -685,7 +678,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
               </Card>
             ) : held && unsure ? <PayUnsure tap={unsure.tap} text={unsure.text} busy={Boolean(busy)} onCheck={() => void checkPayment()} /> : walk ? <WalkUpState walk={walk} visit={visit} crewName={crewName} /> : over && state.deadline_at ? <NothingToReserve /> : <StateCard tone={state.tone} title={state.title} body={state.body} deadline={state.deadline_line}>{day.card?.progress && <><p className="mb-1.5 text-sm font-semibold text-app-text">{day.card.title}</p><Progress {...day.card.progress} /></>}</StateCard>}</div>
             {heldBack && <PayUnsure tap={heldBack.tap} text={heldBack.text} busy={Boolean(busy)} onCheck={() => void checkPayment()} />}
-            {!unsure && (bankAsks ? <BankAsks pay={visit.pay ? { sum: dollars(visit.pay.total_cents), card: visit.pay.card_text } : null} busy={busy === 'pay'} checking={busy === 'check'} problem={sheet ? '' : problem} onAsk={() => void payNow()} onOther={otherCard && (() => { setBank(null); otherCard(); })} />
+            {!unsure && (bankAsks ? <BankAsks pay={bank?.before.pay ? { sum: dollars(bank.before.pay.total_cents), card: bank.before.pay.card_text } : null} busy={busy === 'pay'} problem={sheet ? '' : problem} onAsk={() => void payNow()} onOther={otherCard && (() => { setBank(null); otherCard(); })} />
               : payWaits && <PayAgain pay={payWaits} busy={busy} onPay={() => void payNow()} onOther={otherCard}>{!sheet && problem ? <Problem>{problem}</Problem> : null}</PayAgain>)}
             {visit.paid_routes && !visit.paid_routes.open && visit.paid_routes.text && !agreement && <StateCard tone="neutral" title="Reserving isn't open right now" body={visit.paid_routes.text} />}
             {!sheet && !answering && !bankAsks && !(payWaits && !unsure) && problem !== walk?.text && !offered && !asked.some((ask) => ask.id === answeredAsk) && !(dateAsk && dateAsk.id === answeredAsk) && <Problem>{problem}</Problem>}
@@ -789,12 +782,12 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       {who && visit.contact && <WhereUpdatesGo visit={visit} who={who} open={sheet === 'updates'} onClose={() => setSheet(null)} onVisit={setVisit} onToken={(token) => onToken?.(token)} onGone={(why) => onGone?.(why)} />}
       {quote || day.can_share ? <ShareSheet day={day} open={sheet === 'share'} onClose={() => setSheet(null)} /> : null}
       <BottomSheet open={sheet === 'card'} onClose={closeCard} title={cardAsked ? 'Try another card' : cardFor.status === 'payment_failed' ? 'Pay with another card' : 'Update your card'} subhead={cardFor.yes ? undefined : cardAsked && total !== null ? `We hold ${dollars(total)} on it now and charge it after the work.` : agreement?.card_change_text} tall fill className={longSheet}>
-        <div className="pb-4"><CardForm bookingId={id} who={who} button={(terms) => (cardFor.status !== 'payment_failed' ? 'Use this card' : terms ? `Pay ${dollars(terms.total_cents)}` : cardFor.pay ? `Pay ${dollars(cardFor.pay.total_cents)}` : total !== null && agreement?.card_change_text.includes(dollars(total)) ? `Pay ${dollars(total)}` : 'Pay with this card')} terms={cardFor.yes?.card ?? null} onBusy={onCardBusy} onClose={() => setSheet(null)} send={useCard} atBank={(approve, before) => atBank(approve, cardFor.status === 'payment_failed' ? 'pay' : 'hold', before)} bankNote={cardAsked ? APPROVE_SOON : undefined} onOver={(message) => void ours(() => crewDays.readVisit(id, who)).then((r) => notJoined(r.booking, { message, code: 'TIME_TAKEN' })).catch(() => {})} onDone={(booking) => { setVisit(booking); setSheet(null); showStanding(); }} /></div>
+        <div className="pb-4"><CardForm bookingId={id} who={who} button={(terms) => (cardFor.status !== 'payment_failed' ? 'Use this card' : terms ? `Pay ${dollars(terms.total_cents)}` : cardFor.pay ? `Pay ${dollars(cardFor.pay.total_cents)}` : total !== null && agreement?.card_change_text.includes(dollars(total)) ? `Pay ${dollars(total)}` : 'Pay with this card')} terms={cardFor.yes?.card ?? null} onBusy={onCardBusy} onClose={() => setSheet(null)} send={useCard} atBank={(approve, before, again) => atBank(approve, cardFor.status === 'payment_failed' ? 'pay' : 'hold', before, again)} bankNote={cardAsked ? APPROVE_SOON : undefined} onOver={(message) => void ours(() => crewDays.readVisit(id, who)).then((r) => notJoined(r.booking, { message, code: 'TIME_TAKEN' })).catch(() => {})} onDone={(booking) => { setVisit(booking); setSheet(null); showStanding(); }} /></div>
       </BottomSheet>
       <BottomSheet open={sheet === 'extra_card' && Boolean(visit.extra)} onClose={closeCard} title="Another card for the extra work" subhead={visit.extra ? `Only ${dollars(visit.extra.additional_cents ?? visit.extra.amount_cents)} more is held on it. Your first card stays as it is.` : undefined} tall fill className={longSheet}>
         {visit.extra && <div className="space-y-4 pb-4"><TimeLeft expiresAt={visit.extra.expires_at} serverNow={visit.extra.server_now} expiresText={visit.extra.expires_text} onOver={() => { setSheet(null); void ours(() => crewDays.readVisit(id, who)).then((r) => setVisit(r.booking)).catch(() => {}); }} />
           <CardForm bookingId={id} who={who} button={`Approve ${dollars(visit.extra.additional_cents ?? visit.extra.amount_cents)} more`} send={(setupId) => tapped<{ booking: Visit; try?: crewDays.CrewDayTry; approve?: crewDays.CrewDayApprove | null }>('extra-answer', 'extra', (tryId) => ours(() => crewDays.answerExtra(id, { id: visit.extra!.id, approve: true, total_cents: visit.extra!.total_cents, setup_intent_id: setupId }, who, tryId)))}
-            atBank={(approve, before) => atBank(approve, 'extra', before)} onBusy={onCardBusy} onDone={(booking) => { setVisit(booking); setSheet(null); }} /></div>}
+            atBank={(approve, before, again) => atBank(approve, 'extra', before, again)} onBusy={onCardBusy} onDone={(booking) => { setVisit(booking); setSheet(null); }} /></div>}
       </BottomSheet>
       <BottomSheet open={sheet === 'appeal'} onClose={() => setSheet(null)} title="Ask for a second look" subhead="Somebody at Pantopus reads both sides again. You can ask once.">
         <form className="space-y-4 pb-4" noValidate onSubmit={(e) => { e.preventDefault(); if (!note.trim()) { setPressed(true); toFirstMissing(e.currentTarget); return; } void run('appeal', () => ours(() => crewDays.appealProblem(id, note.trim(), who)), 'We have it. A person looks again.'); }}>
