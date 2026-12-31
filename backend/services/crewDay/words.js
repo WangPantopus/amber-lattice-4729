@@ -475,7 +475,8 @@ function crewDay(day, rows) {
     if (todo) return state('in_progress', 'Under way', 'good', 'You\'re on the route', `${count(todo, 'home')} still to do.`);
     return !rows.some(rules.workDone)
       ? state('wrapping_up', 'No homes left', 'neutral', 'No homes left on the route', 'Nobody on this day is left to visit, and nobody is charged for work that wasn\'t done.')
-      : state('wrapping_up', 'Work done', 'good', 'Every home is reported done', 'Each household has 24 hours to look before its card is charged.');
+      : state('wrapping_up', 'Work done', 'good', 'Every home is reported done', rows.some((b) => b.status === 'done' && b.problem_status !== 'open')
+        ? 'Each household has 24 hours to look before its card is charged.' : 'The route is finished.');
   }
   const left = require('./places').leftOf(day, committed);
   return state('open', 'Confirmed', 'good', committed ? `Confirmed with ${count(committed, 'home')}` : 'You\'re committed to this day',
