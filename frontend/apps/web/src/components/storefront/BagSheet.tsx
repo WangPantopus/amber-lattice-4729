@@ -28,7 +28,7 @@ import DeliverTo, { type OwnHome } from './DeliverTo';
 import HowYouGetIt, { focused, FreeDeliveryLine, WhyNotDelivered } from './HowYouGetIt';
 import { addressFieldOf, keepWay, useBagDelivery } from './useBagDelivery';
 import { asMyself, stillSignedIn } from './asMyself';
-import { agreeToTotal, bagOf, changeLine, contentsOf, countOnCoupon, linesFor, loseCoupon, setCoupon, setLocation, setPickup, setQuantity, setToCar, type ShownLine } from './bag';
+import { agreeToTotal, bagOf, changeLine, contentsOf, countOnCoupon, goneOf, linesFor, loseCoupon, setCoupon, setLocation, setPickup, setQuantity, setToCar, type ShownLine } from './bag';
 import { CarSideChoice } from './CarSide';
 import OptionsSheet from './OptionsSheet';
 import { originFor } from './originMark';
@@ -90,8 +90,12 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     ?? { offerDeliveryId: null, wayIn: null, pickup: null, toCar: false, seenCents: null, expectsLess: false, agreedTo: null };
   const places = store?.places ?? [];
   const location = store?.place ?? null;
-  // Only a business with several places to pick up at is asked for one; otherwise it is the business's own.
-  const locationId = places.length > 1 ? location?.id ?? null : null;
+  // Picked up, or brought by the shop where it does that: then it is paid by card.
+  const delivery = useBagDelivery(businessId);
+  const bringing = delivery.way === 'local_delivery';
+  // Only a business with several places to pick up at is asked for one. A single one is named too where it isn't the main location: the server
+  // would take that, somebody's home for one, and this page shows the other. What the shop brings starts at its main location, and names none.
+  const locationId = places.length > 1 || (!bringing && location?.is_primary === false) ? location?.id ?? null : null;
   const commerce = store ? commerceAt(store.commerce, location) : undefined;
   const refreshStore = store?.refresh;
   const optionOut = store?.optionOut;
@@ -105,9 +109,6 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
 
   const [settling, setSettling] = useState(() => unfinishedCheckout(businessId) !== null);
   const [picked, setPicked] = useState<OrderPaymentMode | null>(null);
-  // Picked up, or brought by the shop where it does that: then it is paid by card.
-  const delivery = useBagDelivery(businessId);
-  const bringing = delivery.way === 'local_delivery';
   const mode: OrderPaymentMode = bringing ? 'prepaid' : picked ?? (commerce?.prepaid_available || !commerce?.pay_at_pickup_available ? 'prepaid' : 'pay_at_pickup');
   const [tip, setTip] = useState<Tip>({ kind: 'none' });
   const [base, setBase] = useState(() => lines.reduce((sum, line) => sum + (line.problem ? 0 : line.cents ?? 0), 0));
@@ -158,9 +159,11 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     setLost((before) => (before.some((one) => slotsReadAt - one.at > LOST_FOR_MS) ? before.filter((one) => slotsReadAt - one.at <= LOST_FOR_MS) : before));
   }, [slotsReadAt]);
   const times = useMemo(() => withoutLost(slots.data, lost), [slots.data, lost]);
-  // The time was chosen for a batch that isn't one any more, at a shop that takes no orders for later: only a yes makes it an order for now.
-  const timeGone = !bringing && Boolean(pickup?.batch) && !canSchedule && commerce !== null && commerce !== undefined && !pausedNow(commerce);
-  const slot = scheduling ? offeredSlot(times, pickup)?.slot ?? null : null;
+  // A time was chosen, or came with a link, and the shop takes no orders for later any more: only a yes makes it an order for now.
+  const timeGone = !bringing && pickup !== null && !canSchedule && commerce !== null && commerce !== undefined && !pausedNow(commerce);
+  // One that is gone isn't theirs again by itself, also where another place has the same hour.
+  const held = pickup?.gone ? null : pickup;
+  const slot = scheduling ? offeredSlot(times, held)?.slot ?? null : null;
   const [slotProblem, setSlotProblem] = useState<string | null>(null);
   const refetchSlots = slots.refetch;
   // `code`: the server's refusal; null when its own list already says the time is gone.
@@ -168,10 +171,10 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     if (pickup && code) setLost((before) => [...before, { start: pickup.start, full: code === 'SLOT_FULL', at: Date.now() }]);
     setSlotProblem(why);
     setLater(true);
-    setPickup(businessId, null);
+    setPickup(businessId, goneOf(pickup));
     void refetchSlots();
   }, [businessId, pickup, refetchSlots]);
-  const slotGone = scheduling && pickup !== null && Boolean(slots.data) && !slots.isFetching && slot === null;
+  const slotGone = scheduling && held !== null && Boolean(slots.data) && !slots.isFetching && slot === null;
   useEffect(() => {
     if (!slotGone) return;
     // A time that came with a link (no end: ./prefill.ts) is told apart, and never quietly becomes an order for now:
@@ -374,6 +377,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     ? `No pickup time fits everything in your bag. Order ${batchNames.length === 1 ? batchNames[0] : 'what has its own pickup time'} by itself.` : 'No pickup times are left for this.';
   const prepaidOk = available?.prepaid ?? commerce.prepaid_available;
   const pickupOk = available?.pay_at_pickup ?? commerce.pay_at_pickup_available;
+  // Another location was just chosen: until its answer is there, the last one is about the place before.
+  const comeTo = (settled ? priced?.pickup_instructions : null) ?? commerce.pickup_instructions;
   const capText = (available?.pay_at_pickup_cap_text ?? commerce.pay_at_pickup_cap_text).replace(/\.00$/, '');
   const pickupProblem = mode === 'pay_at_pickup' && (pickupWarning || reason) ? pickupText(pickupWarning?.code ?? reason, capText, prepaidOk, phoneOk) : null;
   const guest = signedIn === false;
@@ -744,8 +749,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
                 <span>{[location.is_home_based ? null : streetLine(location), [location.city, location.state].filter(Boolean).join(', ')].filter(Boolean).join(', ') || location.label}</span>
               </p>
             )}
-            {!carSide && (priced?.pickup_instructions ?? commerce.pickup_instructions) && (
-              <p className="flex items-start gap-2 text-app-text-secondary"><Store className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> <span>{priced?.pickup_instructions ?? commerce.pickup_instructions}</span></p>
+            {!carSide && comeTo && (
+              <p className="flex items-start gap-2 text-app-text-secondary"><Store className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> <span>{comeTo}</span></p>
             )}
           </div>}
 
@@ -796,12 +801,12 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
             <>
               {timeGone && (
                 <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-app-text" data-testid="pickup-time-gone">
-                  <p>The pickup time you chose isn’t offered any more.</p>
+                  <p>The pickup time {pickup?.end === null ? 'from that link' : 'you chose'} isn’t offered any more.</p>
                   <button type="button" onClick={() => setPickup(businessId, null)} className="mt-2 font-semibold underline">Pick it up as soon as it’s ready</button>
                 </div>
               )}
               {canSchedule && !apart && (
-                <PickupTime closedNow={closedNow} noTimes={noTimes} scheduling={scheduling} slots={slots} times={times} pickup={pickup} problem={slotProblem} disabled={busy}
+                <PickupTime closedNow={closedNow} noTimes={noTimes} scheduling={scheduling} slots={slots} times={times} pickup={held} problem={slotProblem ?? (pickup?.gone ? 'Choose your pickup time again.' : null)} disabled={busy}
                   onScheduling={(next) => { setLater(next); setSlotProblem(null); setMessage(null); if (!next) setPickup(businessId, null); }}
                   onPick={(next) => { setPickup(businessId, next && batches.length ? { ...next, batch: true } : next); setSlotProblem(null); setMessage(null); }} />
               )}
