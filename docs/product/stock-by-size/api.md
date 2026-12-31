@@ -120,5 +120,7 @@ Buying screens need nothing new. Counts are never in a public answer.
 ```
 
 - **Placing the order** refuses in the same two ways when somebody was faster.
-- `option_id` is there only when one size is short and not the whole item. **New screens:** then mark and lower only the lines of the bag with that
-  option. `options` lists every size that is short, for a bag with two of them.
+- There is one entry for an item. `options` lists every size that is short, for a bag with two of them; `name`, `available` and `option_id` are the
+  first one's. **New screens:** where `option_id` is there, mark and lower only the lines of the bag with those options. Without it, the whole item
+  is meant, as today. Installed apps lower every line of that item to `available`, so a bag with two sizes of it may lose more than it had to.
+- Turning down an order as "Sold out" still marks the whole item sold out, not only the size that was ordered, as today.
