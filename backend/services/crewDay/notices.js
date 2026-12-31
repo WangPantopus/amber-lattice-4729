@@ -874,4 +874,6 @@ module.exports = {
 
 /** Staff: a home's bank money came after its crew, and so its visit, was deleted (./debits.js). */
 const bankWithoutVisit = (debit) => team('Bank money for a visit that is gone', { id: null, title: 'A deleted Crew Day' }, { type: visit('problem_opened'), body: `${rules.formatReceipt(debit.cents)} arrived from a home's bank account, and its crew was deleted before. No payment holds it. Look for debit ${debit.id} at the bank and send the money where it belongs.` });
-Object.assign(module.exports, { bankWithoutVisit });
+/** Staff: a home's bank took its money back before the visit was paid. Nothing goes on until they decide (./debits.js, decide). */
+const bankTookBack = (day, debit) => team('A bank took a Crew Day payment back', day, { type: visit('problem_opened'), body: `${rules.formatReceipt(debit.cents)} for a home on ${day.title}. The visit isn't paid and nothing is charged. Decide whether the card pays or nobody does.` });
+Object.assign(module.exports, { bankWithoutVisit, bankTookBack });

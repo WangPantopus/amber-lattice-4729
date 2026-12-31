@@ -101,6 +101,12 @@ router.post('/visits/:id/problem', answer('admin_problem', async (req) => {
   const people = await admin.households([booking]);
   return { visit: await admin.whole(booking, await store.getDay(booking.crew_day_id), people.get(String(booking.household_user_id)), { userId: req.user.id, staff: await caseFile.staff() }) };
 }));
+// A home's bank took its payment back before the visit was paid: the card pays, or nobody does (services/crewDay/debits.js, decide).
+router.post('/visits/:id/bank-returned', answer('admin_bank_returned', async (req) => {
+  const booking = await require('../services/crewDay/debits').decide(req.params.id, req.user.id, req.body || {});
+  const people = await admin.households([booking]);
+  return { visit: await admin.whole(booking, await store.getDay(booking.crew_day_id), people.get(String(booking.household_user_id)), { userId: req.user.id, staff: await caseFile.staff() }) };
+}));
 // Whether a card's hold still covers this visit. Nothing here charges anything.
 router.get('/visits/:id/proof', answer('admin_proof', async (req) => ({ proof: await proof.page(req.params.id) })));
 router.post('/visits/:id/proof/tell', answer('admin_proof_tell', (req) => proof.tell(req.params.id, req.user.id)));
