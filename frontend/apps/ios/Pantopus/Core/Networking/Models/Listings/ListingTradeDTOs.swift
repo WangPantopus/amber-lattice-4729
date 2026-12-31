@@ -48,11 +48,14 @@ public struct ListingTradeDTO: Decodable, Sendable, Hashable, Identifiable {
         public let saidByThem: Bool?
         /// When the first of the two said it.
         public let saidAt: String?
+        /// When it ends as swapped if the other one doesn't answer.
+        public let endsAt: String?
 
         private enum CodingKeys: String, CodingKey {
             case saidByMe = "said_by_me"
             case saidByThem = "said_by_them"
             case saidAt = "said_at"
+            case endsAt = "ends_at"
         }
     }
 
@@ -72,6 +75,8 @@ public struct ListingTradeDTO: Decodable, Sendable, Hashable, Identifiable {
     public let respondedAt: String?
     public let completedAt: String?
     public let reviewedByMe: Bool?
+    /// Only with `completed`: `confirmed`, or `no_answer` (only one said "swapped" and 7 days passed).
+    public let finished: String?
     public let swap: Swap?
     /// What this person may ask for now. A button is drawn only when its word is here.
     public let can: [String]?
@@ -94,6 +99,7 @@ public struct ListingTradeDTO: Decodable, Sendable, Hashable, Identifiable {
         case respondedAt = "responded_at"
         case completedAt = "completed_at"
         case reviewedByMe = "reviewed_by_me"
+        case finished
     }
 }
 

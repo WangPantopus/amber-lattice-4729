@@ -13,14 +13,15 @@ struct TradeBothHaveSheet: View {
 
     var body: some View {
         let first = TradeWords.first(trade)
-        sheet("Do you both have your things?") {
+        TradeSheetFrame(title: "Do you both have your things?") {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 has("You have", things(TradeWords.theirs(trade), money: trade.isMine ? nil : TradeWords.money(trade)))
                 has("\(first) has", things(TradeWords.mine(trade), money: trade.isMine ? TradeWords.money(trade) : nil))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .dealBox()
-            Text("\(first) is asked too, and the trade is finished once you both say yes. Until then everything stays off sale and kept.")
+            Text("\(first) is asked too, and the trade is finished once you both say yes. Until then everything stays off sale and kept. "
+                + "If \(first) doesn\u{2019}t answer within 7 days, it counts as swapped.")
                 .scaledFont(14)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -51,7 +52,7 @@ struct TradeCannotFinishSheet: View {
     let words: String
 
     var body: some View {
-        sheet("This trade can\u{2019}t be finished") {
+        TradeSheetFrame(title: "This trade can\u{2019}t be finished") {
             Text(words)
                 .scaledFont(15)
                 .foregroundStyle(Theme.Color.appText)
@@ -68,19 +69,24 @@ struct TradeCannotFinishSheet: View {
     }
 }
 
-@MainActor
-private func sheet(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-    ScrollView {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            Text(title)
-                .scaledFont(21, weight: .bold)
-                .foregroundStyle(Theme.Color.appText)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            content()
+/// The frame the two sheets share: a title, what is said, and the card's size on an iPad.
+private struct TradeSheetFrame<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                Text(title)
+                    .scaledFont(21, weight: .bold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                content
+            }
+            .padding(Spacing.s5)
         }
-        .padding(Spacing.s5)
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
+        .cardIdealHeight(520)
     }
-    .presentationDetentsFittingContentOnIPad([.medium, .large])
-    .cardIdealHeight(520)
 }

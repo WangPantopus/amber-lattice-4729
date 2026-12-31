@@ -23,7 +23,7 @@ extension View {
                     Button("Yes, we\u{2019}ve swapped") { Task { await model.swapped(question.trade, "yes") } }
                         .accessibilityIdentifier("trade.swap.yes")
                 }
-                Button(TradeQuestions.confirm(question.kind), role: .destructive) {
+                Button(TradeQuestions.confirm(question.kind), role: question.kind == .putBack ? nil : .destructive) {
                     Task { await model.confirm(question) }
                 }
                 .accessibilityIdentifier("trade.confirm")
@@ -48,6 +48,7 @@ enum TradeQuestions {
         case .decline: "Decline \(TradeWords.first(trade))\u{2019}s trade?"
         case .takeBack: "Take your offer back?"
         case .callOff: "Call off the trade?"
+        case .putBack: "Put it back on sale?"
         }
     }
 
@@ -56,6 +57,7 @@ enum TradeQuestions {
         case .decline: "Decline"
         case .takeBack: "Take it back"
         case .callOff: "Call it off"
+        case .putBack: "Put it back on sale"
         }
     }
 
@@ -64,12 +66,15 @@ enum TradeQuestions {
         case .decline: "Keep offer"
         case .takeBack: "Keep the offer"
         case .callOff: "Keep the trade"
+        case .putBack: "Not now"
         }
     }
 
     static func message(_ kind: TradeQuestion.Kind, _ trade: ListingTradeDTO) -> String {
         let first = TradeWords.first(trade)
         switch kind {
+        case .putBack:
+            return "Buyers can find it again and make offers. The trade stays finished."
         case .decline:
             return "A declined offer can\u{2019}t be reopened. \(first) is told, and can make a new one."
         case .takeBack:

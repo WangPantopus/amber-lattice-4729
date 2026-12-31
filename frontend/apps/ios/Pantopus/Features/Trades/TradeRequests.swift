@@ -24,6 +24,11 @@ enum TradeRequests {
         await send(ListingTradesEndpoints.cancel(tradeId: trade.id), api: api)
     }
 
+    /// My own item of a trade that ended by itself: nothing was swapped, so it goes on sale again.
+    static func putBack(listingId: String, api: APIClient = .shared) async -> String? {
+        await send(ListingsEndpoints.putBackOnSale(id: listingId), api: api)
+    }
+
     static func propose(listingId: String, body: ProposeTradeBody, api: APIClient = .shared) async -> String? {
         await send(ListingTradesEndpoints.propose(listingId: listingId, body: body), api: api)
     }

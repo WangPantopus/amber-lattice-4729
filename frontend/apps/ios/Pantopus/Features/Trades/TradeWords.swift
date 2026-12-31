@@ -24,12 +24,13 @@ enum TradeWords {
         [creator?.displayName, creator?.name].compactMap(\.self).first { !$0.isEmpty }
     }
 
-    /// Finished without both of them saying so: it ends by itself after 7 days, and nobody reviews anybody.
+    /// Finished because nobody answered the one who said "swapped" within 7 days: no reviews.
     static func endedAlone(_ trade: ListingTradeDTO) -> Bool {
-        trade.status == "completed" && !(trade.swap?.saidByMe == true && trade.swap?.saidByThem == true)
+        trade.status == "completed" && trade.finished == "no_answer"
     }
 
-    static let endedAloneWords = "It ended after 7 days without both of you saying that you swapped, so there are no reviews."
+    static let endedAloneWords = "Only one of you said that you swapped, and 7 days passed without an answer, "
+        + "so it counts as swapped. Nobody can leave a review."
 
     static func cash(_ dollars: Double) -> String {
         ListingDetailViewModel.usd(dollars)

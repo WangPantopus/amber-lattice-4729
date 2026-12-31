@@ -32,7 +32,7 @@ struct TradeThingRow: View {
     var onOpen: (@MainActor (String) -> Void)?
 
     var body: some View {
-        if let onOpen, thing.title != nil, !isDone {
+        if let onOpen, thing.title != nil {
             Button { onOpen(thing.id) } label: { row(opens: true).contentShape(Rectangle()).pointerRowHover() }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("trade.thing.open")
@@ -97,12 +97,17 @@ struct TradeSides: View {
     var onOpenItem: (@MainActor (String) -> Void)?
     /// Finished: what each gave and got.
     var isDone = false
+    /// Ended by itself: my own things open their pages (they can be put back on sale there), but for the page's own item.
+    var ownPagesBut: String?
 
     var body: some View {
         let first = TradeWords.first(trade)
         VStack(alignment: .leading, spacing: Spacing.s3) {
             heading(isDone ? "You gave" : "You give")
-            ForEach(TradeWords.mine(trade)) { TradeThingRow(thing: $0, isDone: isDone) }
+            ForEach(TradeWords.mine(trade)) { thing in
+                let opens = ownPagesBut != nil && ownPagesBut != thing.id
+                TradeThingRow(thing: thing, isDone: isDone, onOpen: opens ? onOpenItem : nil)
+            }
             if trade.isMine, let money = TradeWords.money(trade) {
                 TradeMoneyRow(dollars: money, line: said("You give it to \(first) when you meet."))
             }
@@ -113,7 +118,7 @@ struct TradeSides: View {
             }
             .accessibilityHidden(true)
             heading(isDone ? "You got" : "You get")
-            ForEach(TradeWords.theirs(trade)) { TradeThingRow(thing: $0, isDone: isDone, onOpen: onOpenItem) }
+            ForEach(TradeWords.theirs(trade)) { TradeThingRow(thing: $0, isDone: isDone, onOpen: isDone ? nil : onOpenItem) }
             if !trade.isMine, let money = TradeWords.money(trade) {
                 TradeMoneyRow(dollars: money, line: said("\(first) gives it to you when you meet."))
             }

@@ -12,7 +12,7 @@ import Observation
 /// What is asked before an answer that can't be undone.
 struct TradeQuestion: Equatable {
     enum Kind: String {
-        case decline, takeBack, callOff
+        case decline, takeBack, callOff, putBack
     }
 
     let kind: Kind
@@ -105,6 +105,10 @@ final class ListingTradesModel {
         case .callOff:
             await run(trade, said: "Called off. It\u{2019}s on sale again.") {
                 await TradeRequests.cancel(trade, api: self.api)
+            }
+        case .putBack:
+            await run(trade, said: "It\u{2019}s on sale again.") {
+                await TradeRequests.putBack(listingId: self.listingId, api: self.api)
             }
         }
     }
