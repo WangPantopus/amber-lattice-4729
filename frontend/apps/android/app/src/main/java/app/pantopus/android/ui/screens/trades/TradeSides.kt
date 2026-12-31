@@ -71,7 +71,8 @@ internal fun TradeThingRow(
     TradePicture(thing.mediaUrl)
     Column(modifier = Modifier.weight(1f)) {
         Text(thing.name, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
-        val line = if (onClick != null) listOfNotNull(thing.priceLine(), "See photos and details").joinToString(" · ") else thing.priceLine()
+        val price = thing.priceLine()
+        val line = if (onClick != null) listOf(price, "See photos and details").filter { it.isNotEmpty() }.joinToString(" · ") else price
         if (line.isNotEmpty()) Text(line, fontSize = 14.sp, lineHeight = 19.sp, color = PantopusColors.appTextSecondary)
     }
     if (onClick != null) {

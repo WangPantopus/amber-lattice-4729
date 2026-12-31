@@ -49,7 +49,6 @@ import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
-import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
 /*
@@ -150,96 +149,107 @@ internal fun TradeForm(
                     if (state.things.isEmpty()) {
                         NothingToOffer(onListSomething)
                     } else {
-                        Text(
-                            "What do you give?",
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = PantopusColors.appText,
-                            modifier = Modifier.semantics { heading() },
-                        )
-                        Text(
-                            "One thing or more, from your own things on sale.",
-                            fontSize = 14.sp,
-                            color = PantopusColors.appTextSecondary,
-                        )
-                        if (state.things.size > SEARCH_FROM) {
-                            OutlinedTextField(
-                                value = search,
-                                onValueChange = { search = it },
-                                label = { Text("Search your things") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth().testTag("trade.search"),
-                            )
+                        WhatYouGive(state.things, picked, search, { search = it }) { id ->
+                            picked = if (id in picked) picked - id else picked + id
                         }
-                        val shown = state.things.filter { search.isBlank() || it.title.orEmpty().contains(search.trim(), ignoreCase = true) }
-                        shown.forEach { thing ->
-                            MyThing(thing, thing.id in picked) {
-                                picked = if (thing.id in picked) picked - thing.id else picked + thing.id
-                            }
-                        }
-                        if (shown.isEmpty()) {
-                            Text("Nothing of yours has those words.", fontSize = 14.sp, color = PantopusColors.appTextSecondary)
-                        }
-                        Text(
-                            "Add money, if you like",
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = PantopusColors.appText,
-                        )
-                        OutlinedTextField(
-                            value = cash,
-                            onValueChange = { typed -> cash = typed.filter { it.isDigit() || it == '.' } },
-                            prefix = { Text("$") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.widthIn(max = 200.dp).testTag("trade.money"),
-                        )
-                        TradeNote(
-                            PantopusIcon.Info,
-                            "You hand it to $first yourself when you meet. It doesn’t go through Pantopus.",
-                        )
-                        Text(
-                            "Note to $first, if you like",
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = PantopusColors.appText,
-                        )
-                        OutlinedTextField(
-                            value = note,
-                            onValueChange = { if (it.length <= NOTE_MAX) note = it },
-                            minLines = 3,
-                            maxLines = 6,
-                            modifier = Modifier.fillMaxWidth().testTag("trade.note"),
-                        )
-                        TradeNote(
-                            PantopusIcon.Clock,
-                            "What you offer stays on sale until $first says yes. Until then you can take your offer back.",
-                        )
+                        MoneyAndNote(first, cash, { cash = it }, note, { note = it })
                     }
             }
         }
         if (things.isNotEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Spacing.s5, vertical = Spacing.s3),
-                verticalArrangement = Arrangement.spacedBy(Spacing.s2),
-            ) {
-                if (chosen.isEmpty()) {
-                    Text("Pick at least one thing.", fontSize = 14.sp, color = PantopusColors.appTextSecondary)
-                }
-                CareButton(
-                    "Send trade offer",
-                    {
-                        val money = cash.toDoubleOrNull()?.takeIf { it > 0 }
-                        viewModel.offer(chosen.map { it.id }, money, note.trim().ifEmpty { null }, onSent)
-                    },
-                    Modifier.fillMaxWidth().testTag("trade.send"),
-                    kind = CareButtonKind.Filled,
-                    enabled = chosen.isNotEmpty(),
-                    busy = send.sending,
-                )
+            SendBar(somethingChosen = chosen.isNotEmpty(), sending = send.sending) {
+                val money = cash.toDoubleOrNull()?.takeIf { it > 0 }
+                viewModel.offer(chosen.map { it.id }, money, note.trim().ifEmpty { null }, onSent)
             }
         }
     }
+}
+
+/** My things on sale, one of them or more; a long list can be searched. */
+@Composable
+private fun ColumnScope.WhatYouGive(
+    things: List<ListingDto>,
+    picked: List<String>,
+    search: String,
+    onSearch: (String) -> Unit,
+    onToggle: (String) -> Unit,
+) {
+    FormHeading("What do you give?")
+    Text("One thing or more, from your own things on sale.", fontSize = 14.sp, color = PantopusColors.appTextSecondary)
+    if (things.size > SEARCH_FROM) {
+        OutlinedTextField(
+            value = search,
+            onValueChange = onSearch,
+            label = { Text("Search your things") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("trade.search"),
+        )
+    }
+    val shown = things.filter { search.isBlank() || it.title.orEmpty().contains(search.trim(), ignoreCase = true) }
+    shown.forEach { thing -> MyThing(thing, thing.id in picked) { onToggle(thing.id) } }
+    if (shown.isEmpty()) Text("Nothing of yours has those words.", fontSize = 14.sp, color = PantopusColors.appTextSecondary)
+}
+
+/** Money on top if I like, a note, and what happens to my things meanwhile. */
+@Composable
+@Suppress("UnusedReceiverParameter")
+private fun ColumnScope.MoneyAndNote(
+    first: String,
+    cash: String,
+    onCash: (String) -> Unit,
+    note: String,
+    onNote: (String) -> Unit,
+) {
+    FormHeading("Add money, if you like")
+    OutlinedTextField(
+        value = cash,
+        onValueChange = { typed -> onCash(typed.filter { it.isDigit() || it == '.' }) },
+        prefix = { Text("$") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier.widthIn(max = 200.dp).testTag("trade.money"),
+    )
+    TradeNote(PantopusIcon.Info, "You hand it to $first yourself when you meet. It doesn’t go through Pantopus.")
+    FormHeading("Note to $first, if you like")
+    OutlinedTextField(
+        value = note,
+        onValueChange = { if (it.length <= NOTE_MAX) onNote(it) },
+        minLines = 3,
+        maxLines = 6,
+        modifier = Modifier.fillMaxWidth().testTag("trade.note"),
+    )
+    TradeNote(PantopusIcon.Clock, "What you offer stays on sale until $first says yes. Until then you can take your offer back.")
+}
+
+@Composable
+private fun FormHeading(words: String) =
+    Text(
+        words,
+        fontSize = 17.sp,
+        fontWeight = FontWeight.Bold,
+        color = PantopusColors.appText,
+        modifier = Modifier.semantics { heading() },
+    )
+
+/** "Send trade offer", under the list; it waits until something is picked. */
+@Composable
+private fun SendBar(
+    somethingChosen: Boolean,
+    sending: Boolean,
+    onSend: () -> Unit,
+) = Column(
+    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Spacing.s5, vertical = Spacing.s3),
+    verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+) {
+    if (!somethingChosen) Text("Pick at least one thing.", fontSize = 14.sp, color = PantopusColors.appTextSecondary)
+    CareButton(
+        "Send trade offer",
+        onSend,
+        Modifier.fillMaxWidth().testTag("trade.send"),
+        kind = CareButtonKind.Filled,
+        enabled = somethingChosen,
+        busy = sending,
+    )
 }
 
 /** "Theo would like: a sturdy stool, plants". */

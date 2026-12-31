@@ -22,7 +22,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -378,7 +377,7 @@ private fun TradeBadge(
     icon: PantopusIcon,
     tone: TradeTone,
 ) {
-    val (back, ink): Pair<Color, Color> =
+    val (back, ink) =
         if (tone == TradeTone.Good) {
             PantopusColors.successBg to PantopusColors.success
         } else {
@@ -414,7 +413,13 @@ private fun OtherOffersRow(onClick: () -> Unit) =
                 .testTag("trade.otherOffers"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Other offers", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText, modifier = Modifier.weight(1f))
+        Text(
+            "Other offers",
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.appText,
+            modifier = Modifier.weight(1f),
+        )
         PantopusIconImage(PantopusIcon.ChevronRight, contentDescription = null, size = 18.dp, tint = PantopusColors.appTextSecondary)
     }
 

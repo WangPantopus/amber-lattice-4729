@@ -43,7 +43,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.ai.AICareConfirmDto
-import app.pantopus.android.data.api.models.trades.TradeDto
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.ToastKind
@@ -58,23 +57,8 @@ import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import app.pantopus.android.ui.screens.trades.ListingTradesViewModel
-import app.pantopus.android.ui.screens.trades.OFFER_MONEY
-import app.pantopus.android.ui.screens.trades.OFFER_TRADE
-import app.pantopus.android.ui.screens.trades.OfferHead
-import app.pantopus.android.ui.screens.trades.TradeCardActions
-import app.pantopus.android.ui.screens.trades.TradeForm
-import app.pantopus.android.ui.screens.trades.TradeItemParts
-import app.pantopus.android.ui.screens.trades.TradeQuestion
-import app.pantopus.android.ui.screens.trades.TradeQuestionSheet
-import app.pantopus.android.ui.screens.trades.TradeReviewSheet
 import app.pantopus.android.ui.screens.trades.TradeRoutes
-import app.pantopus.android.ui.screens.trades.cardTrade
-import app.pantopus.android.ui.screens.trades.first
 import app.pantopus.android.ui.screens.trades.isOpenForTrades
-import app.pantopus.android.ui.screens.trades.name
-import app.pantopus.android.ui.screens.trades.sellerFirstName
-import app.pantopus.android.ui.screens.trades.target
-import app.pantopus.android.ui.screens.trades.tradeDock
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
@@ -188,43 +172,24 @@ fun ListingDetailScreen(
 
     val talks = listingTalkWay(viewModel, items, onSay = showCheckoutError)
 
-    // The reader's trade about this item, if there is one, and what is being asked about it.
-    val trading by tradesViewModel.ui.collectAsStateWithLifecycle()
-    var tradeQuestion by remember { mutableStateOf<TradeQuestion?>(null) }
-    var reviewedTrade by remember { mutableStateOf<TradeDto?>(null) }
-    var offerWay by rememberSaveable { mutableStateOf(OFFER_MONEY) }
-    var tradeOnlySheet by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) { tradesViewModel.load(viewModel.listingId) }
-    LaunchedEffect(trading.revision) { if (trading.revision > 0) viewModel.readAgain() }
-    LaunchedEffect(trading.said) {
-        trading.said?.let {
-            toastKind = ToastKind.Info
-            toastText = it
-            tradesViewModel.saidShown()
+    val trade =
+        rememberListingTrade(
+            item = viewModel,
+            trades = tradesViewModel,
+            routes = trades,
+            onViewOffers = onViewOffers,
+            closeOfferSheet = { sheetVisible = false },
+        ) { text, kind ->
+            toastKind = kind
+            toastText = text
         }
-    }
-    val tradeCard = cardTrade(trading.trades, viewModel.listingId)
-    val tradeBar = tradeDock(tradeCard)
-    val tradeSent: (String) -> Unit = { seller ->
-        sheetVisible = false
-        tradeOnlySheet = false
-        toastKind = ToastKind.Success
-        toastText = "Sent. Your trade offer is with $seller."
-    }
-    val listSomething = {
-        sheetVisible = false
-        tradeOnlySheet = false
-        trades?.onListSomething?.invoke() ?: Unit
-    }
 
     ContentDetailShell(
-        state = state.suggestingTerms(talks?.list?.start).withDock(tradeBar),
+        state = trade.over(state.suggestingTerms(talks?.list?.start)),
         onQuietAction = { onListingQuietAction(viewModel, onViewOffers, onSuggest = { talks?.onSuggest?.invoke() }) },
         onBack = onBack,
         onPrimaryAction = {
-            if (tradeBar != null && tradeCard != null) {
-                trades?.onMessage?.invoke(tradeCard)
-            } else {
+            trade.primary {
                 onListingPrimaryAction(
                     viewModel = viewModel,
                     items = items,
@@ -242,10 +207,7 @@ fun ListingDetailScreen(
                 )
             }
         },
-        onSecondaryAction = {
-            val asked = tradeCard?.takeIf { tradeBar?.secondary != null }
-            if (asked != null) tradeQuestion = TradeQuestion.Swapped(asked) else openMessages()
-        },
+        onSecondaryAction = { trade.secondary(openMessages) },
         onRetry = { viewModel.load() },
         onMessageCounterparty = openMessages,
         overflowItems = overflowItems,
@@ -257,50 +219,11 @@ fun ListingDetailScreen(
         },
         activeGlassActions = setOfNotNull(PantopusIcon.Bookmark.takeIf { saved }),
         notice = { ListingItemNotice(viewModel, items, talks?.list?.talks?.firstOrNull()) },
-        afterHero = {
-            viewModel.listingSnapshot()?.let { listing ->
-                // With an offer of money out, or where the offer button leads elsewhere, a trade is offered from here.
-                val elsewhere = viewModel.myOfferSnapshot() != null || listing.item != null
-                val canOffer = listing.isOpenForTrades() && !viewModel.isOwnedByMe() && elsewhere
-                TradeItemParts(
-                    listing = listing,
-                    card = tradeCard,
-                    busyId = trading.busyId,
-                    actions =
-                        TradeCardActions(
-                            onLook = { trades?.onLook?.invoke(listing.id, it.id) },
-                            onTakeBack = { tradeQuestion = TradeQuestion.TakeBack(it) },
-                            onCallOff = { tradeQuestion = TradeQuestion.CallOff(it) },
-                            onConfirmSwapped = tradesViewModel::saySwapped,
-                            onNotYet = tradesViewModel::sayNotYet,
-                            onTakeBackSwapped = tradesViewModel::takeBackSwapped,
-                            onOtherOffers = { onViewOffers?.invoke(listing) },
-                            onReview = { reviewedTrade = it },
-                        ),
-                    onOfferTrade = { tradeOnlySheet = true }.takeIf { canOffer },
-                )
-            }
-        },
+        afterHero = { trade.AfterHero() },
         scrollFooter = { ListingItemParts(viewModel, items) },
     )
 
-    tradeQuestion?.let { TradeQuestionSheet(it, tradesViewModel) { tradeQuestion = null } }
-    reviewedTrade?.let { TradeReviewSheet(it, it.target.name, tradesViewModel) { reviewedTrade = null } }
-    viewModel.listingSnapshot()?.takeIf { tradeOnlySheet }?.let { listing ->
-        ModalBottomSheet(
-            modifier = Modifier.sheetKeyboardRules(),
-            onDismissRequest = { tradeOnlySheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        ) {
-            TradeForm(
-                listing = listing,
-                viewModel = tradesViewModel,
-                header = { OfferHead(listing, way = null, onWay = {}, onClose = { tradeOnlySheet = false }) },
-                onSent = { tradeSent(listing.sellerFirstName()) },
-                onListSomething = listSomething,
-            )
-        }
-    }
+    trade.Sheets()
 
     if (state is ContentDetailUiState.Error) CodeAtTheDoor(viewModel.listingId, items)
 
@@ -311,18 +234,7 @@ fun ListingDetailScreen(
             sheetState = sheetState,
         ) {
             val isFree = viewModel.listingSnapshot()?.isFree == true
-            val tradable = viewModel.listingSnapshot()?.takeIf { it.isOpenForTrades() && !viewModel.isOwnedByMe() }
-            val head: (@Composable () -> Unit)? =
-                tradable?.let { listing -> { OfferHead(listing, offerWay, { offerWay = it }, { sheetVisible = false }) } }
-            if (tradable != null && offerWay == OFFER_TRADE) {
-                TradeForm(
-                    listing = tradable,
-                    viewModel = tradesViewModel,
-                    header = { head?.invoke() },
-                    onSent = { tradeSent(tradable.sellerFirstName()) },
-                    onListSomething = listSomething,
-                )
-            } else {
+            trade.OfferSheet(onClose = { sheetVisible = false }) { head ->
                 OfferSheetContent(
                     head = head,
                     isFree = isFree,
@@ -415,10 +327,6 @@ fun ListingDetailScreen(
         }
     }
 }
-
-/** The page's bottom bar while a trade stands, in place of the item's own. */
-private fun ContentDetailUiState.withDock(dock: ContentDetailDock?): ContentDetailUiState =
-    if (dock != null && this is ContentDetailUiState.Loaded) ContentDetailUiState.Loaded(content.copy(dock = dock)) else this
 
 /** "View insights" on the seller's own listing, while listings are on. */
 private fun insightsItem(listingId: String): ContentDetailOverflowItem? =

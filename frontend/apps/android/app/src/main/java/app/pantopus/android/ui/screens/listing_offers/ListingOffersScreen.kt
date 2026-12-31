@@ -53,12 +53,13 @@ import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsScreen
+import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsUiState
+import app.pantopus.android.ui.screens.trades.TradeListRoutes
+import app.pantopus.android.ui.screens.trades.rememberTradeList
 import app.pantopus.android.ui.screens.transaction_reviews.TransactionReviewSheetContent
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
-import app.pantopus.android.ui.screens.trades.TradeListRoutes
-import app.pantopus.android.ui.screens.trades.rememberTradeList
 import app.pantopus.android.ui.theme.Spacing
 import com.stripe.android.paymentsheet.rememberPaymentSheet
 

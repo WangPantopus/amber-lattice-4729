@@ -95,7 +95,7 @@ fun TradeOfferScreen(
         ) {
             when {
                 trade != null -> OfferBody(trade, routes)
-                !ui.loaded -> repeat(3) { Shimmer(width = 340.dp, height = 96.dp, cornerRadius = 16.dp) }
+                !ui.loaded -> repeat(LOADING_ROWS) { Shimmer(width = 340.dp, height = 96.dp, cornerRadius = 16.dp) }
                 else -> {
                     Text("We couldn’t load this trade.", fontSize = 16.sp, color = PantopusColors.appText)
                     CareButton("Try again", { viewModel.load(listingId) }, Modifier.fillMaxWidth(), kind = CareButtonKind.Outlined)
@@ -114,30 +114,7 @@ private fun OfferBody(
     trade: TradeDto,
     routes: TradeOfferRoutes,
 ) {
-    trade.otherPerson?.let { person ->
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable(role = Role.Button) { routes.onProfile(person) }
-                    .padding(vertical = Spacing.s2)
-                    .testTag("trade.person"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
-        ) {
-            DealFace(initialsFromName(trade.name), person.profilePictureUrl ?: person.avatarUrl, size = 52)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(trade.name, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
-                Text(
-                    listOfNotNull(ListingOffersViewModel.postedAgo(trade.createdAt), "See their profile").joinToString(" · "),
-                    fontSize = 14.sp,
-                    color = PantopusColors.appTextSecondary,
-                )
-            }
-            PantopusIconImage(PantopusIcon.ChevronRight, contentDescription = null, size = 18.dp, tint = PantopusColors.appTextSecondary)
-        }
-    }
+    PersonRow(trade, routes)
     Column(
         modifier =
             Modifier
@@ -171,38 +148,71 @@ private fun OfferBody(
             kind = CareButtonKind.Outlined,
             icon = PantopusIcon.Send,
         )
-        if (!trade.may("accept")) {
-            Text(
-                "This can’t be accepted any more",
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                color = PantopusColors.appText,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(
-                "Something in this trade isn’t available now. Your ${trade.target.name} is still on sale.",
-                fontSize = 15.sp,
-                lineHeight = 21.sp,
-                color = PantopusColors.appTextSecondary,
-            )
-        } else {
-            Text(
-                "If you accept",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = PantopusColors.appText,
-                modifier = Modifier.semantics { heading() },
-            )
-            TradeNote(PantopusIcon.Lock, "Everything in this trade comes off sale and is kept for it.")
-            TradeNote(PantopusIcon.MessageCircle, "You two agree in a message where and when to meet.")
-            TradeNote(PantopusIcon.Undo2, "Either of you can still call it off.")
-            TradeNote(
-                PantopusIcon.Info,
-                "Look everything over before you swap. Pantopus doesn’t check it and can’t get it back for you.",
-            )
+        if (trade.may("accept")) IfYouAccept() else CannotAccept(trade)
+    }
+}
+
+/** Who offers it: their face and name, and the way to their profile. */
+@Composable
+private fun PersonRow(
+    trade: TradeDto,
+    routes: TradeOfferRoutes,
+) {
+    trade.otherPerson?.let { person ->
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(role = Role.Button) { routes.onProfile(person) }
+                    .padding(vertical = Spacing.s2)
+                    .testTag("trade.person"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+        ) {
+            DealFace(initialsFromName(trade.name), person.profilePictureUrl ?: person.avatarUrl, size = 52)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(trade.name, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
+                Text(
+                    listOfNotNull(ListingOffersViewModel.postedAgo(trade.createdAt), "See their profile").joinToString(" · "),
+                    fontSize = 14.sp,
+                    color = PantopusColors.appTextSecondary,
+                )
+            }
+            PantopusIconImage(PantopusIcon.ChevronRight, contentDescription = null, size = 18.dp, tint = PantopusColors.appTextSecondary)
         }
     }
 }
+
+@Composable
+private fun IfYouAccept() {
+    PartHeading("If you accept")
+    TradeNote(PantopusIcon.Lock, "Everything in this trade comes off sale and is kept for it.")
+    TradeNote(PantopusIcon.MessageCircle, "You two agree in a message where and when to meet.")
+    TradeNote(PantopusIcon.Undo2, "Either of you can still call it off.")
+    TradeNote(PantopusIcon.Info, "Look everything over before you swap. Pantopus doesn’t check it and can’t get it back for you.")
+}
+
+@Composable
+private fun CannotAccept(trade: TradeDto) {
+    PartHeading("This can’t be accepted any more")
+    Text(
+        "Something in this trade isn’t available now. Your ${trade.target.name} is still on sale.",
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
+        color = PantopusColors.appTextSecondary,
+    )
+}
+
+@Composable
+private fun PartHeading(words: String) =
+    Text(
+        words,
+        fontSize = 17.sp,
+        fontWeight = FontWeight.Bold,
+        color = PantopusColors.appText,
+        modifier = Modifier.semantics { heading() },
+    )
 
 /** "Decline" and "Accept trade". The server says which of them there are. */
 @Composable
@@ -239,3 +249,5 @@ private fun Answers(
         )
     }
 }
+
+private const val LOADING_ROWS = 3

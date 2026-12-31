@@ -31,14 +31,16 @@ class ListingTradesRepository
 
         suspend fun accept(tradeId: String): NetworkResult<TradeResponse> = safeApiCall { api.respond(tradeId, TradeRespondBody("accept")) }
 
-        suspend fun decline(tradeId: String): NetworkResult<TradeResponse> = safeApiCall { api.respond(tradeId, TradeRespondBody("decline")) }
+        suspend fun decline(tradeId: String): NetworkResult<TradeResponse> =
+            safeApiCall { api.respond(tradeId, TradeRespondBody("decline")) }
 
         /** Takes back an offer, or calls off a trade after a yes. */
         suspend fun cancel(tradeId: String): NetworkResult<TradeResponse> = safeApiCall { api.cancel(tradeId) }
 
         suspend fun swapped(tradeId: String): NetworkResult<TradeResponse> = safeApiCall { api.swapped(tradeId, TradeSwappedBody("yes")) }
 
-        suspend fun notYet(tradeId: String): NetworkResult<TradeResponse> = safeApiCall { api.swapped(tradeId, TradeSwappedBody("not_yet")) }
+        suspend fun notYet(tradeId: String): NetworkResult<TradeResponse> =
+            safeApiCall { api.swapped(tradeId, TradeSwappedBody("not_yet")) }
 
         suspend fun takeBackSwapped(tradeId: String): NetworkResult<TradeResponse> =
             safeApiCall { api.swapped(tradeId, TradeSwappedBody("take_back")) }

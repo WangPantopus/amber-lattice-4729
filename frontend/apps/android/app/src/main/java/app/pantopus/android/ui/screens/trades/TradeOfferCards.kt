@@ -40,6 +40,7 @@ import app.pantopus.android.ui.screens.listing_offers.ListingOffersViewModel
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
+import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
 /*
@@ -204,7 +205,7 @@ private fun OfferCard(
                 color = PantopusColors.success,
                 modifier =
                     Modifier
-                        .clip(RoundedCornerShape(50))
+                        .clip(RoundedCornerShape(Radii.pill))
                         .background(PantopusColors.successBg)
                         .padding(horizontal = Spacing.s3, vertical = Spacing.s2),
             )
@@ -229,7 +230,7 @@ private fun TradePill() =
     Row(
         modifier =
             Modifier
-                .clip(RoundedCornerShape(50))
+                .clip(RoundedCornerShape(Radii.pill))
                 .background(PantopusColors.primary50)
                 .padding(horizontal = Spacing.s3, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
