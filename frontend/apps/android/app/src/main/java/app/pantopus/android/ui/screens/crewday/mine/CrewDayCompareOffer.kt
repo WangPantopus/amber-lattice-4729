@@ -56,7 +56,8 @@ private val CrewDayCompareOfferDto.myOption: String? get() = works?.optionLabel 
 private fun CrewDayCompareOfferDto.listed(each: Boolean): List<CrewDayRowText> {
     if (openDay?.bookingId != null) return emptyList()
     // Where this home's own price stands above with its name, a list of only that one would say it twice.
-    val options = priceOptions.takeUnless { each && priceText != null && it.singleOrNull()?.label == myOption }.orEmpty()
+    val said = each && priceText != null && myOption != null && priceOptions.singleOrNull()?.label == myOption
+    val options = if (said) emptyList() else priceOptions
     return (options + addOns).map { CrewDayRowText(it.label, it.priceCents?.let(::crewDollars) ?: "Private quote") }
 }
 
