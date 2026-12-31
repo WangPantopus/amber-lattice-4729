@@ -49,6 +49,9 @@ data class CrewDayForm(
     val priceOptions: List<CrewDayOptionDto> =
         listOf(CrewDayOptionDto(label = "One story"), CrewDayOptionDto(label = "Two stories", needsLook = true)),
     val addOns: List<CrewDayOptionDto> = emptyList(),
+    /** Which team goes, and what of its things; null: not said, which the server reads as the usual. */
+    val teamId: String? = null,
+    val equipmentIds: List<String>? = null,
 ) {
     /** The whole form, or only the [fields] an open day may still change. */
     @Suppress("LongMethod")
@@ -85,8 +88,29 @@ data class CrewDayForm(
             )
         return JSONObject().also { body ->
             all.filterKeys { fields == null || it in fields }.forEach { (key, value) -> body.put(key, value ?: JSONObject.NULL) }
+            if (fields == null) teamInto(body)
         }
     }
+
+    /** The team and its things, which stay changeable after the form's own fields are not. */
+    fun teamInto(body: JSONObject): JSONObject {
+        teamId?.let { body.put("team_id", it) }
+        equipmentIds?.let { body.put("equipment_ids", JSONArray(it)) }
+        return body
+    }
+
+    /** What the date check is told while [team] is being planned. */
+    fun teamQuery(team: String): Map<String, String> =
+        buildMap {
+            put("team_id", team)
+            put("service", service)
+            put("radius_m", "$radiusM")
+            equipmentIds?.let { put("equipment_ids", it.joinToString(",")) }
+            center?.let {
+                put("latitude", "${it.latitude}")
+                put("longitude", "${it.longitude}")
+            }
+        }
 
     private fun rainJson(): JSONObject =
         JSONObject()
@@ -98,7 +122,7 @@ data class CrewDayForm(
     fun offer(
         note: String,
         hours: Int,
-    ): JSONObject = json(OFFERED).put("note", note.trim()).put("hours", hours)
+    ): JSONObject = teamInto(json(OFFERED)).put("note", note.trim()).put("hours", hours)
 
     /** What a template keeps: nothing about a street, a date or a home. */
     fun template(): JSONObject =
@@ -184,6 +208,8 @@ data class CrewDayForm(
             excluded = lines("excluded"),
             outsideOnly = saved.optBoolean("outside_only"),
             prepNote = words("prep_note").orEmpty(),
+            teamId = words("team_id"),
+            equipmentIds = saved.optJSONArray("equipment_ids")?.let { list -> List(list.length()) { list.getString(it) } },
         )
     }
 
@@ -254,6 +280,8 @@ data class CrewDayForm(
 
             fun options(list: List<CrewDayOptionDto>?) = list.orEmpty().map { if (repeat) it.copy(id = null, usual = null) else it }
             return CrewDayForm(
+                teamId = day.team?.id,
+                equipmentIds = day.team?.equipment?.map { it.id }?.sorted(),
                 service = day.service,
                 streetLabel = day.streetLabel,
                 city = day.city,
