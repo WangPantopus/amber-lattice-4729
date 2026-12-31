@@ -122,6 +122,12 @@ final class DeliveryPhotos {
         return all.first { $0.orderId == order.id && $0.account == account && ($0.said == nil || $0.seen == order.delivery?.rev) }
     }
 
+    /// This person's own that still go by themselves: signing out loses them (`SignOutWords`).
+    var unsent: Int {
+        guard let account else { return 0 }
+        return all.count { $0.account == account && $0.said == nil }
+    }
+
     // MARK: - Keeping
 
     /// Written down, and on its way at once. False where the phone couldn't: nothing was kept.

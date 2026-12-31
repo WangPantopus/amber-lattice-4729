@@ -16,14 +16,23 @@ extension StorefrontCheckoutModel {
             ?? places.first
     }
 
+    /// Where to come there, as the server just said it. While it hasn't answered for a location that was just chosen, the page's words
+    /// for it.
+    var comeTo: String? {
+        let isUnanswered = isPricing || pricingFailed != nil
+        let words = isUnanswered ? pickupPlace?.words.map(\.pickup) ?? preview?.pickupInstructions : preview?.pickupInstructions
+        return words?.isEmpty == false ? words : nil
+    }
+
     /// Who is closed: the location, where the business has others that may be open.
     var pickupPlaceName: String {
         places.count > 1 ? pickupPlace?.name ?? businessName : businessName
     }
 
-    /// Sent only by a business with several; otherwise the server uses its one.
+    /// Sent only by a business with several; otherwise the server uses its one. A single one that isn't the main location is named too: the
+    /// server would take that, somebody's home for one, and the bag shows the other.
     var pickupPlaceId: String? {
-        places.count > 1 ? pickupPlace?.id : bag?.locationId
+        places.count > 1 || pickupPlace?.isMain == false ? pickupPlace?.id : bag?.locationId
     }
 
     /// What is in the bag and isn't sold where it would be picked up.

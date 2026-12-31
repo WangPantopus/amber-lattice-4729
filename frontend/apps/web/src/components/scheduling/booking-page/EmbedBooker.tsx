@@ -21,6 +21,7 @@ import type { LucideIcon } from "lucide-react";
 import { publicBooking } from "@pantopus/api";
 import type { PublicBookingPage, PublicEventType } from "@pantopus/types";
 import { buildBookingEventPath } from "@pantopus/utils";
+import { safeZone } from "@/components/quotes/zonedTime";
 import SlotPicker from "@/components/scheduling/SlotPicker";
 import PausedView from "@/components/scheduling/states/PausedView";
 import UnavailableView from "@/components/scheduling/states/UnavailableView";
@@ -70,6 +71,7 @@ export default function EmbedBooker({
   const [errorKind, setErrorKind] = useState<"none" | "paused" | "unavailable">(
     "none",
   );
+  const [zone, setZone] = useState<string>();
   const [selected, setSelected] = useState<PublicEventType | null>(null);
 
   useEffect(() => {
@@ -124,6 +126,8 @@ export default function EmbedBooker({
   }
 
   const eventTypes = data.eventTypes ?? [];
+  const calendarZone = zone ||
+    (selected?.location_mode === "in_person" && safeZone(data.page.timezone)) || detectTz();
 
   return (
     <Shell style={accent}>
@@ -196,13 +200,17 @@ export default function EmbedBooker({
             slug={slug}
             eventTypeSlug={selected.slug}
             pillar={pillar}
-            onPick={(slot) =>
-              router.push(
-                `${buildBookingEventPath(slug, selected.slug)}?start=${encodeURIComponent(
-                  slot.start,
-                )}`,
-              )
-            }
+            tz={calendarZone}
+            onTzChange={setZone}
+            onPick={(slot) => {
+              // The public picker rechecks this exact interval before opening the guest form.
+              const params = new URLSearchParams({
+                slot: slot.start,
+                duration: String((Date.parse(slot.end) - Date.parse(slot.start)) / 60_000),
+                slot_tz: calendarZone,
+              });
+              router.push(`${buildBookingEventPath(slug, selected.slug)}?${params}`);
+            }}
           />
         </div>
       )}

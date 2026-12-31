@@ -60,6 +60,7 @@ interface AIDraftCardProps {
 export function AIDraftCard({ draft, onChangeAsk }: AIDraftCardProps) {
   switch (draft.type) {
     case 'idea':
+    case 'order':
       return <IdeaCard answer={draft.draft as IdeaAnswer} onChangeAsk={onChangeAsk} />;
     // Launch cuts #4 (open task posts) and #3 (listings): their drafts are not shown.
     case 'gig':

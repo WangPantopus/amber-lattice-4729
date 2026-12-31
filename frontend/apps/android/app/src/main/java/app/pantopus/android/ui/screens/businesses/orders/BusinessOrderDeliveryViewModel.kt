@@ -302,8 +302,9 @@ class BusinessOrderDeliveryViewModel
             val byId = open.associateBy { it.id }
             queue = byId
             val before = _ui.value.asked
-            val number = _ui.value.sealing?.number?.ifEmpty { null }
-            val photoOf = (_ui.value.door?.shot ?: _ui.value.sealing?.shot)?.of
+            val sealingBefore = _ui.value.sealing
+            val number = sealingBefore?.number?.ifEmpty { null }
+            val photoOf = (_ui.value.door?.shot ?: sealingBefore?.shot)?.of
             _ui.update { ui ->
                 val kept = ui.addresses.filter { (id, shown) -> id in ui.working || byId[id]?.delivery?.rev == shown.rev }
                 val door = ui.door?.takeIf { it.saving || byId[it.shot.of.orderId]?.delivery?.rev == it.shot.of.rev }
@@ -319,7 +320,10 @@ class BusinessOrderDeliveryViewModel
             // The very same number is this person's own, whose answer was lost.
             val own = number != null && byId[photoOf?.orderId]?.delivery?.seal?.number == number
             val gone = _ui.value.door == null && _ui.value.sealing == null
-            if (photoOf != null && gone && !own) say(movedWords(photoOf.orderNumber))
+            if (photoOf != null && gone && !own) {
+                val first = sealingBefore?.let { byId[photoOf.orderId]?.sealedSince(it) }
+                say(if (first == null) movedWords(photoOf.orderNumber) else sealedFirstWords(photoOf.orderNumber, first, number))
+            }
             if (before != null && _ui.value.asked == null) {
                 say(
                     movedWords(byId[before.orderId]?.orderNumber ?: "This order"),
@@ -564,9 +568,13 @@ class BusinessOrderDeliveryViewModel
             val problem = error.commerceProblem(FAILED)
             val refused = (error.code ?: 0).let { it in REFUSALS && it != TIMED_OUT }
             val moved = refused && problem.code == MOVED_ON
-            if (refused) readAgain(now.shot.of.orderId)?.let { _changed.emit(it) }
+            val stands = if (refused) readAgain(now.shot.of.orderId)?.also { _changed.emit(it) } else null
             _ui.update { it.copy(sealing = if (moved) null else now.but(problem = if (refused) problem.message else LOST)) }
-            if (moved) say(movedWords(now.shot.of.orderNumber))
+            if (moved) {
+                val first = stands?.sealedSince(now)
+                val order = now.shot.of.orderNumber
+                say(if (first == null) movedWords(order) else sealedFirstWords(order, first, now.number))
+            }
         }
 
         private fun Sealing.but(
@@ -757,6 +765,19 @@ private fun BusinessOrderDto.isAfter(sent: DeliveryStepRequest): Boolean {
 
 /** An order moved while something about it was open. */
 internal fun movedWords(orderNumber: String): String = "$orderNumber just changed. Look at it again."
+
+/** The number of the seal a colleague put on since this was begun, or null. */
+private fun BusinessOrderDto.sealedSince(begun: Sealing): String? = delivery?.seal?.takeIf { it.at != begun.shot.sealedAt }?.number
+
+/** A colleague sealed it first: that seal counts, and what this person made isn't kept. */
+internal fun sealedFirstWords(
+    orderNumber: String,
+    seal: String,
+    typed: String?,
+): String {
+    val lost = if (typed == null) "Your photo wasn't kept." else "Your photo and $typed weren't kept."
+    return "$orderNumber is already sealed with $seal. $lost If yours is the seal on it, tap Seal it again."
+}
 
 internal fun nameOf(order: BusinessOrderDto): String = order.customer?.firstName?.takeIf { it.isNotBlank() } ?: "Your customer"
 

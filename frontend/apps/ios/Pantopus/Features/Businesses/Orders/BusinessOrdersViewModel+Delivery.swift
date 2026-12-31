@@ -132,6 +132,16 @@ extension BusinessOrdersViewModel {
         toast = ToastMessage(text: "\(order.orderNumber) just changed. Look at it again.", kind: .neutral)
     }
 
+    /// A colleague sealed it while this person was at it: the first seal counts, and what they made isn't kept.
+    func saySealedFirst(_ order: BusinessOrderDTO, typed: String) {
+        guard let seal = shown(order).delivery?.seal, seal.at != order.delivery?.seal?.at else { return sayMoved(order) }
+        let lost = typed.isEmpty ? "Your photo wasn't kept." : "Your photo and \(typed) weren't kept."
+        toast = ToastMessage(
+            text: "\(order.orderNumber) is already sealed with \(seal.number). \(lost) If yours is the seal on it, tap Seal it again.",
+            kind: .neutral
+        )
+    }
+
     // MARK: - Where it goes
 
     /// On a tap, each time anew: the server writes down who looked.

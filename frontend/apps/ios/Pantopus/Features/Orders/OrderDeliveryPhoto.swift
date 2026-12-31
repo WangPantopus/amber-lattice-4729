@@ -190,7 +190,10 @@ struct DeliveryPhotoImage: View {
             CachedAsyncImage(url: url, keepsOnDisk: false) { phase in
                 switch phase {
                 case let .success(image):
-                    image.resizable().scaledToFit()
+                    image
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 case .failure:
                     Text("The photo couldn\u{2019}t be loaded. Close this and open it again.")
                         .scaledFont(14)
@@ -201,7 +204,6 @@ struct DeliveryPhotoImage: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: 460)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

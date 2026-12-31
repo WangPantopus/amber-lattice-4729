@@ -7,14 +7,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -31,8 +28,8 @@ import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.screens.orders.CommerceButton
 import app.pantopus.android.ui.screens.orders.CommerceButtonStyle
 import app.pantopus.android.ui.screens.orders.CommerceChip
+import app.pantopus.android.ui.screens.orders.asPicture
 import app.pantopus.android.ui.screens.orders.commercePalette
-import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
 /** On the ticket of a shop that seals what it brings: it leaves only once it is sealed. Still open, so that what is in it shows. */
@@ -81,7 +78,7 @@ internal fun SealPhotoSheet(
                 bitmap = it,
                 contentDescription = "Your photo of what is packed",
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp).clip(RoundedCornerShape(Radii.lg)),
+                modifier = Modifier.asPicture(it.width.toFloat() / it.height, most = 260.dp),
             )
         }
         PantopusTextField(

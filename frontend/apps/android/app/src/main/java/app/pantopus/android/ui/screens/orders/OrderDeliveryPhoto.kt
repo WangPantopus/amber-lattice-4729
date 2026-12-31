@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -46,6 +48,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.core.security.SecureScreenEffect
@@ -68,6 +71,7 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.SubcomposeAsyncImage
+import coil.compose.SubcomposeAsyncImageContent
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.google.android.gms.maps.GoogleMapOptions
@@ -225,6 +229,7 @@ internal fun DeliveryPhotoImage(
         model = request,
         contentDescription = label,
         contentScale = ContentScale.Fit,
+        success = { SubcomposeAsyncImageContent(Modifier.asPicture(painter.intrinsicSize.let { it.width / it.height }, most = 460.dp)) },
         loading = { Shimmer(width = 328.dp, height = 320.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth()) },
         error = {
             Text(
@@ -238,7 +243,6 @@ internal fun DeliveryPhotoImage(
             Modifier
                 .fillMaxWidth()
                 .heightIn(max = 460.dp)
-                .clip(RoundedCornerShape(Radii.lg))
                 .clickable(role = Role.Button, onClickLabel = "Open it large") { large = true }
                 .testTag(tag),
     )
@@ -246,6 +250,17 @@ internal fun DeliveryPhotoImage(
         MediaViewerDialog(listOf(PostMediaItem(tag, PostMediaKind.Image, url)), startIndex = 0, onDismiss = { large = false })
     }
 }
+
+/** As wide as there is room or as tall as [most], in the middle, with its own corners round. */
+internal fun Modifier.asPicture(
+    ratio: Float,
+    most: Dp,
+): Modifier =
+    fillMaxWidth()
+        .wrapContentWidth()
+        .heightIn(max = most)
+        .aspectRatio(ratio.takeIf { it.isFinite() && it > 0f } ?: 1f)
+        .clip(RoundedCornerShape(Radii.lg))
 
 /** Where it was taken, and the large map on a tap. */
 @Composable
