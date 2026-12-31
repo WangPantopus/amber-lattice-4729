@@ -197,14 +197,15 @@ async function takes(row, order) {
 }
 
 /**
- * The same once more, right before the order is sent: the connection and the order are read again. False when the register was disconnected, is
- * another of its account's locations now, or was given another place, also one the order would fit.
+ * The same once more, right before the order is sent: the connection and the order are read again. False when the order was called off, or the
+ * register was disconnected, takes no orders any more, is another of its account's locations now, or was given another place, also one the order would fit.
  */
 async function stillTakes(row, order) {
   const [now, { data: same, error }] = await Promise.all([connections.read(row.business_user_id, row.provider),
-    supabaseAdmin.from('BusinessOrder').select('id, location_id, fulfillment_mode').eq('id', order.id).maybeSingle()]);
+    supabaseAdmin.from('BusinessOrder').select('id, status, location_id, fulfillment_mode').eq('id', order.id).maybeSingle()]);
   if (error) throw new Error(error.message);
-  if (!same || !connections.isLive(now) || now.external_location_id !== row.external_location_id
+  if (!same || ['declined', 'cancelled'].includes(same.status) || !connections.isLive(now) || now.status !== 'active' || now.push_orders !== true
+    || now.external_location_id !== row.external_location_id
     || now.merchant_external_id !== row.merchant_external_id || answerOf(now) !== answerOf(row)) return false;
   return takes(now, same);
 }
