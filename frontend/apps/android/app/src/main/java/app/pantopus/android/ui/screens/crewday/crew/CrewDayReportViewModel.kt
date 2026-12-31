@@ -25,7 +25,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -63,7 +62,7 @@ sealed interface CrewDayReportPage {
 
 /**
  * The report of one home's finished work. It opens from what is on the phone, so it works without signal; the server is
- * asked when nothing is there yet, and quietly for the photos it wants named where the report knows of none.
+ * asked only when nothing is there yet, and for the photos it wants named after it has turned a report down.
  */
 @HiltViewModel
 class CrewDayReportViewModel
@@ -127,18 +126,12 @@ class CrewDayReportViewModel
         init {
             load()
             viewModelScope.launch { everyHalfMinute().collect { reports.dayEnded() } }
-            // Also after a refused report goes back to writing.
-            viewModelScope.launch {
-                state.map { it.namesNoPhotos() }.distinctUntilChanged().collect { if (it) learnNamedPhotos() }
-            }
         }
 
-        private fun CrewDayUiState<CrewDayReportPage>.namesNoPhotos(): Boolean {
-            val report = ((this as? CrewDayUiState.Loaded)?.data as? CrewDayReportPage.Kept)?.report ?: return false
-            return report.stage == CrewDayReport.WRITING && report.proofNeeded.isEmpty()
-        }
-
-        /** A report begun before the phone knew which photos this work wants gets their places. */
+        /**
+         * A report begun before the phone knew which photos this work wants gets their places. Only for one the server turned
+         * down: reading the home's page also counts the household's messages as read, for the whole crew.
+         */
         private suspend fun learnNamedPhotos() {
             val wanted = (repository.home(homeId) as? NetworkResult.Success)?.data?.proofNeeded.orEmpty()
             if (wanted.isNotEmpty()) reports.edit(homeId) { it.copy(proofNeeded = wanted) }
@@ -211,7 +204,16 @@ class CrewDayReportViewModel
             viewModelScope.launch { reports.deliver(homeId) }
         }
 
-        fun change() = reports.change(homeId)
+        fun change() {
+            val turnedDown = kept()?.let { it.stage == CrewDayReport.REFUSED && it.proofNeeded.isEmpty() } == true
+            val back = reports.change(homeId)
+            if (turnedDown) {
+                viewModelScope.launch {
+                    back.join()
+                    learnNamedPhotos()
+                }
+            }
+        }
 
         fun discard(then: () -> Unit) {
             check.clear()

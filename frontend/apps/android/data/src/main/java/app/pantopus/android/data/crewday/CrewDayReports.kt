@@ -12,6 +12,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -499,13 +500,12 @@ class CrewDayReports
         }
 
         /** Back to writing, unless it is on its way right now. */
-        fun change(homeId: String) {
+        fun change(homeId: String): Job =
             scope.launch {
                 // Waits for a delivery under way: what it sent can't be changed any more.
                 turn(homeId).withLock { move(homeId, CrewDayReport.WRITING) }
                 keep(homeId)
             }
-        }
 
         private fun move(
             homeId: String,
