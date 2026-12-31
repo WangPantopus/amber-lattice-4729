@@ -18,6 +18,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCanAskDateDto
 import app.pantopus.android.data.api.models.crewday.CrewDayNamedDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
+import app.pantopus.android.data.api.models.crewday.CrewDayYesTermsDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
@@ -65,28 +66,12 @@ internal fun Asks(
     onPhoto: () -> Unit,
     onCard: () -> Unit,
 ) {
-    val otherCard by viewModel.askCard.collectAsStateWithLifecycle()
     val old by viewModel.termsOld.collectAsStateWithLifecycle()
-    val checking by viewModel.checking.collectAsStateWithLifecycle()
     visit.asks.forEach { ask ->
         CrewDayCard(title = ask.title, modifier = Modifier.testTag("crewDay.ask.${ask.kind}")) {
             CrewDayAskWords(ask, visit.state.body)
-            // The card's sentence stands beside the yes that holds it.
             val terms = visit.yes?.date?.takeIf { ask.holdsCard && it.isWhole }
-            if (ask.holdsCard && old) TermsAgain(checking, viewModel::checkAgain)
-            if (ask.holdsCard && !old) {
-                (terms?.text ?: ask.card?.text)?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
-                if (visit.takesCard && (otherCard || ask.needsCard)) {
-                    CrewDayButton(
-                        "Use another card",
-                        onCard,
-                        Modifier.testTag("crewDay.ask.card"),
-                        CrewDayButtonStyle.Secondary,
-                        busy = busy == CrewDayVisitViewModel.CARD,
-                        enabled = busy == null || busy == CrewDayVisitViewModel.CARD,
-                    )
-                }
-            }
+            if (ask.holdsCard) AskYes(visit, ask, terms, busy, viewModel, onCard)
             val shown = ask.actions.filterNot { it.key == "yes" && ask.holdsCard && old }
             shown.filter { it.key in ANSWERS || it.key == "send_photo" || it.key == "end" }.forEach { step ->
                 CrewDayButton(
@@ -105,6 +90,33 @@ internal fun Asks(
                 )
             }
         }
+    }
+}
+
+/** What the yes to the crew's day does to the card, beside it. */
+@Composable
+private fun AskYes(
+    visit: CrewDayVisitDto,
+    ask: CrewDayAskDto,
+    terms: CrewDayYesTermsDto?,
+    busy: String?,
+    viewModel: CrewDayVisitViewModel,
+    onCard: () -> Unit,
+) {
+    val otherCard by viewModel.askCard.collectAsStateWithLifecycle()
+    val old by viewModel.termsOld.collectAsStateWithLifecycle()
+    val checking by viewModel.checking.collectAsStateWithLifecycle()
+    if (old) return TermsAgain(checking, viewModel::checkAgain)
+    (terms?.text ?: ask.card?.text)?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
+    if (visit.takesCard && (otherCard || ask.needsCard)) {
+        CrewDayButton(
+            "Use another card",
+            onCard,
+            Modifier.testTag("crewDay.ask.card"),
+            CrewDayButtonStyle.Secondary,
+            busy = busy == CrewDayVisitViewModel.CARD,
+            enabled = busy == null || busy == CrewDayVisitViewModel.CARD,
+        )
     }
 }
 
