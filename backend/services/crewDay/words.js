@@ -50,12 +50,17 @@ function isHolding(b) {
 }
 /** "$217.60 on Visa ending 4242 and $30 on Visa ending 1881" */
 const sumsOnCards = (b) => inOne(heldParts(b).map((one) => `${m(one.cents)} on ${one.label}`));
-/** The same in two pieces, for the line of the card: each card, and what each holds, in the same order. */
+/**
+ * The same in two pieces, for the line of the card: each card, and what each holds, in the same order. With one hold certain and another not, every sum has its card beside it,
+ * and what it is for where the card alone doesn't tell them apart: "Visa ending 4242: $217.60 not certain. Visa ending 1881: $30 on hold, not charged."
+ */
 function cardLine(b) {
   const parts = heldParts(b);
   const names = parts.filter((one, i) => !one.card || parts.findIndex((other) => other.card === one.card) === i).map((one) => one.label);
-  const [stand, over] = [true, false].map((good) => inOne(parts.filter((one) => one.ended !== good).map((one) => m(one.cents))));
-  return { card_text: inOne(names), card_status: [stand && `${stand} on hold, not charged`, over && `${over} not certain`].filter(Boolean).join(', and ') };
+  const state = (one) => (one.ended ? 'not certain' : 'on hold, not charged');
+  if (parts.every((one) => one.ended === parts[0].ended)) return { card_text: inOne(names), card_status: `${inOne(parts.map((one) => m(one.cents)))} ${state(parts[0])}` };
+  const alike = new Set(parts.map((one) => one.label)).size < parts.length;
+  return { card_text: inOne(names), card_status: parts.map((one) => `${one.label[0].toUpperCase()}${one.label.slice(1)}: ${m(one.cents)}${alike ? ` for ${one.what}` : ''} ${state(one)}.`).join(' ') };
 }
 /** Whether the visit has holds to speak of, certain or not: one that was charged, or that its bank is being asked about, has words of its own. */
 const hasHolds = (b) => b.hold_state === 'placed' && !['paid', 'refunded'].includes(b.status) && !again.asksBank(b);
