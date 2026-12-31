@@ -22,17 +22,21 @@ const forBag = (items, nowMs = Date.now()) => (items.some((item) => countIsOld(i
 
 /**
  * Whether this order waits for the shop's own yes. `found`: what forBag said when it was placed; unknown (another try finished it, or it is from before this
- * was kept), a counted item is taken for an old one. So is an order whose items can't be read: asking the shop costs a tap, being wrong costs a refund.
+ * was kept), a counted item is taken for an old one. It is accepted by itself only when each of its things was found in this shop's catalog and looked at:
+ * lines or items that can't be read, or an item that is gone by now, wait too. Asking the shop costs a tap, being wrong costs a refund.
  */
 async function waits(order, found) {
   if (found === ASK) return true;
   try {
     const { data: lines, error } = await supabaseAdmin.from('BusinessOrderItem').select('catalog_item_id, stock_decremented').eq('order_id', order.id);
     if (error) throw error;
-    if (found !== FRESH && (lines || []).some((line) => line.stock_decremented)) return true;
-    const ids = [...new Set((lines || []).map((line) => line.catalog_item_id).filter(Boolean))];
-    const items = await readByIds(ids, (some) => supabaseAdmin.from('BusinessCatalogItem').select(COLUMNS).in('id', some));
-    return items.some((item) => countIsOld(item));
+    if (!lines?.length || lines.some((line) => !line.catalog_item_id)) return true;
+    if (found !== FRESH && lines.some((line) => line.stock_decremented)) return true;
+    const ids = [...new Set(lines.map((line) => line.catalog_item_id))];
+    const items = await readByIds(ids, (some) => supabaseAdmin.from('BusinessCatalogItem').select(COLUMNS)
+      .eq('business_user_id', order.business_user_id).in('id', some));
+    const there = new Map(items.map((item) => [item.id, item]));
+    return ids.some((id) => !there.has(id) || countIsOld(there.get(id)));
   } catch (err) {
     logger.warn('businessOrders.stock_check_unread', { orderId: order.id, error: err.message });
     return true;
