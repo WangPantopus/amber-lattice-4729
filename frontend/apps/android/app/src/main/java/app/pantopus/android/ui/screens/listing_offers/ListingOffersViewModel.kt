@@ -336,7 +336,8 @@ class ListingOffersViewModel
                             tint = RowChip.Tint.Status(status.chipVariant),
                         ),
                     )
-                if (status == ListingOfferStatus.Pending && keptFor != null) {
+                val kept = status == ListingOfferStatus.Pending && keptFor != null
+                if (kept) {
                     val tint = RowChip.Tint.Status(StatusChipVariant.Info)
                     chips.add(RowChip(text = "Kept for $keptFor", icon = PantopusIcon.Lock, tint = tint))
                 }
@@ -369,6 +370,8 @@ class ListingOffersViewModel
                     trailing = RowTrailing.PriceStack(amount = amount, sublabel = asking),
                     onTap = callbacks.onTap,
                     chips = chips,
+                    // At large text the lock chip goes onto a line of its own instead of being cut off.
+                    wrapChips = kept,
                     metaTail = metaTail(offer, index, total, now),
                     note = offer.message?.takeIf { it.isNotEmpty() },
                     highlight = if (isLeading) RowHighlight.Leading else null,
