@@ -35,12 +35,14 @@ public final class BusinessCatalogViewModel {
     private(set) var importTemplates: CatalogTemplatesResponse?
     /// People can order from the business now; false for someone who may not see its settings.
     private(set) var takesOrders = false
+    /// Card orders are accepted right away, but none with an old count.
+    private(set) var acceptsByItself = false
     /// The business's public page; nil while it isn't published, or for someone who may not see it here.
     private(set) var pageURL: String?
     /// The ordering settings were read, so `pageURL` says what is so.
     private(set) var knowsPage = false
     /// Items whose stock is being changed.
-    private(set) var changingStock: Set<String> = []
+    var changingStock: Set<String> = []
     /// One client key per intended create, reused while the same item or
     /// category is retried, so a lost reply can't add it twice.
     private var pendingItemCreate: (body: BusinessCatalogItemRequest, id: String)?
@@ -80,6 +82,7 @@ public final class BusinessCatalogViewModel {
         await fetch()
         let settings = await commerce?.settings
         takesOrders = settings?.orderingEnabled == true
+        acceptsByItself = settings.map { $0.autoAcceptPrepaid && $0.prepaidEnabled } == true
         (pageURL, knowsPage) = (settings?.pageURL, settings != nil)
         importTemplates = await templates ?? importTemplates
         if let read = await locations?.locations.filter({ $0.locationType != "mailing_only" }) {
@@ -366,7 +369,8 @@ public final class BusinessCatalogViewModel {
             imageUrl: dto.imageUrl,
             imageFileId: dto.imageFileId,
             soldAt: dto.soldAt ?? [],
-            batch: dto.batch
+            batch: dto.batch,
+            countAsk: dto.oldCount?.byHand == true ? .old(dto.details?.countedAt) : dto.countUndated == true ? .undated : nil
         )
     }
 }

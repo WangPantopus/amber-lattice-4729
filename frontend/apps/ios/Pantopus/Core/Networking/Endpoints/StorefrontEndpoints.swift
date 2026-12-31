@@ -170,6 +170,15 @@ public enum StorefrontEndpoints {
         )
     }
 
+    /// The same route with a number: how many there are, only if the count is still what they saw.
+    public static func keepCount(businessId: String, itemId: String, count: Int, seen: Int) -> Endpoint {
+        Endpoint(
+            method: .patch,
+            path: "/api/businesses/\(businessId)/catalog/items/\(itemId)/stock",
+            body: CatalogItemStockBody(inStock: count > 0, stockQuantity: count, seenQuantity: seen)
+        )
+    }
+
     /// `GET`, `POST` and `DELETE …/catalog/items/:itemId/batch` (`catalog.edit`): how an item's batch stands; offering, changing or
     /// looking at one; and stopping it, or with `ordinary` selling the item without a batch again. Route
     /// `backend/routes/businessOrders.js` (businessRouter).
