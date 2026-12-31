@@ -14,6 +14,7 @@ const claims = require('../services/crewDay/claims');
 const alarms = require('../services/crewDay/alarms');
 const checks = require('../services/crewDay/checks');
 const paidRoutes = require('../services/crewDay/paidRoutes');
+const calendars = require('../services/crewDay/calendars');
 
 const logged = (name, run) => async () => {
   const result = await run();
@@ -24,7 +25,7 @@ const logged = (name, run) => async () => {
 module.exports = {
   // The alarms beside the rest: nothing that takes long or fails keeps somebody from being woken.
   crewDayExtras: logged('crewDayExtras', async () => {
-    const [alarm, rest] = await Promise.allSettled([alarms.run(), (async () => ({ ...await extras.run(), ...await walkUp.run(), ...await claims.run(), ...await paidRoutes.run() }))()]);
+    const [alarm, rest] = await Promise.allSettled([alarms.run(), (async () => ({ ...await extras.run(), ...await walkUp.run(), ...await claims.run(), ...await paidRoutes.run(), ...await calendars.run() }))()]);
     if (alarm.status === 'rejected') logger.error('crewDay.alarms_not_run', { error: alarm.reason?.message });
     if (rest.status === 'rejected') throw rest.reason;
     return { ...rest.value, ...alarm.value };

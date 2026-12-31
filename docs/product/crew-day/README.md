@@ -138,6 +138,41 @@ There is no switch: once merged and released it is available, and it does nothin
     the street reads no reason and no order by fit, since it would leave open which home is meant. Insurance is said only
     where the state's record shows it for that day; anything else reads "Not shown here. Ask the crew". Off until
     `CREW_DAY_OFFER_REASONS` is on (`backend/services/crewDay/reasons.js`).
+25. **A day belongs to one team, and nothing is in two places.** Off (`routes_at_once`), and a business without teams does what it did.
+    A team has its people, vehicles and equipment, the work it is qualified for and until when, its hours, its area and how far apart its
+    homes may be (200, 400 or 800 m; 1,600 m only with Pantopus's yes for that team). All it brings is held in the calendar that
+    appointments use, and the database refuses whoever comes second. The minutes from one street to the next are the crew's own number,
+    and so are the minutes around a river or a closed bridge that it draws; a home across such a line is outside the day. When a crew
+    says yes to an offer, only that team's other offers over those hours close. What changes later cancels nothing: homes keep their
+    visits, the crew reads what to do, and nobody new gets a place that the team can't serve. Homes never read a team
+    (`backend/services/crewDay/teams.js`, `travel.js`).
+26. **A calendar outside Pantopus says only when somebody is busy.** Off (`calendar_sync`), and only together with teams. A person
+    connects their own Google or Outlook calendar, an owner or editor one for a team. Kept is from when to when, never what, where or
+    with whom, and nothing is written there. Those hours take no new visit and no new date; they cancel nothing. Before a day opens, an
+    offer is confirmed, another date is offered or somebody comes onto an open day, it is read again. When that fails, the last known
+    hours still count, and the crew says that it looked itself, which stays on record. A busy time of exactly the day's hours is asked
+    about too, until the day is open: it may be the crew's own note of it. On an open day it is. A home from the waitlist whose offer doesn't fit
+    any more goes back to its place in the line without a price, and is asked again when a spot is there; only after a whole, fresh
+    reading. Homes never hear whose calendar it was. Whoever leaves the business takes the calendar along. There is no account and no
+    key at Google or Microsoft: it speaks to a stand-in on the same machine alone (`calendars.js`, `calendarProviders.js`).
+
+## Packages
+
+A crew can offer two fixed packages of a kind of work instead of its own list of prices: gutters, driveways, windows or yard work, each behind a
+switch of its own, all off (`packages.js`; questions and bounds in `scopes.js`, the same for every crew).
+
+- A day has packages or own prices, never both. Beside the packages there is always a private price. The crew says the prices, the minutes of the
+  work and of the way, and what it can do; Pantopus fills in none of it.
+- A home answers a few questions. Its answers alone choose the package: nothing is concluded from a photo, from another answer or from what is known
+  about the property. "Not sure", and an app that doesn't ask, lead to the private price.
+- Answers hold for the home they were given for: a new note keeps them, another home or address starts without any.
+- Another answer before reserving is a new price with a new yes. An agreed price never moves by itself: what the crew finds at the door becomes a
+  proposal for extra work, which the home decides on.
+- The report says which photo shows what, for driveways, windows and yards also from before the work. Without one the crew says why, and the home reads it.
+  For gutters a report from an app that names none counts with all its photos. The other three open only once every app in use can name them.
+- For driveways, windows and yard work the sales tax has to be looked up for the day and again for each home (`workTax.js`). No lookup is connected
+  yet, so no such day opens. A crew also says that its insurance covers driveways and windows.
+- The answers stand beside the price, and no invoice carries them.
 
 ## What every app must do
 
