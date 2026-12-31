@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -346,6 +347,14 @@ internal fun RemoveCorner(
     }
 }
 
+/** Offered over a photo in full, on a page that provides it: [paths] are a sent report's photos, which may be taken out again. */
+class CrewDayPhotoOut(
+    val paths: List<String>,
+    val ask: (String) -> Unit,
+)
+
+val LocalCrewDayPhotoOut = compositionLocalOf<CrewDayPhotoOut?> { null }
+
 /**
  * Photos the server sent, on links signed for a short time and new with every read: kept under the photo's own path, so a
  * page that reads itself again doesn't blink, and in memory only. [lead]: the first one takes the full width.
@@ -413,6 +422,17 @@ fun CrewDayPhotos(
                             .clickable(role = Role.Button) { open = null },
                     contentAlignment = Alignment.Center,
                 ) { PantopusIconImage(PantopusIcon.X, "Close", tint = PantopusColors.appTextInverse) }
+                LocalCrewDayPhotoOut.current?.takeIf { photo.path in it.paths }?.let { out ->
+                    CrewDayButton(
+                        "Take this photo out",
+                        onClick = {
+                            open = null
+                            out.ask(photo.path)
+                        },
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(Spacing.s4).testTag("crewDay.photo.takeOut"),
+                        style = CrewDayButtonStyle.Secondary,
+                    )
+                }
             }
         }
     }
