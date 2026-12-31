@@ -6,7 +6,7 @@ import BottomSheet from '@/components/ui/BottomSheet';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { apiError } from '@/components/money/money';
 import PhotoPicker, { type PickedPhoto } from './PhotoPicker';
-import { Busy, Photos, Problem, primaryButton, quietButton } from './parts';
+import { Busy, Photos, Problem, crewButton, quietButton } from './parts';
 
 export interface TakeOut {
   /** As the server says it: which photos may go, and which are the only one of their report. */
@@ -65,10 +65,10 @@ export default function SentPhotos({ photos, label, lead = false, takeOut }: { p
           {old && (
             <div className="space-y-4">
               <p className="text-sm leading-5 text-app-text-strong">A report keeps at least one photo. Add the one that takes its place. You and the household no longer see this one, and only Pantopus keeps it.</p>
-              <Photos photos={[old]} label="The photo you take out" />
-              <PhotoPicker label="Add the new one" max={1} photos={instead} onPhotos={setInstead} send={swap.send} forget={swap.forget} disabled={Boolean(busy)} onBusy={setSending} />
+              <div className="space-y-1.5"><p className="text-sm font-semibold leading-5 text-app-text">Taking out</p><Photos photos={[old]} label="The photo you take out" /></div>
+              <div><p className="text-sm font-semibold leading-5 text-app-text">In its place</p><PhotoPicker label="Add the new one" max={1} photos={instead} onPhotos={setInstead} send={swap.send} forget={swap.forget} disabled={Boolean(busy)} onBusy={setSending} /></div>
               <Problem>{problem}</Problem>
-              <button type="button" className={primaryButton} disabled={Boolean(busy) || sending || !instead[0]} onClick={() => void run(old.path, instead[0]?.path)}><Busy on={Boolean(busy)}>Swap the photo</Busy></button>
+              <button type="button" className={crewButton} disabled={Boolean(busy) || sending || !instead[0]} onClick={() => void run(old.path, instead[0]?.path)}><Busy on={Boolean(busy)}>Swap the photo</Busy></button>
             </div>
           )}
         </BottomSheet>
