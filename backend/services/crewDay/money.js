@@ -559,11 +559,25 @@ const { SILENT_MS, TELLING_MS } = require('./lostHolds');
  */
 async function askAbout(booking, failure) {
   const mark = booking.proposal?.letting_go;
-  const taken = failure?.taken_cents || null;
+  let taken = failure?.taken_cents || null;
   if (!mark || (taken ? mark.taken_cents === taken : mark.told_at || Date.now() - Date.parse(mark.since) < SILENT_MS)) return booking;
+  const invoiceId = failure?.invoice_id || mark.invoice_id;
+  // Silent now, but it has said before that it took the money for this very hold: that stays, and staff never hear beside it that it doesn't answer.
+  try {
+    taken = taken || await saidTaken(booking, invoiceId);
+  } catch (err) {
+    logger.warn('crewDay.hold_word_unread', { bookingId: booking.id, error: err.message });
+    return booking;
+  }
   // Staff first, then the page: it never says that somebody looks into it before somebody was told.
-  if (!await tellStaff(booking, failure?.invoice_id || mark.invoice_id, taken)) return booking;
+  if (!await tellStaff(booking, invoiceId, taken)) return booking;
   return await patch(booking.id, { proposal: { ...booking.proposal, letting_go: { ...mark, told_at: nowIso(), ...(taken ? { taken_cents: taken } : {}) } } }, (q) => q.eq('updated_at', booking.updated_at)) || booking;
+}
+/** What the bank has said it took for this hold, by the record that staff are told from; null when it never said so. */
+async function saidTaken(booking, invoiceId) {
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('booking_id', booking.id).eq('kind', 'hold_unknown').eq('data->>invoice_id', String(invoiceId)).order('created_at', { ascending: false });
+  if (error) throw error;
+  return data.find((one) => one.data.taken_cents)?.data.taken_cents || null;
 }
 /**
  * Staff hear once for each hold and for what is known of it. Whether they were told, for sure. A server may stop between any two steps, and the next run goes on:
