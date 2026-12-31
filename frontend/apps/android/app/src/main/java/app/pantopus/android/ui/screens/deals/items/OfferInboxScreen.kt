@@ -59,9 +59,12 @@ import app.pantopus.android.ui.screens.deals.ResultRow
 import app.pantopus.android.ui.screens.deals.cardFrom
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
+import app.pantopus.android.ui.screens.trades.TradeList
 import app.pantopus.android.ui.screens.trades.TradeListRoutes
+import app.pantopus.android.ui.screens.trades.TradeNote
 import app.pantopus.android.ui.screens.trades.rememberTradeList
 import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
 
 /** The ways from a seller's offers. */
 class OfferInboxRoutes(
@@ -103,7 +106,7 @@ fun OfferInboxScreen(
             if (inbox == null) {
                 InboxWaiting(ui, viewModel::retry)
             } else {
-                InboxList(inbox, pick, routes, hasTrades = trades?.cards != null)
+                InboxList(inbox, pick, routes, trades)
                 trades?.cards?.invoke()
                 // After the yes (31B) what comes next stands right here.
                 taken?.let { AfterYes(it, viewModel, routes) }
@@ -169,19 +172,29 @@ internal val OfferInboxDto.heading: String
         return if (taken.totalCents > 0) "$who accepted ${taken.price}" else "You gave it to ${taken.name}"
     }
 
+/** How many offers, on what, and who an agreed trade keeps it for. */
+@Composable
+private fun InboxHeading(
+    inbox: OfferInboxDto,
+    routes: OfferInboxRoutes,
+    keptFor: String?,
+) = DealGroup {
+    // Without offers the card below says it.
+    if (inbox.empty == null) DealHeading(inbox.heading, Modifier.testTag("inbox.count"))
+    DealNoteAction(inbox.askingLine?.let { "$it ·" }, inbox.title, routes.onListing, Modifier.testTag("inbox.listing"))
+    // By an agreed trade: none of these can be accepted until it ends.
+    keptFor?.let { TradeNote(PantopusIcon.Lock, "Kept for $it.") }
+}
+
 @Composable
 private fun InboxList(
     inbox: OfferInboxDto,
     pick: InboxOfferDto?,
     routes: OfferInboxRoutes,
-    hasTrades: Boolean,
+    trades: TradeList?,
 ) {
-    DealGroup {
-        // Without offers the card below says it.
-        if (inbox.empty == null) DealHeading(inbox.heading, Modifier.testTag("inbox.count"))
-        DealNoteAction(inbox.askingLine?.let { "$it ·" }, inbox.title, routes.onListing, Modifier.testTag("inbox.listing"))
-    }
-    inbox.empty?.takeIf { !hasTrades }?.let { DealCard(it.title, it.line, Modifier.testTag("inbox.empty")) }
+    InboxHeading(inbox, routes, trades?.keptFor)
+    inbox.empty?.takeIf { trades?.cards == null }?.let { DealCard(it.title, it.line, Modifier.testTag("inbox.empty")) }
     inbox.noPick?.let { DealCard(it, null, Modifier.testTag("inbox.noPick"), tone = DealTone.Warn) }
     pick?.let { offer ->
         DealGroup {
