@@ -250,7 +250,8 @@ async function pay(credit, day, payments) {
     if (account) { await note(mine, { crew_ref: await creditBank.toCrew(mine, account.stripe_account_id), crew_sent_at: nowIso() }); sent += 1; }
   }
   if (unanswered) throw unanswered;
-  await note(mine, { asked_at: null });
+  // When its refund was looked at last stays on it.
+  await note(mine, { asked_at: credit.home_ref ? credit.asked_at : null });
   return sent;
 }
 
@@ -302,6 +303,7 @@ async function settle(creditId, userId, { how, note: said } = {}) {
   return { settled: true, how };
 }
 
+const bonusOwed = (credit) => credit.crew_cents > 0 && !credit.crew_sent_at;
 /** Pure: what becomes of a claimed or used credit now: keep, open, released, used, look, pay, reverse. */
 function nextOf(credit, booking, day, payments, now = Date.now()) {
   if (credit.state === 'claimed') {
@@ -325,8 +327,8 @@ async function step(credit, booking, day) {
   if (next === 'keep') return null;
   if (next === 'look') {
     const after = await lookAgain(credit);
-    if (!after || after.home_ref) return null;
-    if (!booking) await notTaken(after, day);
+    if (!after || (after.home_ref && !bonusOwed(after))) return null;
+    if (!booking && !after.home_ref) await notTaken(after, day);
     if (!booking || !settled(booking, payments)) return null;
     return await pay(after, day, payments) ? 'paid' : null;
   }
