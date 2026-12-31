@@ -115,6 +115,8 @@ final class StorefrontPresenter {
         case let .item(id): open(itemId: id, on: page, viewModel: viewModel)
         case let .again(lines): Task { await openHanded(nil, again: lines, on: page, viewModel: viewModel) }
         case let .link(link):
+            // Also for a link to one thing, which `openHanded` never sees.
+            isElsewhere = link.isElsewhere
             if link.suggestion != nil || !link.entries.isEmpty {
                 Task { await openHanded(link, on: page, viewModel: viewModel) }
             } else {
