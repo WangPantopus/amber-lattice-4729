@@ -72,13 +72,13 @@ final class ListingTradesModel {
         trades.first { $0.status == "accepted" }
     }
 
-    /// The one the item's page shows: the standing one first.
+    /// The one the item's page shows: an agreed one, then an offer waiting for my answer, then my own.
     var cardTrade: ListingTradeDTO? {
         if let accepted { return accepted }
-        if let mine = trades.first(where: { $0.status == "proposed" && $0.isMine }) { return mine }
         if let theirs = trades.first(where: { $0.status == "proposed" && !$0.isMine && $0.targetListing.id == listingId }) {
             return theirs
         }
+        if let mine = trades.first(where: { $0.status == "proposed" && $0.isMine }) { return mine }
         guard let last = trades.first else { return nil }
         let mineToHear = last.isMine && (last.status == "declined" || (last.status == "cancelled" && last.ended == "no_answer"))
         let calledOff = last.status == "cancelled" && last.ended == "called_off"
