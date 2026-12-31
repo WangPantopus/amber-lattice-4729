@@ -325,6 +325,9 @@ struct RewardsView: View {
                     .scaledFont(12)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
+            // An amount is never broken over two lines; the names beside it take less room.
+            .lineLimit(1)
+            .fixedSize()
         }
         .padding(14)
         .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
