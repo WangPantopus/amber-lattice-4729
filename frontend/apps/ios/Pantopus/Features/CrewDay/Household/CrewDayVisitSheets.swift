@@ -293,6 +293,11 @@ private struct CrewDayPickDateSheet: View {
                     CrewDayChoice(title: day.dateText, detail: day.windowText, isOn: choice == day.date) { choice = day.date }
                 }
             }
+            CrewDayQuietButton(title: "None of these, cancel free", isBusy: model.busy == "cancel_dates") {
+                model.step(for: "cancel_dates")?()
+            }
+        } dock: {
+            // The sentence can be long: its button stays in sight.
             let terms = visit.yes?.newDate?[choice]
             CrewDayDateTerms(text: terms?.text ?? proposal.cardText, model: model) {
                 PrimaryButton(title: "Book this date", isLoading: model.busy == "dates", isEnabled: !choice.isEmpty) {
@@ -303,9 +308,6 @@ private struct CrewDayPickDateSheet: View {
                     )
                 }
                 .accessibilityIdentifier("crewDay.dates.book")
-            }
-            CrewDayQuietButton(title: "None of these, cancel free", isBusy: model.busy == "cancel_dates") {
-                model.step(for: "cancel_dates")?()
             }
         }
     }
