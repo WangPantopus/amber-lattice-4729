@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * What an assistant may read of Crew Days for one person (docs/product/crew-day/README.md): five reads, and nothing else. They write nothing, tell nobody, hold
+ * What an assistant may read of Crew Days for one person (docs/product/crew-day/README.md): seven reads, and nothing else. They write nothing, tell nobody, hold
  * nothing and choose nothing. Whoever wants something done goes there by hand (`by_hand`).
  *
  *  - `userId` comes from the server's own sign-in, never from a question. `id` is the day's, the request's or the offer's.
@@ -11,6 +11,8 @@
  *  - Only the fields named here go out. Never another home or how many there are (but for the day's own crew), a card, a note, an address, or words that somebody
  *    wrote for the street.
  */
+
+const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
@@ -202,4 +204,40 @@ const forecastDay = named('forecast_day', async (userId, id) => {
   };
 });
 
-module.exports = { mayExplain, explainDay, compareOffers, watchDay, explainWorth, forecastDay };
+/** Which homes of a day still need something from the crew: a report, a way in, an answer. For whoever works its route or plans it.
+ * Homes by the letter the crew's page has for them, and nothing a home wrote. The crew's page itself isn't read for this: it notes that addresses were handed over. */
+const workDay = named('work_day', async (userId, id) => {
+  const found = await dayFor(userId, id);
+  if (!found?.crew) return null;
+  const { day, rows } = found;
+  const { canEdit, onRoute } = await reads().accessFor(day, userId);
+  if (!canEdit && !onRoute) return null;
+  const now = Date.now();
+  const today = rules.todayIn(day.timezone);
+  const labels = await reads().labelsOf(day);
+  const visits = rows.filter((b) => (rules.COMMITTED.includes(b.status) && b.status !== 'new_dates') || rules.doneFree(b));
+  const onIt = visits.filter((b) => rules.ON_ROUTE.includes(b.status) && !b.missed_at);
+  const kept = (b) => rules.stopped(b) || rules.skipped(b) || Boolean(b.cant_get_in_at && !b.gate_ready_at && !b.started_at);
+  // Its hours are over, or it was begun, and nobody has reported the work.
+  const due = !day.confirmed_at ? [] : onIt.filter((b) => !kept(b) && rules.localInstant(b.service_date, b.window_end, day.timezone).toMillis() < now);
+  const [late, soon] = [due.filter((b) => b.service_date < today), due.filter((b) => b.service_date >= today)];
+  const of = (list) => list.map((b) => labels.get(String(b.id))).filter(Boolean).sort();
+  const line = (key, list, text, ends = null) => ({ key, on: list.length > 0, homes: of(list), text: list.length ? text(count(list.length, 'home'), list.length === 1) : null, until: list.length ? ends : null });
+  const midnight = DateTime.fromISO(today, { zone: day.timezone }).plus({ days: 1 }).toUTC().toISO();
+  const done = visits.filter((b) => rules.workDone(b));
+  return {
+    kind: 'crew_day_work', id: day.id, title: typed(day.title), date: day.service_date, date_text: rules.formatDay(day.service_date, { long: true }), state: { key: day.status },
+    reported: { homes: done.length, of: visits.length, text: visits.length ? `${done.length} of ${count(visits.length, 'home')} ${done.length === 1 ? 'is' : 'are'} reported done.` : 'No home has a visit on this day.' },
+    needs: [
+      line('report', soon, (n, one) => `The hours of ${n} are over and ${one ? 'its' : 'their'} work isn't reported. Send the report by midnight.`, until(midnight, 'Until midnight')),
+      line('report_late', late, (n, one) => `The report of ${n} is late. It can still be sent: Pantopus looks at ${one ? 'it' : 'each'} before anyone is charged.`),
+      line('no_way_in', onIt.filter((b) => !rules.stopped(b) && kept(b)), (n) => `There was no way in at ${n}. Say when there is one, or offer another time.`),
+      line('stopped', onIt.filter((b) => rules.stopped(b)), (n) => `Work stopped at ${n} before it was finished.`),
+      line('case', visits.filter((b) => b.problem_status === 'open' && !rules.stopped(b)), (n, one) => `Pantopus is looking at ${n}. ${one ? 'Its' : 'Their'} payment waits.`),
+      line('answer', rows.filter((b) => !rules.asking(b) && !rules.ENDED.includes(b.status) && require('./messages').needsReply(b)), (n, one) => `${n} ${one ? 'waits' : 'wait'} for your answer.`),
+    ].filter((one) => one.on),
+    by_hand: [{ label: 'Open this Crew Day', path: crewPath(day) }],
+  };
+});
+
+module.exports = { mayExplain, explainDay, compareOffers, watchDay, explainWorth, forecastDay, workDay };
