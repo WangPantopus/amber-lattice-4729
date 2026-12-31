@@ -191,10 +191,15 @@ async function answerDate(bookingId, who, body = {}) {
   // The pick is also the yes to hold the card for that date.
   // Other dates, another answer or out of time when the visit is read again: that is said, and not that a sum changed.
   const agreed = await require('./paymentYes').take('new_date', { booking, day, who, body, to: pick }).catch((err) => { if (err.now) mustAnswer(err.now, body); throw err; });
-  const updated = await bookings().transition(agreed.booking, ['new_dates'], { status: 'booked', service_date: pick.date, window_start: pick.window_start, window_end: pick.window_end,
+  let updated = await bookings().transition(agreed.booking, ['new_dates'], { status: 'booked', service_date: pick.date, window_start: pick.window_start, window_end: pick.window_end,
     hold_attempts: agreed.booking.hold_attempts + 1, new_date_choice: answer, reminder_sent_at: null, route_position: null, missed_at: null, cant_get_in_at: null }, (q) => money.asRead(agreed.booking)(q.eq('proposal->>id', proposal.id)));
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'date_picked', data: { id: proposal.id, ...pick }, visibleTo: 'both' });
   await notices.dateAnswered(day, updated).catch(() => {});
+  // The crew's new dates take the hold off at once (offerHome). Where a server stopped right before that it still stands, and the home has just agreed that it goes first.
+  if (agreed.does === 'replace') {
+    await money.letGo(updated);
+    updated = await money.readBooking(updated.id);
+  }
   // A date that is near enough is held for now, as at any reservation, once enough homes are in (./money.js, holdsNow). Else the clock does it.
   if (await money.holdsNow(updated, day).catch(() => false)) return (await money.placeHold(updated, day, { yes: agreed }).catch(() => null)) || updated;
   return updated;
