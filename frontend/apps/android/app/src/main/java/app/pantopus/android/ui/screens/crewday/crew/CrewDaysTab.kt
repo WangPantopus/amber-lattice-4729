@@ -298,7 +298,7 @@ private fun Readiness(
 
 /** With an offer out, its answer is the way to a day; a second way beside it would open another one. */
 private fun CrewDayListDto.maySetUp(request: CrewDayRequestDto): Boolean =
-    readiness.ready && request.myOffer?.can?.let { it.confirm || it.withdraw } != true
+    readiness.ready && request.myOffer?.can?.let { it.confirm || it.withdraw || it.decline } != true
 
 /** The server takes an offer only from a crew whose documents were checked. */
 internal fun CrewDayListDto.mayOffer(): Boolean = readiness.canOffer ?: (readiness.ready && readiness.documentsVerified != false)
@@ -354,6 +354,15 @@ private fun MyOffer(
         offer.fitsText?.let { CrewDayQuiet(it) }
         if (offer.can.confirm) {
             CrewDayButton("Check your calendar", { onCalendar(offer.id) }, Modifier.testTag("crewDays.offer.calendar.${offer.id}"))
+        }
+        // Its time to answer doesn't run yet, but it can look at its calendar, and say no there.
+        if (offer.waitsForPantopus && !offer.can.confirm) {
+            CrewDayButton(
+                "Check your calendar",
+                { onCalendar(offer.id) },
+                Modifier.testTag("crewDays.offer.calendar.${offer.id}"),
+                CrewDayButtonStyle.Secondary,
+            )
         }
         if (offer.can.withdraw) {
             CrewDayButton(

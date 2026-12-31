@@ -153,6 +153,8 @@ data class CrewDayMyOfferDto(
     val can: CrewDayMyOfferCanDto = CrewDayMyOfferCanDto(),
     /** "5+ homes fit this offer"; null for one or none. */
     @Json(name = "fits_text") val fitsText: String? = null,
+    /** Chosen, and only somebody on duty at Pantopus is missing: the crew's time to answer doesn't run yet. */
+    @Json(name = "waits_for_pantopus") val waitsForPantopus: Boolean = false,
     /** The street decides home by home: this crew opens its day itself, and nobody has to choose it. */
     val pooled: Boolean = false,
     /** "5+ homes say this works"; null for one or none. */

@@ -829,6 +829,8 @@ data class CrewDayCompareOfferDto(
     @Json(name = "choose_text") val chooseText: String? = null,
     @Json(name = "asked_again") val askedAgain: Boolean = false,
     val can: CrewDayCompareCanDto = CrewDayCompareCanDto(),
+    /** Chosen, and only somebody on duty at Pantopus is missing: the crew's time to answer doesn't run yet. */
+    @Json(name = "waits_for_pantopus") val waitsForPantopus: Boolean = false,
     /** What it costs this home, in the server's words. */
     @Json(name = "price_text") val priceText: String? = null,
     // Only on a street where each home answers for itself.
