@@ -96,7 +96,7 @@ public struct ListingOffersView: View {
 
     /// The rows, with what opens beside them on a big screen: an offer's buyer where the tab has that page, and a
     /// trade itself.
-    private var listWithBeside: ListOfRowsView<ListingOffersViewModel> {
+    private var listWithBeside: ListOfRowsView<ListingOffersViewModel, EmptyView> {
         let list = ListOfRowsView(dataSource: viewModel)
             .rowContent { row in
                 guard let id = ListingOffersViewModel.tradeId(ofRow: row.id) else { return nil }
