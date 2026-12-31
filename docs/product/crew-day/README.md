@@ -59,6 +59,8 @@ There is no switch: once merged and released it is available, and it does nothin
     other waits for Pantopus. A day Pantopus sets up waits for the crew's yes.
 11. **The waitlist goes first.** A spot that opens is offered to the home that waited longest, for 24 hours, then to the next;
    a newcomer gets a price only when a spot is free beyond the line.
+    Somebody at Pantopus may put a home that is in line before the others, for a reason that stays on record: it gets the next place
+    that opens. That takes no place, price or time from anybody who was asked already (`backend/services/crewDay/line.js`).
 12. **One charge, for the total agreed.** A hold is only ever taken for exactly the current total, by the card the page names.
    A charge that keeps failing for something other than the card is tried less often, and Pantopus is told.
    Of two cards the one given last counts: a request for an earlier one that arrives late is refused, with the visit as it is
