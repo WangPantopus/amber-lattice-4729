@@ -43,6 +43,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.ai.AICareConfirmDto
+import app.pantopus.android.ui.components.CareButton
+import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.ToastKind
@@ -220,7 +222,10 @@ fun ListingDetailScreen(
         },
         activeGlassActions = setOfNotNull(PantopusIcon.Bookmark.takeIf { saved }),
         notice = { ListingItemNotice(viewModel, items, talks?.list?.talks?.firstOrNull()) },
-        afterHero = { trade.AfterHero() },
+        afterHero = {
+            trade.AfterHero()
+            HeldOfferButton(viewModel, items) { myOfferSheetVisible = true }
+        },
         scrollFooter = { ListingItemParts(viewModel, items) },
     )
 
@@ -365,6 +370,19 @@ private fun openedItemOffer(
     return true
 }
 
+/** The way to an offer of money, and to "Withdraw", while the item is held. */
+@Composable
+private fun HeldOfferButton(
+    viewModel: ListingDetailViewModel,
+    items: ListingItemRoutes?,
+    showMyOffer: () -> Unit,
+) {
+    val label = viewModel.heldOfferLabel() ?: return
+    val modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s5, vertical = Spacing.s2).testTag("listingDetail.heldOffer")
+    // The newer item pages keep an offer on a page of its own.
+    CareButton(label, { if (!openedItemOffer(viewModel, items)) showMyOffer() }, modifier, kind = CareButtonKind.Outlined)
+}
+
 /** The listing couldn't be read: whoever stands at the door without a connection still gets to their code. */
 @Composable
 private fun CodeAtTheDoor(
@@ -499,16 +517,17 @@ private fun MyOfferSheet(
             withdrawing = withdrawing,
             accepting = accepting,
             errorText = actionError,
-            onAccept = {
-                if (!withdrawing && !accepting) {
-                    accepting = true
-                    actionError = null
-                    viewModel.acceptCounter(onFailure = { actionError = it }) { ok ->
-                        accepting = false
-                        if (ok) onDone("Counter-offer accepted")
+            onAccept =
+                {
+                    if (!withdrawing && !accepting) {
+                        accepting = true
+                        actionError = null
+                        viewModel.acceptCounter(onFailure = { actionError = it }) { ok ->
+                            accepting = false
+                            if (ok) onDone("Counter-offer accepted")
+                        }
                     }
-                }
-            },
+                }.takeIf { viewModel.listingSnapshot()?.status.let { it == null || it == "active" } },
             onWithdraw = {
                 if (!withdrawing && !accepting) {
                     withdrawing = true
@@ -645,7 +664,8 @@ private fun MyOfferSheetContent(
     withdrawing: Boolean,
     accepting: Boolean,
     errorText: String?,
-    onAccept: () -> Unit,
+    /** Null while the item is held: a counter can't be accepted then. */
+    onAccept: (() -> Unit)?,
     onWithdraw: () -> Unit,
 ) {
     val countered = offer.status == "countered"
@@ -688,7 +708,7 @@ private fun MyOfferSheetContent(
             )
         }
         Spacer(modifier = Modifier.height(Spacing.s1))
-        if (countered) {
+        if (countered && onAccept != null) {
             AcceptCounterButton(
                 amount = amount,
                 accepting = accepting,

@@ -314,7 +314,7 @@ class ListingOffersViewModel
                 isLeading: Boolean,
                 now: Instant = Instant.now(),
                 callbacks: RowCallbacks = RowCallbacks(),
-                /** The server takes no yes for an item that is off sale. */
+                /** An item that is off sale takes no yes, so neither that nor a counter is offered. */
                 onSale: Boolean = true,
                 /** Who a trade keeps the item for. */
                 keptFor: String? = null,
@@ -404,7 +404,7 @@ class ListingOffersViewModel
                                         icon = PantopusIcon.ArrowsRepeat,
                                         variant = CompactButtonVariant.Ghost,
                                         onClick = callbacks.onCounter,
-                                    ),
+                                    ).takeIf { onSale },
                                     RowFooterAction(
                                         title = "Accept",
                                         icon = PantopusIcon.Check,
@@ -718,7 +718,7 @@ class ListingOffersViewModel
 
         /**
          * Who a trade keeps the item for, or null. The item is read again whenever that changes: a hold takes the
-         * offers' "Accept" away, and calling the trade off brings it back.
+         * offers' "Accept" and "Counter" away, and calling the trade off brings it back.
          */
         fun keptByTrade(firstName: String?) {
             if (firstName == keptFor) return

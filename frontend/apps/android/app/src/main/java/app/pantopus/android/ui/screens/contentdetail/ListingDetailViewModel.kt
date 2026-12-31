@@ -88,6 +88,12 @@ class ListingDetailViewModel
         /** Current listing snapshot — null until the first fetch resolves. */
         fun listingSnapshot(): ListingDto? = rawListing
 
+        /** "Your offer $60" for the page's body: on something held, the bar only says "Pickup pending". */
+        fun heldOfferLabel(): String? {
+            val offer = myOffer?.takeIf { rawListing?.status == "pending_pickup" && !isOwnedByMe() } ?: return null
+            return offer.amount?.takeIf { it > 0 }?.let { "Your offer ${Projection.usd(it)}" } ?: "Your offer"
+        }
+
         /** The viewer's open offer on this listing, shown with Withdraw when they tap "Your offer". */
         fun myOfferSnapshot(): ListingOfferDto? = myOffer
 
