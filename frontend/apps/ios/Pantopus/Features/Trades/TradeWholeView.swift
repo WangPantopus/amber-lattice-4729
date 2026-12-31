@@ -41,7 +41,7 @@ struct TradeWholeView: View {
             if let trade = model.trade(tradeId) {
                 ScrollView {
                     content(trade)
-                        .padding(.horizontal, Spacing.s4)
+                        .wideColumnsMargins()
                         .padding(.top, Spacing.s1)
                         .padding(.bottom, Spacing.s8)
                 }
@@ -57,6 +57,7 @@ struct TradeWholeView: View {
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("trade.whole")
+        .wideColumnsScreen()
         .onAppear {
             model.pageToast = nil
             model.isPageShown = true
@@ -95,12 +96,24 @@ struct TradeWholeView: View {
     }
 
     private func content(_ trade: ListingTradeDTO) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            person(trade)
+        // Two columns on a big screen wide enough, the offer on one side of the Duo's fold; else down one column.
+        WideColumns {
             VStack(alignment: .leading, spacing: Spacing.s3) {
+                person(trade)
                 TradeSides(trade: trade, onOpenItem: openItem)
+                    .dealBox()
             }
-            .dealBox()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .placeColumn(.leading, order: 0)
+            answering(trade)
+                .padding(.top, Spacing.s3)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+        }
+    }
+
+    /// Their words, the way to ask, where it stands and what a yes does.
+    private func answering(_ trade: ListingTradeDTO) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
             if let note = trade.message, !note.isEmpty {
                 Text("\u{201C}\(note)\u{201D}")
                     .scaledFont(15)
@@ -136,6 +149,7 @@ struct TradeWholeView: View {
                     .accessibilityIdentifier("trade.ask")
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func canAsk(_ trade: ListingTradeDTO) -> Bool {
@@ -213,25 +227,39 @@ struct TradeWholeView: View {
     @ViewBuilder
     private func footer(_ trade: ListingTradeDTO) -> some View {
         if trade.allows("decline") || trade.allows("accept") {
-            TradeAnswers(isStacked: typeSize.isAccessibilitySize) {
-                if trade.allows("decline") {
-                    GhostButton(title: "Decline") { model.ask(.decline, trade, at: "whole") }
-                        .asksAboutTrade(model, .decline, trade, at: "whole")
-                        .accessibilityIdentifier("trade.decline")
-                }
-            } yes: {
-                if trade.allows("accept") {
-                    PrimaryButton(
-                        title: "Accept trade",
-                        isLoading: model.busyId == trade.id,
-                        isEnabled: !TradeWords.isGone(trade)
-                    ) { await model.accept(trade) }
-                        .accessibilityIdentifier("trade.accept")
+            // In two columns the buttons stand under the right one, as drawn.
+            Group {
+                if WideLayout.mayBeBigScreen {
+                    WideColumns {
+                        Color.clear.frame(height: 1).accessibilityHidden(true).placeColumn(.leading, order: 0)
+                        answers(trade).placeColumn(.trailing, order: 1)
+                    }
+                    .wideColumnsMargins()
+                } else {
+                    answers(trade).padding(.horizontal, Spacing.s4)
                 }
             }
-            .padding(Spacing.s4)
-            .padBottomActionWidth()
+            .padding(.vertical, Spacing.s4)
             .background(Theme.Color.appSurface)
+        }
+    }
+
+    private func answers(_ trade: ListingTradeDTO) -> some View {
+        TradeAnswers(isStacked: typeSize.isAccessibilitySize) {
+            if trade.allows("decline") {
+                GhostButton(title: "Decline") { model.ask(.decline, trade, at: "whole") }
+                    .asksAboutTrade(model, .decline, trade, at: "whole")
+                    .accessibilityIdentifier("trade.decline")
+            }
+        } yes: {
+            if trade.allows("accept") {
+                PrimaryButton(
+                    title: "Accept trade",
+                    isLoading: model.busyId == trade.id,
+                    isEnabled: !TradeWords.isGone(trade)
+                ) { await model.accept(trade) }
+                    .accessibilityIdentifier("trade.accept")
+            }
         }
     }
 }

@@ -63,13 +63,22 @@ struct MakeOfferSheet: View {
     }
 
     var body: some View {
-        sheet
-            // The things to pick from need the tall sheet.
-            .presentationDetentsFittingContentOnIPad(trade == nil ? [.medium] : [.large])
+        sized
             .sendsOnCommandReturn("Send Offer", enabled: canSend && way == .money, isSending: sending, perform: send)
             // While it is being sent it stays, on a phone too: only it says when that failed.
             .keepsTypedWords(!closesFreely || trade?.isTouched == true, isBusy: isBusy)
             .dismissesOnEscape(enabled: closesFreely && trade?.isTouched != true)
+    }
+
+    /// The things to pick from need the tall sheet, page-wide on an iPad for their two columns.
+    @ViewBuilder private var sized: some View {
+        if trade == nil {
+            sheet.presentationDetentsFittingContentOnIPad([.medium])
+        } else {
+            sheet
+                .cardIdealHeight(760)
+                .presentationSizingPageFittedOnIPad([.large])
+        }
     }
 
     @ViewBuilder private var sheet: some View {
@@ -79,7 +88,6 @@ struct MakeOfferSheet: View {
                 TradeOfferForm(model: trade, onSent: onTraded) { TradeWaySwitch(way: $way) }
             }
             .background(Theme.Color.appBg)
-            .cardIdealHeight(760)
         } else {
             money
         }
@@ -116,7 +124,10 @@ struct MakeOfferSheet: View {
             }
         }
         .padding(Spacing.s5)
-        .frame(maxHeight: .infinity, alignment: .top)
+        // In the wide sheet the box keeps a form's width; on the Duo it takes one side of the fold.
+        .frame(maxWidth: trade == nil ? .infinity : 560)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .besideFold()
     }
 
     private var cancelButton: some View {

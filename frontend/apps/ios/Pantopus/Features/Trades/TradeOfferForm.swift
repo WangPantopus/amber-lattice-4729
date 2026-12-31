@@ -39,13 +39,23 @@ struct TradeOfferForm<Switcher: View>: View {
     var body: some View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    wanted
-                    switcher
-                    if let wish = model.target.tradePreferences, !wish.isEmpty {
-                        line("\(model.firstCapital) would like: \(wish)")
+                // Two columns where they fit, one each side of the Duo's fold: what is given, then any money and the note.
+                WideColumns {
+                    VStack(alignment: .leading, spacing: Spacing.s3) {
+                        wanted
+                        switcher
+                        if let wish = model.target.tradePreferences, !wish.isEmpty {
+                            line("\(model.firstCapital) would like: \(wish)")
+                        }
+                        content
                     }
-                    content
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .placeColumn(.leading, order: 0)
+                    if model.mine?.isEmpty == false {
+                        extras
+                            .padding(.top, Spacing.s3)
+                            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+                    }
                 }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s2)
@@ -122,6 +132,17 @@ struct TradeOfferForm<Switcher: View>: View {
         }
         if model.shown.isEmpty { line("Nothing of yours has those words.") }
         ForEach(model.shown, id: \.id) { item in row(item) }
+    }
+
+    /// Any money and a note, under what is given or beside it.
+    private var extras: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            moneyAndNote
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var moneyAndNote: some View {
         heading("Add money, if you like")
         money
         line("You hand it to \(model.first) yourself when you meet. It doesn\u{2019}t go through Pantopus.")
@@ -209,6 +230,24 @@ struct TradeOfferForm<Switcher: View>: View {
     }
 
     private var footer: some View {
+        // It says why the button rests; on a big screen it also says what is offered, beside the button where there is room.
+        let says = model.chosen.isEmpty || !model.isMoneyRight || WideLayout.isBigScreen
+        return WideColumns {
+            if says {
+                line(model.summary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .placeColumn(.leading, order: 0)
+            }
+            sending
+                .padding(.top, says ? Spacing.s2 : 0)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s2)
+        }
+        .padding(Spacing.s4)
+        .background(Theme.Color.appSurface)
+    }
+
+    private var sending: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if let refusal = model.refusal {
                 Text(refusal)
@@ -216,12 +255,6 @@ struct TradeOfferForm<Switcher: View>: View {
                     .foregroundStyle(Theme.Color.error)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("trade.refusal")
-            }
-            // It says why the button rests; on a big screen it also says what is offered.
-            if model.chosen.isEmpty || !model.isMoneyRight || WideLayout.isBigScreen {
-                line(model.summary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
             }
             DecisionButton(
                 act: Decision.Act(
@@ -231,8 +264,6 @@ struct TradeOfferForm<Switcher: View>: View {
                 .disabled(!model.canSend)
                 .accessibilityIdentifier("trade.send")
         }
-        .padding(Spacing.s4)
-        .background(Theme.Color.appSurface)
     }
 
     private func send() async {
@@ -276,7 +307,8 @@ struct TradeOfferSheet: View {
         .keepsTypedWords(model.isTouched, isBusy: model.isSending)
         .closesOnEscape(enabled: !model.isTouched && !model.isSending, perform: close)
         .cardIdealHeight(760)
-        .presentationDetentsFittingContentOnIPad([.large])
+        // Page-wide on an iPad, for the two columns; a phone and the Duo keep the tall sheet.
+        .presentationSizingPageFittedOnIPad([.large])
         .accessibilityIdentifier("trade.offerSheet")
     }
 

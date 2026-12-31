@@ -54,7 +54,7 @@ struct ItemOfferSheet: View {
         .keepsTypedWords(isTouched, isBusy: isSending)
         .closesOnEscape(enabled: !isTouched && !isSending, perform: close)
         .cardIdealHeight(760)
-        .presentationDetentsFittingContentOnIPad([.large])
+        .modifier(OfferSheetSize(hasTrade: trade != nil))
         .accessibilityIdentifier("itemOffer.sheet")
     }
 
@@ -81,6 +81,10 @@ struct ItemOfferSheet: View {
             .background(Theme.Color.appBg)
         } else if let form = model.form {
             ItemOfferFormPage(model: model, form: form, way: trade == nil ? nil : $way, onAddHome: onAddHome, onClose: close)
+                // In the wide sheet the money form keeps a form's width.
+                .frame(maxWidth: trade == nil ? .infinity : 640)
+                .frame(maxWidth: .infinity)
+                .background(Theme.Color.appBg)
         } else {
             VStack(spacing: Spacing.s0) {
                 DealSheetBar(title: "Your offer", onClose: close)
@@ -211,6 +215,19 @@ private struct ItemOfferFormPage: View {
             why: isOnline ? missing : DealWords.offline,
             isNextStep: isOnline
         )
+    }
+}
+
+/// Where a trade can be offered too, the sheet is page-wide on an iPad, for the trade's two columns.
+private struct OfferSheetSize: ViewModifier {
+    let hasTrade: Bool
+
+    func body(content: Content) -> some View {
+        if hasTrade {
+            content.presentationSizingPageFittedOnIPad([.large])
+        } else {
+            content.presentationDetentsFittingContentOnIPad([.large])
+        }
     }
 }
 
