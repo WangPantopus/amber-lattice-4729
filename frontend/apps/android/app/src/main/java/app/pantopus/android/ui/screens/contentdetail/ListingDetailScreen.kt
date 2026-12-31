@@ -179,6 +179,7 @@ fun ListingDetailScreen(
             routes = trades,
             onViewOffers = onViewOffers,
             closeOfferSheet = { sheetVisible = false },
+            askPutBack = { putBackVisible = true },
         ) { text, kind ->
             toastKind = kind
             toastText = text

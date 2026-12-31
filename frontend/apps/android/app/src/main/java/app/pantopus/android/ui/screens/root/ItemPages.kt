@@ -234,6 +234,7 @@ internal fun rememberTradeRoutes(nav: NavHostController): TradeRoutes =
             onLook = { listingId, tradeId -> nav.openOnce(tradeOfferRoute(listingId, tradeId)) },
             onMessage = { nav.openTradeChat(it) },
             onListSomething = { nav.openOnce(composeListingRoute()) },
+            onOpenItem = { nav.openOnce(listingDetailRoute(it)) },
         )
     }
 

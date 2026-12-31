@@ -130,10 +130,15 @@ internal fun TradeSides(
     give: String = "You give",
     get: String = "You get",
     onOpenThing: ((TradeListingDto) -> Unit)? = null,
+    /** Opens a thing I give. The one whose page this is already, [here], doesn't open. */
+    onOpenGiven: ((TradeListingDto) -> Unit)? = null,
+    here: String? = null,
 ) = Column(modifier = Modifier.testTag("trade.sides"), verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
     val moneyOnGive = trade.side == PROPOSER && trade.cashSupplement > 0
     DealLabel(give)
-    trade.iGive().forEach { TradeThingRow(it) }
+    trade.iGive().forEach { thing ->
+        TradeThingRow(thing, onOpenGiven?.takeIf { thing.id != here }?.let { open -> { open(thing) } })
+    }
     if (moneyOnGive) TradeMoneyRow(trade.cashSupplement, trade.moneyLine())
     TradeDivider()
     DealLabel(get)

@@ -51,6 +51,7 @@ class TradeRoutes(
     /** A chat with the other person of the trade, about the item the trade is for. */
     val onMessage: (TradeDto) -> Unit,
     val onListSomething: () -> Unit,
+    val onOpenItem: (listingId: String) -> Unit,
 )
 
 /** The top of the offer sheet where a trade can be offered: Close, the item, and "Money" or "A trade". */
@@ -103,6 +104,7 @@ internal fun TradeItemParts(
     card: TradeDto?,
     busyId: String?,
     actions: TradeCardActions,
+    page: TradeCardPage,
     /** Shown while an offer of money is out: the offer button shows that one, so a trade is offered from here. */
     onOfferTrade: (() -> Unit)?,
 ) {
@@ -113,7 +115,7 @@ internal fun TradeItemParts(
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
         wish?.let { WouldLike(listing.sellerFirstName().replaceFirstChar { c -> c.uppercase() }, it) }
-        card?.let { TradeCard(it, busy = busyId == it.id, actions = actions) }
+        card?.let { TradeCard(it, busy = busyId == it.id, actions = actions, page = page) }
         onOfferTrade?.let {
             CareButton("Offer a trade", it, Modifier.fillMaxWidth().testTag("trade.offer"), kind = CareButtonKind.Outlined)
         }

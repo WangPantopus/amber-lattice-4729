@@ -25,6 +25,7 @@ import app.pantopus.android.ui.screens.trades.OFFER_MONEY
 import app.pantopus.android.ui.screens.trades.OFFER_TRADE
 import app.pantopus.android.ui.screens.trades.OfferHead
 import app.pantopus.android.ui.screens.trades.TradeCardActions
+import app.pantopus.android.ui.screens.trades.TradeCardPage
 import app.pantopus.android.ui.screens.trades.TradeForm
 import app.pantopus.android.ui.screens.trades.TradeItemParts
 import app.pantopus.android.ui.screens.trades.TradeQuestion
@@ -52,6 +53,7 @@ internal class ListingTrade(
     private val ui: ListingTradesUi,
     private val say: (String, ToastKind) -> Unit,
     private val closeOfferSheet: () -> Unit,
+    private val askPutBack: () -> Unit,
     private val onViewOffers: ((ListingDto) -> Unit)?,
     private val asked: MutableState<TradeQuestion?>,
     private val reviewed: MutableState<TradeDto?>,
@@ -100,7 +102,10 @@ internal class ListingTrade(
                     onTakeBackSwapped = trades::takeBackSwapped,
                     onOtherOffers = { onViewOffers?.invoke(listing) },
                     onReview = { reviewed.value = it },
+                    onOpenItem = { routes?.onOpenItem?.invoke(it) },
+                    onPutBack = askPutBack,
                 ),
+            page = TradeCardPage(listing.id, mineAndSold = item.isMineAndSold()),
             onOfferTrade = { tradeOnly.value = true }.takeIf { canOffer },
         )
     }
@@ -170,6 +175,7 @@ internal fun rememberListingTrade(
     routes: TradeRoutes?,
     onViewOffers: ((ListingDto) -> Unit)?,
     closeOfferSheet: () -> Unit,
+    askPutBack: () -> Unit,
     say: (String, ToastKind) -> Unit,
 ): ListingTrade {
     val ui by trades.ui.collectAsStateWithLifecycle()
@@ -185,5 +191,5 @@ internal fun rememberListingTrade(
             trades.saidShown()
         }
     }
-    return ListingTrade(item, trades, routes, ui, say, closeOfferSheet, onViewOffers, asked, reviewed, way, tradeOnly)
+    return ListingTrade(item, trades, routes, ui, say, closeOfferSheet, askPutBack, onViewOffers, asked, reviewed, way, tradeOnly)
 }

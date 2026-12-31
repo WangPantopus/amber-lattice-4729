@@ -156,6 +156,8 @@ class ListingDetailViewModel
             rawListing?.let { Projection.takesOnlyMessages(it, isOwnedByMe(), hasOwn = myOffer != null || hasCheckoutAction()) } == true
 
         /** The seller's own, off sale and not sold: its main action is to put it back. */
+        fun isMineAndSold(): Boolean = isOwnedByMe() && rawListing?.let { Projection.isSold(it) } == true
+
         fun canPutBack(): Boolean = isOwnedByMe() && rawListing?.let { Projection.isOffSale(it) } == true
 
         /**
@@ -167,19 +169,22 @@ class ListingDetailViewModel
             onDone: () -> Unit,
             onError: (String) -> Unit,
         ) {
-            if (isPuttingBack || readInFlight || !canPutBack()) return
+            // A sold item goes back too, from a trade that ended without both yeses: the trade's card asks for it.
+            val fromSold = isMineAndSold()
+            val stillOff = { if (fromSold) isMineAndSold() else canPutBack() }
+            if (isPuttingBack || readInFlight || !stillOff()) return
             isPuttingBack = true
             rebuild()
             viewModelScope.launch {
                 val error = (repo.putBackOnSale(listingId) as? NetworkResult.Failure)?.error
                 val read = (repo.detail(listingId) as? NetworkResult.Success)?.data?.listing
-                rawListing = read ?: rawListing?.let { if (error == null) it.copy(status = ON_SALE) else it }
+                rawListing = read ?: rawListing?.let { if (error == null) it.copy(status = ON_SALE, soldAt = null) else it }
                 isPuttingBack = false
                 rebuild()
                 when {
                     rawListing?.status == ON_SALE -> onDone()
                     // Sold or changed by them somewhere else: the page says so itself.
-                    !canPutBack() -> Unit
+                    !stillOff() -> Unit
                     error is NetworkError.ClientError || error is NetworkError.Forbidden -> onError(error.message)
                     else -> onError(if (read == null) NOT_CONFIRMED_BACK else NOT_BACK_YET)
                 }

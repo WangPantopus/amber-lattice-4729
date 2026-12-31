@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.trades.TradeDto
+import app.pantopus.android.data.api.models.trades.TradeListingDto
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.theme.PantopusColors
@@ -43,6 +44,7 @@ import app.pantopus.android.ui.theme.Spacing
  */
 
 /** What the card's buttons do; the ones that ask first are answered by a sheet of their own. */
+@Suppress("LongParameterList")
 internal class TradeCardActions(
     val onLook: (TradeDto) -> Unit,
     val onTakeBack: (TradeDto) -> Unit,
@@ -52,6 +54,17 @@ internal class TradeCardActions(
     val onTakeBackSwapped: (TradeDto) -> Unit,
     val onOtherOffers: () -> Unit,
     val onReview: (TradeDto) -> Unit,
+    /** Opens one of the things named in the card. */
+    val onOpenItem: (listingId: String) -> Unit,
+    /** "Put it back on sale", which asks first. */
+    val onPutBack: () -> Unit,
+)
+
+/** The item's page the card stands on. */
+internal class TradeCardPage(
+    val itemId: String,
+    /** The item is the reader's own and sold. */
+    val mineAndSold: Boolean,
 )
 
 @Composable
@@ -60,11 +73,12 @@ internal fun TradeCard(
     /** The answer to this trade is on its way: its buttons wait. */
     busy: Boolean,
     actions: TradeCardActions,
+    page: TradeCardPage,
 ) {
     when (trade.status) {
         TradeStatus.PROPOSED -> if (trade.side == OWNER) OfferedToMe(trade, actions) else OfferedByMe(trade, busy, actions)
         TradeStatus.ACCEPTED -> Accepted(trade, busy, actions)
-        TradeStatus.COMPLETED -> Done(trade, actions)
+        TradeStatus.COMPLETED -> Done(trade, actions, page)
         TradeStatus.DECLINED -> Declined(trade)
         else -> Ended(trade)
     }
@@ -276,16 +290,27 @@ private fun CannotFinish(
 private fun Done(
     trade: TradeDto,
     actions: TradeCardActions,
+    page: TradeCardPage,
 ) = TradeBox(
     title = "This trade is done",
     line = if (trade.endedAlone()) tradeDay(trade.completedAt) else "You both said so · ${tradeDay(trade.completedAt)}",
     icon = PantopusIcon.CheckCheck,
     tone = TradeTone.Good,
 ) {
-    TradeSides(trade, give = "You gave", get = "You got")
+    // After one that ended by itself, each thing I gave opens its own page: there it can go back on sale.
+    val openGiven = { thing: TradeListingDto -> actions.onOpenItem(thing.id) }
+    TradeSides(trade, give = "You gave", get = "You got", onOpenGiven = openGiven.takeIf { trade.endedAlone() }, here = page.itemId)
     if (trade.endedAlone()) {
         TradeRule()
         TradeNote(PantopusIcon.Clock, "It ended after 7 days without both of you saying that you swapped, so there are no reviews.")
+        if (page.mineAndSold) {
+            CareButton(
+                "Put it back on sale",
+                actions.onPutBack,
+                Modifier.fillMaxWidth().testTag("trade.putBack"),
+                kind = CareButtonKind.Outlined,
+            )
+        }
     }
     if (trade.reviewedByMe) {
         TradeRule()
