@@ -19,6 +19,13 @@ export const everythingIn = (trade: Trade) => [trade.target_listing, ...trade.of
 export const priceLine = (thing: Thing) => (!thing.title ? 'Not available any more' : thing.is_free ? 'Free' : thing.price ? `Asking ${cashOf(thing.price)}` : '');
 export const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 
+/** An item in a sentence, where the drawings say "the lamp": its title, with "the" unless the title brings its own. */
+export const theOf = (thing: Thing) => (/^(the|an?)\s/i.test(titleOf(thing)) ? titleOf(thing) : `the ${titleOf(thing)}`);
+export const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+export const isAre = (things: unknown[]) => (things.length > 1 ? 'are' : 'is');
+
 /** Finished because nobody answered the one who said "swapped" within 7 days: no reviews, and each can sell their own again. */
 export const endedAlone = (trade: Trade) => trade.status === 'completed' && trade.finished === 'no_answer';
-export const ENDED_ALONE = 'Only one of you said that you swapped, and 7 days passed without an answer, so it counts as swapped. Nobody can leave a review.';
+/** Who didn't answer, under "This counts as swapped", and why there are no reviews. */
+export const aloneLine = (trade: Trade) => (trade.swap?.said_by_me ? `${firstOf(trade)} didn’t answer within 7 days` : `You didn’t answer ${firstOf(trade)} within 7 days`);
+export const aloneWhy = (trade: Trade) => `There are no reviews, because only ${trade.swap?.said_by_me ? 'you' : firstOf(trade)} said that you swapped.`;

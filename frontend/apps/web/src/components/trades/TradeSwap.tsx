@@ -5,7 +5,7 @@
 
 import type { listings } from '@pantopus/api';
 import { FILLED_BUTTON, QUIET_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
-import { cashOf, everythingIn, firstOf, listed, mineOf, theirsOf, titleOf } from './words';
+import { cashOf, everythingIn, firstOf, listed, mineOf, theirsOf, theOf } from './words';
 
 type Trade = listings.ListingTrade;
 
@@ -14,7 +14,7 @@ function Title({ id, children }: { id: string; children: React.ReactNode }) {
 }
 
 /** The things somebody has after the swap, with the money where it was theirs to get. */
-const has = (things: ReturnType<typeof mineOf>, money: number) => listed([...things.map(titleOf), ...(money > 0 ? [`the ${cashOf(money)}`] : [])]);
+const has = (things: ReturnType<typeof mineOf>, money: number) => listed([...things.map(theOf), ...(money > 0 ? [`the ${cashOf(money)}`] : [])]);
 
 export function BothHave({ trade, headingId, busy, onYes, onNotYet }: { trade: Trade; headingId: string; busy: boolean; onYes: () => void; onNotYet: () => void }) {
   const first = firstOf(trade);
@@ -40,7 +40,7 @@ export function CallOffAfterSaid({ trade, headingId, busy, onYes, onCallOff, onK
     <div className="space-y-4" data-testid="trade.ask.callOff">
       <Title id={headingId}>Call off the trade?</Title>
       <p className="text-[15px] leading-6 text-app-text">{first} already said that you two swapped. If you did, say yes instead.</p>
-      <p className="text-[14px] leading-5 text-app-text-secondary">If you call it off, {listed(everythingIn(trade).map(titleOf))} go back on sale right away. {first} is told.</p>
+      <p className="text-[14px] leading-5 text-app-text-secondary">If you call it off, {listed(everythingIn(trade).map(theOf))} go back on sale right away. {first} is told.</p>
       <button type="button" onClick={onYes} disabled={busy} className={`min-h-[48px] w-full ${FILLED_BUTTON}`} data-testid="trade.swap.yes">Yes, we’ve swapped</button>
       <button type="button" onClick={onCallOff} disabled={busy} className={`min-h-[48px] w-full ${QUIET_BUTTON} !text-red-700`} data-testid="trade.callOff.confirm">Call it off</button>
       <button type="button" onClick={onKeep} disabled={busy} className={`w-full ${TEXT_BUTTON}`} data-testid="trade.keep">Keep the trade</button>

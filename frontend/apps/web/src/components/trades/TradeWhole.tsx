@@ -8,10 +8,10 @@ import { ArrowRightLeft, Info, Lock, MessageCircle, Undo2 } from 'lucide-react';
 import type { listings } from '@pantopus/api';
 import { formatTimeAgo } from '@pantopus/ui-utils';
 import { Caption, InfoCard } from '@/components/deals/parts';
-import { FILLED_BUTTON, FOCUS, QUIET_BUTTON } from '@/components/takenCareOf/parts';
+import { FILLED_BUTTON, FOCUS, QUIET_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import TradeSides, { Picture } from './TradeSides';
 import { useTradeActions } from './useTrades';
-import { cashOf, dayOf, everythingIn, firstOf, nameOf, offeredWords, titleOf } from './words';
+import { cashOf, dayOf, everythingIn, firstOf, nameOf, offeredWords, titleOf, theOf } from './words';
 
 type Trade = listings.ListingTrade;
 export const messagePath = (trade: Trade) => `/app/chat/conversation/${trade.other_person?.id ?? trade.other_person?.userId ?? ''}`;
@@ -48,6 +48,7 @@ export function TradeWhole({ trade, headingId, onChanged }: { trade: Trade; head
       <div className="rounded-xl border border-app-border bg-app-surface p-3"><TradeSides trade={trade} />
         {trade.message ? <blockquote className="mt-2 whitespace-pre-line break-words rounded-lg bg-app-surface-sunken p-3 text-[15px] leading-6 text-app-text">“{trade.message}”</blockquote> : null}
       </div>
+      {trade.status === 'proposed' && canReach(trade) ? <Link href={messagePath(trade)} className={`w-full ${TEXT_BUTTON}`} data-testid="trade.ask">Ask {first} a question</Link> : null}
       {state ? <InfoCard tone="plain" title={state} status /> : null}
       {missing ? <InfoCard tone="warn" title="This can’t be accepted any more" line={`Something in this trade isn’t available now.${trade.side === 'owner' && trade.target_listing.available ? ` ${titleOf(trade.target_listing)} is still on sale.` : ''}`} status testId="trade.gone" /> : null}
       {trade.can.includes('accept') && !missing ? (
@@ -61,7 +62,7 @@ export function TradeWhole({ trade, headingId, onChanged }: { trade: Trade; head
       {trade.status === 'proposed' || trade.status === 'accepted' ? (
         <div className="flex flex-wrap gap-2 [&>*]:flex-1">
           {trade.can.includes('decline') ? <button type="button" onClick={() => { void decline(trade); }} disabled={busy === trade.id} className={`min-h-[48px] ${QUIET_BUTTON}`} data-testid="trade.decline">Decline</button> : null}
-          {canReach(trade) ? <Link href={messagePath(trade)} className={`min-h-[48px] ${QUIET_BUTTON}`} data-testid="trade.ask">{trade.status === 'proposed' ? 'Ask' : 'Message'} {first}</Link> : null}
+          {trade.status === 'accepted' && canReach(trade) ? <Link href={messagePath(trade)} className={`min-h-[48px] ${QUIET_BUTTON}`} data-testid="trade.ask">Message {first}</Link> : null}
           {trade.can.includes('accept') ? <button type="button" onClick={() => { void accept(trade); }} disabled={missing || busy === trade.id} className={`min-h-[48px] ${FILLED_BUTTON}`} data-testid="trade.accept">{busy === trade.id ? 'Accepting…' : 'Accept trade'}</button> : null}
         </div>
       ) : null}
@@ -73,7 +74,7 @@ function Chip() {
   return <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary-50 px-2.5 py-1 text-[13px] font-bold text-primary-700"><ArrowRightLeft aria-hidden className="h-3.5 w-3.5" />Trade</span>;
 }
 
-function Row({ trade, open, onOpen, onChanged }: { trade: Trade; open: boolean; onOpen: () => void; onChanged?: () => void }) {
+function Row({ trade, open, keptFor, onOpen, onChanged }: { trade: Trade; open: boolean; /** The first name of who it is kept for by another trade. */ keptFor?: string; onOpen: () => void; onChanged?: () => void }) {
   const { busy, decline } = useTradeActions(onChanged);
   const kept = trade.status === 'accepted';
   const target = trade.target_listing;
@@ -95,7 +96,7 @@ function Row({ trade, open, onOpen, onChanged }: { trade: Trade; open: boolean; 
         <Picture thing={target} size={40} />
       </div>
       <p className="break-words text-[14px] leading-5 text-app-text-secondary"><span className="font-semibold text-app-text">{offeredWords(trade)}</span> for your {titleOf(target)}</p>
-      {blocked ? <p className="text-[14px] leading-5 text-app-warning">You can’t accept this while {titleOf(target)} isn’t on sale.</p> : null}
+      {blocked ? <p className="text-[14px] leading-5 text-app-warning">You can’t accept this while {theOf(target)} {keptFor ? `is kept for ${keptFor}` : 'isn’t on sale'}.</p> : null}
       <div className="flex gap-2 [&>*]:flex-1">
         {!kept && trade.can.includes('decline') ? <button type="button" onClick={() => { void decline(trade); }} disabled={busy === trade.id} className={QUIET_BUTTON} data-testid="trade.rowDecline">Decline</button> : null}
         {!blocked ? <button type="button" onClick={onOpen} className={kept ? QUIET_BUTTON : FILLED_BUTTON} data-testid="trade.look">{kept ? 'See this trade' : 'Look at it'}</button> : null}
@@ -113,7 +114,7 @@ export function TradeRows({ trades, openId, onOpen, onChanged }: { trades: Trade
   if (!trades.length) return null;
   const kept = trades.filter((trade) => trade.status === 'accepted');
   const waiting = trades.filter((trade) => trade.status !== 'accepted');
-  const list = (rows: Trade[]) => <ul className="space-y-3">{rows.map((trade) => <Row key={trade.id} trade={trade} open={openId === trade.id} onOpen={() => onOpen(trade)} onChanged={onChanged} />)}</ul>;
+  const list = (rows: Trade[]) => <ul className="space-y-3">{rows.map((trade) => <Row key={trade.id} trade={trade} open={openId === trade.id} keptFor={kept[0] ? firstOf(kept[0]) : undefined} onOpen={() => onOpen(trade)} onChanged={onChanged} />)}</ul>;
   return (
     <section aria-label="Trades" className="space-y-2.5" data-testid="trade.rows">
       {kept.length ? <><Caption>Kept for</Caption>{list(kept)}</> : null}

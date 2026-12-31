@@ -291,7 +291,7 @@ export function useListingDetail() {
 
   const handleStatusChange = async (status: string) => {
     // During a trade, any of these ends it, so that is what is asked.
-    const trade = await askBeforeEndingTrade(listingId, status);
+    const trade = await askBeforeEndingTrade(listingId, status, () => { void queryClient.invalidateQueries({ queryKey: TRADES_KEY }); });
     if (trade === 'no') return;
     // Sold and archived take the listing off the marketplace (browse lists active listings only), so ask first.
     if (trade === 'none' && (status === 'sold' || status === 'archived')) {
