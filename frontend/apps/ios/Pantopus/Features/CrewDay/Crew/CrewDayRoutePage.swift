@@ -59,20 +59,15 @@ struct CrewDayRouteSections: View {
     // MARK: Its parts
 
     /// Every report is with its home. A visit the crew agreed to come back for is still owed, and is said here.
-    private func finished(_ total: Int) -> CrewDayStateCard {
+    private func finished(_ total: Int) -> some View {
         let back = stops.filter { $0.state.group == "ready" }
-        guard let first = back.first else {
-            return CrewDayStateCard(
-                tone: "good",
-                title: total == 1 ? "Your stop is done" : "All \(total) stops are done",
-                words: "The households have your reports. Thanks."
-            )
+        var title = total == 1 ? "Your stop is done" : "All \(total) stops are done"
+        var words = "The households have your reports. Thanks."
+        if let first = back.first {
+            title = total == 1 ? "Your report is in" : "All \(total) reports are in"
+            words = back.count == 1 ? "\(place(of: first)) is still to come back to." : "\(back.count) homes are still to come back to."
         }
-        return CrewDayStateCard(
-            tone: "good",
-            title: total == 1 ? "Your report is in" : "All \(total) reports are in",
-            words: back.count == 1 ? "\(place(of: first)) is still to come back to." : "\(back.count) homes are still to come back to."
-        )
+        return CrewDayStateCard(tone: "good", title: title, words: words)
     }
 
     private var header: some View {
