@@ -18,6 +18,9 @@ final class CrewDaysTabModel {
     /// This server has the page that helps to fill the coming days.
     private(set) var canGrow = false
     private var askedToGrow = false
+    /// This business may run several routes at once, so it has a page for its teams.
+    private(set) var hasTeams = false
+    private var askedForTeams = false
     var problem: String?
     var toast: ToastMessage?
 
@@ -45,6 +48,14 @@ final class CrewDaysTabModel {
         askedToGrow = true
         let now: CrewDayGrowDTO? = try? await APIClient.shared.request(CrewDayCrewEndpoints.grow(businessId: businessId))
         canGrow = now != nil
+    }
+
+    /// Asked once: most businesses have one crew, and then there is no way in.
+    func lookForTeams() async {
+        guard !askedForTeams, phase.value?.canEdit == true else { return }
+        askedForTeams = true
+        let page: CrewDayTeamsDTO? = try? await APIClient.shared.request(CrewDayTeamEndpoints.teams(businessId: businessId))
+        hasTeams = page?.on == true
     }
 
     func withdraw(_ offer: CrewDayProposalDTO) async {
@@ -107,6 +118,7 @@ struct CrewDaysTabView: View {
         .readsAgain(every: .seconds(45)) {
             await model.load()
             await model.lookForGrowing()
+            await model.lookForTeams()
         }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .crewDayToast($model.toast)
@@ -159,6 +171,11 @@ struct CrewDaysTabView: View {
             days("Open", list.active).crewDaySection(.leading, 4)
         }
         if !list.drafts.isEmpty { days("Drafts", list.drafts).crewDaySection(.leading, 4) }
+        if model.hasTeams {
+            CrewDayIconButton(title: "Teams", icon: .users) { open(.crewDay(.teams(businessId: model.businessId))) }
+                .accessibilityIdentifier("crewDay.teams.enter")
+                .crewDaySection(.trailing, 6)
+        }
         // A first day has its own two cards instead of the buttons.
         if list.canEdit { making(list, canMake: canMake && !isEmpty).crewDaySection(.trailing, 6) }
         over(list)
