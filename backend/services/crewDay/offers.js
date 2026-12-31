@@ -539,6 +539,8 @@ async function recommend(offerId, userId, body = {}) {
   const { offer, request, rows } = await forHome(offerId, userId);
   if (pool.isPooled(request)) return works(offerId, userId, { on: body.on });
   if (!rows.length) throw refuse('NOT_ALLOWED', 'You asked for this day, so you can choose. Neighbors recommend.');
+  // A word for an offer is for a street that still looks. Taking one back always goes.
+  if (body.on !== false && request.status !== 'requested') throw refuse('REQUEST_CLOSED', 'This street isn\'t looking for a crew any more.');
   if (body.on !== false && standing(offer) !== 'pending') throw refuse('OFFER_ENDED', 'This offer has ended.');
   const { error } = await supabaseAdmin.from('CrewDayInterest').update({ recommends_id: body.on === false ? null : offer.id, updated_at: nowIso() }).eq('request_id', request.id).eq('user_id', userId);
   if (error) throw store.unavailable('recommend', error);
