@@ -99,6 +99,9 @@ export default function SeasonPlanPage({ businessId }: { businessId: string }) {
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState('');
   const [ask, setAsk] = useState<{ plan: Plan; what: 'pause' | 'resume' } | null>(null);
+  // The button that paused or started the plan goes with it: focus stays on that plan's card.
+  const [acted, setActed] = useState<{ plan: string } | null>(null);
+  useEffect(() => { if (acted && (!document.activeElement || document.activeElement === document.body)) document.querySelector<HTMLElement>(`[data-plan="${acted.plan}"]`)?.focus(); }, [acted]);
   const load = useCallback(() => crewDays.readSeasonPlan(businessId).then(setPage).catch((error) => setProblem(apiError(error).message)), [businessId]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { crewDays.crewList(businessId).then((list) => setDays([...list.needs_you, ...list.active, ...list.drafts])).catch(() => {}); }, [businessId]);
@@ -106,7 +109,7 @@ export default function SeasonPlanPage({ businessId }: { businessId: string }) {
     if (busy) return;
     setBusy(key);
     setProblem('');
-    try { setPage(await call()); setAsk(null); } catch (error) {
+    try { setPage(await call()); setAsk(null); if (ask) setActed({ plan: ask.plan.location_id }); } catch (error) {
       const { code, message } = apiError(error);
       // The price moved since it was shown: read it again, and keep the words.
       if (code === 'PRICE_CHANGED') { await load(); setAsk(null); }
@@ -123,12 +126,12 @@ export default function SeasonPlanPage({ businessId }: { businessId: string }) {
       <div><h1 className="text-2xl font-bold leading-tight tracking-tight text-app-text">Season plan</h1><p className={`mt-1 ${note}`}>{page.never_sold}</p></div>
       <Problem>{ask ? '' : problem}</Problem>
       {page.plans.map((plan) => (
-        <Card key={plan.location_id} title={plan.label ?? plan.tier_text ?? 'Your plan'}>
+        <div key={plan.location_id} data-plan={plan.location_id} tabIndex={-1} className="rounded-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-business"><Card title={plan.label ?? plan.tier_text ?? 'Your plan'}>
           <p className="text-sm leading-5 text-app-text-strong">{[plan.label ? plan.tier_text : null, `${money(plan.price_cents)} a month`].filter(Boolean).join(', ')}</p>
           <p className={`mt-1 ${note}`}>{plan.text}</p>
           {plan.can.pause && <button type="button" className={`${secondaryButton} mt-3 !w-auto`} onClick={() => { setProblem(''); setAsk({ plan, what: 'pause' }); }}>Pause the plan</button>}
           {plan.can.resume && <button type="button" className={`${crewButton} mt-3 !w-auto`} onClick={() => { setProblem(''); setAsk({ plan, what: 'resume' }); }}>Start it again</button>}
-        </Card>
+        </Card></div>
       ))}
       {page.text && <Card><p className="text-sm leading-5 text-app-text-strong">{page.text}</p></Card>}
       {compare.options.length > 0 && (
