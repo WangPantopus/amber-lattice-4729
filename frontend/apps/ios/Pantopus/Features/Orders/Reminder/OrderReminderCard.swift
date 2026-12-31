@@ -118,7 +118,7 @@ struct OrderReminderCard: View {
             until
             VStack(alignment: .leading, spacing: 2) {
                 words(model.firstLine, color: Theme.Color.appText, weight: .semibold)
-                words("One notice. Nothing is ordered by itself.", color: Theme.Color.appTextSecondary)
+                words("One notice each time. Nothing is ordered by itself.", color: Theme.Color.appTextSecondary)
             }
             .accessibilityElement(children: .combine)
             refusal
@@ -230,6 +230,7 @@ struct OrderReminderCard: View {
                         HStack(spacing: Spacing.s3) {
                             VStack(alignment: .leading, spacing: 2) {
                                 words(one.shopName ?? "a shop", color: Theme.Color.business, weight: .semibold)
+                                if let what = one.what { words(what, color: Theme.Color.appText) }
                                 words(one.line, color: Theme.Color.appTextSecondary)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)

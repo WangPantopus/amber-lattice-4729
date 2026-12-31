@@ -62,15 +62,16 @@ public struct OrderReminder: Decodable, Sendable, Hashable, Identifiable {
     /// The words to show.
     public let line: String
     public let nextLine: String
-    /// In the person's own list only.
+    /// In the person's own list only: the shop, and what that order was ("Country loaf and 2 more").
     public let shopName: String?
+    public let what: String?
 
     public var isPaused: Bool {
         state == "paused"
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, weekday, state, line
+        case id, weekday, state, line, what
         case orderId = "order_id"
         case everyDays = "every_days"
         case endsOn = "ends_on"
