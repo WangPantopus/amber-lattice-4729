@@ -37,12 +37,12 @@ const nowOf = (day) => day?.pilot?.places || {};
 const leftOf = (day, committed) => (nowOf(day).none ? 0 : Math.max(0, day.capacity - committed));
 
 /** What takes the team's time that date, but this day itself. Another day of the crew counts unless both have a team and nobody is in both. */
-async function calendarOf(day) {
+async function calendarOf(day, { calendars = true } = {}) {
   if (!RULES.calendar) return { jobs: [], zone: null };
   const { jobs, timezone, main_timezone: main } = await days().jobsFor(day.business_user_id, day.service_date, day.timezone);
   const team = new Set((day.assigned_user_ids || []).map(String));
   const apart = (job) => job.team?.length && team.size && !job.team.some((id) => team.has(String(id)));
-  const others = jobs.filter((job) => job.id !== day.id && job.crew_day_id !== day.id);
+  const others = require('./calendars').others(day, jobs).filter((job) => job.id !== day.id && job.crew_day_id !== day.id && (calendars || !job.calendar));
   // The day of a team goes by what takes that team, its people or its equipment (./teams.js).
   const its = ofTeam(day) ? await teams().only(day, others) : others.filter((job) => !apart(job));
   return { jobs: its.filter((job) => job.start < rules.hhmm(day.window_end) && job.end > rules.hhmm(day.window_start)), zone: timezone === main ? null : timezone };
@@ -101,8 +101,8 @@ function knownNow(day, jobs, was) {
 }
 
 /** What the day's number should be now: { capacity, places }. */
-async function worked(day) {
-  const [{ jobs, zone: other }, rows] = await Promise.all([calendarOf(day), store.bookingsByDay([day.id]).then((all) => (all.get(String(day.id)) || []).filter((b) => rules.COMMITTED.includes(b.status)))]);
+async function worked(day, how) {
+  const [{ jobs, zone: other }, rows] = await Promise.all([calendarOf(day, how), store.bookingsByDay([day.id]).then((all) => (all.get(String(day.id)) || []).filter((b) => rules.COMMITTED.includes(b.status)))]);
   const was = nowOf(day);
   // A day from before this was kept: what stands on the calendar now was there.
   const known = (other ? knownNow(day, jobs, was) : was.known) || (pilot.binds(day) ? [] : jobs.flatMap(keysOf));
@@ -117,7 +117,7 @@ async function worked(day) {
   const least = Math.max(1, day.commitment === 'conditional' ? day.min_homes : 1);
   const capacity = Math.max(room, rows.length, least);
   const none = capacity > Math.max(room, rows.length);
-  return { capacity, later, places: { known, ...(zone ? { zone } : {}), ...(capacity !== wanted || none ? { wanted, room, ...(none ? { none } : {}), ...(why ? { why } : {}), jobs: seen(later) } : {}) } };
+  return { capacity, room, later, places: { known, ...(zone ? { zone } : {}), ...(capacity !== wanted || none ? { wanted, room, ...(none ? { none } : {}), ...(why ? { why } : {}), jobs: seen(later) } : {}) } };
 }
 
 const same = (a, b) => a.capacity === b.capacity && ['known', 'jobs'].every((key) => JSON.stringify((a.places[key] || []).map((one) => (typeof one === 'string' ? one : [one.what, one.start, one.end]))) === JSON.stringify((b.places[key] || []).map((one) => (typeof one === 'string' ? one : [one.what, one.start, one.end]))))
@@ -162,6 +162,12 @@ async function change(given, capacity, minutes = given.minutes_per_home) {
   return { capacity, pilot: { ...(day.pilot || {}), places: rest } };
 }
 
+/** How many homes fewer fit because somebody is busy in a calendar outside Pantopus (./calendars.js). */
+async function lostToCalendars(day) {
+  const [now, else_] = await Promise.all([worked(day), worked(day, { calendars: false })]);
+  return Math.max(0, else_.room - now.room);
+}
+
 /** For whoever plans the day: why it takes fewer homes than they set, or null. */
 function view(day) {
   const { wanted, room, none, why, jobs = [] } = nowOf(day);
@@ -170,4 +176,4 @@ function view(day) {
     text: `You set ${homes(wanted)}. ${room ? `${room} ${room === 1 ? 'fits' : 'fit'} now` : 'None fits now'}.${why ? ` ${why}` : because(jobs)} Every home that reserved keeps its visit. Nobody new gets a place that doesn't fit.` };
 }
 
-module.exports = { RULES, inPilot, leftOf, jobsOf, fitting, atOpening, mustSayMinutes, keep, change, view };
+module.exports = { RULES, inPilot, leftOf, jobsOf, fitting, atOpening, mustSayMinutes, keep, change, view, lostToCalendars };

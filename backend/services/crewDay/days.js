@@ -26,6 +26,7 @@ const pilot = require('./pilot');
 const compare = require('./compare');
 const places = require('./places');
 const teams = require('./teams');
+const calendars = require('./calendars');
 
 const { CrewDayError } = rules;
 const RAIN_WITHIN_DAYS = 14;
@@ -409,7 +410,7 @@ async function update(day, fields, statuses = [day.status]) {
 
 const week = () => require('./pilotWeek');
 /** Opens a day for booking, or sends it to Pantopus first when the crew's documents haven't been checked. */
-async function open(day, userId, { reviewed = false, asSent = false } = {}) {
+async function open(day, userId, { reviewed = false, asSent = false, checked = false } = {}) {
   const ready = await store.readiness(day.business_user_id);
   if (!ready.ready) throw notReady(ready);
   await paidRoutes.mustBeOpen('crew', { about: { day } });
@@ -425,6 +426,8 @@ async function open(day, userId, { reviewed = false, asSent = false } = {}) {
   if (!reviewed && !asSent) mustSayTax(day, 'draft');
   await teams.mustFit(day);
   await require('./oneRoute').mustBeFree(day);
+  // Staff who only looked at the documents say nothing about anybody's calendar: the crew did when it sent the day.
+  if (!reviewed) await calendars.mustRead(day, { checked, userId });
   const calendar = await places.atOpening(day, { asSent });
   const now = new Date().toISOString();
   if (!reviewed && !ready.documents_verified && !day.prepared_by) {
@@ -502,6 +505,7 @@ async function create(userId, body = {}, { operatorId = null, from = null } = {}
   const asDay = { ...form, id: null, business_user_id: businessUserId, assigned_user_ids: team, ...ofTeam };
   if (wants) await teams.mustFit(asDay);
   if (wants) await require('./oneRoute').mustBeFree(asDay, team);
+  if (wants) await calendars.mustRead(asDay, { checked: body.calendar_checked });
   if (wants) await places.atOpening(asDay);
   const request = body.request_id ? await require('./requests').forCrew(body.request_id, businessUserId) : null;
   const day = await insertWithCode({ kind: 'offer', business_user_id: businessUserId, created_by: operatorId ? null : userId, ...form,
@@ -510,7 +514,7 @@ async function create(userId, body = {}, { operatorId = null, from = null } = {}
   if (request) await require('./requests').link(request, day, { byUserId: operatorId });
   if (operatorId) await notices.dayPrepared(day).catch(() => {});
   if (waits) await require('./duty').want(day, day.service_date).catch((err) => logger.warn('crewDay.duty_unasked', { crewDayId: day.id, error: err.message }));
-  return opens ? open(day, userId) : waits ? store.getDay(day.id) : day;
+  return opens ? open(day, userId, { checked: body.calendar_checked }) : waits ? store.getDay(day.id) : day;
 }
 
 /** Only people on the business's team can be put on a route. */
@@ -586,6 +590,11 @@ async function edit(dayId, userId, body = {}) {
     await teams.mustFit(after);
   }
   const things = its && live ? { equipment: its.equipment_ids.filter((id) => !teams.idsOf(day.equipment_ids).includes(id)), team: its.team_id === day.team_id ? null : its.team_id } : null;
+  if (its && live && (comesOn.length || things.team)) {
+    const coming = { people: comesOn, team: things.team };
+    await calendars.mustRead(after, { ...coming, checked: body.calendar_checked, userId });
+    await calendars.mustBeFree(after, coming);
+  }
   const marked = its && live && its.team_id !== day.team_id ? await teams.mark(after) : null;
   if (marked?.barriers) changes = { ...changes, pilot: { ...(changes.pilot || day.pilot || {}), ...marked } };
   const updated = await require('./oneRoute').taking(its ? after : day, comesOn, () => update(day, { ...changes, ...team }), things);
@@ -602,7 +611,7 @@ async function openDay(dayId, userId, body = {}, { asSent = false } = {}) {
   if (['open', 'pending_review'].includes(day.status)) return day;
   if (!['draft', 'declined', 'awaiting_crew'].includes(day.status)) throw new CrewDayError(409, 'DAY_NOT_DRAFT', "This Crew Day can't be opened now.");
   if (body.not_taxed === true && !taxSaid(day)) day = await update(day, { pilot: { ...day.pilot, not_taxed: true } });
-  return open(day, userId, { asSent });
+  return open(day, userId, { asSent, checked: body.calendar_checked });
 }
 
 /** Every reserved home hears that a conditional day goes ahead, once. */
@@ -744,7 +753,7 @@ async function jobsOn(businessUserId, userId, date, { day: dayId = null, rain_fo
 }
 
 /** A job without what only the server counts with. */
-const toShow = ({ team: _team, ids: _ids, before: _before, host: _host, team_id: _teamId, equipment: _equipment, ...job }) => job;
+const toShow = ({ span: _span, team: _team, ids: _ids, before: _before, host: _host, team_id: _teamId, equipment: _equipment, ...job }) => job;
 /** The day as its form stands, with the team it asks for: { its, names, asDay }. All null for a business without teams. */
 async function ofForm(businessUserId, date, own, timezone, asked) {
   const names = await teams.names(businessUserId);
@@ -798,7 +807,9 @@ async function jobsFor(businessUserId, date, street = null) {
   const whose = (row) => (withTeams ? { team_id: row.team_id, equipment: row.equipment_ids || [] } : {});
   // Each list to its end, and none of it if a part can't be read: a job that is left out is a place that isn't there.
   const every = (what, query) => require('./clock').everyRow(query, `jobs_${what}`);
-  const [bookings, asked, days, visits] = await Promise.all([
+  const [outside, bookings, asked, days, visits] = await Promise.all([
+    // When somebody is busy in a calendar of their own, outside Pantopus: the hours alone.
+    calendars.jobs(businessUserId, from.minus({ days: 1 }).toMillis(), from.plus({ days: 2 }).toMillis()),
     // A booking takes the time around it too, as the booking pages count it. One from before that was written down has only its own.
     every('bookings', () => supabaseAdmin.from('Booking').select(`id, start_at, end_at, guard_start, guard_end${withTeams ? ', host_user_id' : ''}`).eq('owner_type', 'business').eq('owner_id', businessUserId).in('status', ['pending', 'confirmed'])
       .or(`and(guard_start.lt.${end},guard_end.gt.${start}),and(guard_start.is.null,start_at.lt.${end},end_at.gt.${start}),and(guard_end.is.null,start_at.lt.${end},end_at.gt.${start})`)),
@@ -817,7 +828,7 @@ async function jobsFor(businessUserId, date, street = null) {
     const { startMs, endMs } = busy.spanOf(row.service_date, rules.hhmm(row.window_start), rules.hhmm(row.window_end), theirs);
     return onDate(startMs, endMs, date, zone);
   };
-  const moment = (first, last) => [Date.parse(first), Date.parse(last)];
+  const moment = (first, last) => [first, last].map((at) => (typeof at === 'number' ? at : Date.parse(at)));
   const earlier = (hours) => (zone === main ? {} : { before: hours });
   const asBefore = (row) => earlier(row.service_date === date ? { start: rules.hhmm(row.window_start), end: rules.hhmm(row.window_end) } : null);
   const timed = (id, what, first, last) => { const span = onDate(...moment(first, last), date, zone); return span && { id, what, ...span, ...earlier(onDate(...moment(first, last), date, main)) }; };
@@ -835,6 +846,7 @@ async function jobsFor(businessUserId, date, street = null) {
     ...asked.map((d) => timed(d.id, 'Accepted request', d.scheduled_start_at, d.scheduled_end_at)),
     ...days.map((d) => { const span = placed(d, d.timezone); return span && { id: d.id, what: d.title, ...span, team: d.assigned_user_ids || [], ...whose(d), ...asBefore(d) }; }),
     ...moved.values(),
+    ...outside.map((o) => { const job = timed(o.id, o.what, o.startMs, o.endMs); return job && { ...job, calendar: true, span: { startMs: o.startMs, endMs: o.endMs }, team: o.team, team_id: o.team_id, equipment: [] }; }),
   ].filter((job) => job && job.end > job.start).sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.id.localeCompare(b.id));
   return { date, timezone: zone, main_timezone: main, jobs: jobs.map((job) => ({ ...job, time_text: rules.formatWindow(job.start, job.end) })) };
 }

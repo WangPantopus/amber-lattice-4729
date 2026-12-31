@@ -210,6 +210,7 @@ async function answerCrew(booking, day, userId, body = {}) {
   pilot.mustFit(day, to, { field: 'date' });
   await require('./insured').mustToMove(day, to.date);
   if (pilot.binds(day)) await require('./duty').mayMove(day, to.date);
+  await require('./calendars').mustRead(day, { checked: body.calendar_checked, userId });
   const busy = await clash(day, to);
   if (busy) throw new CrewDayError(409, 'TIME_TAKEN', `You're busy ${dayText(date)}, ${busy.time_text}. Pick another time.`, { field: 'window_start' });
   const named = asked.dates.some((d) => d.date === date && inPart(d.part, start));
