@@ -33,6 +33,9 @@ class CrewDayPhotoCheck(
     val waiting: StateFlow<Int> =
         combine(reading, _photos) { read, photos -> read + photos.size }.stateIn(scope, SharingStarted.Eagerly, _photos.value.size)
 
+    /** What a photo shows, by its path, where the page asks for named ones. */
+    private var shown: Map<String, String> = kept.get<HashMap<String, String>>("$name.shows").orEmpty()
+
     private val _seen = MutableStateFlow(kept.get<ArrayList<String>>("$name.seen").orEmpty().toSet())
 
     /** The paths of those that were in front once. The others can't be used. */
@@ -48,12 +51,16 @@ class CrewDayPhotoCheck(
     /** One of the last ones couldn't be read. */
     val unread: StateFlow<Boolean> = _unread.asStateFlow()
 
-    /** Reads what was picked, or the camera's own [original], which is deleted once it is read. [room]: how many still fit. */
+    /**
+     * Reads what was picked, or the camera's own [original], which is deleted once it is read. [room]: how many still fit.
+     * [shows]: what these show, which stays with each of them.
+     */
     fun take(
         context: Context,
         uris: List<Uri>,
         original: File?,
         room: () -> Int,
+        shows: String? = null,
         onTooMany: () -> Unit = {},
     ) {
         if (uris.isEmpty()) return
@@ -67,6 +74,7 @@ class CrewDayPhotoCheck(
             files.drop(free).forEach { it.delete() }
             if (files.size > free) onTooMany()
             put(_photos.value + files.take(free))
+            shows?.let { what -> putShown(shown + files.take(free).associate { it.path to what }) }
             reading.update { it - 1 }
             _open.value = _photos.value.isNotEmpty()
         }
@@ -96,19 +104,22 @@ class CrewDayPhotoCheck(
     ): Boolean {
         val made = context.applicationContext.crewDayCovered(photo, boxes, color) ?: return false
         putSeen(_seen.value + made.path)
+        val what = shown[photo.path]
         put(_photos.value.map { if (it == photo) made else it })
+        what?.let { putShown(shown + (made.path to it)) }
         photo.delete()
         return true
     }
 
     /** Each one was looked at: from here on they are the caller's. They count as [waiting] until [into] has each one. */
-    fun use(into: suspend (File) -> Unit) {
+    fun use(into: suspend (File, String?) -> Unit) {
         val files = _photos.value
         if (files.isEmpty() || files.any { it.path !in _seen.value }) return
         reading.update { it + 1 }
+        val what = shown
         put(emptyList())
         scope.launch {
-            files.forEach { into(it) }
+            files.forEach { into(it, what[it.path]) }
             reading.update { it - 1 }
         }
     }
@@ -123,7 +134,13 @@ class CrewDayPhotoCheck(
         _photos.value = photos
         kept[name] = ArrayList(photos.map { it.path })
         putSeen(_seen.value.filterTo(mutableSetOf()) { path -> photos.any { it.path == path } })
+        putShown(shown.filterKeys { path -> photos.any { it.path == path } })
         if (photos.isEmpty()) _open.value = false
+    }
+
+    private fun putShown(byPath: Map<String, String>) {
+        shown = byPath
+        kept["$name.shows"] = HashMap(byPath)
     }
 
     private fun putSeen(paths: Set<String>) {

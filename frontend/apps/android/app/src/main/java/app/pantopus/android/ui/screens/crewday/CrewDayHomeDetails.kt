@@ -210,9 +210,12 @@ class CrewDayHomeDetails(
     fun change(edit: (CrewDayHomeDraft) -> CrewDayHomeDraft) {
         val before = _ui.value.draft
         var now = edit(before)
-        // What was answered before about the home that is picked now is filled in.
-        if (now.homeId != before.homeId) {
-            _ui.value.questions?.said?.firstOrNull { it.homeId == now.homeId }?.let { now = now.copy(answers = it.answers) }
+        // Answers are about one home: leaving it takes them along nowhere. Those given before any home was named stay.
+        val left = before.about()?.let { it != now.about() } == true
+        if (left || now.homeId != before.homeId) {
+            // What was answered before about the home that is picked now is filled in.
+            val earlier = _ui.value.questions?.said?.firstOrNull { it.homeId == now.homeId }?.answers
+            now = now.copy(answers = earlier ?: now.answers.takeUnless { left }.orEmpty())
         }
         set(now)
         val moved =
@@ -252,6 +255,9 @@ class CrewDayHomeDetails(
     }
 
     private fun CrewDayHomeDraft.where(): String? = homeId ?: address?.latitude?.let { "$it,${address.longitude},${address.line}" }
+
+    /** The home the answers are about: one picked, an address found, or the one the visit already has. */
+    private fun CrewDayHomeDraft.about(): String? = where() ?: savedAddress
 
     private fun set(draft: CrewDayHomeDraft) {
         kept[KEY] = draft.json()

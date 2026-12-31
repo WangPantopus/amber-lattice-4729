@@ -425,7 +425,12 @@ class CrewDayReports
             _sent.update { it - home.id }
             val until = endOf(home)
             all.update { reports ->
-                if (reports[home.id]?.accountId == me) return@update reports
+                val kept = reports[home.id]?.takeIf { it.accountId == me }
+                if (kept != null) {
+                    // Begun before this phone knew which photos the work wants: it learns them while it is still being written.
+                    val learns = kept.stage == CrewDayReport.WRITING && home.proofNeeded.isNotEmpty()
+                    return@update if (learns) reports + (home.id to kept.copy(proofNeeded = home.proofNeeded)) else reports
+                }
                 val report =
                     CrewDayReport(
                         accountId = me,
