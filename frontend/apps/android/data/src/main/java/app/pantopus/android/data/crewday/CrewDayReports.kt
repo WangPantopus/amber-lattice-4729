@@ -292,7 +292,7 @@ class CrewDayReports
         ) {
             load()
             val me = account() ?: return
-            val until = home.onDay?.until ?: ahead.kept.value.firstOrNull { it.homeId == home.id }?.onDay?.until
+            val until = endOf(home)
             hold(
                 CrewDayKeptStop(
                     me,
@@ -311,6 +311,13 @@ class CrewDayReports
             mine(home.id)?.let { CrewDayReportWorker.lookAfterAt(context, setOf(it.end())) }
             sendStop(home.id)
         }
+
+        /** The end of that home's day, as its page or the kept home says it; null: nobody said. Also for work that has begun. */
+        private fun endOf(home: CrewDayHomeDto): String? =
+            home.onDay?.until
+                ?: home.reportByAt
+                ?: midnightAfter(home.serviceDate, home.day?.timezone)
+                ?: ahead.kept.value.firstOrNull { it.homeId == home.id }?.onDay?.until
 
         /** More words for a stop that hasn't arrived. */
         fun addToStop(
@@ -361,7 +368,7 @@ class CrewDayReports
             load()
             val me = account() ?: return
             _sent.update { it - home.id }
-            val until = home.onDay?.until ?: home.reportByAt ?: ahead.kept.value.firstOrNull { it.homeId == home.id }?.onDay?.until
+            val until = endOf(home)
             all.update { reports ->
                 if (reports[home.id]?.accountId == me) return@update reports
                 val report =

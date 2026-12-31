@@ -12,6 +12,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.UUID
@@ -35,6 +36,16 @@ internal fun dayEnd(
     until?.let { runCatching { Instant.parse(it) }.getOrNull() }?.let { return it }
     val zone = ZoneId.systemDefault()
     return ZonedDateTime.ofInstant(Instant.ofEpochMilli(then), zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant()
+}
+
+/** The midnight after [date] where the street is; null where the page names no date. */
+internal fun midnightAfter(
+    date: String?,
+    timezone: String?,
+): String? {
+    val day = date ?: return null
+    val zone = timezone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
+    return runCatching { LocalDate.parse(day).plusDays(1).atStartOfDay(zone).toInstant().toString() }.getOrNull()
 }
 
 /**

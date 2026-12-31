@@ -288,6 +288,8 @@ data class CrewDayHomeDayDto(
     val id: String = "",
     @Json(name = "window_start") val windowStart: String = "08:00",
     @Json(name = "window_end") val windowEnd: String = "14:00",
+    /** The street's own, for when its day ends. */
+    val timezone: String? = null,
 )
 
 /** What was done before the work stopped, as its crew sent it. */
@@ -399,6 +401,8 @@ data class CrewDayHomeDto(
     @Json(name = "report_late") val reportLate: Boolean = false,
     /** Midnight after the visit's day, where a report is still awaited. */
     @Json(name = "report_by_at") val reportByAt: String? = null,
+    /** The day of its visit, `2027-01-14`. */
+    @Json(name = "service_date") val serviceDate: String? = null,
     /** Extra work the household approved, in that order; null from an older server. */
     val extras: List<CrewDayApprovedExtraDto>? = null,
     /** The work stopped here before it was finished; null otherwise. */
