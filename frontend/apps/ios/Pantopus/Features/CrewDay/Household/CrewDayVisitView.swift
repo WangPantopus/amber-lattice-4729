@@ -375,7 +375,7 @@ extension CrewDayVisitView {
         if Stage(visit) == .receipt { elsewhere += ["receipt", "report"] }
         // A payment that waits has both its buttons in a panel of its own.
         if visit.payBeside("pay") != nil || visit.status == "payment_failed" { elsewhere.append("fix_card") }
-        if model.unsure != nil { elsewhere += ["fix_card"] + CrewDayUnsure.taps.keys }
+        if model.unsure != nil { elsewhere += CrewDayUnsure.buttons }
         let shown = visit.stepsNow.filter { !elsewhere.contains($0.key) }
         // What leads stands first, wherever the server lists it.
         return shown.filter { $0.style == "primary" } + shown.filter { $0.style != "primary" }
@@ -407,7 +407,7 @@ extension CrewDayVisitView {
     private func steps(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
         VStack(spacing: Spacing.s3) {
             if model.sheet == nil, saysProblemInSteps(visit) {
-                CrewDayProblemNote(text: model.problem)
+                CrewDayProblemNote(text: model.problem, isNews: model.isNews)
                 CrewDayExtraCardButton(model: model)
             }
             if visit.day.card != nil, visit.day.canShare {

@@ -72,6 +72,7 @@ class CrewDayReports
         private val halts: CrewDayStops,
         private val ahead: CrewDayMornings,
         private val repository: CrewDayCrewRepository,
+        private val payNotes: CrewDayPayNotes,
         private val auth: AuthRepository,
         network: NetworkMonitor,
     ) {
@@ -524,6 +525,7 @@ class CrewDayReports
         private suspend fun leave(files: Boolean) {
             leaving = auth.state.value
             sessions.incrementAndGet()
+            if (files) payNotes.leave()
             CrewDayReportWorker.cancelAll(context)
             deliveriesJob.children.toList().forEach { it.cancelAndJoin() }
             disk.withLock {
