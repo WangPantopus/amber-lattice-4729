@@ -59,7 +59,12 @@ extension CrewDayVisitModel {
             return
         }
         if pays { if let error = card.lastError { refused(error) } else { ended(came) } }
-        if let booking {
+        if card.lastError is CrewDayNotStarted, card.problem == nil {
+            // The server had heard of the bank's yes before this page was back: the visit says how it stands.
+            await readAgain()
+            sheet = nil
+            stepped += 1
+        } else if let booking {
             took(booking, done: nil)
             problem = card.problem ?? (pays ? words(of: came) : nil)
         } else if card.lastError != nil, pending != nil || Self.refused.contains(card.refusal ?? "") {

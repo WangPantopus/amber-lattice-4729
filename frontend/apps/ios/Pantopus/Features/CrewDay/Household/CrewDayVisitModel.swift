@@ -248,7 +248,7 @@ final class CrewDayVisitModel {
             refused(error)
             problem = CrewDayErrors.message(error)
             await readAgain()
-            if visit?.status == "paid" { problem = nil }
+            if visit?.status == "paid" || problem?.isEmpty == true { problem = nil }
         }
     }
 
@@ -273,7 +273,7 @@ final class CrewDayVisitModel {
             stepped += 1
             took(booking, done: nil)
             problem = card.problem ?? words(of: came)
-        } else if card.problem != nil {
+        } else if card.lastError != nil || card.problem != nil {
             await readAgain()
             problem = card.problem
         }

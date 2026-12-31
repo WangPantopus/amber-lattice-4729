@@ -14,6 +14,8 @@ struct CrewDayNotStarted: Error {
 
     /// Another window has a tap of this visit on its way, or one whose end nobody knows.
     static let another = CrewDayNotStarted(words: "Another step for this visit is still being checked. Nothing was sent.")
+    /// Nothing is left to send: the server has heard it already. No fault, so nothing is said.
+    static let heard = CrewDayNotStarted(words: "")
     /// Something of the visit became another while the bank's page was open.
     static let overtaken = CrewDayNotStarted(words: "This visit changed meanwhile. The page shows how it stands.")
 }
@@ -98,7 +100,7 @@ extension CrewDayVisitModel {
         if !isRead, stands { throw CrewDayOpenEnd(text: nil) }
         guard isRead, mark.isMine, let visit, mark.isAbout(visit) else {
             // The server often hears of the bank's yes before this page is back. Then nothing waits, and the visit says so itself.
-            throw isRead && visit.map(CrewDayUnsure.asks) == false ? CrewDayNotStarted(words: "") : CrewDayNotStarted.overtaken
+            throw isRead && visit.map(CrewDayUnsure.asks) == false ? CrewDayNotStarted.heard : CrewDayNotStarted.overtaken
         }
         if stands { return check }
         guard card.bankSaidYes else { throw CrewDayNotStarted.overtaken }
