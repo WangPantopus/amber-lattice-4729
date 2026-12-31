@@ -184,15 +184,15 @@ fun CrewDaysTab(
                 CrewDayQuiet(GAP)
                 CreateButton(businessId, actions)
             }
-            val mayOffer = list.mayOffer()
-            Section("Streets that want a crew", list.requests) { request ->
+            // A street where enough homes said yes waits for this crew to open its day: it comes first.
+            Section("Streets that want a crew", list.requests.sortedByDescending { it.myOffer?.ready == true }) { request ->
                 AskingStreet(
                     request,
                     offer = {
                         MyOffer(
                             request,
                             busy,
-                            onOffer = { actions.onOffer(businessId, request.id) }.takeIf { mayOffer && request.canOffer },
+                            onOffer = { actions.onOffer(businessId, request.id) }.takeIf { list.mayOffer(request) },
                             onCalendar = { actions.onCalendar(businessId, it) },
                             onWithdraw = viewModel::withdrawOffer,
                         )
@@ -297,7 +297,7 @@ private fun CrewDayListDto.maySetUp(request: CrewDayRequestDto): Boolean =
     readiness.ready && request.myOffer?.can?.let { it.confirm || it.withdraw } != true
 
 /** The server takes an offer only from a crew whose documents were checked. */
-private fun CrewDayListDto.mayOffer(): Boolean = readiness.canOffer ?: (readiness.ready && readiness.documentsVerified != false)
+internal fun CrewDayListDto.mayOffer(): Boolean = readiness.canOffer ?: (readiness.ready && readiness.documentsVerified != false)
 
 @Composable
 private fun OffersWait(list: CrewDayListDto) {
@@ -343,9 +343,11 @@ private fun MyOffer(
         CrewDayStateCard(
             if (offer.can.confirm) "warn" else "info",
             offer.title ?: "Your offer for ${offer.dateText}",
-            offer.text,
+            offer.text.takeUnless { offer.waitsForHomes },
             deadline = if (offer.can.confirm) offer.confirmByText?.let { "Answer by $it" } else offer.expiresText,
         )
+        if (offer.waitsForHomes) WhatHomesSay(offer) { onCalendar(offer.id) }
+        offer.fitsText?.let { CrewDayQuiet(it) }
         if (offer.can.confirm) {
             CrewDayButton("Check your calendar", { onCalendar(offer.id) }, Modifier.testTag("crewDays.offer.calendar.${offer.id}"))
         }

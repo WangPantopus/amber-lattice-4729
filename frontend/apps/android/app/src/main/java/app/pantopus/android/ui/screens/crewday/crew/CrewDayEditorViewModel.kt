@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayJobDto
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
 import app.pantopus.android.data.api.models.crewday.CrewDayNextRouteDto
+import app.pantopus.android.data.api.models.crewday.CrewDayOfferDaysDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOptionDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPilotDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySameWork
@@ -256,6 +257,19 @@ class CrewDayEditorViewModel
         fun offerFor(hours: Int) {
             kept[OFFER_HOURS] = hours
         }
+
+        /** Where homes decide one by one an offer stands for days, so that each has time to look. Null: as long as is usual. */
+        val offerDays: StateFlow<Int?> = kept.getStateFlow<Int?>(OFFER_DAYS, null)
+
+        fun offerForDays(days: Int) {
+            kept[OFFER_DAYS] = days
+        }
+
+        /** For how long an offer may stand there; null where one home chooses for its street. */
+        fun offerDaysOf(ui: CrewDayEditorUi): CrewDayOfferDaysDto? =
+            ui.list.requests
+                .firstOrNull { offering && it.id == requestId && it.eachAnswers }
+                ?.let { it.pool?.days ?: CrewDayOfferDaysDto() }
 
         /** The day being changed: the one it was opened for, or the draft its first save made. */
         private var dayId: String? = arg(SAVED_KEY) ?: arg(CrewDayBoardViewModel.DAY_ID_KEY)
@@ -657,8 +671,9 @@ class CrewDayEditorViewModel
             say(missing(now, goesOut = true))
             if (_problem.value != null) return
             _busy.value = OFFER
+            val days = offerDaysOf(now)?.let { offerDays.value ?: it.usual }
             viewModelScope.launch {
-                when (val sent = repository.makeOffer(request, businessId, now.typedForm(), offerNote.value, offerHours.value)) {
+                when (val sent = repository.makeOffer(request, businessId, now.typedForm(), offerNote.value, offerHours.value, days)) {
                     is NetworkResult.Success -> _offered.emit(Unit)
                     is NetworkResult.Failure -> refused(sent.error)
                 }
@@ -757,6 +772,7 @@ class CrewDayEditorViewModel
             const val DAY_HOURS = 24
             private const val OFFER_NOTE = "crewDay.offerNote"
             private const val OFFER_HOURS = "crewDay.offerHours"
+            private const val OFFER_DAYS = "crewDay.offerDays"
             const val WORK = 1
             const val PRICES = 2
             const val LOOK = 3

@@ -1,5 +1,7 @@
 package app.pantopus.android.ui.screens.crewday.mine
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -11,6 +13,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayChecks
 import app.pantopus.android.ui.screens.crewday.CrewDayChoice
 import app.pantopus.android.ui.screens.crewday.CrewDayCrewLine
+import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
 import app.pantopus.android.ui.screens.crewday.CrewDayNamed
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
@@ -25,41 +28,89 @@ import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
+import app.pantopus.android.ui.theme.Spacing
 
 private val CrewDayCompareOfferDto.crewName: String get() = crew?.name ?: "this crew"
 
-/** One crew's offer, line by line in the same order as the next one's, so two can be compared. */
+/** One home chooses for its street. */
 @Composable
-internal fun OfferToCompare(
+internal fun OfferToChoose(
     offer: CrewDayCompareOfferDto,
     /** New paid visits aren't paused: only then can a crew be asked to confirm. */
     taking: Boolean,
     busy: String?,
     viewModel: CrewDayRequestViewModel,
     onChoose: () -> Unit,
+) = OfferToCompare(offer, each = false) {
+    offer.chooseText?.let { CrewDayQuiet(it) }
+    Answers(offer, taking, busy, viewModel, onChoose)
+}
+
+/** Which of the crew's listed prices is for a home like this one; null: the crew prices it in private. */
+private val CrewDayCompareOfferDto.myOption: String? get() = works?.optionLabel ?: priceForMe?.label
+
+/** The listed prices and extras. With its own visit there a home reads none: that one may cost more than the list says. */
+private fun CrewDayCompareOfferDto.listed(each: Boolean): List<CrewDayRowText> {
+    if (openDay?.bookingId != null) return emptyList()
+    // Where this home's own price stands above with its name, a list of only that one would say it twice.
+    val options = priceOptions.takeUnless { each && priceText != null && it.singleOrNull()?.label == myOption }.orEmpty()
+    return (options + addOns).map { CrewDayRowText(it.label, it.priceCents?.let(::crewDollars) ?: "Private quote") }
+}
+
+/** What it costs this home and why, in the server's words; the same before a yes and after it, so that nothing moves. */
+@Composable
+private fun MyPrice(offer: CrewDayCompareOfferDto) {
+    val price = offer.priceText?.takeIf { offer.openDay?.bookingId == null } ?: return
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+        CrewDayHeading(price)
+        offer.myOption?.let { CrewDayQuiet("For a home like yours: $it") }
+    }
+}
+
+/**
+ * One crew's offer, line by line in the same order as the next one's, so two can be compared; [answers] is what can be said to it.
+ * [each]: every home of the street answers for itself.
+ */
+@Composable
+internal fun OfferToCompare(
+    offer: CrewDayCompareOfferDto,
+    each: Boolean,
+    answers: @Composable () -> Unit,
 ) {
     CrewDayCard(modifier = Modifier.testTag("crewDays.offer.${offer.id}")) {
         offer.crew?.let { CrewDayCrewLine(it, onOpen = null) }
         CrewDayIconLine(PantopusIcon.CalendarDays, "${offer.dateText}, ${offer.windowText}")
+        if (each) MyPrice(offer)
+        val listed = offer.listed(each)
         CrewDayRows(
-            (offer.priceOptions + offer.addOns).map { CrewDayRowText(it.label, it.priceCents?.let(::crewDollars) ?: "Private quote") } +
+            listed +
                 listOfNotNull(
                     offer.needsText?.let { CrewDayRowText("Goes ahead", it) },
                     offer.rainDate?.let { CrewDayRowText("Rain date", it.dateText) },
-                    offer.expiresText?.let { CrewDayRowText("Offer ends", it.removePrefix("Offer ends ")) },
+                    // A day that opened stays open until its booking closes.
+                    offer.expiresText
+                        ?.takeIf { offer.openDay == null }
+                        ?.let { CrewDayRowText("Offer ends", it.removePrefix("Offer ends ")) },
                 ),
             lined = true,
         )
-        if (offer.taxIncluded) CrewDayQuiet("Tax included.")
+        if (offer.taxIncluded && listed.isNotEmpty()) CrewDayQuiet("Tax included.")
         CrewDayChecks(offer.included)
         if (offer.excluded.isNotEmpty()) CrewDayNamed("Not included", offer.excluded.sentences())
+        offer.prepNote?.takeIf(String::isNotBlank)?.let { CrewDayNamed("Before the visit", it) }
+        if (offer.outsideOnly) CrewDayQuiet("Outside only. You don't need to be home.")
         offer.note?.takeIf(String::isNotBlank)?.let {
             Text("“$it”", style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
         }
-        if (offer.fitsMyHome == false) CrewDayQuiet("Your home may need its own price from this crew.")
+        if (offer.fitsMyHome == false) {
+            if (each) {
+                CrewDayStateCard("neutral", "Your home is outside this day", "Its area or day doesn't fit what you said about your home.")
+            } else {
+                CrewDayQuiet("Your home may need its own price from this crew.")
+            }
+        }
         offer.recommendedText?.let { CrewDayIconLine(PantopusIcon.ThumbsUp, it, style = PantopusTextStyle.small) }
-        offer.chooseText?.let { CrewDayQuiet(it) }
-        Answers(offer, taking, busy, viewModel, onChoose)
+        answers()
     }
 }
 
