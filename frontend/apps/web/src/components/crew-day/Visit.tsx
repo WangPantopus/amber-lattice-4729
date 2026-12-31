@@ -124,7 +124,13 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     }
     let heard: Heard | null = null;
     if (tap.numbered) try { heard = await crewDays.settleTap(id, tap.id, who); } catch (error) { if (apiError(error).status !== 404) throw error; }
-    if (!heard) return { tap, heard: { ...await (tap.way === 'card-check' && pressed ? crewDays.checkCard(id, who) : crewDays.readVisit(id, who)), byPage: true } };
+    if (!heard) {
+      const read = await crewDays.readVisit(id, who);
+      if (tap.way !== 'card-check') return { tap, heard: { ...read, byPage: true } };
+      // The bank's word is told only for the very same card, sum and hold. Else it is over, and the page shows how the visit stands.
+      if (!tap.shown || cardOn(read.booking)?.shown !== tap.shown) return { tap: { ...tap, ended: true, numbered: false }, heard: { ...read, byPage: true } };
+      return { tap, heard: { ...(pressed ? await crewDays.checkCard(id, who, undefined, tap.shown) : read), byPage: true } };
+    }
     // After the bank's own page the word to us never arrived, and the visit still asks for the very same: the word goes once more, under a number of its own.
     const { booking } = heard;
     if (tap.way !== 'card-check' || heard.try?.outcome !== 'void' || !heard.try.again || !tap.shown || cardOn(booking)?.shown !== tap.shown || (booking.pay?.with !== 'pay' && !booking.actions.some((action) => ['fix_card', 'approve_extra'].includes(action.key)))) return { tap, heard };
