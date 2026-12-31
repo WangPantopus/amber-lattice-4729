@@ -14,7 +14,8 @@ const MINUTE = 60 * 1000;
 // After half an hour of silence staff are told; a run that tells them takes two minutes at most, and the next one comes ten later.
 const [SILENT_MS, TELLING_MS, LATE_MS] = [30 * MINUTE, 2 * MINUTE, 15 * MINUTE];
 
-/** The holds a visit still asks its bank about, the mark's own first: [{ invoice_id, since, cents, told_at, taken_cents }]. Each has its own word: what its bank said, and whether staff were told. */
+/** The holds a visit still asks its bank about, the mark's own first: [{ invoice_id, since, cents, told_at, taken_cents, told_cents }]. Each has its own word: what its bank
+ * said, whether staff were told of it (`told_at`), and of which sum (`told_cents`): that they heard of its silence says nothing about money that was taken since. */
 function remembered(proposal) {
   const { letting_go: mark, late_holds: late = [] } = proposal || {};
   if (!mark) return [...late];
@@ -22,7 +23,7 @@ function remembered(proposal) {
   return [own, ...also.map((id) => ({ invoice_id: id, since: mark.since, ...said[id] })), ...late];
 }
 const wordOf = (proposal, id) => remembered(proposal).find((one) => one.invoice_id === id) || { since: proposal.letting_go.since };
-/** The same `proposal`, with `word` { told_at, taken_cents } kept beside this very hold. */
+/** The same `proposal`, with `word` { told_at, taken_cents, told_cents } kept beside this very hold. */
 function withWord(proposal, id, word) {
   const { letting_go: mark, late_holds: late = [] } = proposal;
   if (mark.invoice_id === id) return { ...proposal, letting_go: { ...mark, ...word } };
@@ -36,6 +37,16 @@ function without(proposal, ended, { first = false } = {}) {
   const next = first && ended.has(rest.letting_go.invoice_id) && !rest.letting_go.also?.length && left.length ? left.shift() : null;
   if (!next && left.length === late.length) return proposal;
   return { ...rest, ...(next ? { letting_go: { ...next, lost: true } } : {}), ...(left.length ? { late_holds: left } : {}) };
+}
+
+/** What the bank has said it took, by the newest of these records; null when it never said so. It is on record before anybody is told of it and before the visit has it, so it holds from then on. */
+const takenBy = (records) => [...records].sort((x, y) => (x.created_at < y.created_at ? 1 : -1)).find((one) => one.data.taken_cents)?.data.taken_cents || null;
+/** The bills of which the bank has said that it took money, by their visit: Map(booking id => Set(invoice id)). */
+async function takenBills() {
+  const records = await clock.everyRow(() => supabaseAdmin.from('CrewDayEvent').select('id, booking_id, data').eq('kind', 'hold_unknown').not('data->>taken_cents', 'is', null), 'holds_taken');
+  const bills = new Map();
+  for (const one of records) bills.set(String(one.booking_id), (bills.get(String(one.booking_id)) || new Set()).add(one.data.invoice_id));
+  return bills;
 }
 
 /** The visits that aren't settled, each once: [{ booking, holds, since, told, overdue }]. `holds`: each that needs a word, { taken_cents, cents, told }. `overdue`: staff should have been told by now, and weren't. */
@@ -56,13 +67,16 @@ async function unsettled(now = Date.now()) {
     const asked = remembered(booking.proposal);
     // Only what was written about this very hold. After the work: those that the visit names.
     const each = asked.length ? asked.map((hold) => [hold, mine.filter((one) => one.data.invoice_id === hold.invoice_id)]) : [[{}, mine.filter((one) => names(booking, one))]];
-    const holds = each.map(([hold, about]) => {
-      const told = Boolean(hold.told_at) || about.some((one) => one.data.told_at);
-      const since = hold.since || about.map((one) => one.created_at).sort()[0];
+    const holds = each.map(([hold, all]) => {
+      const taken = takenBy(all) || hold.taken_cents || null;
+      // Once money was taken, only what was said of that sum counts as told.
+      const about = taken ? all.filter((one) => one.data.taken_cents === taken) : all;
+      const told = (taken ? hold.told_cents === taken : Boolean(hold.told_at)) || about.some((one) => one.data.told_at);
+      const since = hold.since || all.map((one) => one.created_at).sort()[0];
       // Nobody there is overdue at once. A server that stopped while it was telling has until the next run and some.
       const nobody = about.some((one) => one.data.nobody);
       const begun = about.length ? now - Math.min(...about.map((one) => Date.parse(one.created_at))) > TELLING_MS + LATE_MS : now - Date.parse(since) > SILENT_MS + LATE_MS;
-      return { cents: hold.cents ?? booking.price_cents, taken_cents: hold.taken_cents || Math.max(0, ...about.map((one) => one.data.taken_cents || 0)) || null, since, told, nobody, overdue: !told && (nobody || begun), known: told || about.length > 0 || begun };
+      return { cents: hold.cents ?? booking.price_cents, taken_cents: taken, since, told, nobody, overdue: !told && (nobody || begun), known: told || Boolean(taken) || about.length > 0 || begun };
     }).filter((one) => one.known);
     return { booking, holds, since: holds.map((one) => one.since).sort()[0], told: holds.every((one) => one.told), nobody: holds.some((one) => one.nobody), overdue: holds.some((one) => one.overdue) };
   }).filter((one) => one.holds.length);
@@ -82,4 +96,4 @@ function reason(list) {
   return n ? `Nobody on staff could be told about ${n === 1 ? 'a card hold' : `${n} card holds`} that ${n === 1 ? 'needs' : 'need'} a decision. ${late.some((one) => one.nobody) ? 'Give somebody a staff account.' : 'It is tried again every ten minutes.'}` : null;
 }
 
-module.exports = { SILENT_MS, TELLING_MS, remembered, wordOf, withWord, without, unsettled, line, reason };
+module.exports = { SILENT_MS, TELLING_MS, remembered, wordOf, withWord, without, takenBy, takenBills, unsettled, line, reason };

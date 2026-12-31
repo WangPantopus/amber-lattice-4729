@@ -96,9 +96,9 @@ async function taken() {
 async function promised() {
   const waiting = rules.COMMITTED.filter((status) => status !== 'paid');
   const columns = 'id, crew_day_id, status, price_cents, tax_cents, line_items, proposal, extra, hold_state, invoice_id, quote_accepted_at, hold_attempts, charge_attempts, day:crew_day_id(business_user_id)';
-  const [homes, { standing, captured }] = await Promise.all([clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(columns)
+  const [homes, { standing, captured }, bills] = await Promise.all([clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(columns)
     .or(`status.in.(${waiting.join(',')}),proposal->claim.not.is.null,proposal->walk_unsure.not.is.null,extra->claim.not.is.null,proposal->letting_go->lost.not.is.null,proposal->late_holds.not.is.null`), 'exposure_promised'),
-  require('./money').unsettledHolds()]);
+  require('./money').unsettledHolds(), require('./lostHolds').takenBills()]);
   const known = new Set(homes.map((b) => String(b.id)));
   const { data: rest, error } = await store.inParts([...standing.keys()].filter((id) => !known.has(id)), 100, (some) => supabaseAdmin.from('CrewDayBooking').select(columns).in('id', some));
   if (error) throw store.unavailable('exposure_standing', error);
@@ -131,8 +131,11 @@ async function promised() {
     // What nothing says counts beside it. Too much for a moment is right here; too little never is.
     const bill = (what, mark) => require('./money').billOf(b, what, mark);
     const said = committed && b.hold_state === 'placed' ? [b.invoice_id, bill('charge')] : committed ? [mark?.invoice_id, b.invoice_id, bill('hold'), bill('charge')] : claim ? [] : [mark?.invoice_id];
-    // Money that was taken for one is no hold any more: a visit to come counts beside it, until somebody has decided.
-    const taken = new Set(committed ? require('./lostHolds').remembered(b.proposal).filter((one) => one.taken_cents).map((one) => one.invoice_id) : []);
+    // Money that was taken for one is no hold any more: a visit to come counts beside it, until somebody has decided. From the moment its bank said so, which is on record before staff are told
+    // and before the visit has it. After the work it is what the work was for, unless the visit remembers it as lost.
+    const saidSo = bills.get(String(b.id)) || new Set();
+    const asked = committed ? require('./lostHolds').remembered(b.proposal) : [];
+    const taken = new Set([...asked.filter((one) => one.taken_cents || saidSo.has(one.invoice_id)).map((one) => one.invoice_id), ...(['done', 'payment_failed'].includes(b.status) ? [] : saidSo)]);
     const own = said.find((id) => id && !taken.has(id) && all.some((one) => one.invoice_id === id));
     // A visit to come counts with what it will hold; one that is over with what may still stand.
     if (home && own) { const line = lineFor(own); home.cents = committed ? Math.max(home.cents, line.cents) : line.cents; }
