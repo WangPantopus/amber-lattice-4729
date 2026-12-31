@@ -121,8 +121,11 @@ function heldLine(day, booking) {
   // Its bank is being asked at this moment: no word about what was before.
   if (require('./again').asking(booking)) return `Your card is being ${booking.hold_state === 'failed' ? 'changed' : 'checked'}. This takes a moment. You don't have to do anything.`;
   if (booking.hold_state === 'failed') {
-    return booking.hold_failure === require('./again').LOST ? `Your card needs attention. We couldn't keep the hold of ${sum} on ${label(booking)}. Nothing was charged. Confirm your card to keep your spot.`
-      : `Your card needs attention. The ${sum} hold didn't go through. Update your card to keep your spot. Nothing was charged.`;
+    const { LOST, CONFIRM } = require('./again');
+    const by = booking.hold_fix_by ? ` by ${rules.formatDeadline(booking.hold_fix_by, day.timezone)}` : '';
+    if (booking.hold_failure === CONFIRM) return `Please confirm your new card${by} to keep your spot. The earlier hold is gone, and nothing was charged.`;
+    return booking.hold_failure === LOST ? `Your card needs attention. We couldn't keep the hold of ${sum} on ${label(booking)}. Nothing was charged. Confirm your card${by} to keep your spot.`
+      : `Your card needs attention. The ${sum} hold didn't go through. Update your card${by} to keep your spot. Nothing was charged.`;
   }
   if (booking.proposal?.letting_go?.lost) return `We couldn't confirm the hold of ${sum} on ${label(booking)}, so we're asking your bank. You don't have to do anything yet.`;
   if (booking.hold_state === 'placed') return `${sum} is held on ${label(booking)}. Nothing is charged before the work is done. You don't have to do anything.`;

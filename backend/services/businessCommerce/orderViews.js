@@ -409,6 +409,21 @@ function canRefund(order, payment, perms, gift = null) {
 }
 
 /**
+ * What the ticket says of the shop's own register: that it has the order, why it doesn't, or, once the order ended without a pickup, that somebody has
+ * to cancel it there: Pantopus only ever makes orders there. `todo` is that sentence.
+ */
+function registerLine(order) {
+  if (!order.external_provider) return null;
+  const line = { provider: order.external_provider, external_order_id: order.external_order_id || null, error: order.external_sync_error || null };
+  if (![...RELEASED, 'no_show'].includes(order.status)) return line;
+  const label = order.external_provider === 'shopify' ? 'Shopify' : 'Square';
+  const maybe = !line.external_order_id && require('../posSync/orderPush').mayBeThere(line.error);
+  // Nobody enters an ended order by hand any more.
+  return { ...line, error: null, todo: line.external_order_id ? `Cancel ${order.order_number} in ${label} too, if nobody has yet.`
+    : maybe ? `Look for ${order.order_number} in ${label}. If it’s there, cancel it too.` : null };
+}
+
+/**
  * @param {{ order: object, items: object[], payment: object|null, customer: object, perms: object, payoutReady?: boolean }} parts
  *   `pickupPlace`: which location it is picked up at, for a business with several;
  *   `customer`: customerCard()'s answer; `perms`: { manage, refund, finance (finance.view), payouts (sets up the payout account) }; `timeZone`: the pickup location's
@@ -436,8 +451,7 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
     counter_paid_at: iso(order.counter_paid_at),
     no_show_available_at: order.payment_mode === 'pay_at_pickup' && order.status === 'ready' && !order.counter_paid_at && noShowFromMs(order) !== null
       ? new Date(noShowFromMs(order)).toISOString() : null,
-    external_sync: order.external_provider
-      ? { provider: order.external_provider, external_order_id: order.external_order_id || null, error: order.external_sync_error || null } : null,
+    external_sync: registerLine(order),
     // Setting up payouts is suggested only to whoever can do it.
     show_stripe_unlock_prompt: perms.payouts === true && order.payment_mode === 'pay_at_pickup' && order.status === 'completed' && !payoutReady,
   };

@@ -397,6 +397,34 @@ async function payoutHold(day, { on, next_review: next, at }) {
     body: on ? `Pantopus is looking at your Crew Days. What homes pay from now on waits, and we look again on ${rules.formatDay(next)}. What they paid before goes out as planned, unless a case is open. Questions? Write to us.`
       : 'We\'re done looking. What waited goes out next, or once its usual wait is over.' });
 }
+/**
+ * A business's own bank refused a payout (../../stripe/stripeWebhooks.js, handlePayout): once for each, only to who may see its money (`finance.view`). For businesses that were paid for a Crew
+ * Day. A payout can hold money from any of its work, so this names no Crew Day, no sum and no balance: it is read on lock screens and in mailboxes. The rest is on the page behind it.
+ * Throws where it can't be stored: then the bank's message is answered with an error and comes again.
+ */
+async function payoutRefused(businessId, payoutId) {
+  const { data, error } = await supabaseAdmin.from('Payment').select('id').eq('payee_id', businessId).not('metadata->>crew_day_booking_id', 'is', null).not('captured_at', 'is', null).limit(1);
+  if (error) throw store.unavailable('payout_refused_crew', error);
+  if (!data.length) return;
+  const people = [...new Set((await getTeamMembersWithPermissions(businessId, ['finance.view'])).map(String))];
+  if (!people.length) throw store.unavailable('payout_refused_people', new Error('nobody who may see its money could be read'));
+  const title = 'Your bank didn\'t accept a payout';
+  const body = 'Open Pantopus to see what to do.';
+  const link = `/app/businesses/${businessId}/dashboard?tab=payments`;
+  // The plain email: the one for Crew Days has their name over it.
+  const html = `<p>${title}. ${body}</p><p><a href="${rules.webUrl(link)}">Open Pantopus</a></p>`;
+  const text = `${title}. ${body} ${rules.webUrl(link)}`;
+  /* eslint-disable no-await-in-loop -- a few people */
+  for (const userId of people) {
+    const key = `payout-failed:${payoutId}:${userId}`;
+    await notificationService.createNotification({ userId, type: 'payout_failed', title, body, icon: '❌', link, metadata: { business_id: businessId, letter: 'due' }, context: 'personal', idempotencyKey: key, orThrow: true });
+    // The notice itself keeps whether its letter went, and one message alone can take it: so a message that comes again sends the letters still due, and none twice.
+    const taken = await supabaseAdmin.from('Notification').update({ metadata: { business_id: businessId, letter: 'sent' } }).eq('user_id', userId).eq('idempotency_key', key).eq('metadata->>letter', 'due').select('id');
+    if (taken.error) throw store.unavailable('payout_refused_letter', taken.error);
+    if (taken.data.length) queueEmail(async () => { for (const to of await addressesOf([userId])) await emailService.sendEmail({ to, subject: title, html, text }); });
+  }
+  /* eslint-enable no-await-in-loop */
+}
 /** Nothing was charged: the household approves the payment anew, and the crew reads that it waits. */
 async function paymentWaits(day, booking, gone) {
   const { title, body } = again.household(booking, await crewName(day), gone);
@@ -602,7 +630,7 @@ async function season(booking, { crew: by, day, stopToken }) {
   const name = by?.name || 'Your crew';
   const guest = !booking.household_user_id;
   const [body, button, link] = day ? [`${name} is back near you on ${rules.formatDay(day.service_date, { long: true })}. Check your price. Nothing is booked for you.`, 'Check my price', `/crew-day/${day.share_code}`]
-    : [`${name} has no Crew Day near you right now. ${guest ? '' : 'You can ask for one. '}Nothing is booked for you.`, guest ? 'How a Crew Day works' : 'Ask for a Crew Day', guest ? '/crew-day' : '/app/crew-days/ask'];
+    : [`${name} has no Crew Day near you with room for a new home right now. ${guest ? '' : 'You can ask for one. '}Nothing is booked for you.`, guest ? 'How a Crew Day works' : 'Ask for a Crew Day', guest ? '/crew-day' : '/app/crew-days/ask'];
   const letter = { subject: title, lead: body, fact: `${rules.SERVICES[booking.day.service]?.label || 'Crew Day'}, last done ${rules.formatDay(booking.service_date, { long: true })}`, button, link, why: 'You asked us to remind you.',
     stop: { label: 'Stop reminders', path: `/crew-day/visit/stop/${stopToken}`, post: `/api/crew-days/hear-again/stop/${stopToken}` } };
   // Only a clear yes counts: what the queue answers for a letter that failed is none.
@@ -716,6 +744,8 @@ async function offerForCrew(request, offer, what) {
     no_duty: [`${day} couldn't open`, `Pantopus had nobody on duty that day. It doesn't count against you. The homes near ${request.street_label} still look, and you can offer another day.`, true],
     unchosen: ['The homes changed their mind', `Your offer for ${day} near ${request.street_label} isn't chosen any more.`, false],
     asked_again: ['Are you still free?', `Your offer for ${day} near ${request.street_label} ended, and a home asks if you can still come. Send a fresh offer if you can.`, true],
+    other_chosen: [`Another crew was chosen near ${request.street_label}`, `Your offer for ${day} stays in case that day is called off. You can take it back.`, false],
+    other_opened: [`Another crew opened a day near ${request.street_label}`, `Your offer for ${day} stays in case that day is called off. You can take it back.`, false],
     ran_out: ['Time to confirm ran out', `The homes near ${request.street_label} can look at other offers now. You can offer another day.`, false],
   }[what];
   const to = await getTeamMembersWithPermissions(offer.business_user_id, ['profile.edit']).catch(() => []);
@@ -873,7 +903,7 @@ module.exports = {
   reservationAssigned, groupForCrew, otherDay, reservationVisit, reservationAgain, reservationEnded, reservationEnding,
   yesOpened, yesEnding, holdUnknown, dateWaits, settled, addressNote, linkForGuest, linkAgain, linkRenewed, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn,
   extraProposed, extraReminder, extraEnded, extraNoted, alarm, dutyWanted, dutyAsked, dutyStands, dutyOff, dutyCalledOff, dutyGone, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, homeJoined, walkUpJoined,
-  walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding,
+  walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, payoutRefused, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding,
   refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered,
   dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn,
   dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck,
