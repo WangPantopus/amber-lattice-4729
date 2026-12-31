@@ -23,6 +23,12 @@ const WORKED = ['done', 'payment_failed', 'paid', 'refunded'];
 const YES_AGAIN = 'The home has to confirm its card again before the crew comes.';
 
 const took = (p) => Boolean(p.captured_at) || TOOK.includes(p.payment_status);
+/** Money taken by this payment is no charge for the work: before the work is done, or, as long as our own record doesn't say it was taken, for a hold the visit remembers as lost or as its own no longer. */
+function astray(booking, payment) {
+  if (!WORKED.includes(booking.status)) return true;
+  const lost = [...(booking.late_holds || []).map((one) => one.invoice_id), ...(booking.letting_go?.lost ? [booking.letting_go.invoice_id, ...(booking.letting_go.also || [])] : [])];
+  return !took(payment) && lost.some((id) => String(id) === String(payment.metadata?.invoice_id || ''));
+}
 const whole = (cents) => Number.isInteger(cents) && cents >= 0;
 /**
  * Where one payment stands, in cents: { held, moving, taken, not_known }. `bank`: what the bank says of it (undefined when nobody asked it, null when it said
@@ -57,17 +63,17 @@ function of({ booking, date_text: date, holds, payments, claimed = false, now })
   const leaves = (payment) => toGo.has(billOf(payment)) && payment.payment_status !== 'authorization_failed' && (!ended(payment) || !payments.some((one) => one.payment !== payment && billOf(one.payment) === billOf(payment) && !ended(one.payment)));
   // What the bank told us at an earlier look, of each hold the visit still asks it about (./lostHolds.js): money it took, and our payment doesn't say it. Where the bank isn't asked now, that is
   // what stands: taken, and held no longer. Of several payments for one bill it is the one that isn't ended, and none where our own record has one of them as taken already.
-  const words = new Map(early ? require('./lostHolds').remembered({ letting_go: mark, late_holds: booking.late_holds || [] }).filter((one) => one.taken_cents).map((one) => [String(one.invoice_id), one]) : []);
+  const words = new Map(require('./lostHolds').remembered({ letting_go: early || mark?.lost ? mark : null, late_holds: booking.late_holds || [] }).filter((one) => one.taken_cents).map((one) => [String(one.invoice_id), one]));
   const tookOf = (id) => { const rows = payments.filter((one) => billOf(one.payment) === id); return rows.some((one) => took(one.payment)) ? null : (rows.find((one) => !ended(one.payment)) || rows[0])?.payment; };
   const toldOf = (payment) => (words.has(billOf(payment)) && tookOf(billOf(payment)) === payment ? { held: 0, moving: 0, not_known: 0, taken: words.get(billOf(payment)).taken_cents } : null);
   const all = payments.map(({ payment, bank }) => ({ payment, invoice: billOf(payment), asked: bank !== undefined, said: bank?.intent_status || (bank?.captured > 0 ? 'succeeded' : null), ...((bank === undefined && toldOf(payment)) || standOf(payment, bank, leaves(payment))) }));
   const more = (ref, extra = {}) => ({ ref, date: booking.service_date, ...extra });
 
-  // What was taken after the work is a charge like any other, and compared there.
-  const taken = early ? all.filter((one) => one.taken > 0) : [];
+  // What was taken after the work is a charge like any other, and compared there, but for a hold that was lost.
+  const taken = all.filter((one) => one.taken > 0 && astray(booking, one.payment));
   const taking = (cents, invoice, since, ref, payment) => {
     const which = toGo.has(invoice) || (mark?.also || []).some((id) => String(id) === invoice) ? ', of a hold that belongs to it no longer' : mark?.lost && String(mark.invoice_id) === invoice ? ', after its hold counted as lost' : '';
-    find.unexplained('taken_early', cents, since, `${m(cents)} was taken for the visit on ${date} before the work was done${which}. Nothing goes back by itself.`, more(ref, { payment_id: payment }));
+    find.unexplained('taken_early', cents, since, `${m(cents)} was taken for the visit on ${date}${early ? ' before the work was done' : ''}${which}. Nothing goes back by itself.`, more(ref, { payment_id: payment }));
   };
   const toldAt = (id) => words.get(id)?.told_at || words.get(id)?.since || null;
   for (const one of taken) taking(one.taken, one.invoice, one.payment.captured_at || toldAt(one.invoice), one.payment.id, one.payment.id);
@@ -91,7 +97,7 @@ function of({ booking, date_text: date, holds, payments, claimed = false, now })
     not_known_count: all.filter((one) => one.not_known > 0).length, taken_early: sum(taken, (one) => one.taken), taken_unrecorded: sum(taken.filter((one) => !took(one.payment)), (one) => one.taken) };
   // Everything that is on this home's cards and in no charge of ours: each payment once.
   sums.open = sums.held + sums.beside + sums.under_way + sums.not_known + sums.taken_unrecorded;
-  if (sums.open !== sum(all, (one) => one.held + one.moving + one.not_known + (early && !took(one.payment) ? one.taken : 0))) throw new Error('the holds of a visit do not add up');
+  if (sums.open !== sum(all, (one) => one.held + one.moving + one.not_known + (!took(one.payment) && astray(booking, one.payment) ? one.taken : 0))) throw new Error('the holds of a visit do not add up');
   if (claimed) return { found: find.found, sums };
 
   // Two authorizations for one hold: both can be taken, also where together they come to the right sum. Said once, with everything of theirs in it.
@@ -132,7 +138,7 @@ function of({ booking, date_text: date, holds, payments, claimed = false, now })
       : held ? `The bank still holds ${held === cents ? 'all' : m(held)} of it, and is asked to let it go.`
         : moving ? `At the bank ${moving === cents ? 'it' : `${m(moving)} of it`} is under way, neither held nor taken yet.`
           : unclear || !words.every(Boolean) || !words.length ? 'The bank hasn\'t said yet what became of it.'
-            : over ? 'The bank has let it go, and only our own record still has to be put right.' : 'The bank holds nothing of it now, but hasn\'t ended it yet.';
+            : over && words.includes('succeeded') ? 'The bank has taken it, and that stands among the charges.' : over ? 'The bank has let it go, and only our own record still has to be put right.' : 'The bank holds nothing of it now, but hasn\'t ended it yet.';
     find.unexplained('hold_late', cents, one.since, `A hold of ${m(cents)} belongs to the visit on ${date} no longer. ${says} No other card is asked before that.`, more(one.invoice_id, { late: find.old(one.since, DAY) }));
     handled.add(String(one.invoice_id));
   };
@@ -198,4 +204,4 @@ function markBank(seen, ours) {
   return seen.map((one) => (known.has(`${one.key}|${one.cents}`) ? one : { ...one, what: `bank_${one.what}`, key: one.key.replace(`:${one.what}`, `:bank_${one.what}`) }));
 }
 
-module.exports = { WORKED, KINDS, standOf, of, stray, together, markBank };
+module.exports = { WORKED, KINDS, astray, standOf, of, stray, together, markBank };

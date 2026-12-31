@@ -183,7 +183,7 @@ function onCards(mine, byIntent, now) {
     const hold = (ref, invoice, cents, expires) => ({ ref, invoice_id: invoice, cents, expires_at: expires, closed: mine.closed.has(String(invoice)) });
     const says = !BEFORE_PAID.includes(booking.status) ? [] : [...(booking.hold_state === 'placed' ? [hold(null, booking.invoice_id, base, booking.hold_expires_at)] : []), ...rules.extraHolds(booking).filter((h) => !h.paid).map((h) => hold(h.id, h.invoice_id, h.amount_cents, h.expires_at))];
     const payments = (paymentsOf.get(String(booking.id)) || []).map(at);
-    if (!holdCheck.WORKED.includes(booking.status)) payments.forEach(({ payment, bank }) => { if (bank?.captured > 0) taken.add(payment.stripe_payment_intent_id); });
+    payments.forEach(({ payment, bank }) => { if (bank?.captured > 0 && holdCheck.astray(booking, payment)) taken.add(payment.stripe_payment_intent_id); });
     return holdCheck.of({ booking: { ...booking, price_cents: base }, date_text: rules.formatDay(booking.service_date, { long: true }), holds: says, payments, now,
       claimed: [booking.hold_claimed_at, booking.charge_claimed_at].some((when) => Date.parse(when) > now - CLAIM_MS) });
   });
