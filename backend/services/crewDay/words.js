@@ -233,7 +233,7 @@ const reportState = (crewName, state) => state('waiting_report', 'info', `Waitin
 const stopSeen = (b) => rules.stopped(b) && !(b.proposal.stop.reason === 'wrong_home' && !b.started_at);
 const stopState = (b, crewName, state) => state('stopped', 'warn', b.started_at ? `${crewName} stopped before finishing` : `${crewName} can't start yet`,
   `${require('./stops').REASONS[b.proposal.stop.reason].home} ${b.started_at ? 'Nothing is charged until you agree on what was done.' : 'Nothing is charged. They can start later, or offer you another time.'}`, 'crew');
-const extraState = (b, state) => state('extra', 'warn', 'Extra work proposed', `${b.extra.description}, ${m(b.extra.amount_cents)} more${b.extra.minutes ? ` and about ${b.extra.minutes} more minutes` : ''}. Your original ${m(b.price_cents)} agreement stands unless you approve.`, 'you', rules.extraExpiresAt(b.extra), 'Answer by');
+const extraState = (b, state) => state('extra', 'warn', 'Extra work proposed', `${rules.inLine(b.extra.description)}, ${m(b.extra.amount_cents)} more${b.extra.minutes ? ` and about ${b.extra.minutes} more minutes` : ''}. Your original ${m(b.price_cents)} agreement stands unless you approve.`, 'you', rules.extraExpiresAt(b.extra), 'Answer by');
 /** A reported problem, for its household: whose move it is now. */
 function problemState(b, day, state, paused) {
   const said = problemWords(b, day, state, paused);
@@ -331,7 +331,7 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true } =
       if (b.missed_at) return state('needs_reply', b.cant_get_in_at ? 'Blocked' : 'Missed', 'warn', 'Offer a new time, or release this home.');
       if (b.proposal?.letting_go?.lost) return state('waiting', 'Card is being checked', 'warn', `${again.lookedInto(b) ? 'Pantopus is looking into it.' : 'We\'re asking its bank.'} Go on to the next home meanwhile.`);
       if (b.hold_state === 'failed') return state('waiting', 'Card needs attention', 'warn', `Off the route. Fixes its card by ${at(b.hold_fix_by)}`, b.hold_fix_by);
-      if (rules.extraOpen(b)) return state('ready', 'Deciding on extra', 'warn', `${b.extra.description}${money ? `, ${m(b.extra.amount_cents)}` : ''}. They have until ${rules.formatTime(rules.extraExpiresAt(b.extra), day.timezone)}.`, rules.extraExpiresAt(b.extra));
+      if (rules.extraOpen(b)) return state('ready', 'Deciding on extra', 'warn', `${rules.inLine(b.extra.description)}${money ? `, ${m(b.extra.amount_cents)}` : ''}. They have until ${rules.formatTime(rules.extraExpiresAt(b.extra), day.timezone)}.`, rules.extraExpiresAt(b.extra));
       if (rules.skipped(b)) return state('ready', 'Skipped for now', 'warn', 'At the end of today\'s route until there is a way in. The card hold stays.');
       if (!b.started_at && require('./late').live(b)) return state('waiting', `Asked about ${b.proposal.late_ask.offer?.early ? 'an earlier' : 'a later'} time`, 'warn', `Answers by ${at(b.proposal.late_ask.due_at)}`, b.proposal.late_ask.due_at);
       if (!b.started_at && b.proposal?.cant_reach) return state('needs_reply', 'Can\'t be reached today', 'warn', 'Offer another time. It stays as it is until it says yes.');
@@ -346,7 +346,7 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true } =
       if (rules.stopped(b)) return state('needs_reply', 'Stopped', 'warn', stoppedLine(b, canEdit));
       if (b.proposal?.letting_go?.lost) return state('waiting', 'Card is being checked', 'warn', `${again.lookedInto(b) ? 'Pantopus is looking into it.' : 'We\'re asking its bank.'} Go on to the next home meanwhile.`);
       if (b.hold_state === 'failed') return state('waiting', 'Card needs attention', 'warn', 'Off the route until it is fixed.', b.hold_fix_by);
-      if (rules.extraOpen(b)) return state('ready', 'Deciding on extra', 'warn', `${b.extra.description}${money ? `, ${m(b.extra.amount_cents)}` : ''}. They have until ${rules.formatTime(rules.extraExpiresAt(b.extra), day.timezone)}.`, rules.extraExpiresAt(b.extra));
+      if (rules.extraOpen(b)) return state('ready', 'Deciding on extra', 'warn', `${rules.inLine(b.extra.description)}${money ? `, ${m(b.extra.amount_cents)}` : ''}. They have until ${rules.formatTime(rules.extraExpiresAt(b.extra), day.timezone)}.`, rules.extraExpiresAt(b.extra));
       if (b.started_at) return state('ready', 'Working', 'good', null);
       if (rules.skipped(b)) return state('ready', 'Skipped for now', 'warn', 'At the end of today\'s route until there is a way in. The card hold stays.');
       if (!b.started_at && require('./late').live(b)) return state('waiting', `Asked about ${b.proposal.late_ask.offer?.early ? 'an earlier' : 'a later'} time`, 'warn', `Answers by ${at(b.proposal.late_ask.due_at)}`, b.proposal.late_ask.due_at);
@@ -359,7 +359,7 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true } =
       if (!again.chargesItself(b)) return state('reported', 'In review', 'info', 'Payment comes after the household has looked.');
       return state('reported', 'In review', 'info', `Charged ${at(b.charge_due_at)}, or sooner if they confirm.`, b.charge_due_at);
     case 'payment_failed': return state('reported', again.CREW.title, 'info', again.CREW.body);
-    case 'paid': return b.problem_status === 'open' ? crewProblem(b, day, state, 'Your payout for this home is on hold.', canEdit)
+    case 'paid': return b.problem_status === 'open' ? crewProblem(b, day, state, money ? 'Your payout for this home is on hold.' : 'The household has paid.', canEdit)
       : state('reported', b.refunded_cents ? 'Partly refunded' : 'Paid', 'good', null);
     case 'refunded': return state('reported', 'Refunded', 'neutral', null);
     case 'declined': return state('ended', 'You declined', 'neutral', null);
@@ -429,7 +429,7 @@ function cardChange(b) {
 }
 
 /** Where a whole day stands, for its crew. */
-function crewDay(day, rows) {
+function crewDay(day, rows, { onRoute = false } = {}) {
   const committed = rows.filter((b) => rules.COMMITTED.includes(b.status)).length;
   const at = (iso) => rules.formatDeadline(iso, day.timezone);
   const state = (key, label, tone, title, body) => ({ key, label, tone, title, body });
@@ -459,7 +459,7 @@ function crewDay(day, rows) {
   }
   if (!day.confirmed_at) {
     const more = Math.max(0, day.min_homes - committed);
-    if (pilot.takesNone(day) && more) return state('forming', 'Forming', 'warn', `${committed} of ${day.min_homes} homes committed`, `${pilot.TAKES_NONE} Go anyway at the same prices by ${at(day.decide_by)}, or it ends and nobody pays.`);
+    if (pilot.takesNone(day) && more) return state('forming', 'Forming', 'warn', `${committed} of ${day.min_homes} homes committed`, `It takes no new homes. Go anyway at the same prices by ${at(day.decide_by)}, or it ends and nobody pays.`);
     if (rules.byHeldCards(day)) {
       const held = rows.filter((b) => b.status === 'booked' && b.hold_state === 'placed').length;
       const near = rules.hoursUntil(day.service_date, day.window_start, day.timezone) <= rules.holdHours(day);
@@ -472,7 +472,7 @@ function crewDay(day, rows) {
   }
   if (day.status === 'in_progress') {
     const todo = rows.filter((b) => rules.ON_ROUTE.includes(b.status) && !b.missed_at).length;
-    if (todo) return state('in_progress', 'Under way', 'good', 'You\'re on the route', `${count(todo, 'home')} still to do.`);
+    if (todo) return state('in_progress', 'Under way', 'good', onRoute ? 'You\'re on the route' : 'The crew is on the route', `${count(todo, 'home')} still to do.`);
     return !rows.some(rules.workDone)
       ? state('wrapping_up', 'No homes left', 'neutral', 'No homes left on the route', 'Nobody on this day is left to visit, and nobody is charged for work that wasn\'t done.')
       : state('wrapping_up', 'Work done', 'good', 'Every home is reported done', rows.some((b) => b.status === 'done' && b.problem_status !== 'open')
@@ -480,7 +480,7 @@ function crewDay(day, rows) {
   }
   const left = require('./places').leftOf(day, committed);
   return state('open', 'Confirmed', 'good', committed ? `Confirmed with ${count(committed, 'home')}` : 'You\'re committed to this day',
-    pilot.takesNone(day) ? pilot.TAKES_NONE : left > 0 ? `${count(left, 'spot')} open. Every reservation stands, whoever else joins.` : 'The route is full. New homes join a waitlist.');
+    pilot.takesNone(day) ? 'It takes no new homes. Every reservation stands.' : left > 0 ? `${count(left, 'spot')} open. Every reservation stands, whoever else joins.` : 'The route is full. New homes join a waitlist.');
 }
 
 /** One line of the private thread, for things that aren't messages. Null: not shown in the conversation. `money` false: no amounts. */
