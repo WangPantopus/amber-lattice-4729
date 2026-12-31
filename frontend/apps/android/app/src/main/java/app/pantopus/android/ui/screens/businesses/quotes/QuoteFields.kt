@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -92,6 +94,97 @@ internal fun QuoteLineFields(
             price(Modifier.width(112.dp))
             onRemove?.let { RemoveButton(label = "Remove this line", tag = "quoteSheet.removeLine", onClick = it) }
         }
+    }
+}
+
+@Composable
+internal fun VisitFields(
+    terms: QuoteVisitTerms,
+    change: (QuoteVisitTerms?) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+        QuoteExtraField(removeLabel = "Remove visit terms", onRemove = { change(null) }) { fill ->
+            Text("Visit terms", modifier = fill, color = PantopusColors.appText, fontWeight = FontWeight.SemiBold)
+        }
+        Text(
+            "Price the first visit above, including any setup or deep clean. Leave out addresses and entry instructions.",
+            color = PantopusColors.appTextSecondary,
+            fontSize = 14.sp,
+        )
+        VisitField("What’s included each visit", "included", terms.included, "Rooms and work you can offer") {
+            change(terms.copy(included = it))
+        }
+        VisitField("What’s excluded", "excluded", terms.excluded, "Other rooms or tasks") { change(terms.copy(excluded = it)) }
+        VisitField("First visit setup", "setup", terms.setup, "Describe it or enter “None”") { change(terms.copy(setup = it)) }
+        VisitCadence(terms, change)
+        VisitField("Who will come, if known", "team", terms.team, "Same team or subject to availability") {
+            change(terms.copy(team = it))
+        }
+        VisitField("Moving, skipping or cancelling", "changes", terms.changes, "Notice and any fees") {
+            change(terms.copy(changes = it))
+        }
+    }
+}
+
+@Composable
+private fun VisitField(
+    label: String,
+    tag: String,
+    value: String,
+    hint: String,
+    onValueChange: (String) -> Unit,
+) {
+    PantopusTextField(
+        label = label,
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier.fillMaxWidth(),
+        fieldTestTag = "quoteSheet.visits.$tag",
+        placeholder = hint,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VisitCadence(
+    terms: QuoteVisitTerms,
+    change: (QuoteVisitTerms) -> Unit,
+) {
+    Text("Visits you offer", color = PantopusColors.appTextSecondary, fontSize = 13.sp)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        QuoteVisitTerms.Cadence.entries.forEach { cadence ->
+            QuoteChoiceChip(cadence.label, cadence == terms.cadence, "quoteSheet.visits.${cadence.name}") {
+                val total = if (cadence == QuoteVisitTerms.Cadence.Once) "" else terms.repeatTotal
+                change(terms.copy(cadence = cadence, repeatTotal = total))
+            }
+        }
+    }
+    if (terms.cadence != QuoteVisitTerms.Cadence.Once) {
+        PantopusTextField(
+            label = "Total per repeat visit, including tax",
+            value = terms.repeatTotal,
+            onValueChange = { change(terms.copy(repeatTotal = it)) },
+            placeholder = "Leave blank for a separate quote",
+            modifier = Modifier.fillMaxWidth(),
+            fieldTestTag = "quoteSheet.visits.repeatTotal",
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        )
+    }
+}
+
+@Composable
+internal fun VisitPreview(words: String) {
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("quoteSheet.visits.preview"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        Text("What the customer will see", color = PantopusColors.appText, fontWeight = FontWeight.SemiBold)
+        Text(words, color = PantopusColors.appText, fontSize = 14.sp)
+        Text("${words.length} of 1,000 characters", color = PantopusColors.appTextSecondary, fontSize = 13.sp)
     }
 }
 
