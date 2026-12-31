@@ -5,7 +5,8 @@
 //  Today's stops as far as a report needs them, kept on this phone for whoever works them: the app may be closed and opened
 //  again where there is no signal, and finished work can still be written down then, or work stopped. No address, no name and
 //  no price is in here; it lies beside the reports, goes with the account, and counts for its own day only. One read the
-//  evening before waits for its day.
+//  evening before waits for its day. Once a day has ended, only "Home A" and the kind of work as a code stay in the file, for a
+//  day more, so that a late report can be written: no words of the crew's and no number. Nothing here says whether work was done.
 //
 
 import SwiftUI
@@ -26,10 +27,14 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
     var mayStop: Bool?
     /// False where the page offered no report when it was read.
     var mayReport: Bool?
-    /// Skipped when the page was read: work done there after all is written down, and goes once there is a way in.
-    var isSkipped: Bool?
     /// The server's own times for this home, which count wherever this phone and its clock's zone are. Nil from an older server.
     var onDay: OnDay?
+    /// Skipped when the page was read: work done there after all is written down, and goes once there is a way in.
+    var isSkipped: Bool?
+    /// The kind of work by the server's key; the app has its own words for it.
+    var codes: [String]?
+    /// Its day has ended, and everything that isn't needed for a late report has gone from this phone.
+    var isPast: Bool?
 
     struct OnDay: Codable, Hashable {
         /// Midnight where the visit is, and the next one.
@@ -52,6 +57,15 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
             started = said.stop.map(\.key)
         }
 
+        /// Only until when a late report is taken: nothing can be stopped any more.
+        var afterwards: OnDay {
+            OnDay(from: from, until: until, isAhead: isAhead, report: report)
+        }
+
+        private init(from: Date, until: Date, isAhead: Bool, report: Bool) {
+            (self.from, self.until, self.isAhead, self.report, early, started) = (from, until, isAhead, report, [], [])
+        }
+
         var isNow: Bool {
             from <= Date() && Date() < until
         }
@@ -67,7 +81,7 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
     }
 
     var isLate: Bool {
-        onDay?.isLate == true
+        isPast == true || onDay?.isLate == true
     }
 
     /// On its day the server takes the report of a skipped home only after hearing of a way in. The day after it takes it as it is.
@@ -94,6 +108,33 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
             return onDay.report && (onDay.isLate || (onDay.isNow && (onDay.isAhead || mayReport != false || isSkipped == true)))
         }
         return mayReport != false && CrewDayKeptRoute.dates.contains(date)
+    }
+
+    /// What there is to tick: the work as it was agreed, and after its day the app's own words, or nothing.
+    @MainActor var ticks: [String] {
+        guard isLate else { return asked }
+        let known = CrewDayAskModel.services.filter { $0.key != "other" && codes?.contains($0.key) == true }
+        return known.map(\.label)
+    }
+
+    /// The same home once its day has ended. Without the server's own times the phone's calendar has to say so.
+    @MainActor
+    func kept(on date: String) -> CrewDayWork {
+        guard isLate || (onDay == nil && date < CrewDayKeptRoute.dates[0]) else { return self }
+        let name = label ?? "This stop"
+        // Without those times, whether a report was offered at all is still needed.
+        let mayReport = onDay == nil ? mayReport : nil
+        return CrewDayWork(
+            homeId: homeId,
+            dayId: dayId,
+            place: name,
+            asked: [],
+            label: name,
+            mayReport: mayReport,
+            onDay: onDay?.afterwards,
+            codes: codes,
+            isPast: true
+        )
     }
 
     var id: String {
@@ -124,6 +165,29 @@ struct CrewDayKeptRoute: Codable, Hashable {
         return kept.contains { $0.date == today } ? kept.filter { $0.date >= today } : kept
     }
 
+    /// What may lie on this phone now, whichever of it was read when.
+    @MainActor
+    static func kept(_ routes: [CrewDayKeptRoute]) -> [CrewDayKeptRoute] {
+        let kept = routes.filter { !$0.isOver }.map { route in
+            let stops = route.stops.map { $0.kept(on: route.date) }
+            let isPast = stops.allSatisfy { $0.isPast == true }
+            return CrewDayKeptRoute(
+                account: route.account,
+                dayId: route.dayId,
+                date: route.date,
+                stops: stops,
+                manager: isPast ? nil : route.manager
+            )
+        }
+        return kept.sorted { ($0.dayId, $0.date) < ($1.dayId, $1.date) }
+    }
+
+    /// When the next of these has to change: at the end of its day, and a day after it.
+    static func nextChange(of routes: [CrewDayKeptRoute]) -> Date? {
+        let ends = routes.flatMap(\.stops).compactMap { $0.onDay?.until }
+        return (ends + ends.map { $0.addingTimeInterval(24 * 60 * 60) }).filter { $0 > Date() }.min()
+    }
+
     /// Too old to be of any use: a day after its own has ended there.
     @MainActor var isOver: Bool {
         stops.allSatisfy { $0.onDay?.isOver ?? (date < (Self.dates.last ?? date)) }
@@ -150,8 +214,9 @@ struct CrewDayKeptRoute: Codable, Hashable {
                 isStarted: home.isStarted,
                 mayStop: home.offers("stop"),
                 mayReport: Self.canReport(home),
+                onDay: CrewDayWork.OnDay(home.onDay),
                 isSkipped: home.skipped,
-                onDay: CrewDayWork.OnDay(home.onDay)
+                codes: [day.offer.service]
             )
         }
     }
@@ -273,7 +338,7 @@ struct CrewDayUnreadPage<Value: Sendable & Equatable>: View {
                 + "device and is sent when you're online.")
             ForEach(stops) { work in
                 CrewDayRowButton(icon: .checkCircle, identifier: "crewDay.keptStop", onOpen: { onWrite(work) }, content: {
-                    Text(work.isLate ? "\(work.label ?? work.place), yesterday" : work.place).scaledFont(15.5, weight: .semibold)
+                    Text(work.isLate ? "\(work.place), yesterday" : work.place).scaledFont(15.5, weight: .semibold)
                         .foregroundStyle(Theme.Color.appText)
                     let isStarted = CrewDayReports.shared.report(of: work.homeId) != nil
                     if let words = isStarted ? "Report started. Open it to finish." : work.isLate ? "Send a late report" : work.details {

@@ -22,7 +22,7 @@ final class CrewDayReports {
     /// Everybody's on this phone.
     private var all: [CrewDayReport]
     /// Today's stops, for a report where the route itself can't be read.
-    private var routes: [CrewDayKeptRoute]
+    private(set) var routes: [CrewDayKeptRoute]
     /// The one on its way now.
     private(set) var sending: String?
     /// Sent since the app was opened: the page of the stop says so, and closes.
@@ -48,6 +48,8 @@ final class CrewDayReports {
     @ObservationIgnored private var tries = 0
     @ObservationIgnored private var again: Task<Void, Never>?
     @ObservationIgnored private var opening: (any NSObjectProtocol)?
+    /// Waits for the end of a day that is kept here.
+    @ObservationIgnored private var dayEnds: Task<Void, Never>?
     private static let month: TimeInterval = 30 * 24 * 60 * 60
 
     init() {
@@ -57,10 +59,14 @@ final class CrewDayReports {
         opening = NotificationCenter.default.addObserver(
             forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.sendWaiting() }
+            Task { @MainActor in
+                self?.tidy()
+                self?.sendWaiting()
+            }
         }
         stops.onArrived = { [weak self] in self?.sendReports() }
         watch()
+        tidy()
         settle()
     }
 
@@ -72,9 +78,10 @@ final class CrewDayReports {
         all += kept.filter { one in !all.contains { $0.homeId == one.homeId && $0.account == one.account } }
         stops.readAgain()
         routes += CrewDayReportFiles.routes().filter { one in !routes.contains { $0.dayId == one.dayId && $0.date == one.date } }
+        tidy()
     }
 
-    private var account: String? {
+    var account: String? {
         if case let .signedIn(user) = AuthManager.shared.state { return user.id }
         return nil
     }
@@ -242,6 +249,11 @@ final class CrewDayReports {
     private func send(_ given: CrewDayReport) async -> Bool {
         var report = given
         do {
+            // A late report: whether this home is still theirs is asked before a photo leaves the phone.
+            if isLate(given.homeId) { _ = try await APIClient.shared.request(
+                CrewDayCrewEndpoints.read(home: given.homeId),
+                as: CrewDayHomeAnswer.self
+            ) }
             for photo in given.photos where photo.path == nil {
                 guard let jpeg = try? Data(contentsOf: CrewDayReportFiles.photo(photo.id, of: report)) else {
                     return stop(&report, .needsYou, "One photo can't be read any more. Take it out and send the report again.")
@@ -400,37 +412,6 @@ extension CrewDayReports {
         return managers["\(account) \(dayId)"] ?? mine.first { $0.dayId == dayId }?.manager
     }
 
-    /// Reported, or stopped: nothing more is asked about it before its route is read again.
-    private func isBehind(_ homeId: String) -> Bool {
-        sent.contains(homeId) || stops.waits(homeId) || stops.taken[homeId] != nil
-    }
-
-    /// Today's homes that can be stopped where no page can be read, the ones where work has begun first. One whose finished
-    /// report still waits here is among them: damage is often found last, and its stop goes before the report.
-    func placesToStop(dayId: String? = nil) -> [CrewDayStopPlace] {
-        guard let account else { return [] }
-        let places = routes.filter { $0.account == account && $0.dayId == dayId ?? $0.dayId }.flatMap { route in
-            route.stops.filter { !isBehind($0.homeId) }.compactMap { CrewDayStopPlace($0, on: route.date) }
-        }
-        return places.filter(\.isStarted) + places.filter { !$0.isStarted }
-    }
-
-    /// Its report goes only once there is a way in.
-    func needsWayIn(_ homeId: String) -> Bool {
-        routes.contains { $0.account == account && $0.stops.contains { $0.homeId == homeId && $0.needsWayIn } }
-    }
-
-    /// The signed-in worker's stops of today that still need a report.
-    var workToday: [CrewDayWork] {
-        guard let account else { return [] }
-        let stops = routes.filter { $0.account == account }.flatMap { route in route.stops.filter { $0.canReport(on: route.date) } }
-        // One that is only started still has to be finished.
-        return stops.filter { stop in
-            let stage = report(of: stop.homeId)?.stage
-            return (stage == nil || stage == .draft) && !isBehind(stop.homeId)
-        }
-    }
-
     /// What was just read of a day, for later without signal. A day that isn't today's, or isn't theirs any more, leaves none.
     func keepRoute(of day: CrewDayDetailDTO) {
         guard let account else { return }
@@ -485,8 +466,27 @@ extension CrewDayReports {
         keepRoutes(routes.map { $0.account == account ? $0.after(homes) : $0 })
     }
 
+    /// What a day that has ended leaves here goes from the file at once, or as soon as the app runs again.
+    private func tidy() {
+        for route in routes where route.stops.allSatisfy(\.isLate) {
+            managers["\(route.account) \(route.dayId)"] = nil
+        }
+        keepRoutes(routes)
+    }
+
+    private func waitForDayEnd(of kept: [CrewDayKeptRoute]) {
+        dayEnds?.cancel()
+        dayEnds = CrewDayKeptRoute.nextChange(of: kept).map { end in
+            Task {
+                try? await Task.sleep(for: .seconds(max(1, end.timeIntervalSinceNow)))
+                if !Task.isCancelled { tidy() }
+            }
+        }
+    }
+
     private func keepRoutes(_ next: [CrewDayKeptRoute]) {
-        let next = next.filter { !$0.isOver }.sorted { ($0.dayId, $0.date) < ($1.dayId, $1.date) }
+        let next = CrewDayKeptRoute.kept(next)
+        waitForDayEnd(of: next)
         guard next != routes else { return }
         routes = next
         CrewDayReportFiles.write(next)

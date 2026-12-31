@@ -23,6 +23,8 @@ struct CrewDayFinishSheet: View {
     /// It was finished before: closing the form after a change finishes it again.
     @State private var wasFinished: Bool
     @State private var isUnfinished = false
+    /// What was ticked when this was opened.
+    private let begun: [String]
 
     init(
         work: CrewDayWork,
@@ -33,6 +35,7 @@ struct CrewDayFinishSheet: View {
         self.onUnfinished = onUnfinished
         self.onClose = onClose
         let started = CrewDayReports.shared.started(homeId: work.homeId, dayId: work.dayId, place: work.place)
+        begun = started?.done ?? []
         _report = State(initialValue: started)
         _wasFinished = State(initialValue: started.map { [.waiting, .needsYou].contains($0.stage) } ?? false)
         _tray = State(initialValue: Self.tray(of: started))
@@ -58,8 +61,9 @@ struct CrewDayFinishSheet: View {
         NetworkMonitor.shared.isOnline
     }
 
+    /// After its day a report that was begun keeps its own ticks: what the crew had agreed isn't on this phone any more.
     private var asked: [String] {
-        work.asked
+        work.isLate && !begun.isEmpty ? begun : work.ticks
     }
 
     var body: some View {
@@ -90,7 +94,7 @@ struct CrewDayFinishSheet: View {
                     .accessibilityIdentifier("crewDay.finish.unfinished")
             }
             CrewDayTextBox(
-                label: asked.isEmpty ? "What you did here" : "Note for the home",
+                label: !asked.isEmpty ? "Note for the home" : work.isLate ? "Say what you did" : "What you did here",
                 text: note,
                 placeholder: "Back left downspout was packed. It drains now.",
                 hint: "They see this with the photos.",
