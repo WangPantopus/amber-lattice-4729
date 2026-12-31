@@ -4,6 +4,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { ArrowRightLeft, Check, Clock, Handshake, TriangleAlert, Undo2, X, type LucideIcon } from 'lucide-react';
 import type { listings } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
 import ReviewModal from '@/app/(site)/(app)/app/marketplace/[id]/_components/ReviewModal';
@@ -28,11 +29,14 @@ export function cardTrade(trades: Trade[], listingId: string): Trade | null {
   return theirsToHear || last.status === 'completed' || (last.status === 'cancelled' && last.ended === 'called_off') ? last : null;
 }
 
-function Box({ title, line, tone = 'plain', children }: { title: string; line?: string; tone?: 'plain' | 'warn' | 'kept'; children?: React.ReactNode }) {
+function Box({ title, line, tone = 'plain', icon: Icon, children }: { title: string; line?: string; tone?: 'plain' | 'warn' | 'kept'; icon?: LucideIcon; children?: React.ReactNode }) {
   const look = tone === 'warn' ? 'border-amber-300 bg-amber-50' : tone === 'kept' ? 'border-primary-600 bg-app-surface' : 'border-app-border bg-app-surface';
   return (
     <section className={`mb-6 space-y-3 rounded-xl border p-4 ${look}`} aria-label={title} data-testid="trade.card">
-      <div><h2 className="break-words text-[18px] font-bold leading-6 text-app-text">{title}</h2>{line ? <p className="break-words text-[14px] leading-5 text-app-text-secondary">{line}</p> : null}</div>
+      <div className="flex items-start gap-3">
+        {Icon ? <span aria-hidden className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${tone === 'warn' ? 'bg-amber-100 text-amber-700' : 'bg-primary-50 text-primary-600'}`}><Icon className="h-5 w-5" /></span> : null}
+        <div className="min-w-0"><h2 className="break-words text-[18px] font-bold leading-6 text-app-text">{title}</h2>{line ? <p className="break-words text-[14px] leading-5 text-app-text-secondary">{line}</p> : null}</div>
+      </div>
       {children}
     </section>
   );
@@ -84,7 +88,7 @@ export default function TradeCard({ listingId, signedIn, onChanged }: { listingI
     const off = can('call_off') ? <button type="button" onClick={() => { if (askedMe && can('say_swapped')) setAsking({ kind: 'callOff', id: trade.id }); else void callOff(trade); }} disabled={waits} className={`w-full ${TEXT_BUTTON} !text-red-700`} data-testid="trade.callOff">Call off the trade</button> : null;
     const message = (filled: boolean) => (canReach(trade) ? <Link href={messagePath(trade)} className={`min-h-[48px] ${filled ? FILLED_BUTTON : QUIET_BUTTON}`} data-testid="trade.message">Message {first}</Link> : null);
     card = askedMe ? (
-      <Box tone="kept" title="Did you two swap?" line={`${first} says you did${saidDay ? ` · ${saidDay}` : ''}`}>
+      <Box tone="kept" icon={Handshake} title="Did you two swap?" line={`${first} says you did${saidDay ? ` · ${saidDay}` : ''}`}>
         <TradeSides trade={trade} />
         <p className="text-[14px] leading-5 text-app-text-secondary">Yes finishes the trade. Everything in it is marked sold, and it can’t be opened again.</p>
         {endDay ? <p className="text-[14px] leading-5 text-app-text-secondary" data-testid="trade.endsAt">If you don’t answer by {endDay}, it counts as swapped and everything in it is marked sold. There are no reviews then.</p> : null}
@@ -94,7 +98,7 @@ export default function TradeCard({ listingId, signedIn, onChanged }: { listingI
         <div className="flex [&>*]:flex-1">{message(false)}</div>
       </Box>
     ) : saidMe ? (
-      <Box title="You said that you swapped" line={`Waiting for ${first} to say so too${saidDay ? ` · ${saidDay}` : ''}`}>
+      <Box icon={Clock} title="You said that you swapped" line={`Waiting for ${first} to say so too${saidDay ? ` · ${saidDay}` : ''}`}>
         <TradeSides trade={trade} />
         <p className="text-[14px] leading-5 text-app-text-secondary">Everything here stays off sale and kept until then.</p>
         {endDay ? <p className="text-[14px] leading-5 text-app-text-secondary" data-testid="trade.endsAt">Without an answer by {endDay}, it counts as swapped and everything in it is marked sold. There are no reviews then.</p> : null}
@@ -103,7 +107,7 @@ export default function TradeCard({ listingId, signedIn, onChanged }: { listingI
         <div className="flex [&>*]:flex-1">{message(true)}</div>
       </Box>
     ) : (
-      <Box tone="kept" title={trade.side === 'proposer' ? `${first} said yes to your trade` : `You and ${first} have a trade`} line="Everything here is off sale and kept.">
+      <Box tone="kept" icon={Handshake} title={trade.side === 'proposer' ? `${first} said yes to your trade` : `You and ${first} have a trade`} line="Everything here is off sale and kept.">
         <TradeSides trade={trade} />
         <p className="text-[14px] leading-5 text-app-text-secondary">Next: agree in a message where and when to meet. A public place is a good idea.</p>
         <div className="flex flex-wrap gap-2 [&>*]:flex-1">
@@ -118,7 +122,7 @@ export default function TradeCard({ listingId, signedIn, onChanged }: { listingI
     const alone = endedAlone(trade);
     const day = dayOf(trade.completed_at ?? trade.responded_at ?? trade.created_at);
     card = (
-      <Box title={trade.reviewed_by_me ? `You traded this with ${first}` : 'This trade is done'} line={trade.reviewed_by_me || alone ? day : `You both said so · ${day}`}>
+      <Box icon={trade.reviewed_by_me ? ArrowRightLeft : Check} title={trade.reviewed_by_me ? `You traded this with ${first}` : 'This trade is done'} line={trade.reviewed_by_me || alone ? day : `You both said so · ${day}`}>
         <TradeSides trade={trade} done onPage={alone ? listingId : undefined} />
         {alone ? <p className="text-[14px] leading-5 text-app-text-secondary" data-testid="trade.endedAlone">{ENDED_ALONE}</p> : null}
         {alone && mineOf(trade).some((thing) => thing.id === listingId && thing.status === 'sold') ? <button type="button" onClick={() => { void putBack(trade, listingId); }} disabled={waits} className={`min-h-[48px] w-full ${QUIET_BUTTON}`} data-testid="trade.putBack">Put it back on sale</button> : null}
@@ -128,7 +132,7 @@ export default function TradeCard({ listingId, signedIn, onChanged }: { listingI
     );
   } else if (trade.status === 'proposed' && trade.side === 'owner') {
     card = (
-      <Box title={`${first} offers a trade`} line={`${offeredWords(trade)} for your ${titleOf(target)}`}>
+      <Box icon={ArrowRightLeft} title={`${first} offers a trade`} line={`${offeredWords(trade)} for your ${titleOf(target)}`}>
         <button type="button" onClick={() => setLook(trade.id)} className={`min-h-[48px] w-full ${FILLED_BUTTON}`} data-testid="trade.look">Look at it</button>
       </Box>
     );
@@ -137,22 +141,22 @@ export default function TradeCard({ listingId, signedIn, onChanged }: { listingI
     const short = !lost && trade.offered_listings.some((thing) => !thing.available);
     const back = can('take_back') ? <button type="button" onClick={() => { void takeBack(trade); }} disabled={waits} className={`min-h-[48px] w-full ${QUIET_BUTTON}`} data-testid="trade.takeBack">Take the offer back</button> : null;
     card = lost ? (
-      <Box tone="warn" title={`${titleOf(target)} ${target.status === 'sold' ? 'is sold' : 'isn’t on sale now'}`} line={`${first} can’t accept your offer now. If it comes back on sale, they could. ${still}`}>{back}</Box>
+      <Box tone="warn" icon={TriangleAlert} title={`${titleOf(target)} ${target.status === 'sold' ? 'is sold' : 'isn’t on sale now'}`} line={`${first} can’t accept your offer now. If it comes back on sale, they could. ${still}`}>{back}</Box>
     ) : short ? (
-      <Box tone="warn" title="Something you offered isn’t on sale" line={`${first} can’t accept this offer now.`}><TradeSides trade={trade} />{back}</Box>
+      <Box tone="warn" icon={TriangleAlert} title="Something you offered isn’t on sale" line={`${first} can’t accept this offer now.`}><TradeSides trade={trade} />{back}</Box>
     ) : (
-      <Box title="You offered a trade" line={`Waiting for ${first} · ${dayOf(trade.created_at)}`}><TradeSides trade={trade} />{back}</Box>
+      <Box icon={ArrowRightLeft} title="You offered a trade" line={`Waiting for ${first} · ${dayOf(trade.created_at)}`}><TradeSides trade={trade} />{back}</Box>
     );
   } else if (trade.status === 'declined') {
-    card = <Box title={`${first} said no to this trade`} line={still ? `${still} You can offer something else, or money.` : 'You can offer something else, or money.'} />;
+    card = <Box icon={X} title={`${first} said no to this trade`} line={still ? `${still} You can offer something else, or money.` : 'You can offer something else, or money.'} />;
   } else if (trade.ended === 'no_answer') {
-    card = <Box title="Your trade offer ended" line={`${first} didn’t answer within 7 days. ${still}`} />;
+    card = <Box icon={Clock} title="Your trade offer ended" line={`${first} didn’t answer within 7 days. ${still}`} />;
   } else {
     const sold = trade.side === 'proposer' && target.status === 'sold';
     const all = [target, ...trade.offered_listings].every((thing) => thing.available);
     card = sold
-      ? <Box title="This trade has ended" line={`${first} marked ${titleOf(target)} as sold.${given.length ? ` If you did swap, mark your ${listed(given)} as sold too.` : ''}`} />
-      : <Box title="This trade was called off" line={all ? 'Everything in it is on sale again.' : undefined} />;
+      ? <Box icon={Undo2} title="This trade has ended" line={`${first} marked ${titleOf(target)} as sold.${given.length ? ` If you did swap, mark your ${listed(given)} as sold too.` : ''}`} />
+      : <Box icon={Undo2} title="This trade was called off" line={all ? 'Everything in it is on sale again.' : undefined} />;
   }
   return <>{card}{sheet}</>;
 }

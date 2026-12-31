@@ -27,7 +27,7 @@ export function BothHave({ trade, headingId, busy, onYes, onNotYet }: { trade: T
         <li><span className="font-bold">You have</span> {mine}</li>
         <li><span className="font-bold">{first} has</span> {theirs}</li>
       </ul>
-      <p className="text-[14px] leading-5 text-app-text-secondary">{first} is asked too, and the trade is finished once you both say yes. Until then everything stays off sale and kept.</p>
+      <p className="text-[14px] leading-5 text-app-text-secondary">{first} is asked too, and the trade is finished once you both say yes. Until then everything stays off sale and kept. If {first} doesn’t answer within 7 days, it counts as swapped.</p>
       <button type="button" onClick={onYes} disabled={busy} className={`min-h-[48px] w-full ${FILLED_BUTTON}`} data-testid="trade.swap.yes">{busy ? 'Saving…' : 'Yes, we’ve swapped'}</button>
       <button type="button" onClick={onNotYet} disabled={busy} className={`min-h-[48px] w-full ${QUIET_BUTTON}`} data-testid="trade.swap.notYet">Not yet</button>
     </div>
