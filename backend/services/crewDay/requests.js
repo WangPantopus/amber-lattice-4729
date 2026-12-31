@@ -810,7 +810,7 @@ async function pages(list, userId) {
     const street = streets.get(id);
     const own_ = street.rows.filter((row) => String(row.user_id) === String(userId));
     const fit = (starter ? r.pilot?.fit : own_[0]?.fit) || null;
-    const shown = require('./beside').withPrices(r, offersOf.forHomes(r, street.offers, facts, { starter, rows: own_, everyone: street.rows, asked: again, untaxed, paid, starterKey: keys.get(id), busy: street.busy, pooled: pools.get(id) || null }), street.offers, fit);
+    const shown = await require('./reasons').withInsurance(require('./beside').withPrices(r, offersOf.forHomes(r, street.offers, facts, { starter, rows: own_, everyone: street.rows, asked: again, untaxed, paid, starterKey: keys.get(id), busy: street.busy, pooled: pools.get(id) || null }), street.offers, fit));
     const its = dayOf.get(String(r.fulfilled_by)) || null;
     const whole = card(r, facts.get(String(r.business_user_id)) || null, its, { ...street.story, again: street.lifted || street.story.again }, { apart: Boolean(its) && blocks.has(userId, its.business_user_id), offers: shown, homes: interest.homesOf([r], interest.seenRows(r, rows), keys).size, no: nos.has(id) ? offersOf.forHomesNo(nos.get(id), r, facts) : null });
     const point = starter || !own_[0] ? { latitude: r.center_latitude, longitude: r.center_longitude } : { latitude: own_[0].latitude, longitude: own_[0].longitude };
@@ -819,6 +819,9 @@ async function pages(list, userId) {
     whole.next_word = words.get(id) || null;
     if (pools.has(id)) Object.assign(whole, { pool: { text: pool().EACH_TEXT }, answer_note: shown.some((o) => o.can.works) && !shown.some((o) => o.open_day) ? 'Say which days work for you, as many as you like.' : whole.answer_note, steps: poolSteps(whole.steps, shown, pools.get(id).visits.size > 0) });
     whole.beside = require('./beside').of(r, shown, street.offers, fit);
+    // The home itself: the one the day was asked for, or this person's own among those that joined.
+    const reasons = require('./reasons').of(r, shown, street.offers, starter ? { months: r.request_months, fit, latitude: r.center_latitude, longitude: r.center_longitude } : own_[0] || null);
+    if (reasons) whole.fit_order = reasons;
     if (starter) return [id, whole];
     const { note: _note, neighbors: _neighbors, fit: _fit, ends_text: _ends, steps, can: _can, months: _months, months_text: _text, answer_note: answerNote, ...theirs } = whole;
     const months = own_[0]?.months || ['any'];
