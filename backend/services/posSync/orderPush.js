@@ -13,6 +13,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const connections = require('./connections');
+const registerPlace = require('./registerPlace');
 const { PosError, LABELS, clip } = require('./shared');
 
 const PUSH_TO = ['square', 'shopify'];
@@ -86,17 +87,17 @@ const noAnswer = (err) => err instanceof PosError && err.code === 'POS_UPSTREAM_
   && (['timeout', 'unreachable'].includes(err.details?.reason) || /^status 5\d\d$/.test(err.details?.reason || ''));
 
 /**
- * Hands the order over. Where the register keeps the same request to one order (Square, by its key), a lost answer is asked for once more. Else, and
- * when that doesn't help, `mayBeThere` is on the error.
+ * Hands the order over. Where the register keeps the same request to one order (Square, by its key), a lost answer is asked for once more, if the
+ * order still goes there (`stillFits`, read again: the first try can take a while). Else, and when that doesn't help, `mayBeThere` is on the error.
  */
-async function handOver(api, accessToken, row, ticket) {
+async function handOver(api, accessToken, row, ticket, stillFits) {
   try {
     return await api.pushOrder(accessToken, row, ticket);
   } catch (err) {
     if (!noAnswer(err)) throw err;
     if (api.pushesOnce) {
       try {
-        return await api.pushOrder(accessToken, row, ticket);
+        if (await stillFits()) return await api.pushOrder(accessToken, row, ticket);
       } catch (_) { /* still not known */ }
     }
     throw Object.assign(err, { mayBeThere: true });
@@ -123,7 +124,9 @@ async function pushAcceptedOrder(order) {
       .filter((row) => PUSH_TO.includes(row.provider) && row.status === 'active' && row.push_orders === true)
       .sort((a, b) => PUSH_TO.indexOf(a.provider) - PUSH_TO.indexOf(b.provider));
     const row = rows[0];
-    if (!row) return { pushed: false };
+    // A register at one of the business's places hears only of what is picked up there. Any other order stays here: it isn't sent to another
+    // register either, and nothing is wrong with it.
+    if (!row || !(await registerPlace.takes(row, order))) return { pushed: false };
     provider = row.provider;
     // eslint-disable-next-line global-require
     const posSync = require('./index');
@@ -131,7 +134,11 @@ async function pushAcceptedOrder(order) {
     if (!api.configured()) throw new PosError('POS_NOT_CONFIGURED', `${LABELS[provider]} isn't available here.`);
     if (provider === 'square' && !row.external_location_id) throw new PosError('POS_LOCATION_REQUIRED', 'Choose which Square location takes orders.');
     const accessToken = await posSync.tokenFor(row);
-    const sent = await handOver(api, accessToken, row, await ticketOf(order));
+    const ticket = await ticketOf(order);
+    // Once more, with nothing left to wait for: the shop may have closed that place, or given the register another one, since.
+    const stillFits = () => registerPlace.stillTakes(row, order);
+    if (!(await stillFits())) return { pushed: false };
+    const sent = await handOver(api, accessToken, row, ticket, stillFits);
     await note(order.id, { external_provider: provider, external_order_id: sent.external_order_id, external_sync_error: null });
     return { pushed: true, provider, external_order_id: sent.external_order_id };
   } catch (err) {

@@ -29,6 +29,10 @@ There is no switch: once merged and released it is available, and it does nothin
    one quote, for exactly the total it saw, and saves a card with consent.
 2. **A message never changes a price.** Every quote is kept as it was sent, with when it was accepted. Extra work is a
    proposal until the household approves the new total and its card covers it; the original agreement stands until then.
+   Its hold is one of its own and stays on the card it was approved with, also when the visit gets another card. While two cards
+   hold, the page names both with their sums, never one of them with the whole. Two holds are added up only where they are on the
+   very same card; one whose time is over, or whose end is missing, counts to no sum and is called uncertain, whichever of the two it is, and a card nobody can tell isn't named.
+   A yes to another date names every hold that goes for it, each with its card, and the one card that then holds the whole.
 3. **The card is held 24 to 48 hours before the visit** (at once for a nearer one) and charged when the household says it
    looks good, or 24 hours after the crew reports the work done with nothing wrong reported. A saved card is never called a
    payment. A new date or total places a new hold and lets the old one go.
@@ -99,10 +103,16 @@ There is no switch: once merged and released it is available, and it does nothin
    the visit has another card, attempt or sum by then, before a bank is asked.
    "Held" and "paid" are only said of a tap's own bill, never of one that another card has. And a charge begins only on the
    visit that was meant: its card, sum and bill, with no card, hold or charge begun since.
+   A yes to a date is such a tap too, picked or named by the crew, since it can hold the card at once. A visit moves and
+   gives up the hold of its old date in one write, so a server that stops in between leaves none behind.
 20. **Nobody works two routes at the same time.** Whoever is named on an open day can't be named on another open day of the same crew
     over the same hours, or where a home of either day moved. Asked when a day opens, when people are added to an open one and when
     homes are offered other dates; the crew reads who it is and which other day. A day that names nobody goes by the crew's
     calendar alone (`backend/services/crewDay/oneRoute.js`).
+21. **No paid day beyond the crew's insurance.** The state's own record is asked, anew and for the very date, before a day opens
+    (whoever opens it), before a new day is saved as open, before a crew's yes to an offer and before homes are offered another
+    date. No, too old or can't be read are the same: that step doesn't happen, and everything that was set up stays. The crew and
+    staff read what to do; a home never reads that it was about insurance (`backend/services/crewDay/insured.js`).
 22. **A phone without a signal knows a stop, never a home.** A worker's list of coming stops (`GET /business/:id/my-stops`) has a place on the
     route, the kind of work in codes, its hours and what can stop it: from 5 PM the evening before, only for the route that worker is
     on, and nothing of whose home it is or where. Reading it hands nothing over and marks nothing as read. Before a kept report goes

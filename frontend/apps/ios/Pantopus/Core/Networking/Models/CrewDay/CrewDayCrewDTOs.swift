@@ -49,23 +49,6 @@ struct CrewDayCardDTO: Decodable, Hashable, Identifiable {
 
 /// `GET /business/:id`: a crew's days, what needs it, and whether it can open one.
 struct CrewDayListDTO: Decodable, Hashable {
-    struct Readiness: Decodable, Hashable {
-        @Kept var ready: Bool
-        /// `publish_page`, `set_up_payouts`.
-        @Kept var missing: [String]
-        @KeptPart var documentsVerified: Bool?
-        /// Whether this crew may send offers, and what is still missing for it.
-        @KeptPart var canOffer: Bool?
-        @KeptPart var offerText: String?
-
-        private enum CodingKeys: String, CodingKey {
-            case ready, missing
-            case canOffer = "can_offer"
-            case offerText = "offer_text"
-            case documentsVerified = "documents_verified"
-        }
-    }
-
     struct Street: Decodable, Hashable, Identifiable {
         @Kept var id: String
         @Kept var service: String
@@ -233,6 +216,9 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     /// What the household pays after refunds: the most a lower price can be.
     @KeptPart var paysNowCents: Int?
     @KeptList var extras: [CrewDayTakenExtraDTO]
+    @KeptPart var onDay: CrewDayOnDayDTO?
+    /// Nobody could get in, and the crew went on. Last on the route, until there is a way in.
+    @Kept var skipped: Bool
     /// Only on the home's own page.
     @KeptPart var managerPhone: CrewDayPhoneDTO?
 
@@ -262,7 +248,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, label, status, state, actions, details, note, scope, unread, address, problem, extra, stop, extras, fee, minutes
+        case id, label, status, state, actions, details, note, scope, unread, address, problem, extra, stop, extras, fee, minutes, skipped
         case aboutText = "about_text"
         case addressShared = "address_shared"
         case seesMoney = "sees_money"
@@ -276,6 +262,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
         case timeText = "time_text"
         case agreedUntilText = "agreed_until_text"
         case paysNowCents = "pays_now_cents"
+        case onDay = "on_day"
         case managerPhone = "manager_phone"
         case priceCents = "price_cents"
         case serviceDate = "service_date"

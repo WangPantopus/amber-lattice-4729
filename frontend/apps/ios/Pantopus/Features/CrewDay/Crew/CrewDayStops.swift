@@ -72,6 +72,7 @@ struct CrewDayStopPlace: Hashable, Identifiable {
     /// As it is shown while choosing. An address only on a page that shows it.
     let name: String
     let isStarted: Bool
+    let reasons: [CrewDayStopReason]
     private let details: String?
 
     /// What tells it from the others where no address may be shown.
@@ -90,10 +91,14 @@ struct CrewDayStopPlace: Hashable, Identifiable {
         label = home.label
         name = home.shownName
         isStarted = home.isStarted
+        reasons = CrewDayStopReason.allCases.filter { $0.isEarly || home.isStarted }
         details = home.details
     }
 
-    init(_ work: CrewDayWork) {
+    @MainActor
+    init?(_ work: CrewDayWork, on date: String) {
+        reasons = work.reasons(on: date)
+        guard !reasons.isEmpty else { return nil }
         homeId = work.homeId
         dayId = work.dayId
         label = work.label ?? work.place
@@ -118,6 +123,8 @@ final class CrewDayStops {
     @ObservationIgnored private let background = CrewDayBackgroundTime("Crew Day stop")
     /// The server has one: what waited behind it can go.
     @ObservationIgnored var onArrived: (@MainActor () -> Void)?
+    /// The server says that this home isn't theirs any more.
+    @ObservationIgnored var onLost: (@MainActor (String) -> Void)?
     /// As long as a report is kept.
     private static let month: TimeInterval = 30 * 24 * 60 * 60
 
@@ -241,6 +248,10 @@ final class CrewDayStops {
             return true
         } catch {
             guard Self.isFinal(error) else { return false }
+            switch error as? APIError {
+            case .forbidden, .notFound: onLost?(stop.homeId)
+            default: break
+            }
             if var now = all.first(where: { $0.homeId == stop.homeId && $0.account == stop.account }) {
                 now.said = CrewDayErrors.message(error)
                 keep(now)
