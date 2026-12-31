@@ -24,7 +24,7 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
     var label: String?
     var isStarted: Bool?
     var mayStop: Bool?
-    /// False for a home that was skipped: it can be stopped, and there is nothing to report.
+    /// False for a home that was skipped: on its day it can be stopped, and there is nothing to report.
     var mayReport: Bool?
     /// The server's own times for this home, which count wherever this phone and its clock's zone are. Nil from an older server.
     var onDay: OnDay?
@@ -83,7 +83,10 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
     /// Also a little after its day: a report finished late in the evening may still be written after midnight.
     @MainActor
     func canReport(on date: String) -> Bool {
-        if let onDay { return onDay.report && (onDay.isNow || onDay.isLate) && (onDay.isAhead || mayReport != false) }
+        if let onDay {
+            // The day after, the server takes the report of a skipped home too; on the day it wants to hear of a way in first.
+            return onDay.report && (onDay.isLate || (onDay.isNow && (onDay.isAhead || mayReport != false)))
+        }
         return mayReport != false && CrewDayKeptRoute.dates.contains(date)
     }
 
