@@ -13,7 +13,7 @@ const FIRST = 5;
 const AT_ONCE = 4;
 const MOST = 100_000;
 
-const isOld = (item: ItemRow) => item.old_count?.by_hand === true && item.status === 'active' && item.is_orderable === true && Number.isSafeInteger(item.stock_quantity);
+const isAsked = (item: ItemRow, undatedToo: boolean) => (item.old_count?.by_hand === true || (undatedToo && item.count_undated === true)) && item.status === 'active' && item.is_orderable === true && Number.isSafeInteger(item.stock_quantity);
 
 /** "December 19", with the year where it is another one. */
 const dayText = (at: string) => {
@@ -22,7 +22,7 @@ const dayText = (at: string) => {
 };
 
 /**
- * What was counted by hand over a week ago: "Still right", or the number there is now. Nothing where every count is fresh. A register's count isn't here:
+ * What was counted by hand over a week ago, and at a shop that accepts by itself what nobody has dated: "Still right", or the number there is now. Nothing where every count is fresh. A register's count isn't here:
  * that one is the register's to renew.
  */
 export default function OldCounts({ businessId, items, waits }: {
@@ -35,7 +35,8 @@ export default function OldCounts({ businessId, items, waits }: {
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState<Set<string>>(new Set());
   const [all, setAll] = useState(false);
-  const old = items.filter(isOld);
+  const old = items.filter((item) => isAsked(item, waits));
+  const undated = old.some((item) => item.count_undated);
   if (!old.length) return null;
 
   const numberOf = (item: ItemRow) => {
@@ -51,7 +52,7 @@ export default function OldCounts({ businessId, items, waits }: {
     try {
       const { item: saved } = await api.storefrontOrders.setItemStock(businessId, item.id, { in_stock: count > 0, stock_quantity: count, seen_quantity: item.stock_quantity as number });
       queryClient.setQueryData<CatalogItem[]>(catalogKey(businessId), (now) => now?.map((row) => (row.id === item.id
-        ? { ...row, in_stock: saved.in_stock, track_inventory: saved.track_inventory, stock_quantity: saved.stock_quantity, old_count: undefined } as ItemRow : row)));
+        ? { ...row, in_stock: saved.in_stock, track_inventory: saved.track_inventory, stock_quantity: saved.stock_quantity, old_count: undefined, count_undated: undefined } as ItemRow : row)));
       setTyped(({ [item.id]: _gone, ...rest }) => rest);
       if (!quiet) toast.success(count === 0 ? `${item.name} is marked sold out.` : count === item.stock_quantity ? `${item.name}: ${count}, still right.` : `${item.name}: ${count} now.`);
       return true;
@@ -83,7 +84,7 @@ export default function OldCounts({ businessId, items, waits }: {
     <section className="rounded-xl border border-violet-200 bg-violet-50 p-4" aria-labelledby="old-counts" data-testid="old-counts">
       <h3 id="old-counts" className="text-sm font-semibold text-app">Do you still have these?</h3>
       <p className="mt-0.5 max-w-2xl text-sm text-app-secondary">
-        {old.length === 1 ? 'One count is' : `${old.length} counts are`} over a week old. Until you answer, customers read that {old.length === 1 ? 'it' : 'they'} may have run out{waits ? ', and those orders wait for your yes instead of being accepted right away' : ''}.
+        {old.length === 1 ? 'One count is' : `${old.length} counts are`} {undated ? 'old, or nobody has said when it was made' : 'over a week old'}. {waits ? 'Until you answer, orders for them wait for your yes instead of being accepted right away.' : `Until you answer, customers read that ${old.length === 1 ? 'it' : 'they'} may have run out.`}
       </p>
       <ul className="mt-2 divide-y divide-violet-200">
         {shown.map((item) => {
@@ -94,7 +95,7 @@ export default function OldCounts({ businessId, items, waits }: {
             <li key={item.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5" data-testid={`old-count-${item.id}`}>
               <div className="min-w-0 flex-1 basis-40">
                 <p className="truncate text-sm font-semibold text-app">{item.name}</p>
-                <p className="text-xs text-app-secondary">{item.stock_quantity} left{at ? ` · counted ${dayText(at)}` : ''}</p>
+                <p className="text-xs text-app-secondary">{item.stock_quantity} left{item.count_undated ? ' · not confirmed yet' : at ? ` · counted ${dayText(at)}` : ''}</p>
               </div>
               <form className="flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); if (count !== null) void keep(item, count); }}>
                 <input type="number" inputMode="numeric" min={0} max={MOST} step={1} aria-label={`How many of ${item.name} you have`} value={typed[item.id] ?? String(item.stock_quantity)}

@@ -3020,6 +3020,9 @@ router.post('/:businessId/catalog/items', verifyToken, validate(createCatalogIte
     const fields = { ...sent, ...storefrontPage.itemWrites(sent) };
     // A batch is offered by its own route alone (services/businessCommerce/batch.js).
     if (sent.details) [{ details: fields.details }] = await itemBatch.keepOwn(businessId, [{ details: sent.details }]);
+    // Counted now, where a number came with it.
+    const counted = storefrontPage.countTime({}, fields);
+    if (counted) fields.details = { ...fields.details, ...counted };
     // A new item goes last. The phones don't say where, and the column's own 0 put it among the first.
     if (fields.sort_order === undefined) fields.sort_order = await catalogItems.nextPlace(businessId);
     let created;
