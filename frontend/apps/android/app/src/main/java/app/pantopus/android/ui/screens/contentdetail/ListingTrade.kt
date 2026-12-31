@@ -85,6 +85,11 @@ internal class ListingTrade(
         if (trade == null) otherwise() else asked.value = TradeQuestion.Swapped(trade)
     }
 
+    /** "Make offer" opens on money, also after a look at "A trade" the last time. */
+    fun startWithMoney() {
+        way.value = OFFER_MONEY
+    }
+
     /** Under the item's pills: what its seller would like, the reader's trade, and "Offer a trade" where needed. */
     @Composable
     fun AfterHero() {

@@ -206,6 +206,7 @@ fun ListingDetailScreen(
                     showMyOffer = { myOfferSheetVisible = true },
                     showOfferSheet = {
                         offerError = null
+                        trade.startWithMoney()
                         sheetVisible = true
                     },
                 )
