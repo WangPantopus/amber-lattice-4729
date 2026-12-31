@@ -824,6 +824,7 @@ data class CrewDayDamageBody(
 )
 
 /** [notTaxed]: said while opening a day somebody else prepared. */
+
 /** [homes] counts only the homes a crew can count on: not one whose card was refused, which [fixingText] names. */
 @JsonClass(generateAdapter = true)
 data class CrewDayConfirmWithDto(
