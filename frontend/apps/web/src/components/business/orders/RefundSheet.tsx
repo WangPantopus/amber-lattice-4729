@@ -34,7 +34,10 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
   /** Nothing more is done from this sheet. */
   const [over, setOver] = useState(false);
   const cents = part ? parseDollars(amount) : null;
-  const ok = !part || (cents !== null && cents >= 50 && cents <= order.total_cents);
+  /** The most a new refund can be. One that was sent already keeps its own amount: it is sent again as it was. */
+  const most = Math.max(0, order.total_cents - (order.refunded_cents ?? 0));
+  const tooMuch = part && cents !== null && cents > most;
+  const ok = !part || (cents !== null && cents >= 50 && !tooMuch);
   const before = (order.refunded_cents ?? 0) > 0;
   /** Asked only of a refund that brings back all there is. */
   const reward = order.reward_back && (!part || (cents !== null && cents >= order.reward_back.all_back_cents)) ? order.reward_back : null;
@@ -167,8 +170,9 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
         {!part && order.refund_ask?.refund_note && <p className="text-sm font-semibold text-app-text" data-testid="refund-ends-order">{order.refund_ask.refund_note}</p>}
         {part && (
           <div>
-            <label htmlFor="order-refund" className="mb-1 block text-xs text-app-text-secondary">Amount. A tip stays with the business.</label>
-            <input id="order-refund" inputMode="decimal" placeholder="$0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm" />
+            <label htmlFor="order-refund" className="mb-1 block text-xs text-app-text-secondary">Amount, up to {formatCents(most)}. A tip stays with the business.</label>
+            <input id="order-refund" inputMode="decimal" placeholder="$0.00" value={amount} onChange={(e) => setAmount(e.target.value)} aria-invalid={tooMuch || undefined} aria-describedby={tooMuch ? 'order-refund-most' : undefined} className="h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm" />
+            {tooMuch && <p id="order-refund-most" role="alert" className="mt-1 text-sm text-red-600" data-testid="refund-too-much">Only {formatCents(most)} is left to refund.</p>}
           </div>
         )}
         {reward && (
