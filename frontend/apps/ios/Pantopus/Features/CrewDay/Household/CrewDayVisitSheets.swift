@@ -191,36 +191,6 @@ private struct CrewDayReserveButton: View {
     }
 }
 
-/// Another card, tried at once for whatever the last one failed.
-private struct CrewDayCardSheet: View {
-    let visit: CrewDayVisitDTO
-    let model: CrewDayVisitModel
-
-    private var isDue: Bool {
-        visit.status == "payment_failed"
-    }
-
-    private var total: String? {
-        // What is due where a payment waits: extras that are paid already aren't in it.
-        (visit.pay?.totalCents ?? visit.agreement?.totalCents ?? visit.quote?.totalCents).map(CrewDayMoney.text)
-    }
-
-    var body: some View {
-        CrewDaySheet(
-            title: isDue ? "Pay with another card" : visit.isAskingCard ? "Try another card" : "Update your card",
-            line: visit.agreement?.cardChangeText,
-            isBusy: model.card.isWorking,
-            onClose: model.close
-        ) {
-            CrewDayProblemNote(text: model.card.problem)
-            PrimaryButton(title: isDue ? "Pay \(total ?? "")" : "Choose a card", isLoading: model.card.isWorking) {
-                await model.changeCard()
-            }
-            .accessibilityIdentifier("crewDay.card.choose")
-        }
-    }
-}
-
 private struct CrewDayDetailsSheet: View {
     let visit: CrewDayVisitDTO
     let model: CrewDayVisitModel
@@ -392,7 +362,7 @@ private struct CrewDayReportSheet: View {
         CrewDaySheet(
             title: isStopped ? "Add a note or photo" : adds ? "Add to your report" : "What's wrong?",
             line: line,
-            holdsWork: !words.isEmpty || !tray.photos.isEmpty,
+            holdsWork: !words.isEmpty || !tray.isEmpty,
             isBusy: model.busy != nil,
             detents: [.large],
             onClose: model.close

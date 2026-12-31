@@ -34,6 +34,8 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { clip } = require('./shared');
+const { keepSoldOut } = require('../businessCommerce/storefront');
+const { saveRegisterOptions } = require('../businessCommerce/itemSaves');
 const { syncServiceBookings } = require('../scheduling/serviceBooking');
 const { batchOf } = require('../businessCommerce/batch');
 
@@ -191,7 +193,14 @@ async function writeCount(itemId, { counted, inStock, now, extra = {} }) {
     if (!row) return false;
     const left = Math.max(0, counted - ((await heldPieces([itemId])).get(itemId) || 0));
     const next = { track_inventory: true, stock_quantity: left, in_stock: inStock && left > 0 };
-    if (Object.keys(next).every((key) => row[key] === next[key])) return false;
+    if (Object.keys(next).every((key) => row[key] === next[key])) {
+      // The same count, said again now.
+      if (extra.last_synced_at) {
+        const { error: stampError } = await supabaseAdmin.from('BusinessCatalogItem').update({ last_synced_at: extra.last_synced_at }).eq('id', itemId);
+        if (stampError) throw new Error(stampError.message);
+      }
+      return false;
+    }
     const { data: saved, error: writeError } = await supabaseAdmin.from('BusinessCatalogItem').update({ ...next, ...extra, updated_at: now })
       .eq('id', itemId).eq('updated_at', row.updated_at).select('id');
     if (writeError) throw new Error(writeError.message);
@@ -394,7 +403,6 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
       if (row.price_cents !== item.price_cents) change.price_cents = item.price_cents;
       // The provider's price is one amount: a range from before it was connected goes.
       if (row.price_max_cents != null) change.price_max_cents = null;
-      if (knows.modifiers && !same(row.modifiers, item.modifiers)) change.modifiers = item.modifiers;
       const categoryId = categoryIds.get(item.category_external_id);
       if (categoryId && row.category_id !== categoryId) change.category_id = categoryId;
       if (row.status === 'archived' && details.archived_by_sync === true) {
@@ -439,7 +447,9 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
       if (error) throw new Error(error.message);
     }
     const moved = count ? await writeCount(row.id, count) : false;
-    if (!changes && !moved) return;
+    // "Sold out" on one size is the shop's own word: the register doesn't tell it, so it stays, also one said while this runs.
+    const chosen = syncCatalog && knows.modifiers && !same(row.modifiers, keepSoldOut(item.modifiers, row.modifiers)) && await saveRegisterOptions(businessUserId, row.id, item.modifiers, same);
+    if (!changes && !moved && !chosen) return;
     if (['name', 'description', 'price_cents', 'price_max_cents', 'status'].some((key) => change[key] !== undefined)) changedIds.push(row.id);
     if (!adopted.has(row.id)) updated += 1;
   });
@@ -448,6 +458,14 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
     const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ last_synced_at: now })
       .eq('business_user_id', businessUserId).eq('external_provider', provider).neq('status', 'archived');
     if (error) throw new Error(error.message);
+  }
+  // Of a part of it (some items, or the first of very many): only those were looked at. A count nobody renews is called old (storefront.oldCount).
+  if (!everything && knows.stock) {
+    const seen = [...incoming.keys()].filter((key) => have.has(key)).map((key) => have.get(key).id);
+    for (let i = 0; i < seen.length; i += 100) {
+      const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ last_synced_at: now }).in('id', seen.slice(i, i + 100)).neq('status', 'archived');
+      if (error) throw new Error(error.message);
+    }
   }
 
   // Removed at the provider: archived here.

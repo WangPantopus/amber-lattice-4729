@@ -7,8 +7,10 @@ import { crewDays } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
+import AskLine from './AskLine';
 import HomeFit, { Answers, fitText } from './HomeFit';
 import Months from './Months';
+import PoolOffers from './PoolOffers';
 import Offers, { OfferTerms } from './Offers';
 import OffersBeside from './OffersBeside';
 import { useShown } from './newest';
@@ -108,6 +110,18 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
     }
     setBusy('');
   };
+  /** A tap on an offer far down the page: what went wrong is said where one looks. */
+  const say = async (key: string, offer: Offered, data: { on?: boolean; first?: boolean }, done: string) => {
+    if (busy) return;
+    setBusy(key);
+    try { setPage(await crewDays.offerWorks(offer.id, data)); toast.success(done); } catch (error) {
+      toast.error(apiError(error).message);
+      if ([404, 409].includes(apiError(error).status ?? 0)) crewDays.readRequest(id).then(setPage).catch((again) => { if (apiError(again).status === 404) over(); });
+    }
+    setBusy('');
+  };
+  const works = (offer: Offered) => void say(`works${offer.id}`, offer, { on: !offer.works }, offer.works ? 'Taken back.' : 'Saved. Nothing is booked.');
+  const first = (offer: Offered) => void say(`first${offer.id}`, offer, { first: !offer.works?.first }, offer.works?.first ? 'Saved. Nothing is booked.' : 'Saved as your first choice. Nothing is booked.');
   const leave = async (step: () => Promise<unknown>, done: string) => {
     setBusy('leave');
     setProblem('');
@@ -150,15 +164,20 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   const checking = offers.find((offer) => offer.status === 'chosen');
   const paused = page.paid_routes && !page.paid_routes.open ? page.paid_routes.text : null;
   const asking = request.status === 'requested';
+  // In a pool a day that opened comes first: there is something to do there, and only there.
+  const openDays = request.pool ? offers.filter((offer) => offer.open_day) : [];
+  const running = request.pool ? offers.filter((offer) => !offer.open_day) : [];
+  const reserved = openDays.some((offer) => offer.open_day?.booking_id);
+  const saidYes = running.some((offer) => offer.works);
   const facts = [request.months_text?.replace(/^./, (c) => c.toUpperCase()), fitText(request.fit)].filter(Boolean).join('. ');
   return (
     <div className={`mx-auto max-w-5xl px-4 py-4 ${besideRound}`}>
       {back}
       <h1 className="mt-1 text-2xl font-bold leading-tight tracking-tight text-app-text">{request.service_label} on {request.street_label}</h1>
-      <p className="mb-5 mt-1 text-sm leading-5 text-app-text-secondary">{facts}{facts ? '. ' : ''}{request.offer ? '' : 'Interested, not booked.'}</p>
+      <p className="mb-5 mt-1 text-sm leading-5 text-app-text-secondary">{facts}{facts ? '. ' : ''}{request.offer || openDays.length ? '' : 'Interested, not booked.'}</p>
       <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start lg:gap-10">
         <div className="space-y-5">
-          <div ref={standing} tabIndex={-1} className="outline-none"><StateCard tone={request.offer ? 'good' : checking ? 'info' : live.length ? 'good' : request.status === 'no_crew' ? 'neutral' : can.ask_others || can.renew || can.still_right ? 'warn' : 'info'} title={request.status_text} body={request.answer_note} deadline={can.renew ? request.ends_text : null} /></div>
+          <div ref={standing} tabIndex={-1} className="outline-none"><StateCard tone={request.offer ? 'good' : checking ? 'info' : live.length ? 'good' : request.status === 'no_crew' ? 'neutral' : can.ask_others || can.renew || can.still_right ? 'warn' : 'info'} title={reserved ? "You've reserved" : openDays.length ? (openDays.length === 1 ? `${openDays[0].crew?.name ?? 'A crew'} opened ${openDays[0].date_text}` : `${openDays.length} days are open`) : request.status_text} body={reserved ? 'Your visit has its own page.' : openDays.length ? 'Check the work and the total, and reserve if you like.' : running.some((offer) => offer.can.works) ? 'Say which days work for you, as many as you like.' : request.answer_note} deadline={can.renew ? request.ends_text : null} /></div>
           {request.last_no && !checking && !request.offer && <StateCard tone="neutral" title="That day won't take place" body={request.last_no.text}>{request.last_no.note && <p className="mt-1 text-sm leading-5 text-app-text-strong">“{request.last_no.note}”</p>}</StateCard>}
           <Problem>{problem}</Problem>
           {opened && <Card>{opened.crew && <CrewLine crew={opened.crew} href={opened.crew.username ? `/b/${opened.crew.username}` : null} />}<div className={opened.crew ? 'mt-3' : ''}><When>{opened.date_text}, {opened.window_text}</When></div></Card>}
@@ -177,12 +196,22 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
               return <li key={`${one.key}${one.code ?? ''}`}>{one.key === 'day' ? <Link href={`/crew-day/${one.code}?via=request`} className={look}>{inside}</Link> : <button type="button" className={look} disabled={Boolean(busy)} onClick={() => void run(one.key, () => crewDays.changeRequest(id, CHANGES[one.key].data), CHANGES[one.key].done)}>{inside}</button>}</li>; })}</ul></Card>
           )}
           {request.next_word && <p className="flex items-start gap-2 px-1 text-sm leading-5 text-app-text-strong"><Clock className="mt-0.5 h-4 w-4 flex-none text-app-text-muted" aria-hidden />{request.next_word.text}</p>}
-          {offers.length > 0 && (
+          {openDays.length > 0 && <section className="space-y-3" aria-labelledby="crew-day-open"><h2 id="crew-day-open" className="text-lg font-bold text-app-text">{openDays.length === 1 ? 'A day is open' : 'Days that are open'}</h2><PoolOffers offers={openDays} busy={busy} onWorks={works} onFirst={first} /></section>}
+          {running.length > 0 && (
+            <section className="space-y-3" aria-labelledby="crew-day-pool">
+              <h2 id="crew-day-pool" className="text-lg font-bold text-app-text">{openDays.length ? 'Other days on your street' : 'Which days work for you?'}</h2>
+              <p className="text-sm leading-5 text-app-text-secondary">Say yes to as many as you like. {request.pool?.text} A yes books nothing, holds nothing on a card and costs nothing. When a crew opens its day, you confirm the day, the work and the total yourself.{saidYes ? ' Star the one you like best: it is a wish, not a promise.' : ''}</p>
+              <OffersBeside beside={request.beside} />
+              <PoolOffers offers={running} busy={busy} onWorks={works} onFirst={first} />
+            </section>
+          )}
+          {offers.length > 0 && !request.pool && (
             <section className="space-y-3" aria-labelledby="crew-day-offers">
               <h2 id="crew-day-offers" className="text-lg font-bold text-app-text">{live.length > 1 ? 'Compare the offers' : live.length ? 'The offer' : 'Offers that ended'}</h2>
               {live.length > 0 && !checking && <p className="text-sm leading-5 text-app-text-secondary">{!live.some((offer) => offer.can.choose) && live.some((offer) => offer.can.recommend) ? 'Recommend the one you like. The home that asked chooses first, and nothing is booked by that.' : <>Asking a crew to confirm doesn&apos;t book your visit or anyone else&apos;s.{live.length > 1 ? ' The other offers stay until they end.' : ''}</>}</p>}
               {paused && <StateCard tone="neutral" title="Paid Crew Days aren't open right now" body={paused} />}
               <OffersBeside beside={'beside' in request ? request.beside : null} />
+              {live.length > 0 && <AskLine surface="crew_day_request" id={id} label={live.length > 1 ? 'Ask about these offers' : 'Ask about this offer'} question={live.length > 1 ? 'How do these offers differ?' : 'What does this offer include?'} page={`/app/crew-days?request=${id}`} className="-ml-3" />}
               <Offers offers={offers} waiting={Boolean(checking)} closed={Boolean(paused)} busy={busy} onChoose={(offer) => { setPicked(offer); setProblem(''); setSheet('choose'); }}
                 onChangeMind={(offer) => void run(`change${offer.id}`, () => crewDays.unchooseOffer(offer.id), 'Changed. The offers are open to choose again.')}
                 onRecommend={(offer) => void run(`recommend${offer.id}`, () => crewDays.recommendOffer(offer.id, !offer.recommended_by_me))}

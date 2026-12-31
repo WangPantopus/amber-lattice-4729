@@ -32,6 +32,13 @@ There is no switch: once merged and released it is available, and it does nothin
 3. **The card is held 24 to 48 hours before the visit** (at once for a nearer one) and charged when the household says it
    looks good, or 24 hours after the crew reports the work done with nothing wrong reported. A saved card is never called a
    payment. A new date or total places a new hold and lets the old one go.
+   A hold that is lost before the work, because it ran out or for any other reason, is never replaced by itself. The bank first
+   says that nothing of it stands or was taken; until then that visit alone waits, no other card is asked, and it counts to what
+   is at risk. Then the household confirms its card again. If the bank has taken the money, staff hear of it at once; if it
+   stays silent, after half an hour. Nothing goes back by itself.
+   Right before a crew sets off, or starts where it never set off, the bank is asked once whether every hold of that visit
+   stands for its sum, and again if two hours have passed by the start. Without an answer within eight seconds that visit
+   waits and the crew goes on to the next home.
 4. **A card that fails takes the stop off the route** until it is fixed by a stated time; then the spot is released and both
    sides hear.
 5. **Leaving is free until the crew starts the work.** Nobody else's price moves.
@@ -54,6 +61,8 @@ There is no switch: once merged and released it is available, and it does nothin
    a newcomer gets a price only when a spot is free beyond the line.
 12. **One charge, for the total agreed.** A hold is only ever taken for exactly the current total, by the card the page names.
    A charge that keeps failing for something other than the card is tried less often, and Pantopus is told.
+   Of two cards the one given last counts: a request for an earlier one that arrives late is refused, with the visit as it is
+   now, and nothing is asked, held or let go for it (`paymentYes.js`, take).
 13. **A saving is shown only** against the crew's own published catalog price for the same work, both totals as a home would pay
     them. The crew confirms once for each price that it is the same work and whether sales tax is in the catalog price, and is
     asked again when a price, its words, the work or the tax change. Tax that is added to the catalog price gives no comparison
@@ -74,6 +83,24 @@ There is no switch: once merged and released it is available, and it does nothin
 17. **Silence ends.** A crew asked by name is reminded after 2 days and the request ends after 10, with "ask any local crew
     instead". An open request ends when its months have passed, or after 60 days. Until then, crews that join or change what
     their page says are told once a day.
+18. **A guest's word on a paid visit is for the crew alone.** Somebody without an account rates its own paid visit by its
+    private link within 60 days: one word for each visit, that it may change or take back. It isn't on the crew's public page and doesn't
+    count in its stars. The crew must not be able to tell whose it is: new ones reach it in groups of three guests or more,
+    without a home, a day or a time, a change comes with the next group, and all of it only at 9 AM and 5 PM. Pantopus support
+    reads each with its visit
+    (`backend/services/crewDay/guestRating.js`).
+19. **An answer that got lost is never guessed.** Each tap that takes money carries a number of the app's own (`try_id`). The
+   same number is done once, however often it comes. "Check again" asks what became of that very number
+   (`POST /visits/:id/tries/:try_id/settle`), and one that never arrived is closed by the question. The button comes back only
+   when that tap is over and nothing else is being asked: not after a time, not from silence (`services/crewDay/tries.js`).
+   The bank's own page belongs to one card: its word comes with the code of the card the app has read, and is refused when
+   the visit has another card, attempt or sum by then, before a bank is asked.
+   "Held" and "paid" are only said of a tap's own bill, never of one that another card has. And a charge begins only on the
+   visit that was meant: its card, sum and bill, with no card, hold or charge begun since.
+20. **Nobody works two routes at the same time.** Whoever is named on an open day can't be named on another open day of the same crew
+    over the same hours, or where a home of either day moved. Asked when a day opens, when people are added to an open one and when
+    homes are offered other dates; the crew reads who it is and which other day. A day that names nobody goes by the crew's
+    calendar alone (`backend/services/crewDay/oneRoute.js`).
 
 ## What every app must do
 

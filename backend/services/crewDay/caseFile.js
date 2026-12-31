@@ -26,12 +26,12 @@ const appealsSince = (booking, at) => Object.values(caseOf(booking).appeals || {
 
 /** "CD-1F2E-3D4C" */
 const numberOf = (booking) => `CD-${String(booking.id).slice(0, 8).toUpperCase().replace(/^(.{4})/, '$1-')}`;
-/** The visits a typed number can mean; none for anything that isn't one. */
+/** The visits a typed number can mean, also one nobody reported anything about: an alarm can name it. None for anything that isn't a number, and never a request whose sender hasn't proven who they are. */
 async function find(typed) {
   const plain = String(typed || '').toLowerCase().replace(/[^0-9a-z]/g, '');
   const key = /^cd[0-9a-f]{8}$/.test(plain) ? plain.slice(2) : plain;
   if (!/^[0-9a-f]{8}$/.test(key)) return [];
-  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*').gte('id', `${key}-0000-0000-0000-000000000000`).lte('id', `${key}-ffff-ffff-ffff-ffffffffffff`).not('problem_kind', 'is', null).limit(20);
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*').gte('id', `${key}-0000-0000-0000-000000000000`).lte('id', `${key}-ffff-ffff-ffff-ffffffffffff`).neq('status', 'unverified').limit(20);
   if (error) throw store.unavailable('case_find', error);
   return data || [];
 }

@@ -128,6 +128,14 @@ data class CrewDayViewerDto(
     @Json(name = "booking_id") val bookingId: String? = null,
     /** Every visit of this person on the day: they may book for more than one home. */
     @Json(name = "booking_ids") val bookingIds: List<String>? = null,
+    /** Ask Pantopus can read this day for this person. Missing: it can't. */
+    @Json(name = "may_ask") val mayAsk: Boolean = false,
+)
+
+/** Of `GET /api/ai/health`: 1 when Ask can read Crew Days for whoever may see them. */
+@JsonClass(generateAdapter = true)
+data class CrewDayAskReadsDto(
+    @Json(name = "crew_day_reads") val crewDayReads: Int? = null,
 )
 
 /** The backup date a crew names when it opens a day. Nothing is held for it, and each home still chooses. */
@@ -156,6 +164,8 @@ data class CrewDayOfferDto(
     @Json(name = "window_text") val windowText: String = "",
     /** Under the main button: "Reserve by …" or "Book by …"; null once booking has closed. */
     @Json(name = "book_by_line") val bookByLine: String? = null,
+    /** When a home's card is held on this day, one sentence; null from an older server, where it is always 24 to 48 hours before. */
+    @Json(name = "hold_text") val holdText: String? = null,
     val included: List<String> = emptyList(),
     val excluded: List<String> = emptyList(),
     @Json(name = "outside_only") val outsideOnly: Boolean = false,
@@ -668,7 +678,28 @@ data class CrewDayVisitDto(
     val asks: List<CrewDayAskDto> = emptyList(),
     /** Null while this visit can't ask to move. */
     @Json(name = "can_ask_date") val canAskDate: CrewDayCanAskDateDto? = null,
+    /** What a tap agrees to at the bank, for each way that is offered now; null from an older server. */
+    val yes: CrewDayYesWaysDto? = null,
 )
+
+/** The ways that ask for such a yes. [card]: another card for this visit, or the same one confirmed. */
+@JsonClass(generateAdapter = true)
+data class CrewDayYesWaysDto(
+    val card: CrewDayYesTermsDto? = null,
+)
+
+/** What one tap agrees to at the bank, as the server says it now. [shown] never goes back without [text] beside the button. */
+@JsonClass(generateAdapter = true)
+data class CrewDayYesTermsDto(
+    val shown: String = "",
+    @Json(name = "total_cents") val totalCents: Int = 0,
+    val currency: String = "usd",
+    val text: String = "",
+) {
+    val isWhole: Boolean get() = shown.isNotBlank() && text.isNotBlank()
+
+    fun yes() = CrewDayYesBody(shown, totalCents)
+}
 
 /** A day a home names, and the part of it: `morning`, `afternoon` or `any`. */
 @JsonClass(generateAdapter = true)
@@ -1079,6 +1110,15 @@ data class CrewDayCardBody(
     @Json(name = "total_cents") val totalCents: Int? = null,
     val consent: Boolean? = null,
     @Json(name = "may_arrange") val mayArrange: Boolean? = null,
+    /** With another card: left out only where the visit has no terms, as from an older server. */
+    val yes: CrewDayYesBody? = null,
+)
+
+/** The yes itself, to exactly the terms that stood beside the button. */
+@JsonClass(generateAdapter = true)
+data class CrewDayYesBody(
+    val shown: String,
+    @Json(name = "total_cents") val totalCents: Int,
 )
 
 @JsonClass(generateAdapter = true)

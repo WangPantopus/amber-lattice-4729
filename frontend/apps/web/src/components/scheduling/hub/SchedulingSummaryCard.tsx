@@ -284,7 +284,7 @@ export default function SchedulingSummaryCard({
               No bookings yet
             </p>
             <p className="mt-0.5 text-[12.5px] text-app-text-secondary">
-              {readOnly ? "Upcoming bookings will show up here." : "Share your link to get your first one."}
+              {readOnly || !onShare ? "Upcoming bookings will show up here." : "Share your link to get your first one."}
             </p>
           </div>
         </div>

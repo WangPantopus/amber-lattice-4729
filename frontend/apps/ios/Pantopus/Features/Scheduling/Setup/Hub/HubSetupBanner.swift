@@ -118,3 +118,25 @@ struct HubSetupBanner: View {
         }
     }
 }
+
+struct HubDraftPage: View {
+    let canEdit: Bool
+    let onReview: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text("Booking page is a draft")
+                .font(.headline).foregroundStyle(Theme.Color.appText)
+            Text("Customers can’t book through this link yet. Existing bookings stay on your calendar.")
+                .font(.subheadline).foregroundStyle(Theme.Color.appTextSecondary)
+            if canEdit {
+                HubManageRows(items: [
+                    HubManageItem(id: "page", icon: .link, label: "Review booking page") {
+                        onReview()
+                    }
+                ])
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

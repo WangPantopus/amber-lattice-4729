@@ -50,7 +50,8 @@ final class CrewDayFormModel {
         var until = CrewDayClock.time("14:00")
         var hasOtherWork = false
         var busy: [Hours] = []
-        var minutesPerHome = 45
+        /// Nil until the crew says it: here, or in its usual terms.
+        var minutesPerHome: Int?
         var hasRainDate = false
         var rainDate: Date?
         var rainFrom = CrewDayClock.time("08:00")
@@ -62,6 +63,9 @@ final class CrewDayFormModel {
         var isDiscoverable = false
         var replyHours = 24
         var tax = ""
+        /// Minutes for one trip, as typed: driving there and back, and setting up. Nobody has to say them.
+        var drive = ""
+        var setup = ""
         /// Ticked by the crew alone. A rate and this word never stand together.
         var isNotTaxed = false
         var included: [Line] = []
@@ -156,6 +160,8 @@ final class CrewDayFormModel {
             if let from {
                 let day: CrewDayDetailDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.day(from))
                 draft = Self.draft(of: day, repeats: editing == nil)
+                // In the pilot the minutes are said by every crew, and don't stand for other work.
+                if list.pilot?.isOn == true, list.pilot?.takesPart == true { draft.hasOtherWork = !draft.busy.isEmpty }
                 saved = editing == nil ? nil : day
             } else {
                 begin(list)
@@ -210,6 +216,7 @@ final class CrewDayFormModel {
             }
         }
         startAsNextRoute(list.pilot)
+        startMinutes(list)
         given = terms
     }
 
@@ -233,7 +240,7 @@ final class CrewDayFormModel {
         draft.until = CrewDayClock.time(form.windowEnd)
         draft.busy = repeats ? [] : form.busy.map { Hours(from: CrewDayClock.time($0.start), until: CrewDayClock.time($0.end)) }
         draft.hasOtherWork = !draft.busy.isEmpty || form.minutesPerHome != nil
-        draft.minutesPerHome = form.minutesPerHome ?? 45
+        draft.minutesPerHome = form.minutesPerHome
         if let rain = day.offer.rainDate, !repeats {
             draft.hasRainDate = true
             draft.rainDate = CrewDayClock.date(rain.date)
@@ -255,6 +262,7 @@ final class CrewDayFormModel {
         draft.prepNote = day.offer.prepNote ?? ""
         draft.prices = day.offer.priceOptions.map { price($0, repeats: repeats) }
         draft.addOns = day.offer.addOns.map { price($0, repeats: repeats) }
+        draft.trip = day.offer.priceOptions.compactMap(\.trip).first ?? CrewDayTrip()
         return draft
     }
 
@@ -264,7 +272,9 @@ final class CrewDayFormModel {
             label: option.label,
             priceCents: option.needsLook ? nil : option.priceCents,
             needsLook: option.needsLook,
-            usualItemId: option.usualItemId
+            usualItemId: option.usualItemId,
+            // A copy for another day is asked anew.
+            usual: repeats ? nil : option.usual
         )
     }
 
@@ -290,7 +300,7 @@ final class CrewDayFormModel {
         }
         if draft.date == nil { return "Pick the date." }
         if draft.hasRainDate, draft.rainDate == nil { return "Pick the rain date, or turn it off." }
-        return nil
+        return missingMinutes
     }
 
     /// What is missing before it can be sent; nil once nothing is.
@@ -299,6 +309,7 @@ final class CrewDayFormModel {
         if let work = missingWork() { return work }
         if taxRateBp == nil { return "Enter the sales tax as a percent, like 8.7." }
         if !hasPrice { return "Set at least one price." }
+        if hasUnsaidCatalogTax { return "Say whether sales tax is in your catalog price." }
         return goesOut && !isTaxSaid ? "Say how much sales tax is inside your prices, or that this work isn't taxed." : nil
     }
 
@@ -413,7 +424,8 @@ extension CrewDayFormModel {
         if draft.streetLabel.isEmpty || draft.center == nil { return "crewDay.form.address" }
         if draft.date == nil { return "crewDay.form.date" }
         if draft.hasRainDate, draft.rainDate == nil { return "crewDay.form.rainDate" }
-        return taxRateBp == nil || hasPrice ? "crewDay.form.tax" : "crewDay.form.prices"
+        if missingMinutes != nil { return CrewDayFormMinutes.place }
+        return taxRateBp == nil || (hasPrice && !hasUnsaidCatalogTax) ? "crewDay.form.tax" : "crewDay.form.prices"
     }
 
     /// The offer as homes will read it.
@@ -466,35 +478,15 @@ extension CrewDayFormModel {
             startFromUsual(list)
             return
         }
+        // So was what a price is compared with.
+        for index in draft.prices.indices {
+            draft.prices[index].usualItemId = nil
+            draft.prices[index].askAgain()
+        }
         if draft.included.map(\.text) == included(for: draft.service, in: list) {
             draft.included = included(for: service, in: list).map(Line.init(text:))
         }
         draft.service = service
-    }
-
-    /// Homes see the street and the city, never the address that was picked.
-    func pick(_ address: NormalizedAddress) {
-        guard let latitude = address.latitude, let longitude = address.longitude else { return }
-        let line = address.address ?? draft.typed
-        let street = line.replacingOccurrences(of: #"^\s*\d+\S*\s+"#, with: "", options: .regularExpression)
-        draft.streetLabel = street.split(separator: ",").first.map(String.init) ?? street
-        draft.city = address.city ?? ""
-        draft.state = address.state ?? ""
-        draft.center = CrewDayPoint(latitude: latitude, longitude: longitude)
-    }
-
-    /// How many homes fit in the time left, to say as they fill it in; the server has the last word.
-    var fits: Int? {
-        guard draft.hasOtherWork, draft.minutesPerHome > 0 else { return nil }
-        // Each home takes one stretch: two short gaps never make a visit.
-        let until = CrewDayClock.minutes(draft.until)
-        var (homes, at) = (0, CrewDayClock.minutes(draft.from))
-        let spans = draft.busy.map { (start: CrewDayClock.minutes($0.from), end: CrewDayClock.minutes($0.until)) }
-            .sorted { $0.start < $1.start }
-        for span in spans + [(start: until, end: until)] {
-            homes += max(0, (min(until, span.start) - at) / draft.minutesPerHome)
-            at = max(at, span.end)
-        }
-        return homes
+        startMinutes(list)
     }
 }

@@ -28,6 +28,10 @@ import app.pantopus.android.data.api.models.crewday.CrewDayActionDto
 import app.pantopus.android.data.api.models.crewday.CrewDayTermsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.screens.crewday.ABOUT_THIS_DAY
+import app.pantopus.android.ui.screens.crewday.AskPantopus
+import app.pantopus.android.ui.screens.crewday.CrewDayAskLine
+import app.pantopus.android.ui.screens.crewday.CrewDayAskSurface
 import app.pantopus.android.ui.screens.crewday.CrewDayBottomBar
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
@@ -79,6 +83,8 @@ data class CrewDayVisitActions(
     val onOpenBusiness: (businessId: String) -> Unit,
     /** Null: no way to the crew's chat from here. */
     val onAskCrew: AskCrew? = null,
+    /** Ask Pantopus; null: no way there from here. */
+    val onAskPantopus: AskPantopus? = null,
     val onEditProfile: (() -> Unit)? = null,
 )
 
@@ -88,10 +94,17 @@ data class CrewDayVisitActions(
 enum class CrewDayVisitSheet { Reserve, Card, Details, Access, Dates, NoDate, Report, Appeal, HomeSave, Leave, AskPhoto, AskDate }
 
 /** Whether the visit still has what this sheet is about. */
-private fun CrewDayVisitSheet.fits(visit: CrewDayVisitDto): Boolean =
+private fun CrewDayVisitSheet.fits(
+    visit: CrewDayVisitDto,
+    /**
+     * The terms of another card that are being read: they stay open until the server refuses them, and then the page says why. Only an
+     * older server, which knows no yes, still opens the sheet without them.
+     */
+    card: CrewDayCardRead?,
+): Boolean =
     when (this) {
         CrewDayVisitSheet.Reserve -> visit.canReserve()
-        CrewDayVisitSheet.Card -> visit.actions.any { it.key == "fix_card" }
+        CrewDayVisitSheet.Card -> card != null || (visit.yes == null && visit.actions.any { it.key == "fix_card" })
         CrewDayVisitSheet.Dates, CrewDayVisitSheet.NoDate -> visit.proposal != null
         CrewDayVisitSheet.AskPhoto -> visit.photoAsk() != null
         CrewDayVisitSheet.AskDate -> visit.canAskDate != null
@@ -116,16 +129,19 @@ fun CrewDayVisitScreen(
     var sheet by rememberSaveable { mutableStateOf<CrewDayVisitSheet?>(null) }
     var reviewed by rememberSaveable { mutableStateOf(!review) }
     val visit = state.loaded
+    val card by viewModel.cardTerms.read.collectAsStateWithLifecycle()
 
     fun open(next: CrewDayVisitSheet?) {
         viewModel.clearProblem()
         if (next == CrewDayVisitSheet.Details) viewModel.beginDetails()
         if (next == CrewDayVisitSheet.Report) viewModel.reportPhotos.clear()
         if (next == CrewDayVisitSheet.Reserve || next == CrewDayVisitSheet.Card) viewModel.forgetCard()
+        if (next == CrewDayVisitSheet.Card) viewModel.cardTerms.begin(visit)
+        if (sheet == CrewDayVisitSheet.Card) viewModel.leaveCard()
         sheet = next
     }
     // What a sheet asks can go away under it (the last spot went, so there is no quote): it closes, and the page says why.
-    val showing = sheet?.takeIf { visit != null && it.fits(visit) }
+    val showing = sheet?.takeIf { visit != null && it.fits(visit, card) }
     LaunchedEffect(sheet, showing, visit == null) {
         if (visit != null && showing == null) sheet = null
     }
@@ -212,7 +228,13 @@ fun CrewDayVisitScreen(
                         page.stop?.holdText?.let { CrewDayQuiet(it) }
                         CrewDayDamageNoted(page.existingDamage)
                         Share(page)
-                        Asks(page, busy, viewModel) { open(CrewDayVisitSheet.AskPhoto) }
+                        Asks(page, busy, viewModel, { open(CrewDayVisitSheet.AskPhoto) }) {
+                            if (page.cardTerms != null) {
+                                open(CrewDayVisitSheet.Card)
+                            } else {
+                                viewModel.useCard(null, "Use this card")
+                            }
+                        }
                         report()
                         if (page.quote != null) CrewDayPaused(page.paidRoutes)
                         ExtraWork(page, onOver = { scope.launch { viewModel.refresh() } })
@@ -250,6 +272,10 @@ fun CrewDayVisitScreen(
                             )
                         }
                         crew()
+                        // One that was called off has nothing more to come.
+                        if (page.status != "cancelled") {
+                            CrewDayAskLine(CrewDayAskSurface.Day, page.day.id, ABOUT_THIS_DAY, WHAT_NEXT, actions.onAskPantopus)
+                        }
                         if (!talksFirst) Conversation(page, viewModel, thread)
                         Extras(page, toast)
                         if (page.canAskDate != null) {
@@ -346,7 +372,7 @@ private fun Share(visit: CrewDayVisitDto) {
 /** What can be done now, in the server's order; a step this build doesn't know is left out. */
 private fun CrewDayVisitDto.known(): List<CrewDayActionDto> =
     actions.filter {
-        it.key in KNOWN && (it.key != "receipt" || receipt?.path != null)
+        it.key in KNOWN && (it.key != "receipt" || receipt?.path != null) && (it.key != "fix_card" || takesCard)
     }.let(::stepsToday)
 
 /** Leaving a visit that is booked, and a word that something is wrong before the work, stand last on the page. */
@@ -367,6 +393,7 @@ private fun CrewDayVisitDto.besidePay(step: CrewDayActionDto): CrewDayActionDto 
         step
     }
 
+private const val WHAT_NEXT = "What happens next with my visit?"
 private val FOOT = setOf("looks_good", "fix_card", "report")
 
 /** The steps a finished visit keeps on its page rather than at its foot. */

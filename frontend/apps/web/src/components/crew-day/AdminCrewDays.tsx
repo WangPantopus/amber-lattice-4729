@@ -11,6 +11,7 @@ import { toast } from '@/components/ui/toast-store';
 import { Busy, Card, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, dollars, inputClass, primaryButton, quietButton, secondaryButton } from './parts';
 import { CaseFacts, CaseHistory, OfferBody } from './Case';
 import DutyList, { needsSomebody } from './AdminDuty';
+import { dayOf } from './adminWords';
 import Gates from './AdminGates';
 import EconomicsLink, { CaseMinutes } from './AdminEconomics';
 import Exposure from './AdminExposure';
@@ -20,6 +21,7 @@ import PayoutsLink from './AdminPayouts';
 import { LinkAgainCard } from './AdminPeople';
 import PilotLink from './AdminPilot';
 import HoldProof from './AdminProof';
+import WhatIfLink from './AdminWhatIf';
 import { Stopped } from './crew/Stop';
 import DayForm, { blankForm } from './crew/DayForm';
 
@@ -70,7 +72,7 @@ export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.Adm
   };
   return (
     <Card>
-      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2"><div className="min-w-[min(16rem,100%)] flex-1"><p className="font-semibold leading-6 text-app-text">{visit.who.name ?? 'No name'} <span className="font-normal text-app-text-secondary">{visit.who.account ? 'account' : 'guest'}</span></p><p className="break-words text-sm leading-5 text-app-text-secondary">{[visit.who.email, visit.address].filter(Boolean).join(', ')}</p><p className="text-sm leading-5 text-app-text-secondary">{[visit.day_title, visit.visit_text, visit.details].filter(Boolean).join(', ')}</p>{visit.brought_by?.text && <p className="text-sm leading-5 text-app-text-secondary">How it came here: {visit.brought_by.text}</p>}<Link href={`/app/admin/crew-days/people/${visit.id}?day=${visit.crew_day_id}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-app-link hover:underline">People and access</Link></div><Chip tone={visit.state.tone}>{visit.state.label}</Chip></div>
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2"><div className="min-w-[min(16rem,100%)] flex-1"><p className="font-semibold leading-6 text-app-text">{visit.who.name ?? 'No name'} <span className="font-normal text-app-text-secondary">{visit.who.account ? 'account' : 'guest'}</span></p><p className="break-words text-sm leading-5 text-app-text-secondary">{[visit.who.email, visit.address].filter(Boolean).join(', ')}</p><p className="text-sm leading-5 text-app-text-secondary">{[visit.day_title, visit.visit_text, visit.details].filter(Boolean).join(', ')}</p>{visit.brought_by?.text && <p className="text-sm leading-5 text-app-text-secondary">How it came here: {visit.brought_by.text}</p>}{visit.guest_rating && <p className="text-sm leading-5 text-app-text-strong">The guest rated it {visit.guest_rating.stars} of 5{visit.guest_rating.changed ? ', changed later' : ''}{visit.guest_rating.comment ? `: “${visit.guest_rating.comment}”` : '.'}</p>}<Link href={`/app/admin/crew-days/people/${visit.id}?day=${visit.crew_day_id}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-app-link hover:underline">People and access</Link></div><Chip tone={visit.state.tone}>{visit.state.label}</Chip></div>
       <div className={open || visit.can_refund ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:gap-6' : ''}><div>
       {visit.price_cents !== null && <div className="mt-2"><Rows rows={[{ label: 'Total', value: formatCents(visit.price_cents) }, ...(visit.refunded_cents ? [{ label: 'Refunded', value: formatCents(visit.refunded_cents) }] : [])]} /></div>}
       {visit.problem && <div className="mt-3 rounded-xl bg-app-warning-bg p-3 text-sm leading-5 text-app-text"><p className="font-semibold">{visit.problem.kind_label}{open && visit.problem.due_text ? `, answer by ${visit.problem.due_text}` : ''}</p>{visit.problem.note && <p className="mt-1 whitespace-pre-wrap">{visit.problem.note}</p>}{visit.problem.resolution && <p className="mt-1 text-app-text-secondary">{open ? 'First decision' : 'Closed'}: {!charged && !visit.refunded_cents && visit.problem.resolution === 'partial_refund' ? 'price lowered' : visit.problem.resolution.replace('_', ' ')}</p>}</div>}
@@ -201,6 +203,16 @@ function QueueList({ queue }: { queue: Queue }) {
   );
 }
 
+/** Reminders for next season whose sending nobody knows the end of. They are never sent again, so there is only their visit to look at. */
+function SeasonsNotKnown({ seasons }: { seasons: crewDays.AdminCrewDayList['seasons_not_known'] }) {
+  if (!seasons?.text) return null;
+  if (!seasons.visits.length) return <p className="text-sm leading-5 text-app-text-secondary">{seasons.text}</p>;
+  return (
+    <details className="group rounded-2xl border border-app-border bg-app-surface p-4"><summary className="flex min-h-6 cursor-pointer list-none items-start gap-2 text-sm leading-5 text-app-text [&::-webkit-details-marker]:hidden"><ChevronRight className="h-5 w-5 flex-none text-app-text-muted transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden />{seasons.text}</summary>
+      <ul className="mt-2 divide-y divide-app-border-subtle border-t border-app-border-subtle">{seasons.visits.map((one) => <li key={one.booking_id}><Link href={`/app/admin/crew-days/d/${one.day_id}#visit-${one.booking_id}`} className="flex min-h-11 items-center text-sm font-semibold text-app-link hover:underline">Reminder of {dayOf(one.at)}</Link></li>)}</ul></details>
+  );
+}
+
 /** Pantopus's Crew Days: what waits for an answer, and what the pilot is judged by. */
 export default function AdminCrewDays() {
   const [tab, setTab] = useState<Tab>('queue');
@@ -264,6 +276,7 @@ export default function AdminCrewDays() {
           <div className="space-y-6">
             <DutyList linked duty={(list?.duty ?? []).filter(needsSomebody)} staff={list?.staff} onDuty={() => load('queue')} />
             {queue && <QueueList queue={queue} />}
+            <SeasonsNotKnown seasons={list.seasons_not_known} />
             <DutyList linked duty={(list?.duty ?? []).filter((one) => !needsSomebody(one))} staff={list?.staff} onDuty={() => load('queue')} />
           </div>
           <div className="space-y-4">
@@ -274,6 +287,7 @@ export default function AdminCrewDays() {
             <EconomicsLink />
             <MoneyCheckLink />
             <JourneyLink />
+            <WhatIfLink />
             <h3 className="text-base font-bold text-app-text">The pilot so far</h3>
             <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">{NUMBERS.map(([key, label, kind]) => <div key={key} className="rounded-xl border border-app-border bg-app-surface p-3"><dt className="text-xs leading-4 text-app-text-secondary">{label}</dt><dd className="mt-0.5 text-lg font-bold tabular-nums text-app-text">{kind === 'money' ? formatCents(list.summary[key]) : kind === 'min' ? `${list.summary[key]} min` : list.summary[key]}</dd></div>)}</dl>
           </div>

@@ -37,6 +37,8 @@ const guestCheckout = require('../guestCheckout');
 const accountPhone = require('../accountPhone');
 const settingsOf = require('./settings');
 const orderableItems = require('./orderableItems');
+const soldAt = require('./soldAt');
+const { nothingToChoose } = require('./storefront');
 const pricing = require('./pricing');
 const payments = require('./orderPayments');
 const pickupCode = require('./pickupCode');
@@ -87,22 +89,20 @@ async function context(businessUserId) {
 }
 
 /**
- * The location an order is picked up at: the one asked for (it must be this business's), else its primary.
+ * The location an order is picked up at: the one asked for (it must be this business's), else its primary, or the one place customers
+ * can come to where the primary is somebody's home (soldAt.pickupAt).
  * { id, timezone, is_primary }, `timezone` being where its clock is: the one it keeps, else its map point's (the rule
  * its hours are read by, scheduling/businessHours.locationZone), so a location that never saved a time zone is not
  * "always open", told the time in another zone, or numbered by another place's day.
  */
 async function pickupLocation(ctx, locationId) {
-  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id, timezone, is_primary, location')
+  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id, timezone, is_primary, location, address, location_type, show_exact_location')
     .eq('business_user_id', ctx.business.id).eq('is_active', true).limit(50);
   if (error) throw unavailable();
-  const all = (data || []).map((l) => ({ id: l.id, timezone: locationZone(l), is_primary: l.is_primary }));
-  if (locationId) {
-    const asked = all.find((l) => l.id === locationId);
-    if (!asked) throw invalid('location_id', "That pickup location isn't available.");
-    return asked;
-  }
-  return all.find((l) => l.id === ctx.profile.primary_location_id) || all.find((l) => l.is_primary) || all[0] || null;
+  const all = data || [];
+  const found = locationId ? all.find((l) => l.id === locationId) : soldAt.pickupAt(all, ctx.profile.primary_location_id);
+  if (locationId && !found) throw invalid('location_id', "That pickup location isn't available.");
+  return found ? { id: found.id, timezone: locationZone(found), is_primary: found.is_primary } : null;
 }
 
 /** Whether the pickup location's hours say it is open now: true, false, or null when it keeps no hours. */
@@ -349,15 +349,18 @@ const windowView = (window) => ({ from: window.clash ? null : window.from, until
 /**
  * For a bag that came from Pantopus's own suggestion (`way_in: "assistant"`, 14-ordering-contract.md, section 5): until when it
  * can be canceled, and whether its price changed since it was shown (`seen_total_cents`: the things and their tax, without tip,
- * coupon or reward). None of it for anyone else, nor with the switch off.
+ * coupon or reward). A bag an outside assistant put together (`mcp_agent`) only hears that the price changed. None of it for anyone else.
  */
 async function suggestedKeys(ctx, body, { viewer, mode, priced, pickupTotal }) {
-  if (body.way_in !== 'assistant' || !(await require('../ideas/orders').ordersOn(viewer))) return {};
+  const outside = body.way_in === 'mcp_agent';
+  if (!outside && (body.way_in !== 'assistant' || !(await require('../ideas/orders').ordersOn(viewer)))) return {};
   const seen = Number.isSafeInteger(body.seen_total_cents) && body.seen_total_cents > 0 ? body.seen_total_cents : null;
   const what = priced.lines.length === 1 ? priced.lines[0].name : 'order';
+  const changed = seen !== null && seen !== pickupTotal
+    ? { title: `Your ${what} is ${shared.money(pickupTotal)} now`, line: `It was ${shared.money(seen)} when ${outside ? 'your assistant' : 'we'} found it.` } : null;
+  if (outside) return changed ? { changed } : {};
   return {
-    changed: seen !== null && seen !== pickupTotal
-      ? { title: `Your ${what} is ${shared.money(pickupTotal)} now`, line: `It was ${shared.money(seen)} when we found it.` } : null,
+    changed,
     cancel_line: mode === 'prepaid' && ctx.settings.auto_accept_prepaid
       ? `${ctx.business.name} accepts card orders right away, so you can't cancel after you pay.` : 'You can cancel until they accept.',
   };
@@ -1565,19 +1568,63 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
 
 // ── Stock ────────────────────────────────────────────────────
 
+const STOCK_COLUMNS = 'id, name, is_orderable, in_stock, track_inventory, stock_quantity, modifiers, updated_at';
 const lowStock = (item) => item.track_inventory === true && Number.isSafeInteger(item.stock_quantity) && item.stock_quantity > 0 && item.stock_quantity <= 3;
 
-/** The one-tap sold out / back in stock switch of the order screen (addendum O8). Answers the item as the team sees it. */
-async function quickStockToggle(businessUserId, itemId, body, actorId) {
+/**
+ * One option of an item, sold out or back ("Large"): the rest of it stays on sale. With the last size the item itself is sold out, and with the first one
+ * back it is too, so that lists and searches, which don't read the options, say the same. Two sizes changed at the same moment are both kept.
+ */
+async function quickOptionToggle(businessUserId, itemId, { option, in_stock: here }, actorId) {
+  const { group_id: groupId, option_id: optionId } = option || {};
+  if (typeof groupId !== 'string' || typeof optionId !== 'string') throw invalid('option', 'Choose which one is sold out.');
+  for (let tries = 0; tries < 8; tries += 1) {
+    // eslint-disable-next-line no-await-in-loop -- again only when somebody changed the item in between
+    const { data: item, error } = await supabaseAdmin.from('BusinessCatalogItem').select(STOCK_COLUMNS)
+      .eq('id', itemId).eq('business_user_id', businessUserId).neq('status', 'archived').maybeSingle();
+    if (error) throw unavailable();
+    if (!item) throw notFound();
+    const groups = Array.isArray(item.modifiers) ? item.modifiers : [];
+    const found = groups.find((group) => String(group.id) === groupId)?.options?.find((one) => String(one.id) === optionId);
+    if (!found) throw invalid('option', "That isn't one of its options any more.");
+    if ((found.sold_out !== true) === here) return { ...item, updated_at: views.iso(item.updated_at), low_stock: lowStock(item) };
+    const modifiers = groups.map((group) => (String(group.id) !== groupId ? group : { ...group, options: group.options.map((one) => {
+      if (String(one.id) !== optionId) return one;
+      const { sold_out: _was, ...rest } = one;
+      return here ? rest : { ...rest, sold_out: true };
+    }) }));
+    const none = nothingToChoose(modifiers);
+    const ranOut = item.track_inventory === true && !(item.stock_quantity > 0);
+    const whole = none ? { in_stock: false } : nothingToChoose(groups) && !ranOut ? { in_stock: true } : {};
+    // eslint-disable-next-line no-await-in-loop
+    const { data: saved, error: saveError } = await supabaseAdmin.from('BusinessCatalogItem').update({ modifiers, ...whole, updated_at: new Date().toISOString() })
+      .eq('id', itemId).eq('business_user_id', businessUserId).eq('updated_at', item.updated_at).select(STOCK_COLUMNS).maybeSingle();
+    if (saveError) throw unavailable("We couldn't save that. Please try again.");
+    if (saved) {
+      // eslint-disable-next-line no-await-in-loop
+      await require('../businessActing').audit({ businessUserId, actorUserId: actorId, action: here ? 'catalog.back_in_stock' : 'catalog.sold_out',
+        targetType: 'BusinessCatalogItem', targetId: itemId, metadata: { option: String(found.name || '').slice(0, 60) } }).catch(() => null);
+      return { ...saved, updated_at: views.iso(saved.updated_at), low_stock: lowStock(saved) };
+    }
+  }
+  throw unavailable("We couldn't save that. Please try again.");
+}
+
+/**
+ * The one-tap sold out / back in stock switch of the order screen (addendum O8). Answers the item as the team sees it. With `option`
+ * ({ group_id, option_id }), one of its options instead of the whole item.
+ */
+async function quickStockToggle(businessUserId, itemId, body, actorId, tries = 0) {
   if (!UUID.test(String(itemId || ''))) throw notFound();
   if (typeof body?.in_stock !== 'boolean') throw invalid('in_stock', 'Choose in stock or sold out.');
+  if (body.option) return quickOptionToggle(businessUserId, itemId, body, actorId);
   const hasCount = Object.prototype.hasOwnProperty.call(body, 'stock_quantity');
   const count = hasCount ? body.stock_quantity : undefined;
   if (hasCount && count !== null && !(Number.isSafeInteger(count) && count >= 0 && count <= 100000)) {
     throw invalid('stock_quantity', 'Enter how many you have, 0 to 100,000.');
   }
   const { data: item, error } = await supabaseAdmin.from('BusinessCatalogItem')
-    .select('id, track_inventory, stock_quantity, in_stock, details').eq('id', itemId).eq('business_user_id', businessUserId).neq('status', 'archived').maybeSingle();
+    .select('id, track_inventory, stock_quantity, in_stock, modifiers, details, updated_at').eq('id', itemId).eq('business_user_id', businessUserId).neq('status', 'archived').maybeSingle();
   if (error) throw unavailable();
   if (!item) throw notFound();
   // A batch is so many: back in stock, somebody has to say how many.
@@ -1588,9 +1635,15 @@ async function quickStockToggle(businessUserId, itemId, body, actorId) {
   if (hasCount && count === null) Object.assign(next, { track_inventory: false, stock_quantity: null });
   else if (hasCount) Object.assign(next, { track_inventory: true, stock_quantity: count, in_stock: count > 0 && body.in_stock });
   else if (body.in_stock && item.track_inventory && !(item.stock_quantity > 0)) Object.assign(next, { track_inventory: false, stock_quantity: null });
-  const { data: saved, error: saveError } = await supabaseAdmin.from('BusinessCatalogItem').update(next)
-    .eq('id', itemId).eq('business_user_id', businessUserId)
-    .select('id, name, is_orderable, in_stock, track_inventory, stock_quantity, updated_at').maybeSingle();
+  // Back on sale with every size marked sold out, nobody could order it: then the sizes are back too.
+  if (body.in_stock && nothingToChoose(item.modifiers)) {
+    next.modifiers = item.modifiers.map((group) => (nothingToChoose([group]) ? { ...group, options: group.options.map(({ sold_out: _was, ...one }) => one) } : group));
+  }
+  let write = supabaseAdmin.from('BusinessCatalogItem').update(next).eq('id', itemId).eq('business_user_id', businessUserId);
+  // Its options are written with it only as they were read: a size somebody marked in between is looked at again.
+  if (next.modifiers) write = write.eq('updated_at', item.updated_at);
+  const { data: saved, error: saveError } = await write.select(STOCK_COLUMNS).maybeSingle();
+  if (!saveError && !saved && next.modifiers && tries < 5) return quickStockToggle(businessUserId, itemId, body, actorId, tries + 1);
   if (saveError || !saved) throw unavailable("We couldn't save that. Please try again.");
   await require('../businessActing').audit({ businessUserId, actorUserId: actorId, action: saved.in_stock ? 'catalog.back_in_stock' : 'catalog.sold_out',
     targetType: 'BusinessCatalogItem', targetId: itemId, metadata: {} }).catch(() => null);
@@ -1768,7 +1821,7 @@ async function pickupSlots(businessUserId, { locationId = null, days = null, pre
   const location = await pickupLocation(ctx, locationId);
   let [window, none, prep] = [null, false, prepMinutes];
   if (itemIds.length) {
-    const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, name, status, is_orderable, in_stock, track_inventory, stock_quantity, prep_minutes, available_at_location_ids, details')
+    const { data, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, name, status, is_orderable, in_stock, track_inventory, stock_quantity, modifiers, prep_minutes, available_at_location_ids, details')
       .eq('business_user_id', businessUserId).in('id', itemIds);
     if (error) throw unavailable();
     const nowMs = Date.now();

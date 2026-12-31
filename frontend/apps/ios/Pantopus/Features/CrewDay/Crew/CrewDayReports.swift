@@ -363,6 +363,7 @@ final class CrewDayReports {
     }
 
     private func stay(_ stays: (String) -> Bool) {
+        CrewDayUnsure.keepOnly(stays)
         readWhatWasLocked()
         stops.keepOnly(stays)
         keepRoutes(routes.filter { stays($0.account) })

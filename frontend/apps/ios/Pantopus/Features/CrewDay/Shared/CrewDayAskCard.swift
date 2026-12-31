@@ -81,8 +81,8 @@ struct CrewDayVisitAsk: View {
                 CrewDayActionButton(action: action, busy: model.busy) { Task { await model.answer(ask, action.key) } }
             }
             // The server says so; one from before it only once a yes was refused.
-            if ask.offers("yes"), ask.needsCard || model.askNeedsCard {
-                GhostButton(title: "Use another card", isEnabled: model.busy == nil) { model.open(.card) }
+            if ask.offers("yes"), ask.needsCard || model.askNeedsCard, model.visit?.mayChangeCard == true, model.unsure == nil {
+                GhostButton(title: "Use another card", isEnabled: model.isFree) { model.open(.card) }
                     .accessibilityIdentifier("crewDay.ask.card")
             }
         }

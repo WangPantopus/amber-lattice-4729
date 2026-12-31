@@ -85,6 +85,11 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .get, path: "\(base)/business/\(businessId)/results", query: before.map { ["before": $0] } ?? [:])
     }
 
+    /// `GET /business/:id/guest-ratings`: 404 for who may not see the business's reviews.
+    static func guestRatings(businessId: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/business/\(businessId)/guest-ratings")
+    }
+
     /// `GET /business/:id/results/seasons`: settled days of the last two years.
     static func seasons(businessId: String) -> Endpoint {
         Endpoint(method: .get, path: "\(base)/business/\(businessId)/results/seasons")
@@ -267,6 +272,12 @@ enum CrewDayCrewEndpoints {
             case scope
             case totalCents = "total_cents"
         }
+    }
+
+    /// `POST /business/:businessId/worth`: whether the discount is worth it, for the form as it stands. Keeps nothing. Route
+    /// `backend/routes/crewDays.js:222`.
+    static func worth(businessId: String, _ body: CrewDayWorthItBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/business/\(businessId)/worth", body: body)
     }
 
     // MARK: Offers and usual terms

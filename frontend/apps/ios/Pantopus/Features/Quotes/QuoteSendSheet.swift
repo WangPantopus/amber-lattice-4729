@@ -55,6 +55,7 @@ struct QuoteSendSheet: View {
         .task { await viewModel.load() }
         .task(id: day) { if let day { await calendar.read(day) } }
         .onChange(of: viewModel.previewInput, initial: true) { _, _ in viewModel.schedulePreview() }
+        .onChange(of: viewModel.noteProblem) { previous, _ in viewModel.clearNoteError(previous) }
     }
 
     @ViewBuilder private var content: some View {
@@ -87,6 +88,9 @@ struct QuoteSendSheet: View {
                 lines
                 extras
                 chips
+                if viewModel.visits != nil, let words = viewModel.customerNote {
+                    QuoteVisitPreview(words: words, showText: !isBeside)
+                }
                 if !isBeside { money }
                 if showsJobHere { jobFacts }
             }
@@ -202,13 +206,20 @@ struct QuoteSendSheet: View {
         guard let cents = service.priceCents, cents > 0, (service.priceMaxCents ?? 0) <= cents else { return service.name }
         return "\(service.name) · $\(QuoteDraft.typed(cents))"
     }
+}
 
-    // MARK: - What can be added
+// MARK: - What can be added
 
+extension QuoteSendSheet {
     private var chips: some View {
         ClaimChipFlow(spacing: Spacing.s2) {
             if viewModel.lines.count < 20 {
                 QuoteAddChip(label: "Add a line", spoken: "Add a line", identifier: "quoteSheet.addLine") { viewModel.addLine() }
+            }
+            if viewModel.visits == nil, !viewModel.note.contains(QuoteVisitTerms.firstVisit) {
+                QuoteAddChip(label: "Visit terms", spoken: "Add visit terms", identifier: "quoteSheet.visits") {
+                    viewModel.visits = QuoteVisitTerms()
+                }
             }
             ForEach(viewModel.offeredExtras) { extra in
                 QuoteAddChip(label: extra.label, spoken: extra.spoken, identifier: "quoteSheet.\(extra.rawValue)") {
@@ -221,6 +232,13 @@ struct QuoteSendSheet: View {
     @ViewBuilder private var extras: some View {
         if viewModel.has(.deposit) { deposit }
         if viewModel.has(.when) { when }
+        if let visits = Binding($viewModel.visits) {
+            QuoteExtraSection(title: "Visit terms", identifier: "quoteSheet.visits") {
+                viewModel.visits = nil
+            } content: {
+                QuoteVisitFields(terms: visits)
+            }
+        }
         if viewModel.has(.note) {
             section(.note) {
                 PantopusTextField(
