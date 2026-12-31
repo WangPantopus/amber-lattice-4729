@@ -156,7 +156,7 @@ const askSwapped = async (trade, title) => {
 
 // ─── What the two of them see ────────────────────────────────
 
-const LISTING_SHOWN = 'id, user_id, title, price, is_free, condition, media_urls, status, taken_down_at';
+const LISTING_SHOWN = 'id, user_id, title, price, is_free, condition, media_urls, status, sold_at, taken_down_at';
 
 /** Trades as `userId` sees them, who is one of the two in each. */
 async function viewsOf(trades, userId) {
@@ -172,11 +172,12 @@ async function viewsOf(trades, userId) {
   if (saidErr) logger.warn('trade.reviews_unread', { error: saidErr.message });
   const byId = new Map(listings.map((one) => [one.id, one]));
   const reviewed = new Set((said || []).map((one) => one.trade_id));
-  const shown = (id, giver) => {
+  const shown = (id, giver, over) => {
     const one = byId.get(id);
     if (!one) return { id, available: false };
-    const { user_id: owner, taken_down_at: down, media_urls: media, ...rest } = one;
-    return { ...rest, price: one.price == null ? null : Number(one.price), media_url: media?.[0] || null, available: one.status === 'active' && !down && owner === giver };
+    const { user_id: owner, taken_down_at: down, media_urls: media, sold_at: soldAt, ...rest } = one;
+    // Marked sold in the step that ended the trade (the database writes one time into both), and not in a later sale.
+    return { ...rest, sold_with_trade: Boolean(over) && one.status === 'sold' && Date.parse(soldAt) === Date.parse(over), price: one.price == null ? null : Number(one.price), media_url: media?.[0] || null, available: one.status === 'active' && !down && owner === giver };
   };
   return trades.map((trade, i) => {
     const owner = trade.target_user_id === userId;
@@ -186,8 +187,9 @@ async function viewsOf(trades, userId) {
     const alone = status === 'completed' && Boolean(oneWordAt(trade));
     const mine = Boolean(wordOf(trade, userId)) || (status === 'completed' && !alone);
     const theirs = Boolean(wordOf(trade, otherOf(trade, userId))) || (status === 'completed' && !alone);
-    const target = shown(trade.target_listing_id, trade.target_user_id);
-    const offered = trade.offered_listing_ids.map((id) => shown(id, trade.proposer_id));
+    const over = { completed: trade.completed_at, cancelled: trade.updated_at }[trade.status];
+    const target = shown(trade.target_listing_id, trade.target_user_id, over);
+    const offered = trade.offered_listing_ids.map((id) => shown(id, trade.proposer_id, over));
     const person = serializeTaskPerson(people[i].creator);
     const reviewLeft = reviewed.has(trade.id);
     const can = {
