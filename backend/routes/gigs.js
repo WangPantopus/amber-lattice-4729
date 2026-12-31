@@ -3850,11 +3850,14 @@ router.get('/:id', optionalAuth, async (req, res) => {
   }
 });
 
-/**
- * PATCH /api/gigs/:id
- * Update a gig
- */
-router.patch('/:id', verifyToken, validate(updateGigSchema), async (req, res) => {
+// Older servers strip unknown fields on the original route, including the
+// version and offer guard. A reviewed save must fail there without writing.
+router.patch('/:id/reviewed', verifyToken, validate(
+  updateGigSchema.fork('expected_updated_at', (field) => field.required()),
+), saveGigEdits);
+router.patch('/:id', verifyToken, validate(updateGigSchema), saveGigEdits);
+
+async function saveGigEdits(req, res) {
   try {
     const { id } = req.params;
     const userId = req.user.id;
@@ -3988,7 +3991,7 @@ router.patch('/:id', verifyToken, validate(updateGigSchema), async (req, res) =>
     logger.error('Gig update error', { error: err.message, gigId: req.params.id });
     res.status(500).json({ error: 'Failed to update gig' });
   }
-});
+}
 
 /**
  * PATCH /api/gigs/:id/status — retired.
