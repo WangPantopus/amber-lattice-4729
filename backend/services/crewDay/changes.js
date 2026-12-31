@@ -87,11 +87,13 @@ async function offerHome(day, given, proposal) {
     /* eslint-disable no-await-in-loop -- the next try only after something else changed the home, a stop above all */
     if (attempt) booking = await bookings().loadBooking(given.id);
     const { kept, closed = {} } = caseMoves(booking);
+    // Whether it had left the day by itself (./moved.js): that stays so, whatever it is offered now.
+    kept.left_day = require('./moved').left(booking) || undefined;
     // Its bank is still being asked about an earlier hold: that goes on, whatever date comes next. Until it has answered no card is asked for the new one.
     const { letting_go: asked } = booking.proposal || {};
     if (asked) kept.letting_go = { ...asked, lost: true };
     try {
-      moved = await bookings().transition(booking, ['booked', 'new_dates', 'on_the_way'], { status: 'new_dates', hold_attempts: (booking.hold_attempts || 0) + 1, proposal: { ...proposal, ...kept, left_day: require('./moved').left(booking) || undefined }, ...closed, new_date_choice: null, eta_start: null, eta_end: null,
+      moved = await bookings().transition(booking, ['booked', 'new_dates', 'on_the_way'], { status: 'new_dates', hold_attempts: (booking.hold_attempts || 0) + 1, proposal: { ...proposal, ...kept }, ...closed, new_date_choice: null, eta_start: null, eta_end: null,
         gate_ready_at: null, reminder_sent_at: null, route_position: null }, (q) => money.asRead(booking)(q.is('started_at', null)));
     } catch (err) {
       if (err.code === 'CHANGED' && attempt < 2) continue;
