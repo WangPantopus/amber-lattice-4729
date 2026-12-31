@@ -380,7 +380,7 @@ async function reviewStuck(day, booking) {
 async function workLate(day, booking) {
   const name = await crewName(day);
   const told = await household(day, booking, { type: visit('done'), title: `${name} sent your work report late`, body: `${booking.done_note} It came after midnight, so Pantopus is checking it. Nothing is charged unless you say it looks good, or we've checked it with you. If something's wrong, or nobody came, tell us.`, button: 'Review the work' });
-  await team('Crew Day report that came late', day, { type: visit('problem_opened'), body: `${day.title}. No start time, and the report came after midnight. Payment waits for that home. Answer by ${by(booking.problem_due_at, day)}.` });
+  await team('Crew Day report that came late', day, { type: visit('problem_opened'), body: `${day.title}. No start time, and the report came after midnight. Payment waits for that home. Answer by ${by(booking.problem_due_at, day)}.` }).catch((err) => logger.warn('crewDay.late_team_not_told', { bookingId: booking.id, error: err.message }));
   return told;
 }
 /** The visit's hours are over and nobody tapped Start: maybe the work is done and only the report is missing. Once. */
