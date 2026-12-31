@@ -30,18 +30,18 @@ const EQUAL = 'Offers that fit equally stand in the order they came.';
 const sentence = (parts) => parts.map((text) => `${text[0].toUpperCase()}${text.slice(1)}.`).join(' ');
 const monthOf = (date) => DateTime.fromISO(date).toFormat('LLLL');
 
-/** What this home said that an offer can be held against. */
+/** What this home said that an offer can be held against. "Not sure" and no answer are kept alike (./interest.js), so neither counts as said. */
 function said(home, service) {
   const months = home?.months?.length && !home.months.includes('any') ? home.months : null;
   const days = ['weekday', 'weekend'].includes(home?.fit?.days) ? home.fit.days : null;
-  const kind = scopes.questions(service).some(({ key }) => home?.fit?.[key] !== undefined);
+  const kind = scopes.questions(service).some(({ key }) => (home?.fit?.[key] ?? null) !== null);
   return { months, days, kind };
 }
 
 /** What the listed prices say to a home that said something of itself: [place, words]. The same rules as the price beside it (./beside.js). */
 function priceOf(options, fit, service) {
   if (fits.priced(fit, options, service)) return [0, 'it lists a price for a home like yours'];
-  if (scopes.questions(service).some(({ key }) => fit[key] === null)) return [1, 'the crew sets your price itself, since you weren\'t sure about your home'];
+  if (scopes.questions(service).some(({ key }) => fit[key] === null)) return [1, 'the crew sets your price itself, since not everything about your home is known yet'];
   if (options.some((option) => stillOpen(option, fit, service))) return [1, 'its price depends on something about your home that you haven\'t said yet'];
   return options.some((option) => option.needs_look) ? [1, 'the crew sets the price for a home like yours itself'] : [2, 'it lists no price for a home like yours'];
 }
