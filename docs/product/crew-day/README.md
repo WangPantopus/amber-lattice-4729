@@ -139,9 +139,11 @@ switch of its own, all off (`packages.js`; questions and bounds in `scopes.js`, 
   work and of the way, and what it can do; Pantopus fills in none of it.
 - A home answers a few questions. Its answers alone choose the package: nothing is concluded from a photo, from another answer or from what is known
   about the property. "Not sure", and an app that doesn't ask, lead to the private price.
+- Answers hold for the home they were given for: a new note keeps them, another home or address starts without any.
 - Another answer before reserving is a new price with a new yes. An agreed price never moves by itself: what the crew finds at the door becomes a
   proposal for extra work, which the home decides on.
 - The report says which photo shows what, for driveways, windows and yards also from before the work. Without one the crew says why, and the home reads it.
+  For gutters a report from an app that names none counts with all its photos. The other three open only once every app in use can name them.
 - For driveways, windows and yard work the sales tax has to be looked up for the day and again for each home (`workTax.js`). No lookup is connected
   yet, so no such day opens. A crew also says that its insurance covers driveways and windows.
 - The answers stand beside the price, and no invoice carries them.
