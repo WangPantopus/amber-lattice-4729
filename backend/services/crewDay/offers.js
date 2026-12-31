@@ -298,13 +298,36 @@ async function fitting(offers, requests, rows, keys) {
 }
 
 /** An offer as its own crew reads it. */
-function forItsCrew(offer, request) {
+// Never the other crew's name, price or date.
+const STAYS = 'Your offer stays in case that day is called off, and you can take it back.';
+const ANSWERED = { chosen: ['Another crew was chosen', `Another crew was chosen for this street. ${STAYS}`], opened: ['Another crew comes to this street', `Another crew opened a day for this street. ${STAYS}`] };
+/**
+ * Which of these streets have the day of another crew than `businessUserId`: Map of request id → `chosen` (from an offer they chose) or `opened` (a day that was open to
+ * them anyway). One that is called off counts no more, also before the clock has put its street back in line. `offers`: rowsOf these requests.
+ */
+async function answeredByOthers(requests_, businessUserId, offers) {
+  const tied = requests_.filter((r) => r?.fulfilled_by && !pool.isPooled(r));
+  if (!tied.length) return new Map();
+  const dayOf_ = await store.daysById(tied.map((r) => r.fulfilled_by));
+  return new Map(tied.filter((r) => { const day = dayOf_.get(String(r.fulfilled_by)); return day && ['open', 'in_progress', 'done'].includes(day.status) && String(day.business_user_id) !== String(businessUserId); })
+    .map((r) => [String(r.id), (offers.get(String(r.id)) || []).some((o) => o.status === 'opened') ? 'chosen' : 'opened']));
+}
+/** A street has its day: each other crew whose offer there still runs hears it once. */
+async function tellOthers(request, day) {
+  if (pool.isPooled(request)) return;
+  const rows = (await rowsOf([request.id])).get(String(request.id)) || [];
+  const how = rows.some((o) => o.status === 'opened') ? 'other_chosen' : 'other_opened';
+  // eslint-disable-next-line no-await-in-loop -- three at most
+  for (const offer of rows.filter((o) => standing(o) === 'pending' && String(o.business_user_id) !== String(day.business_user_id))) await notices.offerForCrew(request, offer, how).catch(() => {});
+}
+
+function forItsCrew(offer, request, { answered = null } = {}) {
   const status = standing(offer);
   const at = (iso) => rules.formatDeadline(iso, request.timezone);
   // In a pool nobody chooses for the others: the crew opens its day by itself.
   const pooled = pool.isPooled(request);
   const [title, text] = {
-    pending: pooled ? ['Sent', `Homes say whether this day works for them. Your calendar stays free until you open the day. Ends ${at(offer.expires_at)}.`] : ['Sent', `Your calendar stays free until they choose you. Ends ${at(offer.expires_at)}.`],
+    pending: answered && !pooled ? ANSWERED[answered] : pooled ? ['Sent', `Homes say whether this day works for them. Your calendar stays free until you open the day. Ends ${at(offer.expires_at)}.`] : ['Sent', `Your calendar stays free until they choose you. Ends ${at(offer.expires_at)}.`],
     chosen: lacksDuty(offer, request) ? ['They chose you', 'Pantopus still looks for somebody on duty that day. Your time to answer begins once somebody is there, and we tell you. Check your calendar meanwhile, phone jobs too.'] : ['They chose you', `Check your calendar, phone jobs too. The day isn't open and nobody is booked. Answer by ${at(offer.confirm_by || nowIso())}.`],
     opened: ['Your day is open', 'Homes can check their price and reserve.'],
     declined: ['You said you can\'t come', 'The homes were told.'], withdrawn: ['You took it back', 'Nobody was booked.'],
@@ -568,9 +591,10 @@ async function calendar(offerId, userId) {
     return { offer: { ...forItsCrew(offer, request), ...works }, jobs, clash, hours_left: left, can_confirm: works.can_open,
       text: !works.can_open ? works.open_text : waits ? 'You\'re free then. Pantopus needs somebody on duty that day: when you open it, we look for somebody and tell you.' : 'You\'re free then. Check your phone jobs too: we can\'t see those.' };
   }
-  const text = status !== 'chosen' ? forItsCrew(offer, request).text : clash ? `You have a job then, ${clash.time_text}. You can't open this day.`
+  const mine = forItsCrew(offer, request, { answered: status === 'pending' ? (await answeredByOthers([request], offer.business_user_id, await rowsOf([request.id]))).get(String(request.id)) : null });
+  const text = status !== 'chosen' ? mine.text : clash ? `You have a job then, ${clash.time_text}. You can't open this day.`
     : late ? `There isn't time to fill this day. Homes need ${BOOKING_HOURS} hours to book, and opening now leaves ${left}.` : !paid.open ? paid.text : waits ? forItsCrew(offer, request).text : 'You\'re free then. Check your phone jobs too: we can\'t see those.';
-  return { offer: forItsCrew(offer, request), jobs, clash, hours_left: left, can_confirm: status === 'chosen' && !clash && !late && !waits && paid.open, text };
+  return { offer: mine, jobs, clash, hours_left: left, can_confirm: status === 'chosen' && !clash && !late && !waits && paid.open, text };
 }
 
 /** POST /offers/:id/confirm { discoverable? }: the crew's yes. Only now a day opens, at the terms it offered. */
@@ -784,4 +808,4 @@ async function run() {
   return result;
 }
 
-module.exports = { fitting, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };
+module.exports = { fitting, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, answeredByOthers, tellOthers, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };
