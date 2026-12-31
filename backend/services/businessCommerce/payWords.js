@@ -33,21 +33,25 @@ function payWords({ name, mode, settings, dueCents, giftCard, wantsSlot, slot, a
   const same = (text) => ({ bag: text, card: text });
   if (mode === 'pay_at_pickup') return same(`Nothing to pay now. ${name} ${has} to accept. Cancel free until they do.`);
   if (settings.auto_accept_prepaid && !asksFirst) {
-    const now = dueCents > 0 ? `, so ${due} is charged now` : gift ? `, so ${gift} is taken from your gift card now` : '';
+    const now = dueCents > 0 ? `, so ${due} is charged now${gift ? ` and ${gift} is taken from your gift card` : ''}` : gift ? `, so ${gift} is taken from your gift card now` : '';
     return same(`Accepted right away${now}. You can’t cancel it yourself after that. You can still ask for help${now ? ' or a refund' : ''}.`);
   }
   if (settings.auto_accept_prepaid) {
     // The shop looks first. Said so that it is true as well where an older server answers and accepts it right away: nothing here says that it will wait.
     const maybe = `This may have run out since ${name} last counted.`;
     const when = `when ${name} accepts. That can be right away, or ${until} if they look first. Cancel free until they accept.`;
-    if (dueCents > 0) return { bag: `${maybe} We hold it, then charge only ${when}`, card: `${maybe} We hold ${due} on your card, then charge it only ${when}` };
-    return same(`${maybe} ${gift ? `${gift} is set aside on your gift card, and used only ${when}` : `There’s nothing to pay. The order is on ${when}`}`);
+    if (dueCents > 0) {
+      const aside = gift ? ` ${gift} is set aside on your gift card, and goes back on it if they don’t.` : '';
+      return { bag: `${maybe} We hold ${gift ? due : 'it'}, then charge only ${when}${aside}`, card: `${maybe} We hold ${due} on your card, then charge it only ${when}${aside}` };
+    }
+    return same(`${maybe} ${gift ? `${gift} is set aside on your gift card, and used only ${when} If they don’t, it goes back on the card.` : `There’s nothing to pay. The order is on ${when}`}`);
   }
   if (dueCents > 0) {
-    return { bag: `We hold it, then charge only if ${name} accepts ${until}. Cancel free until they accept.`,
-      card: `We hold ${due} on your card, then charge it only if ${name} accepts ${until}. Cancel free until they accept.` };
+    const aside = gift ? ` ${gift} is set aside on your gift card, and goes back on it if they don’t.` : '';
+    return { bag: `We hold ${gift ? due : 'it'}, then charge only if ${name} accepts ${until}.${aside} Cancel free until they accept.`,
+      card: `We hold ${due} on your card, then charge it only if ${name} accepts ${until}.${aside} Cancel free until they accept.` };
   }
-  return same(gift ? `${gift} is set aside on your gift card, and used only if ${name} accepts ${until}. No other card needed. Cancel free until they accept.`
+  return same(gift ? `${gift} is set aside on your gift card, and used only if ${name} accepts ${until}. If they don’t, it goes back on the card. No other card needed. Cancel free until they accept.`
     : `There’s nothing to pay. ${name} ${has} to accept. Cancel free until they do.`);
 }
 
