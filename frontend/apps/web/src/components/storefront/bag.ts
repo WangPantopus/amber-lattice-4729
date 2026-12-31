@@ -29,6 +29,8 @@ export interface BagPickup {
   end: string | null;
   /** Chosen for a batch in the bag: gone with it, the time is never quietly dropped for "as soon as possible". */
   batch?: boolean;
+  /** It can't be had any more, or was for another place. It stays until another is chosen or they say "as soon as possible": never dropped for that. */
+  gone?: boolean;
 }
 
 /** "Saturday harvest box is $42.00 now", and what it was: as the server says it of a suggestion. */
@@ -88,8 +90,8 @@ function parse(text: string | null, by: string): Bag {
     const start = typeof kept.pickup?.start === 'string' ? kept.pickup.start : null;
     const end = typeof kept.pickup?.end === 'string' ? kept.pickup.end : null;
     const startMs = start ? Date.parse(start) : Number.NaN;
-    // A time from a handed-over link (`end === null`) is kept even once passed so the bag stays on Schedule and says so.
-    const pickup = start && Number.isFinite(startMs) && (end === null || startMs > Date.now()) ? { start, end, ...(kept.pickup?.batch === true ? { batch: true } : {}) } : null;
+    // Kept even once passed, so that the bag stays on Schedule and says so.
+    const pickup = start && Number.isFinite(startMs) ? { start, end, ...(kept.pickup?.batch === true ? { batch: true } : {}), ...(kept.pickup?.gone === true ? { gone: true } : {}) } : null;
     return { lines, offerDeliveryId: typeof kept.offerDeliveryId === 'string' ? kept.offerDeliveryId : null, wayIn: wayFor(kept, by), pickup,
       locationId: typeof kept.locationId === 'string' ? kept.locationId : null, seenCents: Number.isInteger(kept.seenCents) ? kept.seenCents! : null,
       changed: typeof kept.changed?.title === 'string' ? { title: kept.changed.title, line: typeof kept.changed.line === 'string' ? kept.changed.line : null } : null,
@@ -217,13 +219,16 @@ export function changeLine(businessId: string, key: string, to: { quantity: numb
   });
 }
 
+/** The time as one that has to be chosen again. */
+export const goneOf = (pickup: BagPickup | null): BagPickup | null => (pickup ? { ...pickup, gone: true } : null);
+
 export function setPickup(businessId: string, pickup: BagPickup | null): void {
   change(businessId, (bag) => ({ ...bag, pickup }));
 }
 
 /** Another location has hours and pickup times of its own, so the time is chosen again. */
 export function setLocation(businessId: string, locationId: string): void {
-  change(businessId, (bag) => ({ ...bag, locationId, pickup: null, ...UNSAID }));
+  change(businessId, (bag) => ({ ...bag, locationId, pickup: goneOf(bag.pickup), ...UNSAID }));
 }
 
 /** The bag is what Pantopus suggested, whatever opened the page when it was begun. */
