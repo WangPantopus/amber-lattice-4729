@@ -363,7 +363,8 @@ private fun MyOffer(
             deadline = if (offer.can.confirm) offer.confirmByText?.let { "Answer by $it" } else offer.expiresText,
         )
         if (offer.waitsForHomes) WhatHomesSay(offer, saidAbove = news != null) { onCalendar(offer.id) }
-        offer.fitsText?.let { CrewDayQuiet(it) }
+        // Where homes answer for themselves it would be read as their yeses.
+        offer.fitsText?.takeUnless { offer.waitsForHomes }?.let { CrewDayQuiet(it) }
         if (offer.can.confirm) {
             CrewDayButton("Check your calendar", { onCalendar(offer.id) }, Modifier.testTag("crewDays.offer.calendar.${offer.id}"))
         }

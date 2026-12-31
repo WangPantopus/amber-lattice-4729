@@ -35,8 +35,10 @@ internal fun CrewDayRequestDto.asks(offerId: String?): Boolean =
 @Composable
 internal fun OpenDayState(days: List<CrewDayCompareOfferDto>) {
     val first = days.first()
-    if (days.any { it.openDay?.bookingId != null }) {
-        CrewDayStateCard("good", "You've reserved", "Your visit has its own page.")
+    val reserved = days.firstOrNull { it.openDay?.bookingId != null }
+    if (reserved != null) {
+        val which = "${reserved.crew?.name ?: "A crew"}, ${reserved.dateText}"
+        CrewDayStateCard("good", "You've reserved", "$which. Your visit has its own page.")
     } else {
         CrewDayStateCard(
             "good",
@@ -66,7 +68,9 @@ internal fun EachAnswers(
     if (running.isEmpty()) return
     CrewDayHeading(if (open.isEmpty()) "Which days work for you?" else "Other days on your street")
     CrewDayQuiet(
-        listOfNotNull(
+        open.firstOrNull { it.openDay?.bookingId != null }?.let { visit ->
+            "You have a visit on ${visit.dateText}. A yes here only counts if that visit falls away."
+        } ?: listOfNotNull(
             "Say yes to as many as you like.",
             request.pool?.text?.takeIf(String::isNotBlank),
             "A yes books nothing, holds nothing on a card and costs nothing. When a crew opens its day, you confirm the day, the work " +
@@ -105,6 +109,8 @@ private fun WorksForMe(
     val mine = offer.works?.takeIf { it.yes }
     val which = "${offer.crew?.name ?: "this crew"}, ${offer.dateText}"
     if (offer.bookingOpen == false) offer.bookingText?.let { CrewDayQuiet(it) }
+    // Before the tick as after it, so that nothing moves under the finger.
+    if (offer.priceForMe == null && (offer.can.works || mine != null)) CrewDayQuiet(PRIVATE_PRICE)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         if (offer.can.works) {
             CrewDayChoice(
@@ -130,10 +136,10 @@ private fun WorksForMe(
             }
         }
         CrewDayProblem(problem)
-        val later = "It counts for the crew once there is a price for you.".takeIf { mine?.priceState == "asked" }
-        val said = listOfNotNull(mine?.text, later).joinToString(" ")
-        if (said.isNotEmpty()) Text(said, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
+        mine?.text?.takeIf(String::isNotBlank)?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
     }
 }
 
 private const val WISH = "A wish, not a promise."
+private const val PRIVATE_PRICE =
+    "The crew prices homes like yours in private. Your yes counts for the crew once there is a price for you."

@@ -18,7 +18,7 @@ import app.pantopus.android.ui.theme.PantopusColors
 // A crew's side of a street where each home answers for itself: it reads how many say yes, and opens its day when it likes.
 
 /** One home alone is never told, so "nobody" would say too much. */
-private const val FEW_YET = "You read it here once several homes with a listed price say this works."
+private const val FEW_YET = "When several homes with a listed price say this works, you read it here."
 
 /** Its homes answer one by one, by either of the server's words for it. */
 internal val CrewDayRequestDto.eachAnswers: Boolean get() = pool != null || pooled || myOffer?.pooled == true
