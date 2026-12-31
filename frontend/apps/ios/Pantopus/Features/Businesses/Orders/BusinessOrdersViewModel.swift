@@ -34,6 +34,7 @@ final class BusinessOrdersViewModel {
     private(set) var finished: [BusinessOrderDTO] = []
     private(set) var finishedLoaded = false
     private(set) var finishedFailed = false
+    let dayCount = BusinessDayCountModel()
     /// The orders whose request for a refund waits, the first to end first; nil until they are asked for.
     var refundAsks: [BusinessOrderDTO]?
     var refundAsksFailed = false
@@ -51,6 +52,7 @@ final class BusinessOrdersViewModel {
     var tab: BusinessOrdersTab = .placed {
         didSet {
             if tab == .completed, !finishedLoaded { Task { await loadFinished() } }
+            if tab != .completed { dayCount.close() }
             if tab == .refundAsks, oldValue != tab { Task { await loadRefundAsks() } }
         }
     }
@@ -193,6 +195,7 @@ final class BusinessOrdersViewModel {
         refundAsksCount = 0
         settings = nil
         unlock = nil
+        dayCount.close()
     }
 
     func refresh() async {

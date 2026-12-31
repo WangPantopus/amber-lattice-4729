@@ -352,17 +352,6 @@ private extension BusinessOrdersView {
         }
     }
 
-    static func title(_ tab: BusinessOrdersTab) -> String {
-        switch tab {
-        case .placed: "New"
-        case .scheduled: "Scheduled"
-        case .inProgress: "In progress"
-        case .ready: "Ready"
-        case .completed: "Completed"
-        case .refundAsks: "Refunds asked for"
-        }
-    }
-
     // MARK: - The board (a big screen)
 
     /// Now or Completed on the left, Pause orders and Sold out in the corner.
@@ -429,6 +418,7 @@ private extension BusinessOrdersView {
 
     @ViewBuilder func tickets(_ tab: BusinessOrdersTab) -> some View {
         let orders = orders(tab)
+        if tab == .completed { BusinessDayCount(queue: viewModel, widest: showsBoard ? min(560, hinge?.minX ?? 560) : .infinity) }
         if tab == .completed, !viewModel.finishedLoaded, orders.isEmpty {
             if viewModel.finishedFailed {
                 GhostButton(title: "Couldn't load them. Try again") { await viewModel.loadFinished() }

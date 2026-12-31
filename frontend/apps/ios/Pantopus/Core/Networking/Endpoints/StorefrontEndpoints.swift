@@ -111,6 +111,17 @@ public enum StorefrontEndpoints {
         )
     }
 
+    /// `GET /api/businesses/:businessId/pickup-day?day=` — one pickup day counted; without a day, the latest with
+    /// pickups. Route `backend/routes/businessOrders.js` (businessRouter).
+    public static func pickupDay(businessId: String, day: String?) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/businesses/\(businessId)/pickup-day",
+            query: day.map { ["day": $0] } ?? [:],
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
     /// `POST …/orders/:orderId/accept { prep_minutes }` — a card order is charged here. Route
     /// `backend/routes/businessOrders.js` (businessRouter).
     public static func accept(businessId: String, orderId: String, prepMinutes: Int?) -> Endpoint {
