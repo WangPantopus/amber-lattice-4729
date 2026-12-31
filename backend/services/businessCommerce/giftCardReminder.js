@@ -7,7 +7,8 @@
  * They are told when an accepted order takes a card from LOW_CENTS or more to less than that, and not again for that card until money has
  * come back onto it. What another order still holds counts as theirs: it can come back. A card an order used up says nothing: the bag said so.
  * The notice can show on a locked phone, so it names no business and no amount. In their quiet hours it waits in the bell without a push;
- * while they have paused everything ("Pause all", ai/pauses.js) there is none, nor one afterwards.
+ * while they have paused everything ("Pause all", ai/pauses.js) there is none. Nor is there one afterwards of an order from while it was off or
+ * paused, whenever that order's charge is looked at again (wantedSince).
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -66,6 +67,22 @@ async function set(userId, body = {}) {
   return { low_balance: await viewOf(userId, body.on) };
 }
 
+/**
+ * Whether this person wants to hear of an order accepted at `at` (ms), asked right before it is said: it is on, nothing is paused, and neither
+ * of the two was changed since that order. Any change of their settings counts, as a pause leaves no trace once it is over: rather no
+ * notice than one of a time they didn't want any.
+ */
+async function wantedSince(userId, at) {
+  const [choice, settings, enabled] = await Promise.all([
+    supabaseAdmin.from('PersonChoice').select('value, updated_at').eq('user_id', userId).eq('choice', CHOICE).maybeSingle(),
+    supabaseAdmin.from('UserNotificationPreferences').select('autopilot_paused_at, updated_at').eq('user_id', userId).maybeSingle(),
+    giftCards().enabledFor(userId),
+  ]);
+  if (choice.error || settings.error) throw new Error((choice.error || settings.error).message);
+  const before = (row) => !row || Date.parse(row.updated_at) <= at;
+  return enabled && choice.data?.value?.on === true && !settings.data?.autopilot_paused_at && before(choice.data) && before(settings.data);
+}
+
 /** What last put money on a card: a new low after it is news again. */
 async function lastRaise(cardId) {
   const { data, error } = await supabaseAdmin.from('BusinessGiftCardLedger').select('id').eq('gift_card_id', cardId)
@@ -80,14 +97,17 @@ async function afterSpending(order) {
     const card = await giftCards().readCard(order.gift_card_id);
     const holder = card?.recipient_user_id;
     if (!holder || !['active', 'depleted'].includes(card.status) || card.initial_cents < LOW_CENTS) return;
-    if (!(await isOn(holder)) || !(await giftCards().enabledFor(holder)) || await pauses().isPaused(holder)) return;
+    const acceptedAt = Date.parse(order.accepted_at);
+    if (Number.isNaN(acceptedAt) || !(await isOn(holder))) return;
     const left = card.balance_cents + await heldOn(card.id);
     if (left <= 0 || left >= LOW_CENTS || left + order.gift_card_applied_cents < LOW_CENTS) return;
     const { quietHoursOf, inQuietHours } = require('../plans/planNotifications');
     const quiet = inQuietHours(await quietHoursOf(holder), new Date());
+    const idempotencyKey = `gift-card-low:${card.id}:${await lastRaise(card.id)}`;
+    // Last of all: they may have turned it off, or paused, while the rest was read.
+    if (!(await wantedSince(holder, acceptedAt))) return;
     await require('../notificationService').createNotification({
-      userId: holder, type: TYPE, ...NOTICE, icon: '🎁', context: 'personal', link: '/app/rewards',
-      idempotencyKey: `gift-card-low:${card.id}:${await lastRaise(card.id)}`, sendPush: !quiet,
+      userId: holder, type: TYPE, ...NOTICE, icon: '🎁', context: 'personal', link: '/app/rewards', idempotencyKey, sendPush: !quiet,
     });
   } catch (err) {
     logger.warn('giftCards.low_not_told', { giftCardId: order?.gift_card_id, error: err.message });
