@@ -286,7 +286,7 @@ internal fun CatalogSizeRestockDialog(
 
 /** "Small 3 · Medium 5 · Large sold out": a size stays with its number at the end of a line. */
 internal val CatalogOptionCountsDto.line: String
-    get() = options.joinToString(" · ") { "${it.name}\u00A0${if (it.soldOut) "sold\u00A0out" else it.left.toString()}" }
+    get() = options.joinToString("\u00A0· ") { "${it.name}\u00A0${if (it.soldOut) "sold\u00A0out" else it.left.toString()}" }
 
 internal val CatalogOptionCountsDto.againWords: String?
     get() = "Count each ${groupName.ifEmpty { "one" }} again.".takeIf { doubtful == true }
