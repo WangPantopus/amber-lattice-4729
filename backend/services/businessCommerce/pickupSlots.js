@@ -151,8 +151,14 @@ const CHECKOUT_MS = 15 * MINUTE;
 /** The last moment to answer a delivery, whenever it was ordered: two hours before its window, or when preparing it must start. */
 const deliveryLatest = (startMs, prepMinutes) => startMs - Math.max(DELIVERY_BEFORE_MS, prepMinutes * MINUTE);
 
-/** Until when the shop answers a delivery that reaches it now (ms). */
-const deliveryDeadline = (startMs, prepMinutes, nowMs) => Math.min(nowMs + DELIVERY_ANSWER_MS, deliveryLatest(startMs, prepMinutes));
+/**
+ * Until when the shop answers a delivery (ms). Its 24 hours run from when the buyer sent the order (`sentMs`), not from when their card was
+ * authorized: the buyer read "within 24 hours" before that. A card that takes a while costs the shop those minutes, and nothing moves it later.
+ */
+const deliveryDeadline = (startMs, prepMinutes, sentMs) => Math.min(sentMs + DELIVERY_ANSWER_MS, deliveryLatest(startMs, prepMinutes));
+
+/** When the buyer sent this order (ms); one that is only being looked at would be sent now. */
+const sentAt = (order, nowMs) => { const at = msOf(order.created_at); return Number.isNaN(at) ? nowMs : at; };
 
 /**
  * When a delivery for `startMs` can be ordered, in order: [{ from, until }], in ms. Only while the shop is open for its whole time to answer, in one
@@ -176,9 +182,9 @@ function deliveryAskable({ open, settings, startMs, prepMinutes }) {
   return out;
 }
 
-/** Whether the shop is open for its whole time to answer a delivery that reaches it at `nowMs`. `open`: as for deliveryAskable. */
-function deliveryAnswerable({ open, settings, startMs, prepMinutes, nowMs }) {
-  const by = deliveryDeadline(startMs, prepMinutes, nowMs);
+/** Whether the shop is open for its whole time to answer a delivery that reaches it at `nowMs` and was sent at `sentMs`. `open`: as for deliveryAskable. */
+function deliveryAnswerable({ open, settings, startMs, prepMinutes, nowMs, sentMs = nowMs }) {
+  const by = deliveryDeadline(startMs, prepMinutes, sentMs);
   const answer = settings.accept_timeout_minutes * MINUTE;
   return open ? open.some((w) => Math.min(w.end, by) - Math.max(w.start, nowMs) >= answer) : by - nowMs >= answer;
 }
@@ -201,10 +207,11 @@ async function openAhead(businessUserId, location, { days, nowMs = Date.now() })
 async function stillAnswerable(order, settings, nowMs = Date.now()) {
   const startMs = Date.parse(order.scheduled_for_at);
   const prepMinutes = order.prep_minutes || settings.default_prep_minutes;
-  if (!deliveryAnswerable({ open: null, settings, startMs, prepMinutes, nowMs })) return false;
+  const sentMs = sentAt(order, nowMs);
+  if (!deliveryAnswerable({ open: null, settings, startMs, prepMinutes, nowMs, sentMs })) return false;
   try {
     const read = settings.auto_accept_prepaid ? null : await hoursOf(order.business_user_id, { id: order.location_id });
-    return deliveryAnswerable({ open: read ? stretches(read.hours, nowMs, startMs) : null, settings, startMs, prepMinutes, nowMs });
+    return deliveryAnswerable({ open: read ? stretches(read.hours, nowMs, startMs) : null, settings, startMs, prepMinutes, nowMs, sentMs });
   } catch (_) {
     return true;
   }
@@ -408,7 +415,7 @@ async function isFull({ businessUserId, settings, location, slot }) {
 async function acceptDeadline(order, settings, nowMs = Date.now()) {
   const scheduledMs = Date.parse(order.scheduled_for_at);
   const prepMinutes = order.prep_minutes || settings.default_prep_minutes;
-  if (order.fulfillment_mode === 'local_delivery') return iso(deliveryDeadline(scheduledMs, prepMinutes, nowMs));
+  if (order.fulfillment_mode === 'local_delivery') return iso(deliveryDeadline(scheduledMs, prepMinutes, sentAt(order, nowMs)));
   const cap = Math.min(nowMs + ACCEPT_WITHIN_MS, scheduledMs - prepMinutes * MINUTE);
   let deadline = null;
   try {

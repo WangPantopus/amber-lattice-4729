@@ -388,7 +388,7 @@ async function broughtAt(ctx, bring, location, want, prepMinutes, open) {
   const order = { business_user_id: ctx.business.id, location_id: location.id, fulfillment_mode: delivery.MODE, scheduled_for_at: found.slot.scheduled_for_at, prep_minutes: prepMinutes };
   const now = Date.now();
   const [by, later] = await Promise.all([now, now + 5 * 60 * 1000].map((ms) => slots.acceptDeadline(order, ctx.settings, ms)));
-  // Within 24 hours of the order; or by a time that stands still, before it leaves.
+  // Within 24 hours of sending the order, however long its card takes; or by a time that stands still, before it leaves.
   return { slot: { ...found.slot, accept_deadline_at: by, accept_within_minutes: by === later ? null : Math.round((Date.parse(by) - now) / 60000) } };
 }
 
