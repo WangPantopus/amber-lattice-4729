@@ -82,7 +82,7 @@ internal fun OfferState(check: CrewDayCalendarCheckDto) {
     val offer = check.offer
     if (!offer.waitsForHomes) {
         CrewDayStateCard(
-            if (check.canConfirm) "info" else "warn",
+            if (check.canConfirm || (offer.waitsForPantopus && check.clash == null)) "info" else "warn",
             offer.title ?: "Are you really free?",
             check.text,
             deadline = offer.confirmByText?.let { "Answer by $it" },

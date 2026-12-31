@@ -145,7 +145,10 @@ private fun Answers(
         CrewDayStateCard(
             "info",
             "${offer.crewName} is checking its calendar",
-            "Nothing is booked yet. If they can't come, the other offers that are left stand.",
+            listOfNotNull(
+                "Pantopus still looks for somebody on duty that day; then the crew answers.".takeIf { offer.waitsForPantopus },
+                "Nothing is booked yet. If they can't come, the other offers that are left stand.",
+            ).joinToString(" "),
             deadline = offer.confirmByText,
         )
     }
