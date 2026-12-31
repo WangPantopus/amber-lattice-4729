@@ -94,7 +94,10 @@ REVOKE ALL ON FUNCTION public.crew_day_span(date, time, time, text) FROM PUBLIC,
 -- What a team's day holds now, written over what it held: its window without the crew's own other jobs, with the minutes to the next street after
 -- it, and the hours of every home that stands outside that window. All of it in the transaction of whatever changed the day: one that can't be
 -- held undoes that change.
-CREATE FUNCTION public.crew_day_hold_resources(p_day_id uuid)
+-- What it holds already is never in the way of its own day: when the team says later that it needs longer between streets, and somebody else is there
+-- by then, whoever and whatever was on the day keeps the minutes it had. So a day can start, let somebody go or be called off whatever its team says
+-- now. `p_new` are the hours that this change brings (null: none); those, and who or what comes on, are held with today's minutes or not at all.
+CREATE FUNCTION public.crew_day_hold_resources(p_day_id uuid, p_new tstzrange DEFAULT NULL)
 RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -106,6 +109,9 @@ DECLARE
   own tstzrange;
   held tstzmultirange := '{}';
   units uuid[] := '{}';
+  who uuid[] := '{}';
+  since timestamptz[] := '{}';
+  until timestamptz[] := '{}';
 BEGIN
   -- Without a lock on the row: whoever comes here holds the common lock, and waits for no row.
   SELECT * INTO day FROM public."CrewDay" WHERE id = p_day_id;
@@ -121,24 +127,33 @@ BEGIN
       FROM public."CrewDayBooking" b
       WHERE b.crew_day_id = day.id AND b.status IN ('booked', 'on_the_way')
         AND NOT (b.service_date = day.service_date AND b.window_start >= day.window_start AND b.window_end <= day.window_end);
-    -- The minutes to the next street come after each stretch; over the crew's own job in between they are its own affair.
-    SELECT coalesce(range_agg(CASE WHEN upper(one) = upper(own) OR NOT one && coalesce(own, 'empty'::tstzrange)
-      THEN tstzrange(lower(one), upper(one) + between_streets, '[)') ELSE one END), '{}') INTO held FROM unnest(held) one;
     SELECT array_agg(DISTINCT u) INTO units FROM unnest(array_append(day.assigned_user_ids || day.equipment_ids, day.team_id)) u;
+    -- The minutes to the next street come after each stretch; over the crew's own job in between they are its own affair.
+    SELECT array_agg(w.u), array_agg(lower(w.one)), array_agg(upper(w.one)) INTO who, since, until FROM (
+      SELECT u, unnest(range_agg(tstzrange(lower(one), CASE WHEN had.guard_end < whole.ends AND EXISTS (
+          SELECT FROM public."BusinessResourceClaim" c WHERE c.business_id = day.business_user_id AND c.unit_id = u AND c.released_at IS NULL
+            AND c.crew_day_id IS DISTINCT FROM day.id AND c.guard_start < whole.ends AND c.guard_end > had.guard_end)
+          THEN had.guard_end ELSE whole.ends END, '[)'))) AS one
+        FROM unnest(units) u CROSS JOIN unnest(held) one
+        CROSS JOIN LATERAL (SELECT upper(one) + CASE WHEN upper(one) >= upper(own) OR NOT one && coalesce(own, 'empty'::tstzrange)
+          THEN between_streets ELSE interval '0' END AS ends) whole
+        LEFT JOIN LATERAL (SELECT c.guard_end FROM public."BusinessResourceClaim" c WHERE c.crew_day_id = day.id AND c.unit_id = u AND c.released_at IS NULL
+          AND c.guard_start < upper(one) AND c.guard_end >= upper(one) AND NOT coalesce(one && p_new, false)) had ON true
+        GROUP BY u) w;
   END IF;
   IF day.team_id IS NULL AND NOT EXISTS (SELECT FROM public."BusinessResourceClaim" c WHERE c.crew_day_id = p_day_id AND c.released_at IS NULL) THEN
     RETURN;
   END IF;
   UPDATE public."BusinessResourceClaim" c SET released_at = transaction_timestamp()
     WHERE c.crew_day_id = p_day_id AND c.released_at IS NULL
-      AND NOT (c.unit_id = ANY (units) AND EXISTS (SELECT FROM unnest(held) one WHERE lower(one) = c.guard_start AND upper(one) = c.guard_end));
+      AND NOT EXISTS (SELECT FROM unnest(who, since, until) w(u, starts, ends) WHERE w.u = c.unit_id AND w.starts = c.guard_start AND w.ends = c.guard_end);
   INSERT INTO public."BusinessResourceClaim" AS c (crew_day_id, unit_id, business_id, guard_start, guard_end)
-    SELECT day.id, u, day.business_user_id, lower(one), upper(one) FROM unnest(units) u CROSS JOIN unnest(held) one ORDER BY u, 4
+    SELECT day.id, w.u, day.business_user_id, w.starts, w.ends FROM unnest(who, since, until) w(u, starts, ends) ORDER BY w.u, w.starts
     ON CONFLICT (crew_day_id, unit_id, guard_start) DO UPDATE SET guard_end = excluded.guard_end, released_at = NULL
       WHERE c.guard_end IS DISTINCT FROM excluded.guard_end OR c.released_at IS NOT NULL;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.crew_day_hold_resources(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.crew_day_hold_resources(uuid, tstzrange) FROM PUBLIC, anon, authenticated, service_role;
 
 -- Rows first, the common lock last, as in 20261229401020. The name comes after its trigger's, so that one has the lock already.
 CREATE FUNCTION public.crew_day_team_held()
@@ -154,7 +169,8 @@ BEGIN
   IF TG_OP = 'INSERT' OR (OLD.status, OLD.kind, OLD.service_date, OLD.window_start, OLD.window_end, OLD.timezone, OLD.busy, OLD.team_id, OLD.assigned_user_ids, OLD.equipment_ids)
     IS DISTINCT FROM (NEW.status, NEW.kind, NEW.service_date, NEW.window_start, NEW.window_end, NEW.timezone, NEW.busy, NEW.team_id, NEW.assigned_user_ids, NEW.equipment_ids) THEN
     PERFORM pg_advisory_xact_lock(hashtextextended('booking-selection:' || NEW.business_user_id, 0));
-    PERFORM public.crew_day_hold_resources(NEW.id);
+    PERFORM public.crew_day_hold_resources(NEW.id, CASE WHEN TG_OP = 'INSERT' OR (OLD.service_date, OLD.window_start, OLD.window_end, OLD.timezone)
+      IS DISTINCT FROM (NEW.service_date, NEW.window_start, NEW.window_end, NEW.timezone) THEN public.crew_day_span(NEW.service_date, NEW.window_start, NEW.window_end, NEW.timezone) END);
   END IF;
   RETURN NULL;
 END;
@@ -189,7 +205,7 @@ BEGIN
   END IF;
   IF now_apart OR was_apart THEN
     PERFORM pg_advisory_xact_lock(hashtextextended('booking-selection:' || day.business_user_id, 0));
-    PERFORM public.crew_day_hold_resources(day.id);
+    PERFORM public.crew_day_hold_resources(day.id, CASE WHEN now_apart THEN public.crew_day_span(NEW.service_date, NEW.window_start, NEW.window_end, day.timezone) END);
   END IF;
   RETURN NULL;
 END;
