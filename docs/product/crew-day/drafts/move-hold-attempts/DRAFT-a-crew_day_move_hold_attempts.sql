@@ -2,7 +2,8 @@
 -- DRAFT, without a number. It belongs behind 20261229400820 and 20261229400821, and changes neither.
 -- A visit moves to another open day only if nobody was there since the home saw it. 20261229400820 asks that of `updated_at` alone, and two
 -- servers can leave the same one: two writes in one millisecond, or a clock that is behind. `hold_attempts` only goes up, by one with every
--- card that takes its turn. So the move asks for both, and a visit whose card is being asked never moves over it.
+-- card that takes its turn. So the move asks for both, and a visit whose card is being asked never moves over it. The move takes a turn itself: whoever read the visit on its old
+-- day, such as the run that places holds, and asks for that number alone can't claim its card any more.
 -- No table, no column and no row is touched.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -66,7 +67,8 @@ BEGIN
       AND status NOT IN ('unverified', 'question', 'cancelled', 'declined', 'refunded')) THEN RETURN 'full'; END IF;
   UPDATE public."CrewDayBooking" SET crew_day_id = p_to, status = 'booked', service_date = there.service_date, window_start = there.window_start,
     window_end = there.window_end, eta_start = NULL, eta_end = NULL, eta_updated_at = NULL, route_position = NULL, reminder_sent_at = NULL,
-    missed_at = NULL, cant_get_in_at = NULL, gate_ready_at = NULL, new_date_choice = NULL, proposal = p_proposal, updated_at = clock_timestamp() WHERE id = p_booking;
+    missed_at = NULL, cant_get_in_at = NULL, gate_ready_at = NULL, new_date_choice = NULL, proposal = p_proposal,
+    hold_attempts = b.hold_attempts + 1, updated_at = clock_timestamp() WHERE id = p_booking;
   -- As a new home would: the one that makes it enough confirms the day. One that is decided by cards that hold waits for them.
   IF there.commitment = 'conditional' AND there.confirmed_at IS NULL AND taken + 1 >= there.min_homes AND there.pilot->>'minimum' IS DISTINCT FROM 'held' THEN
     UPDATE public."CrewDay" SET confirmed_at = now(), confirmed_by = 'minimum', updated_at = now() WHERE id = there.id;
