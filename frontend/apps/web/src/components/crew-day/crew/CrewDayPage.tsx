@@ -195,6 +195,13 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const load = useCallback(() => { const turn = begin(); return crewDays.readDay(dayId).then((d) => { if (turn.show(d)) setProblem(''); }).catch((error) => { if (turn.wanted()) setProblem(apiError(error).message); }); }, [dayId, begin]);
   useEffect(() => { void load(); const timer = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 30_000); return () => clearInterval(timer); }, [load]);
   useEffect(() => { if (wanted) setHomeId(wanted); }, [wanted]);
+  // A report closes the home and goes to the top: focus goes to the next stop's name once the page shows it, else to the day's.
+  const reported = useRef(false);
+  useEffect(() => {
+    if (!reported.current) return;
+    reported.current = false;
+    (document.getElementById('crew-day-next') ?? document.getElementById('crew-day-title'))?.focus({ preventScroll: true });
+  }, [day]);
   const readTeam = useCallback(() => businessIam.getTeamMembers(businessId).then((r) => setTeam(r.members.flatMap((m) => (m.user ? [{ id: m.user.id, name: m.user.name || m.user.username || 'Team member' }] : [])))), [businessId]);
   // Who works the route is said by name on the page; a read that fails leaves the count.
   const named = Boolean(day?.can_edit && day.assigned_user_ids.length);
@@ -292,7 +299,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
   const fixing = day.confirm_with?.fixing_text;
   // The server warns while a day forms only where no new home can join and too few are in: then this is the one way it goes ahead.
   const onlyWay = state.key === 'forming' && state.tone === 'warn';
-  const panel = homeId && <HomePanel key={`${homeId}${firstStep ?? ''}`} homeId={homeId} pilot={day.pilot ?? null} first={firstStep} known={shownRoute?.stops.find((home) => home.id === homeId) ?? null} manager={worker ? day.manager_phone : undefined} onChanged={() => void load()} onReported={() => { setHomeId(null); window.scrollTo({ top: 0 }); }} onClose={() => setHomeId(null)} />;
+  const panel = homeId && <HomePanel key={`${homeId}${firstStep ?? ''}`} homeId={homeId} pilot={day.pilot ?? null} first={firstStep} known={shownRoute?.stops.find((home) => home.id === homeId) ?? null} manager={worker ? day.manager_phone : undefined} onChanged={() => void load()} onReported={() => { reported.current = true; setHomeId(null); window.scrollTo({ top: 0 }); }} onClose={() => setHomeId(null)} />;
   // Beside the route; under it while a stop is open there.
   const dayCards = (
     <>
@@ -311,7 +318,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
     <div className={`mx-auto max-w-6xl px-4 py-4 ${besideRound}`}>
       <Link href={businessTabHref(businessId, 'crew-days')} className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />Crew Days</Link>
       <div className="mt-1 flex flex-wrap items-start justify-between gap-4">
-        <div><div className="flex flex-wrap items-center gap-2.5"><h1 className="text-2xl font-bold leading-tight tracking-tight text-app-text">{day.title}</h1>{onDay && day.service_date === new Date().toLocaleDateString('en-CA', { timeZone: day.timezone }) && <Chip tone="info">Today</Chip>}<Chip tone={state.tone}>{state.label}</Chip></div><div className="mt-1.5"><When>{day.date_text}, {day.window_text}</When></div>
+        <div><div className="flex flex-wrap items-center gap-2.5"><h1 id="crew-day-title" tabIndex={-1} className="outline-none text-2xl font-bold leading-tight tracking-tight text-app-text">{day.title}</h1>{onDay && day.service_date === new Date().toLocaleDateString('en-CA', { timeZone: day.timezone }) && <Chip tone="info">Today</Chip>}<Chip tone={state.tone}>{state.label}</Chip></div><div className="mt-1.5"><When>{day.date_text}, {day.window_text}</When></div>
           {day.address_note_text && <p className="mt-1.5 flex items-start gap-2 text-sm leading-5 text-app-text-secondary"><Lock className="mt-0.5 h-4 w-4 flex-none" aria-hidden />{day.address_note_text}</p>}</div>
         <div className="flex flex-wrap gap-2">
           {can.share && (day.can_edit || !onDay) && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => open('share')}><QrCode className="h-4 w-4" aria-hidden />Share or print</button>}
