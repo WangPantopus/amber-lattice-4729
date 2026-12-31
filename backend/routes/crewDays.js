@@ -25,6 +25,8 @@ const guests = require('../services/crewDay/guests');
 const links = require('../services/crewDay/links');
 const hearAgain = require('../services/crewDay/hearAgain');
 const season = require('../services/crewDay/season');
+const myStops = require('../services/crewDay/myStops');
+const prices = require('../services/crewDay/prices');
 const walkUp = require('../services/crewDay/walkUp');
 const asks = require('../services/crewDay/asks');
 const askDate = require('../services/crewDay/askDate');
@@ -225,6 +227,8 @@ const requestPage = async (id, userId) => ({ ...await requests.page(id, userId),
 const about = (where, fn) => answer(`request_${where}`, async (req) => { await fn(req.params.id, req.user.id, req.body || {}); return requestPage(req.params.id, req.user.id); });
 // What a home is asked for each kind of work. The same for everybody.
 router.get('/questions', verifyToken, answer('questions', async () => ({ services: rules.SERVICE_KEYS.map((service) => ({ service, questions: scopes.questions(service) })) })));
+// What this work usually costs around a home of one's own. The home stands in the body, so that it is in no address and no log of one.
+router.post('/prices', verifyToken, privateLimiter, answer('prices', (req) => prices.usual(req.user.id, req.body || {})));
 router.get('/nearby-requests', verifyToken, answer('nearby_requests', async (req) => ({ requests: await interest.nearby(req.user.id) })));
 router.get('/requests/:id', verifyToken, about('read', async () => {}));
 router.post('/requests/:id/change', verifyToken, about('change', (id, userId, body) => requests.change(id, userId, body)));
@@ -262,6 +266,9 @@ router.post('/:id/dismiss', verifyToken, answer('dismiss', (req) => bookings.dis
 
 // ── The crew ───────────────────────────────────────────────────
 
+// A worker's own stops for a phone without a signal, and one of them by itself before anything kept is sent. Reading either leaves no trace.
+router.get('/my-stops/:id', verifyToken, answer('my_stop', (req) => myStops.one(req.params.id, req.user.id)));
+router.get('/business/:businessId/my-stops', verifyToken, answer('my_stops', async (req) => ({ my_stops: await myStops.forCrew(req.params.businessId, req.user.id) })));
 router.get('/business/:businessId', verifyToken, answer('crew_list', (req) => reads.crewList(req.params.businessId, req.user.id)));
 router.get('/business/:businessId/grow', verifyToken, answer('crew_grow', (req) => grow.page(req.params.businessId, req.user.id)));
 router.get('/business/:businessId/guest-ratings', verifyToken, answer('crew_guest_ratings', (req) => guestRating.forBusiness(req.params.businessId, req.user.id)));
