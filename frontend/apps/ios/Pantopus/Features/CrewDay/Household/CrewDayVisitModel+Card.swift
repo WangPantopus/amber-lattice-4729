@@ -33,7 +33,7 @@ extension CrewDayVisitDTO {
 extension CrewDayVisitModel {
     /// The refusal may mean that the terms, or the visit, are others by now. None of them asked the bank for a hold that stands.
     private static let refused: Set<String> = [
-        "QUOTE_CHANGED", "REVIEW_PAYMENT", "HOLD_CHANGING", "HOLD_STAYS", "NOT_EDITABLE",
+        "CHANGED", "QUOTE_CHANGED", "REVIEW_PAYMENT", "HOLD_CHANGING", "HOLD_STAYS", "NOT_EDITABLE",
         "CARD_DECLINED", "PAYMENT_METHOD_INVALID", "TIME_TAKEN", "NO_TIME_TODAY", "TRY_CLOSED", "TRY_CHANGED"
     ]
 
