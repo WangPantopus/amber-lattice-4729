@@ -113,7 +113,7 @@ function useControls(onGone: (rowId: string | undefined) => void, forecasts = fa
     if (paused && page?.deals) { setAsking(true); return; }
     if (paused && !(await askFirst({
       title: 'Pause everything?',
-      description: `Weekly and repeating plans, pickup reminders, check-backs${forecasts ? ', plan alerts, forecast checks for your plans' : ', plan alerts'} and shop watches stop. Your briefings stay on. What is already posted stays up.`,
+      description: `Weekly and repeating plans, pickup reminders, reminders to order again, check-backs${forecasts ? ', plan alerts, forecast checks for your plans' : ', plan alerts'} and shop watches stop. Your briefings stay on. What is already posted stays up.`,
       confirmLabel: 'Pause all', cancelLabel: 'Not now',
     }))) return;
     setBusy(paused ? 'pause' : 'resume');

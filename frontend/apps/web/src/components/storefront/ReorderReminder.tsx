@@ -32,7 +32,7 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
   const id = useId();
   const key = ['storefront', 'reorder-reminder', orderId];
   const client = useQueryClient();
-  const read = useQuery({ queryKey: key, queryFn: () => asMyself(() => storefrontOrders.getReorderReminder(orderId)), staleTime: 30_000, retry: 1 });
+  const read = useQuery({ queryKey: key, queryFn: () => asMyself(() => storefrontOrders.getReorderReminder(orderId)), staleTime: 0, refetchOnWindowFocus: true, retry: 1 });
   const [open, setOpen] = useState(false);
   const [every, setEvery] = useState<ReorderChoice['every_days']>(7);
   const [weekday, setWeekday] = useState(() => weekdayOf(pickedUpAt, zone));
@@ -74,10 +74,13 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
     } catch (error) {
       const { code, text, status } = orderProblem(error);
       const now = (error as { data?: { details?: ReorderReminderAnswer } } | null)?.data?.details;
-      if (code === 'REMINDER_CHANGED' && now) client.setQueryData(key, now);
+      if (code === 'REMINDER_CHANGED' && now) {
+        await client.cancelQueries({ queryKey: key });
+        client.setQueryData(key, now);
+      }
       if (code === 'NOT_FOUND') void client.resetQueries({ queryKey: key });
       if (status === 401) setProblem({ code: 'SIGN_IN', words: 'Sign in again to change your reminder.' });
-      else if (!status || status >= 500) setProblem({ code, words: AGAIN, retry: () => void act(work) });
+      else if (!status || status >= 500 || status === 408) setProblem({ code, words: AGAIN, retry: () => void act(work) });
       else setProblem({ code, words: text });
     }
     setBusy(false);
@@ -87,8 +90,9 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
     if (reminder) {
       setEvery(reminder.every_days);
       setWeekday(reminder.weekday);
-      setEnd(reminder.ends_on);
     }
+    // Without one, the end starts as late as it may be again: an old one is often before the first date.
+    setEnd(reminder?.ends_on ?? '');
     setProblem(null);
     setEnded(false);
     setOpen(true);
@@ -105,6 +109,8 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
   const ends = end || offer.latest_end;
   // How often and the day always have a value: what the server's "choose … an end within 90 days" is about is the end.
   const wrongEnd = problem?.code === 'REMINDER_TERMS';
+  // "Try again" sends what was asked before, so it goes away once the choice is another.
+  const edited = () => setProblem((now) => (now?.retry ? null : now));
   const remind = () => {
     const choice = { every_days: every, weekday, ends_on: ends, version };
     void act(() => storefrontOrders.setReorderReminder(orderId, choice));
@@ -130,6 +136,8 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
     <div ref={refusal} className="mt-3 scroll-mb-40">
       <div role="alert" className="text-sm text-red-600" data-testid="reorder-problem">
         <p>{problem.words}</p>
+        {/* Over the form, "this is how it stands now" needs the lines themselves. */}
+        {problem.code === 'REMINDER_CHANGED' && open && reminder && <p className="mt-1 text-app-text">{reminder.line}<br />{reminder.next_line}</p>}
         {problem.retry && <button type="button" onClick={problem.retry} disabled={busy} className="inline-flex min-h-[44px] items-center font-semibold text-app-link hover:underline disabled:opacity-50">Try again</button>}
         {problem.code === 'SIGN_IN' && <Link href={authPageHref('/login', `/order/${orderId}`)} className="inline-flex min-h-[44px] items-center font-semibold text-app-link hover:underline">Sign in</Link>}
       </div>
@@ -195,7 +203,7 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
             <div className="flex flex-wrap gap-2">
               {EVERY.map(({ days, words }) => (
                 <label key={days} className={`flex min-h-[44px] cursor-pointer items-center rounded-xl border px-3 py-2 text-sm focus-within:ring-2 focus-within:ring-violet-600 ${every === days ? 'border-violet-600 bg-violet-50 font-semibold text-app-text' : 'border-app-border text-app-text hover:bg-app-hover'}`}>
-                  <input type="radio" name={`${id}-every`} checked={every === days} onChange={() => setEvery(days)} className="sr-only" /> {words}
+                  <input type="radio" name={`${id}-every`} checked={every === days} onChange={() => { setEvery(days); edited(); }} className="sr-only" /> {words}
                 </label>
               ))}
             </div>
@@ -203,13 +211,13 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
           <div className="flex flex-wrap gap-3">
             <label className="min-w-0 flex-1 basis-36">
               <span className="mb-1 block text-sm font-semibold text-app-text">Day</span>
-              <select value={weekday} onChange={(e) => setWeekday(Number(e.target.value))} data-testid="reorder-day" className={`${field} border-app-border`}>
+              <select value={weekday} onChange={(e) => { setWeekday(Number(e.target.value)); edited(); }} data-testid="reorder-day" className={`${field} border-app-border`}>
                 {DAYS.map((day, index) => <option key={day} value={index + 1}>{day}</option>)}
               </select>
             </label>
             <label className="min-w-0 flex-1 basis-36">
               <span className="mb-1 block text-sm font-semibold text-app-text">Until</span>
-              <input type="date" value={ends} min={first ?? undefined} max={offer.latest_end} onChange={(e) => { setEnd(e.target.value); if (wrongEnd) setProblem(null); }} data-testid="reorder-until" aria-invalid={wrongEnd || undefined} className={`${field} ${wrongEnd ? 'border-red-500' : 'border-app-border'}`} />
+              <input type="date" value={ends} min={first ?? undefined} max={offer.latest_end} onChange={(e) => { setEnd(e.target.value); edited(); if (wrongEnd) setProblem(null); }} data-testid="reorder-until" aria-invalid={wrongEnd || undefined} className={`${field} ${wrongEnd ? 'border-red-500' : 'border-app-border'}`} />
             </label>
           </div>
           <div>
