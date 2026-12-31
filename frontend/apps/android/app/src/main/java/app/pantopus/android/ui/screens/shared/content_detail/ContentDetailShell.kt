@@ -188,7 +188,8 @@ fun ContentDetailTopBar(
         return
     }
     // Android stretches a lone 44 dp button to the 48 dp a finger needs, but not two that touch: those are that wide.
-    val side = if (secondaryAction != null || tertiaryAction != null) Spacing.s12 else 44.dp
+    // Three at that width would leave a narrow phone no room for the title, so they stay as they were.
+    val side = if (secondaryAction != null && tertiaryAction == null) Spacing.s12 else 44.dp
     Column {
         Row(
             modifier =
