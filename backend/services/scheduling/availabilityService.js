@@ -963,6 +963,13 @@ async function withAvailableResources(businessId, eventType, slots, excludeBooki
       start < slot.endMs + after && end > slot.startMs - before);
     const eligibleHosts = slot.eligibleHosts.filter((host) =>
       alternatives.get(host)?.some((units) => units.every(free)));
+    // Staff or service mode can change between the schedule and bundle reads.
+    // Never offer part of a collective team, even if one worker still fits.
+    if (eventType.assignment_mode === 'collective' || options.team) {
+      if (!Array.isArray(options.team) || eventType.assignment_mode !== 'collective'
+        || eligibleHosts.length !== slot.eligibleHosts.length || eligibleHosts.length !== options.team.length
+        || !options.team.every((host) => eligibleHosts.includes(host))) continue;
+    }
     if (eligibleHosts.length) feasible.push({ ...slot, eligibleHosts });
   }
   return feasible;
