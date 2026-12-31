@@ -118,6 +118,10 @@ class CrewDayVisitViewModel
         /** Whether this page is in front; only then may the bank's page open by itself. */
         private var front = false
 
+        /** How often it stopped being in front, and where that stood when the last money step went out. */
+        private var departures = 0
+        private var sentAt = 0
+
         /** An approval that waits for that, and the one on its way to the screen. */
         private var late: CrewDayBankPage.Ask? = null
         private var ready: CrewDayBankPage.Ask? = null
@@ -361,10 +365,16 @@ class CrewDayVisitViewModel
             if (busy.value != null || _payNote.value != null) return
             clearProblem()
             working(key)
+            goesOut()
             viewModelScope.launch {
                 val note = noted(tap) ?: return@launch
                 ended(key, note, sending(note) { call(note.tryId) }, notice)
             }
+        }
+
+        /** A step goes to the server whose answer may ask the bank. */
+        private fun goesOut() {
+            sentAt = departures
         }
 
         /** The request of the tap in [note]. It is under way until it is answered, or this page is gone. */
@@ -640,7 +650,10 @@ class CrewDayVisitViewModel
             val numbers = came?.numbers(CrewDayPayTap.Check) == true
             val note = if (numbers) noted(CrewDayPayTap.Check, about) ?: return else null
             val ask = CrewDayBankPage.Ask(asked, note, about, came?.approvalTerms(), notes.person())
-            if (front) openBank(ask) else hold(ask)
+            // Also one that came back to the front before the answer did: the visit is read anew first.
+            if (front && departures == sentAt) return openBank(ask)
+            hold(ask)
+            openLateBankPage()
         }
 
         private fun openBank(ask: CrewDayBankPage.Ask) {
@@ -659,6 +672,7 @@ class CrewDayVisitViewModel
         }
 
         fun pageInFront(shown: Boolean) {
+            if (front && !shown) departures++
             front = shown
             // Asked but not on the screen yet: it waits like one that came late.
             if (shown || _cardAsk.value !is CrewDayCardAsk.Bank) return
@@ -668,8 +682,8 @@ class CrewDayVisitViewModel
         }
 
         /**
-         * An approval that came while the page wasn't in front. The visit is read anew first, and only where the tap is still the current
-         * one and everything is as it was, the bank's page opens. Else the approval is dropped and the visit needs a new yes. Without an
+         * An approval that came while the page wasn't in front, or after it had left since its step went out. The visit is read anew first,
+         * and only where the tap is still the current one and everything is as it was, the bank's page opens. Else the approval is dropped and the visit needs a new yes. Without an
          * answer it waits on.
          */
         fun openLateBankPage() {
@@ -677,6 +691,7 @@ class CrewDayVisitViewModel
             if (!front || busy.value != null) return
             late = null
             working(CHECK)
+            val left = departures
             viewModelScope.launch {
                 val answer = repository.visit(id)
                 working(null)
@@ -692,7 +707,11 @@ class CrewDayVisitViewModel
                         hold(ask)
                         say(NOT_ASKED)
                     }
-                    !front -> hold(ask)
+                    // Left again during the read: it says what stood before that. Once more, when in front.
+                    !front || departures != left -> {
+                        hold(ask)
+                        openLateBankPage()
+                    }
                     ask.terms != null && now.approvalTerms() == ask.terms -> {
                         show(now)
                         clearProblem()
@@ -832,6 +851,7 @@ class CrewDayVisitViewModel
             val waited = visit?.waitsForCard == true
             clearProblem()
             working(CARD)
+            goesOut()
             val once = cardTerms.read.value?.pays == true || visit?.numbers(CrewDayPayTap.Card) == true
             viewModelScope.launch {
                 val note = if (once) noted(CrewDayPayTap.Card) ?: return@launch else null
@@ -934,6 +954,7 @@ class CrewDayVisitViewModel
 
         private suspend fun sendCard() {
             val setup = kept.get<String>(SETUP) ?: return working(null)
+            goesOut()
             val extra = kept.get<String>(EXTRA)
             if (extra != null) {
                 val answer = CrewDayExtraAnswerBody(extra, approve = true, kept.get<Int>(TOTAL) ?: 0, setup)
@@ -1046,6 +1067,7 @@ class CrewDayVisitViewModel
             }
             clearProblem()
             working(CHECK)
+            goesOut()
             val now = (repository.visit(id) as? NetworkResult.Success)?.data
             // Asked again right before it goes out: that read took its time.
             if (!note.isSame(notes.of(id))) return look()
