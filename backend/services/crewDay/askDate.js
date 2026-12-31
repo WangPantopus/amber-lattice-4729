@@ -147,7 +147,7 @@ const minutesOf = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3,
  * the crew's minutes for each home fit; when it never said how long a home takes, one at a time.
  */
 async function clash(day, to) {
-  const { jobs } = await require('./days').jobsFor(day.business_user_id, to.date, day.timezone);
+  const jobs = await require('./teams').only(day, (await require('./days').jobsFor(day.business_user_id, to.date, day.timezone)).jobs);
   const then = jobs.filter((job) => job.id !== day.id && job.start < to.window_end && job.end > to.window_start);
   const other = then.find((job) => job.crew_day_id !== day.id);
   if (other || !then.length) return other || null;

@@ -29,6 +29,7 @@ const duty = require('../services/crewDay/duty');
 const checks = require('../services/crewDay/checks');
 const trials = require('../services/crewDay/trials');
 const switches = require('../services/crewDay/switches');
+const teams = require('../services/crewDay/teams');
 
 const router = express.Router();
 router.use(verifyToken, requireAdmin);
@@ -52,6 +53,8 @@ router.post('/payouts/:businessId/hold', answer('admin_payouts_hold', async (req
 // The pilot's order of routes, and what staff write down between them (services/crewDay/trials.js).
 // Every switch in one list, to read (services/crewDay/switches.js).
 router.get('/switches', answer('admin_switches', async () => switches.page()));
+// Pantopus's yes to homes a mile apart, for one team (services/crewDay/teams.js).
+router.put('/teams/:teamId/far', answer('admin_team_far', (req) => teams.setFar(req.params.teamId, req.user.id, req.body || {})));
 router.get('/pilot-steps', answer('admin_pilot_steps', () => trials.page()));
 router.post('/pilot-steps', answer('admin_pilot_steps_write', (req) => trials.write(req.user.id, req.body || {})));
 router.get('/money-check', answer('admin_money_check', () => checks.moneyPage()));

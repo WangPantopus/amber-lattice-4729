@@ -42,6 +42,7 @@ const cases = require('./cases');
 const links = require('./links');
 const asks = require('./asks');
 const askDate = require('./askDate');
+const teams = require('./teams');
 
 const { CrewDayError } = rules;
 const isCommitted = (b) => rules.COMMITTED.includes(b.status);
@@ -529,15 +530,16 @@ async function crewDay(dayId, userId) {
     public_standing: day.status === 'open' ? standingForNew(day, rows) : null,
     past_customers: reader.canEdit && paid.open ? await hearAgain.count(day) : 0,
     invitations_opened: count || 0,
+    ...(teams.on() ? { team: await teams.view(day, { canEdit: reader.canEdit }) } : {}),
   };
 }
 
-/** A day in the crew's list. `onRoute`: whether whoever reads it works that route (./access.js). */
-function dayCard(day, rows, { onRoute = false } = {}) {
+/** A day in the crew's list. `onRoute`: whether whoever reads it works that route (./access.js). `teamNames`: with teams (./teams.js). */
+function dayCard(day, rows, { onRoute = false, teamNames = null } = {}) {
   const taken = committedIn(rows);
   const asks = rows.filter((b) => words.crewHome(b, day, { needsReply: messages.needsReply(b) && !rules.ENDED.includes(b.status) }).group === 'needs_reply').length;
   return { id: day.id, title: day.title, street_label: day.street_label, city: day.city, service_date: day.service_date, date_text: rules.formatDay(day.service_date, { long: true }), window_text: windowText(day.window_start, day.window_end),
-    status: day.status, state: words.crewDay(day, rows, { onRoute }), capacity: day.capacity, min_homes: day.min_homes, committed: taken, needs_reply: asks, share_url: brought.marked(shareUrl(day), 'crew'), code: day.share_code };
+    status: day.status, state: words.crewDay(day, rows, { onRoute }), capacity: day.capacity, min_homes: day.min_homes, committed: taken, needs_reply: asks, share_url: brought.marked(shareUrl(day), 'crew'), code: day.share_code, ...(teamNames ? { team_name: teamNames.get(day.team_id) || null } : {}) };
 }
 
 /** GET /business/:id: a crew's days, what they need, and whether it can open one. */
@@ -548,9 +550,9 @@ async function crewList(businessUserId, userId) {
     supabaseAdmin.from('CrewDay').select('*').eq('business_user_id', businessUserId).eq('kind', 'offer').order('service_date', { ascending: false }).limit(200),
     store.readiness(businessUserId)]);
   if (list.error) throw store.unavailable('crew_list', list.error);
-  const rowsOf = await store.bookingsByDay(list.data.map((d) => d.id));
+  const [rowsOf, teamNames] = await Promise.all([store.bookingsByDay(list.data.map((d) => d.id)), teams.names(businessUserId)]);
   const all = list.data.map((day) => ({ day, rows: rowsOf.get(String(day.id)).filter((b) => !rules.asking(b)) }));
-  const cardsIn = (statuses) => all.filter(({ day }) => statuses.includes(day.status)).map(({ day, rows }) => dayCard(day, rows, { onRoute: access.worksRoute(day, userId, canEdit) }));
+  const cardsIn = (statuses) => all.filter(({ day }) => statuses.includes(day.status)).map(({ day, rows }) => dayCard(day, rows, { onRoute: access.worksRoute(day, userId, canEdit), teamNames }));
   const active = cardsIn(['open', 'in_progress', 'pending_review']).reverse();
   const asks = require('./requests');
   const fee = await money.shareOf({ business_user_id: businessUserId }, 10000);

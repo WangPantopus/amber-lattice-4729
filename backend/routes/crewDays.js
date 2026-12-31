@@ -50,6 +50,7 @@ const stops = require('../services/crewDay/stops');
 const review = require('../services/crewDay/review');
 const paidRoutes = require('../services/crewDay/paidRoutes');
 const requests = require('../services/crewDay/requests');
+const teams = require('../services/crewDay/teams');
 
 const router = express.Router();
 router.use((req, res, next) => { require('../services/crewDay/pool').ready().then(() => next(), () => next()); });
@@ -255,6 +256,14 @@ router.post('/business/:businessId/worth', verifyToken, answer('crew_worth_form'
 router.get('/business/:businessId/results/seasons', verifyToken, answer('crew_seasons', (req) => results.seasons(req.params.businessId, req.user.id)));
 router.get('/business/:businessId/results', verifyToken, answer('crew_results', (req) => results.list(req.params.businessId, req.user.id, req.query.before)));
 router.get('/business/:businessId/jobs', verifyToken, answer('crew_jobs', (req) => days.jobsOn(req.params.businessId, req.user.id, req.query.date, req.query)));
+// Several teams of one crew (services/crewDay/teams.js): who and what each has, and its schedule. Each write answers the page.
+router.get('/business/:businessId/teams', verifyToken, answer('teams', (req) => teams.page(req.params.businessId, req.user.id)));
+router.get('/business/:businessId/schedule', verifyToken, answer('teams_schedule', (req) => teams.schedule(req.params.businessId, req.user.id, req.query)));
+for (const what of ['teams', 'equipment', 'barriers']) {
+  router.post(`/business/:businessId/${what}`, verifyToken, answer(`${what}_add`, (req) => teams.save(what, req.params.businessId, req.user.id, req.body || {}), 201));
+  router.patch(`/business/:businessId/${what}/:thingId`, verifyToken, answer(`${what}_change`, (req) => teams.save(what, req.params.businessId, req.user.id, req.body || {}, req.params.thingId)));
+  router.delete(`/business/:businessId/${what}/:thingId`, verifyToken, answer(`${what}_remove`, (req) => teams.remove(what, req.params.businessId, req.user.id, req.params.thingId)));
+}
 router.get('/business/:businessId/templates', verifyToken, answer('templates', async (req) => ({ templates: await days.templatesOf(req.params.businessId, req.user.id) })));
 router.put('/business/:businessId/templates/:service', verifyToken, answer('template_save', async (req) => ({ template: await days.saveTemplate(req.params.businessId, req.user.id, req.params.service, req.body || {}) })));
 router.delete('/business/:businessId/templates/:service', verifyToken, answer('template_remove', (req) => days.removeTemplate(req.params.businessId, req.user.id, req.params.service)));

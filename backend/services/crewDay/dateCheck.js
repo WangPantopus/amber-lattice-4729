@@ -84,14 +84,15 @@ const readHour = (value) => (HOUR.test(String(value || '')) ? String(value) : nu
  * `asked`: { start, end, team } as the form sends them, `team` a list with commas. What wasn't said is taken from the saved day. A part that can't be read is null:
  * it never stands in the way of the calendar, which is what a crew came for.
  */
-async function look({ businessUserId, date, day = null, zone, asked = {} }) {
+async function look({ businessUserId, date, day = null, zone, asked = {}, ofTeam = null }) {
   const [said, saved] = [[readHour(asked.start), readHour(asked.end)], day ? [rules.hhmm(day.window_start), rules.hhmm(day.window_end)] : [null, null]];
   const [start, end] = said.every(Boolean) && said[0] < said[1] ? said : saved;
   const people = [...new Set((asked.team === undefined ? day?.assigned_user_ids || [] : String(asked.team).split(',')).map(String).filter((id) => /^[0-9a-f-]{36}$/i.test(id)))].slice(0, 12);
   const quietly = (what, read) => read.catch((err) => { logger.warn('crewDay.date_check_unread', { what, error: err.message }); return null; });
   const [sky, crew] = await Promise.all([
     quietly('daylight', placeOf(businessUserId, day).then((at) => daylight({ date, start, end, zone, at }))),
-    quietly('team', team({ businessUserId, day, people, date, start, end, zone })),
+    // The day of a team, as its form stands: with all it brings (./teams.js).
+    quietly('team', ofTeam && start && end ? require('./teams').tell({ ...ofTeam, window_start: start, window_end: end }) : team({ businessUserId, day, people, date, start, end, zone })),
   ]);
   return { daylight: sky, team: crew };
 }
