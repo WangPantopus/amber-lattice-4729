@@ -295,7 +295,7 @@ async function finish(reserved, day, who) {
  */
 async function anotherCard(booking, day, card, who) {
   if (money.claimLive(booking.hold_claimed_at)) throw new CrewDayError(409, 'CHANGED', 'Your card is being checked right now. Refresh in a moment to see where it stands.');
-  const next = await money.patch(booking.id, { ...card, invoice_id: null, hold_state: null, hold_failure: null, hold_fix_by: null, hold_expires_at: null, consent_at: nowIso(), proposal: { ...booking.proposal, walk_up: { ...mark(booking), try: crypto.randomUUID(), since: nowIso() } } }, thisTry(booking));
+  const next = await money.patch(booking.id, { ...card, invoice_id: null, hold_state: null, hold_failure: null, hold_fix_by: null, hold_expires_at: null, consent_at: nowIso(), proposal: { ...booking.proposal, walk_up: { ...mark(booking), try: crypto.randomUUID(), since: nowIso() } } }, (q) => thisTry(booking)(q).eq('hold_attempts', booking.hold_attempts || 0));
   if (!next) return { booking: await checked(await money.readBooking(booking.id), who), approve: null };
   if (!await money.allKnown(next).catch(() => false)) {
     await undo(next, { unsure: true });

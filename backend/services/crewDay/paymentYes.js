@@ -64,12 +64,14 @@ const facts = (way, b, { does, cents }, count) => [way, does, b.id, b.household_
   b.status === 'payment_failed' ? b.charge_attempts || 0 : b.hold_state === 'failed' ? b.hold_attempts || 0 : null];
 const codeOf = (list) => `y1.${crypto.createHash('sha256').update(JSON.stringify(list)).digest('base64url').slice(0, 32)}`;
 
-/** The visit and the yeses to a card that are on record for it, in one read: neither can be older than the other. */
+// Of the yeses of one visit at most so many are read. The database cuts a longer answer off without a word (./store.js, MOST_ROWS), far above this; here it is refused instead of miscounted.
+const MOST_YESES = 200;
+/** The visit and the yeses to a card that are on record for it, in one read: neither can be older than the other. `full`: there may be more of them, so nothing goes by their number. */
 async function together(bookingId) {
-  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*, yeses:CrewDayEvent(id, created_at, shown:data->>shown)').eq('id', bookingId).eq('yeses.kind', 'card_yes').maybeSingle();
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*, yeses:CrewDayEvent(id, created_at, shown:data->>shown)').eq('id', bookingId).eq('yeses.kind', 'card_yes').limit(MOST_YESES, { referencedTable: 'yeses' }).maybeSingle();
   if (error || !data) throw store.unavailable('card_yeses', error || new Error('the visit is gone'));
   const { yeses, ...now } = data;
-  return { now, yeses };
+  return { now, yeses, full: yeses.length >= MOST_YESES };
 }
 /** For the page: { shown, total_cents, currency, text }, or null while this way isn't offered. */
 function offer(way, booking, day, count) {
@@ -80,7 +82,8 @@ function offer(way, booking, day, count) {
 async function page(booking, day) {
   const ways = Object.keys(WAYS).filter((way) => WAYS[way](booking, day));
   if (!ways.length) return {};
-  const { yeses } = await together(booking.id);
+  const { yeses, full } = await together(booking.id);
+  if (full) return {};
   return Object.fromEntries(ways.map((way) => [way, offer(way, booking, day, yeses.length)]));
 }
 
@@ -106,7 +109,7 @@ const TURNS = 4;
  * for, which one, and the visit it is for; or { repeated: true } where the same tap did its work already. Refuses everything else, and then nothing was asked, saved or sent.
  *
  * Of two taps from the same page one wins. Its yes goes on record, and only then it takes its turn with a write that needs the visit exactly as it was compared: whoever reads the
- * visit after that sees this yes too, and whoever read it before can't write any more. Everything that follows is written under the same condition (./money.js, useCard).
+ * visit after that sees this yes too, and whoever read it before can't write any more. The turn raises a number of the visit that never comes down, so it hangs on no server's clock. Everything that follows is written under the same condition (./money.js, useCard).
  */
 async function take(way, { booking, day, who, card, body }) {
   const said = body.yes;
@@ -114,7 +117,11 @@ async function take(way, { booking, day, who, card, body }) {
   const id = idOf(booking.id, way, said.shown, card);
   for (let turn = 0; turn < TURNS; turn += 1) {
     /* eslint-disable no-await-in-loop -- the next try only when something else on the visit was written in between */
-    const { now, yeses } = await together(booking.id);
+    const { now, yeses, full } = await together(booking.id);
+    if (full) {
+      if (await doneBefore(now, way, said.shown, card)) return { repeated: true, booking: now };
+      throw Object.assign(new CrewDayError(409, 'TOO_MANY_CARDS', 'The card of this visit was changed too often to change it here again. Write to Pantopus support, and we help you.'), { now });
+    }
     const own = yeses.find((one) => one.id === id);
     const others = yeses.filter((one) => one.id !== id);
     const offered = offer(way, now, day, others.length);
@@ -126,7 +133,9 @@ async function take(way, { booking, day, who, card, body }) {
       // Another card was given from the very page this tap was made on, or after this one had its turn.
       const late = others.some((one) => one.shown === said.shown || (own && Date.parse(one.created_at) > Date.parse(own.created_at)));
       if (!same && late) throw refused(now, 'Your card for this visit has changed since. Look at it and choose again if you want another one.', { card_changed: true });
-      if (busy) throw Object.assign(require('./money').busyNow(), { now });
+      // This very yes had its turn a moment ago, and its card isn't on the visit yet.
+      const inTurn = own && offer(way, { ...now, hold_attempts: now.hold_attempts - 1 }, day, others.length)?.shown === said.shown;
+      if (busy || inTurn) throw Object.assign(require('./money').busyNow(), { now });
       if (asksBank(now)) throw Object.assign(require('./money').asksBank(now), { now });
       throw refused(now, 'The amount or this visit changed. Check both and try again.');
     }
@@ -138,7 +147,8 @@ async function take(way, { booking, day, who, card, body }) {
           payment_method_id: card.payment_method_id, card_brand: card.card_brand, card_last4: card.card_last4 } });
       if (error && error.code !== '23505') throw store.unavailable('card_yes_kept', error);
     }
-    const mine = await require('./money').patch(now.id, {}, (q) => (now.payment_method_id ? q.eq('payment_method_id', now.payment_method_id) : q.is('payment_method_id', null)).eq('updated_at', now.updated_at));
+    const { patch, asRead } = require('./money');
+    const mine = await patch(now.id, { hold_attempts: now.hold_attempts + 1 }, (q) => asRead(now)(now.payment_method_id ? q.eq('payment_method_id', now.payment_method_id) : q.is('payment_method_id', null)));
     if (mine) return { total_cents: offered.total_cents, payment_method_id: card.payment_method_id, booking: mine };
     /* eslint-enable no-await-in-loop */
   }
