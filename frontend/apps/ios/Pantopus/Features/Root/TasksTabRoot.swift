@@ -557,10 +557,9 @@ public struct TasksTabRoot: View {
                         path.append(.editListing(listingId: listingId, jumpToStep: .price))
                     }
                 }
-            ),
-            onOpenChat: { chat in path.append(.chatConversation(chat)) }
-        )
-        .pushedPage(listingId)
+            )
+        ) { chat in path.append(.chatConversation(chat)) }
+            .pushedPage(listingId)
     }
 
     private static func chatMode(for mode: InboxConversationDestination.Mode) -> ChatThreadMode {

@@ -34,6 +34,7 @@ struct TradeOfferForm<Switcher: View>: View {
     let onSent: @MainActor (String) -> Void
     @ViewBuilder var switcher: Switcher
     @State private var isListing = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
@@ -138,18 +139,35 @@ struct TradeOfferForm<Switcher: View>: View {
 
     private func row(_ item: ListingDTO) -> some View {
         let isPicked = model.picked.contains(item.id)
+        let picture = TradePicture(url: item.mediaUrls?.first)
+        let words = VStack(alignment: .leading, spacing: Spacing.s1) {
+            Text(item.title ?? "Item")
+                .scaledFont(16, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+            line(onSale(item))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        let mark = Icon(isPicked ? .checkCircle : .circle, size: 24, color: isPicked ? Theme.Color.primary600 : Theme.Color.appTextMuted)
         return Button { model.toggle(item.id) } label: {
-            HStack(spacing: Spacing.s3) {
-                TradePicture(url: item.mediaUrls?.first)
-                VStack(alignment: .leading, spacing: Spacing.s1) {
-                    Text(item.title ?? "Item")
-                        .scaledFont(16, weight: .semibold)
-                        .foregroundStyle(Theme.Color.appText)
-                        .fixedSize(horizontal: false, vertical: true)
-                    line(onSale(item))
+            Group {
+                if typeSize.isAccessibilitySize {
+                    // As drawn for the largest text: the picture and the mark, then the words under them.
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        HStack(alignment: .top) {
+                            picture
+                            Spacer(minLength: Spacing.s2)
+                            mark
+                        }
+                        words
+                    }
+                } else {
+                    HStack(spacing: Spacing.s3) {
+                        picture
+                        words
+                        mark
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Icon(isPicked ? .checkCircle : .circle, size: 24, color: isPicked ? Theme.Color.primary600 : Theme.Color.appTextMuted)
             }
             .dealBox(isChosen: isPicked)
             .pointerCardHover(cornerRadius: Radii.xl)

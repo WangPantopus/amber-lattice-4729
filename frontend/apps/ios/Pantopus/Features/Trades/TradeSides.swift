@@ -24,6 +24,19 @@ struct TradePicture: View {
     }
 }
 
+/// A picture beside its words, and above them at the largest text sizes, as drawn.
+struct TradeRowLayout<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s2))
+            : AnyLayout(HStackLayout(spacing: Spacing.s3))
+        layout { content }
+    }
+}
+
 /// One item: its picture, its name and what it asks. The other person's opens its own page.
 struct TradeThingRow: View {
     let thing: TradeThingDTO
@@ -50,18 +63,20 @@ struct TradeThingRow: View {
 
     private func row(opens: Bool) -> some View {
         HStack(spacing: Spacing.s3) {
-            TradePicture(url: thing.mediaUrl)
-            VStack(alignment: .leading, spacing: Spacing.s1) {
-                Text(TradeWords.title(thing))
-                    .scaledFont(16, weight: .bold)
-                    .foregroundStyle(Theme.Color.appText)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(under(opens: opens))
-                    .scaledFont(14)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            TradeRowLayout {
+                TradePicture(url: thing.mediaUrl)
+                VStack(alignment: .leading, spacing: Spacing.s1) {
+                    Text(TradeWords.title(thing))
+                        .scaledFont(16, weight: .bold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(under(opens: opens))
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             if opens { Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted) }
         }
     }
@@ -72,7 +87,7 @@ private struct TradeMoneyRow: View {
     let line: String
 
     var body: some View {
-        HStack(spacing: Spacing.s3) {
+        TradeRowLayout {
             Icon(.dollarSign, size: 20, color: Theme.Color.success)
                 .frame(width: 48, height: 48)
                 .background(Theme.Color.successBg)

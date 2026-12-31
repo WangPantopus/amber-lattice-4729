@@ -4058,10 +4058,9 @@ public struct HubTabRoot: View {
                             push(.editListing(listingId: listingId, jumpToStep: .price))
                         }
                     }
-                ),
-                onOpenChat: { chat in push(.chatConversation(chat)) }
-            )
-            .pushedPage(listingId)
+                )
+            ) { chat in push(.chatConversation(chat)) }
+                .pushedPage(listingId)
         case .composeListing:
             ListingComposeWizardView(
                 onOpenListingDetail: listingCreatedHandler(push: push),

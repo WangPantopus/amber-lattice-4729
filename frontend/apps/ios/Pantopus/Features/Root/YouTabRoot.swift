@@ -1608,10 +1608,9 @@ public struct YouTabRoot: View {
                             path.append(.editListing(listingId: listingId, jumpToStep: .price))
                         }
                     }
-                ),
-                onOpenChat: { chat in path.append(.chatConversation(chat)) }
-            )
-            .pushedPage(listingId)
+                )
+            ) { chat in path.append(.chatConversation(chat)) }
+                .pushedPage(listingId)
         case .composeListing:
             ListingComposeWizardView { listingId in
                 path.removeAll { $0 == .composeListing }

@@ -243,10 +243,9 @@ public struct MarketplaceTabRoot: View {
                             path.append(.editListing(listingId: listingId, jumpToStep: .price))
                         }
                     }
-                ),
-                onOpenChat: { chat in path.append(.chatConversation(chat)) }
-            )
-            .pushedPage(listingId)
+                )
+            ) { chat in path.append(.chatConversation(chat)) }
+                .pushedPage(listingId)
         case let .publicProfile(userId):
             PublicProfileView(
                 userId: userId,
