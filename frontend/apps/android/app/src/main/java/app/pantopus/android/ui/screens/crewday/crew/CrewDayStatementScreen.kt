@@ -152,6 +152,7 @@ private fun HomeAmounts(
     val net = home.netCents
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.testTag("crewDay.statement.home.${home.id}")) {
         CrewDayRows(listOf(CrewDayRowText(home.label, home.state.orEmpty(), strong = true)))
+        home.movedText?.takeUnless { it == home.state }?.let { CrewDayQuiet(it) }
         if (paid != null && net != null) {
             val gets =
                 when {

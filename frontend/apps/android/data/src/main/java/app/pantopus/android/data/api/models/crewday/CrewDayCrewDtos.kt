@@ -378,6 +378,8 @@ data class CrewDayHomeDto(
     val id: String = "",
     val label: String = "",
     val state: CrewDayStateDto = CrewDayStateDto(),
+    /** "Moved to Tue, Jan 12", while this home's visit is on another date; [state] may say something else by then. */
+    @Json(name = "moved_text") val movedText: String? = null,
     val actions: List<CrewDayActionDto> = emptyList(),
     val details: String? = null,
     val note: String? = null,
@@ -522,6 +524,13 @@ data class CrewDayMoneyDto(
     @Json(name = "card_problem_cents") val cardProblemCents: Int = 0,
     /** Homes whose work stopped: in no sum until a price is agreed. */
     @Json(name = "stopped_homes") val stoppedHomes: Int = 0,
+    /** Homes that moved to another date: in none of these sums, which [CrewDayMovedMoneyDto.text] says. */
+    val moved: CrewDayMovedMoneyDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayMovedMoneyDto(
+    val text: String? = null,
 )
 
 /** What the crew may do about the whole day now. */
