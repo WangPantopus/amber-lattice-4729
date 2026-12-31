@@ -78,15 +78,17 @@ async function view(fund) {
   const cardOf = (c) => { const b = rows[indexOf.get(String(c.booking_id))]; return b?.card_last4 ? `${b.card_brand}|${b.card_last4}` : null; };
   const live = credits.filter((c) => c.booking_id && funds.LIVE.includes(c.state));
   const ended = fund.state === 'closed';
+  const kept = credits.filter(funds.toSettle);
+  const keptText = kept.length ? ` ${m(kept.length * fund.home_cents)} is kept for ${kept.length === 1 ? 'a home whose card didn\'t take it' : `${kept.length} homes whose cards didn't take it`}: settle it with them.` : '';
   const over = !day || ['done', 'cancelled'].includes(day.status);
-  const text = { draft: 'Waits for the sponsor\'s payment. Nothing is offered yet.', funded: `The money is there. ${count('open')} of ${fund.places} credits are free.`, stopped: `Stopped: ${fund.stop_reason || 'nothing new is offered'}. ${count('claimed') ? `${count('claimed')} promised ${count('claimed') === 1 ? 'credit goes' : 'credits go'} on.` : ''}`.trim(),
-    closed: money.due ? `Ended. Send ${m(money.due)} back to the sponsor and write it down here.` : 'Ended, and nothing is owed.' }[fund.state];
+  const text = `${{ draft: 'Waits for the sponsor\'s payment. Nothing is offered yet.', funded: `The money is there. ${count('open')} of ${fund.places} credits are free.`, stopped: `Stopped: ${fund.stop_reason || 'nothing new is offered'}. ${count('claimed') ? `${count('claimed')} promised ${count('claimed') === 1 ? 'credit goes' : 'credits go'} on.` : ''}`.trim(),
+    closed: money.due ? `Ended. Send ${m(money.due)} back to the sponsor and write it down here.` : 'Ended, and nothing is owed to the sponsor.' }[fund.state]}${keptText}`;
   return {
     id: fund.id, state: fund.state, text, payer_name: fund.payer_name, created_at: fund.created_at, day: day ? { id: day.id, title: day.title, date_text: rules.formatDay(day.service_date, { long: true }), status: day.status } : null, terms: fund.terms,
     sums: sumsOf(fund.terms, money.paid ? money.collection : null),
     money: { received_cents: fund.funded_cents, returned_cents: fund.returned_cents, covered_cents: fund.covered_cents, used_cents: fund.used_cents, promised_cents: fund.held_cents, collection_cents: money.collection, due_back_cents: money.due, result_cents: money.result, result_text: money.result === null ? null : `${signed(money.result)} for Pantopus${ended ? '' : ' if it ended now'}` },
     places: { all: fund.places, free: count('open'), promised: count('claimed'), used: count('used'), taken_back: count('reversed') },
-    credits: live.map((c) => ({ id: c.id, home: indexOf.has(String(c.booking_id)) ? `Home ${letter(indexOf.get(String(c.booking_id)))}` : 'A home', state: c.state, reason: c.reason, home_sent_at: c.home_sent_at, crew_sent_at: c.crew_sent_at, waits: c.state === 'used' && (!c.home_sent_at || (c.crew_cents > 0 && !c.crew_sent_at)),
+    credits: live.map((c) => ({ id: c.id, home: indexOf.has(String(c.booking_id)) ? `Home ${letter(indexOf.get(String(c.booking_id)))}` : 'A home', state: c.state, reason: c.reason, home_sent_at: c.home_sent_at, crew_sent_at: c.crew_sent_at, waits: funds.stillSends(c), to_settle: funds.toSettle(c),
       sign: cardOf(c) && live.some((x) => x.id !== c.id && cardOf(x) === cardOf(c)) ? 'Another credited home has a card with the same last digits.' : null })),
     entries: entries.map((e) => ({ kind: e.kind, cents: e.cents, at: e.created_at, ref: e.credit_id ? null : e.ref, note: e.note })),
     can: { paid: fund.state === 'draft', stop: fund.state === 'funded', finish: fund.state === 'draft' || fund.state === 'stopped' || (fund.state === 'funded' && over), returned: ended && money.due > 0, taken_back: money.paid && fund.returned_cents < fund.funded_cents },
@@ -168,7 +170,7 @@ async function cover(id, need, ref, actor, note) {
   if (missing > 0) await funds.move(id, 'covered', missing, ref, { actor, note });
 }
 
-/** POST /sponsors/:id/finish: once the day is over or it was stopped, and no home waits for a promised credit any more. */
+/** POST /sponsors/:id/finish: once the day is over or it was stopped, and nothing is sent by itself any more. What a card refused doesn't hold it up: that money stays kept for its home (./funds.js, settle). */
 async function finish(id, userId) {
   mustBeOn();
   const fund = await one(id);
@@ -178,7 +180,7 @@ async function finish(id, userId) {
   if (fund.state === 'draft') { await funds.set(id, 'closed', 'ended before it was paid'); return page(id); }
   await stopNow(fund, 'It ended', userId);
   const credits = await creditsOf(id);
-  if (credits.some((c) => c.state === 'claimed' || (c.state === 'used' && (!c.home_sent_at || (c.crew_cents > 0 && !c.crew_sent_at))))) throw refuse(409, 'FUND_PROMISED', 'A home or the crew still gets something from it. It can end once that is sent.');
+  if (credits.some((c) => c.state === 'claimed' || funds.stillSends(c))) throw refuse(409, 'FUND_PROMISED', 'A home or the crew still gets something from it. It can end once that is sent.');
   if (credits.some((c) => ['used', 'reversed'].includes(c.state)) && fund.terms.coordination_cents) {
     if (!(await entriesOf(id)).some((e) => e.kind === 'cost' && e.ref === 'coordination')) { await cover(id, fund.terms.coordination_cents, 'coordination', userId, 'The sponsor\'s money was gone'); await funds.move(id, 'cost', fund.terms.coordination_cents, 'coordination', { actor: userId }); }
   }
@@ -238,11 +240,13 @@ async function report(id) {
   mustBeOn();
   const fund = await one(id);
   const [entries, credits, day] = await Promise.all([entriesOf(id), creditsOf(id), fund.crew_day_id ? store.getDay(fund.crew_day_id) : null]);
-  const used = credits.filter((c) => c.state === 'used').length;
+  const used = credits.filter((c) => c.state === 'used');
+  // Only what really arrived counts as given.
+  const [homes, crew] = [used.filter((c) => c.home_sent_at).length, fund.crew_cents ? used.filter((c) => c.crew_sent_at).length : 0];
   const money = moneyOf(fund, entries);
-  return { report: { payer_name: fund.payer_name, day: day ? { title: day.title, date_text: rules.formatDay(day.service_date, { long: true }) } : null, homes: used, ended: fund.state === 'closed',
-    lines: [{ label: 'You paid', amount_cents: fund.funded_cents }, { label: 'Went to homes', amount_cents: used * fund.home_cents }, { label: 'Went to the crew', amount_cents: used * fund.crew_cents }, { label: 'Went back to you', amount_cents: fund.returned_cents }, { label: 'Still goes back to you', amount_cents: fund.state === 'closed' ? money.due : 0 }],
-    text: `${used === 1 ? '1 home' : `${used} homes`} got ${m(fund.home_cents)} back${fund.crew_cents ? `, and the crew ${m(fund.crew_cents)} for each` : ''}. We don't say which homes. A sponsor doesn't change which crews or days people see.` } };
+  return { report: { payer_name: fund.payer_name, day: day ? { title: day.title, date_text: rules.formatDay(day.service_date, { long: true }) } : null, homes, ended: fund.state === 'closed',
+    lines: [{ label: 'You paid', amount_cents: fund.funded_cents }, { label: 'Went to homes', amount_cents: homes * fund.home_cents }, { label: 'Went to the crew', amount_cents: crew * fund.crew_cents }, { label: 'Kept for homes and the crew until it is sent', amount_cents: (used.length - homes) * fund.home_cents + (fund.crew_cents ? used.length - crew : 0) * fund.crew_cents }, { label: 'Went back to you', amount_cents: fund.returned_cents }, { label: 'Still goes back to you', amount_cents: fund.state === 'closed' ? money.due : 0 }],
+    text: `${homes === 1 ? '1 home' : `${homes} homes`} got ${m(fund.home_cents)} back${!fund.crew_cents ? '' : crew === homes ? `, and the crew ${m(fund.crew_cents)} for each` : `, and the crew ${m(crew * fund.crew_cents)}`}. We don't say which homes. A sponsor doesn't change which crews or days people see.` } };
 }
 
 module.exports = { settings, sumsOf, moneyOf, list, page: async (id) => { mustBeOn(); return page(id); }, create, paid, stop, finish, returned, takenBack, fraud, report };
