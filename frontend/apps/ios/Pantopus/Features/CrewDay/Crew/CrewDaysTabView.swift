@@ -148,7 +148,7 @@ struct CrewDaysTabView: View {
         // What the crew has comes first, then homes looking for one, then making another day.
         needsYou(list, canMake: canMake)
         streets(list, canMake: canMake)
-        if canMake, !isEmpty { gap.crewDaySection(.leading, 2) }
+        if canMake, !isEmpty { gap.crewDaySection(.leading, 4) }
         if !list.active.isEmpty {
             // Above the days: a long list would hide it.
             if model.canGrow {

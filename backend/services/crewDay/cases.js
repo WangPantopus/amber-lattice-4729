@@ -342,12 +342,12 @@ async function withdraw(bookingId, who) {
 // ── Reading ────────────────────────────────────────────────────
 
 /** Where this visit's money stands, in one line. */
-function moneyText(booking, side) {
+function moneyText(booking, side, seesMoney = true) {
   const you = side === 'household';
   const now = rules.formatReceipt(paysNow(booking));
   if (giveBack().pending(booking)) return giveBack().text(booking, side);
   if (isOpen(booking)) {
-    if (booking.status === 'paid') return you ? `You paid ${now}. The crew's payout waits until this is settled.` : 'The household paid. Your payout for this home waits until this is settled.';
+    if (booking.status === 'paid') return you ? `You paid ${now}. The crew's payout waits until this is settled.` : seesMoney ? 'The household paid. Your payout for this home waits until this is settled.' : 'The household paid.';
     if (settledWork(booking)) return you ? 'Nothing is charged until this is settled.' : 'The charge for this home waits until this is settled.';
     return you ? 'Nothing has been charged.' : 'This home hasn\'t been charged.';
   }
@@ -448,7 +448,7 @@ async function view(booking, day, side, events, reader = {}) {
       finish_done: works && open && visit?.status === 'booked' && visit.date <= rules.todayIn(day.timezone),
     },
     ...(works ? { return_days: returnDays(day) } : {}),
-    with_support: Boolean(now.with_support_at || now.appeals), money_text: showMoney || open ? moneyText(booking, side === 'crew' ? 'crew' : 'household') : null,
+    with_support: Boolean(now.with_support_at || now.appeals), money_text: showMoney || open ? moneyText(booking, side === 'crew' ? 'crew' : 'household', showMoney) : null,
     original_total_cents: showMoney ? now.original_total_cents ?? booking.price_cents : null,
   };
 }

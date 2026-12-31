@@ -68,7 +68,7 @@ private struct CrewDayUnsentStop: View {
         let isSending = stops.sending == stop.homeId
         CrewDayStateCard(tone: "error", title: "Not sent yet. Call your manager.", words: nil) {
             CrewDayCall911(isMain: stop.reason == .hurt)
-            CrewDayCallManager(dayId: stop.dayId, kept: stop.manager)
+            CrewDayCallManager(dayId: stop.dayId, kept: stop.manager, saysWhenNone: true)
             CrewDayWords(text: "Nobody is known to have been told. It goes by itself once there is signal, while Pantopus is open.")
             CrewDayQuietLine(
                 icon: .clock,
@@ -143,7 +143,7 @@ private struct CrewDayRefusedStop: View {
     var body: some View {
         CrewDayStateCard(tone: "error", title: "Not sent. Call your manager.", words: nil) {
             if stop.reason == .hurt { CrewDayCall911(isMain: true) }
-            CrewDayCallManager(dayId: stop.dayId, kept: stop.manager)
+            CrewDayCallManager(dayId: stop.dayId, kept: stop.manager, saysWhenNone: true)
             CrewDayWords(
                 text: ["\(name): \(stop.reason.title.lowercasedFirst).", stop.said, "Nobody was told by this phone."]
                     .compactMap { $0 }.joined(separator: " ")
