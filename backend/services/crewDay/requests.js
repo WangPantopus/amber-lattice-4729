@@ -747,7 +747,7 @@ function poolSteps(steps, offers, reservation = null) {
   const all = [...steps.slice(0, 3).map((step) => ({ title: step.title, text: step.text, done: step.state === 'done' })), { title: 'You say what works', text: yes ? 'You did. Change it any time.' : 'As many days as you like', done: yes }, { title: 'A crew opens its day', text: open ? 'One is open' : 'We tell you', done: open }, { title: 'You confirm, if you like', text: 'The day, the work, the total and your card', done: false }];
   // Who reserved has said it all: it isn't asked to confirm anything any more.
   if (reserved) all.splice(3, 3, { title: 'You reserved', text: reserved.status === 'visit' ? 'Once, for this street' : 'Nothing is held or charged yet', done: true }, { title: 'A crew says yes', text: reserved.status === 'visit' ? 'It did' : reserved.status === 'assigned' ? 'One is checking' : 'We tell you', done: reserved.status === 'visit' }, { title: 'Your visit', text: 'We don\'t ask you again', done: false });
-  if (offers.length) all[2] = { ...all[2], text: count(offers.filter((o) => o.status === 'pending').length, 'offer'), done: true };
+  if (offers.length) all[2] = { ...all[2], text: count(offers.filter((o) => ['pending', 'chosen', 'opened'].includes(o.status)).length, 'offer'), done: true };
   const now = all.findIndex((step) => !step.done);
   return all.map(({ title, text }, i) => ({ title, text, state: i < now ? 'done' : i === now ? 'now' : 'next' }));
 }

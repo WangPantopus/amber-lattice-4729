@@ -99,9 +99,9 @@ async function committedCount(dayId) {
 async function transition(booking, from, given, also = (q) => q) {
   // Whoever writes `proposal` anew takes along what its bank is still asked about, and never writes over a hold that got lost since the visit was read.
   const marks = given.proposal === undefined ? {} : money.marksOf(booking);
-  const fields = Object.keys(marks).length ? { ...given, proposal: { ...marks, ...given.proposal } } : given;
+  const { fields, still, wrote } = require('./tries').fenced(booking.id, Object.keys(marks).length ? { ...given, proposal: { ...marks, ...given.proposal } } : given);
   const guard = given.proposal === undefined || marks.letting_go ? also : (q) => also(q).is('proposal->letting_go', null);
-  const { data, error } = await guard(supabaseAdmin.from('CrewDayBooking').update({ ...fields, updated_at: nowIso() }).eq('id', booking.id).in('status', from))
+  const { data, error } = await still(guard(supabaseAdmin.from('CrewDayBooking').update({ ...fields, updated_at: nowIso() }).eq('id', booking.id).in('status', from)))
     .select('*').maybeSingle();
   if (error) {
     if (/CREW_DAY_FULL/.test(error.message)) throw new CrewDayError(409, 'DAY_FULL', 'This Crew Day filled up while you were reserving.');
@@ -118,6 +118,7 @@ async function transition(booking, from, given, also = (q) => q) {
     throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't save that. Please try again.");
   }
   if (!data) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
+  wrote(data);
   return data;
 }
 

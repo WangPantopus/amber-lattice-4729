@@ -294,8 +294,10 @@ async function householdPage(booking, given = null) {
     // Beside a tap that pays when the card has to be asked anew: `with` pay, looks_good, or answer ("It's right now").
     pay: payView(booking),
     // For every tap that asks the card: what is shown beside it, and the code that comes back with it (./paymentYes.js).
-    // While its card is asked no other one can be given.
-    yes: again.asking(booking) ? {} : await require('./paymentYes').page(booking, day),
+      // While its card is asked no other one can be given.
+      yes: again.asking(booking) ? {} : await require('./paymentYes').page(booking, day),
+      // The taps that take a number of the app's own (./tries.js).
+      tries: require('./tries').offered(),
     problem_kinds: Object.entries(problems.KINDS).map(([key, label]) => ({ key, label })),
     receipt: receipts.length ? (({ label, amount_cents: _cents, ...first }) => first)(receipts[0]) : null, receipts, refunded_cents: booking.refunded_cents, remind_next_season: booking.remind_next_season, reminder: await season.view(booking, day), hear_again: await hearAgain.view(booking, day, crewName),
     thread, unread: messages.unread(booking, 'household'), can_message: live || ['refunded', 'declined'].includes(booking.status) || booking.status === 'cancelled',

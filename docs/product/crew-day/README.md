@@ -89,6 +89,10 @@ There is no switch: once merged and released it is available, and it does nothin
     without a home, a day or a time, a change comes with the next group, and all of it only at 9 AM and 5 PM. Pantopus support
     reads each with its visit
     (`backend/services/crewDay/guestRating.js`).
+19. **An answer that got lost is never guessed.** Each tap that takes money carries a number of the app's own (`try_id`). The
+   same number is done once, however often it comes. "Check again" asks what became of that very number
+   (`POST /visits/:id/tries/:try_id/settle`), and one that never arrived is closed by the question. The button comes back only
+   when that tap is over and nothing else is being asked: not after a time, not from silence (`services/crewDay/tries.js`).
 
 ## What every app must do
 

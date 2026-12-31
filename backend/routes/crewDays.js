@@ -16,6 +16,7 @@ const { answer, asHousehold } = require('../services/crewDay/http');
 const days = require('../services/crewDay/days');
 const bookings = require('../services/crewDay/bookings');
 const reads = require('../services/crewDay/reads');
+const tries = require('../services/crewDay/tries');
 const dayOf = require('../services/crewDay/dayOf');
 const money = require('../services/crewDay/money');
 const cards = require('../services/crewDay/cards');
@@ -122,8 +123,10 @@ const visit = (where, fn) => answer(`visit_${where}`, async (req) => {
     throw err;
   });
   const booking = done?.booking || done;
-  return { ...await page(booking), ...(done?.approve !== undefined ? { approve: done.approve } : {}) };
+  return { ...await page(booking), ...(done?.approve !== undefined ? { approve: done.approve } : {}), ...(done?.try ? { try: done.try } : {}) };
 });
+/** The same for a tap that takes money: with a number of the app's own it is done once, however often it comes (../services/crewDay/tries.js). */
+const tap = (way, where, fn) => router.post(`/visits/:id/${way}`, visit(where, (id, who, body) => tries.run(way, { bookingId: id, who, body }, (said) => fn(id, who, said))));
 const own = async (id, who) => bookings.householdBooking(id, who);
 
 router.get('/visits/:id', answer('visit', async (req) => {
@@ -151,29 +154,31 @@ router.post('/visits/:id/email-code', codeLimiter, answer('visit_email_code', as
 }));
 router.post('/visits/:id/card-setup', answer('visit_card_setup', async (req) => cards.setup((await own(req.params.id, req.who)).booking)));
 router.post('/visits/:id/reserve', visit('reserve', (id, who, body) => bookings.reserve(id, who, body)));
-router.post('/visits/:id/card', visit('card', (id, who, body) => bookings.useCard(id, who, body)));
-router.post('/visits/:id/pay', visit('pay', (id, who, body) => bookings.payAgain(id, who, body)));
+tap('card', 'card', bookings.useCard);
+tap('pay', 'pay', bookings.payAgain);
 // After the household approved a hold with its bank: what Stripe says now.
-router.post('/visits/:id/card-check', visit('card_check', async (id, who) => { const { booking } = await own(id, who); return rules.asking(booking) ? walkUp.checked(booking, who) : money.checkCard(id); }));
+tap('card-check', 'card_check', async (id, who) => { const { booking } = await own(id, who); return rules.asking(booking) ? walkUp.checked(booking, who) : money.checkCard(id); });
 router.post('/visits/:id/leave', visit('leave', (id, who) => bookings.leave(id, who)));
 router.put('/visits/:id/access', visit('access', (id, who, body) => bookings.access(id, who, body)));
 router.post('/visits/:id/gate-ready', visit('gate_ready', (id, who) => dayOf.gateReady(id, who)));
 router.post('/visits/:id/new-date', visit('new_date', (id, who, body) => changes.answerDate(id, who, body)));
 // Another open day of the same crew, with the home's own yes (services/crewDay/anotherDay.js). 409 while it is off.
-router.post('/visits/:id/instead', visit('instead', async (id, who, body) => {
+tap('instead', 'instead', async (id, who, body) => {
   const { booking, day } = await own(id, who);
   const done = await anotherDay.move({ booking, day, to: body.code, consent: body.consent, card_ok: body.card_ok, who });
   if (done.moved) await notices.otherDay(day, done.day, done.booking).catch(() => {});
   return { booking: done.booking, approve: done.approve };
-}));
+});
 router.post('/visits/:id/instead-no', visit('instead_no', async (id, who, body) => { const { booking, day } = await own(id, who); await anotherDay.hide({ booking, day, code: body.code, who }); return booking; }));
-router.post('/visits/:id/extra-answer', visit('extra_answer', (id, who, body) => extras.answer(id, who, body)));
-router.post('/visits/:id/looks-good', visit('looks_good', async (id, who, body) => {
+tap('extra-answer', 'extra_answer', extras.answer);
+tap('looks-good', 'looks_good', async (id, who, body) => {
   const { booking, day } = await own(id, who);
   return money.confirm(booking, day, who, body);
-}));
+});
 router.post('/visits/:id/problem', visit('problem', (id, who, body) => problems.report(id, who, body)));
-router.post('/visits/:id/problem-answer', visit('problem_answer', (id, who, body) => cases.answer(id, who, body)));
+tap('problem-answer', 'problem_answer', cases.answer);
+// "Check again" after an answer that got lost: what became of that very tap. A number that never arrived is closed by it.
+router.post('/visits/:id/tries/:tryId/settle', answer('visit_try', async (req) => { const { booking, try: became } = await tries.settle(req.params.id, req.who, req.params.tryId); return { ...await page(booking), try: became }; }));
 router.post('/visits/:id/problem-withdraw', visit('problem_withdraw', (id, who) => cases.withdraw(id, who)));
 router.post('/visits/:id/problem-appeal', visit('problem_appeal', (id, who, body) => cases.appealByHousehold(id, who, body)));
 router.put('/visits/:id/photos', visit('photos', (id, who, body) => bookings.requestPhotos(id, who, body.photo_paths, body.covered === true)));
@@ -228,8 +233,10 @@ const reserving = (where, fn, status = 200) => answer(`reservation_${where}`, as
 router.get('/requests/:id/reservation', verifyToken, reserving('read', (id, userId, _body, req) => reservations.view(id, userId, req.query.home_id || null)));
 router.post('/requests/:id/reservation/preview', verifyToken, answer('reservation_preview', async (req) => ({ preview: await reservations.preview(req.params.id, req.user.id, req.body || {}) })));
 router.post('/requests/:id/reservation/card-setup', verifyToken, answer('reservation_card', (req) => reservations.cardSetup(req.params.id, req.user.id)));
-router.post('/requests/:id/reservation', verifyToken, reserving('make', reservations.make, 201));
-router.patch('/requests/:id/reservation', verifyToken, reserving('change', reservations.change));
+// With a number of the app's own (`try_id`), a yes is done once however often it comes, and its answer can be asked for (services/crewDay/tries.js).
+router.post('/requests/:id/reservation', verifyToken, answer('reservation_make', (req) => reservations.numbered('make', req.params.id, req.user.id, req.body || {}), 201));
+router.patch('/requests/:id/reservation', verifyToken, answer('reservation_change', (req) => reservations.numbered('change', req.params.id, req.user.id, req.body || {})));
+router.post('/requests/:id/reservation/tries/:tryId/settle', verifyToken, answer('reservation_try', (req) => reservations.settle(req.params.id, req.user.id, (req.body || {}).home_id, req.params.tryId)));
 router.delete('/requests/:id/reservation', verifyToken, reserving('leave', (id, userId, _body, req) => reservations.leave(id, userId, req.query.home_id || null)));
 
 /** What a home does with an offer: the whole request comes back. */

@@ -18,6 +18,7 @@ const PARTS = {
   paid_routes: { setting: 'CREW_DAY_PAID_ROUTES', name: 'Paid Crew Days', pilot: true, text: 'Anything new that is paid. The three gates come on top.' },
   alarms: { setting: 'CREW_DAY_ALARMS', name: 'Waking somebody', pilot: true, text: 'Calls to whoever is on duty. Without it no paid day opens.' },
   extras: { setting: 'CREW_DAY_PILOT_EXTRAS', name: 'Paid extra work', pilot: true, text: 'Not on Trial A, whatever this says.' },
+  tap_numbers: { setting: 'CREW_DAY_TAP_NUMBERS', name: 'A number for each payment tap', pilot: true, text: 'Only once no server from before it runs any more. Until then the apps go by the visit\'s own page after a lost answer.' },
   season: { setting: 'CREW_DAY_SEASON_REMINDERS', name: 'Reminders for the next season', pilot: true, text: 'Only to homes that asked for one.' },
   pool: { setting: 'CREW_DAY_POOL', name: 'A street\'s shared pool and "Works for me"', pilot: true, text: 'Free. Its areas and crews are settings of their own.' },
   match_watch: { setting: 'CREW_DAY_MATCH_WATCH', name: 'The matcher watching', pilot: true, text: 'Made-up or approved past examples only. It changes nothing, and never runs in production.' },
