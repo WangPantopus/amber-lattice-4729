@@ -14,6 +14,8 @@ struct CrewDayNotStarted: Error {
 
     /// Another window has a tap of this visit on its way, or one whose end nobody knows.
     static let another = CrewDayNotStarted(words: "Another step for this visit is still being checked. Nothing was sent.")
+    /// Its end was asked about elsewhere while the bank's page was open.
+    static let overtaken = CrewDayNotStarted(words: "This was checked again meanwhile. The page shows how your visit stands.")
 }
 
 /// A request with the number of its tap beside what it says.
@@ -68,14 +70,22 @@ extension CrewDayVisitModel {
     /// the first tap's, which is over with that.
     func bank(_ key: String) -> CrewDayCardFlow.Bank {
         { open in
-            let check = try self.noted(key, CrewDayEndpoints.cardCheck(visit: self.id), isApproval: true, after: self.noted?.id)
-            if let id = self.noted?.id {
-                CrewDayUnsure.atBank.insert(id)
+            var check = try self.noted(key, CrewDayEndpoints.cardCheck(visit: self.id), isApproval: true, after: self.noted?.id)
+            if let mark = self.noted {
+                CrewDayUnsure.atBank.insert(mark.id)
                 await open()
-                CrewDayUnsure.atBank.remove(id)
+                CrewDayUnsure.atBank.remove(mark.id)
+                if CrewDayUnsure.kept(for: self.id)?.id != mark.id { check = try self.passOn(mark) }
             }
             return try await self.told(APIClient.shared.request(check))
         }
+    }
+
+    /// The bank's page is back, and its tap was settled meanwhile: somebody checked again on another page. A yes of the bank still
+    /// has to reach the server, under a number of its own. Never for another person, and never past another tap.
+    private func passOn(_ mark: CrewDayUnsure) throws -> Endpoint {
+        guard mark.isMine, card.bankSaidYes else { throw CrewDayNotStarted.overtaken }
+        return try noted(mark.key, CrewDayEndpoints.cardCheck(visit: id), isApproval: true)
     }
 
     /// Nothing is left to wait for: this tap's note goes, here and on the device. Any other one stays.
