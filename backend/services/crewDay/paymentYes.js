@@ -128,6 +128,12 @@ async function doneBefore(booking, way, shown, card) {
 /** A refusal before anything was asked. It takes the visit along as it is now (../../routes/crewDays.js). */
 const refused = (now, message, extra = {}) => Object.assign(new CrewDayError(409, 'QUOTE_CHANGED', message, extra), { now });
 const TURNS = 4;
+/** The yeses that have had their turn after the turn `turn`, each { way, to, turn }: what the visit has since may be theirs, also with the same card. One that never got its turn isn't among them. */
+async function turnsAfter(bookingId, turn) {
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('way:data->>way, to:data->to, turn:data->turn').eq('booking_id', bookingId).eq('kind', 'card_yes').not('data->turn', 'is', null).limit(1000);
+  if (error) throw store.unavailable('card_yes_turns', error);
+  return data.filter((one) => Number(one.turn) > turn);
+}
 const goneOn = (now) => refused(now, 'This visit has changed while your bank was asking you. Look at how it stands now.');
 /**
  * When a home comes back from its bank's own page: whether the visit still has the card, the attempt and the sum that its app read before it sent the word on. `shown` is the code of the
@@ -181,17 +187,21 @@ async function take(way, { booking, day, who, card = null, body, to = null }) {
       if (asksBank(now)) throw Object.assign(require('./money').asksBank(now), { now });
       throw refused(now, 'The amount or this visit changed. Check both and try again.');
     }
+    const record = { way, shown: offered.shown, text: offered.text, total_cents: offered.total_cents, price_cents: now.price_cents, tax_cents: now.tax_cents, currency: CURRENCY, terms: TERMS, quote_no: now.quote_no,
+      date: now.service_date, ...(to ? { to } : {}), earlier_hold: now.hold_state === 'placed' ? { invoice_id: now.invoice_id, until: now.hold_expires_at } : null,
+      payment_method_id: asked.payment_method_id, card_brand: asked.card_brand, card_last4: asked.card_last4 };
     if (!own) {
       // Not a line in a log: without this record nobody could show what the home said yes to, so the card isn't asked either.
       const { error } = await supabaseAdmin.from('CrewDayEvent').insert({ id, crew_day_id: day.id, booking_id: now.id, actor_user_id: who.userId || now.household_user_id || null, actor_role: 'household', kind: 'card_yes', visible_to: 'household',
-        data: { way, shown: offered.shown, text: offered.text, total_cents: offered.total_cents, price_cents: now.price_cents, tax_cents: now.tax_cents, currency: CURRENCY, terms: TERMS, quote_no: now.quote_no,
-          date: now.service_date, ...(to ? { to } : {}), earlier_hold: now.hold_state === 'placed' ? { invoice_id: now.invoice_id, until: now.hold_expires_at } : null,
-          payment_method_id: asked.payment_method_id, card_brand: asked.card_brand, card_last4: asked.card_last4 } });
+        data: record });
       if (error && error.code !== '23505') throw store.unavailable('card_yes_kept', error);
     }
     const { patch, asRead } = require('./money');
     const ours = await patch(now.id, { hold_attempts: now.hold_attempts + 1 }, (q) => asRead(now)(now.payment_method_id ? q.eq('payment_method_id', now.payment_method_id) : q.is('payment_method_id', null)));
     if (ours) {
+      // On record with it, before anything comes of it: which turn this yes has had. One that never got its turn has none, and has done nothing.
+      const { error: unturned } = await supabaseAdmin.from('CrewDayEvent').update({ data: { ...record, turn: ours.hold_attempts } }).eq('id', id);
+      if (unturned) throw store.unavailable('card_yes_turn', unturned);
       // The tap that is running has had its turn, and with a card of its own the visit gets that one (./tries.js).
       await require('./tries').tell(now.id, () => ({ turn: ours.hold_attempts, ...(card ? { card: card.payment_method_id } : {}) }));
       return { total_cents: offered.total_cents, payment_method_id: asked.payment_method_id, booking: ours };
@@ -227,4 +237,4 @@ function stillCovers(booking, _day, to, now = Date.now()) {
   return named && same ? { ok: true, why: null } : no('changed');
 }
 
-module.exports = { TERMS, CURRENCY, offer, page, take, terms, mustBeSame, goneOn, doneBefore, stillCovers };
+module.exports = { TERMS, CURRENCY, offer, page, turnsAfter, take, terms, mustBeSame, goneOn, doneBefore, stillCovers };

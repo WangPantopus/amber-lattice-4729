@@ -122,10 +122,20 @@ const pending = (b, id = null, now = Date.now()) => Boolean(money().claimLive(b.
 
 /**
  * Whether the hold or the payment the visit has now is this tap's doing: the bill that stood on it when the tap arrived, unless it gave another card, or one that it asked a bank for itself. Else
- * only what somebody finished with this tap's own yes, the clock above all: no card has taken its turn and no hold was begun since (`hold_attempts`, `turn`), or its card was only saved and is held by now.
+ * only what somebody finished with this tap's own yes, the clock above all: no card has taken its turn and no hold was begun since (`hold_attempts`, `turn`), or its card was only saved and is held by now. `later`: another yes to a card has had its
+ * turn since, so that hold may be that one's, also with the same card (withLater).
  */
-function own(b, { before, way, bills = [], turn: since = before.hold_attempts, card = null }) {
-  return (b.invoice_id && (bills.includes(b.invoice_id) || (way !== 'card' && b.invoice_id === before.invoice_id))) || (b.hold_attempts || 0) === since || Boolean(card && !bills.length && b.payment_method_id === card);
+function own(b, { before, way, bills = [], turn: since = before.hold_attempts, card = null, later = false }) {
+  return (b.invoice_id && (bills.includes(b.invoice_id) || (way !== 'card' && b.invoice_id === before.invoice_id))) || (b.hold_attempts || 0) === since || Boolean(card && !bills.length && !later && b.payment_method_id === card);
+}
+/**
+ * The line as `seen` needs it, with the yeses that had their turn after this one's: asked only where nothing else tells. `later`: there is one. `redated`: one of them was to a date. That one found
+ * the visit where it was, so this tap hadn't moved it.
+ */
+async function withLater(bookingId, line) {
+  if (!line.turn || !(DATES.includes(line.way) || (line.card && !line.bills?.length))) return line;
+  const after = await require('./paymentYes').turnsAfter(bookingId, line.turn);
+  return { ...line, later: after.length > 0, redated: after.some((one) => one.way === 'new_date' || (one.way === 'date' && one.to)) };
 }
 /** What the visit itself says, with this tap's own money: paid, held since, or moved by it. Null when it says none of these, also where another card has paid or is held. */
 function seen(b, line) {
@@ -133,9 +143,10 @@ function seen(b, line) {
   // It moved, to another day of the crew or to another date: with a hold that is this tap's, or its card comes later or stays as it was. While that card is being asked, nobody knows.
   if (way === 'instead' || DATES.includes(way)) {
     const moved = way === 'instead' ? String(b.crew_day_id) !== String(before.crew_day_id) : way === 'new-date' ? before.status === 'new_dates' && rules.ON_ROUTE.includes(b.status) : hoursOf(b) !== hoursOf(before);
-    if (!moved) return null;
+    // Moved by this very tap: it has had its turn, and no other yes to a date since. Another time on the same day takes none (./late.js).
+    if (!moved || (DATES.includes(way) && (line.redated || (!line.turn && b.service_date !== before.service_date)))) return null;
     // Its own bill, or where it had asked none yet, what the clock held on the same card with this tap's yes.
-    if (b.hold_state === 'placed' && (own(b, line) || (!bills.length && b.payment_method_id === line.payment_method_id))) return 'held';
+    if (b.hold_state === 'placed' && (own(b, line) || (!bills.length && !line.later && b.payment_method_id === line.payment_method_id))) return 'held';
     return pending(b, id) ? null : 'done';
   }
   const [paid, held] = [['paid', 'refunded'].includes(b.status), b.hold_state === 'placed'];
@@ -192,7 +203,7 @@ async function unnoted(bookingId, id) {
 async function ending(bookingId, given) {
   const booking = await money().readBooking(bookingId);
   // The line after the visit: whatever that tap did to the visit, its line has known before.
-  let line = await read(bookingId, given.try_id);
+  let line = await withLater(bookingId, await read(bookingId, given.try_id));
   const got = seen(booking, line);
   if (got) return got;
   if (pending(booking, line.try_id)) return null;
@@ -201,7 +212,7 @@ async function ending(bookingId, given) {
   const mine = claimed.hold_claimed_at;
   let freed = null;
   try {
-    line = await read(bookingId, given.try_id);
+    line = await withLater(bookingId, await read(bookingId, given.try_id));
     const won = seen(claimed, line);
     if (won) return won;
     if (pending({ ...claimed, hold_claimed_at: null }, line.try_id) || !await money().allKnown(claimed, { mine })) return null;
@@ -318,7 +329,7 @@ async function run(way, { bookingId, who, body }, act) {
   try {
     const now = await money().readBooking(booking.id);
     let end = null;
-    if (!failure) end = answered(now, ctx.line, result, ctx);
+    if (!failure) end = answered(now, await withLater(booking.id, ctx.line), result, ctx);
     // Refused by its bank, or by us before any card was asked.
     else if (failure.status === 402) end = 'declined';
     else if (failure instanceof CrewDayError && failure.status < 500 && !ctx.asked) end = pending(now, id) ? null : 'refused';
