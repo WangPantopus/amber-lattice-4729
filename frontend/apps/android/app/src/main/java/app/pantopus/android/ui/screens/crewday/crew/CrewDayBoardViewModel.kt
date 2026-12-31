@@ -5,18 +5,25 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayLateHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.CrewDayStep
+import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.runningFold
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -47,9 +54,21 @@ class CrewDayBoardViewModel
 
         private var reach = CrewDayReachDto()
 
-        override suspend fun read(): NetworkResult<CrewDayDetailDto> = repository.day(dayId)
+        /** Homes whose stop is still on this phone. Once one arrives, the page is read again. */
+        val held: StateFlow<Set<String>> = reports.stops.map { it.keys }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
-        fun openDay() = act(OPEN, { "Your Crew Day is open. Share the link." }) { repository.open(dayId) }
+        init {
+            viewModelScope.launch {
+                held.runningFold(emptySet<String>() to false) { (before, _), now -> now to (before - now).isNotEmpty() }
+                    .collect { (_, arrived) -> if (arrived) refresh() }
+            }
+        }
+
+        override suspend fun read(): NetworkResult<CrewDayDetailDto> =
+            repository.day(dayId).also { if (it is NetworkResult.Success) reports.keepDay(dayId, it.data.mornings(businessId)) }
+
+        fun openDay(notTaxed: Boolean = false) =
+            act(OPEN, { "Your Crew Day is open. Share the link." }) { repository.open(dayId, notTaxed) }
 
         fun confirm() = act(CONFIRM, { "Confirmed. We told every home." }) { repository.confirm(dayId) }
 
@@ -60,13 +79,42 @@ class CrewDayBoardViewModel
         fun runningLate(
             minutes: Int,
             date: String,
-        ) = act("$LATE$minutes", { "${homes(it.moved)} told." }) { repository.runningLate(dayId, minutes, date) }
+        ) = act("$LATE$minutes", { late ->
+            val missed = late.homes.outOfReach()
+            _outOfReach.value = missed.takeIf { it.isNotEmpty() }?.let { CrewDayOutOfReach(late.text, it) }
+            // With homes out of reach the page says it, and there it stays.
+            if (missed.isEmpty()) late.text ?: "${homes(late.moved)} told." else null
+        }) { repository.runningLate(dayId, minutes, date) }
 
-        fun invitePast() =
-            act(
-                PAST,
-                { "${it.invited} past ${if (it.invited == 1) "customer" else "customers"} invited." },
-            ) { repository.invitePast(dayId) }
+        private val _outOfReach = MutableStateFlow<CrewDayOutOfReach?>(null)
+
+        /** After "Running late" or "On our way": homes that need another day, until the next one of these. */
+        val outOfReach: StateFlow<CrewDayOutOfReach?> = _outOfReach.asStateFlow()
+
+        fun setWalkUps(
+            on: Boolean,
+            spareMinutes: Int,
+        ) = act(WALK_UPS, { null }) { repository.setWalkUps(dayId, on, spareMinutes) }
+
+        private val _past = MutableStateFlow<CrewDayPastCustomersDto?>(null)
+
+        /** Null until asked for and read. */
+        val past: StateFlow<CrewDayPastCustomersDto?> = _past.asStateFlow()
+
+        /** Read anew each time the sheet opens: a colleague may have invited some, or a home taken its yes back. */
+        fun loadPast() {
+            _past.value = null
+            clearProblem()
+            viewModelScope.launch {
+                when (val result = repository.pastCustomers(dayId)) {
+                    is NetworkResult.Success -> _past.value = result.data
+                    is NetworkResult.Failure -> say(NOT_YET.takeIf { result.error.code == MISSING } ?: result.error.crewDayMessage)
+                }
+            }
+        }
+
+        fun inviteChosen(homeIds: List<String>) =
+            act(PAST, { "${it.text?.trimEnd('.') ?: "${homes(it.invited)} invited"}." }) { repository.inviteChosen(dayId, homeIds) }
 
         fun cancel(reason: String) = act(CANCEL, { null }) { repository.cancel(dayId, reason.trim()) }
 
@@ -97,9 +145,24 @@ class CrewDayBoardViewModel
         fun onTheWay(
             homeId: String,
             minutes: Int,
-        ) = atHome(ARRIVING, CrewDayHomeViewModel.TOLD) { repository.arriving(homeId, minutes) }
+        ) {
+            var said = CrewDayHomeViewModel.TOLD
+            stepSaying(ARRIVING, { said }) {
+                val refused = (repository.arriving(homeId, minutes) as? NetworkResult.Failure)?.error
+                val outside = refused?.offersAnotherDay == true
+                _outOfReach.value = if (outside) CrewDayOutOfReach(null, listOf(CrewDayLateHomeDto(homeId))) else null
+                // Asked whether that is fine: that is done, and nothing to try again.
+                if (refused?.crewDayCode == HOME_ASKED) said = refused.crewDayMessage
+                if (refused == null || refused.crewDayCode == HOME_ASKED) repository.day(dayId) else NetworkResult.Failure(refused)
+            }
+        }
 
         fun startWork(homeId: String) = atHome(START, null) { repository.startWork(homeId) }
+
+        fun simple(
+            homeId: String,
+            key: String,
+        ) = atHome(key, SIMPLE_STEPS[key]) { repository.homeStep(homeId, key.replace('_', '-')) }
 
         /** The report opens on this phone, whether or not there is signal by then. */
         suspend fun beginReport(
@@ -141,6 +204,11 @@ class CrewDayBoardViewModel
             const val MESSAGE = "message"
             const val LATE = "late"
             const val PAST = "past"
+            const val WALK_UPS = "walk_ups"
+
+            // A server from before the homes' yes would write to every past customer, so nobody is offered there.
+            private const val MISSING = 404
+            private const val NOT_YET = "Choosing who hears isn't ready yet. Please try again in a little while."
             const val CANCEL = "cancel"
             const val ORDER = "order"
             const val TEAM = "team"

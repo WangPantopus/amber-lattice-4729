@@ -23,8 +23,20 @@ struct StorefrontProblem: Equatable {
     var fix: Fix?
     /// The lines that can't be had, and how many there are of each.
     var short: [String: Int] = [:]
+    /// Those of them whose batch is over, which is not the same as sold out.
+    var over: Set<String> = []
     /// What the server takes as proof to pay at pickup; a server that only knows homes doesn't say.
     var verifyWith: [String] = []
+    /// The line whose options have to be chosen again.
+    var chooseAgain: StorefrontRefusalDetails.Line?
+    /// The one of them that is sold out, where that is why: its name and its id.
+    var optionSoldOut: String?
+    var soldOutOptionId: String?
+
+    func asksAgain(_ line: StorefrontBagLine) -> Bool {
+        guard let chooseAgain else { return false }
+        return chooseAgain.catalogItemId == line.itemId && Set(chooseAgain.modifierOptionIds) == Set(line.options.map(\.id))
+    }
 
     /// The words for `proof`: a server that verifies phones too says so.
     func text(for proof: PickupProof?) -> String {
@@ -94,7 +106,13 @@ extension StorefrontProblem {
         case .notFound:
             return .init(code: code, text: "This business isn't taking orders on Pantopus.")
         default:
-            return .init(code: code, text: said("Something in your bag can't be ordered. Check it and try again."))
+            return .init(
+                code: code,
+                text: said("Something in your bag can't be ordered. Check it and try again."),
+                chooseAgain: details?.chooseAgain,
+                optionSoldOut: details?.optionSoldOut,
+                soldOutOptionId: details?.soldOutOptionId
+            )
         }
     }
 
@@ -131,8 +149,12 @@ extension StorefrontProblem {
     private static func soldOut(_ items: [StorefrontRefusalDetails.Item], said: String?) -> StorefrontProblem {
         let short = Dictionary(items.map { ($0.catalogItemId, $0.available ?? 0) }) { first, _ in first }
         let names = items.compactMap(\.name)
+        let over = items.compactMap(\.closed)
         let text: String
-        if let only = items.first, items.count == 1, let name = only.name {
+        if !over.isEmpty, over.count == items.count {
+            // Batches whose last moment has passed, or that were stopped: not sold out.
+            text = over.joined(separator: " ")
+        } else if let only = items.first, items.count == 1, let name = only.name {
             let left = only.available ?? 0
             text = left > 0 ? "Only \(left) of \(name) left." : "\(name) is sold out."
         } else if names.count > 1 {
@@ -140,6 +162,7 @@ extension StorefrontProblem {
         } else {
             text = said ?? "Something in your bag is sold out."
         }
-        return .init(code: .outOfStock, text: text, fix: short.isEmpty ? nil : .takeOutSoldOut, short: short)
+        let closed = Set(items.filter { $0.closed != nil }.map(\.catalogItemId))
+        return .init(code: .outOfStock, text: text, fix: short.isEmpty ? nil : .takeOutSoldOut, short: short, over: closed)
     }
 }

@@ -51,9 +51,9 @@ export function StateCard({ tone, title, body, deadline, heading: Heading = 'h2'
 }
 
 /** "3 of 5 homes committed", drawn. */
-export function Progress({ committed, needed }: { committed: number; needed: number }) {
+export function Progress({ committed, needed, label }: { committed: number; needed: number; /** What it counts, where that isn't homes. */ label?: string }) {
   return (
-    <div className="flex gap-1.5" role="img" aria-label={`${committed} of ${needed} homes committed`}>
+    <div className="flex gap-1.5" role="img" aria-label={label ?? `${committed} of ${needed} homes committed`}>
       {Array.from({ length: needed }, (_, i) => <i key={i} className={`h-2 flex-1 rounded-full ${i < committed ? 'bg-app-success-solid' : 'bg-app-border-strong'}`} />)}
     </div>
   );
@@ -137,12 +137,12 @@ export function Picks<T>({ legend, hint, name, options, value, onPick, crew = fa
   );
 }
 
-export function Rows({ rows }: { rows: { label: ReactNode; value: ReactNode; strong?: boolean }[] }) {
+export function Rows({ rows }: { rows: { label: ReactNode; value: ReactNode; strong?: boolean; /** Words of some length beside a short amount. */ wide?: boolean }[] }) {
   return (
     <dl className="divide-y divide-app-border-subtle">
       {rows.map((row, i) => (
         <div key={i} className="flex items-baseline justify-between gap-4 py-2 text-sm leading-5">
-          <dt className={`max-w-[45%] flex-none break-words ${row.strong ? 'font-semibold text-app-text' : 'text-app-text-secondary'}`}>{row.label}</dt>
+          <dt className={`${row.wide ? 'max-w-[72%]' : 'max-w-[45%]'} flex-none break-words ${row.strong ? 'font-semibold text-app-text' : 'text-app-text-secondary'}`}>{row.label}</dt>
           <dd className={`min-w-0 break-words text-right tabular-nums ${row.strong ? 'text-base font-bold text-app-text' : 'font-medium text-app-text'}`}>{row.value}</dd>
         </div>
       ))}

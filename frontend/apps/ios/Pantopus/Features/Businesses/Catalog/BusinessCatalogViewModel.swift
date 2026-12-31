@@ -35,6 +35,10 @@ public final class BusinessCatalogViewModel {
     private(set) var importTemplates: CatalogTemplatesResponse?
     /// People can order from the business now; false for someone who may not see its settings.
     private(set) var takesOrders = false
+    /// The business's public page; nil while it isn't published, or for someone who may not see it here.
+    private(set) var pageURL: String?
+    /// The ordering settings were read, so `pageURL` says what is so.
+    private(set) var knowsPage = false
     /// Items whose stock is being changed.
     private(set) var changingStock: Set<String> = []
     /// One client key per intended create, reused while the same item or
@@ -74,21 +78,23 @@ public final class BusinessCatalogViewModel {
             StorefrontEndpoints.settings(businessId: businessId), api: client
         )
         await fetch()
-        takesOrders = await commerce?.settings.orderingEnabled == true
+        let settings = await commerce?.settings
+        takesOrders = settings?.orderingEnabled == true
+        (pageURL, knowsPage) = (settings?.pageURL, settings != nil)
         importTemplates = await templates ?? importTemplates
         if let read = await locations?.locations.filter({ $0.locationType != "mailing_only" }) {
             places = (read.filter { $0.isPrimary == true } + read.filter { $0.isPrimary != true }).map(Storefront.Place.init)
         }
     }
 
-    /// Sold out, or back in stock, in one tap (Wave D).
-    func setInStock(_ inStock: Bool, itemId: String) async {
+    /// Sold out, or back in stock, in one tap (Wave D); with `option`, only that size or extra.
+    func setInStock(_ inStock: Bool, itemId: String, option: CatalogItemStockBody.Option? = nil) async {
         guard !changingStock.contains(itemId) else { return }
         changingStock.insert(itemId)
         defer { changingStock.remove(itemId) }
         do {
             let _: CatalogItemStockResponse = try await StorefrontAPI.send(
-                StorefrontEndpoints.setInStock(businessId: businessId, itemId: itemId, inStock: inStock), api: client
+                StorefrontEndpoints.setInStock(businessId: businessId, itemId: itemId, inStock: inStock, option: option), api: client
             )
             await fetch()
         } catch let failure as StorefrontFailure {
@@ -359,7 +365,8 @@ public final class BusinessCatalogViewModel {
             externalProvider: dto.externalProvider,
             imageUrl: dto.imageUrl,
             imageFileId: dto.imageFileId,
-            soldAt: dto.soldAt ?? []
+            soldAt: dto.soldAt ?? [],
+            batch: dto.batch
         )
     }
 }

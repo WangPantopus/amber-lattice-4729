@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import app.pantopus.android.data.api.models.crewday.CrewDayCaseLineDto
+import app.pantopus.android.data.api.models.crewday.CrewDayDamageDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferToSettleDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReturnDto
 import app.pantopus.android.ui.theme.PantopusColors
@@ -107,5 +108,16 @@ internal fun CrewDayAppealSheet(
         },
     ) {
         CrewDayField("What isn't right?", note, { note = it }, lines = 4, max = 1000, testTag = "crewDay.appeal.note")
+    }
+}
+
+/** What the crew found before it began; both sides read the same. */
+@Composable
+internal fun CrewDayDamageNoted(damage: CrewDayDamageDto?) {
+    if (damage == null) return
+    CrewDayCard(title = "Damage that was already here", modifier = Modifier.testTag("crewDay.damage.card")) {
+        Text(damage.note, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
+        CrewDayPhotos(damage.photos, "Photo of the damage")
+        CrewDayQuiet("The crew noted it before going on.")
     }
 }

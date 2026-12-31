@@ -7,6 +7,7 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const { releasedGigs } = require('../gigSides');
 const stripeService = require('../../stripe/stripeService');
 const gigEligibility = require('../gigEligibility');
 const gigPriceRules = require('../gigPriceRules');
@@ -68,7 +69,7 @@ async function openNearby(userId, home, terms) {
   if (!visible.length) return [];
   const ids = visible.map((gig) => gig.id);
   const [{ data: gigs, error }, { data: bids, error: bidsError }] = await Promise.all([
-    supabaseAdmin.from('Gig').select(GIG_FIELDS).in('id', ids).eq('status', 'open'),
+    releasedGigs(GIG_FIELDS).in('id', ids).eq('status', 'open'),
     supabaseAdmin.from('GigBid').select('gig_id').eq('user_id', userId).in('gig_id', ids).in('status', ACTIVE_BIDS),
   ]);
   if (error || bidsError) throw new Error(`Tasks read failed: ${(error || bidsError).message}`);
@@ -92,7 +93,7 @@ function spanOf(gig, minutes, terms, now) {
 
 function candidateTime(gig, terms, now) {
   const hours = Number(gig.estimated_duration);
-  const minutes = hours > 0 ? Math.round(hours * 60) : null;
+  const minutes = Number.isFinite(hours) && hours > 0 ? Math.round(hours * 60) : null;
   const span = spanOf(gig, minutes, terms, now);
   const opens = Math.max(span.opens, now, weekend().beginsAt(terms));
   const closes = terms.plan ? Math.min(span.closes, Date.parse(terms.until)) : span.closes;
@@ -141,19 +142,17 @@ async function gather(row, { now = Date.now() } = {}) {
   // The instruction can end before a dated job starts. Check the time of
   // the job itself, including the same gap the fit calculation will use.
   let firstStart = Infinity;
-  let lastEnd = now;
+  let lastEnd = -Infinity;
   for (const gig of near) {
     const { opens, closes } = candidateTime(gig, terms, now);
     if (!(opens < closes) || !Number.isFinite(closes)) continue;
     firstStart = Math.min(firstStart, opens);
     lastEnd = Math.max(lastEnd, closes);
   }
-  if (lastEnd > now) {
-    const gap = weekend().gapMs(terms);
-    const busy = await providerBusyIntervals(row.user_id, firstStart - gap, lastEnd + gap);
-    booked.push(...busy);
-  }
-  return { near, home, booked, feePct };
+  if (firstStart >= lastEnd) return { near, home, booked, feePct };
+  const gap = weekend().gapMs(terms);
+  const busy = await providerBusyIntervals(row.user_id, firstStart - gap, lastEnd + gap);
+  return { near, home, booked: booked.concat(busy), feePct };
 }
 
 /** Which of these this helper ever bid on, however it ended, or discussed with its poster: that is between the two of them. */
@@ -199,7 +198,14 @@ async function matchesFor(row, { now = Date.now(), fresh = false } = {}) {
   const found = { fits: allowed.filter((item) => item.fit === 'yes'), ask: allowed.filter((item) => item.fit === 'ask'), compared: near.map((gig) => gig.id) };
   if (!terms.plan) return found;
   // Enough is booked: nothing more is looked for, until something falls through.
-  const schedule = await weekend().build(row, found, { now });
+  // The planner places flexible work again. Pass only occupied intervals,
+  // and never show a replacement time that conflicts with the calendar.
+  const occupied = booked.map(({ from, to }) => ({ from, to }));
+  const schedule = await weekend().build(row, found, { now, occupied });
+  const gap = weekend().gapMs(terms);
+  if (schedule.picks.some((pick) => occupied.some(({ from, to }) => pick.from < to + gap && from < pick.to + gap))) {
+    throw new Error('We couldn’t verify this weekend’s times. Please try again.');
+  }
   if (schedule.stopped) return { fits: [], ask: [], compared: found.compared, schedule };
   return { ...found, ...(fresh ? { fits: await all() } : {}), schedule };
 }

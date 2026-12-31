@@ -1,15 +1,16 @@
 'use client';
 
-import { Copy, Eye, Printer, Share2, Users } from 'lucide-react';
+import { Copy, Eye, Printer, Share2 } from 'lucide-react';
 import type { crewDays } from '@pantopus/api';
 import QRCode from '@/components/ui/QRCode';
 import { toast } from '@/components/ui/toast-store';
 import { printQrCard } from '@/components/money/printQrCard';
-import { Busy, StateCard, crewButton, dollars, secondaryButton } from '../parts';
+import { StateCard, crewButton, dollars, secondaryButton } from '../parts';
 import { shareInvitation } from '../share';
+import PastCustomers from './PastCustomers';
 
 /** The invitation to hand out: one link and code for every home, and a card with it to print. Never a private link, a price quote or a home. */
-export default function ShareCard({ day, busy, onInvite }: { day: crewDays.CrewDayDetail; busy: boolean; onInvite: () => void }) {
+export default function ShareCard({ day, choose, onDay }: { day: crewDays.CrewDayDetail; /** Opened to choose who of its past customers hears. */ choose: boolean; onDay: (day: crewDays.CrewDayDetail) => void }) {
   const prices = day.price_options.filter((o) => !o.needs_look && o.price_cents);
   const lowest = prices.length ? Math.min(...prices.map((o) => o.price_cents ?? 0)) : null;
   const crewName = day.crew?.name ?? 'The crew';
@@ -32,13 +33,7 @@ export default function ShareCard({ day, busy, onInvite }: { day: crewDays.CrewD
         <div className="flex gap-2.5"><button type="button" className={secondaryButton} onClick={() => { printQrCard({ codeId: 'crew-day-qr', title: crewName, above, below }); }}><Printer className="h-4 w-4 flex-none" aria-hidden />Print a card</button>
           <a className={secondaryButton} href={day.share_url} target="_blank" rel="noreferrer"><Eye className="h-4 w-4 flex-none" aria-hidden />Preview<span className="sr-only">, opens in a new window</span></a></div>
       </section>
-      {day.past_customers > 0 && !full && (
-        <section className="space-y-3" aria-labelledby="crew-day-past">
-          <h3 id="crew-day-past" className="text-base font-bold leading-6 text-app-text">Past customers nearby</h3>
-          <p className="text-sm leading-5 text-app-text-secondary">{day.past_customers} {day.past_customers === 1 ? 'home' : 'homes'} you worked for asked to hear from you and {day.past_customers === 1 ? 'is' : 'are'} close enough.</p>
-          <button type="button" className={secondaryButton} disabled={busy} onClick={onInvite}><Busy on={busy}><Users className="h-4 w-4 flex-none" aria-hidden />Invite {day.past_customers === 1 ? 'it' : `all ${day.past_customers}`}</Busy></button>
-        </section>
-      )}
+      {day.can_edit && day.status === 'open' && !full && <PastCustomers dayId={day.id} choose={choose} onDay={onDay} />}
       <section className="space-y-3" aria-labelledby="crew-day-printed">
         <h3 id="crew-day-printed" className="text-base font-bold leading-6 text-app-text">The printed card</h3>
         <div className="rounded-2xl border border-app-border bg-white p-5 text-center text-[#132e46]">

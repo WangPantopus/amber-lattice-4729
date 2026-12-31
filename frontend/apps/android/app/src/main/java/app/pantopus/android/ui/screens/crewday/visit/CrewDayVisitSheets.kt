@@ -48,6 +48,7 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 
 @Composable
+@Suppress("CyclomaticComplexMethod")
 internal fun CrewDayVisitSheets(
     sheet: CrewDayVisitSheet?,
     visit: CrewDayVisitDto,
@@ -69,7 +70,10 @@ internal fun CrewDayVisitSheets(
         CrewDayVisitSheet.NoDate -> if (proposal != null) LeaveSheet(visit, viewModel, busy, problem, onClose, fromDates = true)
         CrewDayVisitSheet.Report -> ReportSheet(visit, viewModel, busy, problem, onClose)
         CrewDayVisitSheet.Appeal -> CrewDayAppealSheet(busy == CrewDayVisitViewModel.APPEAL, problem, onClose, viewModel::appeal)
+        CrewDayVisitSheet.HomeSave -> HomeSaveSheet(viewModel, busy == CrewDayVisitViewModel.HOME_SAVE, problem, onClose)
         CrewDayVisitSheet.Leave -> LeaveSheet(visit, viewModel, busy, problem, onClose)
+        CrewDayVisitSheet.AskPhoto -> visit.photoAsk()?.let { AskPhotoSheet(visit, it, viewModel, busy, problem, onClose) }
+        CrewDayVisitSheet.AskDate -> visit.canAskDate?.let { AskDateSheet(visit, it, viewModel, busy, problem, onClose) }
     }
 }
 
@@ -86,7 +90,9 @@ private fun ReserveSheet(
 ) {
     val day = visit.day
     // What was ticked, not that something was: another price, or other words for the hold, is agreed to again.
-    val terms = "${quote.no}|${quote.totalCents}|${quote.consentText}"
+    val today = visit.walkUp?.takeIf { it.state == "price" }
+    val consentText = today?.consentText ?: quote.consentText
+    val terms = "${quote.no}|${quote.totalCents}|$consentText"
     var agreedTo by rememberSaveable { mutableStateOf<String?>(null) }
     var askedFor by rememberSaveable { mutableStateOf<String?>(null) }
     var mayArrange by rememberSaveable { mutableStateOf(false) }
@@ -95,16 +101,17 @@ private fun ReserveSheet(
     val missing =
         when {
             quote.permissionText != null && !mayArrange -> "Tick that you may arrange this work."
-            quote.consentText != null && !agreed -> "Tick the box to agree to the hold and the charge."
+            consentText != null && !agreed -> "Tick the box to agree to the hold and the charge."
             else -> null
         }
-    val button = "Reserve for ${crewDollars(quote.totalCents)}"
+    val sum = crewDollars(quote.totalCents)
+    val button = if (today != null) "Hold $sum and book" else "Reserve for $sum"
     CrewDaySheet(
-        "Review and reserve",
+        if (today != null) "Hold today's visit" else "Review and reserve",
         onClose,
         "crewDay.reserve",
         foot = {
-            quote.payText?.let { CrewDayQuiet(it, Modifier.fillMaxWidth(), TextAlign.Center) }
+            if (today != null) TodayHold(today) else quote.payText?.let { CrewDayQuiet(it, Modifier.fillMaxWidth(), TextAlign.Center) }
             CrewDayProblem(problem ?: missing.takeIf { asked })
             CrewDayButton(
                 button,
@@ -129,7 +136,8 @@ private fun ReserveSheet(
                 listOfNotNull(
                     day.crew?.let { CrewDayRowText("Crew", it.name) },
                     visitAddress(visit)?.let { CrewDayRowText("Home", it) },
-                    CrewDayRowText("Arrives", visit.visit.text),
+                    CrewDayRowText("Arrives", today?.arrivesText ?: visit.visit.text),
+                    today?.doneByText?.let { CrewDayRowText("Done by", it) },
                 ) + priceRows(quote),
                 lined = true,
             )
@@ -141,7 +149,9 @@ private fun ReserveSheet(
             if (day.excluded.isNotEmpty()) CrewDayNamed("Extra", day.excluded.sentences())
             day.prepNote?.takeIf(String::isNotBlank)?.let { CrewDayNamed("Before the visit", it) }
             quote.cancelText?.let { CrewDayNamed("Canceling", it) }
-            day.rainDate?.let { CrewDayNamed("Rain", it.text ?: "${it.dateText}, ${it.windowText}. It moves only if you agree.") }
+            day.rainDate?.takeIf { today == null }?.let {
+                CrewDayNamed("Rain", it.text ?: "${it.dateText}, ${it.windowText}. It moves only if you agree.")
+            }
             quote.ifShortText?.let { CrewDayNamed("If it falls short", it) }
         }
         CrewDayTimeline("When your card is used", quote.cardSteps)
@@ -156,7 +166,7 @@ private fun ReserveSheet(
                 modifier = Modifier.testTag("crewDay.permission"),
             )
         }
-        quote.consentText?.let { consent ->
+        consentText?.let { consent ->
             CrewDayChoice(
                 checked = agreed,
                 onPick = { agreedTo = terms.takeUnless { agreed } },
@@ -178,7 +188,7 @@ private fun CardSheet(
     problem: String?,
     onClose: () -> Unit,
 ) {
-    val total = visit.agreement?.let { crewDollars(it.totalCents) }.orEmpty()
+    val total = (visit.pay?.totalCents ?: visit.agreement?.totalCents ?: visit.walkUp?.totalCents)?.let(::crewDollars).orEmpty()
     val owed = visit.status == "payment_failed"
     val button = if (owed) "Pay $total" else "Use this card"
     CrewDaySheet(
@@ -186,7 +196,8 @@ private fun CardSheet(
             when {
                 owed -> "Pay with another card"
                 visit.extra != null -> "Use another card"
-                else -> "Update your card"
+                // As on the button that opened it: "Confirm my card", when the same one is fine.
+                else -> visit.actions.firstOrNull { it.key == "fix_card" }?.label?.takeIf(String::isNotBlank) ?: "Update your card"
             },
         onDismiss = onClose,
         tag = "crewDay.card",
@@ -284,6 +295,7 @@ private fun DatesSheet(
                 CrewDayChoice(picked == date.date, { picked = date.date }, date.dateText, detail = date.windowText)
             }
         }
+        proposal.cardText?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         CrewDayProblem(problem)
         CrewDayButton(
             "Book this date",

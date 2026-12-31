@@ -44,6 +44,8 @@ fun CrewDayEditorScreen(
     onBack: () -> Unit,
     /** Saved: on to the day's page, or ([preview]) to the invitation as homes will see it. */
     onSaved: (dayId: String, preview: Boolean) -> Unit,
+    /** An offer for a street that asked went out: back to the list, where it waits. */
+    onOffered: () -> Unit,
     viewModel: CrewDayEditorViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -51,12 +53,14 @@ fun CrewDayEditorScreen(
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     LaunchedEffect(Unit) { viewModel.saved.collect { onSaved(it.dayId, it.preview) } }
+    LaunchedEffect(Unit) { viewModel.offered.collect { onOffered() } }
     val editing = viewModel.purpose == CrewDayEditorViewModel.Purpose.Edit
     val title =
         when (viewModel.purpose) {
             CrewDayEditorViewModel.Purpose.Edit -> "Edit this Crew Day"
-            CrewDayEditorViewModel.Purpose.Fill -> "Fill my remaining schedule"
+            CrewDayEditorViewModel.Purpose.Fill -> "Fill a gap"
             CrewDayEditorViewModel.Purpose.Repeat -> "Repeat this route"
+            CrewDayEditorViewModel.Purpose.Offer -> "Make an offer"
             CrewDayEditorViewModel.Purpose.New -> "Create a Crew Day"
         }
     val steps = (state.loaded?.editable == null)
@@ -68,15 +72,19 @@ fun CrewDayEditorScreen(
             // Each step starts at its own top.
             key(at) {
                 CrewDayColumn(modifier = Modifier.weight(1f)) {
-                    if (steps) CrewDayCreateSteps(at)
+                    if (steps) CrewDayCreateSteps(at, if (viewModel.offering) OFFER_STEPS else STEPS)
                     if (!steps || at == CrewDayEditorViewModel.WORK) {
                         CrewDayQuiet(
                             when {
                                 !steps ->
                                     "The street, date and hours stay as homes agreed to them. To move the day, use Move for rain. " +
                                         "Homes that reserved keep their prices."
+                                viewModel.offering ->
+                                    "The homes compare it with other crews' offers. It opens nothing and doesn't block your " +
+                                        "calendar: if they choose you, you check your calendar first."
                                 viewModel.fill ->
-                                    "Offer nearby homes the time you have left that day. Your existing customer stays private."
+                                    "Offer homes nearby the time you have left that day. You come whoever books, and your other " +
+                                        "customers stay private."
                                 else -> "One street, one date, one invitation. Homes see the offer; each one books privately."
                             },
                         )
@@ -88,23 +96,28 @@ fun CrewDayEditorScreen(
                     CrewDayFormFields(ui, viewModel, at.takeIf { steps })
                     if (!steps || at == CrewDayEditorViewModel.PRICES) {
                         CrewDayQuiet(
-                            "Homes can cancel free any time before you start the work. Their card is held 24 to 48 hours before, and " +
-                                "charged after they've seen the work.",
+                            "Homes can cancel free any time before you start the work. " + ui.whenHeld(),
                         )
                     }
                 }
             }
             CrewDayBottomBar {
-                CrewDayProblem(problem)
+                val refused by viewModel.refusedAt.collectAsStateWithLifecycle()
+                // Said at its field, it isn't said here once more.
+                if (refused?.text != problem) CrewDayProblem(problem)
                 Next(ui, at.takeIf { steps }, busy, viewModel)
-                CrewDayButton(
-                    if (editing) "Save changes" else "Save as a draft",
-                    { viewModel.save(preview = false) },
-                    Modifier.testTag("crewDay.editor.save"),
-                    if (steps && (ui.opens || at == CrewDayEditorViewModel.WORK)) CrewDayButtonStyle.Quiet else CrewDayButtonStyle.Primary,
-                    busy = busy == CrewDayEditorViewModel.SAVE,
-                    enabled = busy != CrewDayEditorViewModel.PREVIEW,
-                )
+                // An offer isn't a day: there is no draft of it to keep.
+                if (!viewModel.offering) {
+                    val second = steps && (ui.opens || at == CrewDayEditorViewModel.WORK)
+                    CrewDayButton(
+                        if (editing) "Save changes" else "Save as a draft",
+                        { viewModel.save(preview = false) },
+                        Modifier.testTag("crewDay.editor.save"),
+                        if (second) CrewDayButtonStyle.Quiet else CrewDayButtonStyle.Primary,
+                        busy = busy == CrewDayEditorViewModel.SAVE,
+                        enabled = busy != CrewDayEditorViewModel.PREVIEW,
+                    )
+                }
             }
         }
     }
@@ -117,7 +130,15 @@ private fun Next(
     busy: String?,
     viewModel: CrewDayEditorViewModel,
 ) {
-    if (at == CrewDayEditorViewModel.WORK) {
+    if (viewModel.offering && at == CrewDayEditorViewModel.PRICES) {
+        CrewDayQuiet("Other crews never see it.")
+        CrewDayButton(
+            "Send this offer",
+            viewModel::sendOffer,
+            Modifier.testTag("crewDay.offer.send"),
+            busy = busy == CrewDayEditorViewModel.OFFER,
+        )
+    } else if (at == CrewDayEditorViewModel.WORK) {
         CrewDayButton("Next: prices", viewModel::next, Modifier.testTag("crewDay.editor.next"), enabled = busy == null)
     } else if (ui.opens) {
         CrewDayButton(
@@ -131,18 +152,22 @@ private fun Next(
 }
 
 private val STEPS = listOf("Work and time", "Prices", "Preview")
+private val OFFER_STEPS = STEPS.take(2)
 
 /** "1. Work and time", "2. Prices", "3. Preview": where this is, said once to a screen reader. */
 @Composable
-internal fun CrewDayCreateSteps(at: Int) {
+internal fun CrewDayCreateSteps(
+    at: Int,
+    steps: List<String> = STEPS,
+) {
     Row(
         modifier =
             Modifier.fillMaxWidth().clearAndSetSemantics {
-                contentDescription = "Step $at of ${STEPS.size}, ${STEPS[at - 1]}"
+                contentDescription = "Step $at of ${steps.size}, ${steps[at - 1]}"
             },
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
-        STEPS.forEachIndexed { index, name ->
+        steps.forEachIndexed { index, name ->
             val here = index + 1 == at
             val reached = index + 1 <= at
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
@@ -161,4 +186,11 @@ internal fun CrewDayCreateSteps(at: Int) {
             }
         }
     }
+}
+
+/** When the homes' cards are held, in the server's words for the way this day goes ahead. An older server has one time for all. */
+private fun CrewDayEditorUi.whenHeld(): String {
+    val said = list.holdTexts?.let { if (form.conditional) it.conditional else it.guaranteed }
+    return said?.let { "$it Cards are charged after the homes have seen the work." }
+        ?: "Their card is held 24 to 48 hours before, and charged after they've seen the work."
 }

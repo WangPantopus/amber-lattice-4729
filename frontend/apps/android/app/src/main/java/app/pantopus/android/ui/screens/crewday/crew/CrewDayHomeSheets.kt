@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
@@ -73,17 +74,20 @@ internal fun CrewDayHomeSheet(
             )
         "extra" -> ExtraSheet(home, viewModel, working, problem, onClose)
         "extra_note" -> ExtraNoteSheet(viewModel, working, problem, onClose)
-        "on_the_way" -> ArrivingSheet(home.address?.line ?: home.label, working, problem, onClose, viewModel::onTheWay)
+        "on_the_way" -> ArrivingSheet(home, viewModel, working, problem, onOther, onClose)
         "cant_get_in" ->
             BlockedSheet(
                 home.address?.line ?: home.label,
                 working,
                 problem,
                 onOther.takeIf { home.has("new_time") },
+                { viewModel.simple(SKIP) }.takeIf { home.has(SKIP) },
                 onClose,
                 viewModel::cantGetIn,
             )
         in CASE_SHEETS -> CaseSheet(step, home, viewModel, working, problem, onClose)
+        in ASK_SHEETS -> AskSheet(step, home, viewModel, working, problem, onClose)
+        in STOP_SHEETS -> StopWorkSheet(step, home, viewModel, working, problem, onClose)
         "new_time" ->
             CrewDaySheet("Offer another time", onClose, "crewDay.newTime") {
                 CrewDayDatesForm(
@@ -160,10 +164,13 @@ internal const val USUAL_ARRIVAL = 20
 @Composable
 internal fun ArrivalPicker(
     minutes: Int,
+    /** "until 12 PM"; null from an older server. */
+    agreed: String?,
     onMinutes: (Int) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         CrewDayHeading("Arriving in about", style = smallBold)
+        agreed?.let { CrewDayQuiet("They agreed to a visit $it.") }
         FlowRow(
             modifier = Modifier.selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
@@ -177,17 +184,28 @@ internal fun ArrivalPicker(
 /** "On our way", or another time once a home was told. */
 @Composable
 private fun ArrivingSheet(
-    where: String,
+    home: CrewDayHomeDto,
+    viewModel: CrewDayHomeViewModel,
     working: Boolean,
     problem: String?,
+    onOther: () -> Unit,
     onClose: () -> Unit,
-    onSend: (Int) -> Unit,
 ) {
+    val late by viewModel.outOfReach.collectAsStateWithLifecycle()
     var minutes by rememberSaveable { mutableIntStateOf(USUAL_ARRIVAL) }
-    CrewDaySheet("On our way", onClose, "crewDay.arriving", subhead = where) {
-        ArrivalPicker(minutes) { minutes = it }
+    CrewDaySheet("On our way", onClose, "crewDay.arriving", subhead = home.address?.line ?: home.label) {
+        ArrivalPicker(minutes, home.agreedUntilText) { minutes = it }
         CrewDayProblem(problem)
-        CrewDayButton("Tell this home", { onSend(minutes) }, Modifier.testTag("crewDay.arriving.send"), busy = working)
+        CrewDayButton("Tell this home", { viewModel.onTheWay(minutes) }, Modifier.testTag("crewDay.arriving.send"), busy = working)
+        if (late && problem != null && home.has(NEW_TIME)) {
+            CrewDayButton(
+                "Offer another day",
+                onOther,
+                Modifier.testTag("crewDay.arriving.other"),
+                CrewDayButtonStyle.Secondary,
+                PantopusIcon.CalendarClock,
+            )
+        }
     }
 }
 
@@ -198,6 +216,8 @@ private fun BlockedSheet(
     working: Boolean,
     problem: String?,
     onOther: (() -> Unit)?,
+    /** Once the household was asked. */
+    onSkip: (() -> Unit)?,
     onClose: () -> Unit,
     onSend: (String) -> Unit,
 ) {
@@ -217,6 +237,15 @@ private fun BlockedSheet(
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 CrewDayHeading("No answer?", style = smallBold)
                 CrewDayQuiet("Go on to your next stop, and come back if they open. Never report work here that wasn't done.")
+                onSkip?.let { skip ->
+                    CrewDayButton(
+                        "Skip for now",
+                        skip,
+                        Modifier.testTag("crewDay.blocked.skip"),
+                        CrewDayButtonStyle.Secondary,
+                        enabled = !working,
+                    )
+                }
                 CrewDayButton(
                     "Offer another time",
                     it,

@@ -8,8 +8,13 @@ import { apiError } from '@/components/money/money';
 import VisitPage from './Visit';
 import { quietButton, secondaryButton } from './parts';
 
-/** A signed-in household's visit. */
+/** Another visit is another page: nothing of the one before stays while it is read, and a late answer for that one finds nobody. */
 export default function AccountVisit({ id }: { id: string }) {
+  return <OneVisit key={id} id={id} />;
+}
+
+/** A signed-in household's visit. */
+function OneVisit({ id }: { id: string }) {
   const [visit, setVisit] = useState<crewDays.CrewDayVisit | null>(null);
   const [problem, setProblem] = useState('');
   const load = useCallback(() => { setProblem(''); crewDays.readVisit(id).then((r) => setVisit(r.booking)).catch((error) => setProblem(apiError(error).message)); }, [id]);

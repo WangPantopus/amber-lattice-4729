@@ -11,20 +11,21 @@ import SwiftUI
 /// The home to go to next: how to get there and in, and the one step it is waiting for.
 struct CrewDayNextStop: View {
     let home: CrewDayHomeDTO
+    var title = "Next stop"
     let model: CrewDayPageModel
-    /// Opens the home; true for its "Report done".
-    let onOpen: @MainActor (Bool) -> Void
+    /// Opens the home, for one of its steps or on its own.
+    let onOpen: @MainActor (CrewDayHomeOpening?) -> Void
     @State private var minutes = 20
 
     /// One large step that changes as the visit goes: on our way, start, report.
     private var next: CrewDayActionDTO? {
-        home.actions.first { $0.style == "primary" && ["on_the_way", "start", "done"].contains($0.key) }
+        home.steps.first { $0.style == "primary" && CrewDayPageModel.steps.contains($0.key) }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             CrewDayBeside {
-                Text("Next stop")
+                Text(title)
                     .scaledFont(14, weight: .semibold)
                     .foregroundStyle(Theme.Color.business)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -38,25 +39,45 @@ struct CrewDayNextStop: View {
                     .accessibilityAddTraits(.isHeader)
                 if let details = home.details { CrewDayWords(text: details, isQuiet: true) }
             }
+            CrewDayDue(home: home)
             if let note = home.accessNote, !note.isEmpty { CrewDayAccessNote(text: note) }
             if let note = home.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
-            if next?.key == "on_the_way" { CrewDayArrivalPicker(minutes: $minutes) }
-            if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
+            if next?.key == "on_the_way" {
+                CrewDayArrivalPicker(minutes: $minutes, agreed: home.agreedUntilText)
+            }
+            if model.sheet == nil {
+                CrewDayStepProblem(
+                    text: model.problemAt == home.id ? model.problem : nil,
+                    home: home,
+                    code: model.problemCode,
+                    next: model.problemNext
+                ) {
+                    onOpen($0 == "release" ? .release : .newTime)
+                }
+            }
             if let next {
                 PrimaryButton(title: next.label, isLoading: model.busy == next.key, isEnabled: model.busy == nil) { await go(next) }
                     .controlSize(.large)
                     .accessibilityIdentifier("crewDay.next.\(next.key)")
             }
-            FittingColumns(minimum: 150, spacing: Spacing.s2) {
+            if let here = home.actions.first(where: { $0.key == "here" }) {
+                CrewDayIconButton(title: here.label, icon: .mapPin, isBusy: model.busy == here.key) {
+                    Task { await model.tap(here.key, home: home.id) }
+                }
+                .disabled(model.busy != nil)
+                .accessibilityIdentifier("crewDay.next.here")
+            }
+            CrewDayBeside(alignment: .center) {
                 if let address = home.address {
                     MapsAsk { ask in
                         CrewDayIconButton(title: "Directions", icon: .navigation) { ask(.words(address.whole, byCar: true)) }
                             .accessibilityIdentifier("crewDay.next.directions")
                     }
                 }
-                CrewDayIconButton(title: "Open this home", icon: .home) { onOpen(false) }
+                CrewDayIconButton(title: "Open this home", icon: .home) { onOpen(nil) }
                     .accessibilityIdentifier("crewDay.next.open")
             }
+            CrewDayProblemButton(home: home) { model.problemHome = home }
         }
         .padding(Spacing.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -68,9 +89,26 @@ struct CrewDayNextStop: View {
 
     private func go(_ next: CrewDayActionDTO) async {
         switch next.key {
-        case "on_the_way": await model.atStop(next.key, CrewDayHomeModel.onTheWay(home: home.id, minutes: minutes))
-        case "start": await model.atStop(next.key, CrewDayCrewEndpoints.start(home: home.id))
-        default: onOpen(true)
+        case "on_the_way": await model.atStop(next.key, CrewDayHomeModel.onTheWay(home: home.id, minutes: minutes), home: home.id)
+        case "start": await model.atStop(next.key, CrewDayCrewEndpoints.start(home: home.id), home: home.id)
+        case "access_restored": await model.tap(next.key, home: home.id)
+        default: onOpen(.report)
+        }
+    }
+}
+
+/// When the work was started and by when its report is due, once the server names either.
+struct CrewDayDue: View {
+    let home: CrewDayHomeDTO
+
+    var body: some View {
+        if let started = home.startedText { CrewDayQuietLine(icon: .hammer, text: started) }
+        if let due = home.reportByText {
+            if home.reportLate {
+                CrewDayQuietLine(icon: .alertCircle, text: due)
+            } else {
+                CrewDayQuietLine(icon: .clock, text: due)
+            }
         }
     }
 }
@@ -124,13 +162,19 @@ struct CrewDayRouteSection: View {
 
 struct CrewDayGroupSection: View {
     let group: CrewDayDetailDTO.Group
+    /// The day's own date: a home that moved to another one says its own.
+    let date: String
     let chosen: String?
     let onOpen: @MainActor (CrewDayHomeDTO) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             CrewDayHeading(text: "\(group.label) (\(group.homes.count))")
-            ForEach(group.homes) { home in CrewDayHomeRow(home: home, isChosen: home.id == chosen) { onOpen(home) } }
+            ForEach(group.homes) { home in
+                CrewDayHomeRow(home: home, isChosen: home.id == chosen, movedText: home.isElsewhere(than: date) ? home.visitText : nil) {
+                    onOpen(home)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
@@ -143,6 +187,10 @@ struct CrewDayHomeRow: View {
     let home: CrewDayHomeDTO
     var isChosen = false
     var number: Int?
+    /// For somebody who works the route and doesn't run it.
+    var hidesMoney = false
+    /// Its own date, where the day it belongs to has another.
+    var movedText: String?
     var up: (@MainActor () -> Void)?
     var down: (@MainActor () -> Void)?
     let onOpen: @MainActor () -> Void
@@ -150,7 +198,7 @@ struct CrewDayHomeRow: View {
 
     /// Its price, unless the line under it already says it.
     private var facts: String {
-        let price = home.priceCents.map(CrewDayMoney.text).flatMap { home.state.line?.contains($0) == true ? nil : $0 }
+        let price = hidesMoney ? nil : home.priceCents.map(CrewDayMoney.text).flatMap { home.state.line?.contains($0) == true ? nil : $0 }
         return [home.details, price].compactMap { $0 }.joined(separator: ", ")
     }
 
@@ -172,7 +220,10 @@ struct CrewDayHomeRow: View {
                             VStack(alignment: .leading, spacing: Spacing.s1) { names }
                         }
                         if !facts.isEmpty { Text(facts).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary) }
-                        if let line = home.state.line { Text(line).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong) }
+                        if let movedText { Text(movedText).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong) }
+                        if let about = home.aboutWhen { Text(about).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary) }
+                        if let line = home.state.line,
+                           !(hidesMoney && line.contains("$")) { Text(line).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong) }
                     }
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -210,7 +261,13 @@ struct CrewDayHomeRow: View {
 
     @ViewBuilder private var names: some View {
         Text(home.shownName).scaledFont(15.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
-        CrewDayChip(text: home.state.label, tone: home.state.tone)
+        // The server still says "Working": what is finished and waits on this device is said first.
+        if [.waiting, .needsYou].contains(CrewDayReports.shared.report(of: home.id)?.stage)
+            || CrewDayReports.shared.stops.waits(home.id) {
+            CrewDayChip(text: "Not sent", tone: "warn")
+        } else {
+            CrewDayChip(text: home.state.label, tone: home.state.tone)
+        }
         if home.unread {
             Circle().fill(Theme.Color.businessSolid).frame(width: 9, height: 9).accessibilityLabel("New message")
         }
@@ -229,10 +286,49 @@ struct CrewDayHomeRow: View {
     }
 }
 
+/// Red words on white, for what can't wait.
+struct CrewDayProblemButton: View {
+    let title: String
+    var icon = PantopusIcon.alertTriangle
+    let perform: @MainActor () -> Void
+
+    init(title: String, icon: PantopusIcon = .alertTriangle, perform: @escaping @MainActor () -> Void) {
+        self.title = title
+        self.icon = icon
+        self.perform = perform
+    }
+
+    /// "Stop work" once it has begun, in the server's words.
+    init(home: CrewDayHomeDTO, perform: @escaping @MainActor () -> Void) {
+        self.init(title: home.actions.first { $0.key == "stop" }?.label ?? "Problem", perform: perform)
+    }
+
+    var body: some View {
+        Button(action: perform) {
+            HStack(spacing: Spacing.s2) {
+                Icon(icon, size: 17, color: Theme.Color.error)
+                Text(title)
+                    .scaledFont(15, weight: .semibold)
+                    .foregroundStyle(Theme.Color.error)
+            }
+            .padding(.horizontal, Spacing.s3)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.error, lineWidth: 1))
+            .contentShape(Rectangle())
+            .pointerLift(cornerRadius: Radii.lg)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("crewDay.next.problem")
+    }
+}
+
 /// Projected, collected and paid out are three different things, and are never shown as one.
 struct CrewDayMoneyCard: View {
     let money: CrewDayMoneyDTO
     let isOn: Bool
+    let onStatement: @MainActor () -> Void
 
     private var real: [CrewDayRows.Row] {
         [
@@ -253,23 +349,50 @@ struct CrewDayMoneyCard: View {
                     .monospacedDigit()
                     .foregroundStyle(Theme.Color.appText)
                     .wholePrice()
-                CrewDayWords(
-                    text: "\(CrewDayCount.homes(money.homes)) at agreed prices\(isOn ? "" : ", if the day goes ahead")",
-                    isQuiet: true
-                )
+                let priced = CrewDayCount.homes(money.homes - money.stoppedHomes)
+                CrewDayWords(text: "\(priced) at agreed prices\(isOn ? "" : ", if the day goes ahead")", isQuiet: true)
+                if money.stoppedHomes > 0 {
+                    CrewDayWords(
+                        text: "Without \(CrewDayCount.homes(money.stoppedHomes)) where work stopped, until a price is agreed.",
+                        isQuiet: true
+                    )
+                }
             }
             .accessibilityElement(children: .combine)
-            CrewDayRows(rows: [
-                .init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents)),
-                .init(label: "Pantopus fee (\(money.feePct.formatted())% before tax)", value: CrewDayMoney.text(-money.feeCents))
-            ])
+            CrewDayRows(rows: [.init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents))] + CrewDayFees.rows(money))
+            // Each rate in the server's words: who pays the card's fee goes with it.
+            ForEach(money.rates, id: \.self) { CrewDayWords(text: $0.text, isQuiet: true) }
             Divider().overlay(Theme.Color.appBorder)
             if real.isEmpty {
                 CrewDayWords(text: "Nothing is collected until the work is done and reviewed.", isQuiet: true)
             } else {
                 CrewDayRows(rows: real)
             }
+            CrewDayQuietButton(title: "See every dollar", perform: onStatement).accessibilityIdentifier("crewDay.money.statement")
         }
+    }
+}
+
+/// What isn't the crew's, never the card's fee under Pantopus's name.
+private enum CrewDayFees {
+    static func rows(_ money: CrewDayMoneyDTO) -> [CrewDayRows.Row] {
+        // One percent isn't true for homes that pay different rates, and before the first home nobody knows which it will be.
+        let rate = money.homes > 0 && money.feePct > 0 && !money.feeMixed ? " (\(money.feePct.formatted())% before tax)" : ""
+        if let commission = money.commissionCents, let card = money.cardFeeCents {
+            let own = CrewDayRows.Row(label: "Pantopus fee\(rate)", value: CrewDayMoney.text(-commission))
+            return card > 0 ? [own, .init(label: "Card fees", value: CrewDayMoney.text(-card))] : [own]
+        }
+        // Added up by the server. Only from homes that Pantopus brought is all of it Pantopus's, which pays for the card there.
+        let isPantopusOnly = !money.rates.isEmpty && money.rates.allSatisfy { $0.basis == "pantopus" }
+        let label = isPantopusOnly || money.feeCents == 0 ? "Pantopus fee\(rate)" : "Pantopus fee and card fees"
+        return [.init(label: label, value: CrewDayMoney.text(-money.feeCents))]
+    }
+}
+
+extension CrewDayDetailDTO {
+    /// Homes that asked to hear again can be invited, while the day takes new ones and a spot is free.
+    var takesPastCustomers: Bool {
+        pastCustomers > 0 && status == "open" && card.committed < capacity && paidRoutes?.closedText == nil
     }
 }
 
@@ -282,27 +405,17 @@ struct CrewDayDaySteps: View {
     var body: some View {
         VStack(spacing: Spacing.s2) {
             if day.can.messageAll { button("Message every home", .messageSquare, "message") { model.open(.message) } }
-            if day.can.move { button("Move for rain", .cloudRain, "move") { model.open(.move) } }
+            if day.can.move || day.lacksRainDate {
+                button(day.onlyRainDate.map { "Move to \($0.dateText)" } ?? "Move for rain", .cloudRain, "move") { model.open(.move) }
+            }
             if day.canEdit {
                 button("Who works this route", .users, "team") {
                     model.open(.team)
                     Task { await model.readTeam() }
                 }
             }
-            if day.pastCustomers > 0 {
-                CrewDayIconButton(
-                    title: "Invite \(day.pastCustomers) past \(day.pastCustomers == 1 ? "customer" : "customers") nearby",
-                    icon: .userPlus,
-                    isBusy: model.busy == "past"
-                ) {
-                    Task {
-                        await model.run("past", CrewDayCrewEndpoints.invitePast(day: day.id)) { result in
-                            let count = result?.invited ?? 0
-                            return "\(count) past \(count == 1 ? "customer" : "customers") invited."
-                        }
-                    }
-                }
-                .accessibilityIdentifier("crewDay.day.past")
+            if day.canEdit, day.takesPastCustomers {
+                button("Invite past customers nearby", .userPlus, "past") { model.open(.past) }
             }
             if day.can.repeat {
                 button("Repeat this route", .repeat2, "repeat") {
