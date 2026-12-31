@@ -96,6 +96,11 @@ const offerSchema = Joi.object({
 const draftFields = {
   name: Joi.string().trim().max(120),
   goal: Joi.string().valid(...C.GOALS).allow(null),
+  // Selling what is left of one item (services/mailCampaigns/remaining.js).
+  sell_item_id: Joi.string().uuid().allow(null),
+  pause_when_sold_out: Joi.boolean(),
+  // The headline that item brought: taken out again, it goes too, and words of their own stay.
+  item_headline: Joi.string().trim().max(48).allow(null, ''),
   format: Joi.string().valid(...C.FORMATS),
   ...audienceFields,
   budget_total_cents: Joi.number().integer().min(0).max(C.BUDGET_MAX_CENTS),

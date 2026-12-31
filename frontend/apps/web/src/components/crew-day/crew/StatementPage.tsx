@@ -7,6 +7,7 @@ import { crewDays } from '@pantopus/api';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { apiError } from '@/components/money/money';
 import { isServerBehind } from '@/lib/optionalRead';
+import { useShown } from '../newest';
 import { Busy, Card, Rows, StateCard, When, besideRound, crewButton, quietButton, secondaryButton } from '../parts';
 
 type Statement = crewDays.CrewDayStatement;
@@ -23,24 +24,25 @@ function HomeRows({ home }: { home: Home }) {
     <Rows rows={[
       { label: home.counted ? 'They paid' : 'They pay', value: dollars(home.paid_cents) },
       ...(home.refunded_cents ? [{ label: 'Went back', value: dollars(-home.refunded_cents) }] : []),
-      ...(home.fee_cents ? [{ label: <>Pantopus fee{home.basis_text && <span className="block text-[0.8125rem]">{home.basis_text}</span>}</>, value: dollars(-home.fee_cents), wide: true }] : []),
+      ...(home.fee_cents ? [{ label: 'Pantopus fee', value: dollars(-home.fee_cents) }] : []),
       ...(home.card_fee_cents ? [{ label: 'Card fee', value: dollars(-home.card_fee_cents) }] : []),
-      { label: net, value: dollars(home.net_cents), strong: true },
+      { label: <>{net}{home.basis_text && <span className="block text-[0.8125rem] font-normal leading-5">{home.basis_text}</span>}</>, value: dollars(home.net_cents), strong: true, wide: true },
     ]} />
   );
 }
 
 /** Every dollar of one day, by home. The amounts come from the payments themselves; nothing is added up here. */
 export default function StatementPage({ businessId, dayId }: { businessId: string; dayId: string }) {
-  const [now, setNow] = useState<Statement | null>(null);
+  const [now, setNow, begin] = useShown<Statement | null>(null);
   const [problem, setProblem] = useState<{ text: string; status?: number } | null>(null);
   const [again, setAgain] = useState(false);
-  const load = useCallback(() => crewDays.readStatement(dayId).then((r) => { setNow(r.statement); setProblem(null); }).catch((error) => {
+  const load = useCallback(() => { const turn = begin(); return crewDays.readStatement(dayId).then((r) => { if (turn.show(r.statement)) setProblem(null); }).catch((error) => {
+    if (!turn.wanted()) return;
     const { message, status } = apiError(error);
     // Somebody who may not see money any more: what was open before goes too.
     if (status === 403) setNow(null);
     setProblem({ text: isServerBehind(error) ? (error as Error).message : message, status });
-  }), [dayId]);
+  }); }, [dayId, begin, setNow]);
   useEffect(() => { void load(); const back = () => { if (document.visibilityState === 'visible') void load(); }; document.addEventListener('visibilitychange', back); return () => document.removeEventListener('visibilitychange', back); }, [load]);
   const dayHref = `/app/businesses/${businessId}/crew-days/d/${dayId}`;
   const page = `mx-auto max-w-5xl px-4 py-5 lg:py-8 ${besideRound}`;
@@ -72,6 +74,7 @@ export default function StatementPage({ businessId, dayId }: { businessId: strin
               <h2 className="text-sm font-semibold text-white/85">{state.title}</h2>
               <p className="mt-0.5 text-[2.25rem] font-bold leading-none tabular-nums tracking-tight">{dollars(state.amount_cents)}</p>
               <p className="mt-2 text-sm leading-5 text-white/85">{state.text}</p>
+              {now.payout_note && <p className="mt-2 text-sm font-medium leading-5 text-white">{now.payout_note}</p>}
             </section>
             {delayed && <StateCard tone="warn" title={delayed.text}><div className="flex flex-wrap gap-2">{delayed.homes.map((id) => <Link key={id} href={`${dayHref}?home=${id}`} className={`${secondaryButton} !w-auto`}>Open {homes.find((home) => home.id === id)?.label ?? 'the home'}</Link>)}</div></StateCard>}
             <Card title="Every dollar">

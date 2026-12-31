@@ -298,8 +298,7 @@ final class APIClient: @unchecked Sendable {
         includingNotFound: Bool = false,
         expectedSessionGeneration: Int? = nil
     ) async throws -> DataResponse {
-        let sessionOwner = auth
-        let generation = sessionOwner.requestSessionGeneration
+        let (sessionOwner, generation) = (auth, auth.requestSessionGeneration)
         if let expectedSessionGeneration, generation != expectedSessionGeneration { throw CancellationError() }
         let checkSession: @MainActor () throws -> Void = { [self] in
             guard endpoint.authenticated else { return }
@@ -348,7 +347,8 @@ final class APIClient: @unchecked Sendable {
                     request, endpoint: endpoint, includingForbidden: includingForbidden, includingNotFound: includingNotFound
                 )
                 try checkSession()
-                return response
+                let same = auth === sessionOwner && sessionOwner.requestSessionGeneration == generation
+                return ShownMarks.noted(response, data: response.data, path: endpoint.path, sameSignIn: same)
             } catch let signal as StepUpRequiredSignal {
                 try checkSession()
                 guard endpoint.authenticated, endpoint.asksForProofAgain, !didAttemptStepUp else { throw APIError.forbidden() }

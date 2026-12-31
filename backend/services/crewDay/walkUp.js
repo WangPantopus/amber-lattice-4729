@@ -25,6 +25,7 @@ const rules = require('./rules');
 const store = require('./store');
 const money = require('./money');
 const dayTime = require('./dayTime');
+const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
 const PRICE_MINUTES = 15;
@@ -34,7 +35,7 @@ const LEFT_ALONE_MS = 90 * 1000;
 const KEEP_TRIES = 6;
 const LAST_ON_ROUTE = 2000000;
 const SPARE_MOST = 120;
-const SWITCH_TEXT = 'Neighbors who scan your code today can join if a visit still fits. They\'re held right away and you get their address at once.';
+const SWITCH_TEXT = 'Neighbors who scan your code on the day can join if a visit still fits. Their card is held right away and you get their address at once.';
 
 const bookings = () => require('./bookings');
 const days = () => require('./days');
@@ -44,9 +45,9 @@ const mark = (booking) => booking.proposal?.walk_up || null;
 
 // ── The crew's switch ──────────────────────────────────────────
 
-/** It belongs to the date it was switched on for: a day that moves, or is set up again from this one, starts without it. */
-const switchOf = (day) => (day.pilot?.walk_ups?.on === true && day.pilot.walk_ups.date === day.service_date ? day.pilot.walk_ups : null);
-const mayHave = (day) => ['open', 'in_progress'].includes(day.status) && Boolean(day.confirmed_at) && Boolean(day.minutes_per_home) && day.service_date >= rules.todayIn(day.timezone);
+/** It belongs to the date it was switched on for: a day that moves, or is set up again from this one, starts without it. One that Pantopus called off has none. */
+const switchOf = (day) => (!pilot.calledOff(day) && day.pilot?.walk_ups?.on === true && day.pilot.walk_ups.date === day.service_date ? day.pilot.walk_ups : null);
+const mayHave = (day) => !pilot.calledOff(day) && ['open', 'in_progress'].includes(day.status) && Boolean(day.confirmed_at) && Boolean(day.minutes_per_home) && day.service_date >= rules.todayIn(day.timezone);
 
 /** On the day, for its crew. */
 function crewView(day, canEdit) {
@@ -77,6 +78,7 @@ async function setSwitch(dayId, userId, body = {}) {
   if (typeof body.on !== 'boolean') throw new CrewDayError(422, 'VALIDATION', 'Choose on or off.', { field: 'on' });
   const spare = body.spare_minutes ?? null;
   if (spare !== null && !(Number.isInteger(spare) && spare >= 0 && spare <= SPARE_MOST)) throw new CrewDayError(422, 'VALIDATION', `Keep up to ${SPARE_MOST} minutes spare.`, { field: 'spare_minutes' });
+  if (body.on) await require('./alarms').mustBeTested();
   const saved = await writeOn(dayId, (day) => {
     if (body.on && !mayHave(day)) throw new CrewDayError(409, day.minutes_per_home ? 'DAY_NOT_OPEN' : 'NO_MINUTES', crewView(day, true).why || 'This day doesn\'t take homes any more.');
     const was = day.pilot?.walk_ups;
@@ -128,7 +130,7 @@ async function mustTake(day, { exceptId = null, optionId = null } = {}) {
   if (!found) bookings().mustBeTaking(day);
   if (!found.open) throw new CrewDayError(409, 'NO_TIME_TODAY', REFUSED[found.reason], { reason: found.reason });
   if (optionId && (day.price_options || []).find((one) => one.id === optionId)?.needs_look) throw new CrewDayError(409, 'NEEDS_LOOK', 'The crew has to look at this one first, so it can\'t join today. Ask for another day.');
-  if (!(await require('./paidRoutes').view('household')).open) bookings().mustBeTaking(day);
+  if (!pilot.within(await require('./paidRoutes').view('household'), 'household', day).open) bookings().mustBeTaking(day);
   return true;
 }
 /** A walk-up's price stands for a quarter of an hour, and never past the day. */
@@ -140,7 +142,8 @@ const about = (instant, day, plus = 0) => `About ${rules.formatTime(DateTime.fro
 async function invitationView(day, crewName) {
   if (bookings().isTaking(day)) return null;
   const found = await look(day);
-  if (!found) return null;
+  // Nothing paid is taken, on this day or at all: `paid_routes` says so, and nobody is told that a visit fits.
+  if (!found || !pilot.within(await require('./paidRoutes').view('household'), 'household', day).open) return null;
   const options = (day.price_options || []).filter((one) => !one.needs_look).map((one) => one.id);
   const open = found.open && options.length > 0;
   const until = `${crewName} is on ${day.street_label} until ${rules.formatTime(rules.localInstant(day.service_date, day.window_end, day.timezone).toUTC().toISO(), day.timezone)}`;
@@ -162,16 +165,22 @@ async function before(booking, day) {
 }
 const joinedTitle = (ahead) => (ahead ? 'You\'re on today\'s route' : 'You\'re next');
 
+/** The time it was told when it joined holds until its crew runs late, says another time or moves the visit: those are told in the visit's own words. */
+const asJoined = (booking, day) => booking.service_date === day.service_date && rules.hhmm(booking.window_start) === rules.hhmm(day.window_start) && rules.hhmm(booking.window_end) === rules.hhmm(day.window_end) && !booking.eta_start;
+
 /** On the household's page: beside its price, while its card is asked, and once it has joined. */
 async function homeView(booking, day) {
   const own = mark(booking);
   if (own) {
     const waits = rules.asking(booking);
-    return { state: waits ? 'asking' : 'joined', title: waits ? askingWords(booking)[0] : booking.status === 'booked' && !booking.missed_at ? joinedTitle(await before(booking, day)) : null, total_cents: booking.price_cents, card_text: require('./cards').label(booking), arrives_text: own.arrives_text, done_by_text: own.done_by_text, text: waits ? askingWords(booking)[1] : 'The crew has your address now. These times are its estimate.' };
+    return { state: waits ? 'asking' : 'joined', title: waits ? askingWords(booking)[0] : booking.status === 'booked' && !booking.missed_at && booking.service_date === day.service_date ? joinedTitle(await before(booking, day)) : null, total_cents: booking.price_cents, card_text: require('./cards').label(booking), ...(asJoined(booking, day) ? { arrives_text: own.arrives_text, done_by_text: own.done_by_text } : { arrives_text: null, done_by_text: null }), text: waits ? askingWords(booking)[1] : (asJoined(booking, day) && own.arrives_text ? 'The crew has your address now. These times are its estimate.' : 'The crew has your address now.') };
   }
   if (booking.status !== 'price_offered' || bookings().isTaking(day)) return null;
   const found = await look(day, { exceptId: booking.id });
-  if (!found) return null;
+  // Switched off, or the day's hours are over, with this price still in hand.
+  if (!found) return day.service_date === rules.todayIn(day.timezone) ? { state: 'closed', title: 'No more visits today', arrives_text: null, done_by_text: null, text: applies({ ...day, pilot: { ...day.pilot, walk_ups: { on: true, date: day.service_date } } }) ? 'The crew isn\'t taking more homes today.' : REFUSED.late } : null;
+  const paid = pilot.within(await require('./paidRoutes').view('household'), 'household', day, booking);
+  if (!paid.open) return { state: 'closed', title: 'No more visits today', arrives_text: null, done_by_text: null, text: paid.text };
   return found.open ? { state: 'price', title: 'A visit still fits today', ...arrival(found, day), text: `We check the time once more, then hold ${rules.formatReceipt(booking.price_cents)}.`,
     consent_text: consentText(booking) }
     : { state: 'closed', title: 'No visit fits today any more', arrives_text: null, done_by_text: null, text: REFUSED[found.reason] };
@@ -183,7 +192,7 @@ const arrival = (found, day) => ({ arrives_text: about(found.at, day), done_by_t
 // ── The card, and the place ────────────────────────────────────
 
 /** What a reservation of a walk-up writes with it: its place, while its card is asked. */
-const asked = (booking) => ({ ...(booking.proposal || {}), walk_up: { state: 'asking', try: crypto.randomUUID(), since: nowIso(), arrives_text: null, done_by_text: null } });
+const asked = (booking) => ({ ...(require('./claims').without(booking.proposal) || {}), walk_up: { state: 'asking', try: crypto.randomUUID(), since: nowIso(), arrives_text: null, done_by_text: null } });
 
 /** Only the attempt it was read with: another one that began since is none of its business. */
 const thisTry = (booking) => (q) => {
@@ -195,12 +204,13 @@ const thisTry = (booking) => (q) => {
 async function undo(booking, { ended = null, unsure = false } = {}) {
   if (!mark(booking)) return false;
   const { walk_up: _gone, ...rest } = booking.proposal || {};
-  const proposal = unsure ? { ...rest, walk_unsure: { since: nowIso() } } : rest;
+  // Its room is free only once the bank says that nothing is held (./claims.js): until then it counts, also after the visit ended.
+  const proposal = unsure || booking.invoice_id ? { ...rest, walk_unsure: rest.walk_unsure || { since: nowIso() } } : rest;
   const fields = ended ? { status: 'cancelled', cancelled_by: 'system', cancelled_at: nowIso(), cancel_reason: ended, access_note: null } : { status: 'price_offered', quote_accepted_at: null, consent_at: null, payment_method_id: null, card_brand: null, card_last4: null };
   const back = await money.patch(booking.id, { ...fields, proposal: Object.keys(proposal).length ? proposal : null, route_position: null, hold_state: null, hold_failure: null, hold_fix_by: null, hold_expires_at: null, hold_claimed_at: null, invoice_id: null }, thisTry(booking));
   if (!back) return false;
   if (booking.invoice_id) await money.closeInvoice(booking.invoice_id).catch((err) => logger.warn('crewDay.hold_left_for_sweep', { bookingId: booking.id, error: err.message }));
-  return back;
+  return (!unsure && back.proposal?.walk_unsure && await money.allKnown(back).catch(() => false) && await cleared(back)) || back;
 }
 
 /**
@@ -244,8 +254,12 @@ async function mustBeKnown(booking) {
   const same = supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', booking.crew_day_id).eq('cancel_reason', 'walk_up_not_held');
   const { data, error } = await (booking.household_user_id ? same.eq('household_user_id', booking.household_user_id) : same.is('household_user_id', null).eq('contact_email', booking.contact_email)).limit(20);
   if (error) throw store.unavailable('walk_up_known', error);
-  for (const one of [booking, ...(data || [])]) if (!await money.allKnown(one)) throw UNSURE(); // eslint-disable-line no-await-in-loop
-  if (booking.proposal?.walk_unsure) await cleared(booking);
+  for (const one of [booking, ...(data || [])]) {
+    /* eslint-disable no-await-in-loop -- few */
+    if (!await money.allKnown(one)) throw UNSURE();
+    if (one.proposal?.walk_unsure) await cleared(one);
+    /* eslint-enable no-await-in-loop */
+  }
 }
 const cleared = (booking) => {
   const { walk_unsure: _known, ...proposal } = booking.proposal;
@@ -281,7 +295,7 @@ async function finish(reserved, day, who) {
  */
 async function anotherCard(booking, day, card, who) {
   if (money.claimLive(booking.hold_claimed_at)) throw new CrewDayError(409, 'CHANGED', 'Your card is being checked right now. Refresh in a moment to see where it stands.');
-  const next = await money.patch(booking.id, { ...card, invoice_id: null, hold_state: null, hold_failure: null, hold_fix_by: null, hold_expires_at: null, consent_at: nowIso(), proposal: { ...booking.proposal, walk_up: { ...mark(booking), try: crypto.randomUUID(), since: nowIso() } } }, thisTry(booking));
+  const next = await money.patch(booking.id, { ...card, invoice_id: null, hold_state: null, hold_failure: null, hold_fix_by: null, hold_expires_at: null, consent_at: nowIso(), proposal: { ...booking.proposal, walk_up: { ...mark(booking), try: crypto.randomUUID(), since: nowIso() } } }, (q) => thisTry(booking)(q).eq('hold_attempts', booking.hold_attempts || 0));
   if (!next) return { booking: await checked(await money.readBooking(booking.id), who), approve: null };
   if (!await money.allKnown(next).catch(() => false)) {
     await undo(next, { unsure: true });

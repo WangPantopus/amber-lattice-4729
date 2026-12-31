@@ -23,11 +23,12 @@ extension CrewDayFormModel {
         fields.commitment = draft.isConditional ? "conditional" : "guaranteed"
         fields.minHomes = draft.isConditional ? min(draft.minHomes, draft.capacity) : nil
         fields.decideBy = draft.isConditional ? decideBy : nil
-        fields.showCount = draft.isConditional && draft.showsCount
+        // Homes read a status, no number. A server from before it hides the number with this.
+        fields.showCount = false
         fields.discoverable = draft.isDiscoverable
         fields.busy = draft.hasOtherWork
             ? draft.busy.map { CrewDayBusy(start: CrewDayClock.hour($0.from), end: CrewDayClock.hour($0.until)) } : []
-        fields.minutesPerHome = .some(draft.hasOtherWork ? draft.minutesPerHome : nil)
+        fields.minutesPerHome = .some(saysMinutes ? minutes : nil)
         fields.replyHours = draft.replyHours
         fields.taxRateBp = taxRateBp ?? 0
         // Left out where nothing was said and nothing is taken back.
@@ -43,7 +44,7 @@ extension CrewDayFormModel {
                 windowEnd: CrewDayClock.hour(draft.rainUntil)
             )
         } : nil)
-        fields.priceOptions = draft.prices
+        fields.priceOptions = sentPrices
         fields.addOns = draft.addOns
         return fields
     }

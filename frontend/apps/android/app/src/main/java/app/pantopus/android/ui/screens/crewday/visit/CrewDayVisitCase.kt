@@ -11,10 +11,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferToSettleDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPayDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
+import app.pantopus.android.ui.screens.crewday.CrewDayCaseFile
 import app.pantopus.android.ui.screens.crewday.CrewDayComingBack
 import app.pantopus.android.ui.screens.crewday.CrewDayHistory
 import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
@@ -61,7 +63,7 @@ internal fun Report(
     }
     report.comingBack?.let { back ->
         CrewDayComingBack(back)
-        if (back.status == "reported" && report.can.answer) IsItRight(busy, viewModel)
+        if (back.status == "reported" && report.can.answer) IsItRight(visit.payBeside("answer"), busy, viewModel)
     }
     // Opened by Pantopus over the crew's late report: the household said nothing, and nothing is missing from it.
     val theirs = !report.isBare || report.can.withdraw || report.photos.isNotEmpty()
@@ -71,6 +73,7 @@ internal fun Report(
         report.note?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         CrewDayPhotos(report.photos, "Photo from your report")
         report.moneyText?.let { CrewDayQuiet(it) }
+        CrewDayCaseFile(report.caseNo, report.next, report.ownerText)
         report.outcomeText?.let { CrewDayIconLine(PantopusIcon.CheckCircle, it, style = smallBold, color = PantopusColors.appText) }
         if (report.can.withdraw) {
             CrewDayButton(
@@ -98,7 +101,7 @@ internal fun Report(
     if (accepting && offer != null && offer.isOpen) {
         AcceptSheet(visit, offer, busy, onClose = { accepting = false }) {
             accepting = false
-            viewModel.settle(CrewDayVisitViewModel.ACCEPT)
+            viewModel.settle(CrewDayVisitViewModel.ACCEPT, offer.pay)
         }
     }
 }
@@ -106,13 +109,15 @@ internal fun Report(
 /** The crew came back and says it is put right: only the household's yes closes it. */
 @Composable
 private fun IsItRight(
+    pay: CrewDayPayDto?,
     busy: String?,
     viewModel: CrewDayVisitViewModel,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        PayWords(pay)
         CrewDayButton(
             "It's right now",
-            { viewModel.settle(CrewDayVisitViewModel.ACCEPT) },
+            { viewModel.settle(CrewDayVisitViewModel.ACCEPT, pay) },
             Modifier.testTag("crewDay.case.right"),
             busy = busy == CrewDayVisitViewModel.SETTLE + CrewDayVisitViewModel.ACCEPT,
             enabled = busy == null,
@@ -127,6 +132,14 @@ private fun IsItRight(
         )
         CrewDayQuiet("If it's right, the case closes and the payment goes on.")
     }
+}
+
+/** The words the server wants read before a tap that pays; [tap]: whose they are. */
+internal fun CrewDayVisitDto.payBeside(tap: String): CrewDayPayDto? = pay?.takeIf { it.with == tap && it.text.isNotBlank() }
+
+@Composable
+internal fun PayWords(pay: CrewDayPayDto?) {
+    if (pay != null) Text(pay.text, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
 }
 
 private fun offerTitle(
@@ -185,8 +198,10 @@ private fun AcceptSheet(
     val total = offer.totalCents ?: return
     val paid = visit.status == "paid"
     val back = crewDollars(offer.backCents ?: 0)
+    val pay = offer.pay
     val (words, button) =
         when {
+            pay != null -> "${pay.text} The case closes." to pay.button
             total == 0 && paid -> "Everything you paid, $back, goes back to your card, and the case closes." to "Accept and get $back back"
             total == 0 -> "You pay nothing for this visit, and the case closes." to "Accept and pay nothing"
             paid -> "$back goes back to your card, and the case closes." to "Accept and get $back back"

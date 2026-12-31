@@ -5,6 +5,7 @@ package app.pantopus.android.core.routing
 import android.net.Uri
 import app.pantopus.android.core.LaunchFeature
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.api.models.crewday.CrewDayVia
 import app.pantopus.android.data.auth.OAuthSessionStore
 import app.pantopus.android.data.pulse.ReinventedPoint
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -537,8 +538,11 @@ object DeepLinkRouter {
          */
         data class Dispatch(val dispatchId: String, val businessId: String? = null) : Destination
 
-        /** `/crew-day/:code`: one street invitation. `/crew-day/visit/:token` is a guest's private link, and stays the web's. */
-        data class CrewDayInvitation(val code: String) : Destination
+        /**
+         * `/crew-day/:code[?via=]`: one street invitation, and who passed the link on, when it is a way the server knows.
+         * `/crew-day/visit/:token` is a guest's private link, and stays the web's.
+         */
+        data class CrewDayInvitation(val code: String, val via: String? = null) : Destination
 
         /** `/app/crew-days/bookings/:id`: one of the person's own Crew Day visits. */
         data class CrewDayVisit(val bookingId: String) : Destination
@@ -551,6 +555,9 @@ object DeepLinkRouter {
 
         /** `/app/businesses/:id/crew-days/d/:dayId?home=:bookingId`: a day for its crew, and one of its homes over it. */
         data class CrewDayBoard(val businessId: String, val dayId: String, val homeId: String? = null) : Destination
+
+        /** `/app/businesses/:id/crew-days/:groupId`: an old group day from Dispatch, for its crew. */
+        data class DispatchCrewDay(val businessId: String, val groupId: String) : Destination
 
         /**
          * `pantopus://pos-connected?business_id=&provider=&result=&ticket=&code=` — Square's or Shopify's page came back
@@ -602,6 +609,9 @@ object DeepLinkRouter {
             val service: String? = null,
             /** `?slot=`: the start of a time to have picked already (Wave 1). */
             val slot: String? = null,
+            val minutes: Int? = null,
+            /** Calendar hint only. The picker checks the business's time zone. */
+            val preferredDay: String? = null,
         ) : Destination
 
         /** `/book/o/:token` — a booking link made for one person. */
@@ -1379,16 +1389,49 @@ object DeepLinkRouter {
     private fun bookingPage(
         segments: List<String>,
         query: String,
-    ): Destination? =
-        when {
+    ): Destination? {
+        val fields =
+            runCatching {
+                query.split('&').groupBy(
+                    { URLDecoder.decode(it.substringBefore('='), "UTF-8") },
+                    { URLDecoder.decode(it.substringAfter('=', ""), "UTF-8") },
+                )
+            }.getOrNull() ?: return null
+        if ("opening" in fields || "minutes" in fields) return waitlistOpening(segments, fields)
+        return when {
             Paths.queryParam(query, "coupon") != null -> null
             segments[0] == "booking" -> segments.getOrNull(1)?.takeIf { segments.size == 2 }?.let(Destination::ManageBooking)
             segments.size == 3 && segments[1] == "o" -> Destination.BookOneOff(segments[2])
             segments.size == 2 -> Destination.BookPage(segments[1])
             segments.size == 3 ->
-                Destination.BookPage(segments[1], service = segments[2], slot = Paths.queryParam(query, "slot")?.let(::instantText))
+                Destination.BookPage(
+                    segments[1],
+                    service = segments[2],
+                    slot = Paths.queryParam(query, "slot")?.let(::instantText),
+                    preferredDay =
+                        fields["preferredDay"]?.singleOrNull()?.takeIf {
+                            "slot" !in fields && it.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}"))
+                        },
+                )
             else -> null
         }
+    }
+
+    /** Preserve one start and length together. Conflicting terms cannot select an ordinary slot. */
+    private fun waitlistOpening(
+        segments: List<String>,
+        fields: Map<String, List<String>>,
+    ): Destination? {
+        val servicePage = segments.size == 3 && segments[0] == "book" && segments[1] != "o"
+        val otherTerms = listOf("host", "slot", "coupon", "offer", "source", "start", "end", "duration", "payment_intent")
+        if (!servicePage || segments[2] == "embed" || otherTerms.any { it in fields }) return null
+        val utc = Regex("""[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{3})?Z""")
+        val start = fields["opening"]?.singleOrNull()?.takeIf(utc::matches)?.let(::instantText)
+        val length = fields["minutes"]?.singleOrNull()?.takeIf { it.matches(Regex("[0-9]{1,4}")) }
+        val minutes = length?.toInt()?.takeIf { it in 5..1440 }
+        if (start == null || minutes == null) return null
+        return Destination.BookPage(segments[1], service = segments[2], slot = start, minutes = minutes)
+    }
 
     /** A time in a link ("2026-12-20T18:00:00Z", its colons escaped or not), as one spelling; null when it isn't one. */
     private fun instantText(raw: String): String? =
@@ -1428,6 +1471,7 @@ object DeepLinkRouter {
         query: String,
     ): Destination? =
         businessOrder(segments, query) ?: businessTables(segments) ?: businessDispatch(segments) ?: businessCrewDay(segments, query)
+            ?: businessOldCrewDay(segments)
 
     /** `business(es)/:id/crew-days/d/:dayId[?home=:bookingId]`; null for any other page of a business. */
     private fun businessCrewDay(
@@ -1440,6 +1484,14 @@ object DeepLinkRouter {
         if (!isDay || businessId == null || dayId == null) return null
         val homeId = Paths.queryParam(query, "home")?.takeIf(MAIL_UUID::matches)?.lowercase()
         return Destination.CrewDayBoard(businessId.lowercase(), dayId.lowercase(), homeId)
+    }
+
+    /** `business(es)/:id/crew-days/:groupId`; null for any other page of a business. */
+    private fun businessOldCrewDay(segments: List<String>): Destination? {
+        if (segments.size != CREW_DAY_ID_AT || segments[2] != "crew-days") return null
+        val businessId = segments[1].takeIf(MAIL_UUID::matches) ?: return null
+        val groupId = segments[CREW_DAY_ID_AT - 1].takeIf(MAIL_UUID::matches) ?: return null
+        return Destination.DispatchCrewDay(businessId.lowercase(), groupId.lowercase())
     }
 
     /** `/crew-days`, `/crew-days/bookings/:id` and `/crew-days/ask[?crew=:id]`; null for any other. */
@@ -1709,7 +1761,9 @@ object DeepLinkRouter {
                         Destination.Dispatch(id.lowercase(), business?.lowercase())
                     } ?: Destination.Unknown(raw)
             "crew-day" ->
-                segments.getOrNull(1)?.takeIf { segments.size == 2 && CREW_DAY_CODE.matches(it) }?.let(Destination::CrewDayInvitation)
+                segments.getOrNull(1)
+                    ?.takeIf { segments.size == 2 && CREW_DAY_CODE.matches(it) }
+                    ?.let { Destination.CrewDayInvitation(it, CrewDayVia.inLink(queryPart)) }
                     ?: Destination.Unknown(raw)
             "crew-days" -> crewDays(segments, queryPart) ?: Destination.Unknown(raw)
             "pos-connected" -> posConnected(queryPart) ?: Destination.Unknown(raw)
