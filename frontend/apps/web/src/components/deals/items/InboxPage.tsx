@@ -224,7 +224,7 @@ function OfferDetail({ listingId, offer, kept, others, onChanged, onPropose }: {
           {decline ? (
             <div className="flex flex-wrap gap-2.5">
               {offer.propose?.form ? <button type="button" onClick={onPropose} disabled={off} className={`flex-1 basis-40 ${QUIET_BUTTON}`} data-testid="inbox.propose">{offer.propose.label}</button>
-                : offer.total_cents && !(offer.talk && ['open', 'agreed'].includes(offer.talk.state)) ? <button type="button" onClick={() => setCountering(true)} disabled={off} className={`flex-1 basis-40 ${QUIET_BUTTON}`} data-testid="inbox.ask">Ask for another price</button> : null}
+                : accept && offer.total_cents && !(offer.talk && ['open', 'agreed'].includes(offer.talk.state)) ? <button type="button" onClick={() => setCountering(true)} disabled={off} className={`flex-1 basis-40 ${QUIET_BUTTON}`} data-testid="inbox.ask">Ask for another price</button> : null}
               <button type="button" onClick={() => { void no(); }} disabled={off} className={`flex-1 basis-32 ${QUIET_BUTTON}`} data-testid="inbox.pass">{busy === 'decline' ? 'Saving…' : decline.label}</button>
             </div>
           ) : null}

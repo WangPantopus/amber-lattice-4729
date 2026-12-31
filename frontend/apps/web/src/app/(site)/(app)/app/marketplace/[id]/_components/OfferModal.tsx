@@ -13,6 +13,7 @@ interface OfferModalProps {
     title: string;
     price?: number | null;
     is_free?: boolean;
+    status?: string;
     media_urls?: string[];
   };
   existingOffer: ListingOffer | null;
@@ -111,6 +112,8 @@ export default function OfferModal({ listing, existingOffer, onOfferSent, onClos
   }, [existingOffer, listing.id, onClose]);
 
   const isCountered = existingOffer?.status === 'countered';
+  // Not while it is kept for somebody else: a yes would be refused.
+  const onSale = !listing.status || listing.status === 'active';
   // "View Offer": the viewer's own offer that's still open (pending) or accepted is shown, not a new-offer form.
   const ownOffer = existingOffer && (existingOffer.status === 'pending' || existingOffer.status === 'accepted')
     ? existingOffer
@@ -174,14 +177,15 @@ export default function OfferModal({ listing, existingOffer, onOfferSent, onClos
             {existingOffer.counter_message && (
               <p className="text-sm text-app-text-secondary italic mt-2">&ldquo;{existingOffer.counter_message}&rdquo;</p>
             )}
+            {onSale ? null : <p className="text-sm text-app-text-secondary mt-2">It isn’t on sale now. If it goes back on sale, you can still agree.</p>}
             <div className="flex gap-3 mt-4">
-              <button
+              {onSale && <button
                 onClick={handleAcceptCounter}
                 disabled={counterActing}
                 className="flex-1 px-4 py-2.5 bg-primary-600 text-white rounded-lg font-semibold text-sm hover:bg-primary-700 disabled:opacity-50"
               >
                 {counterActing ? 'Accepting...' : 'Accept'}
-              </button>
+              </button>}
               <button
                 onClick={handleDeclineCounter}
                 disabled={counterActing}

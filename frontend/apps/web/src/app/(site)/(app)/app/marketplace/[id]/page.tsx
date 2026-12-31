@@ -251,7 +251,8 @@ function ListingDetailPage() {
           onMakeOffer={() => { setWay('money'); setShowOfferModal(true); }}
           activeOfferCount={isOwner ? openOfferCount + rowsOf(trades.data, listingId).length : 0}
           offersHref={offersHref(listingId, listing.title)}
-          canOffer={item?.can_offer}
+          // Whoever has an offer waiting can take it back, also while the item is kept for somebody else.
+          canOffer={item ? item.can_offer : ['pending', 'countered'].includes(existingOffer?.status ?? '') || undefined}
           listingIsFree={listing.is_free}
           hasExistingOffer={!!existingOffer}
           saysStatus={!stands}
@@ -316,6 +317,7 @@ function ListingDetailPage() {
           offer={existingOffer}
           zone={item?.handoff?.zone ?? existingOffer.view?.terms?.window?.zone ?? null}
           sellerId={listing.user_id || listing.creator?.id || null}
+          onSale={!listing.status || listing.status === 'active'}
           open={showOfferModal}
           onClose={() => setShowOfferModal(false)}
           onChanged={offerChanged}
