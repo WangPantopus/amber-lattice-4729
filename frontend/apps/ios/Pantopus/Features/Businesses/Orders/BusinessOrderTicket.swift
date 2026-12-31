@@ -68,7 +68,7 @@ struct BusinessOrderTicket: View {
             }
             if let ask = order.refundAsk { BusinessRefundAsk(ask: ask, isBusy: isBusy, actions: actions) }
             // The register may have it all the same: the server says whether to look there first.
-            if let words = order.externalSync?.error {
+            if let words = order.externalSync?.todo ?? order.externalSync?.error {
                 Text(words)
                     .scaledFont(12.5)
                     .foregroundStyle(Theme.Color.warningStrong)

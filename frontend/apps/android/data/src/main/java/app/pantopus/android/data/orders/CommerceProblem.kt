@@ -34,6 +34,9 @@ object CommerceCode {
     const val AI_QUOTA = "AI_QUOTA_EXCEEDED"
     const val POS_NOT_CONFIGURED = "POS_NOT_CONFIGURED"
     const val POS_UNAVAILABLE = "POS_UPSTREAM_UNAVAILABLE"
+
+    /** Items of a register are set to other places than the one just chosen for it. */
+    const val POS_PLACES_SET = "POS_PLACES_SET"
     const val NOT_AUTHORIZED = "PAYMENT_NOT_AUTHORIZED"
     const val CAPTURE_FAILED = "PAYMENT_CAPTURE_FAILED"
     const val NO_SHOW_EARLY = "NO_SHOW_TOO_EARLY"
@@ -122,6 +125,14 @@ data class CommerceProblem(
     val chooseAgain: ChooseAgain? = null,
     /** `details.reason`: why a bag can't be brought. */
     val reason: String? = null,
+    /** With [CommerceCode.POS_PLACES_SET]. */
+    val placesSet: PlacesSet? = null,
+)
+
+/** How many of a register's items are set to other places than [place], where they would all move to. */
+data class PlacesSet(
+    val count: Int,
+    val place: String,
 )
 
 /** A line of the bag, as it was sent. */
@@ -167,7 +178,13 @@ fun NetworkError.commerceProblem(fallback: String): CommerceProblem {
         refundedSince = json?.optJSONObject("refunded_since")?.text("line"),
         chooseAgain = details?.let(::chooseAgainOf),
         reason = details?.text("reason"),
+        placesSet = details?.takeIf { code == CommerceCode.POS_PLACES_SET }?.let(::placesSetOf),
     )
+}
+
+private fun placesSetOf(details: JSONObject): PlacesSet? {
+    val count = details.optInt("count").takeIf { it > 0 } ?: return null
+    return PlacesSet(count, details.text("place") ?: return null)
 }
 
 private fun chooseAgainOf(details: JSONObject): ChooseAgain? {

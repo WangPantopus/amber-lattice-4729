@@ -65,7 +65,7 @@ fun GiftCardOffer(
     val palette = commercePalette
     CommerceCard(modifier = Modifier.testTag("giftCard.offer")) {
         Text(
-            "A gift card for $businessName, good for anything ordered here.",
+            "A gift card for $businessName, for orders placed here on Pantopus.",
             color = palette.textStrong,
             fontSize = 14.sp,
             lineHeight = 20.sp,
@@ -214,6 +214,10 @@ private fun ColumnScope.PurchaseForm(
     val enabled = !ui.working
     val least = MoneyText.money(ui.offer.minCents).removeSuffix(".00")
     val most = MoneyText.money(ui.offer.maxCents).removeSuffix(".00")
+    ui.offer.worksText?.let { works ->
+        Text(works, color = commercePalette.textStrong, fontSize = 14.sp, lineHeight = 20.sp)
+        ui.offer.backText?.let { Text(it, color = commercePalette.textSecondary, fontSize = 13.sp, lineHeight = 18.sp) }
+    }
     CommerceLabel("How much")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         ui.presets.forEach { cents ->
@@ -289,7 +293,9 @@ private fun ColumnScope.PurchaseForm(
         modifier = Modifier.fillMaxWidth().testTag("giftCard.pay"),
     )
     Text(
-        "Good only at $businessName. Pantopus adds no fee. The code is emailed once your card is charged.",
+        // An older server doesn't say where it works.
+        (if (ui.offer.worksText == null) "Good only at $businessName. " else "") +
+            "Pantopus adds no fee. The code is emailed once your card is charged.",
         color = commercePalette.textSecondary,
         fontSize = 12.5.sp,
         lineHeight = 17.sp,

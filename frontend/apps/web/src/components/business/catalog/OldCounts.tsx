@@ -100,7 +100,7 @@ export default function OldCounts({ businessId, items, waits }: {
               </div>
               <form className="flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); if (count !== null) void keep(item, count); }}>
                 <input type="number" inputMode="numeric" min={0} max={MOST} step={1} aria-label={`How many of ${item.name} you have`} value={typed[item.id] ?? String(item.stock_quantity)}
-                  onChange={(event) => setTyped((now) => ({ ...now, [item.id]: event.target.value }))} disabled={saving.has(item.id)}
+                  onChange={(event) => setTyped((now) => ({ ...now, [item.id]: event.target.value }))} onFocus={(event) => event.currentTarget.select()} disabled={saving.has(item.id)}
                   className="h-11 w-20 rounded-lg border border-app-strong bg-surface px-3 text-sm text-app focus:border-violet-500 focus:ring-2 focus:ring-violet-500" />
                 <button type="submit" disabled={count === null || saving.has(item.id)}
                   className="min-h-11 min-w-28 rounded-lg border border-violet-300 bg-surface px-3 text-sm font-semibold text-violet-700 hover:bg-violet-100 disabled:opacity-60">

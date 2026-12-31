@@ -110,6 +110,7 @@ There is no switch: once merged and released it is available, and it does nothin
     over the same hours, or where a home of either day moved. Asked when a day opens, when people are added to an open one and when
     homes are offered other dates; the crew reads who it is and which other day. A day that names nobody goes by the crew's
     calendar alone (`backend/services/crewDay/oneRoute.js`).
+   While a crew plans a date, its calendar (`GET /business/:id/jobs`) also says whether the people it picked are free and whether the hours are in daylight (`dateCheck.js`). That only tells; opening asks again.
 21. **No paid day beyond the crew's insurance.** The state's own record is asked, anew and for the very date, before a day opens
     (whoever opens it), before a new day is saved as open, before a crew's yes to an offer and before homes are offered another
     date. No, too old or can't be read are the same: that step doesn't happen, and everything that was set up stays. The crew and

@@ -59,7 +59,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.Instant
 import javax.inject.Inject
 import kotlin.math.roundToInt
 
@@ -345,13 +344,6 @@ private fun PickupTimeUi.blocks(
         else -> true
     }
 
-/** A closed store that takes orders for later starts on those; a paused one takes none at all. */
-private fun pickupTimeOf(commerce: StorefrontCommerceDto?): PickupTimeUi {
-    val paused = commerceInstant(commerce?.pausedUntil)?.isAfter(Instant.now()) == true
-    val offered = commerce?.scheduledPickupEnabled == true && !paused
-    return PickupTimeUi(offered = offered, later = offered && commerce?.openForOrdersNow == false)
-}
-
 /** The store takes only the other way: the bag moves over to it, and is priced that way. */
 private fun otherWay(
     prepaid: Boolean,
@@ -425,7 +417,7 @@ class StorefrontCheckoutViewModel
         /** The page says that the store takes orders for later; a batch in the bag has its window all the same. */
         private var storeOffersLater = false
 
-        /** The window a link asked for, until the store's windows have been read once. */
+        /** The window a link asked for, or that was chosen before, until it is looked for among the store's windows. */
         private var askedPickupAt: String? = null
         private var heardPickupAt: String? = null
 
@@ -472,6 +464,7 @@ class StorefrontCheckoutViewModel
             // A link asks once: the phone turned later doesn't bring its window back over the person's own choice.
             askedPickupAt = pickupAt?.takeIf { it != heardPickupAt && commerceInstant(it) != null }
             heardPickupAt = pickupAt
+            val linked = askedPickupAt
             watch?.cancel()
             val mode = if (commerce?.prepaidAvailable == false) OrderPaymentMode.PAY_AT_PICKUP else OrderPaymentMode.PREPAID
             _ui.update {
@@ -488,7 +481,7 @@ class StorefrontCheckoutViewModel
                     pickup =
                         (kept?.pickup?.takeIf { time -> time.stands(commerce == null || fresh.offered) } ?: fresh)
                             // Until its window is read, a link that asked for one isn't an order for now.
-                            .let { time -> if (askedPickupAt != null && time.offered) time.copy(later = true) else time },
+                            .let { time -> if (linked != null) time.owing(storeOffersLater) else time },
                     giftCode = kept?.giftCode,
                     car = CarSideUi.of(commerce),
                     delivery = kept?.delivery ?: BagDeliveryUi(),
@@ -505,12 +498,15 @@ class StorefrontCheckoutViewModel
                         _ui.update { it.copy(coupons = saved) }
                     }
                     launch { readGiftCards() }
-                    followBag(businessId)
+                    followBag(businessId, linked)
                 }
         }
 
         /** Each change of the bag, from here or from the page: what is asked for changes the price. */
-        private suspend fun followBag(businessId: String) {
+        private suspend fun followBag(
+            businessId: String,
+            linked: String?,
+        ) {
             var first = true
             bags.bag(businessId).collect { bag ->
                 val before = _ui.value.bag
@@ -526,6 +522,7 @@ class StorefrontCheckoutViewModel
                         delivery = if (first) ui.delivery.copy(isOn = brings) else ui.delivery,
                     )
                 }
+                if (first) rememberTime(bag.pickupAt, linked)
                 placeMoved()
                 if (first || !bag.asksTheSame(before)) {
                     price(wait = !first)
@@ -533,6 +530,22 @@ class StorefrontCheckoutViewModel
                 first = false
             }
         }
+
+        /** The time chosen before the app was closed is looked for again, unless a link brought another one. */
+        private fun rememberTime(
+            kept: String?,
+            linked: String?,
+        ) {
+            if (linked != null) return keepTime(linked)
+            val time = _ui.value.pickup
+            if (kept == null || commerceInstant(kept) == null || time.chosen?.startAt == kept) return
+            askedPickupAt = kept
+            _ui.update { it.copy(pickup = time.owing(storeOffersLater)) }
+            readPickupTimes()
+        }
+
+        /** Null is their own choice to have it as soon as possible. */
+        private fun keepTime(startAt: String?) = change { it.copy(pickupAt = startAt) }
 
         fun close() {
             watch?.cancel()
@@ -577,6 +590,7 @@ class StorefrontCheckoutViewModel
             if (ui.placing || ui.pickup.later == later) return
             askedPickupAt = null
             _ui.update { it.copy(pickup = it.pickup.copy(later = later, gone = null), notice = null) }
+            keepTime(ui.pickup.slot?.startAt?.takeIf { later })
             if (later && ui.pickup.days.isEmpty()) readPickupTimes()
             price()
         }
@@ -588,7 +602,7 @@ class StorefrontCheckoutViewModel
             if (_ui.value.placing) return
             askedPickupAt = null
             _ui.update { it.copy(pickup = it.pickup.copy(slot = slot, gone = null), notice = null) }
-            if (slot == null) readPickupTimes()
+            if (slot == null) readPickupTimes() else keepTime(slot.startAt)
             price()
         }
 
@@ -608,10 +622,10 @@ class StorefrontCheckoutViewModel
                             _ui.update {
                                 val read = it.pickup.reading(result.data.days.orEmpty(), result.data.timezone)
                                 it.copy(
-                                    // A time that was chosen, and a store that takes none for later any more: only a yes makes it for now.
+                                    // A time that was chosen or came with a link, and a store that takes none for later: only a yes makes it for now.
                                     pickup =
                                         if (off) {
-                                            PickupTimeUi(dropped = before.chosen != null)
+                                            PickupTimeUi(dropped = before.chosen != null || asked != null)
                                         } else {
                                             read.copy(offered = true).asking(asked, WINDOW_GONE)
                                         },
@@ -619,7 +633,8 @@ class StorefrontCheckoutViewModel
                                     notice = if (off && asked != null) NO_LATER else it.notice,
                                 )
                             }
-                            askedPickupAt = null
+                            // Where no time can be chosen it is still theirs: a batch in the bag, or another place, may have it.
+                            if (!off) askedPickupAt = null
                             if (off) storeOffersLater = false
                             // The window chosen changed with them, or the store stopped taking orders for later.
                             val sameWindow = before.chosen?.startAt == _ui.value.pickup.chosen?.startAt
@@ -654,7 +669,9 @@ class StorefrontCheckoutViewModel
         /** Yes to picking it up as soon as it is ready, instead of at the time that is gone. */
         fun takeItNow() {
             if (_ui.value.placing) return
+            askedPickupAt = null
             _ui.update { it.copy(pickup = it.pickup.copy(dropped = false), notice = null) }
+            keepTime(null)
             price()
         }
 

@@ -311,6 +311,7 @@ final class CrewDayFormModel {
         if let work = missingWork() { return work }
         if taxRateBp == nil { return "Enter the sales tax as a percent, like 8.7." }
         if !hasPrice { return "Set at least one price." }
+        if let unpriced { return "Give \(unpriced) a price, or choose the private quote." }
         if hasUnsaidCatalogTax { return "Say whether sales tax is in your catalog price." }
         return goesOut && !isTaxSaid ? "Say how much sales tax is inside your prices, or that this work isn't taxed." : nil
     }
@@ -428,7 +429,7 @@ extension CrewDayFormModel {
         if draft.date == nil { return "crewDay.form.date" }
         if draft.hasRainDate, draft.rainDate == nil { return "crewDay.form.rainDate" }
         if missingMinutes != nil { return CrewDayFormMinutes.place }
-        return taxRateBp == nil || (hasPrice && !hasUnsaidCatalogTax) ? "crewDay.form.tax" : "crewDay.form.prices"
+        return taxRateBp == nil || (hasPrice && unpriced == nil && !hasUnsaidCatalogTax) ? "crewDay.form.tax" : "crewDay.form.prices"
     }
 
     /// The offer as homes will read it.
@@ -447,7 +448,7 @@ extension CrewDayFormModel {
             outsideOnly: draft.isOutside,
             prices: (draft.prices.map { ($0, "") } + draft.addOns.map { ($0, "Extra: ") })
                 .filter { !$0.0.label.trimmingCharacters(in: .whitespaces).isEmpty }
-                .map { .init(label: $0.1 + $0.0.label, cents: $0.0.needsLook ? nil : $0.0.priceCents) },
+                .map { .init(typed: $0.0, before: $0.1) },
             taxRateBp: taxRateBp ?? 0,
             feePct: list?.feePct,
             rain: draft.hasRainDate ? draft.rainDate.map {

@@ -251,6 +251,7 @@ import app.pantopus.android.ui.screens.creator_audience.YourAudienceScreen
 import app.pantopus.android.ui.screens.creator_inbox.CreatorInboxScreen
 import app.pantopus.android.ui.screens.crewday.CrewDayExternalRoutes
 import app.pantopus.android.ui.screens.crewday.CrewDayRoutes
+import app.pantopus.android.ui.screens.crewday.crew.CrewDayKeptWork
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTab
 import app.pantopus.android.ui.screens.crewday.crewDayRoutes
 import app.pantopus.android.ui.screens.crewday.crewDaysTabActions
@@ -12654,13 +12655,29 @@ private fun BusinessModeTab(
                 },
             ).filter { access?.isPublished != false },
     ) {
+        // Business Mode itself didn't load: a worker still reaches what this phone keeps of Crew Day's work.
+        val kept: @Composable () -> Unit = {
+            if (access == null && accessFailed) {
+                CrewDayKeptWork(businessId, onOpen = { navController.navigate(CrewDayRoutes.crewList(businessId)) })
+            }
+        }
         if (tab == BusinessTab.Home) {
-            BusinessModeHome(navController, businessId, access, pending, waiting, moments, onOpenTab)
+            Column {
+                kept()
+                BusinessModeHome(navController, businessId, access, pending, waiting, moments, onOpenTab)
+            }
             return@BusinessTabScaffold
         }
         // Until the access read answers, the sub-tab isn't known yet: a skeleton rather than the wrong one.
         if (access == null) {
-            if (accessFailed) ErrorState(onRetry = onRetryAccess) else BusinessTabLoading()
+            if (accessFailed) {
+                Column {
+                    kept()
+                    ErrorState(onRetry = onRetryAccess)
+                }
+            } else {
+                BusinessTabLoading()
+            }
             return@BusinessTabScaffold
         }
         when (sub) {

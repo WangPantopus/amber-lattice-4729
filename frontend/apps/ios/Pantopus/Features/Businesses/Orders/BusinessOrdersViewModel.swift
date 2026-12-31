@@ -34,10 +34,15 @@ final class BusinessOrdersViewModel {
     private(set) var finished: [BusinessOrderDTO] = []
     private(set) var finishedLoaded = false
     private(set) var finishedFailed = false
+    let dayCount = BusinessDayCountModel()
     /// The orders whose request for a refund waits, the first to end first; nil until they are asked for.
     var refundAsks: [BusinessOrderDTO]?
     var refundAsksFailed = false
-    private var refundAsksCount = 0
+    private(set) var refundAsksCount = 0
+    /// The server's counts as of the last read; nil once a row changes here, when the rows are counted again.
+    private(set) var counts: BusinessOrdersResponse.Counts?
+    /// How far the server's clock is ahead of the phone's, in seconds.
+    private(set) var clockAhead: TimeInterval = 0
     private(set) var settings: CommerceSettingsDTO? {
         didSet {
             // The side menu says "Open for orders" beside the very button that pauses them.
@@ -51,6 +56,7 @@ final class BusinessOrdersViewModel {
     var tab: BusinessOrdersTab = .placed {
         didSet {
             if tab == .completed, !finishedLoaded { Task { await loadFinished() } }
+            if tab != .completed { dayCount.close() }
             if tab == .refundAsks, oldValue != tab { Task { await loadRefundAsks() } }
         }
     }
@@ -81,46 +87,6 @@ final class BusinessOrdersViewModel {
         self.businessId = businessId
         focused = orderId
         self.api = api
-    }
-
-    // MARK: - The tabs
-
-    var tabs: [BusinessOrdersTab] {
-        BusinessOrdersTab.allCases.filter {
-            switch $0 {
-            case .scheduled: takesSchedule
-            case .refundAsks: refundAsksCount > 0 || tab == .refundAsks
-            case .onTheWay: tab == .onTheWay || !orders(.onTheWay).isEmpty
-            default: true
-            }
-        }
-    }
-
-    /// A new order for later is under New, where it waits for an answer, and under Scheduled, with the day's others.
-    func orders(_ tab: BusinessOrdersTab) -> [BusinessOrderDTO] {
-        switch tab {
-        case .placed: open.filter { $0.status == .placed }
-        case .scheduled: open.filter { $0.isHeldForLater || ($0.status == .placed && $0.scheduledForAt != nil) }
-            .sorted { ($0.scheduledForAt ?? "") < ($1.scheduledForAt ?? "") }
-        case .inProgress: open.filter { ($0.status == .accepted || $0.status == .preparing) && !isApart($0) }
-        case .ready: Self.carsFirst(open.filter { $0.status == .ready && !$0.hasLeft })
-        case .onTheWay: Self.decisionsFirst(open.filter(\.hasLeft))
-        case .completed: finished
-        case .refundAsks: refundAsks ?? []
-        }
-    }
-
-    /// Kept out of In progress until it is time to start it.
-    private func isApart(_ order: BusinessOrderDTO) -> Bool {
-        takesSchedule && order.isHeldForLater
-    }
-
-    func count(_ tab: BusinessOrdersTab) -> Int? {
-        switch tab {
-        case .completed: nil
-        case .refundAsks: refundAsksCount
-        default: orders(tab).count
-        }
     }
 
     var hasMoreFinished: Bool {
@@ -179,6 +145,9 @@ final class BusinessOrdersViewModel {
             open = found
             brought.read(found)
             takesSchedule = answer.counts?.scheduled != nil
+            // One that changed here while this was read isn't in its numbers yet.
+            counts = heardCount == asked ? answer.counts : nil
+            if let server = StorefrontTime.date(answer.serverTime) { clockAhead = server.timeIntervalSinceNow }
             refundAsksCount = answer.counts?.refundAsks ?? 0
             if let settings = answer.settings { self.settings = settings }
             state = .loaded
@@ -200,8 +169,10 @@ final class BusinessOrdersViewModel {
         refundAsks = nil
         refundAsksCount = 0
         brought.forgetAll()
+        counts = nil
         settings = nil
         unlock = nil
+        dayCount.close()
     }
 
     func refresh() async {
@@ -324,6 +295,7 @@ final class BusinessOrdersViewModel {
     func put(_ order: BusinessOrderDTO) {
         guard isNews(order) else { return }
         brought.moved(order)
+        counts = nil
         if let at = refundAsks?.firstIndex(where: { $0.id == order.id }) { refundAsks?[at] = order }
         open.removeAll { $0.id == order.id }
         let wasFinished = finished.firstIndex { $0.id == order.id }

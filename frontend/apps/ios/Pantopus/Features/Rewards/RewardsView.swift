@@ -233,6 +233,14 @@ struct RewardsView: View {
     @ViewBuilder
     private func giftCards(_ gifts: [GiftCardDTO], beside: Bool) -> some View {
         header("Gift cards")
+        if !gifts.isEmpty, let about = model.giftCardsAbout {
+            Text(about)
+                .scaledFont(13)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 640, alignment: .leading)
+                .accessibilityIdentifier("rewards.giftCards.about")
+        }
         // No grid without cards: an empty grid is still a child of the stack and adds its spacing.
         if !gifts.isEmpty {
             cardGrid {
@@ -243,6 +251,7 @@ struct RewardsView: View {
                 }
             }
         }
+        if let reminder = model.reminder, !gifts.isEmpty || reminder.on { reminderSwitch(reminder) }
         VStack(alignment: .leading, spacing: Spacing.s3) {
             Text("Got a gift card? Add it here and it's ready in your bag.")
                 .scaledFont(13.5)
@@ -256,6 +265,31 @@ struct RewardsView: View {
         // A field and its words keep a form's width on a big screen.
         .frame(maxWidth: 640, alignment: .leading)
         .accessibilityIdentifier("rewards.giftCards.add")
+    }
+
+    /// "Tell me when a gift card gets low", for all of them.
+    private func reminderSwitch(_ reminder: GiftCardReminderDTO) -> some View {
+        Toggle(isOn: Binding(
+            get: { model.reminderAsked ?? reminder.on },
+            set: { on in Task { await model.setReminder(on) } }
+        )) {
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                Text(reminder.title)
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                Text(reminder.text)
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .tint(Theme.Color.primary600)
+        .disabled(model.reminderAsked != nil)
+        .padding(14)
+        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .frame(maxWidth: 640, alignment: .leading)
+        .accessibilityIdentifier("rewards.giftCards.reminder")
     }
 
     private func row(_ gift: GiftCardDTO) -> some View {
@@ -291,6 +325,9 @@ struct RewardsView: View {
                     .scaledFont(12)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
+            // An amount is never broken over two lines; the names beside it take less room.
+            .lineLimit(1)
+            .fixedSize()
         }
         .padding(14)
         .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
