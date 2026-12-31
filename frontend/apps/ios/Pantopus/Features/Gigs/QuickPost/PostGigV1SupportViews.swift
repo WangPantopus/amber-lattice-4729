@@ -608,6 +608,7 @@ struct PostGigV1EmptyView: View {
 }
 
 struct PostGigV1FatalErrorView: View {
+    let isEditMode: Bool
     let message: String
     let onRetry: () -> Void
 
@@ -617,7 +618,7 @@ struct PostGigV1FatalErrorView: View {
                 .frame(width: 64, height: 64)
                 .background(Theme.Color.errorBg)
                 .clipShape(Circle())
-            Text("Quick post unavailable")
+            Text(isEditMode ? "Can’t edit this task" : "Quick post unavailable")
                 .pantopusTextStyle(.h3)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)

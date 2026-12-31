@@ -78,7 +78,7 @@ public struct PostGigV1View: View {
         case .empty:
             PostGigV1EmptyView { viewModel.startFromEmpty() }
         case let .error(message):
-            PostGigV1FatalErrorView(message: message) { viewModel.retry() }
+            PostGigV1FatalErrorView(isEditMode: viewModel.isEditMode, message: message) { viewModel.retry() }
         case .ready:
             formContent
         }

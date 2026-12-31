@@ -424,9 +424,9 @@ public final class PostGigV1ViewModel {
         editGigId != nil
     }
 
-    /// Top-bar title — "Post gig" for create, "Edit gig" for edit.
     public var screenTitle: String {
-        isEditMode ? "Edit gig" : "Post gig"
+        if insightEdit != nil { return "Edit task" }
+        return isEditMode ? "Edit gig" : "Post gig"
     }
 
     /// Right-action CTA label — "Post" for create, "Save" for edit.
@@ -475,7 +475,7 @@ public final class PostGigV1ViewModel {
             editLoaded = true
             state.loadState = .ready
         } catch {
-            let message = (error as? APIError)?.errorDescription ?? "Couldn't load this gig. Please try again."
+            let message = (error as? APIError)?.errorDescription ?? "Couldn't load this task. Please try again."
             state.loadState = .error(message)
         }
     }
