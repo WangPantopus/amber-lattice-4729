@@ -143,7 +143,7 @@ extension ListingDetailViewModel {
             if handoff?.delivery != nil { pills.append(ContentDetailPill(label: "Delivery", icon: .truck, tone: .neutral)) }
         }
         if listing.takesTrades {
-            pills.append(ContentDetailPill(label: "Open to trades", icon: .arrowRightLeft, tone: .neutral))
+            pills.append(ContentDetailPill(label: "Open to trades", icon: .arrowRightLeft, tone: .info))
         }
         if let distance = distanceLabel(listing.distanceMeters) {
             pills.append(ContentDetailPill(label: distance, icon: nil, tone: .neutral))

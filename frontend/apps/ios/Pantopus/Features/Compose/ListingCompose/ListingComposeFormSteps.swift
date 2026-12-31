@@ -243,13 +243,22 @@ struct ListingComposePriceStep: View {
         .tint(Theme.Color.primarySolid)
         .accessibilityIdentifier("listingCompose_openToTrades")
         if viewModel.form.openToTrades {
-            FormFieldsBlock {
-                PantopusTextField(
-                    "What would you like? (optional)",
-                    text: tradeWishBinding,
-                    identifier: "listingCompose_tradePreferences"
+            Text("What would you like? (optional)")
+                .pantopusTextStyle(.caption)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            TextEditor(text: tradeWishBinding)
+                .frame(minHeight: 72)
+                .padding(Spacing.s2)
+                .typesInFieldOnTap()
+                .background(Theme.Color.appSurface)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                        .stroke(Theme.Color.appBorder, lineWidth: 1)
                 )
-            }
+                .accessibilityLabel("What would you like? (optional)")
+                .accessibilityIdentifier("listingCompose_tradePreferences")
         }
     }
 
