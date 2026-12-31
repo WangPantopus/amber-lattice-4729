@@ -513,7 +513,8 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
         <Choice crew name="crew-day-visibility" checked={form.discoverable} onChange={() => set({ discoverable: true })} title="Also people nearby on Pantopus" detail="It shows on your page and to homes inside the area." />
     </div>
   );
-  const cancelLine = <p className="text-sm leading-5 text-app-text-secondary">Homes can cancel free any time before you start the work. {list.hold_texts ? `${list.hold_texts[form.commitment]} They're charged after the home has seen the work.` : "Their card is held 24 to 48 hours before, and charged after they've seen the work."}</p>;
+  // Pantopus fills this in without the crew's page, whose words these are otherwise; a crew's page without them comes from a server where the older hours are right.
+  const cancelLine = <p className="text-sm leading-5 text-app-text-secondary">Homes can cancel free any time before you start the work. {list.hold_texts ? `${list.hold_texts[form.commitment]} They're charged after the home has seen the work.` : pantopus ? `Their card is held ${form.commitment === 'conditional' ? '36 hours before the visit at the earliest, and not before the trip can go ahead' : '24 hours before the visit, or right away if they book later'}. They're charged after they've seen the work.` : "Their card is held 24 to 48 hours before, and charged after they've seen the work."}</p>;
   const draft = draftLabel && <button type="button" className={secondaryButton} disabled={busy !== null} onClick={() => void submit(false)}><Busy on={busy === 'draft'}>{draftLabel}</Busy></button>;
 
   if (!steps) {

@@ -75,27 +75,48 @@ struct CrewDayAnotherDaySheet: View {
                 identifier: "crewDay.askDate.note"
             )
         } dock: {
-            CrewDayProblemNote(text: model.problem)
-            if let text = may.cardText, !text.isEmpty { CrewDayQuietLine(icon: .creditCard, text: text) }
-            PrimaryButton(
-                title: wishes.count > 1 ? "Ask for one of these days" : "Ask for this day",
-                isLoading: model.busy == "ask_date"
-            ) {
-                pressed = true
-                guard named.count == wishes.count else { return }
-                await model.run(
-                    "ask_date",
-                    CrewDayEndpoints.askDate(visit: visit.id, .init(named, note: note, shown: may)),
-                    done: "Asked. Your visit stays until they agree."
-                )
+            // While the crew's own date waits for a yes, those terms are for that one.
+            let terms = visit.canAskDate == nil ? nil : visit.yes?.date
+            CrewDayDateTerms(text: terms?.text ?? may.cardText, model: model) {
+                PrimaryButton(
+                    title: wishes.count > 1 ? "Ask for one of these days" : "Ask for this day",
+                    isLoading: model.busy == "ask_date"
+                ) {
+                    pressed = true
+                    guard named.count == wishes.count else { return }
+                    await model.run(
+                        "ask_date",
+                        CrewDayEndpoints.askDate(visit: visit.id, .init(named, note: note, shown: may, terms: terms)),
+                        done: "Asked. Your visit stays until they agree."
+                    )
+                }
+                .accessibilityIdentifier("crewDay.askDate.send")
             }
-            .accessibilityIdentifier("crewDay.askDate.send")
         }
     }
 
     private func label(of wish: Wish) -> String {
         guard wishes.count > 1, let index = wishes.firstIndex(where: { $0.id == wish.id }) else { return "Which day?" }
         return "Day \(index + 1)"
+    }
+}
+
+/// What a yes to a date does to the card, right above its button. Where the terms are old by now and couldn't be read anew there
+/// is no yes to them, only another look.
+struct CrewDayDateTerms<Press: View>: View {
+    let text: String?
+    let model: CrewDayVisitModel
+    @ViewBuilder let button: () -> Press
+
+    var body: some View {
+        CrewDayProblemNote(text: model.problem)
+        if model.termsAreOld {
+            PrimaryButton(title: "Check again", isLoading: model.busy == "check") { await model.readTermsAnew() }
+                .accessibilityIdentifier("crewDay.terms.again")
+        } else {
+            if let text, !text.isEmpty { CrewDayQuietLine(icon: .creditCard, text: text) }
+            button()
+        }
     }
 }
 

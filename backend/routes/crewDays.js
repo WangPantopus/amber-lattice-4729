@@ -25,6 +25,7 @@ const guests = require('../services/crewDay/guests');
 const links = require('../services/crewDay/links');
 const hearAgain = require('../services/crewDay/hearAgain');
 const season = require('../services/crewDay/season');
+const myStops = require('../services/crewDay/myStops');
 const walkUp = require('../services/crewDay/walkUp');
 const asks = require('../services/crewDay/asks');
 const askDate = require('../services/crewDay/askDate');
@@ -240,6 +241,9 @@ router.post('/:id/dismiss', verifyToken, answer('dismiss', (req) => bookings.dis
 
 // ── The crew ───────────────────────────────────────────────────
 
+// A worker's own stops for a phone without a signal, and one of them by itself before anything kept is sent. Reading either leaves no trace.
+router.get('/my-stops/:id', verifyToken, answer('my_stop', (req) => myStops.one(req.params.id, req.user.id)));
+router.get('/business/:businessId/my-stops', verifyToken, answer('my_stops', async (req) => ({ my_stops: await myStops.forCrew(req.params.businessId, req.user.id) })));
 router.get('/business/:businessId', verifyToken, answer('crew_list', (req) => reads.crewList(req.params.businessId, req.user.id)));
 router.get('/business/:businessId/grow', verifyToken, answer('crew_grow', (req) => grow.page(req.params.businessId, req.user.id)));
 router.get('/business/:businessId/guest-ratings', verifyToken, answer('crew_guest_ratings', (req) => guestRating.forBusiness(req.params.businessId, req.user.id)));

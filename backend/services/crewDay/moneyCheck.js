@@ -316,7 +316,10 @@ async function openNow(now = Date.now()) {
   const byBank = (whole?.data.found || []).filter((one) => one.what.startsWith('bank_') && (OPEN.includes(one.state) || words.has(one.mark)))
     .map((one) => ({ ...one, late: false, text: one.text || 'Only the bank\'s record shows this.', seen_at: whole.created_at }));
   const fromBank = byBank.filter((one) => !words.has(one.mark));
-  return { seen, last, open: onceEach([...seen.uncompared, ...seen.unexplained, ...fromBank]), settled: [...seen.settled, ...byBank.filter((one) => words.has(one.mark)).map((one) => ({ ...one, state: 'settled', settled: words.get(one.mark) }))] };
+  // A hold that only has to go is known to our own record too, by the same key: what the bank said of it is a sentence and nothing else, so its last word stands there, with its time.
+  const said = new Map((whole?.data.found || []).filter((one) => one.what === 'hold_late' && one.text).map((one) => [one.key, one]));
+  const lastWord = (one) => { const word = one.what === 'hold_late' ? said.get(one.key) : null; return word && word.cents === one.cents && word.text !== one.text ? { ...one, text: word.text, seen_at: whole.created_at } : one; };
+  return { seen, last, open: onceEach([...seen.uncompared, ...seen.unexplained.map(lastWord), ...fromBank]), settled: [...seen.settled, ...byBank.filter((one) => words.has(one.mark)).map((one) => ({ ...one, state: 'settled', settled: words.get(one.mark) }))] };
 }
 /** Why there is no whole check to rely on, or null. */
 function notWhole(last, now) {

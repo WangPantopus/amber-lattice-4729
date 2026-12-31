@@ -723,6 +723,18 @@ export const adminMoneyCheck = () => get<AdminCrewDayMoneyCheck>(`${admin}/money
 export const adminMoneyCause = (data: { mark: string; cents: number; lost_cents: number; cause: string; proof: string }) => post<{ cause_id: string }>(`${admin}/money-check/cause`, data);
 /** The founder, somebody else, for exactly what was written. */
 export const adminMoneyConfirm = (data: { cause_id: string; cents: number; lost_cents: number }) => post<{ settled: boolean }>(`${admin}/money-check/confirm`, data);
+/** One alarm: a kind and a case number, never a home, an address or a sum. The sentences are the server's. */
+export interface AdminCrewDayAlarm {
+  id: string; kind: string; title: string; /** Which of the two paging services it goes to. */ service: 'emergency' | 'money'; backup_after_minutes: number; case_no: string; booking_id: string | null;
+  /** `waits`: the service took it, and nobody has it here yet. */ status: 'new' | 'not_sent' | 'waits' | 'taken' | 'over'; text: string; at_text: string; can_take: boolean; tries: number;
+}
+/** Whether anybody can be woken. `ready`: both services were heard in the last 24 hours; without it no paid day opens, and `why` says what is missing. */
+export interface AdminCrewDayAlarms { on: boolean; ready: boolean; why: string | null; take_text: string; open: AdminCrewDayAlarm[]; past: AdminCrewDayAlarm[]; last_test: AdminCrewDayAlarm | null }
+export const adminAlarms = () => get<AdminCrewDayAlarms>(`${admin}/alarms`);
+/** This person has it. Its open case is taken with it. */
+export const adminAlarmTake = (alarmId: string) => post<AdminCrewDayAlarms>(`${admin}/alarms/${id(alarmId)}/take`, {});
+/** One to each service, and it rings real phones once the service is set up. */
+export const adminAlarmTest = () => post<AdminCrewDayAlarms>(`${admin}/alarms/test`, {});
 /** How far homes and routes got, and why they didn't. Small groups come as words: `homes` is null then, and `homes_text` says "fewer than 3" or "not shown". */
 export interface AdminCrewDayJourney {
   from: string; to: string; homes: number | null; /** Fewer than five homes: nothing about homes is shown. */ small: boolean; text: string;
