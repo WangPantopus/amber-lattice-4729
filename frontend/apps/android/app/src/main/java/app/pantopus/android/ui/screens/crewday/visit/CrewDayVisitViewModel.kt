@@ -118,9 +118,10 @@ class CrewDayVisitViewModel
         /** Whether this page is in front; only then may the bank's page open by itself. */
         private var front = false
 
-        /** How often it stopped being in front, and where that stood when the last money step went out. */
+        /** How often it stopped being in front; where that stood, and who was signed in, when the last money step went out. */
         private var departures = 0
         private var sentAt = 0
+        private var sentBy: String? = null
 
         /** An approval that waits for that, and the one on its way to the screen. */
         private var late: CrewDayBankPage.Ask? = null
@@ -375,6 +376,7 @@ class CrewDayVisitViewModel
         /** A step goes to the server whose answer may ask the bank. */
         private fun goesOut() {
             sentAt = departures
+            sentBy = notes.person()
         }
 
         /** The request of the tap in [note]. It is under way until it is answered, or this page is gone. */
@@ -643,13 +645,15 @@ class CrewDayVisitViewModel
         private suspend fun askBank(approve: CrewDayApproveDto?) {
             val asked = approve?.takeIf { it.clientSecret.isNotBlank() } ?: return
             late = null
+            // Another person than the one whose step went out: this approval is none of theirs, and nothing is noted for them.
+            val who = sentBy?.takeIf { it == notes.person() }
             // Something else of the visit is still open: no approval beside it.
-            if (_payNote.value != null) return
+            if (who == null || _payNote.value != null) return
             val came = visit
             val about = came?.cardTerms?.shown
             val numbers = came?.numbers(CrewDayPayTap.Check) == true
             val note = if (numbers) noted(CrewDayPayTap.Check, about) ?: return else null
-            val ask = CrewDayBankPage.Ask(asked, note, about, came?.approvalTerms(), notes.person())
+            val ask = CrewDayBankPage.Ask(asked, note, about, came?.approvalTerms(), who)
             // Also one that came back to the front before the answer did: the visit is read anew first.
             if (front && departures == sentAt) return openBank(ask)
             hold(ask)
