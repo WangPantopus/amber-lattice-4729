@@ -22,7 +22,7 @@ import app.pantopus.android.data.api.models.orders.OrderHelpRequest
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
 import app.pantopus.android.data.api.models.orders.OrderPreviewRequest
 import app.pantopus.android.data.api.models.orders.OrderStatusRequest
-import app.pantopus.android.data.api.models.orders.PickupDayDto
+import app.pantopus.android.data.api.models.orders.PickupDayCountDto
 import app.pantopus.android.data.api.models.orders.PickupSlotsResponse
 import app.pantopus.android.data.api.models.orders.RefundOrderRequest
 import app.pantopus.android.data.api.models.orders.SavedCouponsResponse
@@ -129,7 +129,7 @@ interface StorefrontOrdersApi {
     suspend fun pickupDay(
         @Path("businessId") businessId: String,
         @Query("day") day: String?,
-    ): PickupDayDto
+    ): PickupDayCountDto
 
     @GET("api/businesses/{businessId}/orders/{orderId}")
     suspend fun businessOrder(

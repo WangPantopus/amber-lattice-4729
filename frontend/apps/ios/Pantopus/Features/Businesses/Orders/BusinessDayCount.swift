@@ -17,7 +17,7 @@ final class BusinessDayCountModel {
     private(set) var isOpen = false
     /// The day picked; nil until one is, and the server opens on the latest with pickups.
     private(set) var day: String?
-    private(set) var answer: PickupDayDTO?
+    private(set) var answer: PickupDayCountDTO?
     private(set) var failure: String?
     /// The shop's today, from the last answer.
     private(set) var today: String?
@@ -57,7 +57,7 @@ final class BusinessDayCountModel {
         let endpoint = StorefrontEndpoints.pickupDay(businessId: queue.businessId, day: day)
         Task {
             do {
-                let new: PickupDayDTO = try await StorefrontAPI.send(endpoint, api: queue.api)
+                let new: PickupDayCountDTO = try await StorefrontAPI.send(endpoint, api: queue.api)
                 guard turn == asked else { return }
                 (answer, failure, today) = (new, nil, new.today)
             } catch {

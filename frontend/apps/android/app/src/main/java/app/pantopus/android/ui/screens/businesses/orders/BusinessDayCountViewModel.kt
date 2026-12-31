@@ -5,7 +5,7 @@ package app.pantopus.android.ui.screens.businesses.orders
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.pantopus.android.data.api.models.orders.PickupDayDto
+import app.pantopus.android.data.api.models.orders.PickupDayCountDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.data.orders.commerceProblem
@@ -24,7 +24,7 @@ data class BusinessDayCountUi(
     val open: Boolean = false,
     /** The day picked; null until one is, and the server opens on the latest with pickups. */
     val picked: LocalDate? = null,
-    val answer: PickupDayDto? = null,
+    val answer: PickupDayCountDto? = null,
     val failure: String? = null,
     /** The shop's today, from the last answer. */
     val today: LocalDate? = null,

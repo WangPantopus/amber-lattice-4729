@@ -25,7 +25,7 @@ import app.pantopus.android.data.api.models.orders.OrderHelpRequest
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
 import app.pantopus.android.data.api.models.orders.OrderPreviewRequest
 import app.pantopus.android.data.api.models.orders.OrderStatusRequest
-import app.pantopus.android.data.api.models.orders.PickupDayDto
+import app.pantopus.android.data.api.models.orders.PickupDayCountDto
 import app.pantopus.android.data.api.models.orders.PickupSlotsResponse
 import app.pantopus.android.data.api.models.orders.RefundOrderRequest
 import app.pantopus.android.data.api.models.orders.SavedCouponDto
@@ -195,7 +195,7 @@ open class StorefrontOrdersRepository
         open suspend fun pickupDay(
             businessId: String,
             day: String?,
-        ): NetworkResult<PickupDayDto> = safeApiCall { api.pickupDay(businessId, day) }
+        ): NetworkResult<PickupDayCountDto> = safeApiCall { api.pickupDay(businessId, day) }
 
         open suspend fun queue(
             businessId: String,

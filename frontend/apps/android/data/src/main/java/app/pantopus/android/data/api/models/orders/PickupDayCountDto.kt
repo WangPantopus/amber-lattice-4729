@@ -8,7 +8,7 @@ import com.squareup.moshi.JsonClass
  * `backend/services/businessCommerce/pickupDay.js`). Its rows are drawn like a mail campaign's results.
  */
 @JsonClass(generateAdapter = true)
-data class PickupDayDto(
+data class PickupDayCountDto(
     /** The day shown, "2026-12-19". */
     val day: String = "",
     /** The shop's own today: no later day can be asked for. */
