@@ -32,10 +32,10 @@ final class WaitlistManagementStubViewModel {
 }
 
 struct WaitlistManagementStubView: View {
-    @State private var viewModel: WaitlistManagementStubViewModel
+    private let viewModel: WaitlistManagementStubViewModel
 
     init(viewModel: WaitlistManagementStubViewModel) {
-        _viewModel = State(wrappedValue: viewModel)
+        self.viewModel = viewModel
     }
 
     var body: some View {
@@ -47,6 +47,8 @@ struct WaitlistManagementStubView: View {
                 client: .shared
             )
         )
+        .id(SchedulingRoute.waitlistManagement(owner: viewModel.owner, eventTypeId: viewModel.eventTypeId))
+        .id(AuthManager.shared.requestSessionGeneration)
     }
 }
 
