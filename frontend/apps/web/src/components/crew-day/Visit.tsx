@@ -117,7 +117,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     }
     setDoubt({ tap: end === 'ended' ? endedTap(id, who, tap) : tap, text: tryOf(heard)?.text ?? (heard.onItsWay ? ON_ITS_WAY : null) });
     return false;
-  }, [id, who, ours, setDoubt]);
+  }, [id, who, setDoubt]);
   // This page was left: what it has not sent yet isn't under way any more.
   const left = useRef(new AbortController());
   useEffect(() => { const page = new AbortController(); left.current = page; return () => page.abort(); }, []);
