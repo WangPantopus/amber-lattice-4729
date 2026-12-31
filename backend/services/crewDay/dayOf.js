@@ -296,8 +296,9 @@ async function markDone(bookingId, userId, body = {}) {
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'The household is still deciding on the extra work. Wait for its answer, or take the proposal back.');
   const paths = photos.validPaths(booking, 'done', body.photo_paths, { min: 1, max: 8 });
   if (!paths) throw invalid('Add one to eight photos of the finished work.', 'photo_paths');
-  const summary = bookings.text(body.summary, 500);
-  if (!summary) throw invalid('Write a short summary of the work.', 'summary');
+  const said = bookings.text(body.summary, 500);
+  if (!said) throw invalid('Write a short summary of the work.', 'summary');
+  const summary = require('./extras').inReport(booking, said);
   const doneAt = DateTime.now().toUTC();
   const capturedAt = photoTime(body.captured_at, booking, day);
   // Nobody tapped Start: when the work began stays unknown. The report's own time is never written down for it.
