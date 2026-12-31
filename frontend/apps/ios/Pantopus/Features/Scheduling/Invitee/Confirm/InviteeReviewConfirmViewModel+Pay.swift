@@ -29,23 +29,34 @@ extension InviteeReviewConfirmViewModel {
     /// Takes the payment for the booking that was just made (`clientSecret`), or asks the server again what one that
     /// is still unpaid is paid with.
     func pay(manageToken: String, clientSecret: String? = nil) async {
-        guard attempt.current else { return }
+        guard attempt.current, let id = unpaidBookingId, unpaidToken == manageToken else { return }
         state = .confirming
-        let payment = BookingPayment(manageToken: manageToken, client: client)
+        let payment = BookingPayment(manageToken: manageToken, client: client, bookingId: id) { [weak self] in
+            guard let self else { return false }
+            return attempt.current && unpaidBookingId == id && unpaidToken == manageToken && state == .confirming
+        }
         let outcome = if let clientSecret {
             await payment.take(clientSecret: clientSecret)
         } else {
             await payment.finish()
         }
-        guard attempt.current else { return }
+        guard payment.current else {
+            // A cancelled check can leave this same review visible. Keep the booking and allow only a status check.
+            if Task.isCancelled, attempt.current, unpaidBookingId == id, unpaidToken == manageToken, state == .confirming {
+                settles = true
+                show(title: "Check your payment", message: BookingPayment.settlingWords)
+            }
+            return
+        }
         switch outcome {
         case .paid:
             finish(manageToken: manageToken)
         case .left:
-            show(title: "Your time is held", message: "Pay within half an hour to keep it. Nothing has been charged.")
+            show(title: "Not paid yet", message: "This time can expire. Tap Pay to check availability and finish paying.")
         case let .declined(message):
             show(title: "Your payment didn't go through", message: message)
         case let .closed(message):
+            unpaidBookingId = nil
             unpaidToken = nil
             show(title: "That time was let go", message: message)
             state = .timeReleased
@@ -59,6 +70,7 @@ extension InviteeReviewConfirmViewModel {
 
     func finish(manageToken: String) {
         guard attempt.current else { return }
+        unpaidBookingId = nil
         unpaidToken = nil
         // The stack replaces the form with the receipt. A returning intake must not dismiss that receipt.
         attempt.returning = nil

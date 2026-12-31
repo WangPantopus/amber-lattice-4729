@@ -51,6 +51,7 @@ final class InviteeReviewConfirmViewModel {
     var state: State = .loading
     /// Made and waiting to be paid for (`InviteeReviewConfirmViewModel+Pay.swift`).
     var unpaidToken: String?
+    var unpaidBookingId: String?
     /// Its payment is still going through (`PAYMENT_IN_PROGRESS`): the button is Check again.
     var settles = false
     private(set) var eventType: PublicEventTypeView?
@@ -325,6 +326,7 @@ final class InviteeReviewConfirmViewModel {
             guard matchesReview(response, event: event) else { return stopForReview(.checkOriginal) }
             if SchedulingFeatureFlags.paidEnabled, let secret = response.clientSecret, !secret.isEmpty {
                 unpaidToken = response.manageToken
+                unpaidBookingId = response.booking.id
                 await pay(manageToken: response.manageToken, clientSecret: secret)
             } else {
                 finish(manageToken: response.manageToken)

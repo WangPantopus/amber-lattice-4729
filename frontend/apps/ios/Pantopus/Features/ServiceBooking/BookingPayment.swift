@@ -13,7 +13,7 @@ import Foundation
 struct BookingPayment {
     enum Outcome: Equatable {
         case paid
-        /// The payment sheet was closed: nothing was charged, and the time is still held.
+        /// The payment sheet was closed and the server reports unpaid. The hold can expire.
         case left
         case declined(message: String)
         /// It was cancelled, or its time was let go.
@@ -38,15 +38,31 @@ struct BookingPayment {
 
     let manageToken: String
     let client: SchedulingClient
+    let bookingId: String
+    let stillShown: @MainActor @Sendable () -> Bool
+
+    private let session = AuthManager.shared.requestSessionGeneration
+
+    var current: Bool {
+        !Task.isCancelled && session == AuthManager.shared.requestSessionGeneration && stillShown()
+    }
+
+    private func checkDispatch() throws {
+        guard current else { throw CancellationError() }
+    }
 
     /// For a booking left unpaid: the server says each time what it is paid with.
     func finish() async -> Outcome {
         do {
-            let session = AuthManager.shared.requestSessionGeneration
-            let answer: BookingPayResponse = try await client.request(ServiceBookingEndpoints.pay(manageToken: manageToken))
-            try AuthManager.shared.requireRequestSession(session)
+            try checkDispatch()
+            let answer: BookingPayResponse = try await client.request(
+                ServiceBookingEndpoints.pay(manageToken: manageToken) { try checkDispatch() }
+            )
+            guard current, answer.booking.id == bookingId else { return .tryAgain(message: Self.notStarted) }
             if answer.paid == true { return .paid }
-            guard let secret = answer.clientSecret, !secret.isEmpty else { return .tryAgain(message: Self.notStarted) }
+            guard answer.paid == false, let secret = answer.clientSecret, !secret.isEmpty else {
+                return .tryAgain(message: Self.notStarted)
+            }
             return await take(clientSecret: secret)
         } catch let error as SchedulingError {
             return Self.refusal(error)
@@ -57,10 +73,15 @@ struct BookingPayment {
 
     /// The payment sheet, for a payment that is ready.
     func take(clientSecret: String) async -> Outcome {
+        guard current else { return .tryAgain(message: Self.notStarted) }
         let sheet = await CheckoutCoordinator().present(
             PaymentIntentSheetParams(clientSecret: clientSecret, paymentIntentId: nil)
         )
-        switch await (confirm(), sheet) {
+        // A dismissed sheet may belong to a signed-out account or to an appointment no longer on screen.
+        guard current else { return .settling }
+        let heard = await confirm()
+        guard current else { return .settling }
+        switch (heard, sheet) {
         case let (.closed(message), _):
             return .closed(message: message ?? "It wasn't paid for in time. Pick a time again.")
         case (.paid, _), (_, .paid):
@@ -76,8 +97,10 @@ struct BookingPayment {
     }
 
     /// After the card went through: has the server ask Stripe again. What it then says is read from the booking.
-    func askAgain() async {
-        _ = await confirm()
+    @discardableResult
+    func askAgain() async -> String? {
+        guard case let .closed(message) = await confirm(), current else { return nil }
+        return message ?? "This booking is no longer available."
     }
 
     private static let notStarted = "Couldn't start your payment. Try again."
@@ -99,10 +122,12 @@ struct BookingPayment {
 
     private func confirm() async -> Heard {
         do {
+            try checkDispatch()
             let answer: BookingPaymentConfirmResponse = try await client.request(
-                ServiceBookingEndpoints.confirmPayment(manageToken: manageToken)
+                ServiceBookingEndpoints.confirmPayment(manageToken: manageToken) { try checkDispatch() }
             )
-            return answer.paid == false ? .notPaid : .paid
+            guard current, answer.booking.id == bookingId, let paid = answer.paid else { return .nothing }
+            return paid ? .paid : .notPaid
         } catch let SchedulingError.conflict(code, message) {
             switch code {
             case "PAYMENT_NOT_COMPLETE": return .notPaid

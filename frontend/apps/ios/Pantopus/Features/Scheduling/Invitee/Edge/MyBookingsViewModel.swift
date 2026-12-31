@@ -38,6 +38,7 @@ final class MyBookingsViewModel {
     private(set) var state: State = .loading
     /// It or its bill waits to be paid: above both lists, wherever the visit is.
     private(set) var toPay: [BookingDTO] = []
+    private var paymentSession: Int?
     /// A business suggested another time: answered before anything else is looked at.
     private(set) var newTimes: [BookingDTO] = []
     /// The one that was tapped in "Needs you": first, before the others.
@@ -150,25 +151,47 @@ final class MyBookingsViewModel {
 
     /// Pays for a booking that was left unpaid, and keeps its time. One at a time.
     func payNow(_ booking: BookingDTO) async {
-        guard openingId == nil else { return }
+        guard openingId == nil, let session = paymentSession, booking.money?.payNow != nil else { return }
+        let current: @MainActor @Sendable () -> Bool = { [weak self] in
+            guard let self else { return false }
+            return !Task.isCancelled && session == AuthManager.shared.requestSessionGeneration &&
+                paymentSession == session && openingId == booking.id && toPay.contains(booking)
+        }
         openingId = booking.id
         defer { openingId = nil }
         do {
-            let mine: MyBookingManageResponse = try await client.request(ServiceBookingEndpoints.manageMine(bookingId: booking.id))
-            switch await BookingPayment(manageToken: mine.manageToken, client: client).finish() {
-            case .paid:
-                push(.inviteeConfirmed(manageToken: mine.manageToken))
-            case .left:
-                toastMessage = "Nothing was charged."
-            case let .declined(message), let .closed(message), let .refused(message), let .tryAgain(message):
-                toastMessage = message
-            case .settling:
-                toastMessage = BookingPayment.settlingWords
-            }
+            guard current() else { return }
+            let mine: MyBookingManageResponse = try await client.request(
+                ServiceBookingEndpoints.manageMine(bookingId: booking.id) {
+                    guard current() else { throw CancellationError() }
+                }
+            )
+            guard current() else { return }
+            let payment = BookingPayment(manageToken: mine.manageToken, client: client, bookingId: booking.id, stillShown: current)
+            let outcome = await payment.finish()
+            guard payment.current else { return }
+            showPayment(outcome, bookingId: booking.id, token: mine.manageToken)
             if opened?.id == booking.id { opened?.changes += 1 }
             await reread()
         } catch {
+            guard current() else { return }
             toastMessage = (error as? SchedulingError)?.userMessage ?? "Couldn't start your payment. Try again."
+        }
+    }
+
+    private func showPayment(_ outcome: BookingPayment.Outcome, bookingId: String, token: String) {
+        switch outcome {
+        case .paid:
+            push(.inviteeConfirmed(manageToken: token))
+        case .left:
+            toastMessage = "This booking is still unpaid."
+        case let .closed(message):
+            toPay.removeAll { $0.id == bookingId }
+            toastMessage = message
+        case let .declined(message), let .refused(message), let .tryAgain(message):
+            toastMessage = message
+        case .settling:
+            toastMessage = BookingPayment.settlingWords
         }
     }
 
@@ -232,10 +255,12 @@ final class MyBookingsViewModel {
     private func fetch(quietly: Bool = false) async {
         reads += 1
         let read = reads
+        let session = AuthManager.shared.requestSessionGeneration
         if !quietly { state = .loading }
         do {
             let response: BookingsResponse = try await client.request(SchedulingEndpoints.getMyBookings())
-            guard read == reads else { return }
+            guard read == reads, session == AuthManager.shared.requestSessionGeneration else { return }
+            paymentSession = session
             apply(response.bookings)
         } catch {
             guard read == reads, !quietly else { return }

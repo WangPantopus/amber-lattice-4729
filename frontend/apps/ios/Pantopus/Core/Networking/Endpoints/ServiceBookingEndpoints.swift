@@ -21,20 +21,41 @@ public enum ServiceBookingEndpoints {
     }
 
     /// `POST /api/public/booking/:manageToken/confirm-payment` — route `backend/routes/schedulingPublic.js`. Safe to repeat.
-    public static func confirmPayment(manageToken: String) -> Endpoint {
-        Endpoint(method: .post, path: "/api/public/booking/\(Endpoint.pathSegment(manageToken))/confirm-payment")
+    public static func confirmPayment(
+        manageToken: String,
+        dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil
+    ) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/public/booking/\(Endpoint.pathSegment(manageToken))/confirm-payment",
+            dispatchGuard: dispatchGuard
+        )
     }
 
     /// `POST /api/public/booking/:manageToken/pay` → `{ booking, paid, clientSecret }` — route
     /// `backend/routes/schedulingPublic.js`: a booking its customer left unpaid. Safe to repeat.
-    public static func pay(manageToken: String) -> Endpoint {
-        Endpoint(method: .post, path: "/api/public/booking/\(Endpoint.pathSegment(manageToken))/pay")
+    public static func pay(
+        manageToken: String,
+        dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil
+    ) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/public/booking/\(Endpoint.pathSegment(manageToken))/pay",
+            dispatchGuard: dispatchGuard
+        )
     }
 
     /// `POST /api/scheduling/my-bookings/:bookingId/manage` → `{ manageToken }` — route `backend/routes/scheduling.js`: the
     /// signed-in customer's own booking, on any device. Asked when a row is tapped; asking again answers the same token.
-    public static func manageMine(bookingId: String) -> Endpoint {
-        Endpoint(method: .post, path: "/api/scheduling/my-bookings/\(bookingId)/manage")
+    public static func manageMine(
+        bookingId: String,
+        dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil
+    ) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/scheduling/my-bookings/\(bookingId)/manage",
+            dispatchGuard: dispatchGuard
+        )
     }
 
     /// `POST /api/scheduling/my-bookings/:bookingId/new-time { start_at, accept }` — route `backend/routes/scheduling.js`:

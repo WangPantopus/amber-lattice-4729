@@ -40,6 +40,8 @@ final class InviteeManageBookingViewModel {
     private(set) var inlineBanner: String?
     /// Paying for one that was left unpaid (`InviteeManageBookingViewModel+Pay.swift`).
     var isPaying = false
+    var paymentClosed = false
+    private(set) var paymentSession: Int?
     var payError: String?
     var paysAgain = false
     /// A quote's visit's Cancel job (`InviteeManageBookingViewModel+QuoteJob.swift`).
@@ -293,11 +295,14 @@ final class InviteeManageBookingViewModel {
 
     /// `quietly` keeps what is on screen while it reads, and when it can't.
     private func fetch(quietly: Bool = false) async {
+        let session = AuthManager.shared.requestSessionGeneration
         if !quietly { state = .loading }
         do {
             let response: ManageBookingResponse = try await client.request(
                 SchedulingPublicEndpoints.manage(token: token, signedIn: BookingPlace.isSignedIn)
             )
+            guard session == AuthManager.shared.requestSessionGeneration else { return }
+            paymentSession = session
             self.response = response
             readAt = Date()
             forgetPayingIfPaid()
