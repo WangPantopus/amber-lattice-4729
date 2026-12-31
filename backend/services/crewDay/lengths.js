@@ -82,6 +82,14 @@ async function workedOut(day, stretches, rows = []) {
   return { kinds, fit: mixes.lines(stretches, kinds.map((one) => one.minutes), rules.CAPACITY.max, longer) };
 }
 
+/** Which of these homes were asked from the line: a Set of ids. */
+async function askedFromLine(askingIds) {
+  if (!askingIds.length) return new Set();
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('booking_id').eq('kind', 'waitlisted').in('booking_id', askingIds);
+  if (error) throw store.unavailable('offered_spots', error);
+  return new Set(data.map((e) => e.booking_id));
+}
+
 // ── Places ─────────────────────────────────────────────────────
 
 /** How many more homes a day that mixes lengths can take: [[how many of each kind]], none that another one covers. */
@@ -108,7 +116,7 @@ async function takes(day, booking, { asked = false, line = false } = {}) {
   const room = (b) => taken < day.capacity && mixes.fits(counts.map((n, i) => n + (i === kindOf(kinds, b) ? 1 : 0)), fit);
   if (asked || line) {
     const asking = rows.filter((b) => rules.ASKING.includes(b.status));
-    const fromLine = await require('./bookings').askedFromLine(asking.map((b) => b.id));
+    const fromLine = await askedFromLine(asking.map((b) => b.id));
     asking.filter((b) => fromLine.has(b.id)).forEach(add);
   }
   if (line) {
@@ -170,4 +178,4 @@ function minutesFor(raw, day, booking) {
 /** What a home pays for, without what only its crew said. */
 const forHome = (items) => (items || []).map(({ minutes: _minutes, ...item }) => item);
 
-module.exports = { on, ready, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, leftOn, takes, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };
+module.exports = { on, ready, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, askedFromLine, leftOn, takes, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };

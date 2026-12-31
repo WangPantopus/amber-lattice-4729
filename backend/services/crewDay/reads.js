@@ -196,11 +196,11 @@ function threadOf(events, booking, day, side, { money: showMoney = true } = {}) 
 }
 
 /** A home in line for a longer place than the one that is free: its page says so, at the fixed times (./lengths.js). */
-async function inLine(booking, day, state) {
-  if (booking.status !== 'waitlisted' || !lengths.kept(day)) return state;
+async function inLine(booking, day, crewName) {
+  if (booking.status !== 'waitlisted' || !lengths.kept(day)) return {};
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id));
   const text = lengths.waitingText(day, publicly.thereAt(rows, publicly.lastTime(day.timezone)), booking);
-  return text ? { ...state, body: text } : state;
+  return text ? { state: { ...words.household(booking, day, crewName), body: text } } : {};
 }
 
 /** The quote as it stands, and what accepting it means: shown together before a household reserves. */
@@ -280,8 +280,9 @@ async function householdPage(booking, given = null) {
     day: { ...offer(day), status: day.status, crew: store.publicCrew(facts), share_url: brought.marked(shareUrl(day), 'neighbor'), can_share: ['open'].includes(day.status) && taking && !pilot.takesNone(day),
       // Whether it goes ahead, as the invitation says it: what a home that reserved can still help with.
       card: forming ? commitmentCard(day, rowsOf.get(String(day.id)) || []) : null, standing: forming ? publicly.standing(day, rowsOf.get(String(day.id)) || []) : null },
-    state: await inLine(booking, day, words.household(booking, day, crewName, { closing: !open, paid })),
+    state: words.household(booking, day, crewName, { closing: !open, paid }),
     paid_routes: paid,
+    ...await inLine(booking, day, crewName),
     actions: words.householdActions(booking, day, { near, taking: open, reserving: paid.open, reportable: problems.reportable(booking, day) }),
     visit: { date: booking.service_date, window_start: rules.hhmm(booking.window_start), window_end: rules.hhmm(booking.window_end), text: words.visitText(booking),
       starts_at: rules.windowStartsAt(booking.service_date, booking.window_start, day.timezone), ends_at: rules.windowEndsAt(booking.service_date, booking.window_end, day.timezone),

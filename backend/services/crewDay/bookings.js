@@ -235,13 +235,7 @@ async function inLine(dayId, exceptId = null) {
   return others.filter((b) => b.status === 'waitlisted').length + await offeredFromLine(others.filter((b) => b.status !== 'waitlisted').map((b) => b.id));
 }
 
-const offeredFromLine = async (askingIds) => (await askedFromLine(askingIds)).size;
-async function askedFromLine(askingIds) {
-  if (!askingIds.length) return new Set();
-  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('booking_id').eq('kind', 'waitlisted').in('booking_id', askingIds);
-  if (error) throw store.unavailable('offered_spots', error);
-  return new Set(data.map((e) => e.booking_id));
-}
+const offeredFromLine = async (askingIds) => (await lengths.askedFromLine(askingIds)).size;
 
 /** Where a home that has said what it needs goes next: the waitlist, its price, or the crew. */
 async function placeFor(given, booking, { spotOpened = false, hasPlace = false } = {}) {
@@ -587,8 +581,7 @@ async function reserve(bookingId, who, body = {}) {
   let reserved;
   try {
     // Another job may have come onto the crew's calendar since the price was given.
-    const now = walking ? null : await require('./places').keep(await store.getDay(day.id));
-    if (now && !(lengths.kept(now) ? await lengths.takes(now, booking) : require('./places').leftOf(now, await committedCount(day.id)))) throw new CrewDayError(409, 'DAY_FULL', 'This Crew Day filled up while you were reserving.');
+    if (!walking && !require('./places').leftOf(await require('./places').keep(await store.getDay(day.id)), await committedCount(day.id))) throw new CrewDayError(409, 'DAY_FULL', 'This Crew Day filled up while you were reserving.');
     reserved = await transition(booking, ['price_offered'], { ...card, status: 'booked', proposal: walking ? walkUp().asked(booking) : booking.proposal?.walk_unsure ? { walk_unsure: booking.proposal.walk_unsure } : null, consent_at: nowIso(),
       consent_text: walking ? walkUp().consentText(booking) : cards.consentText(day, booking.price_cents, day.timezone, booking), quote_accepted_at: nowIso() }, (q) => claims().stands('home', mark)(q.eq('quote_no', booking.quote_no)));
   } catch (err) {
@@ -799,7 +792,7 @@ async function dismiss(dayId, userId) {
 }
 
 module.exports = {
-  loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, askedFromLine, transition, priceFor, quote, isTaking, mustBeTaking, offeredFromLine, answerBy, start, resend, verify, details,
+  loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, transition, priceFor, quote, isTaking, mustBeTaking, offeredFromLine, answerBy, start, resend, verify, details,
   requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, useCard, payAgain,
   dismiss, detailsLabel, text,
 };
