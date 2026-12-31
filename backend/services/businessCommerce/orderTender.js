@@ -334,7 +334,10 @@ async function capture(order) {
   if (!order.gift_card_id || !(order.gift_card_applied_cents > 0)) return true;
   try {
     const taken = await giftCards.ledger({ card: cardOf(order), kind: 'capture', amountCents: null, orderId: order.id, key: `capture:${order.id}` });
-    if (taken.ok === true) await giftCards.returnFee(order.gift_card_id);
+    if (taken.ok === true) {
+      await giftCards.returnFee(order.gift_card_id);
+      await require('./giftCardReminder').afterSpending(order);
+    }
     if (taken.ok === true || taken.error === 'ORDER_ALREADY_CAPTURED') return true;
     logger.error('orderTender.capture_refused', { orderId: order.id, error: taken.error });
     return false;
