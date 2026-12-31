@@ -166,7 +166,7 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
     });
     // Open or closed is said of the place an order without a place of its own goes to.
     const pickup = pickupAt(locations, profile?.primary_location_id || read.profile.primary_location_id);
-    return { items: decorated, total, commerce: settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: pickup ? pickup.is_open_now : null }) };
+    return { items: decorated, total, commerce: settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: pickup ? pickup.is_open_now : null, locationId: pickup?.id, locations: locations.map((l) => l.id) }) };
   } catch (err) {
     logger.warn('businessCommerce.page_keys_unread', { businessUserId, error: err.message });
     // Nothing is offered for ordering without its stock: the items as they are, where at least they can be read, and the word.

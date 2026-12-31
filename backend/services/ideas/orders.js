@@ -23,6 +23,7 @@ const { loadBusinessHours, locationZone, openWindows } = require('../scheduling/
 const { dayAndTime, daysFrom, fullClock, inZone } = require('../ai/plainTimes');
 const batches = require('../businessCommerce/batch');
 const settingsOf = require('../businessCommerce/settings');
+const placeWords = require('../businessCommerce/placeWords');
 const pickupSlots = require('../businessCommerce/pickupSlots');
 const { placeName } = require('../businessCommerce/soldAt');
 const { inStock, oldCount, looksFirst } = require('../businessCommerce/storefront');
@@ -67,15 +68,15 @@ const ordersOn = (user) => isFeatureEnabled(SWITCH, user && user.role === undefi
 
 /**
  * The places a shop hands orders over at: those with an address it shows and that are nobody's home, else its main one. One whose
- * address isn't shown is only for a shop that wrote how to pick up (`told`): otherwise nobody would learn where to go, not even
+ * address isn't shown is only for a shop that wrote how to pick up there: otherwise nobody would learn where to go, not even
  * once the order was accepted.
  */
-function placesOf(locations, profile, told) {
+function placesOf(locations, profile, settings) {
   const shown = locations.map((row) => ({ row, open: toPublicBusinessLocation(row) }));
   const offered = shown.filter(({ row, open }) => open.address && !NOT_OFFERED.has(row.location_type));
   const main = shown.find(({ row }) => row.id === profile.primary_location_id) || shown.find(({ row }) => row.is_primary) || shown[0];
   const places = offered.length ? offered : main ? [main] : [];
-  return places.filter(({ open }) => open.location && (open.address || told)).map(({ row, open }) => ({
+  return places.filter(({ row, open }) => open.location && (open.address || placeWords.at(settings, row.id).pickup_instructions)).map(({ row, open }) => ({
     id: row.id, main: row.is_primary === true, name: placeName(open), address: [open.address, open.city].filter(Boolean).join(', '), hidden: !open.address,
     timezone: locationZone(row), latitude: open.location.latitude, longitude: open.location.longitude, several: offered.length > 1,
   }));
@@ -104,7 +105,7 @@ async function shopsTakingOrders({ user, where, now }) {
     .select(`business_user_id, ${PUBLIC_LOCATION_COLUMNS}`).in('business_user_id', ids).eq('is_active', true).limit(1000), 50);
   return taking.map(({ profile, row, settings }) => {
     const group = groupOf(row.categories);
-    const places = placesOf(locations.filter((one) => one.business_user_id === profile.business_user_id), profile, Boolean(settings.pickup_instructions))
+    const places = placesOf(locations.filter((one) => one.business_user_id === profile.business_user_id), profile, settings)
       .map((place) => ({ ...place, distance_m: metersBetween(where.point, place) }))
       .filter((place) => place.distance_m <= furthest).sort((a, b) => a.distance_m - b.distance_m).slice(0, MOST_PLACES);
     return { id: profile.business_user_id, name: row.name || row.username, username: row.username, settings, food: FOOD_GROUPS.has(group), looksFood: FOOD_LOOK.has(group), mayBeFood: MAYBE_FOOD.has(group), near: places };
