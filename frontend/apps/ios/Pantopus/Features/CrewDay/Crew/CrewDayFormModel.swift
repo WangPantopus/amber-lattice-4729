@@ -91,8 +91,7 @@ final class CrewDayFormModel {
     let editing: String?
     private(set) var phase = CrewDayPhase<CrewDayListDTO>.loading
     private(set) var saved: CrewDayDetailDTO?
-    /// The business's teams, where it runs several routes (`CrewDayFormTeam`).
-    var teams: CrewDayTeamsDTO?
+    var teams: CrewDayTeamsDTO? // only where the business runs several routes (`CrewDayFormTeam`)
     var draft = Draft()
     private(set) var original = Draft()
     /// Its other jobs on the date, and what may be on it (`CrewDayFormDates`).
