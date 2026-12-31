@@ -1865,6 +1865,7 @@ private object ChildRoutes {
      *  the owner's gig editor (My Tasks → Edit). */
     const val QUICK_POST_GIG_CATEGORY_KEY = "category"
     const val QUICK_POST_GIG_EDIT_ID_KEY = PostGigV1ViewModel.EDIT_GIG_ID_KEY
+
     /** Only Insights offers an edit that must stop when an offer or checkout arrives. */
     const val QUICK_POST_GIG_QUIET_KEY = "quiet"
     const val QUICK_POST_GIG =
