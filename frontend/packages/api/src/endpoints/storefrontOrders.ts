@@ -798,9 +798,10 @@ export const refundOrder = (businessId: string, orderId: string, data: {
 
 /**
  * "Sold out" and back (orders.manage or catalog.edit). A count starts keeping track of it, null stops; an item whose
- * count ran out stops being counted when it is simply put back in stock. With `option`, only that size or extra.
+ * count ran out stops being counted when it is simply put back in stock. With `option`, only that size or extra. With
+ * `seen_quantity`, only if the count is still that: 409 COUNT_CHANGED, with the number it is, when something was sold since.
  */
-export const setItemStock = (businessId: string, itemId: string, data: { in_stock: boolean; stock_quantity?: number | null; option?: { group_id: string; option_id: string } }) =>
+export const setItemStock = (businessId: string, itemId: string, data: { in_stock: boolean; stock_quantity?: number | null; seen_quantity?: number; option?: { group_id: string; option_id: string } }) =>
   patch<{ item: StockItem }>(`/api/businesses/${encodeURIComponent(businessId)}/catalog/items/${encodeURIComponent(itemId)}/stock`, data);
 
 // ---- One batch: so many of one thing, for one pickup window, until a last moment to order ----
