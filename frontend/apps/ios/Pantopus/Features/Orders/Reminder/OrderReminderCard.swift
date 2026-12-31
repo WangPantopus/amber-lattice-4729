@@ -180,7 +180,7 @@ struct OrderReminderCard: View {
         let chosen = model.chosenEnd
         // The range holds what is chosen, so the field never shows another date than the one that is sent; an end that is
         // too early or too late is the server's to refuse.
-        let first = min(model.firstDate ?? chosen, chosen)
+        let first = min(model.earliestEnd ?? chosen, chosen)
         let last = max(model.latestEnd, chosen)
         let range = (OrderReminderDay.date(first) ?? Date())...(OrderReminderDay.date(last) ?? Date())
         return DatePicker(
@@ -212,6 +212,11 @@ struct OrderReminderCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 words(problem.words, color: Theme.Color.error)
                     .accessibilityIdentifier("orderTracker.reminder.problem")
+                // Over the form, "this is how it stands now" needs the lines themselves.
+                if problem.code == "REMINDER_CHANGED", model.isChoosing, let reminder = model.reminder {
+                    words(reminder.line, color: Theme.Color.appText)
+                    words(reminder.nextLine, color: Theme.Color.appText)
+                }
                 if problem.canRetry {
                     link("Try again", id: "retry") { Task { await model.tryAgain() } }
                         .disabled(model.isBusy)

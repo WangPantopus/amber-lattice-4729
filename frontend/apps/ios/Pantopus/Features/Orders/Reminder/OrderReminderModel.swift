@@ -17,8 +17,13 @@ final class OrderReminderModel {
     struct Problem: Equatable {
         let words: String
         var canRetry = false
+        /// The server's code, when it was the one that said no.
+        var code: String?
+
         /// "Choose how often, a day, and an end within 90 days.": the end is what it is about.
-        var isAboutEnd = false
+        var isAboutEnd: Bool {
+            code == "REMINDER_TERMS"
+        }
     }
 
     struct Often: Identifiable {
@@ -42,11 +47,25 @@ final class OrderReminderModel {
     /// Nil until it was read; a read that failed shows nothing of this.
     private(set) var answer: OrderReminderAnswer?
     private(set) var isChoosing = false
-    var every = 7
-    var weekday = 1
+    var every = 7 {
+        didSet {
+            if every != oldValue { edited() }
+        }
+    }
+
+    var weekday = 1 {
+        didSet {
+            if weekday != oldValue { edited() }
+        }
+    }
+
     /// Nil: as late as it may be.
     var endsOn: String? {
-        didSet { if problem?.isAboutEnd == true { problem = nil } }
+        didSet {
+            guard (endsOn ?? latestEnd) != (oldValue ?? latestEnd) else { return }
+            edited()
+            if problem?.isAboutEnd == true { problem = nil }
+        }
     }
 
     private(set) var isBusy = false
@@ -62,6 +81,8 @@ final class OrderReminderModel {
     private(set) var five: [OrderReminder] = []
 
     @ObservationIgnored private var lastTry: Endpoint?
+    /// Counts the changes sent, so a read that started before one is dropped.
+    @ObservationIgnored private var changes = 0
     @ObservationIgnored private var hasDay = false
     @ObservationIgnored private let api: APIClient
 
@@ -92,12 +113,13 @@ final class OrderReminderModel {
 
     func read() async {
         guard !isBusy else { return }
+        let before = changes
         let now = try? await StorefrontAPI.send(
             OrderReminderEndpoints.read(orderId: orderId),
             as: OrderReminderAnswer.self,
             api: api
         )
-        if let now, !isBusy { answer = now }
+        if let now, !isBusy, changes == before { answer = now }
     }
 
     // MARK: - Choosing
@@ -106,8 +128,9 @@ final class OrderReminderModel {
         if let reminder {
             every = reminder.everyDays
             weekday = reminder.weekday
-            endsOn = reminder.endsOn
         }
+        // Without one, the end starts as late as it may be again: an old one is often before the first date.
+        endsOn = reminder?.endsOn
         problem = nil
         ended = false
         five = []
@@ -130,6 +153,11 @@ final class OrderReminderModel {
         keeps ? reminder?.nextOn : shown?.offer?.firstOn[String(every)]?[String(weekday)]
     }
 
+    /// The earliest end the picker offers: the first date of this choice, also for a paused one.
+    var earliestEnd: String? {
+        firstDate ?? shown?.offer?.firstOn[String(every)]?[String(weekday)]
+    }
+
     var latestEnd: String {
         shown?.offer?.latestEnd ?? ""
     }
@@ -145,6 +173,11 @@ final class OrderReminderModel {
     }
 
     // MARK: - Changing
+
+    /// "Try again" sends what was asked before, so it goes once the choice is another.
+    private func edited() {
+        if problem?.canRetry == true { problem = nil }
+    }
 
     func remind() async {
         let choice = OrderReminderChoice(everyDays: every, weekday: weekday, endsOn: chosenEnd, version: answer?.version)
@@ -176,6 +209,7 @@ final class OrderReminderModel {
     private func act(_ endpoint: Endpoint) async {
         guard !isBusy else { return }
         isBusy = true
+        changes += 1
         problem = nil
         ended = false
         five = []
@@ -193,7 +227,7 @@ final class OrderReminderModel {
     }
 
     private func refused(_ failure: StorefrontFailure?) async {
-        guard let refusal = failure?.refusal, refusal.status < 500 else {
+        guard let refusal = failure?.refusal, refusal.status < 500, refusal.status != 408 else {
             problem = Problem(words: Self.again, canRetry: true)
             return
         }
@@ -206,10 +240,11 @@ final class OrderReminderModel {
         }
         // Changed somewhere else: show how it stands, and keep what was chosen.
         if let now = refusal.details?.reminderNow { answer = now }
-        problem = Problem(words: refusal.message ?? Self.again, isAboutEnd: refusal.code == "REMINDER_TERMS")
+        problem = Problem(words: refusal.message ?? Self.again, code: refusal.code)
         if refusal.code == "REMINDER_LIMIT" {
             let list = try? await StorefrontAPI.send(OrderReminderEndpoints.list, as: OrderReminderList.self, api: api)
-            five = list?.reminders ?? []
+            // Not if they have closed the choice meanwhile: the list never stands without its refusal.
+            if problem?.code == "REMINDER_LIMIT" { five = list?.reminders ?? [] }
         }
     }
 }
