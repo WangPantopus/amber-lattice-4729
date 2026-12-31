@@ -17,7 +17,6 @@ struct CrewDayBarrierSheet: View {
     @State private var camera: MapCameraPosition
     @State private var changed = false
     @State private var pressed = false
-    @State private var asksDelete = false
     /// Made here for a new one, so a second tap makes no second one.
     private let id: String
 
@@ -135,16 +134,15 @@ struct CrewDayBarrierSheet: View {
         await model.write("barrier", endpoint, done: "Saved.")
     }
 
-    @ViewBuilder private var deleting: some View {
-        if asksDelete {
-            CrewDayWords(text: "Delete this barrier?")
-            DestructiveButton(title: "Delete", isLoading: model.busy == "delete") {
-                await model.write("delete", CrewDayTeamEndpoints.delete(barrier: id, businessId: model.businessId), done: "Deleted.")
-            }
-            .accessibilityIdentifier("crewDay.barrier.deleteYes")
-        } else {
-            CrewDayQuietButton(title: "Delete this barrier", icon: .trash2) { asksDelete = true }
-                .accessibilityIdentifier("crewDay.barrier.delete")
+    private var deleting: some View {
+        CrewDayTeamDelete(
+            title: "Delete this barrier",
+            question: "Delete this barrier?",
+            yes: "Delete",
+            identifier: "crewDay.barrier",
+            isBusy: model.busy == "delete"
+        ) {
+            await model.write("delete", CrewDayTeamEndpoints.delete(barrier: id, businessId: model.businessId), done: "Deleted.")
         }
     }
 }

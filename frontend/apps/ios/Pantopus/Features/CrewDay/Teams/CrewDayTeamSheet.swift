@@ -13,7 +13,6 @@ struct CrewDayTeamSheet: View {
     let model: CrewDayTeamsModel
     @State private var draft: CrewDayTeamDraft
     @State private var pressed = false
-    @State private var asksDelete = false
     private let initial: CrewDayTeamDraft
 
     init(team: CrewDayTeamsDTO.Team?, page: CrewDayTeamsDTO, model: CrewDayTeamsModel) {
@@ -113,16 +112,15 @@ struct CrewDayTeamSheet: View {
         }
     }
 
-    @ViewBuilder private var deleting: some View {
-        if asksDelete {
-            CrewDayWords(text: "Delete this team? Homes that reserved keep their visits.")
-            DestructiveButton(title: "Delete the team", isLoading: model.busy == "delete") {
-                await model.write("delete", CrewDayTeamEndpoints.delete(team: draft.id, businessId: model.businessId), done: "Deleted.")
-            }
-            .accessibilityIdentifier("crewDay.team.deleteYes")
-        } else {
-            CrewDayQuietButton(title: "Delete this team", icon: .trash2) { asksDelete = true }
-                .accessibilityIdentifier("crewDay.team.delete")
+    private var deleting: some View {
+        CrewDayTeamDelete(
+            title: "Delete this team",
+            question: "Delete this team? Homes that reserved keep their visits.",
+            yes: "Delete the team",
+            identifier: "crewDay.team",
+            isBusy: model.busy == "delete"
+        ) {
+            await model.write("delete", CrewDayTeamEndpoints.delete(team: draft.id, businessId: model.businessId), done: "Deleted.")
         }
     }
 }

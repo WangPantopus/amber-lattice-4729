@@ -25,7 +25,6 @@ struct CrewDayEquipmentSheet: View {
     let model: CrewDayTeamsModel
     @State private var draft: Draft
     @State private var pressed = false
-    @State private var asksDelete = false
     /// Made here for a new one, so a second tap makes no second one.
     private let id: String
     private let initial: Draft
@@ -133,16 +132,15 @@ struct CrewDayEquipmentSheet: View {
         await model.write("equipment", endpoint, done: "Saved.")
     }
 
-    @ViewBuilder private var deleting: some View {
-        if asksDelete {
-            CrewDayWords(text: "Delete it? It comes off every team that has it.")
-            DestructiveButton(title: "Delete", isLoading: model.busy == "delete") {
-                await model.write("delete", CrewDayTeamEndpoints.delete(equipment: id, businessId: model.businessId), done: "Deleted.")
-            }
-            .accessibilityIdentifier("crewDay.equipment.deleteYes")
-        } else {
-            CrewDayQuietButton(title: "Delete this", icon: .trash2) { asksDelete = true }
-                .accessibilityIdentifier("crewDay.equipment.delete")
+    private var deleting: some View {
+        CrewDayTeamDelete(
+            title: "Delete this",
+            question: "Delete it? It comes off every team that has it.",
+            yes: "Delete",
+            identifier: "crewDay.equipment",
+            isBusy: model.busy == "delete"
+        ) {
+            await model.write("delete", CrewDayTeamEndpoints.delete(equipment: id, businessId: model.businessId), done: "Deleted.")
         }
     }
 }

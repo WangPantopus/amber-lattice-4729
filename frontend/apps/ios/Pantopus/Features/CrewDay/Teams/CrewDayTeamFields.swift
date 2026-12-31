@@ -158,3 +158,33 @@ struct CrewDayTeamAreaFields: View {
         return all.map { (value: $0, words: $0.isMultiple(of: 1000) ? "\($0 / 1000) km" : "\($0) meters") }
     }
 }
+
+/// Delete, asked once more where it was pressed. The question opens at the end of the sheet, behind the sheet's own
+/// bottom button, so it asks to be scrolled into view.
+struct CrewDayTeamDelete: View {
+    let title: String
+    let question: String
+    let yes: String
+    let identifier: String
+    let isBusy: Bool
+    let delete: @MainActor () async -> Void
+    @State private var asks = false
+    @Environment(\.crewDayShowAtTop) private var showAtTop
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            if asks {
+                CrewDayWords(text: question)
+                DestructiveButton(title: yes, isLoading: isBusy) { await delete() }
+                    .accessibilityIdentifier("\(identifier).deleteYes")
+            } else {
+                CrewDayQuietButton(title: title, icon: .trash2) { asks = true }
+                    .accessibilityIdentifier("\(identifier).delete")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .id("\(identifier).deleting")
+        // After the question has its place, or there is nothing further down to scroll to yet.
+        .onChange(of: asks) { Task { showAtTop("\(identifier).deleting") } }
+    }
+}
