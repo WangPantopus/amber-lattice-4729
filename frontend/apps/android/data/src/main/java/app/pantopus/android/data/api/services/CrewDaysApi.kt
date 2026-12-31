@@ -493,6 +493,9 @@ interface CrewDayCrewApi {
         @Query("day") dayId: String? = null,
         /** The day's own date, when [date] is to be its rain date. */
         @Query("rain_for") rainFor: String? = null,
+        /** The hours of the form, `10:00`, to be told about daylight and the team. */
+        @Query("start") start: String? = null,
+        @Query("end") end: String? = null,
     ): CrewDayJobsResponse
 
     /** Whether the discounts of a form are worth it to the crew. It keeps nothing. */

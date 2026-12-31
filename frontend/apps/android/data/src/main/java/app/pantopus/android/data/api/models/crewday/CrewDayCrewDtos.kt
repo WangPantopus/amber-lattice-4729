@@ -237,6 +237,22 @@ data class CrewDayJobsResponse(
     val jobs: List<CrewDayJobDto> = emptyList(),
     /** Null for a crew outside the pilot, and from an older server. */
     @Json(name = "pilot_day") val pilotDay: CrewDayPilotDayDto? = null,
+    /** Whether the asked hours are in daylight, and whether the saved day's people are free then; null: nothing to say. */
+    val daylight: CrewDayDaylightDto? = null,
+    val team: CrewDayTeamFreeDto? = null,
+)
+
+/** [text] comes ready; [fits] is null until hours were asked about. */
+@JsonClass(generateAdapter = true)
+data class CrewDayDaylightDto(
+    val text: String,
+    val fits: Boolean? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayTeamFreeDto(
+    val text: String,
+    val free: Boolean = true,
 )
 
 /** Whether a paid day can be on one date, and its hours, "10:00". A hint: the server decides when the day opens. */
