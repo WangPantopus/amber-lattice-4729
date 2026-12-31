@@ -169,6 +169,14 @@ struct CrewDayUnsure: Codable, Equatable {
         Self.underWay.contains(id)
     }
 
+    /// Those that wait for the bank's own page, with nothing sent yet. No page asks about one by itself, but the person may: the
+    /// bank's page may have gone with its window and never say how it ended.
+    @MainActor static var atBank: Set<UUID> = []
+
+    @MainActor var mayBeAsked: Bool {
+        !isUnderWay || Self.atBank.contains(id)
+    }
+
     // MARK: On this device
 
     private static let file = CrewDayNoteFile()

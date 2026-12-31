@@ -87,6 +87,8 @@ final class CrewDayVisitModel {
     }
 
     func show(_ visit: CrewDayVisitDTO) {
+        // Whatever kept it from being paid is over.
+        if visit.status == "paid", self.visit?.status != "paid" { problem = nil }
         phase = .loaded(visit)
         termsAreOld = false
         clearUnsure(visit)
