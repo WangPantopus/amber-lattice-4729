@@ -617,7 +617,13 @@ export interface AdminCrewDayList {
   duty?: AdminCrewDayDuty[] | null;
   tab: AdminCrewDayTab; counts: Record<Exclude<AdminCrewDayTab, 'payments'>, number> & { payments?: number }; items: (AdminCrewDayCard | AdminCrewDayVisit | AdminCrewDayRequest)[]; /** To whom a case may be handed. */ staff?: AdminCrewDayPerson[]; summary: Record<string, number>;
 }
-export interface AdminCrewDayDetail { duty?: AdminCrewDayDuty[] | null; /** For this day; null when they couldn't be read. */ gates?: AdminCrewDayGate[] | null; day: Omit<CrewDayOffer, never> & AdminCrewDayCard & { review_note: string | null; pilot: Record<string, number | string> }; money: CrewDayMoney; visits: AdminCrewDayVisit[]; staff?: AdminCrewDayPerson[] }
+/** A day's waiting line as it would be asked now, and everything staff did to it. No home and no crew reads of this. */
+export interface AdminCrewDayLine {
+  text: string;
+  homes: { booking_id: string; place: number; first: { by: string | null; at: string; note: string | null } | null }[];
+  record: { booking_id: string; on: boolean; by: string | null; at: string; note: string | null; asked: boolean }[];
+}
+export interface AdminCrewDayDetail { /** Null when it couldn't be read; left out by an older server. */ line?: AdminCrewDayLine | null; duty?: AdminCrewDayDuty[] | null; /** For this day; null when they couldn't be read. */ gates?: AdminCrewDayGate[] | null; day: Omit<CrewDayOffer, never> & AdminCrewDayCard & { review_note: string | null; pilot: Record<string, number | string> }; money: CrewDayMoney; visits: AdminCrewDayVisit[]; staff?: AdminCrewDayPerson[] }
 /** `find`: a case by its number, closed ones too. */
 export const adminList = (tab: AdminCrewDayTab, find?: string) => get<AdminCrewDayList>(admin, { tab, ...(find ? { find } : {}) });
 /** What Pantopus has at risk on paid routes. For staff alone. */
@@ -773,6 +779,8 @@ export const adminAddCost = (data: { request_id: string; kind: string; cents: nu
 export const adminExposure = () => get<AdminCrewDayExposure>(`${admin}/exposure`);
 export const adminExposureReview = (data: Record<string, string>) => post<AdminCrewDayExposure>(`${admin}/exposure/review`, data);
 export const adminDay = (dayId: string) => get<AdminCrewDayDetail>(`${admin}/${id(dayId)}`);
+/** `first`: put a home that is in line before the others, with why, or take that back. */
+export const adminLine = (visitId: string, first: boolean, note: string) => post<{ line: AdminCrewDayLine }>(`${admin}/visits/${id(visitId)}/line`, { first, note });
 /** `accept`, `decline` and `withdraw` count only from the person who was named. */
 export const adminDuty = (dayId: string, data: { action: 'name' | 'accept' | 'decline' | 'withdraw' | 'call_off'; date: string; role?: AdminCrewDayDutyRole; user_id?: string; note?: string }) => post<{ duty: AdminCrewDayDuty[] }>(`${admin}/${id(dayId)}/duty`, data);
 export const adminReview = (dayId: string, approve: boolean, note: string) => post<AdminCrewDayDetail>(`${admin}/${id(dayId)}/review`, { approve, note });
