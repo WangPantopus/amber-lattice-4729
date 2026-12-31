@@ -61,6 +61,8 @@ There is no switch: once merged and released it is available, and it does nothin
    a newcomer gets a price only when a spot is free beyond the line.
 12. **One charge, for the total agreed.** A hold is only ever taken for exactly the current total, by the card the page names.
    A charge that keeps failing for something other than the card is tried less often, and Pantopus is told.
+   Of two cards the one given last counts: a request for an earlier one that arrives late is refused, with the visit as it is
+   now, and nothing is asked, held or let go for it (`paymentYes.js`, take).
 13. **A saving is shown only** against the crew's own published catalog price for the same work, both totals as a home would pay
     them. The crew confirms once for each price that it is the same work and whether sales tax is in the catalog price, and is
     asked again when a price, its words, the work or the tax change. Tax that is added to the catalog price gives no comparison
@@ -87,6 +89,14 @@ There is no switch: once merged and released it is available, and it does nothin
     without a home, a day or a time, a change comes with the next group, and all of it only at 9 AM and 5 PM. Pantopus support
     reads each with its visit
     (`backend/services/crewDay/guestRating.js`).
+19. **An answer that got lost is never guessed.** Each tap that takes money carries a number of the app's own (`try_id`). The
+   same number is done once, however often it comes. "Check again" asks what became of that very number
+   (`POST /visits/:id/tries/:try_id/settle`), and one that never arrived is closed by the question. The button comes back only
+   when that tap is over and nothing else is being asked: not after a time, not from silence (`services/crewDay/tries.js`).
+   The bank's own page belongs to one card: its word comes with the code of the card the app has read, and is refused when
+   the visit has another card, attempt or sum by then, before a bank is asked.
+   "Held" and "paid" are only said of a tap's own bill, never of one that another card has. And a charge begins only on the
+   visit that was meant: its card, sum and bill, with no card, hold or charge begun since.
 
 ## What every app must do
 

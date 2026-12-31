@@ -7,6 +7,7 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
 const rules = require('./rules');
 const again = require('./again');
 const store = require('./store');
@@ -136,7 +137,12 @@ async function list(tab, { userId, find = null } = {}) {
       return asked.map((r) => ({ crews_told: told(r), crews_passed: passed(r), crews_started: started(r), id: r.id, title: r.title, city: r.city, state: r.state, months: r.request_months, note: r.request_note, status: r.status, created_at: r.created_at, next_update: next.get(String(r.id)) || null }));
     },
   };
-  return { duty: await require('./duty').list(), tab: chosen, counts: { waiting: waiting.length, problems: troubled.length, payments: new Set([...risky.map((one) => one.booking), ...unpaid, ...lost.map((one) => one.booking)].map((b) => String(b.id))).size, open: open.length, requests: asked.filter((r) => r.status === 'requested').length, done: done.length }, items: await items[chosen](), staff: reader.staff, summary: await pilot() };
+  // Season reminders nobody can say arrived (./season.js). They hold nothing else on this page back.
+  const seasons = await require('./season').notKnown().catch((err) => {
+    logger.warn('crewDay.seasons_unread', { error: err.message });
+    return { count: null, text: 'Season reminders that may not have arrived can\'t be read right now.', visits: [] };
+  });
+  return { duty: await require('./duty').list(), seasons_not_known: seasons, tab: chosen, counts: { waiting: waiting.length, problems: troubled.length, payments: new Set([...risky.map((one) => one.booking), ...unpaid, ...lost.map((one) => one.booking)].map((b) => String(b.id))).size, open: open.length, requests: asked.filter((r) => r.status === 'requested').length, done: done.length }, items: await items[chosen](), staff: reader.staff, summary: await pilot() };
 }
 
 /** What the pilot is judged by, over every day so far. */

@@ -224,6 +224,11 @@ async function dayConfirmed(day, booking) {
   await household(day, booking, { type: visit('confirmed'), title: `It's happening: ${day.title}`, body: `${await crewName(day)} confirmed the day at your ${m(booking.price_cents)} price. It stays the same if anyone else cancels.`, button: 'See your visit' });
 }
 async function holdFailed(day, booking) {
+  if (booking.hold_failure === again.CONFIRM) {
+    await household(day, booking, { type: visit('card_problem'), title: 'Please confirm your new card', button: 'Confirm your card',
+      body: `The earlier hold is gone, and nothing was charged. Confirm by ${by(booking.hold_fix_by, day)} that we hold ${m(booking.price_cents)} on ${cards.label(booking)} to keep your spot.` });
+    return;
+  }
   if (booking.hold_failure === again.LOST) {
     await household(day, booking, { type: visit('card_problem'), title: 'Please confirm your card again', button: 'Confirm your card',
       body: `We couldn't keep the hold of ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)}. Nothing was charged. Please confirm your card again by ${by(booking.hold_fix_by, day)} to keep your spot.` });
@@ -591,7 +596,7 @@ async function season(booking, { crew: by, day, stopToken }) {
   const name = by?.name || 'Your crew';
   const guest = !booking.household_user_id;
   const [body, button, link] = day ? [`${name} is back near you on ${rules.formatDay(day.service_date, { long: true })}. Check your price. Nothing is booked for you.`, 'Check my price', `/crew-day/${day.share_code}`]
-    : [`${name} has no Crew Day near you right now. ${guest ? '' : 'You can ask for one. '}Nothing is booked for you.`, guest ? 'How a Crew Day works' : 'Ask for a Crew Day', guest ? '/crew-day' : '/app/crew-days/ask'];
+    : [`${name} has no Crew Day near you with room for a new home right now. ${guest ? '' : 'You can ask for one. '}Nothing is booked for you.`, guest ? 'How a Crew Day works' : 'Ask for a Crew Day', guest ? '/crew-day' : '/app/crew-days/ask'];
   const letter = { subject: title, lead: body, fact: `${rules.SERVICES[booking.day.service]?.label || 'Crew Day'}, last done ${rules.formatDay(booking.service_date, { long: true })}`, button, link, why: 'You asked us to remind you.',
     stop: { label: 'Stop reminders', path: `/crew-day/visit/stop/${stopToken}`, post: `/api/crew-days/hear-again/stop/${stopToken}` } };
   // Only a clear yes counts: what the queue answers for a letter that failed is none.

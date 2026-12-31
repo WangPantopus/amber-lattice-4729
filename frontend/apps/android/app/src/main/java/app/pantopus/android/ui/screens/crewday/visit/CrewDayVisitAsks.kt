@@ -63,6 +63,7 @@ internal fun Asks(
     busy: String?,
     viewModel: CrewDayVisitViewModel,
     onPhoto: () -> Unit,
+    onCard: () -> Unit,
 ) {
     val otherCard by viewModel.askCard.collectAsStateWithLifecycle()
     visit.asks.forEach { ask ->
@@ -71,13 +72,14 @@ internal fun Asks(
             // The card's sentence stands beside the yes that holds it.
             if (ask.actions.any { it.key == "yes" }) {
                 ask.card?.let { Text(it.text, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
-                if (otherCard || ask.needsCard) {
+                if (visit.takesCard && (otherCard || ask.needsCard)) {
                     CrewDayButton(
                         "Use another card",
-                        { viewModel.useCard(null, "Use this card") },
+                        onCard,
                         Modifier.testTag("crewDay.ask.card"),
                         CrewDayButtonStyle.Secondary,
                         busy = busy == CrewDayVisitViewModel.CARD,
+                        enabled = busy == null || busy == CrewDayVisitViewModel.CARD,
                     )
                 }
             }
