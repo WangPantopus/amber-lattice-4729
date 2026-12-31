@@ -961,7 +961,8 @@ extension PostGigV1ViewModel {
             timeWindowEnd: window.map { DealTimes.iso($0.start.addingTimeInterval($0.length)) },
             quietEditVersion: quietEditVersion,
             clearDeadline: loadedForm?.deadline != nil && closes == nil,
-            clearDuration: loadedForm?.estimatedDuration.isEmpty == false && form.estimatedDuration.isEmpty
+            clearDuration: loadedForm?.estimatedDuration.isEmpty == false &&
+                form.estimatedDuration.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         )
     }
 
@@ -973,7 +974,10 @@ extension PostGigV1ViewModel {
         if form.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             errors.append(.init(field: .title, message: "Title is required."))
         }
-        if form.description.trimmingCharacters(in: .whitespacesAndNewlines).count < PostGigV1SampleData.descriptionMinLength {
+        // An older description may be shorter than this editor accepts. An unchanged one stays on the server.
+        let keepsDescription = insightEdit != nil && loadedForm?.description == form.description
+        if !keepsDescription,
+           form.description.trimmingCharacters(in: .whitespacesAndNewlines).count < PostGigV1SampleData.descriptionMinLength {
             errors.append(.init(
                 field: .description,
                 message: "Description must be at least \(PostGigV1SampleData.descriptionMinLength) characters."
