@@ -72,17 +72,31 @@ final class ListingTradesModel {
         trades.first { $0.status == "accepted" }
     }
 
-    /// The one the item's page shows: an agreed one, then an offer waiting for my answer, then my own.
+    /// The one the item's page shows: an agreed one, the one this item was sold with, an offer waiting for my answer, my
+    /// own, then the newest that says something, or an earlier one that still waits for my review.
     var cardTrade: ListingTradeDTO? {
         if let accepted { return accepted }
+        if let sold = tradeThatSold { return sold }
         if let theirs = trades.first(where: { $0.status == "proposed" && !$0.isMine && $0.targetListing.id == listingId }) {
             return theirs
         }
         if let mine = trades.first(where: { $0.status == "proposed" && $0.isMine }) { return mine }
-        guard let last = trades.first else { return nil }
-        let mineToHear = last.isMine && (last.status == "declined" || (last.status == "cancelled" && last.ended == "no_answer"))
-        let calledOff = last.status == "cancelled" && last.ended == "called_off"
-        return mineToHear || calledOff || last.status == "completed" ? last : nil
+        if let last = trades.first, saysSomething(last) { return last }
+        return trades.first { $0.allows("review") }
+    }
+
+    /// The finished trade this item was marked sold in.
+    private var tradeThatSold: ListingTradeDTO? {
+        trades.first { trade in
+            trade.status == "completed"
+                && TradeWords.everything(trade).first { $0.id == listingId }?.isSoldByTrade == true
+        }
+    }
+
+    private func saysSomething(_ trade: ListingTradeDTO) -> Bool {
+        if trade.status == "completed" { return true }
+        if trade.status == "cancelled", trade.ended == "called_off" { return true }
+        return trade.isMine && (trade.status == "declined" || (trade.status == "cancelled" && trade.ended == "no_answer"))
     }
 
     // MARK: - Answers
