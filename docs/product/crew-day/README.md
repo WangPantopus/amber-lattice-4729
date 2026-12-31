@@ -52,6 +52,9 @@ There is no switch: once merged and released it is available, and it does nothin
    goes ahead, nothing takes that back.
 7. **Rain, a locked gate or a missed visit** is an offer of new dates to each home, answered one by one. Silence at the
    deadline releases that spot, free.
+   Where a home asked for another day itself, the crew's time goes to as many as fit, also when two say yes in the same moment:
+   a visit first writes that it is on its way there, then looks, and no bank is asked before the time is its own. Whoever comes
+   second keeps its visit and its hold. A look that broke off holds nobody up for longer than a minute (`backend/services/crewDay/sameTime.js`).
 8. **A problem pauses that home alone**, the charge or (after it) the crew's payout. Pantopus support owns it and answers by
    5 PM the next business day.
 9. **Privacy.** The invitation shows the offer, and a count only on a group-minimum day whose crew chose to show it. A home's
