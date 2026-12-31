@@ -141,9 +141,9 @@ private fun Who(
     onChange: (CrewTeamDraft) -> Unit,
 ) {
     CrewSheetHeading("Who is on it")
-    // Somebody who left is still on the team until they are taken off.
+    // Somebody who left is still on the team until they are taken off; the server names them so.
     val gone = page.teams.firstOrNull { it.id == draft.id }?.people.orEmpty().filter { it.left }
-    (page.people.map { it.id to it.name } + gone.map { it.id to "${it.name} (no longer in the business)" }).forEach { (id, name) ->
+    (page.people + gone).map { it.id to it.name }.forEach { (id, name) ->
         val on = id in draft.people
         CrewDayChoice(on, { onChange(draft.copy(people = if (on) draft.people - id else draft.people + id)) }, name, multiple = true)
     }

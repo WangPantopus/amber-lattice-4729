@@ -207,7 +207,7 @@ private fun TeamCard(
 ) {
     CrewDayCard(title = team.name, modifier = Modifier.testTag("crewDay.team")) {
         Text(
-            team.people.joinToString { if (it.left) "${it.name} (no longer in the business)" else it.name }.ifEmpty { "Nobody yet" },
+            team.people.joinToString { it.name }.ifEmpty { "Nobody yet" },
             style = PantopusTextStyle.body,
             color = PantopusColors.appText,
         )

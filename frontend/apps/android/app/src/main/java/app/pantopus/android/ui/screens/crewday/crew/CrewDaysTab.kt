@@ -93,13 +93,12 @@ class CrewDaysTabViewModel
             if (askedForTeams && _teamNames.value == null) return
             askedForTeams = true
             viewModelScope.launch {
-                val page = (teams.teams(businessId) as? NetworkResult.Success)?.data
-                // No answer: what was read before stands.
-                if (page == null) {
-                    askedForTeams = _teamNames.value != null
-                    return@launch
+                when (val result = teams.teams(businessId)) {
+                    is NetworkResult.Success -> _teamNames.value = result.data.takeIf { it.on }?.teams?.associate { it.id to it.name }
+                    // Refused (a 404 from an older server): no teams here. No answer: what was read before stands, asked again.
+                    is NetworkResult.Failure ->
+                        if (result.error.code in REFUSALS) _teamNames.value = null else askedForTeams = _teamNames.value != null
                 }
-                _teamNames.value = page.takeIf { it.on }?.teams?.associate { it.id to it.name }
             }
         }
 

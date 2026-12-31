@@ -92,7 +92,6 @@ import retrofit2.http.PUT
 import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
-import retrofit2.http.QueryMap
 
 /** The count of openings, for the crew: sent without the account or this phone's id, since it is nothing about who. */
 interface CrewDayOpenedApi {
@@ -498,7 +497,7 @@ interface CrewDayCrewApi {
         @Query("start") start: String? = null,
         @Query("end") end: String? = null,
         /** The team being planned: `team_id`, `equipment_ids`, `service`, `latitude`, `longitude`, `radius_m`. */
-        @QueryMap team: Map<String, String> = emptyMap(),
+        @retrofit2.http.QueryMap team: Map<String, String> = emptyMap(),
     ): CrewDayJobsResponse
 
     /** Whether the discounts of a form are worth it to the crew. It keeps nothing. */

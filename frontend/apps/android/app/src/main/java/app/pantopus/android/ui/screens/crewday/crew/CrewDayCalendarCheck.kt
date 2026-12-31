@@ -82,9 +82,11 @@ class CrewDayCalendarViewModel
             if (askedForTeams) return
             askedForTeams = true
             viewModelScope.launch {
-                val page = (crews.teams(businessId) as? NetworkResult.Success)?.data
-                if (page == null) askedForTeams = false
-                _teams.value = page?.takeIf { it.on && it.teams.size > 1 }?.teams.orEmpty()
+                when (val result = crews.teams(businessId)) {
+                    is NetworkResult.Success -> _teams.value = result.data.takeIf { it.on && it.teams.size > 1 }?.teams.orEmpty()
+                    // Refused (a 404 from an older server): no teams here. No answer: asked again.
+                    is NetworkResult.Failure -> askedForTeams = result.error.code in REFUSALS
+                }
             }
         }
 
