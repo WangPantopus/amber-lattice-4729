@@ -16,7 +16,7 @@ export function Picture({ thing, size = 48 }: { thing: { media_url?: string | nu
     : <span aria-hidden className="flex shrink-0 items-center justify-center rounded-lg bg-app-surface-sunken" style={{ width: size, height: size }}><Package className="h-5 w-5 text-app-text-muted" /></span>;
 }
 
-function Thing({ thing, theirs, done }: { thing: listings.TradeThing; /** It is the other person's: they can be asked about it from its own page. */ theirs: boolean; /** The trade is finished. */ done?: boolean }) {
+function Thing({ thing, theirs, done, own }: { thing: listings.TradeThing; /** It is the other person's: they can be asked about it from its own page. */ theirs: boolean; /** The trade is finished. */ done?: boolean; /** Mine, and its own page opens: it can be put back on sale there. */ own?: boolean }) {
   const body = (
     <>
       <Picture thing={thing} />
@@ -26,7 +26,7 @@ function Thing({ thing, theirs, done }: { thing: listings.TradeThing; /** It is 
       </span>
     </>
   );
-  return theirs && thing.title && !done
+  return (own || (theirs && !done)) && thing.title
     ? <Link href={`/app/marketplace/${encodeURIComponent(thing.id)}`} className={`flex items-center gap-3 rounded-lg py-1.5 hover:bg-app-hover ${FOCUS}`}>{body}<ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-app-text-muted" /></Link>
     : <div className="flex items-center gap-3 py-1.5">{body}</div>;
 }
@@ -43,14 +43,14 @@ function Money({ dollars, line }: { dollars: number; line: string }) {
   );
 }
 
-export default function TradeSides({ trade, done }: { trade: listings.ListingTrade; /** Finished: what each gave and got. */ done?: boolean }) {
+export default function TradeSides({ trade, done, onPage }: { trade: listings.ListingTrade; /** Finished: what each gave and got. */ done?: boolean; /** Ended by itself: my own things open their pages, but for the one this page is about. */ onPage?: string }) {
   const first = firstOf(trade);
   const cash = trade.cash_supplement;
   const settled = 'Settled between you two';
   return (
     <div data-testid="trade.sides">
       <Caption>{done ? 'You gave' : 'You give'}</Caption>
-      {mineOf(trade).map((thing) => <Thing key={thing.id} thing={thing} theirs={false} done={done} />)}
+      {mineOf(trade).map((thing) => <Thing key={thing.id} thing={thing} theirs={false} done={done} own={!!onPage && thing.id !== onPage} />)}
       {trade.side === 'proposer' && cash > 0 ? <Money dollars={cash} line={done ? settled : `You give it to ${first} when you meet. It doesn’t go through Pantopus.`} /> : null}
       <div aria-hidden className="my-1 flex items-center gap-2 text-app-text-muted"><span className="h-px flex-1 bg-app-border" /><ArrowRightLeft className="h-4 w-4" /><span className="h-px flex-1 bg-app-border" /></div>
       <Caption>{done ? 'You got' : 'You get'}</Caption>

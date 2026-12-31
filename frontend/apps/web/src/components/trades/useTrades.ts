@@ -62,6 +62,10 @@ export function useTradeActions(onChanged?: () => void) {
   return {
     busy,
     answer,
+    /** After a trade that ended by itself: nothing was swapped, so my own item goes on sale again. */
+    putBack: async (trade: listings.ListingTrade, listingId: string) => {
+      if (await confirmStore.open({ title: 'Put it back on sale?', confirmLabel: 'Put it back on sale', cancelLabel: 'Not now' })) await run(trade, () => listings.updateListingStatus(listingId, 'active'), 'It’s on sale again.');
+    },
     /** Calling off without the question, for a sheet that has just asked it. */
     callOffNow: (trade: listings.ListingTrade) => run(trade, () => listings.cancelTrade(trade.id), 'Called off. It’s on sale again.'),
     accept: (trade: listings.ListingTrade) => run(trade, () => listings.respondToTrade(trade.id, 'accept')),

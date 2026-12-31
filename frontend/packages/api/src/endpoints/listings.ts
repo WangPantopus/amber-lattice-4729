@@ -596,7 +596,10 @@ export interface ListingTrade {
   expires_at: string | null;
   responded_at: string | null;
   completed_at: string | null;
-  swap: { said_by_me: boolean; said_by_them: boolean; said_at: string | null } | null;
+  /** Only with `completed`: both said that they swapped, or only one did and 7 days passed. */
+  finished?: 'confirmed' | 'no_answer' | null;
+  /** `ends_at`: when it ends as swapped if the other one doesn't answer. */
+  swap: { said_by_me: boolean; said_by_them: boolean; said_at: string | null; ends_at?: string | null } | null;
   reviewed_by_me: boolean;
   can: TradeCan[];
 }

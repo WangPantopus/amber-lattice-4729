@@ -19,6 +19,6 @@ export const everythingIn = (trade: Trade) => [trade.target_listing, ...trade.of
 export const priceLine = (thing: Thing) => (!thing.title ? 'Not available any more' : thing.is_free ? 'Free' : thing.price ? `Asking ${cashOf(thing.price)}` : '');
 export const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 
-/** Finished without both of them saying so: it ends by itself after 7 days, and nobody reviews anybody. */
-export const endedAlone = (trade: Trade) => trade.status === 'completed' && !(trade.swap?.said_by_me && trade.swap.said_by_them);
-export const ENDED_ALONE = 'It ended after 7 days without both of you saying that you swapped, so there are no reviews.';
+/** Finished because nobody answered the one who said "swapped" within 7 days: no reviews, and each can sell their own again. */
+export const endedAlone = (trade: Trade) => trade.status === 'completed' && trade.finished === 'no_answer';
+export const ENDED_ALONE = 'Only one of you said that you swapped, and 7 days passed without an answer, so it counts as swapped. Nobody can leave a review.';
