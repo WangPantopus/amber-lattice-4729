@@ -27,9 +27,9 @@ function lastTime(timezone, now = Date.now()) {
 }
 const before = (iso, at) => Boolean(iso) && Date.parse(iso) <= at;
 
-/** How many homes had reserved at that time, also those that left since. */
-function reservedAt(rows, at) {
-  return rows.filter((b) => before(b.quote_accepted_at || b.consent_at, at) && (rules.COMMITTED.includes(b.status) || rules.doneFree(b) || (b.status === 'cancelled' && b.cancelled_at && !before(b.cancelled_at, at)))).length;
+/** How many homes had reserved at that time, also those that left or moved to another date since. */
+function reservedAt(rows, at, day) {
+  return rows.filter((b) => before(b.quote_accepted_at || b.consent_at, at) && (rules.COMMITTED.includes(b.status) || rules.doneFree(b) || (b.status === 'cancelled' && b.cancelled_at && !before(b.cancelled_at, at))) && !require('./moved').goneBy(b, day, at)).length;
 }
 /** Whether everybody may know that it goes ahead. A crew that said so by itself says nothing about homes; a minimum that was reached does. */
 const goesAhead = (day, at) => Boolean(day.confirmed_at) && (day.confirmed_by !== 'minimum' || before(day.confirmed_at, at));
@@ -39,7 +39,7 @@ const LABELS = { gathering: 'Gathering interest', almost: 'Almost ready', ready:
 function standing(day, rows, now = Date.now()) {
   const at = lastTime(day.timezone, now);
   if (goesAhead(day, at)) return { key: 'open', label: LABELS.open, text: 'This day goes ahead.' };
-  const homes = reservedAt(rows, at);
+  const homes = reservedAt(rows, at, day);
   const needs = day.min_homes || 0;
   const key = homes >= needs ? 'ready' : homes >= NEIGHBORS && homes * 2 >= needs ? 'almost' : 'gathering';
   return { key, label: LABELS[key], text: key === 'ready' ? `Enough homes so far. It's decided by ${rules.formatDeadline(day.decide_by, day.timezone)}.` : `Goes ahead with ${needs} homes.` };
@@ -49,6 +49,6 @@ function forNew(day, rows, now = Date.now()) {
   const none = pilot.takesNone(day) ? pilot.TAKES_NONE : pilot.binds(day) && !pilot.dutyStands(day, day.service_date) ? pilot.dutyText('guest', day.service_date) : null;
   return none ? { key: 'closed', label: 'Not taking new homes', text: none } : standing(day, rows, now);
 }
-const isFull = (day, rows, now = Date.now()) => Boolean(day.pilot?.places?.none) || reservedAt(rows, lastTime(day.timezone, now)) >= day.capacity;
+const isFull = (day, rows, now = Date.now()) => Boolean(day.pilot?.places?.none) || reservedAt(rows, lastTime(day.timezone, now), day) >= day.capacity;
 
 module.exports = { lastTime, before, reservedAt, goesAhead, standing, forNew, isFull, NEIGHBORS };

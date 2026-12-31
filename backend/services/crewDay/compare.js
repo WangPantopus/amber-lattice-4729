@@ -83,7 +83,7 @@ async function withUsualPrices(businessUserId, options, day = null, rows = []) {
   let whole = true;
   const items = await known(ids).catch(async (err) => { logger.warn('crewDay.compare_unread', { businessUserId, what: 'write', error: err.message }); whole = false; return itemsOf(ids); });
   const history = day && worthIt.historyOnce({ ...day, business_user_id: businessUserId });
-  const reserved = rows.filter((b) => rules.COMMITTED.includes(b.status)).length;
+  const reserved = rows.filter((b) => rules.COMMITTED.includes(b.status) && !require('./moved').away(b, day)).length;
   const now = new Date().toISOString();
   const out = [];
   for (const [i, { usual_price_cents: _old, same_work: said, was, ...option }] of options.entries()) {

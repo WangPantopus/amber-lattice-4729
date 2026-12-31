@@ -530,8 +530,9 @@ async function edit(dayId, userId, body = {}) {
     const committed = rows.filter((b) => rules.COMMITTED.includes(b.status));
     const form = parseForm(body, day, { checkTiming: !['open', 'in_progress'].includes(day.status) });
     if (asked.includes('capacity') && ['open', 'in_progress'].includes(day.status)) require('./trials').mustKeep(day, form.capacity);
-    if (form.capacity < committed.length) {
-      throw new CrewDayError(409, 'CAPACITY_BELOW_BOOKED', `${committed.length} homes have reserved, so the day needs room for at least ${committed.length}.`);
+    const there = committed.filter((b) => require('./moved').holds(b, day)).length;
+    if (form.capacity < there) {
+      throw new CrewDayError(409, 'CAPACITY_BELOW_BOOKED', `${there} homes have reserved, so the day needs room for at least ${there}.`);
     }
     // A home still asking for something the list drops would have nothing left to price.
     const kept = new Set([...form.price_options, ...form.add_ons].map((o) => o.id));
