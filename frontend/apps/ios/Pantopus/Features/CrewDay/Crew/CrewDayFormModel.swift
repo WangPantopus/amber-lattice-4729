@@ -62,6 +62,8 @@ final class CrewDayFormModel {
         var decideBy: Date?
         var isDiscoverable = false
         var replyHours = 24
+        /// How long an offer to a shared street stands; nil until the crew picks something else than usual.
+        var offerDays: Int?
         var tax = ""
         /// Minutes for one trip, as typed: driving there and back, and setting up. Nobody has to say them.
         var drive = ""
@@ -353,7 +355,8 @@ final class CrewDayFormModel {
             }
             if let offered {
                 let note = draft.note.trimmingCharacters(in: .whitespacesAndNewlines)
-                let body = CrewDayOfferBody(businessId: businessId, fields: fields, note: note.isEmpty ? nil : note)
+                var body = CrewDayOfferBody(businessId: businessId, fields: fields, note: note.isEmpty ? nil : note)
+                if pool != nil { body.days = offerDays }
                 let answer: CrewDayProposalAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.offer(toRequest: offered, body))
                 changed()
                 return answer.offer.id

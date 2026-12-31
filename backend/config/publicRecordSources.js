@@ -28,6 +28,8 @@
  */
 
 const LAUNCH_STATES = ['WA', 'OR'];
+// A registry this many days past its due date is treated as stopped by the loader.
+const STOPPED_AFTER_DAYS = 3;
 
 // The licence labels as each page shows them, so the manifest says exactly what was read.
 const PDDL = 'Open Data Commons Public Domain Dedication and License (PDDL) 1.0';
@@ -2998,6 +3000,7 @@ module.exports = {
   SKIPPED,
   LEGAL_CHECK,
   LAUNCH_STATES,
+  STOPPED_AFTER_DAYS,
   PIN_SIGN_OFF,
   getSource,
   refusal,

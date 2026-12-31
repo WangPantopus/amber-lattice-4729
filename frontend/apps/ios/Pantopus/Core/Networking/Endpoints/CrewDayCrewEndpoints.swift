@@ -21,6 +21,16 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .get, path: "\(base)/business/\(businessId)")
     }
 
+    /// `GET /business/:businessId/my-stops`: this worker's own stops, opaque. 404 with `NOT_ON_TEAM` once they aren't on the team.
+    static func myStops(businessId: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/business/\(businessId)/my-stops")
+    }
+
+    /// `GET /my-stops/:id`: may a kept report go? Any date, no business, no trace.
+    static func mayReport(home id: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/my-stops/\(id)")
+    }
+
     /// `GET /business/:businessId/jobs?date=`: its other jobs on a date, and what the first paid days take then. `day` is the day
     /// being edited, which doesn't stand in its own way; `rainFor` the visit's date, where the one asked about is its rain date.
     static func jobs(businessId: String, date: String, day: String? = nil, rainFor: String? = nil) -> Endpoint {

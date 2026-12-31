@@ -39,6 +39,10 @@ struct CrewDayCardSheet: View {
             onClose: model.close
         ) {
             CrewDayProblemNote(text: model.card.problem)
+            if let card = terms.cardNow {
+                CrewDayQuietLine(icon: .creditCard, text: "This visit now uses \(card).")
+                    .accessibilityIdentifier("crewDay.card.now")
+            }
             if terms.isShut {
                 EmptyView()
             } else if terms.isOld {

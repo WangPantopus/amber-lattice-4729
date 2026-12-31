@@ -63,8 +63,10 @@ internal fun FinishedWork(
     onStep: (String) -> Unit,
     onPay: (CrewDayPayDto) -> Unit,
     report: @Composable () -> Unit,
+    /** It isn't known whether the last tap paid: where the visit stood before it, and "Use another card to pay", would mislead. */
+    payUnknown: Boolean,
 ) {
-    CrewDayStateCard(visit.state.tone, visit.state.title, visit.state.body, deadline = visit.state.deadlineLine)
+    if (!payUnknown) CrewDayStateCard(visit.state.tone, visit.state.title, visit.state.body, deadline = visit.state.deadlineLine)
     CrewDayProblem(problem)
     visit.payBeside(CrewDayVisitViewModel.PAY)?.let { pay ->
         CrewDayCard {
