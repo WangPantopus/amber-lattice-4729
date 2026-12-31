@@ -132,9 +132,10 @@ class CrewDayBoardViewModel
 
         fun setTeam(userIds: List<String>) = act(TEAM, { "Saved." }) { repository.setTeam(dayId, userIds) }
 
-        fun loadTeam() {
+        /** [asked]: the sheet asked for the people; the page reads them quietly, only to say who works the route. */
+        fun loadTeam(asked: Boolean = true) {
             if (_team.value != null) return
-            clearProblem()
+            if (asked) clearProblem()
             viewModelScope.launch {
                 when (val result = teams.members(businessId)) {
                     is NetworkResult.Success ->
@@ -147,7 +148,7 @@ class CrewDayBoardViewModel
                                 },
                             )
                     // Still unread, not empty: the sheet offers to try again, and nothing can be saved from it.
-                    is NetworkResult.Failure -> say(result.error.crewDayMessage)
+                    is NetworkResult.Failure -> if (asked) say(result.error.crewDayMessage)
                 }
             }
         }
