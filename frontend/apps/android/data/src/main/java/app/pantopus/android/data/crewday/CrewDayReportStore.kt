@@ -1,6 +1,7 @@
 package app.pantopus.android.data.crewday
 
 import android.content.Context
+import app.pantopus.android.data.api.models.crewday.CrewDayProofKeyDto
 import app.pantopus.android.data.storage.ChatFileCipher
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
@@ -26,6 +27,8 @@ data class CrewDayReportPhoto(
     val id: String,
     val takenAt: Long,
     val path: String? = null,
+    /** What it shows, where the work asks for named photos. */
+    val key: String? = null,
 )
 
 /** The end of a day as the server said it; without its word that of the day of [then], where this phone is. */
@@ -80,7 +83,19 @@ data class CrewDayReport(
     val byCodes: Boolean = false,
     /** What was copied from the agreement is gone: its lines have a number, and the ticks are still the worker's. */
     val bare: Boolean = false,
+    /** The photos this work needs one of each, and why one of them is missing, as the worker wrote it. */
+    val proofNeeded: List<CrewDayProofKeyDto> = emptyList(),
+    val proofNote: String = "",
 ) {
+    /** The first of the needed photos that isn't there. */
+    val unshown: CrewDayProofKeyDto? get() = proofNeeded.firstOrNull { needed -> photos.none { it.key == needed.key } }
+
+    /** The photos that are up, by what they show; null where the work asks for no named ones. */
+    fun proof(): Map<String, List<String>>? =
+        proofNeeded.takeIf { it.isNotEmpty() }?.let {
+            photos.filter { it.key != null && it.path != null }.groupBy({ it.key.orEmpty() }, { it.path.orEmpty() })
+        }
+
     val isEmpty: Boolean get() = photos.isEmpty() && ticked.isEmpty() && note.isBlank()
 
     fun end(): Instant = dayEnd(until, begunAt)

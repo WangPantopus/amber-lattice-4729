@@ -73,6 +73,7 @@ class CrewDayReportViewModel
         network: NetworkMonitor,
         kept: SavedStateHandle,
     ) : ViewModel() {
+        private val saved = kept
         private val homeId: String = kept.get<String>(CrewDayHomeViewModel.HOME_ID_KEY).orEmpty()
         private val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
         val online: StateFlow<Boolean> = network.isOnline
@@ -151,6 +152,13 @@ class CrewDayReportViewModel
 
         fun removePhoto(id: String) = reports.edit(homeId) { it.copy(photos = it.photos.filterNot { p -> p.id == id }) }
 
+        fun writeProofNote(note: String) = reports.edit(homeId) { it.copy(proofNote = note.take(PROOF_NOTE_MAX)) }
+
+        /** What the photos being taken or picked show; kept while the camera is in front. */
+        fun showing(key: String?) {
+            saved[SHOWING_KEY] = key
+        }
+
         /** Keeps what was picked, or the camera's own [original], which is deleted once it is read. */
         fun addPhotos(
             context: Context,
@@ -166,7 +174,9 @@ class CrewDayReportViewModel
         /** They were looked at: now they join the report, and go up with it. */
         fun useChecked() =
             check.use { file ->
-                if (!reports.addPhoto(homeId, withContext(Dispatchers.IO) { file.readBytes() })) _problem.value = FULL
+                if (!reports.addPhoto(homeId, withContext(Dispatchers.IO) { file.readBytes() }, saved.get<String>(SHOWING_KEY))) {
+                    _problem.value = FULL
+                }
                 file.delete()
             }
 
@@ -201,6 +211,8 @@ class CrewDayReportViewModel
 
         companion object {
             const val MAX_PHOTOS = 8
+            private const val PROOF_NOTE_MAX = 300
+            private const val SHOWING_KEY = "crewDay.report.showing"
             private const val REPORTED = "reported"
             private const val FULL = "This phone couldn't save it. Free up some space, then try again."
         }

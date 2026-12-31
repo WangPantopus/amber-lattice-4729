@@ -213,8 +213,27 @@ data class CrewDayForm(
         )
     }
 
-    private fun optionJson(option: CrewDayOptionDto): JSONObject =
+    /** A package says only its price and minutes; `other` says what the crew can do. */
+    private fun packageJson(option: CrewDayOptionDto): JSONObject =
         JSONObject()
+            .put("package", option.pack)
+            .also { json ->
+                option.id?.let { json.put("id", it) }
+                if (option.pack == OTHER_PACKAGE) {
+                    json
+                        .put("between", option.between ?: JSONObject.NULL)
+                        .put("can", JSONObject(option.can.orEmpty()))
+                        .put("covered", option.covered == true)
+                } else {
+                    json
+                        .put("price_cents", option.priceCents ?: JSONObject.NULL)
+                        .put("work_minutes", option.workMinutes ?: JSONObject.NULL)
+                }
+            }
+
+    private fun optionJson(option: CrewDayOptionDto): JSONObject {
+        if (option.pack != null) return packageJson(option)
+        return JSONObject()
             .put("label", option.label.trim())
             .put("needs_look", option.needsLook)
             .put("price_cents", option.priceCents.takeUnless { option.needsLook } ?: JSONObject.NULL)
@@ -225,6 +244,7 @@ data class CrewDayForm(
                 // A price of a new day has no trip at the server yet.
                 if (option.tripSaid || (option.id == null && option.trip != null)) json.put("trip", tripJson(option.trip))
             }
+    }
 
     private fun sameWorkJson(said: CrewDaySameWork): JSONObject =
         JSONObject().put("price_cents", said.priceCents).put("tax", said.tax ?: JSONObject.NULL)
@@ -240,6 +260,8 @@ data class CrewDayForm(
     fun worth(): JSONObject = copy(priceOptions = priceOptions.filter { it.compared }).json(COUNTED)
 
     companion object {
+        const val OTHER_PACKAGE = "other"
+
         private val KEPT =
             listOf(
                 "price_options", "add_ons", "included", "excluded", "outside_only", "prep_note", "tax_rate_bp", "capacity", "radius_m",

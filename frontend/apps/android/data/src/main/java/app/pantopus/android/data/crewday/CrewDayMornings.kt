@@ -4,6 +4,7 @@ import android.content.Context
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOnDayDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPhoneDto
+import app.pantopus.android.data.api.models.crewday.CrewDayProofKeyDto
 import app.pantopus.android.data.storage.ChatFileCipher
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
@@ -55,6 +56,8 @@ data class CrewDayMorningHome(
     val opened: Boolean = true,
     /** The server's own time by which nothing of it is on the phone; null from a server that names none. */
     val goneAt: String? = null,
+    /** The photos a report of it needs one of each. */
+    val proofNeeded: List<CrewDayProofKeyDto> = emptyList(),
 ) {
     fun isOpen(now: Instant): Boolean = !now.isBefore(instant(onDay.from) ?: Instant.MAX) && !isGone(now)
 
@@ -88,6 +91,7 @@ data class CrewDayMorningHome(
                 more = more,
                 opened = opened,
                 goneAt = goneAt,
+                proofNeeded = proofNeeded,
             )
         } else {
             this
@@ -97,7 +101,7 @@ data class CrewDayMorningHome(
     fun ends(): List<Instant> = listOfNotNull(instant(onDay.until), end())
 
     /** As much of the home as a stop or a report begins with. */
-    fun home() = CrewDayHomeDto(id = homeId, label = label, details = details, managerPhone = manager)
+    fun home() = CrewDayHomeDto(id = homeId, label = label, details = details, managerPhone = manager, proofNeeded = proofNeeded)
 
     private fun end(): Instant? = goneAt?.let(::instant) ?: instant(onDay.until)?.plus(LATE)
 
