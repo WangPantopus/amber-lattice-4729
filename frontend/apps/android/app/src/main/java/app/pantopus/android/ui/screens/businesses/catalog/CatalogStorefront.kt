@@ -61,7 +61,8 @@ internal fun CatalogStorefrontHead(actions: CatalogStorefrontActions) {
                     if (lost) {
                         "It stopped letting us in, so your items aren't kept in step."
                     } else {
-                        listOfNotNull(
+                        // Its place is closed: nothing of it is sold, which is what the shop has to know first.
+                        provider.place?.problem ?: listOfNotNull(
                             provider.syncedItemsCount?.let { if (it == 1) "1 item" else "$it items" },
                             if (provider.lastSyncStatus == "syncing") {
                                 "syncing now"
@@ -72,7 +73,7 @@ internal fun CatalogStorefrontHead(actions: CatalogStorefrontActions) {
                             },
                         ).joinToString(" · ").ifEmpty { "Keeps your items in step" }
                     },
-                icon = if (lost) PantopusIcon.AlertTriangle else PantopusIcon.Zap,
+                icon = if (lost || provider.place?.problem != null) PantopusIcon.AlertTriangle else PantopusIcon.Zap,
                 tag = "catalogImport.connected.${provider.provider}",
             )
         }

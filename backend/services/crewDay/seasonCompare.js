@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Whether the plan is worth it, beside what a crew could do instead (docs/product/crew-day/README.md): without the plan, nothing at all, one
+ * Whether the plan is worth it, beside what a crew could do instead (docs/product/crew-day/credits-and-ways-to-pay.md): without the plan, nothing at all, one
  * visit by itself, another day of the week. Pure: it works on results that were read already (./results.js) and never on a guess.
  *
  *  - Only days whose money settled and whose costs the crew said count. What is missing is said, never filled in.

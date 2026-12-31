@@ -124,12 +124,12 @@ There is no switch: once merged and released it is available, and it does nothin
     home. Both ends go past the prices to the next $20, it is the same for about seven miles around, and it stands for a week.
     Whoever is on such a crew's team reads "Prices pending", like everybody where there are too few; no page says why. It is never
     called anonymous: with three crews each end is near a price that is public on its day (`backend/services/crewDay/prices.js`).
-24. **A credit is money that is there, and never a permission to charge.** A home's credit is promised only once its money is set aside
-    (`backend/services/crewDay/funds.js`), one for a visit whoever pays. The card is held and charged for the full price, the crew's share
-    stays as agreed, and the credit goes back to that card after the paid visit. What was promised is kept, also when whoever pays takes the
-    money back. Whoever pays is named, gets no address, and moves nobody up in a list.
-25. **A crew's plan sells no access.** Its months, statements and credits stand in `backend/services/crewDay/seasonPlan.js`; who bills it is the
-    business's one subscription, not Crew Day. It recommends keeping or pausing the plan only from finished months and settled days.
+24. **What fits a home is what it said, with the reason beside it.** A home that compares offers can put them by fit, by day or as they
+    came; the page's own order stays. Fit goes by its months, its kind of day, its area and whether a price is listed for a home like
+    it. Never by the price, a rating, what neighbors say or what a crew pays, and no offer is recommended. A person with more than one home on
+    the street reads no reason and no order by fit, since it would leave open which home is meant. Insurance is said only
+    where the state's record shows it for that day; anything else reads "Not shown here. Ask the crew". Off until
+    `CREW_DAY_OFFER_REASONS` is on (`backend/services/crewDay/reasons.js`).
 
 ## What every app must do
 
@@ -169,6 +169,8 @@ runs on a test server), a printed card on paper, and anything in the founder's l
 - Texts to phones need a provider (`backend/services/smsService.js` has none), so a guest gives an email address, not a mobile number.
 - A real card hold, charge, refund and payout in production.
 - `IOS_CHECKOUT_LINKS`, once most people have the iPhone build with Crew Day, so that an invitation opens the app.
+
+More rules, for what is built and still off: [credits, sponsors and other ways to pay](credits-and-ways-to-pay.md).
 
 ## Known limits
 
