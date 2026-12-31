@@ -42,7 +42,7 @@ function Credits({ credit, days, canEdit, busy, onSave }: { credit: Credit; days
       {credit.text && <p className={note}>{credit.text}</p>}
       {credit.days.length > 0 && <ul className="divide-y divide-app-border-subtle">{credit.days.map((one) => (
         <li key={one.crew_day_id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
-          <span className="min-w-0"><span className="block font-semibold text-app-text">{one.title ?? 'A Crew Day'}</span><span className={`block ${note}`}>{[one.date_text, `${one.taken} of ${one.homes} taken`, one.used ? `${one.used} used` : null].filter(Boolean).join(', ')}</span></span>
+          <span className="min-w-0"><span className="block font-semibold text-app-text">{one.title ?? 'A Crew Day'}</span><span className={`block ${note}`}>{[one.date_text, days.find((day) => day.id === one.crew_day_id)?.window_text, `${one.taken} of ${one.homes} taken`, one.used ? `${one.used} used` : null].filter(Boolean).join(', ')}</span></span>
           {canEdit && <Homes key={one.homes} day={[one.title ?? 'a Crew Day', one.date_text].filter(Boolean).join(', ')} now={one.homes} saving={busy === one.crew_day_id} onSave={(homes) => onSave(one.crew_day_id, homes)} />}
         </li>))}</ul>}
       {canEdit && choices.length > 0 && credit.homes_left > 0 && (
