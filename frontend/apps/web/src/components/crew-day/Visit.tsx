@@ -274,7 +274,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
    * One tap that takes money or holds it: written down first, then sent with its number. It answers, or fails, only once the server has said how that very tap ended. Where nobody knows
    * it, the page says so in the place of every button that pays, looks it up at once, and this ends with `NotKnown`.
    */
-  const tapped = async <T extends { booking: Visit; try?: crewDays.CrewDayTry; approve?: crewDays.CrewDayApprove | null }>(way: SentTap['way'], about: SentTap['about'], send: (tryId?: string, out?: () => void) => Promise<T>, shown?: string): Promise<T> => {
+  const tapped = async <T extends { booking: Visit; try?: crewDays.CrewDayTry; approve?: crewDays.CrewDayApprove | null }>(way: SentTap['way'], about: SentTap['about'], send: (tryId?: string, out?: () => void, tap?: SentTap) => Promise<T>, shown?: string): Promise<T> => {
     if (!mine()) throw new NotStarted(CHANGED_HERE);
     const before = lostTap(id, who);
     if (before) { setSheet(null); setDoubt({ tap: before, text: null }); throw new NotKnown(); }
@@ -284,7 +284,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     // The answer came to somebody else's sign-in: it says nothing to them, and nothing is asked or written for it.
     const notMine = () => { setBank(null); setSheet(null); const changed = new NotMine(); setProblem(changed.message); return changed; };
     let answer: T;
-    try { answer = await sending(tap, () => lostTap(id, who)?.id === tap.id, (out) => send(tap.numbered ? tap.id : undefined, out), way === 'card-check', left.current.signal); } catch (error) {
+    try { answer = await sending(tap, () => lostTap(id, who)?.id === tap.id, (out) => send(tap.numbered ? tap.id : undefined, out, tap), way === 'card-check', left.current.signal); } catch (error) {
       if (error instanceof NotStarted) { dropTap(id, tap); throw error; }
       if (personOf(who) !== tap.session) throw notMine();
       if (error instanceof Elsewhere) { setVisit(error.visit); dropTap(id, tap); return { booking: error.visit } as T; }
@@ -326,15 +326,19 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const atBank = async (approve: crewDays.CrewDayApprove, about: SentTap['about'], before: Visit): Promise<{ booking: Visit }> => {
     const was = cardOn(before);
     let saidYes = false;
-    const tell = async (tryId?: string, out?: () => void) => {
+    // `opened`: the note this page of the bank was opened for. A hold at a server without numbers has none.
+    const tell = async (tryId?: string, out?: () => void, opened?: SentTap) => {
       saidYes = true;
       const { booking } = await ours(() => crewDays.readVisit(id, who));
       const now = cardOn(booking);
       if (!was || !now || was.shown !== now.shown || was.card !== now.card || was.total !== now.total) throw new Elsewhere(booking);
+      // Another tap was begun meanwhile, and its note stands here: this yes doesn't use, settle or end it, and isn't told beside it.
+      const stands = lostTap(id, who);
+      if (stands && stands.id !== opened?.id) throw new Elsewhere(booking);
       out?.();
       return ours(() => crewDays.checkCard(id, who, tryId, was.shown));
     };
-    const ask = (tryId?: string, out?: () => void) => approveWithBank(id, approve, who, () => tell(tryId, out));
+    const ask = (tryId?: string, out?: () => void, opened?: SentTap) => approveWithBank(id, approve, who, () => tell(tryId, out, opened));
     if (about === 'hold' && !visit.tries?.includes('card-check')) {
       if (!mine()) throw new NotStarted(CHANGED_HERE);
       return ask().catch((error) => { if (error instanceof Elsewhere && mine()) return { booking: error.visit }; throw error; });
