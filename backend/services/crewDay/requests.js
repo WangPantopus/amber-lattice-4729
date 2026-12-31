@@ -777,13 +777,13 @@ async function alternativesFor(request, { point, userId, months, whole, offers }
   return out;
 }
 
-/** This person's own visits on these days: Map of day id → visit id. */
+/** This person's own visits on these days, those whose work was done for free too: Map of day id → visit id. */
 async function visitsOn(dayIds, userId) {
   const ids = [...new Set(dayIds.filter(Boolean))];
   if (!ids.length) return new Map();
-  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id').eq('household_user_id', userId).in('crew_day_id', ids).in('status', rules.COMMITTED);
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id, status, done_at, cancel_reason').eq('household_user_id', userId).in('crew_day_id', ids);
   if (error) throw store.unavailable('pool_visits', error);
-  return new Map(data.map((b) => [String(b.crew_day_id), b.id]));
+  return new Map(data.filter((b) => rules.COMMITTED.includes(b.status) || rules.workDone(b)).map((b) => [String(b.crew_day_id), b.id]));
 }
 async function pages(list, userId) {
   const offersOf = require('./offers');
