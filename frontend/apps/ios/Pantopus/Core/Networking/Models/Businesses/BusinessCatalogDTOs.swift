@@ -152,23 +152,43 @@ public struct BusinessCatalogManagedItemDTO: Decodable, Sendable, Hashable, Iden
     public let details: Details?
     /// Its batch, open or over; nil for an item that has none.
     public let batch: ItemBatchDTO?
+    /// Its count is too old to go by; nil while it isn't, and from an older server.
+    public let oldCount: OldCount?
+    /// Counted by hand, and nobody has said when.
+    public let countUndated: Bool?
 
-    /// What an import kept beside the item.
+    public struct OldCount: Decodable, Sendable, Hashable {
+        /// The business can say itself that it is still right; a register's count is the register's.
+        public let byHand: Bool?
+
+        private enum CodingKeys: String, CodingKey {
+            case byHand = "by_hand"
+        }
+    }
+
+    /// What an import kept beside the item, and when it was counted.
     public struct Details: Decodable, Sendable, Hashable {
         /// Its sizes or colors couldn't be imported.
         public let choicesLeftOut: Bool?
+        /// When somebody typed its count, or said that it is still right.
+        public let countedAt: String?
 
         private enum CodingKeys: String, CodingKey {
             case choicesLeftOut = "choices_left_out"
+            case countedAt = "counted_at"
         }
 
         public init(from decoder: any Decoder) throws {
-            choicesLeftOut = (try? decoder.container(keyedBy: CodingKeys.self))?.lenient(Bool.self, forKey: .choicesLeftOut)
+            let read = try? decoder.container(keyedBy: CodingKeys.self)
+            choicesLeftOut = read?.lenient(Bool.self, forKey: .choicesLeftOut)
+            countedAt = read?.lenient(String.self, forKey: .countedAt)
         }
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, description, kind, status, currency, category, modifiers, details, batch
+        case oldCount = "old_count"
+        case countUndated = "count_undated"
         case soldAt = "available_at_location_ids"
         case imageUrl = "image_url"
         case imageFileId = "image_file_id"

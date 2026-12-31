@@ -176,6 +176,8 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
     public let lowStock: Bool
     /// The shop counted it by hand a while ago, and it may have run out since.
     public let stockUnsure: Bool
+    /// Where orders are accepted right away, one with this waits for the shop.
+    public let looksFirst: Bool
     public let prepMinutes: Int?
     public let modifiers: [StorefrontModifierGroupDTO]
     /// The locations it is sold at; nil is every one.
@@ -192,6 +194,7 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
         case inStock = "in_stock"
         case lowStock = "low_stock"
         case stockUnsure = "stock_unsure"
+        case looksFirst = "looks_first"
         case prepMinutes = "prep_minutes"
     }
 
@@ -203,6 +206,7 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
         inStock = c.lenient(Bool.self, forKey: .inStock) ?? true
         lowStock = c.lenient(Bool.self, forKey: .lowStock) ?? false
         stockUnsure = c.lenient(Bool.self, forKey: .stockUnsure) ?? false
+        looksFirst = c.lenient(Bool.self, forKey: .looksFirst) ?? false
         prepMinutes = c.lenient(Int.self, forKey: .prepMinutes)
         modifiers = c.lossyList(StorefrontModifierGroupDTO.self, forKey: .modifiers)
         soldAt = c.lenient([String].self, forKey: .soldAt)
@@ -216,6 +220,7 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
         inStock: Bool = true,
         lowStock: Bool = false,
         stockUnsure: Bool = false,
+        looksFirst: Bool = false,
         prepMinutes: Int? = nil,
         modifiers: [StorefrontModifierGroupDTO] = [],
         soldAt: [String]? = nil,
@@ -229,6 +234,7 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
         self.inStock = inStock
         self.lowStock = lowStock
         self.stockUnsure = stockUnsure
+        self.looksFirst = looksFirst
         self.prepMinutes = prepMinutes
         self.modifiers = modifiers
     }

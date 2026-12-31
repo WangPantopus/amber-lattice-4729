@@ -508,10 +508,10 @@ class StorefrontCheckoutViewModel
                             _ui.update {
                                 val read = it.pickup.reading(result.data.days.orEmpty(), result.data.timezone)
                                 it.copy(
-                                    // A time that was chosen, and a store that takes none for later any more: only a yes makes it for now.
+                                    // A time that was chosen or came with a link, and a store that takes none for later: only a yes makes it for now.
                                     pickup =
                                         if (off) {
-                                            PickupTimeUi(dropped = before.chosen != null)
+                                            PickupTimeUi(dropped = before.chosen != null || asked != null)
                                         } else {
                                             read.copy(offered = true).asking(asked, WINDOW_GONE)
                                         },
