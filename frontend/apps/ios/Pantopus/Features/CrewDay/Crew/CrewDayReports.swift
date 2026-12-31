@@ -296,7 +296,8 @@ final class CrewDayReports {
         case .waits: return false
         case let .stays(why): return stop(&report, .needsYou, why)
         case .done:
-            reportedBefore.insert(report.homeId)
+            // Part of it had gone up: then it is this one that arrived, and only its answer was lost.
+            if report.photos.allSatisfy({ $0.path == nil }) { reportedBefore.insert(report.homeId) }
             sent.insert(report.homeId)
             remove(report)
             return true
