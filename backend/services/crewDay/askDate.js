@@ -138,11 +138,11 @@ async function ask(booking, day, who, body = {}) {
 const inPart = (part, start) => part === 'any' || (part === 'morning' ? start < '12:00' : start >= '12:00');
 const minutesOf = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 /**
- * What the crew's own calendar has then, or null. Homes of this same Crew Day that moved to that time may share it as long as
+ * What the crew's own calendar has then, by the clock of this street, or null. Homes of this same Crew Day that moved to that time may share it as long as
  * the crew's minutes for each home fit; when it never said how long a home takes, one at a time.
  */
 async function clash(day, to) {
-  const { jobs } = await require('./days').jobsFor(day.business_user_id, to.date);
+  const { jobs } = await require('./days').jobsFor(day.business_user_id, to.date, day.timezone);
   const then = jobs.filter((job) => job.id !== day.id && job.start < to.window_end && job.end > to.window_start);
   const other = then.find((job) => job.crew_day_id !== day.id);
   if (other || !then.length) return other || null;
@@ -203,6 +203,7 @@ async function answerCrew(booking, day, userId, body = {}) {
   const [{ date, window_start: start, window_end: end }] = require('./changes').parseDates(day, { dates: [body] }, 1);
   const to = { date, window_start: start, window_end: end };
   pilot.mustFit(day, to, { field: 'date' });
+  await require('./insured').mustToMove(day, to.date);
   if (pilot.binds(day)) await require('./duty').mayMove(day, to.date);
   const busy = await clash(day, to);
   if (busy) throw new CrewDayError(409, 'TIME_TAKEN', `You're busy ${dayText(date)}, ${busy.time_text}. Pick another time.`, { field: 'window_start' });
@@ -239,6 +240,7 @@ async function answerHome(booking, day, who, body = {}) {
   pilot.mustFit(day, asked.offer);
   if (pilot.binds(day)) await require('./duty').mayMove(day, asked.offer.date, 'household');
   if (await clash(day, asked.offer)) throw new CrewDayError(409, 'TIME_TAKEN', 'The crew has something else at that time by now. Your visit stays as it is.');
+  await require('./insured').mustStillReach(day, asked.offer.date, 'Your visit stays as it is.');
   // The last thing before anything moves: the yes to this very date, on record.
   const paymentYes = require('./paymentYes');
   // It is a yes to this very request, as it stands when the visit is read again: closed, replaced, moved to another time or out of time meanwhile, there is nothing to say yes to.
@@ -300,6 +302,11 @@ async function finishMoves() {
       if (lost) {
         await endWaiting(booking, day);
         result.moves_ended += 1;
+        continue; // eslint-disable-line no-continue
+      }
+      // The crew's insurance reached that day when both agreed. While nobody can say so any more nothing moves; when its time is over the visit stays where it is.
+      if (!await require('./insured').reaches(day, to.date)) {
+        result.moves_waiting += 1;
         continue; // eslint-disable-line no-continue
       }
       // Its home said yes before its bank was asked, perhaps a day ago: does that yes still cover the sum, the card and the date?
