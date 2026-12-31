@@ -50,7 +50,7 @@ export function TradeWhole({ trade, headingId, onChanged, titled }: { trade: Tra
       </div>
       {trade.status === 'proposed' && canReach(trade) ? <Link href={messagePath(trade)} className={`w-full ${TEXT_BUTTON}`} data-testid="trade.ask">Ask {first} a question</Link> : null}
       {state ? <InfoCard tone="plain" title={state} status /> : null}
-      {missing ? <InfoCard tone="warn" title="This can’t be accepted any more" line={`Something in this trade isn’t available now.${trade.side === 'owner' && trade.target_listing.available ? ` ${titleOf(trade.target_listing)} is still on sale.` : ''}`} status testId="trade.gone" /> : null}
+      {missing ? <InfoCard tone="warn" title="This can’t be accepted any more" line={`Something in this trade isn’t available now.${trade.side === 'owner' && trade.target_listing.available ? ` Your ${titleOf(trade.target_listing)} is still on sale.` : ''}`} status testId="trade.gone" /> : null}
       {trade.can.includes('accept') && !missing ? (
         <div className="space-y-2 rounded-xl border border-app-border bg-app-surface p-4">
           <h3 className="text-[16px] font-bold text-app-text">If you accept</h3>
