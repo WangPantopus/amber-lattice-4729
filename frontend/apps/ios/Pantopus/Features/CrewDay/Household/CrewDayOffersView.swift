@@ -139,6 +139,13 @@ private struct CrewDayOfferCard: View {
         !isReserved && offer.priceText?.isEmpty == false
     }
 
+    /// The only price there is needn't be said twice. "Private quote" or "From $185" above says something else than a listed sum, and
+    /// that one stays.
+    private var isSaid: Bool {
+        guard saysOwnPrice, offer.priceOptions.count == 1, let only = offer.priceOptions.first else { return false }
+        return (only.priceCents != nil) == (offer.priceText?.hasPrefix("$") == true)
+    }
+
     private var name: String {
         offer.crew?.name ?? "this crew"
     }
@@ -184,8 +191,6 @@ private struct CrewDayOfferCard: View {
 
     /// The same lines in the same order on every offer, so they can be compared.
     private var rows: [CrewDayRows.Row] {
-        // The only price there is needn't be said twice.
-        let isSaid = saysOwnPrice && offer.priceOptions.count == 1
         let prices = isReserved ? [] : (isSaid ? [] : offer.priceOptions) + offer.addOns.map(extra)
         var rows = prices.map { price in
             CrewDayRows.Row(label: price.label, value: price.priceCents.map(CrewDayMoney.text) ?? "Private price", isStrong: false)
