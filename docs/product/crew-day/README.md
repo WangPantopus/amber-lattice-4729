@@ -130,6 +130,9 @@ There is no switch: once merged and released it is available, and it does nothin
     money back. Whoever pays is named, gets no address, and moves nobody up in a list.
 25. **A crew's plan sells no access.** Its months, statements and credits stand in `backend/services/crewDay/seasonPlan.js`; who bills it is the
     business's one subscription, not Crew Day. It recommends keeping or pausing the plan only from finished months and settled days.
+26. **One sponsor for one day, paid before anything is offered.** Its price has to cover every credit, every bonus, what collecting it cost and
+    Pantopus's work. Unused credits go back to it. A credit taken away for fraud, or a sponsor that takes its money back, is Pantopus's loss
+    and never a home's. It learns how many homes got a credit and never which (`backend/services/crewDay/sponsors.js`).
 
 ## What every app must do
 

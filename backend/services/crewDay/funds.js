@@ -27,6 +27,8 @@ const PART = { season: 'season_plan', sponsor: 'sponsor' };
 const STALE_MS = 15 * 60 * 1000;
 
 const DAYS_AFTER = 45;
+/** How a reason begins when staff took a credit away for good. */
+const FRAUD = 'fraud';
 const LIVE = ['claimed', 'used', 'reversed'];
 const m = (cents) => rules.formatMoney(cents);
 const nowIso = () => new Date().toISOString();
@@ -93,6 +95,9 @@ async function claim(day, booking) {
     if (!mayHave(booking, fund)) continue;
     // eslint-disable-next-line no-await-in-loop -- one or two funds
     if (booking.household_user_id && (await require('./days').crewAccess(day.business_user_id, booking.household_user_id)).hasAccess) return null;
+    // Taken away by staff: neither this home nor this person gets another one from the same fund.
+    const gone = await read(supabaseAdmin.from('CrewDayCredit').select('id').eq('fund_id', fund.id).eq('state', 'released').like('reason', `${FRAUD}:%`).or(`home_key.eq.${homeKey(booking)},person_key.eq.${personKey(booking)}`).limit(1), 'credit_gone'); // eslint-disable-line no-await-in-loop
+    if (gone.length) continue;
     try {
       const [mine] = await call('crew_day_credit_claim', { p_fund: fund.id, p_booking: booking.id, p_home_key: homeKey(booking), p_person_key: personKey(booking) }); // eslint-disable-line no-await-in-loop
       if (mine) return mine;
@@ -266,4 +271,4 @@ async function run() {
   return result;
 }
 
-module.exports = { on, mayPromise, call, read, move, set, end, freeOf, places, claim, reserved, offerOn, ofVisit, ofDay, settled, nextOf, reverse, run, LIVE };
+module.exports = { on, mayPromise, call, read, move, set, end, freeOf, places, claim, reserved, offerOn, ofVisit, ofDay, settled, nextOf, reverse, run, LIVE, FRAUD };
