@@ -150,7 +150,7 @@ private fun Waiting(
             CareButton(
                 "Decline",
                 onDecline,
-                Modifier.weight(1f).testTag("trade.decline"),
+                Modifier.weight(1f).testTag("trade.rowDecline"),
                 kind = CareButtonKind.Outlined,
                 enabled = !busy,
             )
@@ -178,7 +178,7 @@ private fun OfferCard(
                 if (highlighted) PantopusColors.primary600 else PantopusColors.appBorder,
                 RoundedCornerShape(16.dp),
             ).padding(Spacing.s4)
-            .testTag("trade.offer"),
+            .testTag("trade.row"),
     verticalArrangement = Arrangement.spacedBy(Spacing.s3),
 ) {
     Row(

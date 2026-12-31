@@ -73,7 +73,7 @@ internal fun OfferHead(
         )
     }
     TradeItemHead(listing)
-    way?.let { DealSegments(listOf(OFFER_MONEY to "Money", OFFER_TRADE to "A trade"), it, onWay, tag = "offer.way") }
+    way?.let { DealSegments(listOf(OFFER_MONEY to "Money", OFFER_TRADE to "A trade"), it, onWay, tag = "trade.way") }
 }
 
 /** People may offer one of their things for it now. */
@@ -115,7 +115,7 @@ internal fun TradeItemParts(
         wish?.let { WouldLike(listing.sellerFirstName().replaceFirstChar { c -> c.uppercase() }, it) }
         card?.let { TradeCard(it, busy = busyId == it.id, actions = actions) }
         onOfferTrade?.let {
-            CareButton("Offer a trade", it, Modifier.fillMaxWidth().testTag("listing.offerTrade"), kind = CareButtonKind.Outlined)
+            CareButton("Offer a trade", it, Modifier.fillMaxWidth().testTag("trade.offer"), kind = CareButtonKind.Outlined)
         }
     }
 }

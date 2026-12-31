@@ -78,7 +78,7 @@ fun TradeOfferScreen(
     // Answered: the page this came from shows what became of it.
     LaunchedEffect(ui.revision) { if (ui.revision > 0 && ui.said != null) routes.onBack() }
 
-    Column(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).statusBarsPadding().testTag("trade.offerScreen")) {
+    Column(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).statusBarsPadding().testTag("trade.whole")) {
         Box(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.Center) {
             CareTextAction("Back", routes.onBack, Modifier.align(Alignment.CenterStart).padding(start = Spacing.s3))
             Text(
@@ -166,7 +166,7 @@ private fun PersonRow(
                     .clip(RoundedCornerShape(16.dp))
                     .clickable(role = Role.Button) { routes.onProfile(person) }
                     .padding(vertical = Spacing.s2)
-                    .testTag("trade.person"),
+                    .testTag("trade.profile"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {

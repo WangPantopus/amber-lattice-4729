@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -63,7 +64,7 @@ internal fun TradeThingRow(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(Radii.md))
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick).testTag("trade.thing.open") else Modifier)
             .semantics(mergeDescendants = true) {},
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
@@ -129,7 +130,7 @@ internal fun TradeSides(
     give: String = "You give",
     get: String = "You get",
     onOpenThing: ((TradeListingDto) -> Unit)? = null,
-) = Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+) = Column(modifier = Modifier.testTag("trade.sides"), verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
     val moneyOnGive = trade.side == PROPOSER && trade.cashSupplement > 0
     DealLabel(give)
     trade.iGive().forEach { TradeThingRow(it) }

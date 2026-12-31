@@ -90,8 +90,8 @@ internal fun TradeQuestionSheet(
                         "You can make a new one while ${trade.target.name} is on sale.",
                 answers =
                     listOf(
-                        Answer("Take it back", CareButtonKind.Destructive, "trade.sheet.takeBack", then(viewModel::takeBack)),
-                        Answer("Keep the offer", CareButtonKind.Filled, "trade.sheet.keep", onClose),
+                        Answer("Take it back", CareButtonKind.Destructive, "trade.confirm", then(viewModel::takeBack)),
+                        Answer("Keep the offer", CareButtonKind.Filled, "trade.keep", onClose),
                     ),
                 onClose = onClose,
             )
@@ -101,8 +101,8 @@ internal fun TradeQuestionSheet(
                 body = "A declined offer can’t be reopened. ${trade.first} is told, and can make a new one.",
                 answers =
                     listOf(
-                        Answer("Decline", CareButtonKind.Destructive, "trade.sheet.decline", then(viewModel::decline)),
-                        Answer("Keep offer", CareButtonKind.Filled, "trade.sheet.keep", onClose),
+                        Answer("Decline", CareButtonKind.Destructive, "trade.confirm", then(viewModel::decline)),
+                        Answer("Keep offer", CareButtonKind.Filled, "trade.keep", onClose),
                     ),
                 onClose = onClose,
             )
@@ -111,13 +111,17 @@ internal fun TradeQuestionSheet(
             QuestionSheet(
                 title = "Do you both have your things?",
                 have = whoHasWhat(trade),
-                body =
-                    "${trade.first} is asked too, and the trade is finished once you both say yes. " +
-                        "Until then everything stays off sale and kept.",
+                body = swappedWords(trade),
                 answers =
                     listOf(
-                        Answer("Yes, we’ve swapped", CareButtonKind.Filled, "trade.sheet.swapped", then(viewModel::saySwapped)),
-                        Answer("Not yet", CareButtonKind.Outlined, "trade.sheet.notYet", onClose),
+                        Answer("Yes, we’ve swapped", CareButtonKind.Filled, "trade.confirm", then(viewModel::saySwapped)),
+                        // Where the other one said it already, "Not yet" is an answer they hear; else it only closes.
+                        Answer(
+                            "Not yet",
+                            CareButtonKind.Outlined,
+                            "trade.keep",
+                            if (trade.may("say_not_yet")) then(viewModel::sayNotYet) else onClose,
+                        ),
                     ),
                 onClose = onClose,
             )
@@ -134,7 +138,7 @@ private fun CallOffSheet(
 ) {
     val items = listed(trade.everything().map { it.name })
     val saidByThem = trade.swap?.saidByThem == true && trade.swap?.saidByMe != true
-    val callOff = Answer("Call it off", CareButtonKind.Destructive, "trade.sheet.callOff", then(viewModel::callOff))
+    val callOff = Answer("Call it off", CareButtonKind.Destructive, "trade.confirm", then(viewModel::callOff))
     if (saidByThem && trade.may("say_swapped")) {
         QuestionSheet(
             title = "Call off the trade?",
@@ -143,9 +147,9 @@ private fun CallOffSheet(
                     "If you call it off, $items go back on sale right away. ${trade.first} is told.",
             answers =
                 listOf(
-                    Answer("Yes, we’ve swapped", CareButtonKind.Filled, "trade.sheet.swapped", then(viewModel::saySwapped)),
+                    Answer("Yes, we’ve swapped", CareButtonKind.Filled, "trade.confirm", then(viewModel::saySwapped)),
                     callOff,
-                    Answer("Keep the trade", CareButtonKind.Outlined, "trade.sheet.keep", onClose),
+                    Answer("Keep the trade", CareButtonKind.Outlined, "trade.keep", onClose),
                 ),
             onClose = onClose,
         )
@@ -156,10 +160,20 @@ private fun CallOffSheet(
         title = "Call off the trade?",
         body = "$items go back on sale right away. ${trade.first} is told that you called it off.",
         note = "You can’t bring this trade back. $who can make a new offer.",
-        answers = listOf(callOff, Answer("Keep the trade", CareButtonKind.Filled, "trade.sheet.keep", onClose)),
+        answers = listOf(callOff, Answer("Keep the trade", CareButtonKind.Filled, "trade.keep", onClose)),
         onClose = onClose,
     )
 }
+
+/** What a yes does: the second one finishes the trade, the first one starts the 7 days. */
+private fun swappedWords(trade: TradeDto): String =
+    if (trade.swap?.saidByThem == true) {
+        "${trade.first} already said that you swapped. Your yes finishes the trade: everything in it is marked sold, " +
+            "and it can’t be opened again."
+    } else {
+        "${trade.first} is asked too, and the trade is finished once you both say yes. Until then everything stays off sale " +
+            "and kept. If ${trade.first} doesn’t answer within 7 days, it ends as swapped, without reviews."
+    }
 
 /** "You have the stool and the $20 · Mara has the lamp": what each of the two holds once they have swapped. */
 private fun whoHasWhat(trade: TradeDto): List<Pair<String, String>> {

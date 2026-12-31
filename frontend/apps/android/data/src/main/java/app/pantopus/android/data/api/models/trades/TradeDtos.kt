@@ -30,6 +30,8 @@ data class TradeSwapDto(
     @Json(name = "said_by_me") val saidByMe: Boolean = false,
     @Json(name = "said_by_them") val saidByThem: Boolean = false,
     @Json(name = "said_at") val saidAt: String? = null,
+    /** When the trade ends as swapped if the other one doesn't answer: 7 days after [saidAt]. */
+    @Json(name = "ends_at") val endsAt: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -39,6 +41,8 @@ data class TradeDto(
     val status: String,
     /** Only with cancelled: taken_back, no_answer, called_off. */
     val ended: String? = null,
+    /** Only with completed: confirmed (both said so) or no_answer (only one did, for 7 days; no reviews). */
+    val finished: String? = null,
     /** "owner" (the trade is for my item) or "proposer". "You give" and "You get" follow from it. */
     val side: String,
     @Json(name = "other_person") val otherPerson: ListingOfferUserDto? = null,

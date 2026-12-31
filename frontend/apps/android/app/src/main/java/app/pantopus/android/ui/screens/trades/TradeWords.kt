@@ -70,6 +70,8 @@ internal fun TradeDto.isSoldMeanwhile(): Boolean = side == PROPOSER && target.st
 
 private val DAY = DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US)
 
+internal fun TradeDto.endedAlone(): Boolean = finished == "no_answer"
+
 internal fun tradeDay(iso: String?): String =
     iso?.let { runCatching { OffsetDateTime.parse(it).atZoneSameInstant(ZoneId.systemDefault()).format(DAY) }.getOrNull() }.orEmpty()
 

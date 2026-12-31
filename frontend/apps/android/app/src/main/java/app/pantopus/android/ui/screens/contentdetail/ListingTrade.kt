@@ -44,6 +44,7 @@ import app.pantopus.android.ui.screens.trades.tradeDock
  */
 
 /** The trade parts of one item's page. */
+@Suppress("LongParameterList")
 internal class ListingTrade(
     private val item: ListingDetailViewModel,
     private val trades: ListingTradesViewModel,

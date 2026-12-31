@@ -119,7 +119,7 @@ internal fun TradeForm(
     val first = listing.sellerFirstName()
     val firstUpper = first.replaceFirstChar { it.uppercase() }
 
-    Column(modifier = Modifier.fillMaxWidth().testTag("trade.form")) {
+    Column(modifier = Modifier.fillMaxWidth().testTag("trade.offerSheet")) {
         Column(
             modifier =
                 Modifier
@@ -135,7 +135,7 @@ internal fun TradeForm(
                     fontSize = 14.sp,
                     lineHeight = 19.sp,
                     color = PantopusColors.error,
-                    modifier = Modifier.testTag("trade.problem").semantics { liveRegion = LiveRegionMode.Polite },
+                    modifier = Modifier.testTag("trade.refusal").semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
             listing.tradePreferences?.takeIf { it.isNotBlank() }?.let { WouldLike(firstUpper, it) }
@@ -264,7 +264,7 @@ internal fun WouldLike(
         fontSize = 14.sp,
         lineHeight = 19.sp,
         color = PantopusColors.appTextStrong,
-        modifier = Modifier.weight(1f).testTag("listing.wouldLike"),
+        modifier = Modifier.weight(1f).testTag("trade.wish"),
     )
 }
 
@@ -283,7 +283,7 @@ private fun MyThing(
             .border(if (chosen) 2.dp else 1.dp, if (chosen) PantopusColors.primary600 else PantopusColors.appBorder, CARD)
             .toggleable(value = chosen, role = Role.Checkbox) { onToggle() }
             .padding(Spacing.s3)
-            .testTag("trade.mine"),
+            .testTag("trade.pick"),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
 ) {
@@ -342,7 +342,7 @@ private fun NothingToOffer(onListSomething: () -> Unit) =
             lineHeight = 19.sp,
             color = PantopusColors.appTextSecondary,
         )
-        CareButton("List something", onListSomething, Modifier.fillMaxWidth().testTag("trade.list"), kind = CareButtonKind.Filled)
+        CareButton("List something", onListSomething, Modifier.fillMaxWidth().testTag("trade.listSomething"), kind = CareButtonKind.Filled)
     }
 
 private val CARD = RoundedCornerShape(16.dp)

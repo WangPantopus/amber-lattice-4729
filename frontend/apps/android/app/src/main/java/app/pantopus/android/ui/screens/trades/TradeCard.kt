@@ -189,10 +189,16 @@ private fun AskedMe(
         lineHeight = 19.sp,
         color = PantopusColors.appTextSecondary,
     )
+    trade.swap?.endsAt?.let {
+        TradeNote(
+            PantopusIcon.Clock,
+            "Without an answer by ${tradeDay(it)} it ends as swapped: everything in it is marked sold, and there are no reviews.",
+        )
+    }
     CareButton(
         "Yes, we’ve swapped",
         { actions.onConfirmSwapped(trade) },
-        Modifier.fillMaxWidth().testTag("trade.yesSwapped"),
+        Modifier.fillMaxWidth().testTag("trade.swap.yes"),
         kind = CareButtonKind.Filled,
         busy = busy,
     )
@@ -200,7 +206,7 @@ private fun AskedMe(
         CareButton(
             "Not yet",
             { actions.onNotYet(trade) },
-            Modifier.fillMaxWidth().testTag("trade.notYet"),
+            Modifier.fillMaxWidth().testTag("trade.swap.notYet"),
             kind = CareButtonKind.Outlined,
             enabled = !busy,
         )
@@ -221,11 +227,17 @@ private fun ISaidSo(
     TradeSides(trade)
     TradeRule()
     TradeNote(PantopusIcon.Lock, "Everything here stays off sale and kept until then.")
+    trade.swap?.endsAt?.let {
+        TradeNote(
+            PantopusIcon.Clock,
+            "If ${trade.first} doesn’t answer by ${tradeDay(it)}, the trade ends as swapped, without reviews.",
+        )
+    }
     if (trade.may("take_back_swapped")) {
         CareButton(
             "Take it back",
             { actions.onTakeBackSwapped(trade) },
-            Modifier.fillMaxWidth().testTag("trade.takeBackSwapped"),
+            Modifier.fillMaxWidth().testTag("trade.swap.takeBack"),
             kind = CareButtonKind.Outlined,
             busy = busy,
         )
@@ -266,11 +278,15 @@ private fun Done(
     actions: TradeCardActions,
 ) = TradeBox(
     title = "This trade is done",
-    line = "You both said so · ${tradeDay(trade.completedAt)}",
+    line = if (trade.endedAlone()) tradeDay(trade.completedAt) else "You both said so · ${tradeDay(trade.completedAt)}",
     icon = PantopusIcon.CheckCheck,
     tone = TradeTone.Good,
 ) {
     TradeSides(trade, give = "You gave", get = "You got")
+    if (trade.endedAlone()) {
+        TradeRule()
+        TradeNote(PantopusIcon.Clock, "It ended after 7 days without both of you saying that you swapped, so there are no reviews.")
+    }
     if (trade.reviewedByMe) {
         TradeRule()
         TradeNote(PantopusIcon.Check, "Your review of ${trade.first} is in.")
