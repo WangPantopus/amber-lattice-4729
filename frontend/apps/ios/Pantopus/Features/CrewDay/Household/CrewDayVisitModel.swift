@@ -157,7 +157,10 @@ final class CrewDayVisitModel {
                 await lost(nil, says: answer.attempt?.text)
                 return false
             }
-            if pays { ended(answer.attempt) }
+            if pays {
+                came = answer.attempt
+                ended(answer.attempt)
+            }
             // A question that was just asked or answered stands at the top too.
             if answer.booking.state != visit?.state || answer.booking.asks != visit?.asks { stepped += 1 }
             // It was heard, and the card or the bank said no all the same: then that is what the page says.

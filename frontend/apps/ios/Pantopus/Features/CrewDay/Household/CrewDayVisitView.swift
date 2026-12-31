@@ -404,7 +404,7 @@ extension CrewDayVisitView {
     private func steps(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
         VStack(spacing: Spacing.s3) {
             if model.sheet == nil, saysProblemInSteps(visit) {
-                CrewDayProblemNote(text: model.problem)
+                CrewDayProblemNote(text: model.problem, isNews: model.isNews)
                 CrewDayExtraCardButton(model: model)
             }
             if visit.day.card != nil, visit.day.canShare {
