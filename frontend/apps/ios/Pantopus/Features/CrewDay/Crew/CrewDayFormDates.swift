@@ -14,6 +14,8 @@ struct CrewDayHoursAsked: Equatable {
     var rainFor: Date?
     let start: String
     let end: String
+    /// The team that goes, what it brings and where to, where the business has teams.
+    var team: [String: String] = [:]
 }
 
 /// Its answer. It is shown only while the form still says the same: under other hours it would be wrong.
@@ -26,13 +28,14 @@ extension CrewDayFormModel {
     /// The visit's date and hours as the form says them; nil while there is no date to ask about.
     var visitAsked: CrewDayHoursAsked? {
         guard !isOpenDay, let date = draft.date else { return nil }
-        return CrewDayHoursAsked(date: date, start: CrewDayClock.hour(draft.from), end: CrewDayClock.hour(draft.until))
+        let hours = (CrewDayClock.hour(draft.from), CrewDayClock.hour(draft.until))
+        return CrewDayHoursAsked(date: date, start: hours.0, end: hours.1, team: jobsTeam?.query ?? [:])
     }
 
     var rainAsked: CrewDayHoursAsked? {
         guard draft.hasRainDate, can("rain_date"), let date = draft.rainDate else { return nil }
         let hours = (CrewDayClock.hour(draft.rainFrom), CrewDayClock.hour(draft.rainUntil))
-        return CrewDayHoursAsked(date: date, rainFor: draft.date, start: hours.0, end: hours.1)
+        return CrewDayHoursAsked(date: date, rainFor: draft.date, start: hours.0, end: hours.1, team: jobsTeam?.query ?? [:])
     }
 
     var checkNow: CrewDayJobsDTO? {
@@ -43,13 +46,18 @@ extension CrewDayFormModel {
         rainCheck.flatMap { $0.asked == rainAsked ? $0.read : nil }
     }
 
-    /// The crew's other jobs on the day, as hours; nil until they are read.
+    /// What takes this team's time on the day, as hours (the crew's, without teams); nil until it is read.
     var jobs: [CrewDayJobsDTO.Job]? {
-        onDate?.jobs
+        onDate?.jobs.filter { !$0.otherTeam }
     }
 
     var rainJobs: [CrewDayJobsDTO.Job]? {
-        onRainDate?.jobs
+        onRainDate?.jobs.filter { !$0.otherTeam }
+    }
+
+    /// Other teams' jobs that day: shown, and no time of this one's.
+    var otherTeamJobs: [CrewDayJobsDTO.Job] {
+        onDate?.jobs.filter(\.otherTeam) ?? []
     }
 
     /// The first date an offer sent now can name; it moves with time, so the server may still say that it is too late.
@@ -78,7 +86,7 @@ extension CrewDayFormModel {
         onDate = read ?? CrewDayJobsDTO.none
         if let rule = read?.rule { keepInside(rule, from: \.from, until: \.until) }
         if draft.hasOtherWork, can("busy"), draft.busy.isEmpty {
-            draft.busy = (read?.jobs ?? []).map { Hours(from: CrewDayClock.time($0.start), until: CrewDayClock.time($0.end)) }
+            draft.busy = (jobs ?? []).map { Hours(from: CrewDayClock.time($0.start), until: CrewDayClock.time($0.end)) }
         }
     }
 
@@ -120,7 +128,8 @@ extension CrewDayFormModel {
             day: editing,
             rainFor: visit.map(CrewDayClock.day(_:)),
             start: start,
-            end: end
+            end: end,
+            team: jobsTeam
         ))
     }
 
