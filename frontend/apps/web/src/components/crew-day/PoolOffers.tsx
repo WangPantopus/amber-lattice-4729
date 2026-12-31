@@ -38,7 +38,7 @@ export default function PoolOffers({ offers, busy, onWorks, onFirst, onReserve, 
               {fits && !open?.booking_id && <p className="text-sm leading-5 text-app-text-secondary">For a home like yours: {fits}</p>}
               <When>{offer.date_text}, {offer.window_text}</When>
             </div>
-            <OfferTerms offer={offer} />
+            <OfferTerms offer={offer} noPrices={Boolean(open?.booking_id)} />
             {offer.note && <p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">“{offer.note}”</p>}
             {!offer.fits_my_home && <StateCard tone="neutral" title="Your home is outside this day" body="Its area or day doesn't fit what you said about your home." />}
             <div className="mt-auto space-y-2 pt-1">

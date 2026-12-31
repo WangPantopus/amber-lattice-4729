@@ -380,7 +380,10 @@ export interface CrewDayReserved {
   id: string; mode: CrewDayReserveMode; status: string; /** Beside the words: `good` only for a visit that is sure and whose card is right, `warn` where its card needs the home. Left out by an older server. */ tone?: 'good' | 'info' | 'warn'; title: string; text: string; last_text?: string | null; home_id: string; card: { label: string } | null; alternatives: CrewDayAlternative[]; answer_by_text?: string | null; ends_text?: string | null; booking_id: string | null;
   can: { change: boolean; leave: boolean; /** It ends soon: a new yes to the same days keeps it. */ renew?: boolean }; leave_text?: string | null; /** Why it ended. `card`: its card failed; no other day is asked with it. */ ended_reason?: string | null;
 }
-export interface CrewDayReservation { can: { reserve: boolean; match: boolean }; why: string | null; most: number; /** The home the offers and prices are for. */ home_id?: string; homes: { home_id: string; label: string }[]; offers: CrewDayReservable[]; mine: CrewDayReserved | null }
+export interface CrewDayReservation { can: { reserve: boolean; match: boolean }; why: string | null; most: number; /** The home the offers and prices are for. */ home_id?: string; homes: { home_id: string; label: string }[]; offers: CrewDayReservable[]; mine: CrewDayReserved | null; /** The taps that take a number of the app's own. Left out by an older server, and until numbers are switched on. */ tries?: CrewDayReserveTap[] }
+/** A new yes, or another one to a reservation that waits. */
+export type CrewDayReserveTap = 'make' | 'change';
+type Reserved = { reservation: CrewDayReservation; /** Only for a tap with a number. */ try?: CrewDayTry };
 export type CrewDayReserveChoice = { mode: CrewDayReserveMode; home_id: string; options: { offer_id: string; option_id: string; add_on_ids: string[]; first?: boolean }[] };
 const reservation = (requestId: string) => `${request(requestId)}/reservation`;
 /** One person may have two homes on the street: the prices and the reservation are those of `homeId`; without it, of the home that has a reservation. */
@@ -388,9 +391,11 @@ export const readReservation = (requestId: string, homeId?: string | null) => ge
 /** The words before the yes. It writes nothing. */
 export const previewReservation = (requestId: string, data: CrewDayReserveChoice) => post<{ preview: CrewDayReservePreview }>(`${reservation(requestId)}/preview`, data);
 export const reservationCard = (requestId: string) => post<CrewDayCardSetup>(`${reservation(requestId)}/card-setup`, {});
-export const makeReservation = (requestId: string, data: CrewDayReserveChoice & { version: string; consent: true; setup_intent_id: string }) => post<{ reservation: CrewDayReservation }>(reservation(requestId), data);
+export const makeReservation = (requestId: string, data: CrewDayReserveChoice & { version: string; consent: true; setup_intent_id: string }, tryId?: string) => post<Reserved>(reservation(requestId), { ...data, ...numbered(tryId) });
 /** The card stays unless a new one is sent. */
-export const changeReservation = (requestId: string, data: CrewDayReserveChoice & { version: string; consent: true; setup_intent_id?: string }) => patch<{ reservation: CrewDayReservation }>(reservation(requestId), data);
+export const changeReservation = (requestId: string, data: CrewDayReserveChoice & { version: string; consent: true; setup_intent_id?: string }, tryId?: string) => patch<Reserved>(reservation(requestId), { ...data, ...numbered(tryId) });
+/** What became of such a yes, by its number, for one home. One that never arrived is closed in the same step. */
+export const settleReservation = (requestId: string, tryId: string, homeId: string) => post<Reserved>(`${reservation(requestId)}/tries/${id(tryId)}/settle`, { home_id: homeId });
 export const leaveReservation = (requestId: string, homeId: string) => del<{ reservation: CrewDayReservation }>(`${reservation(requestId)}?home_id=${encodeURIComponent(homeId)}`);
 /** This home's own yes, its first choice, or its yes taken back. */
 export const offerWorks = (offerId: string, data: { on?: boolean; first?: boolean }) => post<CrewDayRequestPage>(`${offer(offerId)}/works`, data);

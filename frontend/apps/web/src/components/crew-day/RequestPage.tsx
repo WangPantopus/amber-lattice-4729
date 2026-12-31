@@ -13,7 +13,7 @@ import Months from './Months';
 import PoolOffers from './PoolOffers';
 import Reserve from './Reserve';
 import ReservedCard from './ReservedCard';
-import { lostReserveTap } from './reserveTap';
+import { askAbout, dropReserveTap, lostReserveTap, mayAsk } from './reserveTap';
 import Offers, { OfferTerms } from './Offers';
 import OffersBeside from './OffersBeside';
 import { useShown } from './newest';
@@ -93,6 +93,24 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   const readMine = useCallback(() => crewDays.readReservation(id).then(({ reservation: read }) => { setMine(read.mine); setHomes(read.homes); setUnread(!read.mine); }).catch(() => setUnread(true)), [id]);
   // Each look at the request looks at the reservation too: a crew that can't come changes it without another title.
   useEffect(() => { if (page && !isNearby(page.request) && page.request.reservation) void readMine(); else setMine(null); }, [page, readMine]);
+  // A yes whose answer got lost is asked about with every look, quietly. Its note goes together with the page that says how it ended.
+  useEffect(() => {
+    const tap = page && !reserving ? lostReserveTap(id) : null;
+    if (!tap) return undefined;
+    let here = true;
+    void (async () => {
+      if (!await mayAsk(tap)) return;
+      const { reservation: now, became } = await askAbout(id, tap);
+      if (!became || !here) return;
+      const next = await crewDays.readRequest(id);
+      if (!here) return;
+      dropReserveTap(id, tap);
+      setMine(now.mine);
+      setPage(next);
+      if (became === 'not') toast.info(tap.way === 'make' ? "It didn't go through, so you're not reserved. You can reserve again." : "The change didn't go through. This is how your reservation stands.", 10_000);
+    })().catch(() => {});
+    return () => { here = false; };
+  }, [page, reserving, id, setPage]);
   const [closed, setClosed] = useState('');
   const endedId = reservation?.status === 'ended' ? reservation.id : '';
   useEffect(() => { if (endedId) { try { setClosed(window.localStorage.getItem(CLOSED) ?? ''); } catch { /* it shows again */ } } }, [endedId]);

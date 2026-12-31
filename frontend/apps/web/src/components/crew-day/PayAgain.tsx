@@ -11,8 +11,6 @@ export const chargeOk = (pay: crewDays.CrewDayPay): crewDays.CrewDayChargeOk => 
 
 /** The bank itself said no, or its page couldn't open: nothing went through, and it can be asked again. */
 export class BankRefused extends Error {}
-/** It never left this device: nobody has to find out what became of it. */
-export class NotSent extends BankRefused {}
 /** Whether a try to pay ended without anybody knowing how: no answer at all, or a server that couldn't say. */
 export const nobodyKnows = (error: unknown) => { const { status } = apiError(error); return !(error instanceof BankRefused || error instanceof NotStarted) && (error instanceof NotKnown || !status || status >= 500); };
 const NO_ANSWER: Record<SentTap['about'], string> = {
