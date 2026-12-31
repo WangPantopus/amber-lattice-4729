@@ -23,6 +23,7 @@ const mixes = require('./mixes');
 const pilot = require('./pilot');
 const rules = require('./rules');
 const store = require('./store');
+const moved = require('./moved');
 
 const { CrewDayError } = rules;
 // `minutes`: on a pilot day they count from the start, beside its other jobs. `calendar`: other jobs take places away.
@@ -120,13 +121,14 @@ async function worked(day) {
   const zone = was.zone || other;
   const later = jobs.filter((job) => !keysOf(job).some((key) => known.includes(key)));
   const wanted = was.wanted || day.capacity;
-  const [here, away] = [rows.filter((b) => b.service_date === day.service_date), rows.filter((b) => b.service_date !== day.service_date)];
+  // `away`: only while it still has its place. Once it gave that back it is in neither (./moved.js).
+  const [here, away] = [rows.filter((b) => b.service_date === day.service_date), rows.filter((b) => b.service_date !== day.service_date && !moved.gone(b, day))];
   // A home that moved to another date keeps its place in the count, and takes no time here.
   const { mixes: kept, fits } = await mixed(day, later, here);
   const room = Math.min(wanted, fits + away.length);
   const least = Math.max(1, day.commitment === 'conditional' ? day.min_homes : 1);
-  const capacity = Math.max(room, rows.length, least);
-  const none = capacity > Math.max(room, rows.length);
+  const capacity = Math.max(room, here.length + away.length, least);
+  const none = capacity > Math.max(room, here.length + away.length);
   return { capacity, later, places: { known, ...(zone ? { zone } : {}), ...withMixes(kept), ...(capacity !== wanted || none ? { wanted, room, ...(none ? { none } : {}), jobs: seen(later) } : {}) } };
 }
 
@@ -138,6 +140,7 @@ const same = (a, b) => a.capacity === b.capacity && ['known', 'jobs'].every((key
 
 /** This day with the number that holds now, written down where it changed. Before anybody is given a place, and at every run of the clock. */
 async function keep(given) {
+  await moved.ready();
   let day = given;
   for (let left = 4; left > 0; left -= 1) {
     if (!day || day.kind !== 'offer' || !['open', 'in_progress'].includes(day.status) || !day.minutes_per_home || day.service_date < rules.todayIn(day.timezone)) return day;
@@ -167,7 +170,7 @@ async function change(given, capacity, minutes = given.minutes_per_home, options
   if (!minutes || (capacity === given.capacity && !longer)) return { capacity };
   const day = { ...given, minutes_per_home: minutes, price_options: options };
   const { later } = await worked(day);
-  const rows = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => rules.COMMITTED.includes(b.status));
+  const rows = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => moved.holds(b, day));
   const now = await mixed(day, later, rows.filter((b) => b.service_date === day.service_date));
   const fits = now.fits + rows.filter((b) => b.service_date !== day.service_date).length;
   // Fewer than before is always possible.

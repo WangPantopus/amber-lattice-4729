@@ -38,6 +38,7 @@ const lengths = require('./lengths');
 const publicly = require('./publicly');
 const compare = require('./compare');
 const people = require('./people');
+const moved = require('./moved');
 const late = require('./late');
 const cases = require('./cases');
 const links = require('./links');
@@ -46,7 +47,8 @@ const askDate = require('./askDate');
 
 const { CrewDayError } = rules;
 const isCommitted = (b) => rules.COMMITTED.includes(b.status);
-const committedIn = (rows) => rows.filter((b) => isCommitted(b) || rules.doneFree(b)).length;
+/** The day's places that are taken. */
+const committedIn = (rows, day = null) => rows.filter((b) => (isCommitted(b) || rules.doneFree(b)) && !moved.gone(b, day)).length;
 const serviceLabel = (service) => (rules.SERVICES[service] || rules.SERVICES.other).label;
 const factsOf = async (day) => (await store.crewFacts([day.business_user_id])).get(String(day.business_user_id));
 
@@ -199,7 +201,7 @@ function threadOf(events, booking, day, side, { money: showMoney = true } = {}) 
 async function inLine(booking, day, crewName) {
   if (booking.status !== 'waitlisted' || !lengths.kept(day)) return {};
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id));
-  const text = lengths.waitingText(day, publicly.thereAt(rows, publicly.lastTime(day.timezone)), booking);
+  const text = lengths.waitingText(day, publicly.thereAt(rows, publicly.lastTime(day.timezone), day), booking);
   return text ? { state: { ...words.household(booking, day, crewName), body: text } } : {};
 }
 
@@ -449,7 +451,7 @@ async function crewHome(booking, index, day, reader, { withPhotos = false, alone
   const works = reader.canEdit || reader.onRoute;
   const by = works ? dayOf.reportBy(booking, day) : { at: null, text: null, late: false };
   return {
-    id: booking.id, label: `Home ${letter(index)}`, status: booking.status, state: words.crewHome(booking, day, { needsReply, money: seesMoney, canEdit: reader.canEdit }),
+    id: booking.id, label: `Home ${letter(index)}`, status: booking.status, state: moved.named(words.crewHome(booking, day, { needsReply, money: seesMoney, canEdit: reader.canEdit }), booking, day), moved_text: moved.text(booking, day),
     actions: works ? words.crewActions(booking, day, { canEdit: reader.canEdit, today: booking.service_date === today || Boolean(booking.started_at && booking.service_date < today) }) : [],
     agreed_until: rules.hhmm(booking.window_end), agreed_until_text: `from ${rules.formatTime(rules.localInstant(booking.service_date, booking.window_start, day.timezone).toUTC().toISO(), day.timezone)} until ${rules.formatTime(rules.localInstant(booking.service_date, booking.window_end, day.timezone).toUTC().toISO(), day.timezone)}`,
     asks: works ? [late.view(booking, day, 'crew'), askDate.view(booking, day, 'crew'), ...asks.view(booking, day, 'crew', { canEdit: reader.canEdit })].filter(Boolean) : [],
@@ -491,7 +493,7 @@ async function routeOn(date, rows, homeOf, day, joining = null) {
   const active = here.filter((b) => b.hold_state !== 'failed' || rules.workDone(b));
   // The next one still to do stands for the route: what is left of it is counted the same way on that stop.
   const next = active.find((b) => rules.ON_ROUTE.includes(b.status) && !rules.stopped(b));
-  const { time, homes } = dayTime.routeTime(date, active, day, { joining, taking: bookings.isTaking(day), none: standingForNew(day, rows).key === 'closed', places: lengths.leftOn(day, rows) ?? require('./places').leftOf(day, committedIn(rows)), shortText: next ? await extras.shortText(next, day) : null, cardsOf: here });
+  const { time, homes } = dayTime.routeTime(date, active, day, { joining, taking: bookings.isTaking(day), none: standingForNew(day, rows).key === 'closed', places: lengths.leftOn(day, rows) ?? require('./places').leftOf(day, committedIn(rows, day)), shortText: next ? await extras.shortText(next, day) : null, cardsOf: here });
   return { date, date_text: rules.formatDay(date, { long: true }), time, stops: active.map((b) => ({ ...homeOf.get(b.id), minutes: null, about_text: null, ...homes.get(b.id) })), off_route: here.filter((b) => !active.includes(b)).map((b) => homeOf.get(b.id)),
     done: active.filter((b) => rules.workDone(b)).length, total: active.length };
 }
@@ -517,7 +519,7 @@ async function crewDay(dayId, userId) {
   const answers = day.proposed_dates ? rows.filter((b) => b.proposal?.id === day.proposed_dates.id) : [];
   const [managerPhone, { count }, routes] = await Promise.all([reader.onRoute ? store.managerPhone(day.business_user_id) : null, supabaseAdmin.from('CrewDayEvent').select('id', { count: 'exact', head: true }).eq('crew_day_id', day.id).eq('kind', 'invitation_opened'), paidRoutes.view('crew')]);
   const paid = pilot.within(routes, 'crew', day);
-  const taken = committedIn(rows);
+  const taken = committedIn(rows, day);
   const walk = await walkUp.look(day);
   const priced = await compare.forCrew(day, { seesMoney: reader.seesMoney, rows });
   const confirmWith = reader.canEdit && day.status === 'open' && !day.confirmed_at ? require('./sure').confirmWith(day, rows) : null;
@@ -551,7 +553,7 @@ function dayCard(day, rows, { onRoute = false } = {}) {
   const taken = committedIn(rows);
   const asks = rows.filter((b) => words.crewHome(b, day, { needsReply: messages.needsReply(b) && !rules.ENDED.includes(b.status) }).group === 'needs_reply').length;
   return { id: day.id, title: day.title, street_label: day.street_label, city: day.city, service_date: day.service_date, date_text: rules.formatDay(day.service_date, { long: true }), window_text: windowText(day.window_start, day.window_end),
-    status: day.status, state: words.crewDay(day, rows, { onRoute }), capacity: day.capacity, min_homes: day.min_homes, committed: taken, needs_reply: asks, share_url: brought.marked(shareUrl(day), 'crew'), code: day.share_code };
+    status: day.status, state: words.crewDay(day, rows, { onRoute }), capacity: day.capacity, min_homes: day.min_homes, committed: taken - moved.count(rows, day), needs_reply: asks, share_url: brought.marked(shareUrl(day), 'crew'), code: day.share_code };
 }
 
 /** GET /business/:id: a crew's days, what they need, and whether it can open one. */

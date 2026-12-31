@@ -160,6 +160,7 @@ async function proposeForHome(bookingId, userId, body = {}) {
   dates.forEach((to, i) => pilot.mustFit(day, to, { field: `dates.${i}.date` }));
   await require('./insured').mustToMove(day, dates.map((to) => to.date));
   if (pilot.binds(day)) for (const to of dates) await require('./duty').mayMove(day, to.date); // eslint-disable-line no-await-in-loop -- three at most
+  for (const to of dates) if (!await require('./moved').hasPlace(day, booking, to.date)) throw new CrewDayError(409, 'TIME_TAKEN', `${rules.formatDay(to.date)} is full by now. Offer another date.`, { field: 'dates' }); // eslint-disable-line no-restricted-syntax, no-await-in-loop
   await require('./oneRoute').mustBeFree(day, day.assigned_user_ids, { dates });
   for (const [i, to] of dates.entries()) { // eslint-disable-line no-restricted-syntax
     if (!await lengths.hasRoom(day, booking, to)) throw new CrewDayError(409, 'TIME_TAKEN', `There is no room left for this home on ${rules.formatDay(to.date)}. Offer another date.`, { field: `dates.${i}.date` }); // eslint-disable-line no-await-in-loop -- three at most
@@ -191,6 +192,7 @@ async function answerDate(bookingId, who, body = {}) {
   const pick = proposal.dates.find((d) => d.date === body.choice);
   if (!pick) throw invalid('Pick one of the dates, or cancel free.', 'choice');
   pilot.mustFit(day, pick, { field: 'choice' });
+  if (!await require('./moved').hasPlace(day, booking, pick.date)) throw new CrewDayError(409, 'TIME_TAKEN', `${rules.formatDay(pick.date)} just filled up. ${proposal.dates.length > 1 ? 'Pick another of the dates, or cancel free.' : 'You can cancel free, or ask the crew for another date.'}`, { field: 'choice' });
   if (pilot.binds(day)) await require('./duty').mayMove(day, pick.date, 'household');
   await require('./paidRoutes').mustNotBeStopped('picking');
   await require('./insured').mustStillReach(day, pick.date, proposal.dates.length > 1 ? 'Pick another of the dates, or cancel free.' : 'You can cancel free, or ask the crew for another date.');
@@ -201,6 +203,7 @@ async function answerDate(bookingId, who, body = {}) {
   const updated = await bookings().transition(agreed.booking, ['new_dates'], { status: 'booked', service_date: pick.date, window_start: pick.window_start, window_end: pick.window_end,
     hold_attempts: agreed.booking.hold_attempts + 1, new_date_choice: answer, reminder_sent_at: null, route_position: null, missed_at: null, cant_get_in_at: null }, (q) => money.asRead(agreed.booking)(q.eq('proposal->>id', proposal.id)));
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'date_picked', data: { id: proposal.id, ...pick }, visibleTo: 'both' });
+  await require('./moved').placeOpened(day, updated);
   await notices.dateAnswered(day, updated).catch(() => {});
   // A date that is near enough is held for now, as at any reservation, once enough homes are in (./money.js, holdsNow). Else the clock does it.
   if (await money.holdsNow(updated, day).catch(() => false)) return (await money.placeHold(updated, day, { yes: agreed }).catch(() => null)) || updated;
