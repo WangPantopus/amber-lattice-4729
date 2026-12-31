@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -131,7 +132,10 @@ internal class ListingTrade(
             return
         }
         val head: @Composable () -> Unit = { OfferHead(listing, way.value, { way.value = it }, onClose) }
-        if (way.value == OFFER_TRADE) Form(listing, head) else money(head)
+        // What is typed one way is still there after a look at the other.
+        rememberSaveableStateHolder().SaveableStateProvider(way.value) {
+            if (way.value == OFFER_TRADE) Form(listing, head) else money(head)
+        }
     }
 
     /** The questions, the review and the sheet of a trade on its own. */
@@ -167,10 +171,8 @@ internal class ListingTrade(
                 close()
                 say("Sent. Your trade offer is with ${listing.sellerFirstName()}.", ToastKind.Success)
             },
-            onListSomething = {
-                close()
-                routes?.onListSomething?.invoke()
-            },
+            // The sheet stays: Back from listing something comes to it, with what was typed.
+            onListSomething = { routes?.onListSomething?.invoke() },
         )
     }
 }

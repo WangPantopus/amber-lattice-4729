@@ -87,7 +87,8 @@ fun ListingDetailScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val saved by viewModel.saved.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var sheetVisible by remember { mutableStateOf(false) }
+    // Saved: "List something" leaves for another screen and Back comes to the sheet as it was.
+    var sheetVisible by rememberSaveable { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = viewModel.listingSnapshot()?.isOpenForTrades() == true)
     // One offer request at a time; a refused offer keeps the sheet open with the server's reason.
     var offerSending by remember { mutableStateOf(false) }
@@ -564,8 +565,8 @@ private fun OfferSheetContent(
 ) {
     // Starts at the asking price, as on web; a free listing sends interest without an amount.
     val initialAmount = askingPrice?.takeIf { it > 0 && !isFree }?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
-    var amountField by remember { mutableStateOf(TextFieldValue(initialAmount.orEmpty())) }
-    var messageField by remember { mutableStateOf(TextFieldValue("")) }
+    var amountField by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(initialAmount.orEmpty())) }
+    var messageField by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     Column(
         modifier = Modifier.fillMaxWidth().padding(Spacing.s5),
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
