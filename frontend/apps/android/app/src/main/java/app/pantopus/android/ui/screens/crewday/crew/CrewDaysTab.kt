@@ -141,6 +141,7 @@ fun CrewDaysTab(
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     var declining by rememberSaveable { mutableStateOf<String?>(null) }
+    var takingBack by rememberSaveable { mutableStateOf<String?>(null) }
     // The street being declined asked for any crew: passing on it, with nobody to tell.
     var passing by rememberSaveable { mutableStateOf(false) }
     val businessId = viewModel.businessId
@@ -151,6 +152,7 @@ fun CrewDaysTab(
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->
             declining = null
+            takingBack = null
             done.notice?.let(toast::success)
         }
     }
@@ -193,7 +195,10 @@ fun CrewDaysTab(
                             busy,
                             onOffer = { actions.onOffer(businessId, request.id) }.takeIf { list.mayOffer(request) },
                             onCalendar = { actions.onCalendar(businessId, it) },
-                            onWithdraw = viewModel::withdrawOffer,
+                            // Where homes answer for themselves every yes goes with it, so it asks first.
+                            onWithdraw = { id ->
+                                if (request.myOffer?.waitsForHomes == true) takingBack = id else viewModel.withdrawOffer(id)
+                            },
                         )
                     },
                     onSetUp = { actions.onCreate(businessId, request.id, false) }.takeIf { list.maySetUp(request) },
@@ -218,6 +223,11 @@ fun CrewDaysTab(
             PastDays(list, open) { actions.onResults(businessId) }
             Templates(list, busy, viewModel::deleteTemplate)
             if (empty && !list.canEdit) CrewDayQuiet("No Crew Days yet.")
+        }
+    }
+    takingBack?.let { offerId ->
+        WithdrawSheet(busy == CrewDaysTabViewModel.WITHDRAW + offerId, problem, { takingBack = null }) {
+            viewModel.withdrawOffer(offerId)
         }
     }
     declining?.let { requestId ->
@@ -344,13 +354,15 @@ private fun MyOffer(
     val offer = request.myOffer
     if (request.askedAgain) CrewDayChip("They ask if you're still free", "warn")
     if (offer != null) {
+        // Enough homes said yes: that is the news, not that it was sent.
+        val news = offer.worksText?.takeIf { offer.ready }
         CrewDayStateCard(
             if (offer.can.confirm) "warn" else "info",
-            offer.title ?: "Your offer for ${offer.dateText}",
+            news ?: offer.title ?: "Your offer for ${offer.dateText}",
             offer.text.takeUnless { offer.waitsForHomes },
             deadline = if (offer.can.confirm) offer.confirmByText?.let { "Answer by $it" } else offer.expiresText,
         )
-        if (offer.waitsForHomes) WhatHomesSay(offer) { onCalendar(offer.id) }
+        if (offer.waitsForHomes) WhatHomesSay(offer, saidAbove = news != null) { onCalendar(offer.id) }
         offer.fitsText?.let { CrewDayQuiet(it) }
         if (offer.can.confirm) {
             CrewDayButton("Check your calendar", { onCalendar(offer.id) }, Modifier.testTag("crewDays.offer.calendar.${offer.id}"))

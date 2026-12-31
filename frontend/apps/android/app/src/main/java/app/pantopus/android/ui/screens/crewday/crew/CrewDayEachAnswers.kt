@@ -38,9 +38,11 @@ internal fun CrewDayListDto.mayOffer(request: CrewDayRequestDto): Boolean {
 @Composable
 internal fun WhatHomesSay(
     offer: CrewDayMyOfferDto,
+    /** Its card's title says it already. */
+    saidAbove: Boolean,
     onOpen: () -> Unit,
 ) {
-    Text(offer.worksText ?: FEW_YET, style = smallBold, color = PantopusColors.appText)
+    if (!saidAbove) Text(offer.worksText ?: FEW_YET, style = smallBold, color = PantopusColors.appText)
     if (!offer.canOpen) {
         // Then it is the reason why not.
         offer.openText?.let { CrewDayQuiet(it) }
