@@ -125,8 +125,14 @@ async function notifyMatches(key, post, { recipientId: userId, searchIds }) {
       try {
         // A suggestion skipped during quiet hours has no catch-up push.
         const { until } = await pushWindow(userId);
-        if (!until && (await stillClaimed(key, post, userId, matching, claimedAt)).length) {
-          await pushStoredNotification(notice);
+        if (!until) {
+          await pushStoredNotification(notice, {
+            // A person can pause or move their search while transport preferences are read.
+            async canSend() {
+              if (!(await stillClaimed(key, post, userId, matching, claimedAt)).length) return false;
+              return !(await pushWindow(userId)).until && !isLaunchNotificationHidden(TYPE, 'personal');
+            },
+          });
         }
       } catch (err) {
         logger.warn('Saved search push unconfirmed', { code: err.code });
