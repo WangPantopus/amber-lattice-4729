@@ -1,10 +1,7 @@
--- The way back for both drafts. (b) goes at any time. (a) goes only together with the server that sends five values.
+-- The way back: 820's function as it was, and the one with five values goes. Only together with a server that sends four values again, or with moving switched off.
 BEGIN;
-DROP TRIGGER crew_day_stamp_goes_on ON public."CrewDayBooking";
-DROP TRIGGER crew_day_stamp_goes_on ON public."CrewDay";
-DROP FUNCTION public.crew_day_stamp_goes_on();
 DROP FUNCTION public.crew_day_booking_move(uuid, timestamptz, integer, uuid, jsonb);
-CREATE FUNCTION public.crew_day_booking_move(p_booking uuid, p_updated_at timestamptz, p_to uuid, p_proposal jsonb)
+CREATE OR REPLACE FUNCTION public.crew_day_booking_move(p_booking uuid, p_updated_at timestamptz, p_to uuid, p_proposal jsonb)
 RETURNS text
 LANGUAGE plpgsql
 SET search_path = public, pg_temp
@@ -41,7 +38,5 @@ BEGIN
   RETURN 'moved';
 END;
 $$;
-REVOKE ALL ON FUNCTION public.crew_day_booking_move(uuid, timestamptz, uuid, jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.crew_day_booking_move(uuid, timestamptz, uuid, jsonb) TO service_role;
 
 COMMIT;
