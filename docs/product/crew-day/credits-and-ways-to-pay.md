@@ -18,6 +18,7 @@ All of this is off. The rules of [Crew Day](README.md) hold here too.
    one sum it agreed to. Its card is held as before and stays the cover: charged only if the bank doesn't pay, never beside it. Until the
    money has arrived the visit isn't paid, the crew has earned nothing, nothing else is charged and the price stays. A debit that failed is
    never tried again (`backend/services/crewDay/debits.js`). A debit never keeps a visit from being deleted: what was never asked goes with
-   it, what was asked stays as a record, and staff look at money that arrives after its visit is gone.
+   it, what was asked stays as a record, and staff look at money that arrives after its visit is gone. One that its bank took back before it was
+   written down is never marked paid. Money that goes back to a bank account takes days, and reads as on its way until it has arrived.
 5. **A wallet is offered only where it was seen working**, for paying now and for a charge days later apart, and only when the device says it
    has it. In every other case the card form is what it always was (`backend/services/crewDay/wallets.js`).

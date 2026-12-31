@@ -42,6 +42,8 @@ const RETURN_DAYS = 100;
 const most = (env = process.env) => (/^[1-9]\d{2,6}$/.test(String(env.CREW_DAY_DEBIT_MOST || '').trim()) ? Number(env.CREW_DAY_DEBIT_MOST) : null);
 const mayChoose = () => switches.on('pay_bank') && bank.RULES.agreed && most() !== null;
 
+/** Why a debit isn't paid money any more: the home's bank took it back. */
+const TAKEN = 'taken_back';
 const read = async (query, where) => { const { data, error } = await query; if (error) throw store.unavailable(where, error); return data; };
 const table = () => supabaseAdmin.from('CrewDayDebit');
 /** The debit of one visit, or null. One that was dropped is none. Until payments agreed nobody can have one, and the table isn't read: it may not be there yet. */
@@ -98,7 +100,7 @@ async function whyNot(booking, day) {
     .eq('day.business_user_id', day.business_user_id).eq('status', 'paid').neq('id', booking.id).limit(50), 'debit_before');
   if (!before.some((b) => b.problem_status !== 'open' && !b.refunded_cents)) return no('NOT_RETURNING', 'A bank account can pay once this crew has done a visit at your home before.');
   // One that didn't come, or was taken back, is enough. And a disputed payment of any kind.
-  const past = await read(table().select('id').eq('household_user_id', booking.household_user_id).in('state', ['failed', 'returned']).limit(1), 'debit_past');
+  const past = await read(table().select('id').eq('household_user_id', booking.household_user_id).or(`state.in.(failed,returned),reason.eq.${TAKEN}`).limit(1), 'debit_past');
   const disputed = await read(supabaseAdmin.from('Payment').select('id').eq('payer_id', booking.household_user_id).not('dispute_id', 'is', null).limit(1), 'debit_disputes');
   return past.length || disputed.length ? no('NOT_ANY_MORE', 'A bank account can\'t pay this visit. Your card does.') : null;
 }
@@ -224,7 +226,17 @@ async function follow(debit) {
   }
   const day = await store.getDay(booking.crew_day_id);
   if (now.state === 'settled') {
-    if (!await money.paidByBank(day, booking, (visit) => bank.record(day, visit, now))) return 'waits';
+    try {
+      if (!await money.paidByBank(day, booking, (visit) => bank.record(day, visit, now))) return 'waits';
+    } catch (err) {
+      if (err.code !== 'TAKEN_BACK') throw err;
+      // Never paid, never earned, and no card is asked by itself: a person at Pantopus decides. They are told once.
+      if (now.reason !== TAKEN && await move(now, ['settled'], { reason: TAKEN })) {
+        await store.addEvent({ day, booking, actorRole: 'system', kind: 'bank_returned', visibleTo: 'operator' });
+        logger.error('crewDay.debit_returned', { bookingId: booking.id, debitId: now.id });
+      }
+      return 'waits';
+    }
   } else {
     await store.addEvent({ day, booking, actorRole: 'system', kind: 'bank_failed', visibleTo: 'household' });
   }
@@ -244,7 +256,7 @@ async function lookBack() {
   let returned = 0;
   for (const debit of rows.filter((one) => lost.has(one.intent_id))) {
     /* eslint-disable no-await-in-loop -- none, as a rule */
-    if (!await move(debit, ['settled'], { state: 'returned', ended_at: nowIso(), reason: 'taken_back' })) continue; // eslint-disable-line no-continue
+    if (!await move(debit, ['settled'], { state: 'returned', ended_at: nowIso(), reason: TAKEN })) continue; // eslint-disable-line no-continue
     const booking = debit.booking_id ? await require('./money').readBooking(debit.booking_id) : null;
     if (booking) await store.addEvent({ day: { id: booking.crew_day_id }, booking, actorRole: 'system', kind: 'bank_returned', visibleTo: 'operator' });
     logger.error('crewDay.debit_returned', { bookingId: debit.booking_id, debitId: debit.id });
@@ -275,11 +287,12 @@ const until = (debit) => rules.formatDay(debit.expected_on);
 async function view(booking, day, debit = undefined) {
   const now = debit === undefined ? await of(booking.id) : debit;
   if (!now) return !mayChoose() || (await whyNot(booking, day)) ? null : { state: 'can_choose', text: `Pay ${m(rules.basePart(booking).price_cents)} from your bank account instead. Your card stays held as cover.`, account: null, can_change: false };
+  const state = now.reason === TAKEN ? 'returned' : now.state;
   const [sum, account, card] = [m(now.cents), bank.label(now), cards.label(booking)];
   const text = { chosen: `${account} pays ${sum} after the work. Your card is held as cover and isn't charged unless the money doesn't come.`,
     asked: `We're asking your bank for ${sum}. Nothing else is charged meanwhile.`, pending: `${sum} is on its way from ${account}. That can take until ${until(now)}. Nothing else is charged meanwhile.`,
-    settled: `${account} paid ${sum}. Your card wasn't charged.`, failed: `${sum} didn't come from ${account}, so your card pays, as you agreed.`, returned: `Your bank took ${sum} back. Pantopus writes to you about it.` }[now.state];
-  return { state: now.state, text: now.state === 'chosen' && now.cents !== rules.basePart(booking).price_cents ? `The price changed, so ${card} pays for this visit.` : text, account, can_change: now.state === 'chosen' };
+    settled: `${account} paid ${sum}. Your card wasn't charged.`, failed: `${sum} didn't come from ${account}, so your card pays, as you agreed.`, returned: `Your bank took ${sum} back. Pantopus writes to you about it.` }[state];
+  return { state, text: now.state === 'chosen' && now.cents !== rules.basePart(booking).price_cents ? `The price changed, so ${card} pays for this visit.` : text, account, can_change: now.state === 'chosen' };
 }
 
 module.exports = { UNDER_WAY, most, mayChoose, expected, words, of, ofMany, payerOf, mark, busy, underWay, mustBeFree, whyNot, setup, choose, off, takes, follow, run, view, until };

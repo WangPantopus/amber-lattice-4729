@@ -87,7 +87,11 @@ async function record(day, booking, debit) {
   const intent = await find(debit);
   if (intent?.status !== 'succeeded') throw new Error('the bank doesn\'t have this money');
   const id = rail().uuidFrom(`crew-day-debit:${debit.id}`);
-  const invoice = await rail().readInvoice(id) || await money.makeInvoice(day, booking, { id });
+  const there = await rail().readInvoice(id);
+  if (there?.status === 'paid') return there;
+  // Its bank can take it back at once, and says so nowhere but on the charge: the debit still reads as succeeded.
+  if (intent.latest_charge?.disputed) throw Object.assign(new Error('the bank took it back before it was written down'), { code: 'TAKEN_BACK' });
+  const invoice = there || await money.makeInvoice(day, booking, { id });
   if (invoice.id !== id) throw new Error('its bill is being made by somebody else');
   if (invoice.status === 'paid') return invoice;
   if (invoice.total_cents !== debit.cents || intent.amount_received !== debit.cents) throw new Error('the debit and the visit differ');
