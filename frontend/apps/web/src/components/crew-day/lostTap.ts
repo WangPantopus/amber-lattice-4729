@@ -25,6 +25,17 @@ export const CHANGED_HERE = "This couldn't start, because your sign-in changed i
 /** The tap went out and nobody knows its end: the page says so itself, and there is nothing to add. */
 export class NotKnown extends Error {}
 
+/** Somebody else is signed in by now than when the page was opened: nothing was sent for them, or its answer isn't theirs. Nothing of it is shown. */
+export class NotMine extends NotKnown { constructor() { super('Your sign-in changed in this browser. Load this page again to see how your visit stands.'); } }
+/** Each call of a page to the server: only while `mine` says that the same person is signed in, asked right before it goes out and again once its answer is there. */
+export const askingAs = (mine: () => boolean) => async <T>(ask: () => Promise<T>): Promise<T> => {
+  if (!mine()) throw new NotMine();
+  let answer: T;
+  try { answer = await ask(); } catch (error) { throw mine() ? error : new NotMine(); }
+  if (!mine()) throw new NotMine();
+  return answer;
+};
+
 /** Whose tap it is. The mark changes whenever somebody signs in or out in this browser. A private link belongs to nobody signed in. Throws where the browser keeps nothing. */
 const sessionOf = (who: crewDays.CrewDayHousehold) => (who ? 'link' : `account:${window.localStorage.getItem(AUTH_SESSION_CHANGE_KEY) ?? ''}`);
 /** The same, or null where the browser keeps nothing. */
@@ -52,8 +63,11 @@ function write(visitId: string, who: crewDays.CrewDayHousehold, tap: SentTap) {
   const text = JSON.stringify(tap);
   const at = place(visitId, tap.session);
   try {
+    if (sessionOf(who) !== tap.session) return false;
     window.sessionStorage.setItem(at, text);
     if (window.sessionStorage.getItem(at) === text && sessionOf(who) === tap.session) return true;
+    // Somebody else signed in just then: not a trace of it stays.
+    if (sessionOf(who) !== tap.session) forget(at);
   } catch { /* Blocked or full. */ }
   return false;
 }
