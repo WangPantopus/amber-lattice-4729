@@ -79,7 +79,8 @@ async function wantedSince(userId, at) {
     giftCards().enabledFor(userId),
   ]);
   if (choice.error || settings.error) throw new Error((choice.error || settings.error).message);
-  const before = (row) => !row || Date.parse(row.updated_at) <= at;
+  // Strictly: a change in the very same millisecond doesn't show that it came first.
+  const before = (row) => !row || Date.parse(row.updated_at) < at;
   return enabled && choice.data?.value?.on === true && !settings.data?.autopilot_paused_at && before(choice.data) && before(settings.data);
 }
 
