@@ -213,9 +213,8 @@ private fun CountLine(
         modifier = Modifier.fillMaxWidth().testTag("businessCatalog.oldCount.${row.id}"),
         horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
-        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).widthIn(min = 120.dp)) {
+        Column(Modifier.weight(1f).widthIn(min = 120.dp).align(Alignment.CenterVertically)) {
             Text(row.name, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 "${row.stockLeft} left · ${counted?.let { "counted $it" } ?: "not confirmed yet"}",
@@ -223,7 +222,11 @@ private fun CountLine(
                 fontSize = 12.sp,
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        Row(
+            modifier = Modifier.align(Alignment.CenterVertically),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+        ) {
             CountField(text, row.name, enabled = !working, onText = onText, onDone = send)
             Box(
                 contentAlignment = Alignment.Center,
