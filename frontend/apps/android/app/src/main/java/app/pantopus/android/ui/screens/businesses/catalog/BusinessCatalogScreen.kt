@@ -296,10 +296,15 @@ fun BusinessCatalogScreen(
                             connected = posUi.connected,
                             stockWorking = stockWorking,
                             onSetInStock = viewModel::setInStock,
+                            onCountSize = viewModel::countSize,
                             counts =
                                 OldCountActions(
                                     waits = commerce?.autoAcceptPrepaid == true && commerce?.prepaidEnabled == true,
                                     onKeep = viewModel::keepCounts,
+                                    // Counted by size, its numbers are changed in the item.
+                                    onChange =
+                                        ({ row: BusinessCatalogItemRow -> editorTarget = CatalogEditorTarget.Edit(row) })
+                                            .takeIf { canEditItems },
                                 ).takeIf { commerce?.orderingEnabled == true },
                         ).takeIf { (importing.available || commerce != null) && access.canSetStock && !isSlowCheck },
                     onRetry = viewModel::refresh,

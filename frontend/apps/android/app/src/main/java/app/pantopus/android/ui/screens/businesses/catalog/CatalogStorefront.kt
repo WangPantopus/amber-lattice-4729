@@ -43,6 +43,8 @@ internal data class CatalogStorefrontActions(
     val stockWorking: Set<String>,
     /** With an option, only that size or extra. */
     val onSetInStock: (itemId: String, inStock: Boolean, option: ItemOptionRef?) -> Unit,
+    /** How many of a size that ran out there are now, and the number it showed. */
+    val onCountSize: (itemId: String, option: ItemOptionRef, count: Int, seen: Int) -> Unit = { _, _, _, _ -> },
     /** Counts to confirm or change; null while the business takes no orders. */
     val counts: OldCountActions? = null,
 )
@@ -139,8 +141,16 @@ internal fun CatalogItemStock(
             )
         }
     }
+    row.optionCounts?.let { CatalogSizeLine(it, Modifier.testTag("businessCatalog.sizes.${row.id}")) }
     if (row.orderable == true) {
-        OptionStockMenu(row.id, row.name, row.options, working = row.id in actions.stockWorking) { inStock, option ->
+        OptionStockMenu(
+            row.id,
+            row.name,
+            row.options,
+            working = row.id in actions.stockWorking,
+            counts = row.optionCounts,
+            onCount = { count, seen, option -> actions.onCountSize(row.id, option, count, seen) },
+        ) { inStock, option ->
             actions.onSetInStock(row.id, inStock, option)
         }
     }

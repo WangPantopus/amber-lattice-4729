@@ -64,9 +64,35 @@ class BusinessCatalogItemRequestJsonAdapter {
                 writer.name("modifiers")
                 writeOptions(writer, value.modifiers)
             }
+            writeSizes(writer, value.sizes)
             writer.endObject()
         } finally {
             writer.serializeNulls = previous
+        }
+    }
+
+    /** `option_counts`: left out where nothing changed, null to go back to one count. A size with no `seen` has none. */
+    private fun writeSizes(
+        writer: JsonWriter,
+        sizes: CatalogSizesToSend,
+    ) {
+        when (sizes) {
+            CatalogSizesToSend.Unchanged -> Unit
+            CatalogSizesToSend.Ended -> writer.name("option_counts").nullValue()
+            is CatalogSizesToSend.Counted -> {
+                writer.name("option_counts").beginObject()
+                writer.name("group_id").value(sizes.groupId)
+                writer.name("counts").beginArray()
+                sizes.counts.forEach { count ->
+                    writer.beginObject()
+                    writer.name("option_id").value(count.optionId)
+                    writer.name("left").value(count.left)
+                    count.seen?.let { writer.name("seen").value(it) }
+                    writer.endObject()
+                }
+                writer.endArray()
+                writer.endObject()
+            }
         }
     }
 

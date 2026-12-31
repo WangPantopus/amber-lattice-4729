@@ -34,6 +34,7 @@ import app.pantopus.android.data.orders.closedWords
 import app.pantopus.android.data.orders.commerceInstant
 import app.pantopus.android.data.orders.commerceProblem
 import app.pantopus.android.data.orders.commerceWords
+import app.pantopus.android.data.orders.forLine
 import app.pantopus.android.data.orders.soldOutLines
 import app.pantopus.android.data.paylinks.PendingCheckout
 import app.pantopus.android.data.paylinks.PendingCheckoutStore
@@ -114,7 +115,7 @@ data class StorefrontCheckoutUi(
     val here: List<BagLine> get() = bag.lines.filter { places.isSold(it.itemId, place) }
 
     /** Something in it can still be ordered. */
-    val hasSomething: Boolean get() = here.any { line -> soldOut.none { it.itemId == line.itemId && (it.available ?: 0) <= 0 } }
+    val hasSomething: Boolean get() = here.any { line -> soldOut.forLine(line)?.let { (it.available ?: 0) > 0 } != false }
 
     val modes get() = preview?.paymentModesAvailable
     val takesCards: Boolean get() = modes?.prepaid == true

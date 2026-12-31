@@ -227,7 +227,14 @@ private fun StockSheet(
                 rows.forEachIndexed { index, row ->
                     if (index > 0) HorizontalDivider(color = palette.borderSubtle)
                     StockLine(row, working = row.id in ui.stock.working) { viewModel.setInStock(row.id, !row.inStock) }
-                    OptionStockMenu(row.id, row.name, row.groups, working = row.id in ui.stock.working) { inStock, option ->
+                    OptionStockMenu(
+                        row.id,
+                        row.name,
+                        row.groups,
+                        working = row.id in ui.stock.working,
+                        counts = row.counts,
+                        onCount = { count, seen, option -> viewModel.countSize(row.id, option, count, seen) },
+                    ) { inStock, option ->
                         viewModel.setInStock(row.id, inStock, option)
                     }
                 }
