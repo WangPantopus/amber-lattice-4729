@@ -42,8 +42,8 @@ final class ListingTradesModel {
     var looking: TradeLook?
     /// Said on that page, which covers the one behind it.
     var pageToast: ToastMessage?
-    /// A trade's page is in sight, pushed or beside a list.
-    @ObservationIgnored var isPageShown = false
+    /// The trade whose page is in sight, pushed or beside a list.
+    @ObservationIgnored private var pageInSight: String?
 
     /// Said once after an answer: the words, and whether it went wrong.
     @ObservationIgnored var onSaid: (@MainActor (String, Bool) -> Void)?
@@ -136,11 +136,26 @@ final class ListingTradesModel {
     }
 
     private func say(_ words: String, isError: Bool) {
-        if !isPageShown {
+        if pageInSight == nil {
             onSaid?(words, isError)
         } else {
             pageToast = ToastMessage(text: words, kind: isError ? .error : .success)
         }
+    }
+
+    func pageAppears(_ id: String) {
+        pageToast = nil
+        pageInSight = id
+    }
+
+    /// Where another trade is opened beside the list, its page appears before this one goes. `isBeside`: a list closes the
+    /// page of a trade that left it (the other one took the offer back), so why the answer failed is said on the list.
+    func pageGoes(_ id: String, isBeside: Bool) {
+        guard pageInSight == id else { return }
+        pageInSight = nil
+        guard isBeside, let toast = pageToast else { return }
+        pageToast = nil
+        onSaid?(toast.text, toast.kind == .error)
     }
 
     /// `yes`, `not_yet` or `take_back`, of the swap. A yes that can't be taken is said, with what is left to do.

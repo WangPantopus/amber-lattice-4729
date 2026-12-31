@@ -32,6 +32,7 @@ struct TradeWholeView: View {
     let tradeId: String
     let onBack: @MainActor () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.isOpenedBesideList) private var isBeside
     /// Opened over this page, not on the tab's stack: a page added there would take this one away, and Back would skip it.
     @State private var opened: ItemPlace?
 
@@ -58,11 +59,8 @@ struct TradeWholeView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("trade.whole")
         .wideColumnsScreen()
-        .onAppear {
-            model.pageToast = nil
-            model.isPageShown = true
-        }
-        .onDisappear { model.isPageShown = false }
+        .onAppear { model.pageAppears(tradeId) }
+        .onDisappear { model.pageGoes(tradeId, isBeside: isBeside) }
         .navigationDestination(item: $opened) { place in
             ItemPlaceView(place: place) { opened = nil }
                 .readableColumn()
