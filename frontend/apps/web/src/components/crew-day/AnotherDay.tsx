@@ -42,7 +42,7 @@ export function NamedDays({ ask }: { ask: Ask }) {
 }
 
 /** Another day on the household's own page: asked, or agreed to by the crew and waiting for one more yes, with the card's sentence beside it. */
-export function AnotherDayAsked({ ask, busy, problem, onPress, onCard }: { ask: Ask; busy: string; problem: string; onPress: (action: string) => void; onCard: () => void }) {
+export function AnotherDayAsked({ ask, busy, problem, onPress, onCard }: { ask: Ask; busy: string; problem: string; onPress: (action: string) => void; /** Left out where no other card is offered. */ onCard?: () => void }) {
   return (
     <Card title={ask.title}><div className="space-y-3">
       {ask.crew_note && <p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">“{ask.crew_note}”</p>}
@@ -54,7 +54,7 @@ export function AnotherDayAsked({ ask, busy, problem, onPress, onCard }: { ask: 
       {ask.card && <p className="text-sm font-medium leading-5 text-app-text">{ask.card.text}</p>}
       <div className="space-y-2.5">
         {ask.actions.map((action) => <button key={action.key} type="button" disabled={Boolean(busy)} onClick={() => onPress(action.key)} className={action.style === 'primary' ? primaryButton : action.style === 'secondary' ? secondaryButton : `${quietButton} -ml-3`}><Busy on={busy === `date_${action.key}`}>{action.label}</Busy></button>)}
-        {ask.card && <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={onCard}>Use another card</button>}
+        {ask.card && onCard && <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={onCard}>Use another card</button>}
       </div>
     </div></Card>
   );
