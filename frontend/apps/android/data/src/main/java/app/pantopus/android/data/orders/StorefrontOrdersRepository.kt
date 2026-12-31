@@ -174,7 +174,12 @@ open class StorefrontOrdersRepository
         open suspend fun setReorderReminder(
             orderId: String,
             request: OrderReminderRequest,
-        ): NetworkResult<OrderReminderAnswerDto> = safeApiCall { api.setReorderReminder(orderId, request) }
+        ): NetworkResult<OrderReminderAnswerDto> {
+            // The version goes back as the server wrote it: every answer's `+00:00` is read as `Z` (UtcTimestampInterceptor), and
+            // the server compares the text.
+            val version = request.version?.let { if (it.endsWith("Z")) it.dropLast(1) + "+00:00" else it }
+            return safeApiCall { api.setReorderReminder(orderId, request.copy(version = version)) }
+        }
 
         open suspend fun skipReorderReminder(
             orderId: String,
