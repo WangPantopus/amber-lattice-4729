@@ -10,7 +10,7 @@ import SwiftUI
 
 enum CrewDayPooledWords {
     /// One home alone is never told, so "nobody" would say too much.
-    static let fewYet = "You read it here once several homes with a listed price say this works."
+    static let fewYet = "When several homes with a listed price say this works, you read it here."
     static let opening = "Opening it books nobody: homes that said yes hear it now, and each one confirms the work and the total "
         + "for itself."
 }

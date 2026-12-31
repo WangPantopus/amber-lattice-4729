@@ -18,11 +18,16 @@ struct CrewDayWorksIntro: View {
 
     var body: some View {
         CrewDayHeading(text: hasOpenDay ? "Other days on your street" : "Which days work for you?")
-        CrewDayWords(
-            text: "Say yes to as many as you like. \(request.pool?.text ?? "") A yes books nothing, holds nothing on a card and costs "
-                + "nothing. When a crew opens its day, you confirm the day, the work and the total yourself."
-        )
-        if request.offers.contains(where: { $0.openDay == nil && $0.can?.works == true }) {
+        if let visit = request.openDays.first(where: { $0.openDay?.bookingId != nil }) {
+            // Asking for more yeses would sound as if the visit needed them. While it stands, no crew counts one.
+            CrewDayWords(text: "You have a visit on \(visit.dateText). A yes here only counts if that visit falls away.")
+        } else {
+            CrewDayWords(
+                text: "Say yes to as many as you like. \(request.pool?.text ?? "") A yes books nothing, holds nothing on a card and "
+                    + "costs nothing. When a crew opens its day, you confirm the day, the work and the total yourself."
+            )
+        }
+        if request.reservedVisit == nil, request.offers.contains(where: { $0.openDay == nil && $0.can?.works == true }) {
             // Said before the first yes too: a line that came with it would move what was just tapped.
             CrewDayQuietLine(icon: .star, text: "Star the one you like best: it is a wish, not a promise.")
         }
@@ -68,13 +73,15 @@ struct CrewDayWorksForMe: View {
     var body: some View {
         if let day = offer.openDay { opened(day) } else {
             if offer.bookingOpen == false, let text = offer.bookingText, !text.isEmpty { CrewDayQuietLine(icon: .info, text: text) }
-            if offer.can?.works == true { buttons.disabled(model.busy != nil).opacity(isSaying ? 0.6 : 1) }
-            // Under the box: it stays where it was tapped.
-            if let works = offer.works {
-                CrewDayWords(
-                    text: works.priceState == "asked" ? "\(works.text) It counts for the crew once there is a price for you." : works.text
+            if offer.priceForMe == nil, offer.can?.works == true {
+                CrewDayQuietLine(
+                    icon: .info,
+                    text: "The crew prices homes like yours in private. Your yes counts for the crew once there is a price for you."
                 )
             }
+            if offer.can?.works == true { buttons.disabled(model.busy != nil).opacity(isSaying ? 0.6 : 1) }
+            // Under the box: it stays where it was tapped.
+            if let works = offer.works { CrewDayWords(text: works.text) }
         }
     }
 
@@ -99,7 +106,7 @@ struct CrewDayWorksForMe: View {
             .accessibilityLabel("Works for me: \(which)")
             .accessibilityIdentifier("crewDay.offer.works")
             if let works = offer.works {
-                CrewDayIconButton(title: "My first choice", icon: works.isFirst ? .starFill : .star) {
+                CrewDayIconButton(title: "My first choice", icon: works.isFirst ? .starFill : .star, isOn: works.isFirst) {
                     say(
                         CrewDayWorksBody(isOn: true, isFirst: !works.isFirst),
                         done: works.isFirst ? "Saved. Nothing is booked." : "Saved as your first choice. Nothing is booked."
@@ -117,12 +124,14 @@ struct CrewDayWorksForMe: View {
             guard await !model.run("works \(offer.id)", CrewDayEndpoints.works(offer: offer.id, body), done: done) else { return }
             // Said where the tap was, not at the top of a long page.
             guard let problem = model.problem else { return }
-            model.toast = ToastMessage(text: problem, kind: .error)
+            let isThere = model.request?.pool == nil
+                || model.request?.offers.contains { $0.id == offer.id && $0.can?.works == true } == true
             // Where the offer went away with it, the reason stays at the top of the page: there is nothing left here to read it by.
             // It names the offer then, or it would seem to speak of the ones that are still there.
-            guard let request = model.request, request.pool != nil else { return }
-            let isThere = request.offers.contains { $0.id == offer.id && $0.can?.works == true }
-            model.problem = isThere ? nil : "\(which): \(problem)"
+            let words = isThere ? problem : "\(which): \(problem)"
+            model.toast = ToastMessage(text: words, kind: .error)
+            guard model.request?.pool != nil else { return }
+            model.problem = isThere ? nil : words
         }
     }
 }

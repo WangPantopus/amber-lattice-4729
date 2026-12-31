@@ -176,8 +176,8 @@ struct CrewDayCalendarCheckView: View {
             } else {
                 CrewDayRows(rows: check.jobs.map { .init(label: $0.what, value: $0.timeText) })
             }
-            // While it waits for Pantopus the card above says the same; so it does where a shared offer can't be opened.
-            if check.text != offer.text, !isPooled || check.clash != nil || check.text != offer.openText {
+            // While it waits for Pantopus the card above says the same; so do the cards of a shared offer that can't be opened.
+            if check.text != offer.text, !isPooled || check.canConfirm {
                 CrewDayQuietLine(icon: check.canConfirm ? .checkCircle : .alertCircle, text: check.text)
             }
         }

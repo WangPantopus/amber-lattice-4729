@@ -108,8 +108,10 @@ struct CrewDayRequestView: View {
     /// Where the street shares its offers: this home's visit first, then a day that opened, then what it can say.
     private func pooled(_ request: CrewDayRequestDTO) -> (title: String, words: String)? {
         guard request.pool != nil else { return nil }
-        if request.reservedVisit != nil { return ("You've reserved", "Your visit has its own page.") }
         let days = request.openDays
+        if let visit = days.first(where: { $0.openDay?.bookingId != nil }) {
+            return ("You've reserved", "\(visit.crew?.name ?? "The crew"), \(visit.dateText). Your visit has its own page.")
+        }
         if let day = days.first {
             return (
                 days.count == 1 ? "\(day.crew?.name ?? "A crew") opened \(day.dateText)" : "\(days.count) days are open",
