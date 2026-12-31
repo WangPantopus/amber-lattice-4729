@@ -182,6 +182,8 @@ data class OrderExternalSyncDto(
     val provider: String? = null,
     @Json(name = "external_order_id") val externalOrderId: String? = null,
     val error: String? = null,
+    /** The order ended, and somebody has to cancel it in the register too. */
+    val todo: String? = null,
 )
 
 /** An order in the business's queue (`GET /api/businesses/:businessId/orders`). */

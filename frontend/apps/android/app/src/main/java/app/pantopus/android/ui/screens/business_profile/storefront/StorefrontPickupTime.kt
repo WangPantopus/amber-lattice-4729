@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.orders.PickupDayDto
 import app.pantopus.android.data.api.models.orders.PickupSlotDto
 import app.pantopus.android.data.api.models.orders.PickupWindowDto
+import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
 import app.pantopus.android.data.orders.commerceInstant
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.businesses.money.MoneySegmented
@@ -119,7 +120,8 @@ data class PickupTimeUi(
         val same = items == batchBag
         val before = if (same) this else PickupTimeUi(offered = offered, slot = slot.takeIf { offered }, day = day)
         return before.copy(
-            later = must || (before.offered && later),
+            // One that was dropped is asked about again as soon as a time can be chosen.
+            later = must || (before.offered && later) || (!same && offered && dropped),
             batchBag = items,
             mustChoose = must,
             apart = apart,
@@ -199,9 +201,19 @@ internal fun PickupTimeUi.asking(
     val wanted = PickupSlotDto(startAt = start)
     val day =
         days.firstOrNull { day -> day.slots.orEmpty().any { it.sameStart(wanted) && it.available != false } }
-            ?: return copy(later = true, slot = null, gone = gone)
-    return copy(later = true, day = day.date, slot = day.slots.orEmpty().first { it.sameStart(wanted) }, gone = null)
+            ?: return copy(later = true, slot = null, gone = gone, dropped = false)
+    return copy(later = true, dropped = false, day = day.date, slot = day.slots.orEmpty().first { it.sameStart(wanted) }, gone = null)
 }
+
+/** A closed store that takes orders for later starts on those; a paused one takes none at all. */
+internal fun pickupTimeOf(commerce: StorefrontCommerceDto?): PickupTimeUi {
+    val paused = commerceInstant(commerce?.pausedUntil)?.isAfter(Instant.now()) == true
+    val offered = commerce?.scheduledPickupEnabled == true && !paused
+    return PickupTimeUi(offered = offered, later = offered && commerce?.openForOrdersNow == false)
+}
+
+/** With a time of theirs still to be found among the store's: no order for now meanwhile. [offered] as far as the page says. */
+internal fun PickupTimeUi.owing(offered: Boolean): PickupTimeUi = if (offered) copy(offered = true, later = true) else copy(dropped = true)
 
 /** Two starts that can't be read are not the same window. */
 private fun PickupSlotDto.sameStart(other: PickupSlotDto?): Boolean {
