@@ -54,7 +54,7 @@ struct CrewDayTeamHoursFields: View {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     CrewDayChoice(title: "Any day, any hour", isBox: true, isOn: draft.anyHours) { draft.anyHours.toggle() }
                         .accessibilityIdentifier("crewDay.team.anyHours")
-                    if !draft.anyHours { ForEach(1...7, id: \.self) { day($0) } }
+                    if !draft.anyHours { ForEach(0..<7, id: \.self) { day($0) } }
                 }
             }
             daysOff
@@ -62,41 +62,27 @@ struct CrewDayTeamHoursFields: View {
     }
 
     @ViewBuilder
-    private func day(_ number: Int) -> some View {
-        let isOn = draft.week[number]?.isEmpty == false
-        CrewDayChoice(title: Self.names[number - 1], isBox: true, isOn: isOn) {
-            draft.week[number] = isOn ? nil : [usual]
+    private func day(_ index: Int) -> some View {
+        let isOn = !draft.week[index].isEmpty
+        CrewDayChoice(title: Self.names[index], isBox: true, isOn: isOn) {
+            draft.week[index] = isOn ? [] : [usual]
         }
-        ForEach(draft.week[number] ?? []) { hours in
+        ForEach(draft.week[index]) { hours in
             CrewDayBeside(alignment: .bottom) {
-                CrewDayTimeBox(label: "From", time: bind(number, hours, \.from))
-                CrewDayTimeBox(label: "Until", time: bind(number, hours, \.until))
-                CrewDayRemoveButton(label: "Remove these hours") { draft.week[number]?.removeAll { $0.id == hours.id } }
+                CrewDayTimeBox(label: "From", time: $draft.week[index].row(hours).from)
+                CrewDayTimeBox(label: "Until", time: $draft.week[index].row(hours).until)
+                CrewDayRemoveButton(label: "Remove these hours") { $draft.week[index].remove(hours) }
             }
         }
         if isOn {
-            CrewDayQuietButton(title: "More hours on \(Self.names[number - 1])", icon: .plus, fills: false) {
-                draft.week[number, default: []].append(usual)
+            CrewDayQuietButton(title: "More hours on \(Self.names[index])", icon: .plus, fills: false) {
+                draft.week[index].append(usual)
             }
         }
     }
 
     private var usual: CrewDayTeamDraft.Hours {
         .init(from: CrewDayClock.time("09:00"), until: CrewDayClock.time("17:00"))
-    }
-
-    private func bind(
-        _ day: Int,
-        _ hours: CrewDayTeamDraft.Hours,
-        _ part: WritableKeyPath<CrewDayTeamDraft.Hours, Date> & Sendable
-    ) -> Binding<Date> {
-        Binding(
-            get: { draft.week[day]?.first { $0.id == hours.id }?[keyPath: part] ?? hours[keyPath: part] },
-            set: { value in
-                guard let index = draft.week[day]?.firstIndex(where: { $0.id == hours.id }) else { return }
-                draft.week[day]?[index][keyPath: part] = value
-            }
-        )
     }
 
     private var daysOff: some View {

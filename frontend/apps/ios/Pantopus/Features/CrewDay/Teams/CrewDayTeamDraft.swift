@@ -32,8 +32,8 @@ struct CrewDayTeamDraft: Equatable {
     var ending: Set<String> = []
     var lasts: [String: Date] = [:]
     var anyHours = true
-    /// 1 is Monday.
-    var week: [Int: [Hours]] = [:]
+    /// Monday first.
+    var week = [[Hours]](repeating: [], count: 7)
     var daysOff: [Off] = []
     var hasArea = false
     var typed = ""
@@ -61,8 +61,8 @@ struct CrewDayTeamDraft: Equatable {
         if let hours = team.hours {
             anyHours = false
             for (day, spans) in hours {
-                guard let number = Int(day) else { continue }
-                week[number] = spans.map { Hours(from: CrewDayClock.time($0.start), until: CrewDayClock.time($0.end)) }
+                guard let number = Int(day), week.indices.contains(number - 1) else { continue }
+                week[number - 1] = spans.map { Hours(from: CrewDayClock.time($0.start), until: CrewDayClock.time($0.end)) }
             }
         }
         daysOff = team.daysOff.map { Off(from: CrewDayClock.date($0.from), to: CrewDayClock.date($0.to)) }
@@ -108,8 +108,8 @@ struct CrewDayTeamDraft: Equatable {
 
     private var spans: [String: [CrewDayTeamsDTO.Span]] {
         var spans: [String: [CrewDayTeamsDTO.Span]] = [:]
-        for (day, hours) in week where !hours.isEmpty {
-            spans[String(day)] = hours.map { .init(start: CrewDayClock.hour($0.from), end: CrewDayClock.hour($0.until)) }
+        for (day, hours) in week.enumerated() where !hours.isEmpty {
+            spans[String(day + 1)] = hours.map { .init(start: CrewDayClock.hour($0.from), end: CrewDayClock.hour($0.until)) }
         }
         return spans
     }
