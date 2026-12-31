@@ -222,6 +222,22 @@ async function viewsOf(trades, userId) {
   });
 }
 
+/** Who an item is kept for in an agreed trade: their first name as its owner reads it, or null. For the owner alone. Never throws. */
+async function keptFor(listing) {
+  if (listing.status !== 'pending_pickup') return null;
+  try {
+    const { data: [trade], error } = await supabaseAdmin.from('ListingTrade').select('proposer_id, target_user_id').eq('status', 'accepted').or(`target_listing_id.eq.${listing.id},offered_listing_ids.cs.{${listing.id}}`).limit(1);
+    if (error) throw new Error(error.message);
+    if (!trade) return null;
+    const people = [{ user_id: otherOf(trade, listing.user_id) }];
+    await hydrateListingCreatorIdentities(people);
+    return String(serializeTaskPerson(people[0].creator)?.displayName || '').split(/\s+/)[0] || null;
+  } catch (err) {
+    logger.warn('trade.kept_for_unread', { error: err.message, listingId: listing.id });
+    return null;
+  }
+}
+
 /** One trade as `userId` sees it after their step. */
 const answer = async (trade, userId) => ({ trade: (await viewsOf([trade], userId))[0] });
 
@@ -402,6 +418,7 @@ async function lookAfterTrades() {
 }
 
 module.exports = {
+  keptFor,
   proposeTrade,
   tradesOf,
   respondToTrade,

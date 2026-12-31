@@ -100,11 +100,12 @@ function controls(listing, thread, steps, { role, name, now, sent, agent, on = t
     title: settled ? 'Call it off?' : 'Pass on this?', body: `This discussion ends for good. ${name} is told that you ${settled ? 'called it off' : 'passed'}, not why.${sent && role === 'buyer' ? ' The offer you sent stays until you withdraw it.' : ''}`, yes: settled ? 'Call it off' : 'Pass', no: 'Keep it' } });
   const table = lastOffer(steps);
   const current = !moved(listing, table);
+  const onSale = offers.isOnSale(listing);
   const out = [];
   if (settled) {
     const price = words.dollars(steps.find((step) => step.revision === thread.agreed_revision).terms.total_cents);
-    if (role === 'buyer' && !sent && sends) out.push(control('talk_send_offer', `Send ${price} to ${name}`, { style: 'filled', enabled: current, why: current ? null : 'The listing changed after this. Make a new offer instead.' }));
-    if (role === 'seller' && sent) out.push(control('talk_accept', `Accept ${price} offer`, { style: 'filled', offer_id: sent.id, terms_key: require('../../../marketplace/listingOfferService').termsKey(sent) }));
+    if (role === 'buyer' && !sent && sends) out.push(control('talk_send_offer', `Send ${price} to ${name}`, { style: 'filled', enabled: current && onSale, why: !current ? 'The listing changed after this. Make a new offer instead.' : onSale ? null : 'It isn’t on sale now.' }));
+    if (role === 'seller' && sent && onSale) out.push(control('talk_accept', `Accept ${price} offer`, { style: 'filled', offer_id: sent.id, terms_key: require('../../../marketplace/listingOfferService').termsKey(sent) }));
     return [...out, pass];
   }
   // With the switch off nothing new can be said here; ending it always can.

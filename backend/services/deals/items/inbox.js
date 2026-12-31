@@ -148,7 +148,9 @@ async function page(listing, { deal = null, on = true, at = new Date(), prices: 
   const now = words.at(at, zone);
   const terms = deal?.state === 'on' ? deal.terms : null;
   const [all, won] = await Promise.all([measured(listing, terms), winning(listing)]);
-  const found = terms ? pick(all, terms, { noun: facts.nounOf(listing), zone, now }) : null;
+  // What is kept for somebody has nothing to accept now, so nothing is recommended.
+  const onSale = offers.isOnSale(listing);
+  const found = terms && onSale ? pick(all, terms, { noun: facts.nounOf(listing), zone, now }) : null;
   const waiting = all.filter((one) => one.offer.status === 'pending');
   const ranked = [...(terms ? rank(waiting, terms.strategy) : waiting.sort((a, b) => b.net - a.net || cameFirst(a, b))), ...all.filter((one) => one.offer.status !== 'pending')];
   ranked.unshift(...won);
@@ -157,6 +159,7 @@ async function page(listing, { deal = null, on = true, at = new Date(), prices: 
     withPrices && evidence.about({ kind: facts.kindOf(listing), condition: listing.condition, point: handoff.shownPoint(listing), except: { listingId: listing.id, sellerId: listing.user_id } }, at.getTime()),
     acceptedByRule(listing.user_id, ranked.map((one) => one.offer).filter((offer) => ['accepted', 'completed'].includes(offer.status)).map((offer) => offer.id)),
   ]);
+  const keptFor = !onSale && all.length ? await require('../../marketplace/tradeService').keptFor(listing) : null;
   const answered = ranked.filter((one) => one.offer.status === 'countered').length;
   const count = waiting.length;
   const why = found?.why || null;
@@ -167,12 +170,12 @@ async function page(listing, { deal = null, on = true, at = new Date(), prices: 
   return {
     as_of: at.toISOString(), listing_id: listing.id, title: listing.title, status: listing.status, count_line: count || answered ? [count ? `${words.numberWord(count)} ${words.plural(count, 'offer')}` : null, answered ? `${count ? words.numberWord(answered).toLowerCase() : words.numberWord(answered)} you answered` : null].filter(Boolean).join(', ') : null, asking_line: listing.price ? `You ask ${words.dollars(Number(listing.price) * 100)}` : null,
     offers: ranked.map((one, i) => ({
-      card: cardOf(listing, one, { terms, now, why: found?.best?.offer.id === one.offer.id ? why : null }), id: one.offer.id, status: one.offer.status, badge: one.badge || badges.forOffer(one.offer, { reader: 'seller', outdated: facts.isOutdated(listing, one.offer), now: at.getTime() }), buyer: buyers.get(one.offer.id) || null, message: one.offer.message || null, counter_cents: one.offer.status === 'countered' ? Math.round(Number(one.offer.counter_amount) * 100) : null, updated_at: one.offer.updated_at, expires_at: one.offer.expires_at,
+      card: cardOf(listing, one, { terms, now, why: found?.best?.offer.id === one.offer.id ? why : null }), id: one.offer.id, status: one.offer.status, badge: one.badge || badges.forOffer(one.offer, { reader: 'seller', outdated: facts.isOutdated(listing, one.offer), onSale, now: at.getTime() }), buyer: buyers.get(one.offer.id) || null, message: one.offer.message || null, counter_cents: one.offer.status === 'countered' ? Math.round(Number(one.offer.counter_amount) * 100) : null, updated_at: one.offer.updated_at, expires_at: one.offer.expires_at,
       // Who said yes to it: the seller, or the one automatic yes they had allowed.
       accepted_by: ['accepted', 'completed'].includes(one.offer.status) ? (byRule.has(one.offer.id) ? 'pantopus' : 'you') : null,
       // Until when the item is held for them, once it was accepted.
       accepted_until: one.offer.status === 'accepted' ? one.offer.accepted_until : null, held_line: one.offer.status === 'accepted' && one.offer.accepted_until && !(one.payment?.state === 'authorized' && Date.parse(one.offer.accepted_until) <= at.getTime()) ? `It’s held for them until ${words.near(words.at(one.offer.accepted_until, zone), now)}.` : null,
-      ...offers.view(listing, one.offer, { reader: 'seller', at, money: money[i], why: found?.best?.offer.id === one.offer.id ? why : null, payment: one.payment || null }),
+      ...offers.view(listing, one.offer, { reader: 'seller', at, money: money[i], why: found?.best?.offer.id === one.offer.id ? why : null, payment: one.payment || null, keptFor }),
       talk: talking.get(one.offer.buyer_id) || null, propose: proposals.get(one.offer.id) || null,
       note_line: !terms || one.offer.status !== 'pending' ? null : !one.reaches ? `Under your ${words.dollars(terms.min_net_cents)} minimum${one.offer.terms?.delivery_cents ? ' for the item, the delivery aside' : ' after fees'}.` : !one.inTime ? 'Later than you want it gone.' : null,
     })),
