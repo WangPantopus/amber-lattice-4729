@@ -106,14 +106,14 @@ async function transition(booking, from, given, also = (q) => q) {
   if (error) {
     if (/CREW_DAY_FULL/.test(error.message)) throw new CrewDayError(409, 'DAY_FULL', 'This Crew Day filled up while you were reserving.');
     if (/CREW_DAY_NOT_OPEN/.test(error.message)) throw new CrewDayError(409, 'DAY_NOT_OPEN', "This Crew Day isn't taking homes any more.");
-    // The crew's team, or something it brings, is somewhere else at the time this visit would move to (./teams.js).
-    if (error.code === '23P01') throw new CrewDayError(409, 'TIME_TAKEN', 'The crew has other work then. Nothing was changed. Pick another time.');
     if (error.code === '23505') {
       throw /one_per_home/.test(error.message)
         // The same words whoever is behind it: nobody learns that someone else asked for this home.
         ? new CrewDayError(409, 'HOME_TAKEN', "We couldn't finish this online. Sign in or open the link in your email if you asked before, or write to the crew for help.")
         : new CrewDayError(409, 'ALREADY_BOOKED', 'You already have a question open on this Crew Day.');
     }
+    // The crew's team, or something it brings, is somewhere else at the time this visit would move to (./teams.js).
+    if (error.code === '23P01') throw new CrewDayError(409, 'TIME_TAKEN', 'The crew has other work then. Nothing was changed. Pick another time.');
     logger.error('crewDay.booking.update_failed', { bookingId: booking.id, error: error.message });
     throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't save that. Please try again.");
   }

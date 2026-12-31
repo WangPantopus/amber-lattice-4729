@@ -322,7 +322,11 @@ async function tellOthers(request, day) {
   for (const offer of rows.filter((o) => standing(o) === 'pending' && String(o.business_user_id) !== String(day.business_user_id))) await notices.offerForCrew(request, offer, how).catch(() => {});
 }
 
-function forItsCrew(offer, request, { answered = null } = {}) {
+function forItsCrew(offer, request, given) {
+  const said = saidToItsCrew(offer, request, given);
+  return teams.on() ? { ...said, team_id: offer.team_id || null } : said;
+}
+function saidToItsCrew(offer, request, { answered = null } = {}) {
   const status = standing(offer);
   const at = (iso) => rules.formatDeadline(iso, request.timezone);
   // In a pool nobody chooses for the others: the crew opens its day by itself.
@@ -335,7 +339,7 @@ function forItsCrew(offer, request, { answered = null } = {}) {
     closed: ['Closed', 'You opened another day over these hours.'],
     expired: missedByUs(offer, request) ? ['Pantopus had nobody that day', 'So the day couldn\'t open. It doesn\'t count against you. You can offer another day.'] : offer.chosen_at ? ['Time to confirm ran out', 'The homes can look at other offers now. Nobody was booked.'] : ['This offer has ended', pooled ? 'It wasn\'t opened in time. Your calendar was never blocked.' : 'The homes chose another day, or time ran out. Your calendar was never blocked.'],
   }[status];
-  return { ...terms(offer, request), title, text, crew_day_id: offer.crew_day_id, ...(teams.on() ? { team_id: offer.team_id || null } : {}), can: { withdraw: status === 'pending', confirm: status === 'chosen' && !lacksDuty(offer, request), decline: status === 'chosen' } };
+  return { ...terms(offer, request), title, text, crew_day_id: offer.crew_day_id, can: { withdraw: status === 'pending', confirm: status === 'chosen' && !lacksDuty(offer, request), decline: status === 'chosen' } };
 }
 
 // ── The crew sends one ─────────────────────────────────────────
@@ -573,10 +577,10 @@ async function askedAgain(requestIds) {
 
 // ── The crew answers ───────────────────────────────────────────
 
-const overlap = (a, b) => a.service_date === b.service_date && rules.hhmm(a.window_start) < rules.hhmm(b.window_end) && rules.hhmm(a.window_end) > rules.hhmm(b.window_start);
+const overlap = (a, b) => a.service_date === b.service_date && rules.hhmm(a.window_start) < rules.hhmm(b.window_end) && rules.hhmm(a.window_end) > rules.hhmm(b.window_start) && sameTeam(a, b);
 
 /** Whether two offers would take the same team. One that names none takes the whole business. */
-const sameTeam = (a, b) => !teams.on() || !a.team_id || !b.team_id || a.team_id === b.team_id;
+function sameTeam(a, b) { return !teams.on() || !a.team_id || !b.team_id || a.team_id === b.team_id; }
 
 /** What stands in the way of opening the day now: { clash, late }, and with teams (./teams.js) { not }: why its team can't go, in words. */
 async function check(offer, request) {
@@ -609,18 +613,18 @@ async function calendar(offerId, userId) {
   return { offer: mine, jobs, clash, hours_left: left, can_confirm: status === 'chosen' && !clash && !late && !not && !waits && paid.open, text };
 }
 
+/** Another team of the crew can go than the one it offered: from here on the offer is that team's. */
+const whoGoes = (read, { team_id: teamId } = {}) => (teams.on() && teamId ? { ...read, offer: { ...read.offer, team_id: String(teamId).toLowerCase() } } : read);
 /** POST /offers/:id/confirm { discoverable? }: the crew's yes. Only now a day opens, at the terms it offered. */
 async function confirm(offerId, userId, body = {}) {
-  const { offer, request } = await forCrew(offerId, userId);
+  const { offer, request } = whoGoes(await forCrew(offerId, userId), body);
   if (offer.status === 'opened' && offer.crew_day_id) return offer.crew_day_id;
   // In a pool the crew opens its day by itself; nobody chose it for the others.
   const pooled = pool.isPooled(request);
   const from = pooled ? 'pending' : 'chosen';
   if (standing(offer) !== from) throw refuse('OFFER_ENDED', pooled ? 'This offer has ended. Send a fresh one.' : offer.chosen_at ? 'The time to confirm ran out. Offer another day.' : 'Nobody chose this offer.');
   if (!pooled && await liftBlocked([offer], new Map([[String(request.id), request]]))) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');
-  // Another team of the crew can go than the one it offered.
-  const goes = teams.on() && body.team_id ? { ...offer, team_id: String(body.team_id).toLowerCase() } : offer;
-  const { clash, late } = await check(goes, request);
+  const { clash, late } = await check(offer, request);
   if (clash) throw refuse('CALENDAR_CLASH', `You have a job then, ${clash.time_text}. Offer another day, or say that you can't come.`);
   if (late) throw tooLittle(offer, request.timezone, DateTime.now());
   await paidRoutes.mustBeOpen('crew', { about: { day: request }, business: offer.business_user_id });
@@ -635,7 +639,7 @@ async function confirm(offerId, userId, body = {}) {
     const { data: others, error } = await supabaseAdmin.from('CrewDayProposal').select('*').eq('business_user_id', offer.business_user_id).eq('status', 'opened').is('crew_day_id', null)
       .neq('id', offer.id).gte('updated_at', new Date(Date.now() - CLAIM_MS).toISOString());
     if (error) throw store.unavailable('offer_overlap', error);
-    if (others.some((other) => overlap(other, offer) && sameTeam(other, goes))) throw refuse('CHANGED', 'You are opening another day over these hours right now. Try again in a moment.');
+    if (others.some((other) => overlap(other, offer))) throw refuse('CHANGED', 'You are opening another day over these hours right now. Try again in a moment.');
     day = await openFrom(taken, request, userId, body);
   } catch (err) {
     await move(taken, ['opened'], { status: from, ...(pooled ? { crew_day_id: null } : {}) }).catch((again) => logger.error('crewDay.offer_left_open', { offerId: offer.id, error: again.message }));
@@ -703,7 +707,7 @@ async function finish(offer, request, day) {
   await store.addEvent({ day: request, actorRole: 'crew', kind: 'offer_opened', data: { offer_id: offer.id, crew_day_id: day.id, business_user_id: offer.business_user_id }, visibleTo: 'operator' });
   const { data, error } = await supabaseAdmin.from('CrewDayProposal').select('*').eq('business_user_id', offer.business_user_id).eq('service_date', offer.service_date).in('status', LIVE).neq('id', offer.id);
   if (error) return void logger.warn('crewDay.offers_not_closed', { offerId: offer.id, error: error.message });
-  for (const other of data.filter((o) => overlap(o, offer) && sameTeam(o, day))) {
+  for (const other of data.filter((o) => overlap(o, { ...offer, team_id: day.team_id }))) {
     /* eslint-disable no-await-in-loop -- a few */
     const closed = await move(other, LIVE, { status: 'closed', ended_at: nowIso() }).catch(() => null);
     const theirs = closed && other.status === 'chosen' ? await store.getDay(other.request_id, { kind: 'request' }) : null;
