@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * One sponsor for one Crew Day (docs/product/crew-day/README.md): somebody pays a fixed price, homes get a credit and the crew a bonus. For staff,
+ * One sponsor for one Crew Day (docs/product/crew-day/credits-and-ways-to-pay.md): somebody pays a fixed price, homes get a credit and the crew a bonus. For staff,
  * who write down what really happened at the bank. Nothing here charges a sponsor or sends one money.
  *
  *  - Its sums are a setting (CREW_DAY_SPONSOR_TERMS) that is kept with the sponsor when it is set up. While it is empty there is none.

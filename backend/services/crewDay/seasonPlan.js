@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * A crew's plan for a season (docs/product/crew-day/README.md): its paid months, a pause, credits for homes with a cap, a statement for each
+ * A crew's plan for a season (docs/product/crew-day/credits-and-ways-to-pay.md): its paid months, a pause, credits for homes with a cap, a statement for each
  * month and what it was worth.
  *
  *  - There is one plan for a location, and this is not a second one. Who bills it hands over a `source` (below) and tells of each paid month
