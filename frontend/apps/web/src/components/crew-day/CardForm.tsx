@@ -39,8 +39,8 @@ export async function approveWithBank(bookingId: string, approve: crewDays.CrewD
   return then();
 }
 
-function Form({ onBusy, onClose, setupId, consent, permission, consentTo, button, terms, note, bankNote, page, bookingId, who, send, atBank, onDone, onOver }: {
-  setupId: string; consent: string | null; permission: string | null; consentTo?: number; button: string | ((terms: Terms | null) => string); terms: Terms | null; note?: string; bankNote?: string; page?: boolean; bookingId: string; who: crewDays.CrewDayHousehold;
+function Form({ onBusy, onClose, setupId, consent, permission, consentTo, button, terms, note, bankNote, page, bookingId, who, read, send, atBank, onDone, onOver }: {
+  setupId: string; consent: string | null; permission: string | null; consentTo?: number; button: string | ((terms: Terms | null) => string); terms: Terms | null; note?: string; bankNote?: string; page?: boolean; bookingId: string; who: crewDays.CrewDayHousehold; read?: () => Promise<Result>;
   send: (setupIntentId: string, yes?: crewDays.CrewDayYes) => Promise<Result>; atBank?: (approve: crewDays.CrewDayApprove, before: crewDays.CrewDayVisit, again: boolean) => Promise<Result>; onDone: (booking: crewDays.CrewDayVisit) => void; onOver?: (message: string) => void; onBusy?: (busy: boolean) => void; onClose?: () => void;
 }) {
   const stripe = useStripe();
@@ -66,7 +66,7 @@ function Form({ onBusy, onClose, setupId, consent, permission, consentTo, button
   const mine = () => isPerson(who, person);
   /** `again`: not the first time with this approval. Then it has to be for what stands on the visit by now. */
   const approved = async (approve: crewDays.CrewDayApprove, before: crewDays.CrewDayVisit, again = false) => onDone((await (atBank ? atBank(approve, before, again)
-    : approveWithBank(bookingId, approve, who, mine, undefined, again ? () => beforeAgain(bookingId, who, before, null, () => askingAs(mine)(() => crewDays.readVisit(bookingId, who))) : undefined))).booking);
+    : approveWithBank(bookingId, approve, who, mine, undefined, again ? () => beforeAgain(bookingId, who, before, null, () => askingAs(mine)(read ?? (() => crewDays.readVisit(bookingId, who)))) : undefined))).booking);
   const submit = async () => {
     if (!stripe || !elements || busy) return;
     if (unticked) {
@@ -138,8 +138,8 @@ function Form({ onBusy, onClose, setupId, consent, permission, consentTo, button
  * Saves a card for one visit, then sends it with `send` (reserving, or putting a failed card right). Each opening asks for
  * a card form of its own; a declined card gets a fresh one, since a card form is used once.
  */
-export default function CardForm({ bookingId, who, consent = null, permission = null, consentTo, button, terms = null, note, bankNote, page = false, send, atBank, onDone, onOver, onBusy, onClose }: {
-  bookingId: string; who: crewDays.CrewDayHousehold; consent?: string | null; /** That this person may arrange work at the home: a tick of its own. */ permission?: string | null; /** The quote's number: another one clears the tick. */ consentTo?: number; /** With a sum in it: made from the terms that stand beside it, so that both name the same. */ button: string | ((terms: Terms | null) => string);
+export default function CardForm({ bookingId, who, read, consent = null, permission = null, consentTo, button, terms = null, note, bankNote, page = false, send, atBank, onDone, onOver, onBusy, onClose }: {
+  bookingId: string; who: crewDays.CrewDayHousehold; /** How whoever opened the form reads the visit before the bank is asked again. */ read?: () => Promise<Result>; consent?: string | null; /** That this person may arrange work at the home: a tick of its own. */ permission?: string | null; /** The quote's number: another one clears the tick. */ consentTo?: number; /** With a sum in it: made from the terms that stand beside it, so that both name the same. */ button: string | ((terms: Terms | null) => string);
   /** What pressing the button agrees to at the bank: always said beside it, and sent with it. Whoever opens the form changes them only after a refusal. */ terms?: Terms | null;
   /** A line above the button: what happens to the card on pressing it. */ note?: string; /** Said while the bank asks the household itself. */ bankNote?: string; /** Laid out as part of a page, its button at the foot of a phone's window. */ page?: boolean;
   send: (setupIntentId: string, yes?: crewDays.CrewDayYes) => Promise<Result>; /** The bank's own step, where whoever opened the form writes it down first. Both answer with `NotKnown` when nobody knows the end: then that page says so, and closes the sheet. `before`: the visit as it came with the bank's question. `again`: it was asked before. */ atBank?: (approve: crewDays.CrewDayApprove, before: crewDays.CrewDayVisit, again: boolean) => Promise<Result>; onDone: (booking: crewDays.CrewDayVisit) => void;
@@ -163,7 +163,7 @@ export default function CardForm({ bookingId, who, consent = null, permission = 
   if (!setup) return <p className="py-6 text-center text-sm text-app-text-secondary" role="status">Opening the card form…</p>;
   return (
     <StripeProvider key={setup.client_secret} clientSecret={setup.client_secret} publishableKey={setup.publishable_key}>
-      <Form setupId={setup.setup_intent_id} consent={consent} permission={permission} consentTo={consentTo} button={button} terms={terms} note={note} bankNote={bankNote} page={page} bookingId={bookingId} who={who} atBank={atBank} onDone={onDone} onOver={onOver} onBusy={onBusy} onClose={onClose}
+      <Form setupId={setup.setup_intent_id} consent={consent} permission={permission} consentTo={consentTo} button={button} terms={terms} note={note} bankNote={bankNote} page={page} bookingId={bookingId} who={who} read={read} atBank={atBank} onDone={onDone} onOver={onOver} onBusy={onBusy} onClose={onClose}
         send={async (setupId, yes) => {
           try {
             return await send(setupId, yes);
