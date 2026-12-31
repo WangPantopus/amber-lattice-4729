@@ -393,7 +393,23 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   /** The yes to exactly the sum and the card that stand beside the button. */
   const payNow = async () => {
     const shown = visit.pay;
-    if (!shown || busy) return;
+    if (busy) return;
+    // The server takes no payment at this moment, as while a bank is still asked about an earlier hold. The press pays nothing and uses no approval from before: it shows how the visit stands now.
+    if (!shown) {
+      setBusy('check');
+      setProblem('');
+      try {
+        const { booking } = await ours(() => crewDays.readVisit(id, who));
+        setVisit(booking);
+        setBank(null);
+        showStanding();
+      } catch (error) {
+        const gone = who ? goneLink(error) : null;
+        if (gone && gone.why !== 'unknown') onGone?.(gone); else setProblem(error instanceof NotMine ? error.message : "We couldn't read your visit. Please try again.");
+      }
+      setBusy('');
+      return;
+    }
     setBusy('pay');
     setProblem('');
     let asked = bank;
@@ -609,7 +625,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
               </Card>
             ) : held && unsure ? <PayUnsure tap={unsure.tap} text={unsure.text} busy={Boolean(busy)} onCheck={() => void checkPayment()} /> : walk ? <WalkUpState walk={walk} visit={visit} crewName={crewName} /> : over && state.deadline_at ? <NothingToReserve /> : <StateCard tone={state.tone} title={state.title} body={state.body} deadline={state.deadline_line}>{day.card?.progress && <><p className="mb-1.5 text-sm font-semibold text-app-text">{day.card.title}</p><Progress {...day.card.progress} /></>}</StateCard>}</div>
             {heldBack && <PayUnsure tap={heldBack.tap} text={heldBack.text} busy={Boolean(busy)} onCheck={() => void checkPayment()} />}
-            {!unsure && (bankAsks ? <BankAsks pay={visit.pay ? { sum: dollars(visit.pay.total_cents), card: visit.pay.card_text } : null} busy={busy === 'pay'} problem={sheet ? '' : problem} onAsk={() => void payNow()} onOther={otherCard && (() => { setBank(null); otherCard(); })} />
+            {!unsure && (bankAsks ? <BankAsks pay={visit.pay ? { sum: dollars(visit.pay.total_cents), card: visit.pay.card_text } : null} busy={busy === 'pay'} checking={busy === 'check'} problem={sheet ? '' : problem} onAsk={() => void payNow()} onOther={otherCard && (() => { setBank(null); otherCard(); })} />
               : payWaits && <PayAgain pay={payWaits} busy={busy} onPay={() => void payNow()} onOther={otherCard}>{!sheet && problem ? <Problem>{problem}</Problem> : null}</PayAgain>)}
             {visit.paid_routes && !visit.paid_routes.open && visit.paid_routes.text && !agreement && <StateCard tone="neutral" title="Reserving isn't open right now" body={visit.paid_routes.text} />}
             {!sheet && !answering && !bankAsks && !(payWaits && !unsure) && problem !== walk?.text && !offered && !asked.some((ask) => ask.id === answeredAsk) && !(dateAsk && dateAsk.id === answeredAsk) && <Problem>{problem}</Problem>}
