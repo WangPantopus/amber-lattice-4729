@@ -8,7 +8,7 @@
 import Foundation
 
 /// One date and its hours, as the server was asked about them.
-struct CrewDayAsked: Equatable {
+struct CrewDayHoursAsked: Equatable {
     let date: Date
     /// The visit's date, where this is the rain date for it.
     var rainFor: Date?
@@ -18,21 +18,21 @@ struct CrewDayAsked: Equatable {
 
 /// Its answer. It is shown only while the form still says the same: under other hours it would be wrong.
 struct CrewDayDateLook {
-    let asked: CrewDayAsked
+    let asked: CrewDayHoursAsked
     let read: CrewDayJobsDTO?
 }
 
 extension CrewDayFormModel {
     /// The visit's date and hours as the form says them; nil while there is no date to ask about.
-    var visitAsked: CrewDayAsked? {
+    var visitAsked: CrewDayHoursAsked? {
         guard !isOpenDay, let date = draft.date else { return nil }
-        return CrewDayAsked(date: date, start: CrewDayClock.hour(draft.from), end: CrewDayClock.hour(draft.until))
+        return CrewDayHoursAsked(date: date, start: CrewDayClock.hour(draft.from), end: CrewDayClock.hour(draft.until))
     }
 
-    var rainAsked: CrewDayAsked? {
+    var rainAsked: CrewDayHoursAsked? {
         guard draft.hasRainDate, can("rain_date"), let date = draft.rainDate else { return nil }
         let hours = (CrewDayClock.hour(draft.rainFrom), CrewDayClock.hour(draft.rainUntil))
-        return CrewDayAsked(date: date, rainFor: draft.date, start: hours.0, end: hours.1)
+        return CrewDayHoursAsked(date: date, rainFor: draft.date, start: hours.0, end: hours.1)
     }
 
     var checkNow: CrewDayJobsDTO? {
@@ -101,7 +101,7 @@ extension CrewDayFormModel {
     }
 
     /// The hours go by while they are picked, so only those that stay are asked about.
-    private func ask(into slot: ReferenceWritableKeyPath<CrewDayFormModel, CrewDayDateLook?>, _ asked: CrewDayAsked?) async {
+    private func ask(into slot: ReferenceWritableKeyPath<CrewDayFormModel, CrewDayDateLook?>, _ asked: CrewDayHoursAsked?) async {
         guard let asked else {
             self[keyPath: slot] = nil
             return
