@@ -78,6 +78,7 @@ Any address below that changes a trade answers `{ "trade": trade }` in this form
   "Not yet" stops the clock, and a new word starts it again. If something in the trade was taken down meanwhile, it ends as called off instead.
 - **If no swap happened after all**, each can put their own item on sale again: `PATCH /listings/:id/status` with `{ "status": "active" }`, as for any
   item that is marked sold. The trade stays finished.
+  In the first minute after the end the server still answers 409 `LISTING_CHANGED`: say that it changed a moment ago and offer to try again.
 - The review takes `context: "listing_trade"`, `trade_id`, `reviewed_id` (`other_person.id`), `rating` from 1 to 5, and as optional `comment`,
   `communication_rating`, `accuracy_rating` and `punctuality_rating`.
 - `POST /trades/:tradeId/complete` stays for older apps and is the same as `{ "answer": "yes" }`. New screens don't use it.

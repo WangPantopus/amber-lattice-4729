@@ -1,8 +1,8 @@
 # Trading one thing for another
 
 The founder approved these pictures on December 31, 2026, for the website, iPhone and Android, with one change: **a trade is finished only when both
-people say that they swapped, and only then come the reviews.** The screens of step 3 are redrawn for that and wait for the founder's look.
-An offer that nobody answers ends after 7 days.
+people say that they swapped, and only then come the reviews.** When only one of them says it and the other one never answers, it ends as swapped
+7 days after that word, without reviews. An offer that nobody answers ends after 7 days.
 
 No app can start or answer a trade yet. What the apps ask the server for, and what it answers, is in [`api.md`](api.md).
 
@@ -52,12 +52,15 @@ The people, things, prices and dates are made up. Theo sells a walnut floor lamp
 | Screen | What happens |
 |---|---|
 | [finish-ask-iphone](screens/finish-ask-iphone.png) | One of the two says that they swapped |
-| [finish-waiting-iphone](screens/finish-waiting-iphone.png) | They wait for the other one, and can take it back until there is an answer |
-| [finish-confirm-iphone](screens/finish-confirm-iphone.png) | The other one gets a notice and is asked: "Yes, we've swapped" or "Not yet" |
+| [finish-waiting-iphone](screens/finish-waiting-iphone.png) | They wait for the other one, and can take it back until there is an answer. The card names the day on which it counts as swapped |
+| [finish-confirm-iphone](screens/finish-confirm-iphone.png) | The other one gets a notice and is asked: "Yes, we've swapped" or "Not yet", with the same day |
 | [finish-off-iphone](screens/finish-off-iphone.png) | Calling off, after one of them said "swapped" |
 | [finish-done-iphone](screens/finish-done-iphone.png) | Both said yes: done, with the review |
 | [finish-review-iphone](screens/finish-review-iphone.png) | The review, the same screen as after a sale |
 | [finish-reviewed-iphone](screens/finish-reviewed-iphone.png) | The end |
+| [finish-alone-iphone](screens/finish-alone-iphone.png) | Nobody confirmed for 7 days: the one who said it, on their own item |
+| [finish-alone-other-iphone](screens/finish-alone-other-iphone.png) | The same for the one who never answered, on their own item |
+| [finish-alone-back-iphone](screens/finish-alone-back-iphone.png) | Putting it back on sale asks first |
 
 After "Not yet" the first one's word is gone. They get a notice, and their screen is the one from after the yes again.
 
@@ -84,7 +87,8 @@ After "Not yet" the first one's word is gone. They get a notice, and their scree
 | iPad, sideways | [offer-whole-ipad](screens/offer-whole-ipad.png) | [accept-look-ipad](screens/accept-look-ipad.png) | [accept-yes-theo-ipad](screens/accept-yes-theo-ipad.png) | as on iPhone, in a centered card | [finish-confirm-ipad](screens/finish-confirm-ipad.png) | as on iPhone, in a centered card |
 | iPhone Duo, open | [offer-whole-duo](screens/offer-whole-duo.png) | [accept-look-duo](screens/accept-look-duo.png) | [accept-yes-theo-duo](screens/accept-yes-theo-duo.png) | as on iPhone, on one side of the fold | [finish-confirm-duo](screens/finish-confirm-duo.png) | as on iPhone, on one side of the fold |
 
-Waiting for the other one: [Android](screens/finish-waiting-android.png), [website on a phone](screens/finish-waiting-web-phone.png),
+Nobody confirmed: [Android](screens/finish-alone-android.png), [website on a phone](screens/finish-alone-web-phone.png),
+[website on a computer](screens/finish-alone-web.png). Waiting for the other one: [Android](screens/finish-waiting-android.png), [website on a phone](screens/finish-waiting-web-phone.png),
 [website on a computer](screens/finish-waiting-web.png). After sending: [Android](screens/offer-sent-android.png), [website on a phone](screens/offer-sent-web-phone.png). Any screen that isn't named for a
 platform is the same there as on iPhone.
 
@@ -133,6 +137,12 @@ One list for the web, iOS and Android.
 - [ ] A yes finishes it: everything is marked sold, and each is asked for a review. "Not yet" clears the first one's word and tells them.
 - [ ] Two yeses at the same moment finish it once. The same person twice is one yes.
 - [ ] No review before both yeses.
+- [ ] While one yes waits, both read the day on which it counts as swapped without an answer, in their own time zone. The notice and both
+      reminders, after 1 day and after 3 days, say it too.
+- [ ] After 7 days without an answer it ends as swapped: everything is marked sold, both get a notice, and nobody can leave a review. The card
+      gives the reason. Taking the word back or "Not yet" stops the clock.
+- [ ] After that end only, my own item has "Put it back on sale" while it is sold, and asks first. It isn't on the other one's item, and not on
+      a trade that both confirmed. The trade stays finished.
 - [ ] When the server refuses, the trade can still be called off from there.
 
 **Calling off**
@@ -149,6 +159,3 @@ One list for the web, iOS and Android.
 ## Not part of this
 
 A counteroffer, a list of all my trades, a place and a time to meet, and money from the owner's side.
-
-Not decided: what happens when the other one never answers whether they swapped. Until then they are reminded after 1 day and after 3 days, and the
-trade stays open.
