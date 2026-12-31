@@ -83,9 +83,9 @@ export default function OptionStock({ businessId, item }: { businessId: string; 
             <form className="mt-2 flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); if (typed !== null) void mark(group.id, asking.option, true, typed); }}>
               <label htmlFor={`${id}-many`} className="basis-full text-xs font-semibold text-app-text">How many {asking.option.name} do you have?</label>
               <input id={`${id}-many`} type="number" inputMode="numeric" min={0} max={MOST} step={1} autoFocus value={many} onChange={(event) => setMany(event.target.value)}
-                className="h-11 w-24 rounded-lg border border-app-border-strong bg-app-surface px-3 text-sm text-app-text focus:border-violet-500 focus:ring-2 focus:ring-violet-500" />
+                className="h-11 w-20 rounded-lg border border-app-border-strong bg-app-surface px-3 text-sm text-app-text focus:border-violet-500 focus:ring-2 focus:ring-violet-500" />
               <button type="submit" disabled={typed === null || saving !== null} className="min-h-11 rounded-lg border border-violet-300 bg-app-surface px-4 text-xs font-semibold text-violet-700 hover:bg-violet-100 disabled:opacity-60">Save</button>
-              <button type="button" onClick={() => setAsking(null)} className="min-h-11 px-2 text-xs font-semibold text-app-text-secondary hover:underline">Cancel</button>
+              <button type="button" onClick={() => setAsking(null)} className="min-h-11 px-1 text-xs font-semibold text-app-text-secondary hover:underline">Cancel</button>
             </form>
           )}
         </div>
