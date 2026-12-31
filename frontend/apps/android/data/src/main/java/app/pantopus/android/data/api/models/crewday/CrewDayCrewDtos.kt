@@ -121,6 +121,8 @@ data class CrewDayListDto(
     val templates: List<CrewDayTemplateDto>? = null,
     /** Null from a server without the pilot's limits. */
     val pilot: CrewDayPilotDto? = null,
+    /** This person's own stops; null when they couldn't be read, and from an older server. */
+    @Json(name = "my_stops") val myStops: CrewDayMyStopsDto? = null,
 )
 
 /** Whether the crew's calendar is free on the rain date, read now. */

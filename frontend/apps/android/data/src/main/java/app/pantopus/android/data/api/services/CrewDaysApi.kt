@@ -34,6 +34,8 @@ import app.pantopus.android.data.api.models.crewday.CrewDayJobsResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayLateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
 import app.pantopus.android.data.api.models.crewday.CrewDayMyOfferResponse
+import app.pantopus.android.data.api.models.crewday.CrewDayMyStopAnswerDto
+import app.pantopus.android.data.api.models.crewday.CrewDayMyStopsResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayNewDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
@@ -403,6 +405,18 @@ interface CrewDaysApi {
 
 /** Crew Day for the crew that runs it. Route `backend/routes/crewDays.js`, at `/api/crew-days`. */
 interface CrewDayCrewApi {
+    /** This person's own coming stops, without anything of whose homes they are. Route backend/routes/crewDays.js */
+    @GET("api/crew-days/business/{businessId}/my-stops")
+    suspend fun myStops(
+        @Path("businessId") businessId: String,
+    ): CrewDayMyStopsResponse
+
+    /** Whether a report of that home would be taken, whatever its date. It leaves no trace. */
+    @GET("api/crew-days/my-stops/{id}")
+    suspend fun myStop(
+        @Path("id") homeId: String,
+    ): CrewDayMyStopAnswerDto
+
     /** Offers to come for a street that asked. Route backend/routes/crewDays.js, `requests/:id/offers` */
     @POST("api/crew-days/requests/{id}/offers")
     suspend fun makeOffer(

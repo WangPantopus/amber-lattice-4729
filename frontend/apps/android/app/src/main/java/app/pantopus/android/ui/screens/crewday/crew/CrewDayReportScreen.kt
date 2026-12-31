@@ -181,6 +181,8 @@ private fun Writing(
                     }
                 }
             }
+            val more by viewModel.more.collectAsStateWithLifecycle()
+            more.forEach { CrewDayQuiet(it) }
             CrewDayField(
                 label = if (report.agreed.isEmpty()) "Say what you did" else "Note for the household (optional)",
                 value = report.note,

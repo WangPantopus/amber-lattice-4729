@@ -24,6 +24,8 @@ import app.pantopus.android.data.api.models.crewday.CrewDayJobDto
 import app.pantopus.android.data.api.models.crewday.CrewDayLateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
 import app.pantopus.android.data.api.models.crewday.CrewDayMyOfferDto
+import app.pantopus.android.data.api.models.crewday.CrewDayMyStopAnswerDto
+import app.pantopus.android.data.api.models.crewday.CrewDayMyStopsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
@@ -72,6 +74,11 @@ open class CrewDayCrewRepository
         private val api: CrewDayCrewApi,
     ) {
         open suspend fun list(businessId: String): NetworkResult<CrewDayListDto> = crewDayCall { api.list(businessId) }
+
+        /** Null: the server couldn't read them. */
+        open suspend fun myStops(businessId: String): NetworkResult<CrewDayMyStopsDto?> = crewDayCall { api.myStops(businessId).myStops }
+
+        open suspend fun myStop(homeId: String): NetworkResult<CrewDayMyStopAnswerDto> = crewDayCall { api.myStop(homeId) }
 
         /** The crew's other work on [date] (`2027-01-14`), as hours: never whose job it was. */
         open suspend fun jobs(

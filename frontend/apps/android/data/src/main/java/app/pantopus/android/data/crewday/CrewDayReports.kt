@@ -2,6 +2,8 @@ package app.pantopus.android.data.crewday
 
 import android.content.Context
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayMyStopAnswerDto
+import app.pantopus.android.data.api.models.crewday.CrewDayMyStopsDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
@@ -113,8 +115,41 @@ class CrewDayReports
         ) {
             load()
             // A home's own page doesn't name the kind of work; its day did.
-            val before = ahead.kept.value.firstOrNull { it.homeId == homeId }?.service
-            keepMornings(listOfNotNull(home?.copy(service = home.service ?: before))) { it.homeId == homeId }
+            val before = ahead.kept.value.firstOrNull { it.homeId == homeId }
+            keepMornings(listOfNotNull(home?.copy(service = home.service ?: before?.service, more = before?.more.orEmpty()))) {
+                it.homeId == homeId
+            }
+        }
+
+        /** This person's own stops at that crew were read: they take the place of every kept home the list speaks for. */
+        suspend fun keepStops(
+            businessId: String,
+            list: CrewDayMyStopsDto,
+        ) {
+            load()
+            val me = account() ?: return
+            ahead.change(me, { account() == me }) { it.after(list, businessId, Instant.now()) }
+            lookAfterKept()
+        }
+
+        /** Asks for them anew. No answer changes nothing; off the team, all of that crew's goes. What was written is kept elsewhere. */
+        suspend fun askStops(businessId: String) {
+            when (val answer = repository.myStops(businessId)) {
+                is NetworkResult.Success -> answer.data?.let { keepStops(businessId, it) }
+                is NetworkResult.Failure ->
+                    if (answer.error.crewDayCode == NOT_ON_TEAM) {
+                        load()
+                        val me = account() ?: return
+                        ahead.change(me, { account() == me }) { kept -> kept.filterNot { it.businessId == businessId } }
+                    }
+            }
+        }
+
+        private fun lookAfterKept() {
+            val times = ahead.kept.value.flatMap { it.ends() }.toSet()
+            if (times.isEmpty()) return
+            CrewDayReportWorker.lookAfter(context)
+            CrewDayReportWorker.lookAfterAt(context, times)
         }
 
         /** The server was asked for that day and refused: taken off its route, or it is gone. Nothing of it stays. */
@@ -145,9 +180,7 @@ class CrewDayReports
             load()
             val me = account() ?: return
             ahead.keep(me, homes, { account() == me }, replaced)
-            if (homes.isEmpty()) return
-            CrewDayReportWorker.lookAfter(context)
-            CrewDayReportWorker.lookAfterAt(context, homes.flatMap { it.ends() }.toSet())
+            lookAfterKept()
         }
 
         private val _sending = MutableStateFlow<Set<String>>(emptySet())
@@ -199,9 +232,10 @@ class CrewDayReports
             }
         }
 
-        /** Sends whatever still waits. */
+        /** Sends whatever still waits, and asks which of the kept stops are still this person's. */
         suspend fun resume() {
             load()
+            ahead.kept.value.map { it.businessId }.filter(String::isNotBlank).distinct().forEach { crew -> scope.launch { askStops(crew) } }
             halts.kept.value.values.filter { it.problem == null && it.accountId == account() }.forEach {
                 CrewDayReportWorker.scheduleStop(context, it.homeId, fresh = false)
                 scope.launch { deliver(it.homeId) }
@@ -485,11 +519,41 @@ class CrewDayReports
         private suspend fun stillTheirs(report: CrewDayReport): Delivery? {
             val now = Instant.now()
             if (ahead.kept.value.any { it.homeId == report.homeId && !it.isLate(now) }) return null
-            return when (val home = repository.home(report.homeId)) {
+            return when (val asked = repository.myStop(report.homeId)) {
+                is NetworkResult.Success -> answered(report, asked.data)
+                // An older server doesn't know the question. Any other answer is none.
+                is NetworkResult.Failure -> if (asked.error.code == NOT_THERE) byItsPage(report) else Delivery.LATER
+            }
+        }
+
+        private suspend fun byItsPage(report: CrewDayReport): Delivery? =
+            when (val home = repository.home(report.homeId)) {
                 is NetworkResult.Success -> null
                 is NetworkResult.Failure -> failed(report.homeId, home.error)
             }
-        }
+
+        /** What the server said to a report that is still here. A word this app doesn't know: it waits. */
+        private suspend fun answered(
+            report: CrewDayReport,
+            answer: CrewDayMyStopAnswerDto,
+        ): Delivery? =
+            when (answer.report) {
+                "now", "late" -> null
+                "access" -> refuse(report.homeId, WAY_IN_FIRST)
+                "no" -> {
+                    forgetMorning(report.homeId)
+                    refuse(report.homeId, NOT_TAKEN, closed = !answer.mine)
+                }
+                "done" -> {
+                    // Where some of it had gone up before, the one that arrived is this very report, whose answer got lost.
+                    val home = CrewDayHomeDto(id = report.homeId, label = report.label, details = report.details)
+                    _sent.update { it + (report.homeId to CrewDaySentReport(home, another = report.posted.isEmpty())) }
+                    drop(report.homeId)
+                    forgetMorning(report.homeId)
+                    Delivery.DONE
+                }
+                else -> Delivery.LATER
+            }
 
         private suspend fun deliver(report: CrewDayReport): Delivery {
             (stillTheirs(report) ?: photosUp(report))?.let { return it }
@@ -586,6 +650,10 @@ class CrewDayReports
             /** Signed out for now, timed out, asked too often. */
             val WAIT = setOf(401, 408, 429)
             private val GONE = setOf(403, 404)
+            private const val NOT_THERE = 404
             private const val NOT_ON_ROUTE = "NOT_ON_ROUTE"
+            private const val NOT_ON_TEAM = "NOT_ON_TEAM"
+            private const val WAY_IN_FIRST = "You skipped this home. Say that there is a way in first."
+            private const val NOT_TAKEN = "No report is taken for this home any more."
         }
     }
