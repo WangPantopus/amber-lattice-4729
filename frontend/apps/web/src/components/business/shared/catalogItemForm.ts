@@ -88,9 +88,14 @@ export function sizesNow(error: unknown): { option_id: string; left: number }[] 
 export function withSizesNow(form: CatalogItemForm, sizes: { option_id: string; left: number }[]): CatalogItemForm {
   const counts = Object.fromEntries(sizes.map((size) => [size.option_id, String(size.left)]));
   const seen = Object.fromEntries(sizes.map((size) => [size.option_id, size.left]));
-  return { ...form, size_counts: { ...form.size_counts, ...counts },
-    sizes_was: form.sizes_was && { ...form.sizes_was, seen: { ...form.sizes_was.seen, ...seen } } };
+  // Somebody else started counting them while this form did: from here on it has seen what they gave.
+  const was = form.sizes_was?.group_id === form.count_by ? form.sizes_was : form.count_by ? { group_id: form.count_by, seen: {}, doubtful: false } : null;
+  return { ...form, size_counts: { ...form.size_counts, ...counts }, sizes_was: was && { ...was, seen: { ...was.seen, ...seen } } };
 }
+
+/** The one count as it is now is the one seen from here on. A number that was typed stays; one that wasn't is that count. */
+export const withCountNow = (form: CatalogItemForm, now: string): CatalogItemForm => (
+  { ...form, stock_was: now, stock: form.stock.trim() === form.stock_was.trim() ? now : form.stock });
 
 /** The item's counts as they are now, in the form that was open: what was typed elsewhere stays. */
 export function withCountsOf(form: CatalogItemForm, item: CatalogItem): CatalogItemForm {
@@ -176,14 +181,16 @@ function optionGroups(groups: OptionGroupForm[]): { error: string } | { groups: 
  * The counts of each size as the server takes them; `{}` where nothing about them changed (then nothing is said of them, so
  * that what was sold meanwhile stays sold). A size that came with a number goes with the number it opened with.
  */
-function sizeFields(form: CatalogItemForm, group: OptionGroupForm): { option_counts?: OptionCountsInput } {
+function sizeFields(form: CatalogItemForm, group: OptionGroupForm): { option_counts?: OptionCountsInput; seen_quantity?: number | null } {
   const was = form.sizes_was?.group_id === group.id ? form.sizes_was : null;
   const counts = group.options.filter((option) => option.name.trim()).map((option) => {
     const seen = was?.seen[option.id];
     return { option_id: option.id, left: Number(form.size_counts[option.id]), ...(seen === undefined ? {} : { seen }) };
   });
   const changed = !was || was.doubtful || counts.some((count) => count.left !== count.seen);
-  return changed ? { option_counts: { group_id: group.id, counts } } : {};
+  if (!changed) return {};
+  // Counted for the first time: with the one count the form opened with, so that what was sold meanwhile isn't counted back in.
+  return { option_counts: { group_id: group.id, counts }, ...(was ? {} : { seen_quantity: form.stock_was.trim() === '' ? null : Number(form.stock_was) }) };
 }
 
 /** What the server takes for this form, or what to fix first. Emptied fields are null or empty, so they are cleared. */
