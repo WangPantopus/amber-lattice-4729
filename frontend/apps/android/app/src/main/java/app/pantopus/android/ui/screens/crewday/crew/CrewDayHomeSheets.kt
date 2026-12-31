@@ -37,6 +37,9 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 
+/** Extra work filled in from a check of the home; sent like any other. */
+private const val EXTRA_FOUND = "extra_found"
+
 /** One step about a home, by its key. */
 @Composable
 internal fun CrewDayHomeSheet(
@@ -46,8 +49,8 @@ internal fun CrewDayHomeSheet(
     busy: String?,
     problem: String?,
     onClose: () -> Unit,
-    /** From "Can't get in": offer another time instead. */
-    onOther: () -> Unit,
+    /** Goes on to another step: another time from "Can't get in", extra work from a check of the home. */
+    onStep: (String) -> Unit,
 ) {
     val working = busy == step
     when (step) {
@@ -78,14 +81,19 @@ internal fun CrewDayHomeSheet(
                 viewModel::release,
             )
         "extra" -> ExtraSheet(home, viewModel, working, problem, onClose)
+        CrewDayHomeViewModel.SCOPE -> ScopeSheet(home, viewModel, working, problem, onClose) { onStep(EXTRA_FOUND) }
+        EXTRA_FOUND -> {
+            val found by viewModel.found.collectAsStateWithLifecycle()
+            ExtraSheet(home, viewModel, busy == "extra", problem, onClose, found)
+        }
         "extra_note" -> ExtraNoteSheet(viewModel, working, problem, onClose)
-        "on_the_way" -> ArrivingSheet(home, viewModel, working, problem, onOther, onClose)
+        "on_the_way" -> ArrivingSheet(home, viewModel, working, problem, { onStep("new_time") }, onClose)
         "cant_get_in" ->
             BlockedSheet(
                 home.address?.line ?: home.label,
                 working,
                 problem,
-                onOther.takeIf { home.has("new_time") },
+                { onStep("new_time") }.takeIf { home.has("new_time") },
                 { viewModel.simple(SKIP) }.takeIf { home.has(SKIP) },
                 onClose,
                 viewModel::cantGetIn,

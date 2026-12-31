@@ -105,6 +105,7 @@ fun CrewDayHomeScreen(
         viewModel.clearProblem()
         // Photos of one thing never go out with another.
         if (key in STOP_SHEETS) viewModel.answerPhotos.clear()
+        if (key == CrewDayHomeViewModel.SCOPE) viewModel.clearFound()
         sheet = key
     }
     CrewDayPage(
@@ -143,7 +144,7 @@ fun CrewDayHomeScreen(
                 }
             }
             if (home.state.group in AGREED_GROUPS) AgreedWork("What they agreed", home.agreedWork(home.included))
-            CrewDayPackageCard(home.pack)
+            CrewDayPackageCard(home.pack) { open(CrewDayHomeViewModel.SCOPE) }
             HomeFacts(home) { open(it) }
             val writing by viewModel.writing.collectAsStateWithLifecycle()
             CrewDayCard(title = "Messages with ${home.label}", modifier = Modifier.bringIntoViewRequester(thread)) {
@@ -154,7 +155,7 @@ fun CrewDayHomeScreen(
     val home = state.loaded
     val shown = sheet
     if (home != null && shown != null) {
-        CrewPane { CrewDayHomeSheet(shown, home, viewModel, busy, problem, onClose = { open(null) }, onOther = { open("new_time") }) }
+        CrewPane { CrewDayHomeSheet(shown, home, viewModel, busy, problem, onClose = { open(null) }, onStep = ::open) }
     }
 }
 

@@ -76,6 +76,23 @@ data class CrewDayPackageDto(
     val label: String = "",
     val answers: List<CrewDayAnsweredDto> = emptyList(),
     val reasons: List<String> = emptyList(),
+    /** For who is on the route, from the reservation until the work is reported: the questions to check again. */
+    val questions: List<CrewDayHomeQuestionDto> = emptyList(),
+)
+
+/** What the answers the crew found give. Nothing is written by asking; [text] says what to do in every case. */
+@JsonClass(generateAdapter = true)
+data class CrewDayScopeDto(
+    /** `ask`, `standard`, `extended`, `estimate` or `no`. */
+    val outcome: String = "",
+    val label: String? = null,
+    /** The package the visit was booked with. */
+    val same: Boolean = false,
+    /** Only for who may read prices, and only when the found package costs more. */
+    @Json(name = "more_cents") val moreCents: Int? = null,
+    @Json(name = "more_minutes") val moreMinutes: Int? = null,
+    val reasons: List<String>? = null,
+    val text: String = "",
 )
 
 @JsonClass(generateAdapter = true)

@@ -40,6 +40,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReasonBody
 import app.pantopus.android.data.api.models.crewday.CrewDayResultDto
 import app.pantopus.android.data.api.models.crewday.CrewDayResultsDto
+import app.pantopus.android.data.api.models.crewday.CrewDayScopeDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySeasonsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStatementDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStepResponse
@@ -279,6 +280,12 @@ open class CrewDayCrewRepository
         // ── One home ──
 
         open suspend fun home(homeId: String): NetworkResult<CrewDayHomeDto> = homeOf { api.home(homeId) }
+
+        /** What the answers the crew found give; "Not sure" is an explicit null. */
+        open suspend fun checkScope(
+            homeId: String,
+            answers: Map<String, Any?>,
+        ): NetworkResult<CrewDayScopeDto> = crewDayCall { api.checkScope(homeId, JSONObject().answers(answers).body()) }
 
         open suspend fun messageHome(
             homeId: String,

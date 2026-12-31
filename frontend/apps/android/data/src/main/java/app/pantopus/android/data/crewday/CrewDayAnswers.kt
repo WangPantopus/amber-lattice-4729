@@ -7,7 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Bodies with answers are written by hand: "Not sure" is an explicit null, which the app's encoder leaves out. */
-private fun JSONObject.answers(answers: Map<String, Any?>): JSONObject =
+internal fun JSONObject.answers(answers: Map<String, Any?>): JSONObject =
     put("answers", JSONObject().also { json -> answers.forEach { (key, value) -> json.put(key, value ?: JSONObject.NULL) } })
 
 internal fun CrewDayQuoteBody.answered(answers: Map<String, Any?>): JSONObject =

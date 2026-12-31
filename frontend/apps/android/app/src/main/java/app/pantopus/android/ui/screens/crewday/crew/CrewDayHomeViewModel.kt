@@ -12,6 +12,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
+import app.pantopus.android.data.api.models.crewday.CrewDayScopeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
@@ -49,6 +50,30 @@ class CrewDayHomeViewModel
     ) : CrewDayStepsViewModel<CrewDayHomeDto>() {
         val id: String = kept.get<String>(HOME_ID_KEY).orEmpty()
         val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
+
+        private val _found = MutableStateFlow<CrewDayScopeDto?>(null)
+
+        /** What the last check of the home's answers gave; null before one, and once an answer is changed. */
+        val found: StateFlow<CrewDayScopeDto?> = _found.asStateFlow()
+
+        fun clearFound() {
+            _found.value = null
+        }
+
+        /** Asks what the answers give. Nothing is written, so nothing is read again. */
+        fun checkScope(answers: Map<String, Any?>) {
+            if (busy.value != null) return
+            working(SCOPE)
+            say(null)
+            viewModelScope.launch {
+                val result = repository.checkScope(id, answers)
+                working(null)
+                when (result) {
+                    is NetworkResult.Success -> _found.value = result.data
+                    is NetworkResult.Failure -> refused(result.error)
+                }
+            }
+        }
 
         private val _writing = MutableStateFlow(CrewDayWritingState())
         val writing: StateFlow<CrewDayWritingState> = _writing.asStateFlow()
@@ -277,6 +302,7 @@ class CrewDayHomeViewModel
 
             /** Opened on a step: [DONE] from a notice, which goes on to the report. */
             const val STEP_KEY = "step"
+            const val SCOPE = "scope"
             const val DONE = "done"
             const val MESSAGE = "message"
             const val TOLD = "They know when to expect you."
