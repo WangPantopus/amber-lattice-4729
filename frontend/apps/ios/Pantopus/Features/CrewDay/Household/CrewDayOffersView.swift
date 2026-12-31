@@ -87,11 +87,24 @@ struct CrewDayOffersView: View {
                 VStack(alignment: .leading, spacing: Spacing.s3) { CrewDayWorksIntro(request: request) }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .crewDaySection(.leading, 20)
+                beside(request, 21)
                 cards(running, of: request, isClosed: false, from: 22)
             }
         } else {
+            beside(request, 1)
             cards(request.offers, of: request, isClosed: closed != nil, from: 2)
         }
+    }
+
+    /// Beside the introduction where there is room, between it and the offers on a phone.
+    @ViewBuilder
+    private func beside(_ request: CrewDayRequestDTO, _ order: Int) -> some View {
+        if let beside = compared(request) { CrewDaySideBySide(beside: beside).crewDaySection(.trailing, order) }
+    }
+
+    /// What stands side by side: nothing where only one offer can be compared.
+    private func compared(_ request: CrewDayRequestDTO) -> CrewDayBesideDTO? {
+        request.beside.flatMap { $0.offers.count > 1 ? $0 : nil }
     }
 
     private func cards(_ offers: [CrewDayProposalDTO], of request: CrewDayRequestDTO, isClosed: Bool, from order: Int) -> some View {
@@ -103,8 +116,8 @@ struct CrewDayOffersView: View {
                 isPooled: request.pool != nil,
                 open: open
             )
-            // Two across where there is room: the first beside the second, then below.
-            .crewDaySection(index.isMultiple(of: 2) ? .leading : .trailing, order + index)
+            // Two across where there is room. Beside a comparison they keep to their own column: else one lands far below it.
+            .crewDaySection(compared(request) == nil && !index.isMultiple(of: 2) ? .trailing : .leading, order + index)
         }
     }
 }
@@ -128,7 +141,7 @@ private struct CrewDayOfferCard: View {
 
     /// This home's own price stands large on the card, its tax with it.
     private var saysOwnPrice: Bool {
-        isPooled && !isReserved && offer.priceText?.isEmpty == false
+        !isReserved && offer.priceText?.isEmpty == false
     }
 
     /// The only price there is needn't be said twice. "Private quote" or "From $185" above says something else than a listed sum, and
