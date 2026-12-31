@@ -290,7 +290,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const needsSignIn = guest && mode === 'pay_at_pickup';
   const guestReady = !guest || (guestEmailOk(person.email) && person.name.trim() !== '');
   const signInHref = authPageHref('/login', `/b/${encodeURIComponent(store.username)}?bag=1`);
-  const open = storeLine(commerce, ready.length ? priced?.estimated_prep_minutes ?? null : undefined);
+  // About what is in this bag: a bag with a batch is given its own times, and the menu's batch says nothing about another bag.
+  const open = storeLine({ ...commerce, batch_open: false }, ready.length ? priced?.estimated_prep_minutes ?? null : undefined);
   const shortOf = new Map((stockWarning?.details?.items ?? []).map((item) => [item.catalog_item_id, item]));
   /** How many of what this line holds are left: undefined where it isn't short. Where one size is short, only its lines are. */
   const leftOf = (line: ShownLine): number | null | undefined => {

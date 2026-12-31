@@ -116,6 +116,7 @@ struct BusinessCatalogItemEditorView: View {
                     .pantopusTextStyle(.small)
                     .foregroundStyle(Theme.Color.error)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Spacing.s4)
                     .accessibilityIdentifier("businessCatalog.editor.error")
             }
             itemGroup

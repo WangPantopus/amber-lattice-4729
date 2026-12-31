@@ -138,6 +138,7 @@ private fun RainDate(
                 viewModel.change { it.copy(rainStart = start, rainEnd = end) }
             }
             rain?.hoursText?.let { CrewDayQuiet("Hours on that date: $it.") }
+            CrewDayDateLookLines(ui.rainLook, ui.asked(rain = true), "crewDay.editor.rain")
             CrewDayCaution("This time isn't held for you. We check your calendar again before you offer it.", icon = PantopusIcon.Clock)
         }
     }
@@ -204,6 +205,8 @@ private fun WhereAndWhen(
             viewModel.change { it.at(start, end) }
         }
         picked?.hoursText?.let { CrewDayQuiet("Hours on that date: $it.") }
+        CrewDayDateLookLines(ui.look, ui.asked(rain = false), "crewDay.editor")
+        if (ui.asksTeam) CrewDayFormTeam(ui, viewModel)
         CrewDayChoice(
             ui.otherWork,
             { viewModel.setOtherWork(!ui.otherWork) },
@@ -253,7 +256,9 @@ private fun Street(
     }
     val most = ui.limits?.maxRadiusM ?: Int.MAX_VALUE
     // What a draft already says stays in the list, also when it is too far.
-    val usual = REACH.filter { it.first <= most || it.first == form.radiusM }
+    // The far distance, for a team Pantopus said yes to; its words are the server's.
+    val far = ui.teams?.reaches?.firstOrNull { it.needsYes && ui.team?.far?.allowed == true }
+    val usual = (REACH + listOfNotNull(far?.let { it.meters to it.label })).filter { it.first <= most || it.first == form.radiusM }
     val reach = usual.takeIf { all -> all.any { it.first == form.radiusM } } ?: (usual + (form.radiusM to "${form.radiusM} meters"))
     CrewDaySelect("How far you'll go", reach, form.radiusM, { meters -> viewModel.change { it.copy(radiusM = meters) } })
     if (form.radiusM > most) CrewDayCaution("$most meters at most for now.")
@@ -346,12 +351,17 @@ private fun OtherWork(
     viewModel: CrewDayEditorViewModel,
 ) {
     val form = ui.form
-    val jobs = ui.jobs
+    val jobs = ui.jobs?.filterNot { it.otherTeam }
+    val others = ui.jobs.orEmpty().filter { it.otherTeam }
     when {
         form.serviceDate.isEmpty() -> CrewDayQuiet("Pick the date to see your other jobs.")
         jobs == null -> Unit
         jobs.isEmpty() -> CrewDayQuiet("Nothing is on your Pantopus calendar that day. Add the hours you're busy.")
         else -> CrewDayQuiet("On your calendar: ${jobs.map { "${it.what}, ${it.timeText}" }.distinct().joinToString("; ")}.")
+    }
+    if (others.isNotEmpty()) {
+        val each = others.joinToString("; ") { job -> "${job.what}, ${job.timeText}" + job.teamName?.let { " ($it)" }.orEmpty() }
+        CrewDayIconLine(PantopusIcon.Users, "Other teams then: $each. That time stays open for this one.")
     }
     form.busy.forEachIndexed { at, job ->
         Framed {
