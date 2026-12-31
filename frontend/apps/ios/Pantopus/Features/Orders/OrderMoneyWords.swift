@@ -32,15 +32,19 @@ enum OrderMoneyWords {
 
     /// Declined, or nobody answered in time.
     static func letGo(_ order: StorefrontOrderDTO) -> String {
-        if order.needsNoCard { return nothingCharged(order) + rewardToo(order) }
+        if let ended = order.endedText { return ended }
+        if order.needsNoCard { return nothingCharged(order) }
         guard order.paymentState == .released else { return cancelled(order) }
-        return "The hold on your card was let go: nothing was charged." + giftCardToo(order) + rewardToo(order)
+        return "The hold on your card was let go: nothing was charged." + giftCardToo(order)
     }
 
+    /// The server's words, which its notice says too. Without them (an older server, or it couldn't look) only what is known here, and
+    /// nothing of a reward: whether that is back only its punch card shows.
     static func cancelled(_ order: StorefrontOrderDTO) -> String {
+        if let ended = order.endedText { return ended }
         // To be paid at the counter: no card was ever asked for.
         if order.paymentMode == .payAtPickup { return "Nothing was charged." }
-        if order.needsNoCard { return nothingCharged(order) + rewardToo(order) }
+        if order.needsNoCard { return nothingCharged(order) }
         let card = switch order.paymentState {
         case .refunded: "Your payment was sent back. Your bank can take a few days."
         case .partiallyRefunded: "\(order.refundedText ?? "Part") of your payment was sent back. Your bank can take a few days."
@@ -51,7 +55,7 @@ enum OrderMoneyWords {
         // Not confirmed yet, or a word this app doesn't know: said as it is, never as done.
         default: "Your card is still being settled. This page says when it's done."
         }
-        return card + giftCardToo(order) + rewardToo(order)
+        return card + giftCardToo(order)
     }
 
     /// It ended, and its card isn't settled yet: worth asking about again.
@@ -66,9 +70,5 @@ enum OrderMoneyWords {
 
     private static func giftCardToo(_ order: StorefrontOrderDTO) -> String {
         order.giftCard == nil ? "" : " Your gift card has its part back."
-    }
-
-    private static func rewardToo(_ order: StorefrontOrderDTO) -> String {
-        order.usedReward ? " Your reward is ready to use again." : ""
     }
 }
