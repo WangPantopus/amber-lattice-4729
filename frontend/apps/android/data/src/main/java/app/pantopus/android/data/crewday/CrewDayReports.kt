@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayMyStopsDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
 import app.pantopus.android.data.network.NetworkMonitor
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -35,6 +36,26 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/**
+ * Sends only while [holds], asked here and again by the client at every attempt, since it may renew the sign-in before it
+ * sends. Null: held back, and nothing went.
+ */
+private suspend fun <T> whileItHolds(
+    holds: () -> Boolean,
+    send: suspend (AuthenticatedDispatchGuard) -> T,
+): T? {
+    if (!holds()) return null
+    var held = false
+    val answer =
+        send(
+            AuthenticatedDispatchGuard {
+                held = !holds()
+                check(!held)
+            },
+        )
+    return answer.takeUnless { held }
+}
 
 /**
  * A report that arrived. The server takes a home's report once: [another], someone else on the route had reported this
@@ -630,10 +651,12 @@ class CrewDayReports
             photoId: String,
             holds: () -> Boolean,
         ): Delivery? {
-            val jpeg = photo(homeId, photoId) ?: return refuse(homeId, UNREADABLE)
-            // Reading it took its time.
+            val jpeg = photo(homeId, photoId)
+            // Reading it took its time, also where it turned out unreadable.
             if (!holds()) return Delivery.LATER
-            return when (val up = repository.uploadWorkPhoto(homeId, jpeg)) {
+            if (jpeg == null) return refuse(homeId, UNREADABLE)
+            val up = whileItHolds(holds) { repository.uploadWorkPhoto(homeId, jpeg, guard = it) } ?: return Delivery.LATER
+            return when (up) {
                 is NetworkResult.Success -> {
                     arrived(homeId, photoId, up.data)
                     null
@@ -662,7 +685,7 @@ class CrewDayReports
             return when (answer) {
                 is NetworkResult.Success -> answered(report, answer.data)
                 // An older server doesn't know the question. Any other answer is none.
-                is NetworkResult.Failure -> if (answer.error.code == NOT_THERE) byItsPage(report) else Delivery.LATER
+                is NetworkResult.Failure -> if (answer.error.code == NOT_THERE) byItsPage(report, asked) else Delivery.LATER
             }
         }
 
@@ -672,11 +695,18 @@ class CrewDayReports
             return ahead.kept.value.any { it.homeId == homeId && it.opened && !it.isLate(now) }
         }
 
-        private suspend fun byItsPage(report: CrewDayReport): Delivery? =
-            when (val home = repository.home(report.homeId)) {
+        private suspend fun byItsPage(
+            report: CrewDayReport,
+            asked: CrewDayReadTicket,
+        ): Delivery? {
+            val home = repository.home(report.homeId)
+            // Its no counts no more than the first answer would.
+            if (!stillStands(asked)) return Delivery.LATER
+            return when (home) {
                 is NetworkResult.Success -> null
                 is NetworkResult.Failure -> failed(report.homeId, home.error)
             }
+        }
 
         /** What the server said to a report that is still here. A word this app doesn't know: it waits. */
         private suspend fun answered(
@@ -727,12 +757,14 @@ class CrewDayReports
             val now = all.value[homeId] ?: return Delivery.DONE
             val paths = now.photos.mapNotNull { it.path }
             mark(now.homeId) { it.copy(posted = (it.posted + paths).distinct(), tried = true) }
-            // Writing that took its time too. Nothing goes, so nothing is noted as tried.
-            if (!holds()) {
+            // Writing that took its time too.
+            val done = whileItHolds(holds) { repository.reportDone(now.homeId, paths, now.summary, now.capturedAt, it) }
+            // Held back here or inside the client: nothing went, so nothing is noted as tried.
+            if (done == null) {
                 mark(now.homeId) { it.copy(posted = now.posted, tried = now.tried) }
                 return Delivery.LATER
             }
-            return when (val done = repository.reportDone(now.homeId, paths, now.summary, now.capturedAt)) {
+            return when (done) {
                 is NetworkResult.Success -> {
                     val stored = done.data.photos.map { it.path }
                     val same = stored.toSet() == paths.toSet() && now.isWhat(done.data.summary)
