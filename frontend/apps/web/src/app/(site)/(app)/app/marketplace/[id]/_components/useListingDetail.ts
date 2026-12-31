@@ -398,6 +398,8 @@ export function useListingDetail() {
     loadError,
     viewerError,
     retryLoad,
+    /** The item read again in place: nothing on the page is taken down while it loads. */
+    reread: fetchListing,
     listingId,
     isOwner,
     questions,

@@ -56,6 +56,7 @@ function ListingDetailPage() {
     loadError,
     viewerError,
     retryLoad,
+    reread,
     listingId,
     isOwner,
     questions,
@@ -212,7 +213,7 @@ function ListingDetailPage() {
         <ListingGallery images={images} title={listing.title} />
 
         <ListingInfo listing={listing} stands={stands}>
-          <TradeCard listingId={listingId} signedIn={!!user} onChanged={() => { void refreshOffer(); void retryLoad(); }} />
+          <TradeCard listingId={listingId} signedIn={!!user} onChanged={() => { void refreshOffer(); void reread(); }} />
         </ListingInfo>
 
         {item && isOwner && !movedTo && !listing.is_wanted && !listing.is_free ? <SellCard listingId={listingId} className="mb-6" /> : null}
