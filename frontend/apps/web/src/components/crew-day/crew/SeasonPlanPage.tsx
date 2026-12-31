@@ -97,6 +97,8 @@ export default function SeasonPlanPage({ businessId }: { businessId: string }) {
   const [page, setPage] = useState<Page | null>(null);
   const [days, setDays] = useState<Day[]>([]);
   const [problem, setProblem] = useState('');
+  // What was refused about a day's number is said beside the days, where it was typed.
+  const [refused, setRefused] = useState('');
   const [busy, setBusy] = useState('');
   const [ask, setAsk] = useState<{ plan: Plan; what: 'pause' | 'resume' } | null>(null);
   // The button that paused or started the plan goes with it: focus stays on that plan's card.
@@ -109,11 +111,12 @@ export default function SeasonPlanPage({ businessId }: { businessId: string }) {
     if (busy) return;
     setBusy(key);
     setProblem('');
+    setRefused('');
     try { setPage(await call()); setAsk(null); if (ask) setActed({ plan: ask.plan.location_id }); } catch (error) {
       const { code, message } = apiError(error);
       // The price moved since it was shown: read it again, and keep the words.
       if (code === 'PRICE_CHANGED') { await load(); setAsk(null); }
-      setProblem(message);
+      (key === 'plan' ? setProblem : setRefused)(message);
     }
     setBusy('');
   };
@@ -146,6 +149,7 @@ export default function SeasonPlanPage({ businessId }: { businessId: string }) {
       )}
       <Card title="Credits for homes">
         {credits.text && <p className={note}>{credits.text}</p>}
+        <Problem>{refused}</Problem>
         {credits.cycles.map((credit) => <Credits key={credit.cycle_id} credit={credit} days={days} canEdit={credits.can_edit} busy={busy} onSave={(dayId, homes) => void run(dayId, () => crewDays.setSeasonCredit(businessId, dayId, homes))} />)}
       </Card>
       {page.cycles.length > 0 && (
