@@ -143,6 +143,7 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
           <Link href={`/order/${one.order_id}`} className="flex items-center gap-3 py-2.5 hover:bg-app-hover">
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-semibold text-app-link">{one.shop_name}</span>
+              {one.what && <span className="block text-sm text-app-text">{one.what}</span>}
               <span className="block text-sm text-app-text-secondary">{one.line}</span>
             </span>
             <ChevronRight className="h-4 w-4 shrink-0 text-app-text-secondary" aria-hidden />
@@ -215,7 +216,7 @@ export default function ReorderReminder({ orderId, pickedUpAt, zone }: { orderId
             <p className="text-sm font-semibold text-app-text" role="status" data-testid="reorder-first">
               {reminder?.state === 'paused' || !first ? 'It stays paused until you resume it.' : `${keeps ? 'Next' : 'First'} notice: ${said(first)}`}
             </p>
-            <p className="mt-0.5 text-sm text-app-text-secondary">One notice. Nothing is ordered by itself.</p>
+            <p className="mt-0.5 text-sm text-app-text-secondary">One notice each time. Nothing is ordered by itself.</p>
           </div>
           {refused}
           <div className="flex flex-wrap gap-2">

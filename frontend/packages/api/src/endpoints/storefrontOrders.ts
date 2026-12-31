@@ -716,7 +716,7 @@ export interface ReorderReminderAnswer {
   /** A skip or a resume left no date before the end. */
   ended?: boolean;
 }
-export type ReorderReminderListed = ReorderReminder & { shop_name: string };
+export type ReorderReminderListed = ReorderReminder & { shop_name: string; what?: string | null };
 const reorderReminder = (orderId: string) => `${order(orderId)}/reorder-reminder`;
 export const getReorderReminder = (orderId: string) => apiRequest<ReorderReminderAnswer>('GET', reorderReminder(orderId), undefined, PUBLIC_PAGE);
 /** Sets it, or changes it. The same choice sent again changes nothing, so a lost answer can be sent once more as it was. */
