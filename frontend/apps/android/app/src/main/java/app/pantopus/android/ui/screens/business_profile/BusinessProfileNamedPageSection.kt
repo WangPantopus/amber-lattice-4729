@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.businesses.page_blocks.BusinessPageBlocksPreview
+import app.pantopus.android.ui.screens.businesses.page_blocks.shownBlocks
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
@@ -61,7 +62,7 @@ internal fun BusinessProfileNamedPageSection(
                             color = PantopusColors.appTextSecondary,
                         )
                     }
-                    if (state.blocks.isEmpty()) {
+                    if (shownBlocks(state.blocks, forVisitors = true).isEmpty()) {
                         Text(
                             text = "This business page has no published content yet.",
                             style = PantopusTextStyle.small,
@@ -69,7 +70,7 @@ internal fun BusinessProfileNamedPageSection(
                             modifier = Modifier.testTag("businessProfile.page.empty"),
                         )
                     } else {
-                        BusinessPageBlocksPreview(blocks = state.blocks)
+                        BusinessPageBlocksPreview(blocks = state.blocks, forVisitors = true)
                     }
                 }
             }
