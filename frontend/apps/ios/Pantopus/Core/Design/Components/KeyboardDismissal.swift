@@ -156,6 +156,7 @@ final class TextEditingState {
                 MainActor.assumeIsolated {
                     // Not as it ends: the box may be on its way out with its screen, and a weak table can't take it then.
                     if begins, let box = note.object as? UIView { TextEditingState.shared.boxes.add(box) }
+                    if begins { (note.object as? UITextField)?.opensWholeKeyboard() }
                 }
                 Task { @MainActor in TextEditingState.shared.refresh() }
             }
