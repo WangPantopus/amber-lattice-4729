@@ -417,6 +417,7 @@ async function open(day, userId, { reviewed = false, asSent = false } = {}) {
   // homes still need their time before the reservations are counted.
   parseForm(day.commitment === 'conditional' ? { decide_by: start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() } : {}, day);
   if (!reviewed && !asSent) mustSayTax(day, 'draft');
+  await require('./oneRoute').mustBeFree(day);
   const calendar = await places.atOpening(day, { asSent });
   const now = new Date().toISOString();
   if (!reviewed && !ready.documents_verified && !day.prepared_by) {
@@ -436,8 +437,8 @@ async function open(day, userId, { reviewed = false, asSent = false } = {}) {
   // Read again: somebody may have accepted this date, or given it up, since.
   const newest = await store.getDay(day.id);
   if (!pilot.dutyStands(newest, day.service_date)) { await giveBack(); throw new CrewDayError(409, 'NEEDS_DUTY', pilot.dutyText('open', day.service_date)); }
-  const opened = await update({ ...newest, status: day.status }, { status: 'open', pilot: { ...require('./payouts').opened(newest), ...route.pilot, ...rules.holdRule(day.commitment), ...calendar }, submitted_at: day.submitted_at || now,
-    ...(guaranteed ? {} : { decide_by: start.minus({ hours: rules.DECIDE_HELD_HOURS }).toUTC().toISO() }), ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}) }).catch(async (err) => { await giveBack(); throw err; });
+  const opened = await require('./oneRoute').taking(newest, newest.assigned_user_ids, () => update({ ...newest, status: day.status }, { status: 'open', pilot: { ...require('./payouts').opened(newest), ...route.pilot, ...rules.holdRule(day.commitment), ...calendar }, submitted_at: day.submitted_at || now,
+    ...(guaranteed ? {} : { decide_by: start.minus({ hours: rules.DECIDE_HELD_HOURS }).toUTC().toISO() }), ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}) })).catch(async (err) => { await giveBack(); throw err; });
   await store.addEvent({ day: opened, actorUserId: userId, actorRole: reviewed ? 'operator' : 'crew', kind: 'day_opened', data: day.tax_rate_bp > 0 ? {} : { not_taxed: day.pilot?.not_taxed === true }, visibleTo: 'both' });
   // Before anybody can be given a home's address.
   await notices.addressNote(opened).catch((err) => logger.warn('crewDay.address_note_untold', { crewDayId: opened.id, error: err.message }));
@@ -482,6 +483,7 @@ async function create(userId, body = {}, { operatorId = null, from = null } = {}
   }
   const team = await teamOnly(businessUserId, body.assigned_user_ids);
   // Whether its homes fit beside the crew's other jobs is asked before it is saved: a refusal leaves no draft behind, and nobody is looked for to be on duty.
+  if (wants) await require('./oneRoute').mustBeFree({ ...form, id: null, business_user_id: businessUserId }, team);
   if (wants) await places.atOpening({ ...form, id: null, business_user_id: businessUserId, assigned_user_ids: team });
   const request = body.request_id ? await require('./requests').forCrew(body.request_id, businessUserId) : null;
   const day = await insertWithCode({ kind: 'offer', business_user_id: businessUserId, created_by: operatorId ? null : userId, ...form,
@@ -551,7 +553,9 @@ async function edit(dayId, userId, body = {}) {
     const { capacity, pilot: kept } = await places.change(day, changes.capacity ?? day.capacity, changes.minutes_per_home);
     if (changes.capacity !== undefined) changes = { ...changes, capacity, ...(kept ? { pilot: { ...kept, ...(changes.pilot || {}), places: kept.places } } : {}) };
   }
-  const updated = await update(day, { ...changes, ...team });
+  // On a day that is open whoever comes on has to be free then. A draft asks when it opens.
+  const comesOn = ['open', 'in_progress'].includes(day.status) ? (team.assigned_user_ids || []).filter((id) => !(day.assigned_user_ids || []).map(String).includes(id)) : [];
+  const updated = await require('./oneRoute').taking(day, comesOn, () => update(day, { ...changes, ...team }));
   if (team.assigned_user_ids) await require('./people').teamChanged(updated, day.assigned_user_ids, updated.assigned_user_ids, userId).catch((err) => logger.warn('crewDay.team_unsaved', { crewDayId: day.id, error: err.message }));
   await store.addEvent({ day: updated, actorUserId: userId, actorRole: 'crew', kind: 'day_edited', data: { fields: [...asked, ...Object.keys(team)] }, visibleTo: 'crew' });
   if (changes.capacity > day.capacity) await require('./bookings').offerSpots(day.id).catch(() => {});
