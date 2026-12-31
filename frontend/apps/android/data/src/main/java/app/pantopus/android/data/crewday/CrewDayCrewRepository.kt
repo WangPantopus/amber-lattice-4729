@@ -30,6 +30,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOwnCostsBody
+import app.pantopus.android.data.api.models.crewday.CrewDayPackagesDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPilotDayDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
@@ -79,6 +80,12 @@ open class CrewDayCrewRepository
         open suspend fun myStops(businessId: String): NetworkResult<CrewDayMyStopsDto?> = crewDayCall { api.myStops(businessId).myStops }
 
         open suspend fun myStop(homeId: String): NetworkResult<CrewDayMyStopAnswerDto> = crewDayCall { api.myStop(homeId) }
+
+        /** The crew's packages of one kind of work; `on` false: it names its own prices. */
+        open suspend fun packages(
+            businessId: String,
+            service: String,
+        ): NetworkResult<CrewDayPackagesDto> = crewDayCall { api.packages(businessId, service) }
 
         /** The crew's other work on [date] (`2027-01-14`), as hours: never whose job it was. */
         open suspend fun jobs(

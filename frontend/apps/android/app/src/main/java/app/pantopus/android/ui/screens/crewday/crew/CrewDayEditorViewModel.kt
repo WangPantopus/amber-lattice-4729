@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayListDto
 import app.pantopus.android.data.api.models.crewday.CrewDayNextRouteDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDaysDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOptionDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPackagesDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPilotDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySameWork
 import app.pantopus.android.data.api.models.crewday.CrewDayTemplateDto
@@ -156,11 +157,16 @@ data class CrewDayEditorUi(
     val opens: Boolean = true,
     /** What the crew's next paid day has to be. An offer to a street isn't one yet. */
     val route: CrewDayNextRouteDto? = null,
+    /** The packages typed, where the crew offers them for this work; null: it names its own prices. */
+    val packs: CrewDayPacks? = null,
+    val packNames: CrewDayPackagesDto? = null,
+    /** A saved day with prices of its own keeps them: packages are never put beside them. */
+    val ownPriced: Boolean = false,
 ) {
     fun can(field: String): Boolean = editable == null || field in editable
 
     /** A crew in the pilot says for each day and offer how long one home takes: no day takes more homes than fit. */
-    val asksMinutes: Boolean get() = list.pilot.asksMinutes && can(CrewDayEditorViewModel.MINUTES_FIELD)
+    val asksMinutes: Boolean get() = packs == null && list.pilot.asksMinutes && can(CrewDayEditorViewModel.MINUTES_FIELD)
 
     /** Whether a sentence about this field can stand at it. */
     fun shows(field: String): Boolean =
@@ -175,7 +181,7 @@ data class CrewDayEditorUi(
     /** How many homes fit in the time left, to say as it is typed; the server has the last word. */
     val fits: Int?
         get() {
-            val minutes = form.minutesPerHome?.takeIf { (otherWork || asksMinutes) && it > 0 } ?: return null
+            val minutes = form.minutesPerHome?.takeIf { packs == null && (otherWork || asksMinutes) && it > 0 } ?: return null
             val from = form.windowStart.minutes() ?: return null
             val to = form.windowEnd.minutes() ?: return null
             val taken =
@@ -199,6 +205,7 @@ private fun CrewDayEditorUi.keep(): String =
         .put("tax", tax)
         .put("street", street)
         .put("other_work", otherWork)
+        .put("packs", packs?.keep())
         .toString()
 
 /** The day as the server has it, with what [keep] wrote over it; null when that can't be read. */
@@ -217,6 +224,7 @@ private fun CrewDayEditorUi.typed(
             tax = typed.getString("tax"),
             street = typed.getString("street"),
             otherWork = typed.getBoolean("other_work"),
+            packs = typed.optJSONObject("packs")?.let(CrewDayPacks::read) ?: packs,
         )
     }.getOrNull()
 
@@ -378,7 +386,9 @@ class CrewDayEditorViewModel
                     list = list,
                     form = form.shapedBy(route).let { if (open) it else it.timed(list) },
                     route = route,
-                    homes = form.priceOptions.map(::line),
+                    homes = ownLines(form),
+                    packs = CrewDayPacks.of(form.priceOptions),
+                    ownPriced = day != null && CrewDayPacks.of(form.priceOptions) == null,
                     extras = form.addOns.map(::line),
                     tax = taxTyped(form.taxRateBp),
                     street = if (form.streetLabel.isBlank()) "" else "${form.streetLabel}, ${form.city}",
@@ -389,10 +399,30 @@ class CrewDayEditorViewModel
                 )
             val typed = kept.get<String>(TYPED_KEY)?.let { fresh.typed(it) { nextKey++ } }
             _state.value = CrewDayUiState.Loaded(typed ?: fresh)
+            readPackages()
             readJobs()
             askWorth()
             askPilot(rain = false)
             askPilot(rain = true)
+        }
+
+        /** The rows of the crew's own prices; where packages are sent, the usual two stand ready behind them. */
+        private fun ownLines(form: CrewDayForm) =
+            (if (CrewDayPacks.of(form.priceOptions) == null) form.priceOptions else CrewDayForm().priceOptions).map(::line)
+
+        /** Whether the crew offers packages for this work. Unread or off, the form stays as it was. */
+        private fun readPackages() {
+            val service = _state.value.loaded?.form?.service?.takeIf(String::isNotEmpty) ?: return
+            viewModelScope.launch {
+                val names = (repository.packages(businessId, service) as? NetworkResult.Success)?.data?.takeIf { it.on } ?: return@launch
+                ui {
+                    if (it.form.service != service) {
+                        it
+                    } else {
+                        it.copy(packNames = names, packs = it.packs ?: CrewDayPacks().takeUnless { _ -> it.ownPriced })
+                    }
+                }
+            }
         }
 
         /** In the pilot every day and every offer has its minutes: the template's for this work, else the usual ones. */
@@ -481,8 +511,18 @@ class CrewDayEditorViewModel
                     included = if (untouched) services.firstOrNull { it.key == key }?.included.orEmpty() else form.included,
                 )
             }
-            ui { it.copy(homes = it.homes.map { home -> home.copy(usualItemId = null).askedAgain() }) }
+            ui {
+                it.copy(
+                    homes = it.homes.map { home -> home.copy(usualItemId = null).askedAgain() },
+                    packs = null,
+                    packNames = null,
+                    ownPriced = false,
+                )
+            }
+            readPackages()
         }
+
+        fun setPacks(packs: CrewDayPacks) = ui { it.copy(packs = packs) }
 
         fun typeStreet(text: String) = ui { it.copy(street = text) }
 
@@ -650,7 +690,13 @@ class CrewDayEditorViewModel
                         dayId = result.data.id
                         kept[SAVED_KEY] = result.data.id
                         // The lines have their own ids now: the next save changes them instead of adding them again.
-                        ui { it.copy(homes = it.homes.named(result.data.priceOptions), extras = it.extras.named(result.data.addOns)) }
+                        ui {
+                            it.copy(
+                                homes = if (it.packs == null) it.homes.named(result.data.priceOptions) else it.homes,
+                                packs = it.packs?.named(result.data.priceOptions.orEmpty()),
+                                extras = it.extras.named(result.data.addOns),
+                            )
+                        }
                         _saved.emit(CrewDaySaved(result.data.id, preview))
                     }
                     is NetworkResult.Failure -> refused(result.error)
@@ -698,7 +744,9 @@ class CrewDayEditorViewModel
                 val form = used.copy(capacity = homes).shapedBy(it.route)
                 it.copy(
                     form = form,
-                    homes = form.priceOptions.map(::line),
+                    homes = ownLines(form),
+                    // A form saved with packages brings them; one with prices of its own puts packages away.
+                    packs = CrewDayPacks.of(form.priceOptions),
                     extras = form.addOns.map(::line),
                     tax = taxTyped(form.taxRateBp),
                 )
@@ -724,7 +772,11 @@ class CrewDayEditorViewModel
         private fun CrewDayEditorUi.typedForm(): CrewDayForm =
             form.copy(
                 taxRateBp = taxRateBp ?: 0,
-                priceOptions = homes.map { it.copy(said = it.said?.withTax(form.notTaxed)).option() },
+                priceOptions =
+                    packs?.options(packNames?.can.orEmpty().map { it.key })
+                        ?: homes.map { it.copy(said = it.said?.withTax(form.notTaxed)).option() },
+                // With packages no minutes are said for the day: each package says its own.
+                minutesPerHome = form.minutesPerHome.takeIf { packs == null },
                 addOns = extras.map { it.option() },
             )
 
@@ -739,6 +791,7 @@ class CrewDayEditorViewModel
             goesOut: Boolean,
         ): String? =
             whereAndWhen(ui)
+                ?: ui.packs?.missing
                 ?: when {
                     ui.taxRateBp == null -> "Enter the sales tax as a percent, like 8.7."
                     goesOut && ui.taxRateBp == 0 && !ui.form.notTaxed ->

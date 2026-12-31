@@ -43,6 +43,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOwnCostsBody
+import app.pantopus.android.data.api.models.crewday.CrewDayPackagesDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPayBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotosBody
@@ -483,6 +484,13 @@ interface CrewDayCrewApi {
     suspend fun list(
         @Path("businessId") businessId: String,
     ): CrewDayListDto
+
+    /** The crew's packages of one kind of work, if it offers any. Route backend/routes/crewDays.js (packages) */
+    @GET("api/crew-days/business/{businessId}/packages/{service}")
+    suspend fun packages(
+        @Path("businessId") businessId: String,
+        @Path("service") service: String,
+    ): CrewDayPackagesDto
 
     /** The crew's other work on a date, as hours. Route backend/routes/crewDays.js:134 */
     @GET("api/crew-days/business/{businessId}/jobs")

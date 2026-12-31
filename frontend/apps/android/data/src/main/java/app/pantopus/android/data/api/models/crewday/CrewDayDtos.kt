@@ -71,6 +71,14 @@ data class CrewDayOptionDto(
     @Transient val said: CrewDaySameWork? = null,
     /** The crew changed [trip] here: also "nothing" is sent then. */
     @Transient val tripSaid: Boolean = false,
+    /** Where the crew offers packages: `standard`, `extended` or `other`; null for a price it named itself. */
+    @Json(name = "package") val pack: String? = null,
+    /** A package's minutes of work; the server adds the way there. */
+    @Json(name = "work_minutes") val workMinutes: Int? = null,
+    /** For `other`: minutes to the next stop, what the crew can do where no package fits, and its insurance's word. */
+    val between: Int? = null,
+    val can: Map<String, Boolean>? = null,
+    val covered: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
