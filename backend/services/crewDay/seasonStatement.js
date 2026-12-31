@@ -41,7 +41,7 @@ function movesOf({ payment, invoice, receipts = [], kept }) {
   const back = payment.refunded_amount || 0;
   const list = receipts.map((r) => ({ at: r.provider_created_at, cents: r.amount_cents }));
   const known = list.reduce((sum, r) => sum + r.cents, 0);
-  // What a bank took by a dispute has no receipt: it stands where our own record of it was written.
+  // What a bank took by a dispute has no receipt: it stands where our own record of it was written (entriesOf, back_at).
   if (back > known) list.push({ at: payment.back_at || payment.updated_at, cents: back - known });
   let [was, gone] = [start, 0];
   for (const [index, one] of list.entries()) {
@@ -96,6 +96,7 @@ async function entriesOf(businessId, from, to) {
     const visit = visitOf.get(String(payment.metadata.crew_day_booking_id));
     const got = receipts.filter((r) => r.payment_id === payment.id && r.status === 'succeeded').sort((a, b) => Date.parse(a.provider_created_at) - Date.parse(b.provider_created_at));
     const recovery = recoveryOf.get(payment.id);
+    // Nothing on record says when a dispute was lost: the last change of what was taken back is the nearest there is, and it can move.
     const moves = movesOf({ payment: { ...payment, back_at: recovery?.updated_at }, invoice: invoiceOf.get(payment.metadata.invoice_id) || null, receipts: got, kept: keptOf(payment, recovery) });
     out.push(...moves.map((one) => ({ ...one, ref: payment.id, ...where(visit?.id, visit?.crew_day_id) })));
   }

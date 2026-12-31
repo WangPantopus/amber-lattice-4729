@@ -10,6 +10,7 @@
  *  - What was offered is kept with the bank's own form, so a wallet that wasn't offered can't be saved, whatever an app sends.
  */
 
+const logger = require('../../utils/logger');
 const rules = require('./rules');
 const switches = require('./switches');
 
@@ -45,4 +46,20 @@ function named(card, allowed) {
   return `${NAMES[wallet]} (${String(card.brand || 'card').replace(/^\w/, (c) => c.toUpperCase())})`.slice(0, 40);
 }
 
-module.exports = { NAMES, proven, fitting, useFor, offered, named };
+/** POST /visits/:id/card-setup: the card form as ever, and which wallets may be in it. What was offered stands at the payment company, so nothing else can be saved with this form. */
+async function setup(booking, day, body = {}) {
+  const form = await require('./cards').setup(booking);
+  const pay = offered(booking, day, body);
+  if (!pay) return form;
+  if (!pay.wallets.length) return { ...form, pay_with: pay };
+  try {
+    await require('../../stripe/getStripeClient').getStripeClient().setupIntents.update(form.setup_intent_id, { metadata: { wallets: pay.wallets.join(',') } });
+    return { ...form, pay_with: pay };
+  } catch (err) {
+    // The card form stands. A wallet that isn't on record there would only be refused afterwards.
+    logger.warn('crewDay.wallets_not_offered', { bookingId: booking.id, error: err.message });
+    return { ...form, pay_with: offered(booking, day, {}) };
+  }
+}
+
+module.exports = { NAMES, proven, fitting, useFor, offered, setup, named };

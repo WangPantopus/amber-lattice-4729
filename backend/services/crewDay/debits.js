@@ -53,6 +53,11 @@ async function ofMany(ids) {
   if (error) throw store.unavailable('debits', error);
   return new Map(data.map((one) => [String(one.booking_id), one]));
 }
+/** The visit as it was paid: where its bank account paid, that stands in the place of its card (./cards.js, paidParts). */
+async function payerOf(booking) {
+  const debit = await of(booking.id);
+  return debit && ['settled', 'returned'].includes(debit.state) ? { ...booking, payment_method_id: debit.payment_method_id, card_brand: debit.bank_name, card_last4: debit.bank_last4 } : booking;
+}
 /** For whoever reads these visits: each says what its bank account does (`bank_debit`). Answers them. */
 async function mark(rows) {
   const known = await ofMany(rows.map((b) => b.id));
@@ -266,4 +271,4 @@ async function view(booking, day, debit = undefined) {
   return { state: now.state, text: now.state === 'chosen' && now.cents !== rules.basePart(booking).price_cents ? `The price changed, so ${card} pays for this visit.` : text, account, can_change: now.state === 'chosen' };
 }
 
-module.exports = { UNDER_WAY, most, mayChoose, expected, words, of, ofMany, mark, busy, underWay, mustBeFree, whyNot, setup, choose, off, takes, follow, run, view, until };
+module.exports = { UNDER_WAY, most, mayChoose, expected, words, of, ofMany, payerOf, mark, busy, underWay, mustBeFree, whyNot, setup, choose, off, takes, follow, run, view, until };

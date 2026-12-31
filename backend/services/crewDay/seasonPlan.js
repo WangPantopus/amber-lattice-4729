@@ -97,7 +97,12 @@ async function setDay(businessId, dayId, userId, body = {}) {
   if (!Number.isInteger(homes) || homes < 0 || homes > 100) throw bad('Enter a number of homes, from 0 to 100.', 'homes');
   const at = DateTime.fromISO(`${day.service_date}T12:00`, { zone: day.timezone || ZONE }).toMillis();
   const cycle = (await cyclesOf(businessId)).find((c) => Date.parse(c.starts_at) <= at && at < Date.parse(c.ends_at) && (!body.location_id || c.location_id === body.location_id));
-  if (homes === 0) { const fund = cycle && await fundOf(cycle.id); if (fund) await funds.places(fund.id, day.id, 0, userId); return page(businessId, userId); }
+  if (homes === 0) {
+    // None: in the plan of the one location that was named, or in all of them.
+    const given = await funds.read(supabaseAdmin.from('CrewDayCredit').select('fund_id, fund:fund_id!inner(kind, cycle:cycle_id!inner(location_id))').eq('crew_day_id', day.id).eq('state', 'open').eq('fund.kind', 'season').limit(1000), 'season_given');
+    for (const id of new Set(given.filter((one) => !body.location_id || one.fund.cycle.location_id === body.location_id).map((one) => one.fund_id))) await funds.places(id, day.id, 0, userId); // eslint-disable-line no-await-in-loop -- one or two
+    return page(businessId, userId);
+  }
   if (!['draft', 'awaiting_crew', 'pending_review', 'open'].includes(day.status)) throw refuse(409, 'DAY_CLOSED', 'This Crew Day takes no new homes, so a credit would reach nobody.');
   const terms = settings();
   if (!terms) throw refuse(409, 'CREDITS_NOT_READY', 'Credits can\'t be given yet.');
@@ -111,7 +116,7 @@ async function setDay(businessId, dayId, userId, body = {}) {
 // ── What a crew reads ──────────────────────────────────────────
 
 const mustSee = (businessId, userId) => require('./statement').mustSeeMoney(businessId, userId);
-const NEVER_SOLD = 'Homes, requests and your place in a list can\'t be bought, with a plan or without one. Running Crew Days, your statements and your files stay free.';
+const NEVER_SOLD = 'Homes, requests and your place in a list can\'t be bought, with a plan or without one. Running Crew Days, your statements and your files need no plan.';
 
 function planView(one) {
   const bill = one.next_bill_at ? `${m(one.price_cents)} on ${long(one.next_bill_at)}` : null;

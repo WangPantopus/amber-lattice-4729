@@ -618,12 +618,12 @@ async function reserve(bookingId, who, body = {}) {
   }
   await store.addEvent({ day, booking: reserved, actorUserId: who.userId, actorRole: 'household', kind: 'quote_accepted', visibleTo: 'both',
     data: { quote_no: reserved.quote_no, total_cents: reserved.price_cents, consent: reserved.consent_text, ...(body.may_arrange === true ? { permission: require('./steps').PERMISSION } : {}) } });
-  await require('./funds').reserved(today, reserved);
   await notices.reserved(today, reserved).catch(() => {});
   await notices.homeReserved(today, reserved, await committedCount(day.id)).catch(() => {});
   if (today.confirmed_by === 'minimum') await require('./days').announceConfirmed(today, { except: reserved.id });
   // With this home the trip has enough: the others' cards are asked now too. Whatever is lost here, the next run finds.
   if (rules.byHeldCards(today) && !today.confirmed_at) money.holdDay(today).catch((err) => logger.warn('crewDay.holds_next_run', { crewDayId: day.id, error: err.message }));
+  await require('./funds').reserved(today, reserved);
   return { booking: reserved, approve };
 }
 
