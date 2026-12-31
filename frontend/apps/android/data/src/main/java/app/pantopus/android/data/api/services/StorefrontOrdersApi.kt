@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.businessdiscovery.ItemElsewhereResponse
 import app.pantopus.android.data.api.models.orders.AcceptOrderRequest
 import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
 import app.pantopus.android.data.api.models.orders.BusinessOrdersResponse
@@ -22,6 +23,7 @@ import app.pantopus.android.data.api.models.orders.OrderHelpRequest
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
 import app.pantopus.android.data.api.models.orders.OrderPreviewRequest
 import app.pantopus.android.data.api.models.orders.OrderStatusRequest
+import app.pantopus.android.data.api.models.orders.PickupDayCountDto
 import app.pantopus.android.data.api.models.orders.PickupSlotsResponse
 import app.pantopus.android.data.api.models.orders.RefundOrderRequest
 import app.pantopus.android.data.api.models.orders.SavedCouponsResponse
@@ -123,6 +125,13 @@ interface StorefrontOrdersApi {
         @Query("limit") limit: Int?,
     ): BusinessOrdersResponse
 
+    /** One pickup day counted; without a day, the latest with pickups. Route `backend/routes/businessOrders.js`. */
+    @GET("api/businesses/{businessId}/pickup-day")
+    suspend fun pickupDay(
+        @Path("businessId") businessId: String,
+        @Query("day") day: String?,
+    ): PickupDayCountDto
+
     @GET("api/businesses/{businessId}/orders/{orderId}")
     suspend fun businessOrder(
         @Path("businessId") businessId: String,
@@ -219,6 +228,14 @@ interface StorefrontOrdersApi {
         @Path("businessId") businessId: String,
         @Body body: MakeOrderableRequest,
     ): MakeOrderableResponse
+
+    /** Something like a thing that can't be ordered now, at one other shop near it (`backend/routes/businessItemSearch.js`). */
+    @GET("api/businesses/{businessId}/items/{itemId}/elsewhere")
+    suspend fun itemElsewhere(
+        @Path("businessId") businessId: String,
+        @Path("itemId") itemId: String,
+        @Query("location_id") locationId: String? = null,
+    ): ItemElsewhereResponse
 
     /** `orders.manage` or `catalog.edit`. */
     @GET("api/businesses/{businessId}/commerce-settings")

@@ -286,7 +286,7 @@ async function skipped(day, booking) {
   await household(day, booking, { type: visit('skipped'), title: `${await crewName(day)} will try again today`, body: 'They went on to the next home for now. Tell them when the gate is ready, and they send a new arrival time. Nothing is charged.', button: 'Gate is ready' });
 }
 async function extraProposed(day, booking) {
-  await household(day, booking, { type: visit('extra'), title: `Extra work proposed: ${m(booking.extra.amount_cents)}`, body: `${booking.extra.description}${booking.extra.minutes ? `, about ${booking.extra.minutes} more minutes` : ''}. Answer by ${rules.formatTime(booking.extra.expires_at, day.timezone)}. Your original ${m(booking.price_cents)} agreement stands unless you approve the new total of ${m(booking.extra.total_cents)}.`, button: 'Approve or decline' });
+  await household(day, booking, { type: visit('extra'), title: `Extra work proposed: ${m(booking.extra.amount_cents)}`, body: `${rules.inLine(booking.extra.description)}${booking.extra.minutes ? `, about ${booking.extra.minutes} more minutes` : ''}. Answer by ${rules.formatTime(booking.extra.expires_at, day.timezone)}. Your original ${m(booking.price_cents)} agreement stands unless you approve the new total of ${m(booking.extra.total_cents)}.`, button: 'Approve or decline' });
 }
 /**
  * The one reminder about extra work. `leaving` is asked in the moment it goes: false when the proposal is no longer open.
@@ -295,7 +295,7 @@ async function extraProposed(day, booking) {
  */
 async function extraReminder(day, booking, leaving, stillOpen) {
   const title = 'The crew is waiting for your answer';
-  const body = `${booking.extra.description}, ${m(booking.extra.amount_cents)} more. Answer by ${rules.formatTime(booking.extra.expires_at, day.timezone)}. Without an answer nothing is added.`;
+  const body = `${rules.inLine(booking.extra.description)}, ${m(booking.extra.amount_cents)} more. Answer by ${rules.formatTime(booking.extra.expires_at, day.timezone)}. Without an answer nothing is added.`;
   const link = guests.pagePath(booking);
   const letter = { subject: title, lead: body, facts: [day.title, words.visitText(booking)], button: 'Approve or decline', link };
   if (!booking.household_user_id) {
@@ -324,7 +324,7 @@ async function extraReminder(day, booking, leaving, stillOpen) {
 /** A proposal ended without the household's answer: taken back, out of time, or no longer fitting the route. */
 async function extraEnded(day, booking) {
   const { status, description, why } = booking.extra;
-  await household(day, booking, { type: visit('extra'), title: 'Nothing was added', body: `${description}: ${status === 'withdrawn' ? 'the crew took it back' : why === 'no_time' ? 'there wasn\'t enough time left' : 'the time to answer passed'}. Your original ${m(booking.price_cents)} agreement stands.`, mail: false, push: false });
+  await household(day, booking, { type: visit('extra'), title: 'Nothing was added', body: `${rules.inLine(description)}: ${status === 'withdrawn' ? 'the crew took it back' : why === 'no_time' ? 'there wasn\'t enough time left' : 'the time to answer passed'}. Your original ${m(booking.price_cents)} agreement stands.`, mail: false, push: false });
   if (status === 'expired') await crew(day, { type: visit('extra_answered'), title: 'No answer: go on with the original work', body: description, booking });
 }
 /** A worker found something: whoever may set a price hears, never the household. */

@@ -1,5 +1,6 @@
 package app.pantopus.android.data.orders
 
+import app.pantopus.android.data.api.models.businessdiscovery.ItemElsewhereResponse
 import app.pantopus.android.data.api.models.orders.AcceptOrderRequest
 import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderEventDto
@@ -25,6 +26,7 @@ import app.pantopus.android.data.api.models.orders.OrderHelpRequest
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
 import app.pantopus.android.data.api.models.orders.OrderPreviewRequest
 import app.pantopus.android.data.api.models.orders.OrderStatusRequest
+import app.pantopus.android.data.api.models.orders.PickupDayCountDto
 import app.pantopus.android.data.api.models.orders.PickupSlotsResponse
 import app.pantopus.android.data.api.models.orders.RefundOrderRequest
 import app.pantopus.android.data.api.models.orders.SavedCouponDto
@@ -87,6 +89,13 @@ open class StorefrontOrdersRepository
             businessId: String,
             body: OrderPreviewRequest,
         ): NetworkResult<OrderPreviewDto> = safeApiCall { api.preview(businessId, body) }
+
+        /** One thing like [itemId] at one other shop near [locationId] of [businessId]; none where nothing fits. */
+        open suspend fun itemElsewhere(
+            businessId: String,
+            itemId: String,
+            locationId: String?,
+        ): NetworkResult<ItemElsewhereResponse> = safeApiCall { api.itemElsewhere(businessId, itemId, locationId) }
 
         /** [fresh]: a window was just refused, so no copy kept on the way will do. */
         open suspend fun pickupSlots(
@@ -190,6 +199,12 @@ open class StorefrontOrdersRepository
 
         // ---- the business ----
 
+        /** One pickup day counted; without a day, the latest with pickups. */
+        open suspend fun pickupDay(
+            businessId: String,
+            day: String?,
+        ): NetworkResult<PickupDayCountDto> = safeApiCall { api.pickupDay(businessId, day) }
+
         open suspend fun queue(
             businessId: String,
             status: String,
@@ -283,6 +298,15 @@ open class StorefrontOrdersRepository
             inStock: Boolean,
             option: ItemOptionRef? = null,
         ): NetworkResult<ItemStockDto> = safeApiCall { api.setStock(businessId, itemId, ItemStockRequest(inStock, option = option)).item }
+
+        /** How many there are, only if the count is still the number they [seen]. */
+        open suspend fun keepCount(
+            businessId: String,
+            itemId: String,
+            count: Int,
+            seen: Int,
+        ): NetworkResult<ItemStockDto> =
+            safeApiCall { api.setStock(businessId, itemId, ItemStockRequest(count > 0, stockQuantity = count, seenQuantity = seen)).item }
 
         /** How an item's batch stands. */
         open suspend fun batch(

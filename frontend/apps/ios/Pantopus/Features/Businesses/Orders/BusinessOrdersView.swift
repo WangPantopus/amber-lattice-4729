@@ -352,17 +352,6 @@ private extension BusinessOrdersView {
         }
     }
 
-    static func title(_ tab: BusinessOrdersTab) -> String {
-        switch tab {
-        case .placed: "New"
-        case .scheduled: "Scheduled"
-        case .inProgress: "In progress"
-        case .ready: "Ready"
-        case .completed: "Completed"
-        case .refundAsks: "Refunds asked for"
-        }
-    }
-
     // MARK: - The board (a big screen)
 
     /// Now or Completed on the left, Pause orders and Sold out in the corner.
@@ -388,7 +377,7 @@ private extension BusinessOrdersView {
         HStack(spacing: Spacing.s2) {
             BusinessOrdersChip(
                 title: "Now",
-                number: liveTabs.reduce(0) { $0 + orders($1).count },
+                number: liveTabs.reduce(0) { $0 + number($1) },
                 isOn: !viewModel.tab.isApart,
                 identifier: "businessOrders.board.now"
             ) {
@@ -407,7 +396,7 @@ private extension BusinessOrdersView {
 
     /// One status on the board: its name with how many, over its tickets.
     func boardStatus(_ tab: BusinessOrdersTab) -> some View {
-        let count = orders(tab).count
+        let count = number(tab)
         return VStack(alignment: .leading, spacing: Spacing.s3) {
             Text(count > 0 ? "\(Self.title(tab)) \u{00B7} \(count)" : Self.title(tab))
                 .scaledFont(14, weight: .bold)
@@ -417,6 +406,13 @@ private extension BusinessOrdersView {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("businessOrders.column.\(tab.rawValue)")
+    }
+
+    /// A status's number as its column says it: the server's, without what stands in another column.
+    func number(_ tab: BusinessOrdersTab) -> Int {
+        let number = viewModel.count(tab) ?? 0
+        guard showsBoard, tab == .scheduled else { return number }
+        return max(number - viewModel.orders(tab).filter { $0.status == .placed }.count, 0)
     }
 
     // MARK: - The tickets
@@ -429,6 +425,7 @@ private extension BusinessOrdersView {
 
     @ViewBuilder func tickets(_ tab: BusinessOrdersTab) -> some View {
         let orders = orders(tab)
+        if tab == .completed { BusinessDayCount(queue: viewModel, widest: showsBoard ? min(560, hinge?.minX ?? 560) : .infinity) }
         if tab == .completed, !viewModel.finishedLoaded, orders.isEmpty {
             if viewModel.finishedFailed {
                 GhostButton(title: "Couldn't load them. Try again") { await viewModel.loadFinished() }
