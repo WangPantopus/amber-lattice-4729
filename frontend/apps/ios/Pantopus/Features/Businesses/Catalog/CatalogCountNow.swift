@@ -73,7 +73,10 @@ extension BusinessCatalogItemDraft {
         } else if !now.sizes.isEmpty {
             sizes.saw(now.sizes)
         } else {
-            seededStock = now.count.map(String.init) ?? ""
+            let count = now.count.map(String.init) ?? ""
+            // A number that was typed stays; one that wasn't is the count as it is now.
+            if stock.trimmingCharacters(in: .whitespaces) == seededStock { stock = count }
+            seededStock = count
         }
     }
 }

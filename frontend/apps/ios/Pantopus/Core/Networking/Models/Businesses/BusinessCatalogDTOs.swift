@@ -437,6 +437,8 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
                 try container.encodeNil(forKey: .optionCounts)
             case let .counted(group, counts):
                 try container.encode(CatalogSizeCountsBody(groupId: group, counts: counts), forKey: .optionCounts)
+                // Asked where they are counted for the first time: what was sold meanwhile isn't counted back in.
+                try container.encode(ordering.seen, forKey: .seenQuantity)
             }
         }
     }

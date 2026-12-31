@@ -43,6 +43,8 @@ struct CatalogSizesDraft: Hashable {
 
     /// Those sizes as the server has them now: shown, and what is seen from here on. The rest of the form stays.
     mutating func saw(_ now: [CatalogCountNow.Size]) {
+        // Somebody else started counting them while this form did: from here on it has seen what they gave.
+        if let countBy, was?.groupId != countBy { was = Seeded(groupId: countBy, seen: [:], doubtful: false) }
         for size in now {
             counts[size.optionId] = String(size.left)
             was?.seen[size.optionId] = size.left
