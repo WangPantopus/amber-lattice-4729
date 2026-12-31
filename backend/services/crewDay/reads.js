@@ -361,22 +361,24 @@ async function mine(userId) {
     store.myHomes(userId),
   ]);
   if (visits.error || asked.error) throw store.unavailable('mine', visits.error || asked.error);
-  const dayMap = await store.daysById([...visits.data.map((b) => b.crew_day_id), ...asked.data.map((r) => r.fulfilled_by)]);
+  const joined = await require('./requests').joinedBy(userId);
+  const dayMap = await store.daysById([...visits.data.map((b) => b.crew_day_id), ...asked.data.map((r) => r.fulfilled_by), ...joined.map((r) => r.fulfilled_by)]);
   const facts = await store.crewFacts([...[...dayMap.values()].map((d) => d.business_user_id), ...asked.data.map((r) => r.business_user_id)]);
   const paid = await paidRoutes.view('household');
   const cardsOf = visits.data.map((b) => { const day = dayMap.get(String(b.crew_day_id)); return visitCard(b, day, facts.get(String(day.business_user_id)), paid); });
   const over = (c) => ['paid', ...rules.ENDED].includes(c.status);
   const requests = require('./requests');
   const interest = require('./interest');
-  const joined = await requests.joinedBy(userId);
   const [pages, others, around] = await Promise.all([requests.pages(asked.data, userId), requests.pages(joined, userId), interest.nearby(userId)]);
   const dayOfRequest = (r) => dayMap.get(String(r.fulfilled_by)) || null;
-  const visiting = new Set(visits.data.map((b) => String(b.crew_day_id)));
+  // Only while that visit stands: whoever left, or whose day was called off, finds the street here again. Work that was done stays done, for free too.
+  const stands = (b) => rules.workDone(b) || (!['cancelled', 'declined'].includes(b.status) && dayMap.get(String(b.crew_day_id))?.status !== 'cancelled');
+  const visiting = new Set(visits.data.filter(stands).map((b) => String(b.crew_day_id)));
   return {
     upcoming: cardsOf.filter((c) => !over(c)).reverse(), past: cardsOf.filter(over),
     requests: asked.data.filter((r) => requests.stillShown(r, dayOfRequest(r), visiting)).map((r) => pages.get(String(r.id))),
     // Requests of neighbors this person's homes joined, and ones they may join. Beside `requests`, which older apps show as their own.
-    joined_requests: joined.map((r) => others.get(String(r.id))), nearby_requests: around.filter((r) => !r.joined),
+    joined_requests: joined.filter((r) => requests.stillShown(r, dayOfRequest(r), visiting)).map((r) => others.get(String(r.id))), nearby_requests: around.filter((r) => !r.joined),
     nearby: await nearby(homes.map((h) => h.point).filter(Boolean), userId, { limit: 5 }),
     has_home: homes.length > 0,
   };

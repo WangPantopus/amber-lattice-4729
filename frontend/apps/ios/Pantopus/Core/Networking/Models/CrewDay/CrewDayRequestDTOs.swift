@@ -83,6 +83,8 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
     @KeptList var offers: [CrewDayProposalDTO]
     /// Nil with fewer than two offers that still run.
     @KeptPart var beside: CrewDayBesideDTO?
+    /// Nil with fewer than two offers that still run, and while the server has it switched off.
+    @KeptPart var fitOrder: CrewDayFitDTO?
     @KeptList var steps: [CrewDayStepDTO]
     @Kept var joined: Bool
     /// Nil from a server that has no page for a request.
@@ -90,6 +92,7 @@ struct CrewDayRequestDTO: Decodable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, service, status, crew, offer, months, fit, neighbors, offers, steps, joined, can, alternatives, pool, beside
+        case fitOrder = "fit_order"
         case nextWord = "next_word"
         case serviceLabel = "service_label"
         case streetLabel = "street_label"
