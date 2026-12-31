@@ -119,7 +119,7 @@ with deals get. The question "Pause everything?" is written in the apps. There i
 
 1. **No reminder, `can`:** "Remind me to order this again", and a button "Choose".
 2. **Choosing:** how often (every week, every two weeks, every four weeks), the day, the end; under them the first date from `first_on`, and
-   "One notice. Nothing is ordered by itself." Buttons "Remind me" and "Cancel".
+   "One notice each time. Nothing is ordered by itself." Buttons "Remind me" and "Cancel".
 3. **On:** `line` and `next_line`, and "Skip once", "Pause", "Change", "End".
 4. **Paused:** `line`, "Paused", and "Resume", "Change", "End".
 5. **Everything paused:** `next_line` as it comes, and the way to Taken care of.
