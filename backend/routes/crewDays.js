@@ -114,7 +114,11 @@ router.get('/today', verifyToken, answer('today', (req) => reads.today(req.user.
 
 router.use('/visits/:id', privateLimiter, asHousehold);
 const visit = (where, fn) => answer(`visit_${where}`, async (req) => {
-  const done = await fn(req.params.id, req.who, req.body || {}, req);
+  // A card that came too late: the refusal has the visit as it is now, with the card it has.
+  const done = await fn(req.params.id, req.who, req.body || {}, req).catch(async (err) => {
+    if (err.now) err.extra = { ...err.extra, ...await page(err.now).catch(() => ({})) };
+    throw err;
+  });
   const booking = done?.booking || done;
   return { ...await page(booking), ...(done?.approve !== undefined ? { approve: done.approve } : {}), ...(done?.try ? { try: done.try } : {}) };
 });
