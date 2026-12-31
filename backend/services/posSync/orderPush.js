@@ -13,6 +13,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const connections = require('./connections');
+const registerPlace = require('./registerPlace');
 const { PosError, LABELS, clip } = require('./shared');
 
 const PUSH_TO = ['square', 'shopify'];
@@ -89,7 +90,9 @@ async function pushAcceptedOrder(order) {
     const rows = (await connections.list(order.business_user_id))
       .filter((row) => PUSH_TO.includes(row.provider) && row.status === 'active' && row.push_orders === true)
       .sort((a, b) => PUSH_TO.indexOf(a.provider) - PUSH_TO.indexOf(b.provider));
-    const row = rows[0];
+    // A register at one of the business's places hears only of what is picked up there; nobody at the other places waits for it.
+    const theirs = await Promise.all(rows.map((row) => registerPlace.takes(row, order)));
+    const row = rows.find((_, i) => theirs[i]);
     if (!row) return { pushed: false };
     provider = row.provider;
     // eslint-disable-next-line global-require

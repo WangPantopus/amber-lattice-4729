@@ -5,7 +5,7 @@
  *
  * The row keeps the provider's tokens sealed (tokenCrypto) and nothing here ever returns or logs one: `view` is the
  * only shape that leaves the server, and it has no token, scope, cursor or webhook id in it. What the provider calls
- * the merchant, its locations, where the last sync stopped and a connect that is waiting to be finished are kept
+ * the merchant, its locations, which of the business's places it is at (registerPlace.js), where the last sync stopped and a connect that is waiting to be finished are kept
  * together as JSON in `sync_cursor` (`state`).
  *
  * Disconnecting wipes the tokens from the row first and whatever else happens after.
@@ -83,6 +83,24 @@ async function patchIfUnchanged(row, change) {
   const { data, error } = await supabaseAdmin.from(TABLE).update(next).eq('id', row.id).eq('updated_at', row.updated_at).select('*');
   if (error) throw new Error(error.message);
   return data?.[0] || null;
+}
+
+/**
+ * A write of the kept state that loses nothing written meanwhile: the row is read, `make` says what to change on it as it is now (null: nothing),
+ * and that is written only if nobody was faster; else once more. Answers the row as it is then, or null when there is none.
+ */
+async function patchState(businessUserId, provider, make) {
+  for (let tries = 0; tries < 8; tries += 1) {
+    // eslint-disable-next-line no-await-in-loop -- again only when somebody wrote the row in between
+    const row = await read(businessUserId, provider);
+    // eslint-disable-next-line no-await-in-loop
+    const change = row ? await make(row) : null;
+    if (!change) return row;
+    // eslint-disable-next-line no-await-in-loop
+    const saved = await patchIfUnchanged(row, change);
+    if (saved) return saved;
+  }
+  throw new PosError('POS_BUSY', "That didn't go through. Please try again.");
 }
 
 /** Seals a provider's tokens as the row's columns. */
@@ -214,4 +232,4 @@ function view(provider, row, { configured, unavailableReason = null, syncedItems
   };
 }
 
-module.exports = { TABLE, stateOf, read, list, byMerchant, isLive, patch, patchIfUnchanged, sealed, accessToken, markNeedsReauth, wipe, syncStatus, view, bound, isoTime };
+module.exports = { TABLE, stateOf, read, list, byMerchant, isLive, patch, patchIfUnchanged, patchState, sealed, accessToken, markNeedsReauth, wipe, syncStatus, view, bound, isoTime };

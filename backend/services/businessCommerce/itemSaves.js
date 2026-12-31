@@ -15,7 +15,7 @@ const AT_ONCE = 8;
 
 /**
  * Reads the item, asks `write` what to change, and writes that if nobody changed the item in between; else once more.
- * `write(row)`: the columns to write, or null for nothing. `seen`: the row where it was read already (with `updated_at`).
+ * `write(row)`: the columns to write, or null for nothing; it may be a promise. `seen`: the row where it was read already (with `updated_at`).
  * Answers { data, error } as an update does: `data` null when the item isn't there; `error.code` 'ITEM_BUSY' when somebody else was faster each time.
  */
 async function saveUnchanged({ businessUserId, itemId, columns, write, seen = null, select = '*' }) {
@@ -27,7 +27,8 @@ async function saveUnchanged({ businessUserId, itemId, columns, write, seen = nu
       if (read.error || !read.data) return { data: null, error: read.error || null };
       row = read.data;
     }
-    const change = write(row);
+    // eslint-disable-next-line no-await-in-loop
+    const change = await write(row);
     if (!change) return { data: row, error: null, unchanged: true };
     // eslint-disable-next-line no-await-in-loop
     const saved = await supabaseAdmin.from(TABLE).update({ ...change, updated_at: new Date().toISOString() })
@@ -37,16 +38,29 @@ async function saveUnchanged({ businessUserId, itemId, columns, write, seen = nu
   return { data: null, error: { code: 'ITEM_BUSY', message: 'The item was changed each time in between' } };
 }
 
-/** The item's form: `body` as it was checked. Written on the item as it is by then, for its options and for the time of its count (storefront.countTime). */
+/**
+ * The item's form: `body` as it was checked. Written on the item as it is by then, for its options, for the time of its count
+ * (storefront.countTime) and for where it can be sold: one whose stock comes from a register at one place is sold there alone
+ * (posSync/registerPlace.js). `error.code` 'SOLD_AT_REGISTER' says so in its message, and nothing is written.
+ */
 async function saveForm(businessUserId, itemId, body) {
   const batches = require('./batch');
-  const write = (row) => {
+  let refused = null;
+  const write = async (row) => {
     const next = { ...body, ...storefront.itemWrites(body, row) };
+    // Asked after the item was read: a register's place that is chosen in between changes the item, and it is asked again.
+    if (body.available_at_location_ids !== undefined && row.external_provider === 'square') {
+      const where = await require('../posSync/registerPlace').forItem(businessUserId, body.available_at_location_ids);
+      refused = where.refused || null;
+      if (refused) return null;
+      next.available_at_location_ids = where.places;
+    }
     const time = storefront.countTime(row, next);
     if (body.details || time) next.details = { ...batches.ownDetails(body.details || row.details, row.details), ...time };
     return next;
   };
-  return saveUnchanged({ businessUserId, itemId, columns: 'modifiers, details, track_inventory, stock_quantity, external_provider', write });
+  const saved = await saveUnchanged({ businessUserId, itemId, columns: 'modifiers, details, track_inventory, stock_quantity, external_provider', write });
+  return refused && !saved.error ? { data: null, error: { code: 'SOLD_AT_REGISTER', message: refused } } : saved;
 }
 
 /** The options a register sends for an item, with the shop's own marks. Answers whether anything was written; throws when it couldn't be. */

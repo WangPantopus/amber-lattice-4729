@@ -140,6 +140,7 @@ const PUBLIC_PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, pric
 // Storefront ordering (Wave D): the catalog's ordering fields, and the dashboard's keys.
 const storefrontPage = require('../services/businessCommerce/storefront');
 const soldAt = require('../services/businessCommerce/soldAt');
+const registerPlace = require('../services/posSync/registerPlace');
 const itemBatch = require('../services/businessCommerce/batch');
 const itemSaves = require('../services/businessCommerce/itemSaves');
 // Pickup times are worked out from the opening hours: a change to them is not answered from the list kept before it.
@@ -3163,6 +3164,7 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       if (error.code === '23514' && error.message === 'CATALOG_CATEGORY_UNAVAILABLE') {
         return res.status(400).json({ error: 'Choose an active category from this business.', code: 'CATALOG_CATEGORY_UNAVAILABLE' });
       }
+      if (error.code === 'SOLD_AT_REGISTER') return res.status(400).json({ error: error.message, code: 'VALIDATION', field: 'available_at_location_ids' });
       logger.error('Error updating catalog item', { error: error.message });
       return res.status(500).json({ error: 'Failed to update item' });
     }
@@ -3305,7 +3307,8 @@ router.post('/:businessId/catalog/items/bulk', verifyToken, validate(catalogItem
       return res.status(403).json({ error: 'No permission to edit catalog' });
     }
 
-    const placesProblem = await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
+    const placesProblem = await soldAt.locationsProblem(businessId, req.body.available_at_location_ids)
+      || await registerPlace.bulkProblem(businessId, req.body.item_ids, req.body.available_at_location_ids);
     if (placesProblem) return res.status(400).json(placesProblem);
     const result = await catalogItems.changeItems(businessId, req.body);
     const { item_ids: _ids, ...changes } = req.body;
