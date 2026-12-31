@@ -213,7 +213,15 @@ function placer(terms, now) {
 }
 
 /** Everything about a plan now: { jobs, picks, stopped, … }. `found`: what work.matchesFor answers for it. */
-async function build(row, found, { now = Date.now() } = {}) {
+async function build(row, found, { now = Date.now(), occupied = [] } = {}) {
+  // Repacking flexible jobs can choose a different time from the initial match.
+  // Private calendar intervals constrain placement only, never jobs or earnings.
+  if (!Array.isArray(occupied)) throw new Error('Incomplete calendar');
+  const busy = occupied.map((interval) => {
+    const { from, to } = interval || {};
+    if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from >= to) throw new Error('Invalid calendar interval');
+    return { from, to };
+  });
   const work = require('../work');
   const terms = row.config;
   const { plan } = terms;
@@ -236,7 +244,7 @@ async function build(row, found, { now = Date.now() } = {}) {
   const left = Math.max(0, plan.target_cents - sum(mine) - sum(waiting));
   const room = plan.most_jobs - mine.length - waiting.length;
   const picks = left > 0 && room > 0 ? choose(candidates, {
-    taken: held, left, room, place: placer(terms, now),
+    taken: [...held, ...busy], left, room, place: placer(terms, now),
   }).picks : [];
   return { jobs, picks, stopped, plan, mine, waiting };
 }
