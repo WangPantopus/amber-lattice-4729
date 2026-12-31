@@ -12,6 +12,8 @@ import UIKit
 extension UITextField {
     /// Nothing changes on an iPhone, which has no such pad.
     func opensWholeKeyboard() {
+        #if compiler(>=6.2)
         if #available(iOS 26.0, *), allowsNumberPadPopover { allowsNumberPadPopover = false }
+        #endif
     }
 }
