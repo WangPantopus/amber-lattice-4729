@@ -50,7 +50,8 @@ struct ItemTradeCards: View {
     let onOfferTrade: @MainActor () -> Void
 
     private var wish: String? {
-        guard listing?.openToTrades == true, listing?.isWanted != true,
+        // Only while the reader can still offer, and has no trade card that says more.
+        guard listing?.takesTrades == true, model.isRead, model.cardTrade == nil,
               let words = listing?.tradePreferences, !words.isEmpty else { return nil }
         let first = TradeWords.known(listing?.creator)?.split(separator: " ").first
         return "\(first.map { "\($0) would like:" } ?? "Would like:") \(words)"

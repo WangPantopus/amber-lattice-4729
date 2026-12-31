@@ -31,6 +31,8 @@ final class ListingTradesModel {
     let listingId: String
     /// Newest first, as the server sends them.
     private(set) var trades: [ListingTradeDTO] = []
+    /// Asked for once, answered or not: until then nothing says that the reader has no trade.
+    private(set) var isRead = false
     private(set) var busyId: String?
     var question: TradeQuestion?
     var sheet: TradeSheetKind?
@@ -53,8 +55,8 @@ final class ListingTradesModel {
 
     /// Kept as they were where they can't be read.
     func read() async {
-        guard let read = await TradeRequests.list(listingId: listingId, api: api) else { return }
-        trades = read
+        if let read = await TradeRequests.list(listingId: listingId, api: api) { trades = read }
+        isRead = true
     }
 
     func trade(_ id: String) -> ListingTradeDTO? {
