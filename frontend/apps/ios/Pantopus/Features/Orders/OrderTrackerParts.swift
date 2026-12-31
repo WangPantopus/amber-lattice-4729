@@ -43,7 +43,8 @@ struct OrderSteps: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            // Four names side by side: any larger and "Accepted" breaks in the middle of the word.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .animation(.easeInOut(duration: 0.3), value: step)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Step \(step + 1) of 4: \(Self.names[step])")
