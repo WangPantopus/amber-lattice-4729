@@ -18,10 +18,12 @@ function hasOrdinaryTiming(gig) {
 const revision = Joi.number().integer().min(0).max(Number.MAX_SAFE_INTEGER - 1).required();
 const stopWindow = Joi.object({
   enabled: Joi.valid(false).required(),
+  expected_account_id: Joi.string().pattern(UUID).required(),
   expected_revision: revision,
 }).unknown(false).required();
 const startWindow = Joi.object({
   enabled: Joi.valid(true).required(),
+  expected_account_id: Joi.string().pattern(UUID).required(),
   expected_revision: revision,
   home_id: Joi.string().pattern(UUID).required(),
   until: Joi.string().pattern(/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:0\d|1[0-3]):[0-5]\d|[+-]14:00)$/).required(),
@@ -63,6 +65,9 @@ async function setUrgentWindow(input) {
   const { value, error } = schema.validate(body, { convert: false });
   if (error) throw validation('window', 'Check the availability you selected.');
 
+  // A choice reviewed by another signed-in account can have the same revision.
+  // Only the authenticated user selects the row, including for Stop.
+  if (value.expected_account_id.toLowerCase() !== userId.toLowerCase()) throw denied();
   const { enabled, expected_revision: expected, home_id: homeId, until } = value;
   let version = null;
   if (enabled) {
@@ -115,18 +120,27 @@ async function getUrgentWindow({ user } = {}) {
     };
     if (!row || row.paused || !(Date.parse(row.urgent_until) > Date.now())) return off;
 
-    const { data: home, error } = await db.from('HomeOccupancy').select('home_id')
-      .eq('id', row.urgent_occupancy_id).eq('user_id', user.id)
-      .eq('membership_version', row.urgent_membership_version).eq('is_active', true).maybeSingle();
-    if (error) throw unconfirmed();
-    const version = home && await membershipForStart(user.id, home.home_id, row.urgent_until);
+    let homeId;
+    let eligibilityUnknown = false;
+    try {
+      const { data: home, error } = await db.from('HomeOccupancy').select('home_id')
+        .eq('id', row.urgent_occupancy_id).eq('user_id', user.id)
+        .eq('membership_version', row.urgent_membership_version).eq('is_active', true).maybeSingle();
+      if (error) throw unconfirmed();
+      const version = home && await membershipForStart(user.id, home.home_id, row.urgent_until);
+      if (version && version === row.urgent_membership_version) homeId = home.home_id;
+    } catch {
+      // A temporary eligibility failure cannot certify a window or prevent Stop.
+      eligibilityUnknown = true;
+    }
     // A simultaneous stop or replacement must not leave an active badge on a stale read.
     const latest = await read();
     if (latest?.urgent_revision !== row.urgent_revision) throw unconfirmed();
     if (latest.paused || !(Date.parse(row.urgent_until) > Date.now())) return off;
-    if (!version || version !== row.urgent_membership_version) return { ...off, enabled: true };
+    if (eligibilityUnknown) return { ...off, enabled: true, eligibility_unknown: true };
+    if (!homeId) return { ...off, enabled: true };
     return {
-      ...off, enabled: true, active: true, until: row.urgent_until,
+      ...off, enabled: true, active: true, home_id: homeId, until: row.urgent_until,
       radius_miles: row.urgent_radius_miles, categories: row.urgent_categories, channels: row.urgent_channels,
     };
   } catch {
