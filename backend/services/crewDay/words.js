@@ -20,22 +20,46 @@ const m = rules.formatMoney;
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const act = (key, label, style = 'secondary') => ({ key, label, style });
 
-/** The card an extra is held on, as { card_brand, card_last4 }: its own, or the visit's as it was then. */
-const extraCard = (b, hold) => hold.on || hold.card || b;
-/** What each card holds for this visit, the visit's own first: [{ label, cents }]. Extra work can be on another one: approved with it, or left there when the visit got a new card. */
-function heldOn(b) {
-  const cents = new Map([[cards.label(b), rules.basePart(b).price_cents]]);
-  for (const hold of rules.extraHolds(b).filter((one) => !one.paid)) {
-    const label = cards.label(extraCard(b, hold));
-    cents.set(label, (cents.get(label) || 0) + hold.amount_cents);
-  }
-  return [...cents].map(([label, sum]) => ({ label, cents: sum }));
+/** The card an extra is held on, or null when nobody can say: one approved before that was kept, or a payment whose card was asked anew since. */
+const extraCard = (b, hold) => (b.status === 'payment_failed' || again.payOf(b)?.approved ? null : hold.on || hold.card || null);
+const extraCardText = (b, hold) => { const card = extraCard(b, hold); return card ? cards.label(card) : again.payOf(b) ? 'your card' : 'an earlier card'; };
+const ranOut = (at) => Boolean(at) && Date.parse(at) <= Date.now();
+/**
+ * What is held for this visit and on which card, the visit's own first: [{ label, card, what, cents, ended }]. Extra work can be on another card: approved with it, or left there when the
+ * visit got a new one. Two parts are one only where they are on the very same card: two cards can have the same brand and last four. `ended`: its time is over, and only the bank knows
+ * whether anything of it stands. What was charged already isn't in it.
+ */
+function heldParts(b) {
+  const all = [{ label: cards.label(b), card: b.payment_method_id || null, what: 'the agreed visit', cents: rules.basePart(b).price_cents, ended: ranOut(b.hold_expires_at) },
+    ...rules.extraHolds(b).filter((hold) => !hold.paid).map((hold) => ({ label: extraCardText(b, hold), card: extraCard(b, hold)?.payment_method_id || null, what: 'extra work', cents: hold.amount_cents, ended: ranOut(hold.expires_at) }))];
+  return all.reduce((list, part) => {
+    const same = part.card && list.find((one) => one.card === part.card && one.ended === part.ended);
+    if (!same) return [...list, part];
+    return list.map((one) => (one === same ? { ...one, cents: one.cents + part.cents, what: one.what.includes('extra work') ? one.what : `${one.what} and extra work` } : one));
+  }, []);
 }
 const inOne = (list) => (list.length < 3 ? list.join(' and ') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
-/** "Visa ending 4242 is holding $217.60 and Visa ending 1881 is holding $30" */
-const isHolding = (b) => inOne(heldOn(b).map((one) => `${one.label} is holding ${m(one.cents)}`));
+/** "Visa ending 4242 is holding $217.60 and Visa ending 1881 is holding $30." What each is for stands there where the card alone doesn't tell them apart. */
+function isHolding(b) {
+  const parts = heldParts(b);
+  const [stand, over] = [parts.filter((one) => !one.ended), parts.filter((one) => one.ended)];
+  const alike = stand.some((one) => !one.card) || new Set(stand.map((one) => one.label)).size < stand.length;
+  const now = inOne(stand.map((one) => `${one.label} is holding ${m(one.cents)}${stand.length > 1 && alike ? ` for ${one.what}` : ''}`));
+  return [now && `${now[0].toUpperCase()}${now.slice(1)}.`, over.length && `We can't say for certain whether the hold of ${inOne(over.map((one) => `${m(one.cents)} on ${one.label} for ${one.what}`))} still stands.`].filter(Boolean).join(' ');
+}
 /** "$217.60 on Visa ending 4242 and $30 on Visa ending 1881" */
-const sumsOnCards = (b) => inOne(heldOn(b).map((one) => `${m(one.cents)} on ${one.label}`));
+const sumsOnCards = (b) => inOne(heldParts(b).map((one) => `${m(one.cents)} on ${one.label}`));
+/** The same in two pieces, for the line of the card: each card, and what each holds, in the same order. */
+function cardLine(b) {
+  const parts = heldParts(b);
+  const names = parts.filter((one, i) => !one.card || parts.findIndex((other) => other.card === one.card) === i).map((one) => one.label);
+  const [stand, over] = [true, false].map((good) => inOne(parts.filter((one) => one.ended !== good).map((one) => m(one.cents))));
+  return { card_text: inOne(names), card_status: [stand && `${stand} on hold, not charged`, over && `${over} not certain`].filter(Boolean).join(', and ') };
+}
+/** What surely stands, in cents. */
+const heldNow = (b) => heldParts(b).reduce((sum, one) => sum + (one.ended ? 0 : one.cents), 0);
+/** That nothing was charged, said only of what surely stands: of a hold whose time is over nobody but the bank knows. */
+const notCharged = (b) => (heldParts(b).every((one) => !one.ended) ? 'Nothing has been charged' : heldNow(b) ? `The ${m(heldNow(b))} hasn't been charged` : 'Your bank can show you where it stands');
 
 const visitText = (b, long = true) => `${rules.formatDay(b.service_date, { long })}, ${rules.formatWindow(b.window_start, b.window_end)}`;
 
@@ -109,7 +133,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
         if (again.lookedInto(b)) return lookingInto(b, state);
         return state('ready', 'good', 'We\'re changing your card', `Your bank hasn't confirmed yet that the hold of ${lostOn(b)} is gone. As soon as it does, we ask you to confirm ${cards.label(b.proposal.new_card)}. We never hold it on both.`, null);
       }
-      if (b.hold_state === 'placed') return state('ready', 'good', 'Ready for your visit', `${isHolding(b)}. Nothing has been charged.`, null);
+      if (b.hold_state === 'placed') return state('ready', 'good', 'Ready for your visit', `${isHolding(b)} ${notCharged(b)}.`, null);
       return state('confirmed', 'good', 'Your visit is confirmed', `${crewName} is coming. We'll hold ${m(rules.basePart(b).price_cents)} on ${cards.label(b)} ${rules.holdWords(day)} before, and charge it after the work.`, null);
     case 'on_the_way':
       if (stopSeen(b)) return stopState(b, crewName, state);
@@ -155,7 +179,7 @@ const lostCents = (b) => (b.proposal?.letting_go?.also ? b.price_cents : rules.b
 const lostOn = (b) => (b.proposal?.letting_go?.also ? sumsOnCards(b) : `${m(lostCents(b))} on ${cards.label(b)}`);
 /** What its card does before a trip is sure. One that is decided by cards that hold has them held before that. */
 const soFar = (b, day) => (again.asksBank(b) ? again.nothing(b)
-  : b.hold_state === 'placed' ? `${isHolding(b)}. Nothing has been charged, and if too few homes are in, the hold ends.`
+  : b.hold_state === 'placed' ? `${isHolding(b)} ${notCharged(b)}, and if too few homes are in, the hold ends.`
     : rules.byHeldCards(day) ? 'Nothing is held or charged yet.' : 'No charge or hold today.');
 /** For the moment its bank is asked. After a card that failed, this one takes its place. */
 const askingCard = (b, state) => state('confirmed', 'info', b.hold_state === 'failed' ? 'Your card is being changed' : 'Your card is being checked', 'This takes a moment. You don\'t have to do anything.', null);
@@ -503,4 +527,4 @@ function threadLine(event, day, side, { money = true } = {}) {
   }
 }
 
-module.exports = { heldOn, extraCard, inOne, awaitingReport, household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };
+module.exports = { extraCard, extraCardText, ranOut, cardLine, heldNow, awaitingReport, household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };

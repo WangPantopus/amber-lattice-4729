@@ -226,8 +226,11 @@ async function receiptsOf(booking) {
 /** What each hold is for, where it stands and on which card: the first agreement's, untouched by any extra, then each extra's own. One that was charged names none: after a refused charge another card may have paid it. */
 function holdsOf(booking) {
   const state = (placed) => (SETTLED.includes(booking.status) ? 'Charged' : again.asksBank(booking) ? again.CARD_ASKED : placed ? 'On hold, not charged' : again.asking(booking) ? 'Being checked' : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged');
+  // Its time is over, and only the bank knows whether anything of it stands.
+  const unsure = (hold) => words.ranOut(hold.expires_at) && [...rules.ON_ROUTE, 'done'].includes(booking.status) && !again.asksBank(booking);
   return [{ label: 'Agreed visit', amount_cents: rules.basePart(booking).price_cents, state_text: state(again.held(booking)), card_text: cards.label(booking) },
-    ...rules.extraHolds(booking).map((hold) => ({ label: hold.label, amount_cents: hold.amount_cents, state_text: hold.paid ? 'Charged' : state(Date.parse(hold.expires_at) > Date.now()), card_text: hold.paid ? null : cards.label(words.extraCard(booking, hold)) }))];
+    ...rules.extraHolds(booking).map((hold) => ({ label: hold.label, amount_cents: hold.amount_cents, state_text: hold.paid ? 'Charged' : unsure(hold) ? 'Not certain' : state(!words.ranOut(hold.expires_at)),
+      card_text: hold.paid || (booking.status !== 'done' && !rules.ON_ROUTE.includes(booking.status)) ? null : words.extraCardText(booking, hold) }))];
 }
 
 const datesView = (proposal, day) => (proposal ? { id: proposal.id, reason: proposal.reason, note: proposal.note, deadline_at: proposal.deadline_at,
@@ -256,7 +259,7 @@ async function householdPage(booking, given = null) {
   const live = rules.LIVE.includes(booking.status);
   const both = await compare.forVisit(booking, day, { facts, taking });
   // Two cards can hold one visit: its own and an extra's. Both are named while they do.
-  const holding = again.held(booking) && !again.asksBank(booking) && !SETTLED.includes(booking.status) ? words.heldOn(booking) : [{ label: cards.label(booking), cents: rules.dueCents(booking) }];
+  const line = again.held(booking) && !again.asksBank(booking) && !SETTLED.includes(booking.status) ? words.cardLine(booking) : { card_text: cards.label(booking) };
   // What was let go is only said once the payment company says so.
   if (again.payOf(booking) && booking.status === 'payment_failed') booking.holds_gone = await money.holdsGone(booking.id).catch(() => false); // eslint-disable-line no-param-reassign
   return {
@@ -280,7 +283,7 @@ async function householdPage(booking, given = null) {
     steps: rules.asking(booking) ? null : steps.visit(booking, day), who_sees: reserved && !rules.workDone(booking) ? steps.whoSees(booking, day, crewName) : null,
     quote: quoteView(booking, day, crewName, both), by_itself: both.by_itself, walk_up: walking,
     agreement: reserved ? { total_cents: booking.price_cents, tax_cents: booking.tax_cents, items: booking.line_items, scope: booking.quote_scope, accepted_at: booking.quote_accepted_at,
-      consent_text: booking.consent_text, card_text: words.inOne(holding.map((one) => one.label)), card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : again.asksBank(booking) ? again.CARD_ASKED : again.asking(booking) ? 'Being checked' : again.held(booking) ? `${words.inOne(holding.map((one) => rules.formatMoney(one.cents)))} on hold, not charged` : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged', card_change_text: words.cardChange(booking), holds: holdsOf(booking) } : null,
+      consent_text: booking.consent_text, card_text: line.card_text, card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : again.asksBank(booking) ? again.CARD_ASKED : again.asking(booking) ? 'Being checked' : again.held(booking) ? line.card_status : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged', card_change_text: words.cardChange(booking), holds: holdsOf(booking) } : null,
     extra: extra && { ...extra, hold_text: cards.extraConsent(booking, booking.extra) }, extra_last: extras.last(booking, 'household'),
     // Picking a date is also the yes to hold the card again for it.
     proposal: booking.status === 'new_dates' ? { ...datesView(booking.proposal, day), card_text: `We'll hold ${rules.formatReceipt(booking.price_cents)} on ${cards.label(booking)} before the new date.${events.some((e) => e.kind === 'hold_placed') ? askDate.bothText(booking.price_cents, booking.price_cents) : ''}` } : null,

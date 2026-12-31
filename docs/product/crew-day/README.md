@@ -30,7 +30,8 @@ There is no switch: once merged and released it is available, and it does nothin
 2. **A message never changes a price.** Every quote is kept as it was sent, with when it was accepted. Extra work is a
    proposal until the household approves the new total and its card covers it; the original agreement stands until then.
    Its hold is one of its own and stays on the card it was approved with, also when the visit gets another card. While two cards
-   hold, the page names both with their sums, never one of them with the whole.
+   hold, the page names both with their sums, never one of them with the whole. Two holds are added up only where they are on the
+   very same card; one whose time is over counts to no sum and is called uncertain, and a card nobody can tell isn't named.
 3. **The card is held 24 to 48 hours before the visit** (at once for a nearer one) and charged when the household says it
    looks good, or 24 hours after the crew reports the work done with nothing wrong reported. A saved card is never called a
    payment. A new date or total places a new hold and lets the old one go.

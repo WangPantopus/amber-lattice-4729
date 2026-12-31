@@ -79,7 +79,7 @@ function visit(booking, day) {
   else if (day.confirmed_at && day.commitment === 'conditional') out.push(step('decide', 'The day is going ahead', at(day.confirmed_at), 'done'));
 
   const moving = booking.status === 'new_dates' || Boolean(booking.missed_at);
-  if (again.held(booking) && !settled) out.push(step('hold', 'Card held', `${total} set aside. Not charged.`, 'done'));
+  if (again.held(booking) && !settled) out.push(step('hold', 'Card held', `${m(words.heldNow(booking))} set aside. Not charged.`, 'done'));
   else if (booking.proposal?.letting_go?.lost && !worked) out.push(step('hold', 'Checking your card hold', again.lookedInto(booking) ? 'Pantopus is looking into it.' : 'We\'re asking your bank.', 'now'));
   else if (worked) out.push(step('hold', 'Card saved', booking.card_last4 ? `Ending ${booking.card_last4}` : null, 'done'));
   else if (again.asking(booking)) out.push(step('hold', 'Checking your card', 'This takes a moment.', 'now'));
