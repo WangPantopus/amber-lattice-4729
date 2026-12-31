@@ -44,16 +44,28 @@ const inStock = (item) => item.in_stock !== false && (!tracked(item) || item.sto
 const lowStock = (item) => inStock(item) && tracked(item) && item.stock_quantity <= 3;
 const fromRegister = (item) => COUNTING_REGISTERS.has(item.external_provider);
 /**
- * Its count is too old to go by, whether or not something is left of it. By hand: nothing about the item has changed for a week. By a register: it hasn't
- * been read for two days, or nobody can say when. An item read without `last_synced_at` is never called old for its register.
+ * Its count is too old to go by, whether or not something is left of it. By hand: nobody typed it or said that it is still right for a week
+ * (`details.counted_at`; nothing about the item has changed for a week where that isn't known). By a register: it hasn't been read for two days, or nobody
+ * can say when. An item read without `last_synced_at` is never called old for its register.
  */
 const countIsOld = (item, nowMs = Date.now()) => {
   if (!tracked(item)) return false;
-  if (!fromRegister(item)) return !(nowMs - Date.parse(item.updated_at) <= COUNT_GOOD_FOR_MS);
+  if (!fromRegister(item)) return !(nowMs - Date.parse(item.details?.counted_at || item.updated_at) <= COUNT_GOOD_FOR_MS);
   return item.last_synced_at !== undefined && !(nowMs - Date.parse(item.last_synced_at) <= REGISTER_GOOD_FOR_MS);
 };
 /** It may have run out since it was counted. */
 const oldCount = (item, nowMs = Date.now()) => inStock(item) && countIsOld(item, nowMs);
+/**
+ * What a save of `next` changes in an item's `details` for the time of its count, or null for nothing. A number typed in is counted now; `counted`: also the
+ * same number, said to be still right. Any other change leaves the time as it was, and writes it down where nobody had, before the change makes it look new.
+ */
+function countTime(row, next, { counted = false, at = new Date().toISOString() } = {}) {
+  const now = { ...row, ...next };
+  if (!tracked(now) || fromRegister(row)) return null;
+  const typed = Number.isSafeInteger(next.stock_quantity) && (counted || next.stock_quantity !== row.stock_quantity || row.track_inventory !== true);
+  if (typed) return { counted_at: at };
+  return !row.details?.counted_at && row.updated_at ? { counted_at: new Date(row.updated_at).toISOString() } : null;
+}
 /** What the shop's team reads beside an old count, or null. */
 const oldCountNote = (item) => (oldCount(item)
   ? `${fromRegister(item) ? "Your register hasn't sent this count for over two days." : 'This count is over a week old.'} Check it first.` : null);
@@ -226,7 +238,9 @@ function teamItem(item) {
   if (!item) return item;
   const { search_tsv: _search, ...rest } = item;
   const batch = batches.teamView(rest);
-  return { ...rest, low_stock: lowStock(rest), ...(batch ? { batch } : {}) };
+  const old = oldCountNote(rest);
+  // `by_hand`: the shop can say itself that it is still right; a register's count is the register's.
+  return { ...rest, low_stock: lowStock(rest), ...(batch ? { batch } : {}), ...(old ? { old_count: { note: old, by_hand: !fromRegister(rest) } } : {}) };
 }
 
-module.exports = { forPage, publicModifiers, itemKeys, checkItem, itemWrites, teamItem, inStock, lowStock, oldCount, countIsOld, oldCountNote, nothingToChoose, keepSoldOut, KEYS, MAX_PAGE_ITEMS };
+module.exports = { forPage, publicModifiers, itemKeys, checkItem, itemWrites, teamItem, inStock, lowStock, oldCount, countIsOld, countTime, oldCountNote, nothingToChoose, keepSoldOut, KEYS, MAX_PAGE_ITEMS };

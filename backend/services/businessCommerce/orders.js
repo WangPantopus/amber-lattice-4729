@@ -1627,10 +1627,18 @@ async function quickStockToggle(businessUserId, itemId, body, actorId, tries = 0
   if (hasCount && count !== null && !(Number.isSafeInteger(count) && count >= 0 && count <= 100000)) {
     throw invalid('stock_quantity', 'Enter how many you have, 0 to 100,000.');
   }
+  // "Still right": the number they had before their eyes. Sold or changed since, theirs isn't written over it.
+  const seen = body.seen_quantity;
+  if (seen !== undefined && !Number.isSafeInteger(seen)) throw invalid('seen_quantity', 'Say which number you saw.');
   const { data: item, error } = await supabaseAdmin.from('BusinessCatalogItem')
-    .select('id, track_inventory, stock_quantity, in_stock, modifiers, details, updated_at').eq('id', itemId).eq('business_user_id', businessUserId).neq('status', 'archived').maybeSingle();
+    .select('id, track_inventory, stock_quantity, in_stock, modifiers, details, external_provider, updated_at').eq('id', itemId).eq('business_user_id', businessUserId).neq('status', 'archived').maybeSingle();
   if (error) throw unavailable();
   if (!item) throw notFound();
+  if (seen !== undefined && (item.track_inventory !== true || item.stock_quantity !== seen)) {
+    throw fail(409, 'COUNT_CHANGED', item.track_inventory === true && Number.isSafeInteger(item.stock_quantity)
+      ? `It changed while you were looking: ${item.stock_quantity} now. Please look again.` : 'It changed while you were looking. Please look again.',
+    { details: { stock_quantity: item.track_inventory === true ? item.stock_quantity : null } });
+  }
   // A batch is so many: back in stock, somebody has to say how many.
   if (batches.stateOf(item) === 'open' && body.in_stock && (count === null || (!hasCount && !(item.stock_quantity > 0)))) {
     throw invalid('stock_quantity', 'This is offered as a batch. Enter how many are left.');
@@ -1643,11 +1651,14 @@ async function quickStockToggle(businessUserId, itemId, body, actorId, tries = 0
   if (body.in_stock && nothingToChoose(item.modifiers)) {
     next.modifiers = item.modifiers.map((group) => (nothingToChoose([group]) ? { ...group, options: group.options.map(({ sold_out: _was, ...one }) => one) } : group));
   }
+  const time = storefront.countTime(item, next, { counted: hasCount, at: next.updated_at });
+  if (time) next.details = { ...item.details, ...time };
   let write = supabaseAdmin.from('BusinessCatalogItem').update(next).eq('id', itemId).eq('business_user_id', businessUserId);
-  // Its options are written with it only as they were read: a size somebody marked in between is looked at again.
-  if (next.modifiers) write = write.eq('updated_at', item.updated_at);
+  // Its options and its details are written with it only as they were read: a size somebody marked in between is looked at again.
+  const asRead = Boolean(next.modifiers || next.details || seen !== undefined);
+  if (asRead) write = write.eq('updated_at', item.updated_at);
   const { data: saved, error: saveError } = await write.select(STOCK_COLUMNS).maybeSingle();
-  if (!saveError && !saved && next.modifiers && tries < 5) return quickStockToggle(businessUserId, itemId, body, actorId, tries + 1);
+  if (!saveError && !saved && asRead && tries < 5) return quickStockToggle(businessUserId, itemId, body, actorId, tries + 1);
   if (saveError || !saved) throw unavailable("We couldn't save that. Please try again.");
   await require('../businessActing').audit({ businessUserId, actorUserId: actorId, action: saved.in_stock ? 'catalog.back_in_stock' : 'catalog.sold_out',
     targetType: 'BusinessCatalogItem', targetId: itemId, metadata: {} }).catch(() => null);

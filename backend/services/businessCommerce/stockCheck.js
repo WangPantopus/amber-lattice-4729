@@ -13,7 +13,7 @@ const logger = require('../../utils/logger');
 const { readByIds } = require('../businessMoney/shared');
 const { countIsOld } = require('./storefront');
 
-const COLUMNS = 'id, track_inventory, stock_quantity, external_provider, last_synced_at, updated_at';
+const COLUMNS = 'id, track_inventory, stock_quantity, external_provider, last_synced_at, updated_at, details';
 const ASK = 'ask';
 const FRESH = 'fresh';
 
