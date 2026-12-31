@@ -23,11 +23,12 @@ const act = (key, label, style = 'secondary') => ({ key, label, style });
 /** The card an extra is held on, or null when nobody can say: one approved before that was kept, or a payment whose card was asked anew since. */
 const extraCard = (b, hold) => (b.status === 'payment_failed' || again.payOf(b)?.approved ? null : hold.on || hold.card || null);
 const extraCardText = (b, hold) => { const card = extraCard(b, hold); return card ? cards.label(card) : again.payOf(b) ? 'your card' : 'an earlier card'; };
-const ranOut = (at) => Boolean(at) && Date.parse(at) <= Date.now();
+/** Whether a hold with this end can't be called certain: its time is over, or its end is missing or can't be read. */
+const ranOut = (at) => !(Date.parse(at) > Date.now());
 /**
  * What is held for this visit and on which card, the visit's own first: [{ label, card, what, cents, ended }]. Extra work can be on another card: approved with it, or left there when the
- * visit got a new one. Two parts are one only where they are on the very same card: two cards can have the same brand and last four. `ended`: its time is over, and only the bank knows
- * whether anything of it stands. What was charged already isn't in it.
+ * visit got a new one. Two parts are one only where they are on the very same card: two cards can have the same brand and last four. `ended`: its time is over, or nobody can
+ * read when it is, and only the bank knows whether anything of it stands. What was charged already isn't in it.
  */
 function heldParts(b) {
   const all = [{ label: cards.label(b), card: b.payment_method_id || null, what: 'the agreed visit', cents: rules.basePart(b).price_cents, ended: ranOut(b.hold_expires_at) },
@@ -55,6 +56,13 @@ function cardLine(b) {
   const names = parts.filter((one, i) => !one.card || parts.findIndex((other) => other.card === one.card) === i).map((one) => one.label);
   const [stand, over] = [true, false].map((good) => inOne(parts.filter((one) => one.ended !== good).map((one) => m(one.cents))));
   return { card_text: inOne(names), card_status: [stand && `${stand} on hold, not charged`, over && `${over} not certain`].filter(Boolean).join(', and ') };
+}
+/** Whether the visit has holds to speak of, certain or not: one that was charged, or that its bank is being asked about, has words of its own. */
+const hasHolds = (b) => b.hold_state === 'placed' && !['paid', 'refunded'].includes(b.status) && !again.asksBank(b);
+/** For the step of the card: "$217.60 set aside. Not charged.", and what isn't certain beside it. */
+function setAside(b) {
+  const over = heldParts(b).filter((one) => one.ended).map((one) => m(one.cents));
+  return [heldNow(b) && `${m(heldNow(b))} set aside. Not charged.`, over.length && `${inOne(over)} not certain.`].filter(Boolean).join(' ');
 }
 /** What surely stands, in cents. */
 const heldNow = (b) => heldParts(b).reduce((sum, one) => sum + (one.ended ? 0 : one.cents), 0);
@@ -527,4 +535,4 @@ function threadLine(event, day, side, { money = true } = {}) {
   }
 }
 
-module.exports = { extraCard, extraCardText, ranOut, cardLine, heldNow, awaitingReport, household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };
+module.exports = { extraCard, extraCardText, ranOut, cardLine, heldNow, hasHolds, setAside, awaitingReport, household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };
