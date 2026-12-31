@@ -247,6 +247,7 @@ struct CrewDayTextBox: View {
     var keyboard: UIKeyboardType = .default
     var identifier: String
     @FocusState private var isTyping: Bool
+    @Environment(CrewDaySheetTyping.self) private var inSheet: CrewDaySheetTyping?
 
     var body: some View {
         CrewDayField(label: label, hint: hint, problem: problem) {
@@ -260,7 +261,12 @@ struct CrewDayTextBox: View {
                 .accessibilityIdentifier(identifier)
                 .crewDayBox(isTyping: $isTyping, isWrong: problem != nil)
         }
-        .onChange(of: text) { _, now in if now.count > limit { text = String(now.prefix(limit)) } }
+        .id(identifier)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in if isTyping { inSheet?.show(identifier) } }
+        .onChange(of: text) { _, now in
+            if now.count > limit { text = String(now.prefix(limit)) }
+            if isTyping { inSheet?.show(identifier) }
+        }
     }
 }
 
