@@ -194,10 +194,14 @@ async function openAhead(businessUserId, location, { days, nowMs = Date.now() })
   return read ? stretches(read.hours, nowMs, nowMs + days * DAY) : null;
 }
 
-/** Whether a delivery whose card was authorized just now can still be answered in time. True where its hours can't be read: it isn't ended on a guess. */
+/**
+ * Whether a delivery whose card was authorized just now can still be answered in time. Where its hours can't be read only the clock says no:
+ * it isn't ended on a guess.
+ */
 async function stillAnswerable(order, settings, nowMs = Date.now()) {
   const startMs = Date.parse(order.scheduled_for_at);
   const prepMinutes = order.prep_minutes || settings.default_prep_minutes;
+  if (!deliveryAnswerable({ open: null, settings, startMs, prepMinutes, nowMs })) return false;
   try {
     const read = settings.auto_accept_prepaid ? null : await hoursOf(order.business_user_id, { id: order.location_id });
     return deliveryAnswerable({ open: read ? stretches(read.hours, nowMs, startMs) : null, settings, startMs, prepMinutes, nowMs });
@@ -208,11 +212,14 @@ async function stillAnswerable(order, settings, nowMs = Date.now()) {
 
 /**
  * When the team is reminded of a delivery nobody answered (ms): an hour before the end of the last time it is open before the deadline, so
- * that somebody is there; two minutes after that time began, where it is shorter. Throws when the hours can't be read.
+ * that somebody is there; two minutes after that time began, where it is shorter. Throws when the hours can't be read. `known`: a Map that
+ * keeps each place's hours for one run over many orders.
  */
-async function deliveryReminderAt(order) {
+async function deliveryReminderAt(order, known = new Map()) {
   const [placed, deadline] = [Date.parse(order.placed_at), Date.parse(order.accept_deadline_at)];
-  const read = await hoursOf(order.business_user_id, { id: order.location_id });
+  const place = `${order.business_user_id}:${order.location_id}`;
+  if (!known.has(place)) known.set(place, hoursOf(order.business_user_id, { id: order.location_id }));
+  const read = await known.get(place);
   const last = read ? stretches(read.hours, placed, deadline).filter((w) => w.start < deadline).pop() : null;
   const [from, until] = last ? [Math.max(last.start, placed), Math.min(last.end, deadline)] : [placed, deadline];
   return Math.max(from + 2 * MINUTE, until - 60 * MINUTE);
@@ -396,12 +403,12 @@ async function isFull({ businessUserId, settings, location, slot }) {
  * time. Never null: where the hours can't be read, or leave no room for the business's whole accept time (its card took
  * a while), the order waits as long as any scheduled order may (5 days, or until preparing must start), never only
  * minutes at a closed shop. One with no time left at all gets a minute, and then expires like any other.
- * A delivery has a rule of its own (deliveryDeadline).
+ * A delivery has a rule of its own (deliveryDeadline), and nothing makes it later: it can lie behind `nowMs`, and then the order is over.
  */
 async function acceptDeadline(order, settings, nowMs = Date.now()) {
   const scheduledMs = Date.parse(order.scheduled_for_at);
   const prepMinutes = order.prep_minutes || settings.default_prep_minutes;
-  if (order.fulfillment_mode === 'local_delivery') return iso(Math.max(deliveryDeadline(scheduledMs, prepMinutes, nowMs), nowMs + MINUTE));
+  if (order.fulfillment_mode === 'local_delivery') return iso(deliveryDeadline(scheduledMs, prepMinutes, nowMs));
   const cap = Math.min(nowMs + ACCEPT_WITHIN_MS, scheduledMs - prepMinutes * MINUTE);
   let deadline = null;
   try {

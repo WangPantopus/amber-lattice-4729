@@ -895,6 +895,19 @@ async function keepCoupon(order, payment, { started = false } = {}) {
 /** One the shop brings, with a window it has to answer before (pickupSlots, "A delivery"). */
 const forDelivery = (order) => order.fulfillment_mode === delivery.MODE && Boolean(order.scheduled_for_at);
 
+/**
+ * Whether a checkout for a delivery is too late to be sent. Once the last moment to answer it is over it always is, whatever became of its
+ * card: ended, it gets back what was taken (settleClosed). Before that, one the shop has no open time left to answer is too, unless its
+ * money is in already. Throws when the bank can't say: then nothing is decided, and whoever asks next checks again.
+ */
+async function tooLateToSend(order, settings) {
+  if (!forDelivery(order)) return false;
+  if (Date.parse(await slots.acceptDeadline(order, settings)) <= Date.now()) return true;
+  return !(await slots.stillAnswerable(order, settings)) && !payments.isKept(order.payment_id ? await payments.authorization(order) : null);
+}
+
+const endTooLate = (order) => endUnsent(order, 'It was too late for that delivery time', 'time');
+
 // ── The card is authorized ───────────────────────────────────
 
 /**
@@ -939,8 +952,7 @@ async function markAuthorized(order, { source = 'confirm' } = {}) {
   }
   const ctx = await settingsOf.read(order.business_user_id);
   // A delivery whose card came too late for the shop to answer in time ends unsent: it would only run out, with the card held till then.
-  if (forDelivery(order) && !(await slots.stillAnswerable(order, ctx.settings))
-    && !payments.isKept(order.payment_id ? await payments.authorization(order) : null)) return endUnsent(order, 'It was too late for that delivery time', 'time');
+  if (await tooLateToSend(order, ctx.settings)) return endTooLate(order);
   const moved = await transition(order.id, ['pending_payment'], 'placed', {
     // An order for a later time is answered by the business's next opening, not within minutes of a closed shop.
     accept_deadline_at: order.scheduled_for_at ? await slots.acceptDeadline(order, ctx.settings)
@@ -989,13 +1001,13 @@ async function confirmAuth(order) {
 
 /**
  * Whether the time to answer this order is over, by the database's clock: the buyer was told until when, and the sweeper may be late. A tap that
- * came in time and is charging the card, or has, answered it.
+ * came in time and is charging the card, or has, answered it. For a delivery, money that was in before the order was sent is no such tap.
  */
 async function answeredTooLate(order) {
   const { data, error } = await supabaseAdmin.from('BusinessOrder').select('id')
     .eq('id', order.id).eq('status', 'placed').lte('accept_deadline_at', 'now').maybeSingle();
   if (error) throw unavailable("We couldn't answer this order. Please try again.");
-  return Boolean(data) && !(await payments.isCharging(order));
+  return Boolean(data) && !(await payments.isCharging(order, { sinceSent: forDelivery(order) }));
 }
 
 /**
@@ -1009,7 +1021,8 @@ async function accept(order, { actorId = null, prepMinutes = null, source = 'bus
   if (prepMinutes !== null && prepMinutes !== undefined && !(Number.isSafeInteger(prepMinutes) && prepMinutes >= 1 && prepMinutes <= 240)) {
     throw invalid('prep_minutes', 'Prep time can be 1 to 240 minutes.');
   }
-  if (source !== 'auto' && await answeredTooLate(order)) {
+  // A shop that accepts by itself does so at once; a delivery's last moment holds for it too.
+  if ((source !== 'auto' || forDelivery(order)) && await answeredTooLate(order)) {
     const now = await expire(order, { source: 'accept' });
     if (['accepted', 'preparing', 'ready', 'completed'].includes(now?.status)) return now;
     throw closedError(now?.status || 'expired');
@@ -1072,8 +1085,11 @@ async function endForGiftCard(order) {
  */
 async function finishAccept(order, { actorId = null, prepMinutes = null, source = 'business' } = {}) {
   if (order.status === 'pending_payment') {
-    // Charged before the order was ever marked sent (the webhook got here first): it is sent, then accepted.
-    await transition(order.id, ['pending_payment'], 'placed', {});
+    // Charged before the order was ever marked sent (the webhook got here first): it is sent, then accepted. Nobody has answered it
+    // yet, so a delivery it is too late for ends here, and the money goes back.
+    const { settings } = forDelivery(order) ? await settingsOf.read(order.business_user_id) : {};
+    if (settings && await tooLateToSend(order, settings)) return endTooLate(order);
+    await transition(order.id, ['pending_payment'], 'placed', settings ? { accept_deadline_at: await slots.acceptDeadline(order, settings) } : {});
   }
   const patch = { ...(prepMinutes ? { prep_minutes: prepMinutes } : {}), ...(actorId ? { accepted_by_user_id: actorId } : {}) };
   if (order.scheduled_for_at) {
@@ -2055,13 +2071,38 @@ async function sweepUnpaid({ limit = 50 } = {}) {
 const REMIND_AFTER_MS = 2 * 60 * 1000;
 
 /**
+ * The deliveries nobody has answered whose team is to be reminded now (slots.deliveryReminderAt). The one that is due first isn't the one whose
+ * deadline is first: a shop may close hours before it. So all that wait are looked through, page by page (`size`), whatever their number; one
+ * whose hours can't be read just now is asked again on the next run.
+ */
+async function dueDeliveries(now, size) {
+  const [due, known] = [[], new Map()];
+  for (let after = null; ;) {
+    let asked = supabaseAdmin.from('BusinessOrder').select('*').eq('status', 'placed').is('sms_reminder_sent_at', null)
+      .eq('fulfillment_mode', delivery.MODE).not('scheduled_for_at', 'is', null)
+      .lte('placed_at', new Date(now - REMIND_AFTER_MS).toISOString()).gt('accept_deadline_at', new Date(now).toISOString());
+    if (after) asked = asked.gt('id', after);
+    // eslint-disable-next-line no-await-in-loop -- page by page
+    const { data, error } = await asked.order('id').limit(size);
+    if (error) throw new Error(error.message);
+    for (const order of data || []) {
+      // eslint-disable-next-line no-await-in-loop -- each place's hours are read once
+      const at = await slots.deliveryReminderAt(order, known).catch((err) => { logger.warn('businessOrders.reminder_item_failed', { orderId: order.id, error: err.message }); return Infinity; });
+      if (now >= at) due.push(order);
+    }
+    if ((data || []).length < size) return due.sort((a, b) => Date.parse(a.accept_deadline_at) - Date.parse(b.accept_deadline_at));
+    after = data[data.length - 1].id;
+  }
+}
+
+/**
  * Orders two minutes old that nobody answered: the team is told once more (and texted, where the business asked).
  * An order for a later pickup time may have been placed while the shop was closed, with until its next opening to be
  * answered: its reminder waits until the shop has been able to answer for two minutes, never the middle of the night.
  * One that has to be answered before the shop opens (a batch of a shop closed until its pickup) is reminded of in its last hour.
- * A delivery has up to a day: its reminder comes while somebody is there, an hour before that ends (slots.deliveryReminderAt).
+ * A delivery has up to a day: its reminder comes while somebody is there, an hour before that ends (dueDeliveries).
  */
-async function sweepReminders({ limit = 50 } = {}) {
+async function sweepReminders({ limit = 50, brought = 500 } = {}) {
   const now = Date.now();
   // A scheduled order is read only once its deadline is within the longest time it was given to answer (so those
   // waiting for a shop to open never crowd out the orders for now); the loop then asks its hours for the exact time.
@@ -2069,20 +2110,15 @@ async function sweepReminders({ limit = 50 } = {}) {
   const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').eq('status', 'placed').is('sms_reminder_sent_at', null)
     .lte('placed_at', new Date(now - REMIND_AFTER_MS).toISOString()).gt('accept_deadline_at', new Date(now).toISOString())
     .or(`scheduled_for_at.is.null,accept_deadline_at.lte."${scheduledDue}"`)
+    // Deliveries have a list of their own (dueDeliveries), so that they take no place in this one.
+    .or(`scheduled_for_at.is.null,fulfillment_mode.neq.${delivery.MODE}`)
     .order('placed_at').limit(limit);
   if (error) throw new Error(error.message);
-  // Read by themselves: those not due for hours never crowd out the orders for now.
-  const { data: brought, error: broughtError } = await supabaseAdmin.from('BusinessOrder').select('*').eq('status', 'placed').is('sms_reminder_sent_at', null)
-    .eq('fulfillment_mode', delivery.MODE).not('scheduled_for_at', 'is', null)
-    .lte('placed_at', new Date(now - REMIND_AFTER_MS).toISOString()).gt('accept_deadline_at', new Date(now).toISOString())
-    .order('accept_deadline_at').limit(4 * limit);
-  if (broughtError) throw new Error(broughtError.message);
   let sent = 0;
-  for (const order of [...(data || []).filter((one) => !forDelivery(one)), ...(brought || [])]) {
+  const due = [...(data || []), ...(await dueDeliveries(now, brought).catch((err) => { logger.warn('businessOrders.delivery_reminders_unread', { error: err.message }); return []; }))];
+  for (const order of due) {
     try {
-      if (forDelivery(order)) {
-        if (now < await slots.deliveryReminderAt(order)) continue;
-      } else if (order.scheduled_for_at) {
+      if (order.scheduled_for_at && !forDelivery(order)) {
         // Hours that couldn't be read just now are asked again on the next run: nobody is woken on a guess.
         const from = await slots.answerableFrom(order);
         if (from !== null && now < from + REMIND_AFTER_MS && from + REMIND_AFTER_MS < Date.parse(order.accept_deadline_at)) continue;
