@@ -579,7 +579,7 @@ const overlap = (a, b) => a.service_date === b.service_date && rules.hhmm(a.wind
 
 /** What stands in the way of opening the day now: { clash, late }. */
 async function check(offer, request) {
-  const jobs = (await days.jobsFor(offer.business_user_id, offer.service_date)).jobs.map(({ team: _team, ids: _ids, ...job }) => job);
+  const jobs = (await days.jobsFor(offer.business_user_id, offer.service_date, request.timezone)).jobs.map(({ team: _team, ids: _ids, before: _before, ...job }) => job);
   return { jobs, clash: jobs.find((job) => job.start < rules.hhmm(offer.window_end) && job.end > rules.hhmm(offer.window_start)) || null, late: !fits(offer, request.timezone, DateTime.now()) };
 }
 
@@ -628,6 +628,7 @@ async function confirm(offerId, userId, body = {}) {
   if (late) throw tooLittle(offer, request.timezone, DateTime.now());
   await paidRoutes.mustBeOpen('crew', { about: { day: request }, business: offer.business_user_id });
   pilot.mustTake('crew', dayOf(offer, request), null, { duty: false });
+  await require('./insured').must(offer.business_user_id, offer.service_date, 'offer');
   if (pilot.takesPart(offer.business_user_id)) await require('./duty').must(request, offer.service_date, 'crew', 'offer');
   const taken = await move(offer, [from], { status: 'opened' }, (q) => q.gt(from === 'pending' ? 'expires_at' : 'confirm_by', nowIso()));
   if (!taken) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');

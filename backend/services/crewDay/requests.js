@@ -760,15 +760,20 @@ async function page(requestId, userId) {
   return { role: starter ? 'starter' : 'joined', request: (await pages([request], userId)).get(String(request.id)) };
 }
 
-/** The same way in a pool: nobody chooses for the street, and it isn't over when one day opens. */
-function poolSteps(steps, offers, reservation = null) {
+/** The same way in a pool: nobody chooses for the street, and it isn't over when one day opens. `reservation`: what this person reserved here. `booked`: this person has a visit on one of its days, whatever became of that day's offer. */
+function poolSteps(steps, offers, reservation = null, booked = false) {
   const reserved = ['open', 'assigned', 'visit'].includes(reservation?.status) ? reservation : null;
   const [yes, open] = [offers.some((o) => o.works), offers.some((o) => o.status === 'opened')];
   const all = [...steps.slice(0, 3).map((step) => ({ title: step.title, text: step.text, done: step.state === 'done' })), { title: 'You say what works', text: yes ? 'You did. Change it any time.' : 'As many days as you like', done: yes }, { title: 'A crew opens its day', text: open ? 'One is open' : 'We tell you', done: open }, { title: 'You confirm, if you like', text: 'The day, the work, the total and your card', done: false }];
   // Who reserved has said it all: it isn't asked to confirm anything any more.
   if (reserved) all.splice(3, 3, { title: 'You reserved', text: reserved.status === 'visit' ? 'Once, for this street' : 'Nothing is held or charged yet', done: true }, { title: 'A crew says yes', text: reserved.status === 'visit' ? 'It did' : reserved.status === 'assigned' ? 'One is checking' : 'We tell you', done: reserved.status === 'visit' }, { title: 'Your visit', text: 'We don\'t ask you again', done: false });
-  if (offers.length) all[2] = { ...all[2], text: count(offers.filter((o) => o.status === 'pending').length, 'offer'), done: true };
-  const now = all.findIndex((step) => !step.done);
+  // Whoever booked a day is through, also without having said before what works.
+  else if (booked) all.splice(3, 3, { ...all[3], text: yes ? all[3].text : 'You picked a day', done: true }, { ...all[4], text: 'It did', done: true }, { title: 'You\'ve reserved', text: 'Your visit has its own page', done: true });
+  const running = offers.filter((o) => ['pending', 'chosen'].includes(o.status)).length;
+  if (offers.length || booked) all[2] = { ...all[2], text: running || !(open || booked) ? count(running, 'offer') : 'One became a day', done: true };
+  if (booked && !reserved) all.forEach((step) => { step.done = true; });
+  const first = all.findIndex((step) => !step.done);
+  const now = first < 0 ? all.length : first;
   return all.map(({ title, text }, i) => ({ title, text, state: i < now ? 'done' : i === now ? 'now' : 'next' }));
 }
 
@@ -835,13 +840,13 @@ async function pages(list, userId) {
       whole.reservation = mine;
       for (const o of shown) o.can.reserve = can.has(String(o.id));
     }
-    if (pools.has(id)) Object.assign(whole, { pool: { text: pool().EACH_TEXT }, answer_note: shown.some((o) => o.can.works) && !shown.some((o) => o.open_day) ? 'Say which days work for you, as many as you like.' : whole.answer_note, steps: poolSteps(whole.steps, shown, whole.reservation) });
+    if (pools.has(id)) Object.assign(whole, { pool: { text: pool().EACH_TEXT }, answer_note: shown.some((o) => o.can.works) && !shown.some((o) => o.open_day) ? 'Say which days work for you, as many as you like.' : whole.answer_note, steps: poolSteps(whole.steps, shown, whole.reservation, pools.get(id).visits.size > 0) });
     whole.beside = require('./beside').of(r, shown, street.offers, fit);
     if (starter) return [id, whole];
     const { note: _note, neighbors: _neighbors, fit: _fit, ends_text: _ends, steps, can: _can, months: _months, months_text: _text, answer_note: answerNote, ...theirs } = whole;
     const months = own_[0]?.months || ['any'];
     return [id, { ...theirs, answer_note: r.status !== 'requested' ? null : !pools.has(id) && !street.busy && shown.some((o) => o.status === 'pending') && !shown.some((o) => o.status === 'chosen' || o.can.choose)
-      ? `${street.lifted || street.story.again ? AGAIN : ''}Compare the days and prices, and recommend one. ${paid.open ? 'The home that asked chooses first.' : paid.text}` : answerNote, months, months_text: interest.monthsText(months), fit: own_[0]?.fit || {}, joined: true, can: { leave: true }, steps: steps.map((step, i) => (i ? step : { ...step, title: 'You\'re in', text: 'Nothing is booked' })) }];
+      ? `${street.lifted || street.story.again ? AGAIN : ''}Compare the days and prices, and recommend one. ${paid.open ? 'The home that asked chooses first.' : paid.text}` : answerNote, months, months_text: interest.monthsText(months), fit: own_[0]?.fit || {}, joined: true, can: { leave: true }, steps: steps.map((step, i) => (i ? step : { ...step, title: 'You\'re in', text: pools.get(id)?.visits.size ? 'You joined this street' : 'Nothing is booked' })) }];
   })));
 }
 

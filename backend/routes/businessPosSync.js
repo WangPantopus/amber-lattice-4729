@@ -135,7 +135,7 @@ businessRouter.patch('/:businessId/pos/:provider', verifyToken, async (req, res)
     }
     const connection = await posSync.updateSettings(businessId, provider, body);
     audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'pos.update', targetType: 'pos_connection',
-      metadata: { provider, changed: ['external_location_id', 'sync_catalog', 'sync_inventory', 'push_orders'].filter((k) => body[k] !== undefined) } });
+      metadata: { provider, changed: ['external_location_id', 'sync_catalog', 'sync_inventory', 'push_orders', 'place_id'].filter((k) => body[k] !== undefined) } });
     return res.json({ connection });
   } catch (err) {
     return sendError(res, err, 'posSync.update_failed');

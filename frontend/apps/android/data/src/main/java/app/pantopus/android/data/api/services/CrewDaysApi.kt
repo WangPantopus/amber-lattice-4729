@@ -11,6 +11,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskedDateAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
+import app.pantopus.android.data.api.models.crewday.CrewDayCheckBody
 import app.pantopus.android.data.api.models.crewday.CrewDayChosenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferResponse
@@ -188,6 +189,7 @@ interface CrewDaysApi {
     @POST("api/crew-days/visits/{id}/card-check")
     suspend fun checkCard(
         @Path("id") bookingId: String,
+        @Body body: CrewDayCheckBody,
     ): CrewDayVisitResponse
 
     /** Route backend/routes/crewDays.js:96 */
@@ -288,6 +290,13 @@ interface CrewDaysApi {
     suspend fun looksGood(
         @Path("id") bookingId: String,
         @Body body: CrewDayPayBody,
+    ): CrewDayVisitResponse
+
+    /** What became of the tap with this number. One that never arrived is closed in the same step. */
+    @POST("api/crew-days/visits/{id}/tries/{tryId}/settle")
+    suspend fun settleTry(
+        @Path("id") bookingId: String,
+        @Path("tryId") tryId: String,
     ): CrewDayVisitResponse
 
     /** Pays what waits, on the card that is saved. Route backend/routes/crewDays.js, `/visits/:id/pay` */

@@ -59,6 +59,8 @@ There is no switch: once merged and released it is available, and it does nothin
     other waits for Pantopus. A day Pantopus sets up waits for the crew's yes.
 11. **The waitlist goes first.** A spot that opens is offered to the home that waited longest, for 24 hours, then to the next;
    a newcomer gets a price only when a spot is free beyond the line.
+    Somebody at Pantopus may put a home that is in line before the others, for a reason that stays on record: it gets the next place
+    that opens. That takes no place, price or time from anybody who was asked already (`backend/services/crewDay/line.js`).
 12. **One charge, for the total agreed.** A hold is only ever taken for exactly the current total, by the card the page names.
    A charge that keeps failing for something other than the card is tried less often, and Pantopus is told.
    Of two cards the one given last counts: a request for an earlier one that arrives late is refused, with the visit as it is
@@ -97,10 +99,25 @@ There is no switch: once merged and released it is available, and it does nothin
    the visit has another card, attempt or sum by then, before a bank is asked.
    "Held" and "paid" are only said of a tap's own bill, never of one that another card has. And a charge begins only on the
    visit that was meant: its card, sum and bill, with no card, hold or charge begun since.
+   A yes to a date is such a tap too, picked or named by the crew, since it can hold the card at once. A visit moves and
+   gives up the hold of its old date in one write, so a server that stops in between leaves none behind.
 20. **Nobody works two routes at the same time.** Whoever is named on an open day can't be named on another open day of the same crew
     over the same hours, or where a home of either day moved. Asked when a day opens, when people are added to an open one and when
     homes are offered other dates; the crew reads who it is and which other day. A day that names nobody goes by the crew's
     calendar alone (`backend/services/crewDay/oneRoute.js`).
+21. **No paid day beyond the crew's insurance.** The state's own record is asked, anew and for the very date, before a day opens
+    (whoever opens it), before a new day is saved as open, before a crew's yes to an offer and before homes are offered another
+    date. No, too old or can't be read are the same: that step doesn't happen, and everything that was set up stays. The crew and
+    staff read what to do; a home never reads that it was about insurance (`backend/services/crewDay/insured.js`).
+22. **A phone without a signal knows a stop, never a home.** A worker's list of coming stops (`GET /business/:id/my-stops`) has a place on the
+    route, the kind of work in codes, its hours and what can stop it: from 5 PM the evening before, only for the route that worker is
+    on, and nothing of whose home it is or where. Reading it hands nothing over and marks nothing as read. Before a kept report goes
+    out, the phone asks for that one home (`GET /my-stops/:id`). A stop is never held back (`backend/services/crewDay/myStops.js`).
+23. **What it usually costs here is a range, and nobody's price.** A resident reads it before asking, or "Prices pending". It comes from
+    listed prices of Crew Days that people could find, of at least three crews with nobody in common, before tax, for just that kind of
+    home. Both ends go past the prices to the next $20, it is the same for about seven miles around, and it stands for a week.
+    Whoever is on such a crew's team reads "Prices pending", like everybody where there are too few; no page says why. It is never
+    called anonymous: with three crews each end is near a price that is public on its day (`backend/services/crewDay/prices.js`).
 
 ## What every app must do
 

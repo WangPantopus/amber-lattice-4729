@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { businessMoney, InvoiceRecipient } from '@pantopus/api';
 import InvoicesTab from './InvoicesTab';
-import PaymentsTab from './PaymentsTab';
+import PaymentsTab, { PayoutHelpForTeam } from './PaymentsTab';
 import MoneyOverview from '@/components/business/money/MoneyOverview';
 import StatementView from '@/components/business/money/StatementView';
 import CustomersView from '@/components/business/money/CustomersView';
@@ -72,6 +72,8 @@ export default function MoneyTab({ businessId, businessName, hub, isOwner, chatI
           </button>
         ))}
       </nav>
+      {/* The notice about a refused payout names Payouts, which only the owner has. */}
+      {requested === 'payouts' && !isOwner && <PayoutHelpForTeam />}
       {section === 'overview' && (
         <MoneyOverview key={version} businessId={businessId} hub={hub} onOpenPayment={setPaymentId} onCounterQr={() => setCounterOpen(true)}
           onPayLink={() => setForm({ mode: 'link' })} onSendInvoice={() => setForm({ mode: 'named' })} />
