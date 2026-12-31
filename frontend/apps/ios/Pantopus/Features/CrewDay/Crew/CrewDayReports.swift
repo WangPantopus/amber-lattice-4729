@@ -65,6 +65,7 @@ final class CrewDayReports {
             }
         }
         stops.onArrived = { [weak self] in self?.sendReports() }
+        stops.onLost = { [weak self] in self?.lost(home: $0) }
         watch()
         tidy()
         settle()
@@ -299,12 +300,14 @@ final class CrewDayReports {
     private func refused(_ report: inout CrewDayReport, _ error: any Error) -> Bool {
         switch error as? APIError {
         case .forbidden, .notFound:
+            leaves(report.homeId)
             return stop(&report, .offRoute, nil)
         case let .clientError(status, _) where ![408, 429].contains(status):
             // The home picked another date, or closed: its address closed with it.
             if CrewDayErrors.code(error) == "NOT_ON_ROUTE", closed[report.homeId] == nil, !report.place.hasPrefix("Stop ") {
                 closed[report.homeId] = CrewDayReport.namelessPlace
             }
+            if CrewDayErrors.code(error) == "NOT_ON_ROUTE" { leaves(report.homeId) }
             return stop(&report, .needsYou, CrewDayErrors.message(error))
         default:
             // No signal, a busy server, a session being renewed: it stays, and is tried again.
@@ -484,7 +487,7 @@ extension CrewDayReports {
         }
     }
 
-    private func keepRoutes(_ next: [CrewDayKeptRoute]) {
+    func keepRoutes(_ next: [CrewDayKeptRoute]) {
         let next = CrewDayKeptRoute.kept(next)
         waitForDayEnd(of: next)
         guard next != routes else { return }

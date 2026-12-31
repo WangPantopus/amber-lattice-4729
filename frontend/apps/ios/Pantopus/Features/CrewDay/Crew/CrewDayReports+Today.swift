@@ -8,6 +8,17 @@
 import Foundation
 
 extension CrewDayReports {
+    /// The server says that this home isn't theirs any more, or that its visit went elsewhere: nothing of it stays among the kept.
+    func lost(home homeId: String) {
+        closeAddresses(ofHome: homeId)
+        leaves(homeId)
+    }
+
+    /// Its stop goes from the kept route; what the worker wrote themself stays.
+    func leaves(_ homeId: String) {
+        keepRoutes(routes.map { $0.account == account ? $0.without(homeId) : $0 })
+    }
+
     /// Reported, or stopped: nothing more is asked about it before its route is read again.
     private func isBehind(_ homeId: String) -> Bool {
         sent.contains(homeId) || stops.waits(homeId) || stops.taken[homeId] != nil

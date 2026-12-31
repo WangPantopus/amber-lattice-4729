@@ -82,7 +82,7 @@ final class CrewDayHomeModel {
             return
         } catch {
             switch error as? APIError {
-            case .forbidden, .notFound: CrewDayReports.shared.closeAddresses(ofHome: homeId)
+            case .forbidden, .notFound: CrewDayReports.shared.lost(home: homeId)
             default: break
             }
             phase = .after(error, showing: phase)

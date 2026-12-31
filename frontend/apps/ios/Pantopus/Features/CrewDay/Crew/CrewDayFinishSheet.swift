@@ -94,7 +94,7 @@ struct CrewDayFinishSheet: View {
                     .accessibilityIdentifier("crewDay.finish.unfinished")
             }
             CrewDayTextBox(
-                label: !asked.isEmpty ? "Note for the home" : work.isLate ? "Say what you did" : "What you did here",
+                label: !asked.isEmpty ? "Note for the home" : work.isLate ? "Say what you did." : "What you did here",
                 text: note,
                 placeholder: "Back left downspout was packed. It drains now.",
                 hint: "They see this with the photos.",

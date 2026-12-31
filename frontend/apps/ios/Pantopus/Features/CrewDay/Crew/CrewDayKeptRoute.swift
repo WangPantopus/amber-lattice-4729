@@ -168,7 +168,7 @@ struct CrewDayKeptRoute: Codable, Hashable {
     /// What may lie on this phone now, whichever of it was read when.
     @MainActor
     static func kept(_ routes: [CrewDayKeptRoute]) -> [CrewDayKeptRoute] {
-        let kept = routes.filter { !$0.isOver }.map { route in
+        let kept = routes.filter { !$0.stops.isEmpty && !$0.isOver }.map { route in
             let stops = route.stops.map { $0.kept(on: route.date) }
             let isPast = stops.allSatisfy { $0.isPast == true }
             return CrewDayKeptRoute(
@@ -234,6 +234,11 @@ struct CrewDayKeptRoute: Codable, Hashable {
             return stop
         }
         return CrewDayKeptRoute(account: account, dayId: dayId, date: date, stops: stops, manager: manager)
+    }
+
+    func without(_ homeId: String) -> CrewDayKeptRoute {
+        let left = stops.filter { $0.homeId != homeId }
+        return CrewDayKeptRoute(account: account, dayId: dayId, date: date, stops: left, manager: manager)
     }
 
     private init(account: String, dayId: String, date: String, stops: [CrewDayWork], manager: CrewDayPhoneDTO?) {

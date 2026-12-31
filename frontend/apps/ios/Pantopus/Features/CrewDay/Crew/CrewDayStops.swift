@@ -123,6 +123,8 @@ final class CrewDayStops {
     @ObservationIgnored private let background = CrewDayBackgroundTime("Crew Day stop")
     /// The server has one: what waited behind it can go.
     @ObservationIgnored var onArrived: (@MainActor () -> Void)?
+    /// The server says that this home isn't theirs any more.
+    @ObservationIgnored var onLost: (@MainActor (String) -> Void)?
     /// As long as a report is kept.
     private static let month: TimeInterval = 30 * 24 * 60 * 60
 
@@ -246,6 +248,10 @@ final class CrewDayStops {
             return true
         } catch {
             guard Self.isFinal(error) else { return false }
+            switch error as? APIError {
+            case .forbidden, .notFound: onLost?(stop.homeId)
+            default: break
+            }
             if var now = all.first(where: { $0.homeId == stop.homeId && $0.account == stop.account }) {
                 now.said = CrewDayErrors.message(error)
                 keep(now)
