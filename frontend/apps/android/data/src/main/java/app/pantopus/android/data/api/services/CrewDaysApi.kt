@@ -11,6 +11,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskedDateAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
+import app.pantopus.android.data.api.models.crewday.CrewDayCheckBody
 import app.pantopus.android.data.api.models.crewday.CrewDayChosenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferResponse
@@ -187,7 +188,7 @@ interface CrewDaysApi {
     @POST("api/crew-days/visits/{id}/card-check")
     suspend fun checkCard(
         @Path("id") bookingId: String,
-        @Body body: CrewDayPayBody,
+        @Body body: CrewDayCheckBody,
     ): CrewDayVisitResponse
 
     /** Route backend/routes/crewDays.js:96 */

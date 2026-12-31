@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskIdBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayChargeOkDto
+import app.pantopus.android.data.api.models.crewday.CrewDayCheckBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHearAgainBody
@@ -161,8 +162,10 @@ open class CrewDaysRepository
 
         open suspend fun checkCard(
             id: String,
+            /** Of the card the bank's page was opened for. */
+            shown: String,
             tryId: String? = null,
-        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.checkCard(id, CrewDayPayBody(tryId = tryId)) }
+        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.checkCard(id, CrewDayCheckBody(shown, tryId)) }
 
         open suspend fun leave(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.leave(id) }
 

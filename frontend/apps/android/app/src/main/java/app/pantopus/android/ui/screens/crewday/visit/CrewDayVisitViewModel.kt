@@ -153,19 +153,25 @@ class CrewDayVisitViewModel
             val fromBank = kept.get<Boolean>(AT_BANK) == true && _cardAsk.value == null
             if (fromBank) kept[AT_BANK] = false
             return when {
-                note == null -> if (fromBank) repository.checkCard(id) else null
-                fromBank && note.kind == CrewDayPayTap.Check.name -> wordOfBank(note)
+                note == null -> if (fromBank) wordOfBank(kept[BANK_FOR], number = null) else null
+                fromBank && note.kind == CrewDayPayTap.Check.name -> sending(note) { wordOfBank(note.about, note.tryId) }
                 // Over, but something else was still open: what may be tapped now and the visit come in one answer.
                 note.known -> note.tryId?.let { repository.settleTry(id, it) }
                 else -> null
             }
         }
 
-        /** After a restart. Another card may have been given since: that yes isn't for it, and its number is closed. */
-        private suspend fun wordOfBank(note: CrewDayPayNote): NetworkResult<CrewDayVisitResponse>? {
+        /**
+         * The bank's page has closed. Another card may have been given since: then that yes isn't for it, nothing is sent, and a number is
+         * closed. Null: the visit couldn't be read, so nobody knows.
+         */
+        private suspend fun wordOfBank(
+            about: String?,
+            number: String?,
+        ): NetworkResult<CrewDayVisitResponse>? {
             val now = (repository.visit(id) as? NetworkResult.Success)?.data ?: return null
-            if (now.asksFor(note)) return sending(note) { repository.checkCard(id, note.tryId) }
-            return note.tryId?.let { repository.settleTry(id, it) }
+            if (about != null && now.asksFor(about)) return repository.checkCard(id, about, number)
+            return if (number == null) NetworkResult.Success(CrewDayVisitResponse(now)) else repository.settleTry(id, number)
         }
 
         // ── A tap that takes money, and whose answer got lost ──
@@ -555,6 +561,7 @@ class CrewDayVisitViewModel
             if (_payNote.value != null) return
             if (visit?.numbers(CrewDayPayTap.Check) == true && noted(CrewDayPayTap.Check, visit?.cardTerms?.shown) == null) return
             kept[AT_BANK] = true
+            kept[BANK_FOR] = visit?.cardTerms?.shown
             _cardAsk.value = CrewDayCardAsk.Bank(asked)
         }
 
@@ -849,7 +856,7 @@ class CrewDayVisitViewModel
             if (result == CrewDayCardResult.Done) {
                 val numbers = visit?.numbers(CrewDayPayTap.Check) == true
                 if (note == null && !numbers) {
-                    step(CHECK) { repository.checkCard(id).visitAlone() }
+                    viewModelScope.launch { approvedUnnumbered() }
                 } else {
                     // Its number may be closed by now. The bank's yes goes out all the same, with a new one.
                     val before = mine?.takeIf { it.kind == CrewDayPayTap.Check.name }
@@ -889,10 +896,28 @@ class CrewDayVisitViewModel
             clearProblem()
             working(CHECK)
             val now = (repository.visit(id) as? NetworkResult.Success)?.data
-            if (now == null || !now.asksFor(note)) return notAbout(note, now)
-            val answer = sending(note) { repository.checkCard(id, note.tryId) }
+            val about = note.about
+            if (now == null || about == null || !now.asksFor(about)) return notAbout(note, now)
+            val answer = sending(note) { repository.checkCard(id, about, note.tryId) }
             ended(CHECK, note, answer)
             if (more && note.neverChecked(answer)) checkOnceMore(note, more = false)
+        }
+
+        /** The same on a server that takes no number for it. */
+        private suspend fun approvedUnnumbered() {
+            if (busy.value != null) return
+            clearProblem()
+            working(CHECK)
+            val answer = wordOfBank(kept[BANK_FOR], number = null)
+            working(null)
+            when (answer) {
+                is NetworkResult.Success -> {
+                    answer.data.booking?.let(::show)
+                    finish(CHECK)
+                }
+                is NetworkResult.Failure -> refused(answer.error)
+                null -> refresh()
+            }
         }
 
         /** The word whose number was closed before it arrived, with a new one, where the visit still waits for that very card. */
@@ -900,7 +925,7 @@ class CrewDayVisitViewModel
             note: CrewDayPayNote,
             more: Boolean = true,
         ) {
-            val waits = _payNote.value == null && visit?.let { it.offersPaying && it.asksFor(note) } == true
+            val waits = _payNote.value == null && visit?.let { it.offersPaying && it.asksFor(note.about) } == true
             if (waits) approved(noted(CrewDayPayTap.Check, note.about), more) else refresh()
         }
 
@@ -976,6 +1001,7 @@ class CrewDayVisitViewModel
             private const val NOT_NEEDED = "NOT_EDITABLE"
             private const val EXTRA_CARD_FAILED = "EXTRA_CARD_FAILED"
             private const val AT_BANK = "crewDay.card.atBank"
+            private const val BANK_FOR = "crewDay.card.bankFor"
             private const val QUOTE_CHANGED = "QUOTE_CHANGED"
         }
     }
