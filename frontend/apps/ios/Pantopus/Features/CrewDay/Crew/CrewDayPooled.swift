@@ -15,6 +15,25 @@ enum CrewDayPooledWords {
         + "for itself."
 }
 
+/// Takes an offer back. On a street that shares its offers every home's yes goes with it, so it is asked first.
+struct CrewDayTakeBackButton: View {
+    let asksFirst: Bool
+    let isBusy: Bool
+    let perform: @MainActor () -> Void
+    @State private var isAsking = false
+
+    var body: some View {
+        CrewDayQuietButton(title: "Take it back", isBusy: isBusy) {
+            if asksFirst { isAsking = true } else { perform() }
+        }
+        .confirmationDialog("Take this offer back?", isPresented: $isAsking, titleVisibility: .visible) {
+            Button("Take it back", role: .destructive, action: perform)
+        } message: {
+            Text("The homes stop seeing it. You can send another one while the street is still looking.")
+        }
+    }
+}
+
 /// Where such an offer stands, on its own page.
 struct CrewDayPooledState: View {
     let check: CrewDayCalendarCheckDTO

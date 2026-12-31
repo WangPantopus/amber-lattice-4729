@@ -142,9 +142,9 @@ struct CrewDaysTabView: View {
         }
         if !list.readiness.ready, list.canEdit { notReady(list.readiness).crewDaySection(.leading, 1) }
         // What the crew has comes first, then homes looking for one, then making another day.
+        needsYou(list, canMake: canMake)
         streets(list, canMake: canMake)
         if canMake, !isEmpty { gap.crewDaySection(.leading, 2) }
-        needsYou(list, canMake: canMake)
         if !list.active.isEmpty {
             // Above the days: a long list would hide it.
             if model.canGrow {
@@ -299,16 +299,18 @@ struct CrewDaysTabView: View {
 
     /// This crew's offer to the street, and what it can still do about it.
     private func mine(_ offer: CrewDayProposalDTO, askedAgain: Bool) -> some View {
-        CrewDayStateCard(
+        // Enough homes said yes: that is the news, no longer that the offer was sent.
+        let enough = isReady(offer) ? offer.worksText : nil
+        return CrewDayStateCard(
             tone: isReady(offer) ? "good" : offer.status == "chosen" && !offer.waitsForPantopus ? "warn" : ["pending", "chosen"]
                 .contains(offer.status) ? "info" : "neutral",
-            title: askedAgain ? "They ask if you're still free" : offer.title ?? "Your offer",
+            title: askedAgain ? "They ask if you're still free" : enough ?? offer.title ?? "Your offer",
             words: askedAgain ? "Your offer ended. A new one says yes." : offer.text ?? ""
         ) {
             CrewDayWords(text: "\(offer.dateText), \(offer.windowText)", isQuiet: true)
             if let fits = offer.fitsText, !fits.isEmpty { CrewDayQuietLine(icon: .users, text: fits) }
             if offer.isPooled, offer.status == "pending" {
-                CrewDayQuietLine(icon: .thumbsUp, text: offer.worksText ?? CrewDayPooledWords.fewYet)
+                if enough == nil { CrewDayQuietLine(icon: .thumbsUp, text: offer.worksText ?? CrewDayPooledWords.fewYet) }
                 // Why it can't be opened; where it can, the button says enough.
                 if !offer.canOpen, let text = offer.openText, !text.isEmpty { CrewDayQuietLine(icon: .info, text: text) }
             }
@@ -322,8 +324,10 @@ struct CrewDaysTabView: View {
                     .accessibilityIdentifier("crewDay.street.check")
             }
             if offer.can?.withdraw == true {
-                CrewDayQuietButton(title: "Take it back", isBusy: model.withdrawing == offer.id) { Task { await model.withdraw(offer) } }
-                    .accessibilityIdentifier("crewDay.street.withdraw")
+                CrewDayTakeBackButton(asksFirst: offer.isPooled, isBusy: model.withdrawing == offer.id) {
+                    Task { await model.withdraw(offer) }
+                }
+                .accessibilityIdentifier("crewDay.street.withdraw")
             }
         }
     }
