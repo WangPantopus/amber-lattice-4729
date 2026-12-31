@@ -28,16 +28,17 @@ struct CrewDayTeamWorkFields: View {
 
     @ViewBuilder
     private func until(_ service: CrewDayTeamsDTO.Service) -> some View {
-        let ends = draft.ending.contains(service.key)
+        let key = service.key
+        let ends = draft.ending.contains(key)
         CrewDayChoice(title: "No end date for \(service.label.lowercased())", isBox: true, isOn: !ends) {
-            if ends { draft.ending.remove(service.key) } else { draft.ending.insert(service.key) }
+            if ends { draft.ending.remove(key) } else { draft.ending.insert(key) }
         }
         if ends {
             CrewDayDateBox(
                 label: "Last date",
-                date: Binding(get: { draft.lasts[service.key] }, set: { draft.lasts[service.key] = $0 }),
+                date: Binding(get: { draft.lasts[key] }, set: { draft.lasts[key] = $0 }),
                 range: CrewDayClock.fromToday(0)...CrewDayClock.fromToday(1825),
-                identifier: "crewDay.team.until.\(service.key)"
+                identifier: "crewDay.team.until.\(key)"
             )
         }
     }
@@ -87,7 +88,7 @@ struct CrewDayTeamHoursFields: View {
     private func bind(
         _ day: Int,
         _ hours: CrewDayTeamDraft.Hours,
-        _ part: WritableKeyPath<CrewDayTeamDraft.Hours, Date>
+        _ part: WritableKeyPath<CrewDayTeamDraft.Hours, Date> & Sendable
     ) -> Binding<Date> {
         Binding(
             get: { draft.week[day]?.first { $0.id == hours.id }?[keyPath: part] ?? hours[keyPath: part] },
