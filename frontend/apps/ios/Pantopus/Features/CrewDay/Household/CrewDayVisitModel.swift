@@ -220,8 +220,8 @@ final class CrewDayVisitModel {
     func answer(_ ask: CrewDayAskDTO, _ answer: String) async {
         let endpoint = answer == "end"
             ? CrewDayEndpoints.endAsk(visit: id, ask: ask.id)
-            : CrewDayEndpoints.answerAsk(visit: id, .init(ask, answer: answer, shown: visit?.yes?.date))
-        if await !run(answer, endpoint) { failedAsk = ask.id }
+            : CrewDayEndpoints.answerAsk(visit: id, .init(ask, answer: answer, shown: ask.asksCard ? visit?.yes?.date : nil))
+        if await !run(answer, endpoint, isFree: !ask.asksCard) { failedAsk = ask.id }
     }
 
     /// A photo that comes the usual way answers the crew too.

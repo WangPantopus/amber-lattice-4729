@@ -152,7 +152,7 @@ struct CrewDayUnsure: Codable, Equatable {
 
     /// The crew agreed to a date, and the home's yes moves the visit and its hold.
     private static func offersDate(_ visit: CrewDayVisitDTO) -> Bool {
-        visit.asks.contains { $0.isLive && $0.offers("yes") }
+        visit.asks.contains { $0.isLive && $0.asksCard }
     }
 
     /// Taps that are on their way from this app right now, whichever page sent them. Nobody asks about one before it is back:

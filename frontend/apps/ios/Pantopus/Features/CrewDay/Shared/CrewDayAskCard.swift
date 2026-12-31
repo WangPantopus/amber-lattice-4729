@@ -18,6 +18,11 @@ extension CrewDayAskDTO {
         actions.contains { $0.key == step }
     }
 
+    /// Its yes does something to the card. One to a crew that comes late the same day doesn't: no terms, no number, no note.
+    var asksCard: Bool {
+        offers("yes") && card != nil
+    }
+
     /// The reader has to decide, rather than wait.
     var wantsAnswer: Bool {
         actions.contains { $0.key != "end" }
@@ -69,7 +74,7 @@ struct CrewDayVisitAsk: View {
 
     /// No yes to terms that are old by now, nor beside a tap whose end nobody knows.
     private var steps: [String] {
-        ["no", "share", "end"] + (model.termsAreOld || model.unsure != nil ? [] : ["yes"])
+        ["no", "share", "end"] + (ask.asksCard && (model.termsAreOld || model.unsure != nil) ? [] : ["yes"])
     }
 
     var body: some View {
@@ -80,11 +85,11 @@ struct CrewDayVisitAsk: View {
                 CrewDayPhotoPicker(tray: photos) { Task { await model.sendPhotos(photos.paths, for: ask) } }
             }
             // What happens to the card stands beside the yes that holds it.
-            if ask.offers("yes"), !model.termsAreOld, let text = model.visit?.yes?.date?.text ?? ask.card?.text {
+            if ask.asksCard, !model.termsAreOld, let text = model.visit?.yes?.date?.text ?? ask.card?.text {
                 CrewDayQuietLine(icon: .creditCard, text: text)
             }
             if model.sheet == nil, model.failedAsk == ask.id { CrewDayProblemNote(text: model.problem) }
-            if ask.offers("yes"), model.termsAreOld {
+            if ask.asksCard, model.termsAreOld {
                 GhostButton(title: "Check again", isLoading: model.busy == "check", isEnabled: model.isFree) { await model.readTermsAnew() }
                     .accessibilityIdentifier("crewDay.terms.again")
             }
