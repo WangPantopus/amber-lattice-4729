@@ -15,17 +15,21 @@ struct ListingTradeDock: Equatable {
     let canSay: Bool
     /// The other one said it: the answer is on the card, and "Message" is the quiet one.
     let isAsked: Bool
+    /// Their account may be gone: then nobody is left to write to.
+    let isGone: Bool
 
     @MainActor
     init(_ trade: ListingTradeDTO) {
         first = TradeWords.first(trade)
+        isGone = trade.otherPerson?.personId == nil
         isAsked = trade.swap?.saidByThem == true && trade.swap?.saidByMe != true
         canSay = !isAsked && trade.allows("say_swapped")
     }
 
     var dock: ContentDetailDock {
-        let message = ContentDetailDockButton(label: "Message \(first)", icon: .send)
-        if isAsked { return ContentDetailDock(only: message) }
+        let message = ContentDetailDockButton(label: isGone ? "Message" : "Message \(first)", icon: .send, enabled: !isGone)
+        // The quiet button can't be drawn switched off, so with nobody to write to it is the main one.
+        if isAsked { return isGone ? ContentDetailDock(primary: message) : ContentDetailDock(only: message) }
         guard canSay else { return ContentDetailDock(primary: message) }
         return ContentDetailDock(
             secondary: ContentDetailDockButton(label: "We\u{2019}ve swapped"), primary: message, primaryLeads: true
