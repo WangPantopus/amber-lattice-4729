@@ -193,8 +193,18 @@ async function bookingActionState(booking, eventType, payment) {
   return state;
 }
 
-const PUBLIC_PACKAGE = 'id, name, sessions_count, price_cents, currency, event_type:event_type_id(id, name, slug)';
-const publicPackage = (pkg) => ({ ...pkg, price_cents: pkg.price_cents || 0, currency: pkg.currency || 'USD', event_type: pkg.event_type || null });
+const PUBLIC_PACKAGE = 'id, name, sessions_count, price_cents, currency, event_type_id, event_type:event_type_id(id, name, slug, owner_type, owner_id, page_id)';
+
+function publicPackage(pkg, page) {
+  if (!pkg) return null;
+  const { id, name, sessions_count, price_cents, currency, event_type: service } = pkg;
+  if (pkg.event_type_id && (!service || service.page_id !== page.id
+    || service.owner_type !== page.owner_type || service.owner_id !== page.owner_id)) return null;
+  return {
+    id, name, sessions_count, price_cents: price_cents || 0, currency: currency || 'USD',
+    event_type: service ? { id: service.id, name: service.name, slug: service.slug } : null,
+  };
+}
 
 /**
  * The session packages a business's page has on sale, lowest price first: for any of its services, or for one it lists.
@@ -206,7 +216,7 @@ async function packagesOnSale(page, listed) {
     .eq('owner_type', 'business').eq('owner_id', page.owner_id).eq('is_active', true).order('price_cents').order('created_at').limit(50);
   if (error) logger.warn('[schedulingPublic] packages read failed', { pageId: page.id, error: error.message });
   const services = new Set(listed.map((et) => et.id));
-  const shown = (data || []).map(publicPackage).filter((p) => !p.event_type || services.has(p.event_type.id));
+  const shown = (data || []).map((pkg) => publicPackage(pkg, page)).filter((p) => p && (!p.event_type || services.has(p.event_type.id)));
   if (!shown.some((p) => p.price_cents > 0)) return shown;
   const ready = await require('../services/businessMoney/shared').payoutAccountReady(page.owner_id).catch(() => false);
   return shown.filter((p) => !p.price_cents || (ready && p.currency.toUpperCase() === 'USD'));
@@ -226,7 +236,7 @@ router.get('/book/:slug', previewLimiter, asyncHandler(async (req, res) => {
   const { data: eventTypes } = await supabaseAdmin
     .from('EventType')
     .select('*')
-    .eq('page_id', page.id)
+    .eq('page_id', page.id).eq('owner_type', page.owner_type).eq('owner_id', page.owner_id)
     .eq('is_active', true)
     .eq('visibility', 'public')
     .order('sort_order');
@@ -249,9 +259,10 @@ router.get('/book/:slug/packages/:packageId', previewLimiter, asyncHandler(async
     .select(PUBLIC_PACKAGE)
     .eq('id', req.params.packageId).eq('owner_type', page.owner_type).eq('owner_id', page.owner_id).eq('is_active', true).maybeSingle() : { data: null };
   if (error) return res.status(503).json({ error: 'UNAVAILABLE', message: "We couldn't load this package. Please try again." });
-  if (!pkg) return res.status(404).json({ error: 'PACKAGE_NOT_FOUND', message: "This package isn't available." });
+  const shown = publicPackage(pkg, page);
+  if (!shown) return res.status(404).json({ error: 'PACKAGE_NOT_FOUND', message: "This package isn't available." });
   res.set('Cache-Control', 'no-store');
-  res.json({ package: publicPackage(pkg) });
+  res.json({ package: shown });
 }));
 
 async function loadPageEventType(slug, eventTypeSlug) {
@@ -261,7 +272,7 @@ async function loadPageEventType(slug, eventTypeSlug) {
   const { data: et } = await supabaseAdmin
     .from('EventType')
     .select('*')
-    .eq('page_id', page.id)
+    .eq('page_id', page.id).eq('owner_type', page.owner_type).eq('owner_id', page.owner_id)
     .ilike('slug', eventTypeSlug)
     .eq('is_active', true)
     .maybeSingle();
@@ -465,9 +476,13 @@ async function loadByOneOffToken(rawToken, { used = false } = {}) {
   if (tok.expires_at && new Date(tok.expires_at) < new Date()) return null;
   // Used up, unless the booking that used it was never paid for and has been let go.
   if (tok.single_use && tok.consumed_at && !used && !(await bookingService.linkIsFree(tok))) return null;
-  const { data: et } = await supabaseAdmin.from('EventType').select('*').eq('id', tok.event_type_id).eq('is_active', true).maybeSingle();
+  const { data: service } = await supabaseAdmin.from('EventType').select('*, page:page_id(owner_type, owner_id)')
+    .eq('id', tok.event_type_id).eq('is_active', true).maybeSingle();
+  if (!service) return null;
+  const { page, ...et } = service;
+  if (!page || page.owner_type !== et.owner_type || page.owner_id !== et.owner_id) return null;
   // A draft or closed business takes no bookings through a one-off link either (as on its booking page).
-  if (!et || (et.owner_type === 'business' && await isUnpublishedBusiness(et.owner_id))) return null;
+  if (et.owner_type === 'business' && await isUnpublishedBusiness(et.owner_id)) return null;
   return { tok, eventType: et };
 }
 

@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { crewDays, getAuthToken } from '@pantopus/api';
 import { apiError, requestId } from '@/components/money/money';
 import { myHomesQuery } from '@/lib/myHomes';
+import AskLine from './AskLine';
 import ByItself, { BothWays } from './ByItself';
 import EmailCode, { type SentCode } from './EmailCode';
 import HomeDetails, { PriceCard, detailsOf, emptyDraft, type HomeDraft } from './HomeDetails';
@@ -189,6 +190,8 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
         {canPrice && <button type="button" className={`${secondaryButton} !w-auto min-w-[min(7rem,100%)] flex-1`} onClick={() => setSharing(true)}><Share2 className="h-4 w-4" aria-hidden />Share</button>}
       </div>
       {canPrice && !crewSide && !mine && <ByItself way={day.by_itself} back={`/crew-day/${code}`} signedIn={signedIn} />}
+      {/* A home with a visit asks there. Of a day only for people with the link, Ask can't say anything: the server knows. This address has the invitation's code, so Ask doesn't lead back here. */}
+      {day.viewer?.may_ask && !crewSide && !mine && <AskLine surface="crew_day" id={day.id} label="Ask about this Crew Day" question="What do I get, and until when?" page={null} className="w-full" />}
       {!signedIn && !crewSide && !mine && <p className="text-center text-sm leading-5 text-app-text-secondary">Already booked? <Link href="/crew-day/visit/find" className="inline-flex min-h-11 items-center font-semibold text-app-link hover:underline">Get back to your visit</Link></p>}
     </Card>
   );
@@ -224,7 +227,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
               {paused && <StateCard tone="neutral" title="Reserving isn't open right now" body={paused} />}
               {day.crew && <CrewLine crew={day.crew} href={day.crew.username ? `/b/${day.crew.username}` : null} />}
             </div>
-            {!calledOff && <Card title="What's included" className="order-4">
+            {!calledOff && (day.included.length > 0 || day.excluded.length > 0 || day.prep_note || day.outside_only) && <Card title="What's included" className="order-4">
               <Checks items={day.included} />
               <div className="mt-3 space-y-2">
                 {day.excluded.length > 0 && <Term name="Extra">{day.excluded.join('. ')}.</Term>}
@@ -244,7 +247,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
               <div className="space-y-2.5">
                 {joins ? null : day.rain_date ? <Term name="Rain date">{day.rain_date.text}</Term> : <Term name="Rain">The crew offers new dates. You pick one, or cancel free.</Term>}
                 <Term name="Canceling">Free until the crew starts. If a neighbor cancels, your price stays the same.</Term>
-                <Term name="Paying">{joins ? 'Your card is held as you book.' : 'Your card is held 24 to 48 hours before the visit, or right away if you book closer to the day.'} It&apos;s charged after the work, once you&apos;ve had time to look.</Term>
+                <Term name="Paying">{joins ? 'Your card is held as you book.' : day.hold_text ?? 'Your card is held 24 to 48 hours before the visit, or right away if you book closer to the day.'} It&apos;s charged after the work, once you&apos;ve had time to look.</Term>
               </div>
             </Card>}
             {!calledOff && <p className="order-6"><Link href="/crew-day" className="inline-flex min-h-11 items-center text-sm font-semibold text-app-text-secondary hover:text-app-text hover:underline">What&apos;s a Crew Day?</Link></p>}

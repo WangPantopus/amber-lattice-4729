@@ -6,10 +6,12 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskHomeBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskIdBody
+import app.pantopus.android.data.api.models.crewday.CrewDayAskReadsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayAskedDateAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
+import app.pantopus.android.data.api.models.crewday.CrewDayCheckBody
 import app.pantopus.android.data.api.models.crewday.CrewDayChosenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferResponse
@@ -24,6 +26,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayGrowDto
+import app.pantopus.android.data.api.models.crewday.CrewDayGuestRatingsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHearAgainBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveBody
@@ -69,6 +72,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
 import app.pantopus.android.data.api.models.crewday.CrewDayUploadResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayWalkUpsBody
+import app.pantopus.android.data.api.models.crewday.CrewDayWorksBody
 import app.pantopus.android.data.api.models.crewday.CrewDayWorthDto
 import app.pantopus.android.data.api.models.crewday.CrewDaysTodayResponse
 import app.pantopus.android.data.api.models.crewday.MyCrewDaysResponse
@@ -98,6 +102,10 @@ interface CrewDayOpenedApi {
 
 /** Crew Day: the invitation and a household's own visits. Route `backend/routes/crewDays.js`, at `/api/crew-days`. */
 interface CrewDaysApi {
+    /** Whether Ask Pantopus knows Crew Days here. */
+    @GET("api/ai/health")
+    suspend fun askReads(): CrewDayAskReadsDto
+
     /** The invitation, with where the person stands on it. Route backend/routes/crewDays.js:38 */
     @GET("api/crew-days/public/{code}")
     suspend fun invitation(
@@ -182,6 +190,7 @@ interface CrewDaysApi {
     @POST("api/crew-days/visits/{id}/card-check")
     suspend fun checkCard(
         @Path("id") bookingId: String,
+        @Body body: CrewDayCheckBody,
     ): CrewDayVisitResponse
 
     /** Route backend/routes/crewDays.js:96 */
@@ -284,6 +293,13 @@ interface CrewDaysApi {
         @Body body: CrewDayPayBody,
     ): CrewDayVisitResponse
 
+    /** What became of the tap with this number. One that never arrived is closed in the same step. */
+    @POST("api/crew-days/visits/{id}/tries/{tryId}/settle")
+    suspend fun settleTry(
+        @Path("id") bookingId: String,
+        @Path("tryId") tryId: String,
+    ): CrewDayVisitResponse
+
     /** Pays what waits, on the card that is saved. Route backend/routes/crewDays.js, `/visits/:id/pay` */
     @POST("api/crew-days/visits/{id}/pay")
     suspend fun pay(
@@ -376,6 +392,13 @@ interface CrewDaysApi {
     suspend fun recommend(
         @Path("id") offerId: String,
         @Body body: CrewDayRecommendBody,
+    ): CrewDayRequestPageDto
+
+    /** A home's own yes to one offer, its first choice, or its yes taken back. It books nothing. Route backend/routes/crewDays.js */
+    @POST("api/crew-days/offers/{id}/works")
+    suspend fun sayWorks(
+        @Path("id") offerId: String,
+        @Body body: CrewDayWorksBody,
     ): CrewDayRequestPageDto
 
     /** What a home is asked for each kind of work. An older server has no such page. */
@@ -542,6 +565,11 @@ interface CrewDayCrewApi {
     suspend fun seasons(
         @Path("businessId") businessId: String,
     ): CrewDaySeasonsDto
+
+    @GET("api/crew-days/business/{businessId}/guest-ratings")
+    suspend fun guestRatings(
+        @Path("businessId") businessId: String,
+    ): CrewDayGuestRatingsDto
 
     @GET("api/crew-days/{id}/result")
     suspend fun result(

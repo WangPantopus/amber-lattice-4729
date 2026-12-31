@@ -23,6 +23,17 @@ extension CrewDayFormModel {
         return CrewDayClock.date(draft.isConditional ? from.conditional : from.guaranteed)
     }
 
+    /// Set where the street this offer is for shares its offers: each home says what works for it, so an offer stands for days.
+    var pool: CrewDayListDTO.Pool? {
+        guard let id = offered else { return nil }
+        return list?.requests.first { $0.id == id }?.pool
+    }
+
+    var offerDays: Int {
+        get { draft.offerDays ?? pool?.days?.usual ?? CrewDayListDTO.Pool.usualDays }
+        set { draft.offerDays = newValue }
+    }
+
     /// Only the time left is offered: the jobs of that date fill the busy hours in, where the crew has other work.
     func readDate() async {
         onDate = nil
