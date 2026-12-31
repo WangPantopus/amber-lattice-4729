@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
@@ -10,7 +10,9 @@ import { apiError, formatCents, parseDollars } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { Busy, Card, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, dollars, inputClass, primaryButton, quietButton, secondaryButton } from './parts';
 import { CaseFacts, CaseHistory, OfferBody } from './Case';
+import { AlarmOfCase, AlarmsLink, AlarmsWaiting, useAlarms } from './AdminAlarms';
 import DutyList, { needsSomebody } from './AdminDuty';
+import { dayOf } from './adminWords';
 import Gates from './AdminGates';
 import EconomicsLink, { CaseMinutes } from './AdminEconomics';
 import Exposure from './AdminExposure';
@@ -20,10 +22,12 @@ import PayoutsLink from './AdminPayouts';
 import { LinkAgainCard } from './AdminPeople';
 import PilotLink from './AdminPilot';
 import HoldProof from './AdminProof';
+import WhatIfLink from './AdminWhatIf';
 import { Stopped } from './crew/Stop';
 import DayForm, { blankForm } from './crew/DayForm';
 
 type Tab = crewDays.AdminCrewDayTab | 'queue';
+const HREF = '/app/admin/crew-days';
 const TABS: [Tab, string][] = [['queue', 'Queue'], ['waiting', 'Waiting'], ['problems', 'Problems'], ['payments', 'Payments'], ['open', 'Open'], ['requests', 'Asked for'], ['done', 'Done']];
 
 /** What Pantopus decides about one visit: a note, the charge, or money back. The words go to the household and the crew. */
@@ -201,6 +205,16 @@ function QueueList({ queue }: { queue: Queue }) {
   );
 }
 
+/** Reminders for next season whose sending nobody knows the end of. They are never sent again, so there is only their visit to look at. */
+function SeasonsNotKnown({ seasons }: { seasons: crewDays.AdminCrewDayList['seasons_not_known'] }) {
+  if (!seasons?.text) return null;
+  if (!seasons.visits.length) return <p className="text-sm leading-5 text-app-text-secondary">{seasons.text}</p>;
+  return (
+    <details className="group rounded-2xl border border-app-border bg-app-surface p-4"><summary className="flex min-h-6 cursor-pointer list-none items-start gap-2 text-sm leading-5 text-app-text [&::-webkit-details-marker]:hidden"><ChevronRight className="h-5 w-5 flex-none text-app-text-muted transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden />{seasons.text}</summary>
+      <ul className="mt-2 divide-y divide-app-border-subtle border-t border-app-border-subtle">{seasons.visits.map((one) => <li key={one.booking_id}><Link href={`/app/admin/crew-days/d/${one.day_id}#visit-${one.booking_id}`} className="flex min-h-11 items-center text-sm font-semibold text-app-link hover:underline">Reminder of {dayOf(one.at)}</Link></li>)}</ul></details>
+  );
+}
+
 /** Pantopus's Crew Days: what waits for an answer, and what the pilot is judged by. */
 export default function AdminCrewDays() {
   const [tab, setTab] = useState<Tab>('queue');
@@ -214,6 +228,10 @@ export default function AdminCrewDays() {
   const [find, setFind] = useState('');
   const [looking, setLooking] = useState(false);
   const asked = useRef(0);
+  const router = useRouter();
+  const alarms = useAlarms();
+  // The number in the address, as in the link of an alarm: that case stands here, also after signing in and after a reload.
+  const wanted = useSearchParams().get('find')?.trim() ?? '';
   const load = useCallback((next: Tab, number = '') => {
     setTab(next);
     setFound(number || null);
@@ -232,7 +250,16 @@ export default function AdminCrewDays() {
       setProblem('');
     }).catch(failed);
   }, []);
-  useEffect(() => load('queue'), [load]);
+  const began = useRef(false);
+  useEffect(() => {
+    // A test alarm carries a number too, and no case stands behind it.
+    if (/^test-/i.test(wanted)) { router.replace('/app/admin/crew-days/alarms'); return; }
+    if (wanted) { setFind(wanted); load('problems', wanted); } else if (!began.current) load('queue');
+    began.current = true;
+  }, [wanted, load, router]);
+  /** Another list: the number leaves the address, or a reload would bring its case back. */
+  const go = (next: Tab) => { if (wanted) router.replace(HREF, { scroll: false }); load(next); };
+  const search = (number: string) => { if (number && number !== wanted) router.replace(`${HREF}?find=${encodeURIComponent(number)}`, { scroll: false }); else load('problems', number); };
   const answer = async () => {
     if (!answering) return;
     try { await crewDays.adminAnswerRequest(answering.id, { action: 'no_crew', note: text.trim() }); setAnswering(null); load(tab); } catch (error) { toast.error(apiError(error).message); }
@@ -241,15 +268,16 @@ export default function AdminCrewDays() {
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-bold text-app-text">Street days</h2><Link href="/app/admin/crew-days/prepare" className={`${secondaryButton} !w-auto`}>Set one up for a crew</Link></div>
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Crew Days">{TABS.filter(([key]) => key !== 'payments' || list.counts.payments !== undefined).map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => load(key)} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${tab === key ? 'border-primary-600 bg-app-info-bg text-app-text' : 'border-app-border-strong text-app-text-secondary'}`}>{label} {key === 'queue' ? list.counts.problems + list.counts.waiting + (queue ? queue.payments.length + unheard(queue).length : 0) : list.counts[key]}</button>)}</div>
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Crew Days">{TABS.filter(([key]) => key !== 'payments' || list.counts.payments !== undefined).map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => go(key)} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${tab === key ? 'border-primary-600 bg-app-info-bg text-app-text' : 'border-app-border-strong text-app-text-secondary'}`}>{label} {key === 'queue' ? list.counts.problems + list.counts.waiting + (queue ? queue.payments.length + unheard(queue).length : 0) : list.counts[key]}</button>)}</div>
       {problem && <Problem>{problem}</Problem>}
       {tab === 'problems' && list.tab === tab && list.staff && (
-        <form role="search" className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); load('problems', find.trim()); }}>
+        <form role="search" className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); search(find.trim()); }}>
           <div className="min-w-[min(14rem,100%)] flex-1"><Field label="Find a case by its number" hint="Closed ones too.">{(p) => <TextInput {...p} autoComplete="off" autoCapitalize="characters" value={find} placeholder="CD-1F2E-3D4C" onChange={(e) => setFind(e.target.value)} />}</Field></div>
-          <button type="submit" className={`${secondaryButton} !w-auto mb-6`} disabled={!find.trim()}>Find it</button>{found && <button type="button" className={`${quietButton} mb-6`} onClick={() => { setFind(''); load('problems'); }}>Show all</button>}</form>
+          <button type="submit" className={`${secondaryButton} !w-auto mb-6`} disabled={!find.trim()}>Find it</button>{found && <button type="button" className={`${quietButton} mb-6`} onClick={() => { setFind(''); go('problems'); }}>Show all</button>}</form>
       )}
       {found && list.tab === tab && list.items.length > 0 && <p role="status" className="text-sm font-semibold text-app-text">{list.items.length} {list.items.length === 1 ? 'case' : 'cases'} found.</p>}
-      {list.tab === tab && list.items.length === 0 && <p role="status" className="py-6 text-center text-sm text-app-text-secondary">{looking ? 'Looking…' : problem ? '' : found ? `No case has the number ${found}.` : 'Nothing here.'}</p>}
+      {found && list.tab === tab && <AlarmOfCase key={found} number={found} alarms={alarms} onTold={() => load('problems', found)} />}
+      {list.tab === tab && list.items.length === 0 && <p role="status" className="py-6 text-center text-sm text-app-text-secondary">{looking ? 'Looking…' : problem ? '' : found ? `No case has the number ${found}.` : 'Nothing here.'}{found && !looking && !problem && <Link href="/app/admin/crew-days/alarms" className={`${quietButton} mx-auto mt-1 flex w-fit`}>See the alarms</Link>}</p>}
       {list.tab === tab && list.items.map((item) => {
         if (tab === 'problems' || tab === 'payments') return <VisitCase key={item.id} visit={item as crewDays.AdminCrewDayVisit} staff={list.staff} onChange={() => load(tab, found ?? '')} />;
         if (tab === 'requests') {
@@ -262,11 +290,14 @@ export default function AdminCrewDays() {
       {tab === 'queue' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start lg:gap-10">
           <div className="space-y-6">
+            <AlarmsWaiting now={alarms.now} unread={alarms.unread} />
             <DutyList linked duty={(list?.duty ?? []).filter(needsSomebody)} staff={list?.staff} onDuty={() => load('queue')} />
             {queue && <QueueList queue={queue} />}
+            <SeasonsNotKnown seasons={list.seasons_not_known} />
             <DutyList linked duty={(list?.duty ?? []).filter((one) => !needsSomebody(one))} staff={list?.staff} onDuty={() => load('queue')} />
           </div>
           <div className="space-y-4">
+            <AlarmsLink now={alarms.now} unread={alarms.unread} />
             <Exposure />
             <PayoutsLink />
             <LinkAgainCard />
@@ -274,6 +305,7 @@ export default function AdminCrewDays() {
             <EconomicsLink />
             <MoneyCheckLink />
             <JourneyLink />
+            <WhatIfLink />
             <h3 className="text-base font-bold text-app-text">The pilot so far</h3>
             <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">{NUMBERS.map(([key, label, kind]) => <div key={key} className="rounded-xl border border-app-border bg-app-surface p-3"><dt className="text-xs leading-4 text-app-text-secondary">{label}</dt><dd className="mt-0.5 text-lg font-bold tabular-nums text-app-text">{kind === 'money' ? formatCents(list.summary[key]) : kind === 'min' ? `${list.summary[key]} min` : list.summary[key]}</dd></div>)}</dl>
           </div>
