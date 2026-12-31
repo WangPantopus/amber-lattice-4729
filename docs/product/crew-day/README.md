@@ -103,6 +103,15 @@ There is no switch: once merged and released it is available, and it does nothin
     over the same hours, or where a home of either day moved. Asked when a day opens, when people are added to an open one and when
     homes are offered other dates; the crew reads who it is and which other day. A day that names nobody goes by the crew's
     calendar alone (`backend/services/crewDay/oneRoute.js`).
+22. **A phone without a signal knows a stop, never a home.** A worker's list of coming stops (`GET /business/:id/my-stops`) has a place on the
+    route, the kind of work in codes, its hours and what can stop it: from 5 PM the evening before, only for the route that worker is
+    on, and nothing of whose home it is or where. Reading it hands nothing over and marks nothing as read. Before a kept report goes
+    out, the phone asks for that one home (`GET /my-stops/:id`). A stop is never held back (`backend/services/crewDay/myStops.js`).
+23. **What it usually costs here is a range, and nobody's price.** A resident reads it before asking, or "Prices pending". It comes from
+    listed prices of Crew Days that people could find, of at least three crews with nobody in common, before tax, for just that kind of
+    home. Both ends go past the prices to the next $20, it is the same for about seven miles around, and it stands for a week.
+    Whoever is on such a crew's team reads "Prices pending", like everybody where there are too few; no page says why. It is never
+    called anonymous: with three crews each end is near a price that is public on its day (`backend/services/crewDay/prices.js`).
 
 ## What every app must do
 
