@@ -15,6 +15,7 @@ const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlo
 const { onBusinessSide } = require('../chatBusinessAccess');
 const words = require('./words');
 const places = require('./places');
+const { providerBusyIntervals } = require('../scheduling/availabilityService');
 const takeHome = require('./takeHome');
 const { DateTime } = require('luxon');
 const weekend = () => require('./learn/weekend');
@@ -90,6 +91,15 @@ function spanOf(gig, minutes, terms, now) {
   };
 }
 
+function candidateTime(gig, terms, now) {
+  const hours = Number(gig.estimated_duration);
+  const minutes = Number.isFinite(hours) && hours > 0 ? Math.round(hours * 60) : null;
+  const span = spanOf(gig, minutes, terms, now);
+  const opens = Math.max(span.opens, now, weekend().beginsAt(terms));
+  const closes = terms.plan ? Math.min(span.closes, Date.parse(terms.until)) : span.closes;
+  return { opens, closes, minutes };
+}
+
 /** One task against the search: { gig, fit: 'yes' | 'ask', miles, perHour, least, start, why } or null when it doesn't fit. */
 function judge(gig, { home, terms, booked, feePct, now }) {
   const point = places.shownPoint(gig);
@@ -97,13 +107,9 @@ function judge(gig, { home, terms, booked, feePct, now }) {
   if (straight == null || straight > terms.radius_miles) return null;
   if (Date.parse(gig.deadline || '') <= now) return null;
   const zone = places.gigZone(gig, terms.zone);
-  const hours = Number(gig.estimated_duration) > 0 ? Number(gig.estimated_duration) : null;
-  const minutes = hours ? Math.round(hours * 60) : null;
-  const span = spanOf(gig, minutes, terms, now);
-  const { opens } = span;
-  const closes = terms.plan ? Math.min(span.closes, Date.parse(terms.until)) : span.closes;
+  const { opens, closes, minutes } = candidateTime(gig, terms, now);
   // A weekend plan looks at that weekend only, and leaves room for the way there and back.
-  const start = firstRoom({ opens, closes, minutes: minutes || 60, windows: terms.windows, booked, bufferMs: weekend().gapMs(terms), zone: terms.zone, now: Math.max(now, weekend().beginsAt(terms)) });
+  const start = firstRoom({ opens, closes, minutes: minutes || 60, windows: terms.windows, booked, bufferMs: weekend().gapMs(terms), zone: terms.zone, now });
   if (start == null) return null;
   const trip = { minutes: terms.trip_minutes, miles: Math.ceil(straight * 2 * 2) / 2, cents_per_mile: terms.cents_per_mile, other_minutes: terms.other_minutes || 0 };
   const base = { gig, zone, miles: places.wholeMiles(straight), start };
@@ -121,7 +127,7 @@ const value = (item) => (item.perHour ?? -1);
 const bestFirst = (a, b) => value(b) - value(a) || a.start - b.start || (a.gig.id < b.gig.id ? -1 : 1);
 
 /** What a search is judged with: { near, home, booked, feePct }, or { noHome } or { adult } when it can't find anything. */
-async function gather(row) {
+async function gather(row, { now = Date.now() } = {}) {
   const terms = row.config;
   const home = await places.homeOf(row.user_id);
   if (!home) return { noHome: true };
@@ -129,8 +135,24 @@ async function gather(row) {
   const [adult, verified] = await Promise.all([gigEligibility.adultRefusal(row.user_id, 'take tasks'), gigPriceRules.needNowRefusal(row.user_id)]);
   if (adult?.status === 503 || verified?.status === 503) throw new Error('Eligibility could not be checked');
   if (adult) return { adult: adult.body };
-  const [near, booked, feePct] = await Promise.all([openNearby(row.user_id, home, terms), places.bookedOf(row.user_id), stripeService.getEffectiveFeeRate(row.user_id)]);
-  return { near: verified ? near.filter((gig) => gigPriceRules.priceStyle(gig) !== 'need_now') : near, home, booked, feePct };
+  const [nearby, booked, feePct] = await Promise.all([
+    openNearby(row.user_id, home, terms), places.bookedOf(row.user_id), stripeService.getEffectiveFeeRate(row.user_id),
+  ]);
+  const near = verified ? nearby.filter((gig) => gigPriceRules.priceStyle(gig) !== 'need_now') : nearby;
+  // The instruction can end before a dated job starts. Check the time of
+  // the job itself, including the same gap the fit calculation will use.
+  let firstStart = Infinity;
+  let lastEnd = -Infinity;
+  for (const gig of near) {
+    const { opens, closes } = candidateTime(gig, terms, now);
+    if (!(opens < closes) || !Number.isFinite(closes)) continue;
+    firstStart = Math.min(firstStart, opens);
+    lastEnd = Math.max(lastEnd, closes);
+  }
+  if (firstStart >= lastEnd) return { near, home, booked, feePct };
+  const gap = weekend().gapMs(terms);
+  const busy = await providerBusyIntervals(row.user_id, firstStart - gap, lastEnd + gap);
+  return { near, home, booked: booked.concat(busy), feePct };
 }
 
 /** Which of these this helper ever bid on, however it ended, or discussed with its poster: that is between the two of them. */
@@ -161,7 +183,7 @@ async function mayTake(userId, gig) {
  */
 async function matchesFor(row, { now = Date.now(), fresh = false } = {}) {
   const terms = row.config;
-  const { near, home, booked, feePct, ...without } = await gather(row);
+  const { near, home, booked, feePct, ...without } = await gather(row, { now });
   if (!near) return { fits: [], ask: [], ...without };
   const judged = near.map((gig) => judge(gig, { home, terms, booked, feePct, now })).filter(Boolean).sort(bestFirst);
   // The licence last: it is read for each task, and only for the ones that would be shown.
@@ -176,7 +198,14 @@ async function matchesFor(row, { now = Date.now(), fresh = false } = {}) {
   const found = { fits: allowed.filter((item) => item.fit === 'yes'), ask: allowed.filter((item) => item.fit === 'ask'), compared: near.map((gig) => gig.id) };
   if (!terms.plan) return found;
   // Enough is booked: nothing more is looked for, until something falls through.
-  const schedule = await weekend().build(row, found, { now });
+  // The planner places flexible work again. Pass only occupied intervals,
+  // and never show a replacement time that conflicts with the calendar.
+  const occupied = booked.map(({ from, to }) => ({ from, to }));
+  const schedule = await weekend().build(row, found, { now, occupied });
+  const gap = weekend().gapMs(terms);
+  if (schedule.picks.some((pick) => occupied.some(({ from, to }) => pick.from < to + gap && from < pick.to + gap))) {
+    throw new Error('We couldn’t verify this weekend’s times. Please try again.');
+  }
   if (schedule.stopped) return { fits: [], ask: [], compared: found.compared, schedule };
   return { ...found, ...(fresh ? { fits: await all() } : {}), schedule };
 }
@@ -191,7 +220,7 @@ function matchView(item, terms, now) {
     gig_id: gig.id, title: gig.title, fit: item.fit,
     when_line: [words.taskWhen(gig, item.zone, now), length].filter(Boolean).join(', '),
     price_line: priced ? `They pay ${words.dollars(Number(gig.price) * 100)}` : 'You name the price',
-    pay_line: item.perHour != null ? `About $${Math.floor(item.perHour / 100)} an hour after travel`
+    pay_line: item.perHour != null ? `About $${Math.floor(item.perHour / 100)} an hour ${takeHome.travelText(terms.trip_minutes, item.sums.travel)}`
       : item.least ? `${words.dollars(item.least)} or more reaches your ${words.dollars(terms.min_net_cents_per_hour)} an hour` : null,
     place_line: `${item.miles} mi`,
     why: item.why || null,

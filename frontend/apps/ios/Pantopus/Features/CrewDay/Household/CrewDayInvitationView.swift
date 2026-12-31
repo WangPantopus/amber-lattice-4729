@@ -40,6 +40,7 @@ struct CrewDayInvitationView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.invitation")
+        .opensCrewDayAsk()
     }
 
     private func opened(_ visit: CrewDayVisitDTO) {
@@ -179,6 +180,10 @@ struct CrewDayInvitationView: View {
                 }
                 .accessibilityIdentifier("crewDay.invitation.otherDay")
             }
+            // A home with a visit asks there.
+            if !isCrew, mine == nil, day.viewer?.mayAsk == true {
+                CrewDayAskLine(dayId: offer.id, question: "What do I get, and until when?")
+            }
             CrewDayBeside(alignment: .center) {
                 if !isCrew, mine == nil, !["cancelled", "fell_through"].contains(day.availability) {
                     CrewDayIconButton(title: "Ask the crew", icon: .messageCircle) { model.open(.ask) }
@@ -195,7 +200,8 @@ struct CrewDayInvitationView: View {
                 "Get your own price. Your address stays between you, the crew and Pantopus.",
                 joins
                     ? "Join with a card. It's held right away, not charged, and only then you have a visit."
-                    : "Reserve with a card. It's held 24 to 48 hours before the visit, not charged.",
+                    : offer.holdText.map { "Reserve with a card. \($0) A hold isn't a charge." }
+                    ?? "Reserve with a card. It's held 24 to 48 hours before the visit, not charged.",
                 "Look at the photos after the work. You're charged when you say it looks good, or a day later if nothing's wrong."
             ].enumerated()), id: \.offset) { index, words in
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {

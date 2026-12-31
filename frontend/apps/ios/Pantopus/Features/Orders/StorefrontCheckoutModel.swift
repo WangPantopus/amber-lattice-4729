@@ -267,6 +267,7 @@ final class StorefrontCheckoutModel {
             giftCardId: mode == .prepaid ? bag.giftCardId : nil
         )
         body.toCar = goesToCar
+        body.originMarks = bag.originMarks
         return body
     }
 

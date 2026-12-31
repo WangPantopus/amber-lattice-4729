@@ -119,6 +119,11 @@ data class BuyerOrderDto(
     @Json(name = "pickup_timezone") val pickupTimezone: String? = null,
     /** The discount is a punch-card reward, not a coupon. */
     @Json(name = "loyalty_reward_applied") val loyaltyRewardApplied: Boolean? = null,
+    /**
+     * It ended without a pickup: what became of the card, the gift card and the reward that paid for it, as it stands now, in the words of
+     * its notice. Null otherwise, and from an older server.
+     */
+    @Json(name = "ended_text") val endedText: String? = null,
     /** The part a gift card paid; null without one. */
     @Json(name = "gift_card") val giftCard: PaidByGiftCardDto? = null,
     /** What the buyer's card paid or will pay. */

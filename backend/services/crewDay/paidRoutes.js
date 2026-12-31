@@ -89,21 +89,64 @@ async function taken() {
   });
 }
 
-/** Homes that reserved and haven't paid, claims that nobody has settled, and extra work, each charge for itself. */
+/**
+ * Homes that reserved and haven't paid, claims that nobody has settled, and extra work, each charge for itself. And every hold that stands beside those, or that nobody can say is gone:
+ * it counts until its bank has answered, whether its visit remembers it, still names it, or lost the write (./money.js, unsettledHolds).
+ */
 async function promised() {
   const waiting = rules.COMMITTED.filter((status) => status !== 'paid');
-  const homes = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id, status, price_cents, tax_cents, line_items, proposal, extra, day:crew_day_id(business_user_id)')
-    .or(`status.in.(${waiting.join(',')}),proposal->claim.not.is.null,proposal->walk_unsure.not.is.null,extra->claim.not.is.null`), 'exposure_promised');
-  return homes.flatMap((b) => {
+  const columns = 'id, crew_day_id, status, price_cents, tax_cents, line_items, proposal, extra, hold_state, invoice_id, quote_accepted_at, hold_attempts, charge_attempts, day:crew_day_id(business_user_id)';
+  const [homes, { standing, captured }, bills] = await Promise.all([clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(columns)
+    .or(`status.in.(${waiting.join(',')}),proposal->claim.not.is.null,proposal->walk_unsure.not.is.null,extra->claim.not.is.null,proposal->letting_go->lost.not.is.null,proposal->late_holds.not.is.null`), 'exposure_promised'),
+  require('./money').unsettledHolds(), require('./lostHolds').takenBills()]);
+  const known = new Set(homes.map((b) => String(b.id)));
+  const { data: rest, error } = await store.inParts([...standing.keys()].filter((id) => !known.has(id)), 100, (some) => supabaseAdmin.from('CrewDayBooking').select(columns).in('id', some));
+  if (error) throw store.unavailable('exposure_standing', error);
+  return [...homes, ...rest].flatMap((b) => {
     const of = (more) => ({ booking_id: b.id, day_id: b.crew_day_id, business_user_id: b.day?.business_user_id || null, ...more });
     const committed = waiting.includes(b.status);
     const claim = b.proposal?.claim || (b.proposal?.walk_unsure && { state: 'asking', since: b.proposal.walk_unsure.since });
     const adding = b.extra?.claim;
+    const mark = b.proposal?.letting_go;
     const open = (one, why) => ({ claim: { waits_for_bank: one.state === 'asking', since: one.since }, why: one.state === 'asking' ? 'The bank hasn\'t said yet whether it holds anything' : why });
-    return [...(committed ? [of({ key: `home:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, why: 'Reserved, not paid' })]
-      : claim ? [of({ key: `home:${b.id}`, kind: 'visit', cents: rules.basePart(b).price_cents, ...open(claim, 'Is reserving right now') })] : []),
-    ...(committed ? rules.extraHolds(b).map((hold) => of({ key: `extra:${hold.id}`, kind: 'extra', cents: hold.amount_cents, why: 'Extra work, not paid' })) : []),
-    ...(adding ? [of({ key: `extra:${b.extra.id}`, kind: 'extra', cents: b.extra.amount_cents, ...open(adding, 'Extra work is being approved right now') })] : [])];
+    const cents = rules.basePart(b).price_cents;
+    // The hold that is being let go was captured, on record: it stands among the charges, and the mark says nothing more.
+    const charged = captured.has(String(mark?.invoice_id));
+    // Work that is done and paid, on record, only the visit hasn't heard of it yet: its line is that charge. A visit still to come owes its price all the same.
+    const settled = ['done', 'payment_failed'].includes(b.status) && !mark && captured.get(String(b.invoice_id)) >= cents;
+    const home = settled ? null : committed ? { cents, why: 'Reserved, not paid' } : claim ? { cents, ...open(claim, 'Is reserving right now') }
+      : mark?.lost && !charged ? { cents: mark.cents ?? cents, why: 'Its hold was lost, and the bank hasn\'t said yet that nothing was taken' } : null;
+    // Extra work that was charged stands among the charges.
+    const extras = committed ? rules.extraHolds(b).filter((hold) => !(captured.get(String(hold.invoice_id)) >= hold.amount_cents)) : [];
+    // What stands or may stand, each once: the bank was asked for it, its bill is there before that, and it is here until its bank has said that it is gone. Besides that the hold
+    // that is being let go: its money may have been taken, and then somebody at Pantopus decides.
+    const all = [...(standing.get(String(b.id)) || [])];
+    if (mark?.invoice_id && !charged && !all.some((one) => one.invoice_id === mark.invoice_id)) all.push({ id: mark.invoice_id, invoice_id: mark.invoice_id, cents: mark.cents ?? cents });
+    // The same for each other one that the visit remembers: it leaves the list as soon as its own bank has said that nothing is left of it (./money.js, withoutEnded).
+    for (const one of b.proposal?.late_holds || []) if (one.invoice_id && !captured.has(String(one.invoice_id)) && !all.some((other) => other.invoice_id === one.invoice_id)) all.push({ id: one.invoice_id, invoice_id: one.invoice_id, cents: one.cents ?? cents });
+    // The line of something stands for one of its bill's payments, the largest. Another one on the same bill counts beside it.
+    const lineFor = (invoice) => { const [first] = all.filter((one) => one.invoice_id === invoice).sort((x, y) => y.cents - x.cents); if (first) all.splice(all.indexOf(first), 1); return first; };
+    for (const one of extras) lineFor(one.invoice_id);
+    // The visit's own line is for one of them, and only where something says so: its name on the visit, the mark that lets its hold go, or the bill's own id (money.billOf). Never its sum.
+    // What nothing says counts beside it. Too much for a moment is right here; too little never is.
+    const bill = (what, mark) => require('./money').billOf(b, what, mark);
+    const said = committed && b.hold_state === 'placed' ? [b.invoice_id, bill('charge')] : committed ? [mark?.invoice_id, b.invoice_id, bill('hold'), bill('charge')] : claim ? [] : [mark?.invoice_id];
+    // Money that was taken for one is no hold any more: a visit to come counts beside it, until somebody has decided. From the moment its bank said so, which is on record before staff are told
+    // and before the visit has it. After the work it is what the work was for, unless the visit remembers it as lost.
+    const saidSo = bills.get(String(b.id)) || new Set();
+    const asked = committed ? require('./lostHolds').remembered(b.proposal) : [];
+    const toCome = committed && !['done', 'payment_failed'].includes(b.status);
+    const taken = new Set([...asked.filter((one) => one.taken_cents || saidSo.has(one.invoice_id)).map((one) => one.invoice_id), ...(toCome ? saidSo : [])]);
+    const own = said.find((id) => id && !taken.has(id) && all.some((one) => one.invoice_id === id));
+    // A visit to come counts with what it will hold; one that is over with what may still stand.
+    if (home && own) { const line = lineFor(own); home.cents = committed ? Math.max(home.cents, line.cents) : line.cents; }
+    // Extra work that is being approved has a line of its own: only the bill that was written for this very extra, under its claim, is the same.
+    const extraBill = adding ? [adding.mark, ...(adding.marks || [])].map((one) => bill('extra', one)).find((id) => id && all.some((one) => one.invoice_id === id)) : null;
+    if (extraBill) lineFor(extraBill);
+    return [...(home ? [of({ key: `home:${b.id}`, kind: 'visit', ...home })] : []),
+      ...all.map((one) => of({ key: `late:${one.id}`, kind: 'visit', cents: one.cents, why: 'A hold beside this visit\'s own, and the bank hasn\'t said yet that it is gone' })),
+      ...extras.map((hold) => of({ key: `extra:${hold.id}`, kind: 'extra', cents: hold.amount_cents, why: 'Extra work, not paid' })),
+      ...(adding ? [of({ key: `extra:${b.extra.id}`, kind: 'extra', cents: b.extra.amount_cents, ...open(adding, 'Extra work is being approved right now') })] : [])];
   });
 }
 
@@ -148,7 +191,7 @@ async function standing(now = Date.now()) {
   const closed = !config.on || config.missing.length > 0 || product.missing.length > 0;
   const room = commitment.ceiling(config);
   const full = !config.on || config.missing.length || outstanding < room ? null : `${outstanding > room ? 'More is at risk than there is room for' : 'At risk is all there is room for'}, ${rules.formatReceipt(room)}.`;
-  const three = config.on ? gates.all({ config, stopped, alarm, product, full }) : [];
+  const three = config.on ? gates.all({ config, stopped, alarm, product, full, untold: require('./lostHolds').reason(await require('./lostHolds').unsettled(now)) }) : [];
   return { config, counted, charges, losses, lost_cents: total('lost_cents'), recovered_cents: total('recovered_cents'), history, found, stopped, woken: alarm.ok, product, gates: three, reviews: seen, outstanding_cents: outstanding, loss_cents: lossCents, ceiling_cents: room,
     state: closed ? 'closed' : three.some((gate) => !gate.open) ? 'paused' : 'open',
     reasons: config.on ? three.flatMap((gate) => gate.reasons) : ['The founder hasn\'t opened paid routes.', ...config.missing.map((what) => `Missing: ${what}.`), ...stopped.map((one) => one.text)] };

@@ -16,7 +16,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const rules = require('./rules');
-const { agreedMinutes, toldAt } = require('./dayTime');
+const { agreedMinutes, ownMinutes, toldAt } = require('./dayTime');
 const store = require('./store');
 const bookings = require('./bookings');
 const cards = require('./cards');
@@ -54,19 +54,19 @@ const beingAsked = () => new CrewDayError(409, 'CHANGED', 'The card for this is 
  * must also end before the crew's next other job.
  */
 async function spareMinutes(booking, day, minutes, now = Date.now()) {
-  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('id, status, service_date, window_end, started_at, missed_at, hold_state, extra')
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('id, status, service_date, window_end, started_at, missed_at, hold_state, extra, option_id')
     .eq('crew_day_id', day.id).eq('service_date', booking.service_date).in('status', ON_ROUTE).is('missed_at', null);
   if (error) throw store.unavailable('extra_route', error);
   const others = data.filter((b) => b.id !== booking.id && b.hold_state !== 'failed');
-  const each = day.minutes_per_home || 0;
   // Extra work a household agreed to before is part of what its home takes.
-  const left = (b) => Math.max(0, each + (each ? agreedMinutes(b) : 0) - (b.started_at ? (now - Date.parse(b.started_at)) / MINUTE : 0));
+  const left = (b) => Math.max(0, (day.minutes_per_home ? ownMinutes(b, day) + agreedMinutes(b) : 0) - (b.started_at ? (now - Date.parse(b.started_at)) / MINUTE : 0));
   const at = DateTime.fromMillis(now, { zone: day.timezone });
   const opens = rules.localInstant(booking.service_date, booking.window_start, day.timezone);
   // On its way there, the crew begins when it told this home it comes.
   const told = toldAt(booking) && DateTime.fromISO(toldAt(booking), { zone: day.timezone });
   const start = told ? DateTime.max(at, told) : booking.started_at || at > opens ? at : opens;
-  const end = [booking, ...others].map((b) => rules.localInstant(booking.service_date, b.window_end, day.timezone)).reduce((a, b) => DateTime.max(a, b));
+  // A home's hours say when the crew comes. The work may go on until the day's own end, also when every home agreed to an earlier arrival.
+  const end = [booking, ...others, ...(booking.service_date === day.service_date ? [day] : [])].map((b) => rules.localInstant(booking.service_date, b.window_end, day.timezone)).reduce((a, b) => DateTime.max(a, b));
   const here = left(booking) + minutes;
   if (start >= end) return -here;
   const busy = booking.service_date === day.service_date ? day.busy || [] : [];
@@ -159,7 +159,7 @@ async function propose(bookingId, userId, body = {}) {
   const found = foundFrom(booking, body);
   const amount = Number(body.amount_cents);
   if (!Number.isInteger(amount) || amount < 100 || booking.price_cents + amount > 1000000) throw invalid('Set a price from $1.', 'amount_cents');
-  if (booking.hold_state !== 'placed') throw new CrewDayError(409, 'EXTRA_TOO_EARLY', "Extra work can be proposed once this home's card is holding its total, from two days before the visit.");
+  if (booking.hold_state !== 'placed') throw new CrewDayError(409, 'EXTRA_TOO_EARLY', `Extra work can be proposed once this home's card is holding its total, from ${rules.holdHours(day)} hours before the visit.`);
   await paidRoutes.mustBeOpen('crew', { cents: amount, about: { day, booking } });
   pilot.mustAllowExtras(day);
   mustBeCovered(day, booking);
@@ -249,7 +249,8 @@ async function answer(bookingId, who, body = {}) {
   const tax = rules.taxInside(extra.total_cents, day.tax_rate_bp);
   const updated = await money.holdExtra(mine, day, {
     card, guard: (q) => claims.stands('extra', mark)(sameOpen(extra.id)(q)),
-    hold: { id: extra.id, label: extra.description, amount_cents: extra.amount_cents, tax_cents: tax - booking.tax_cents },
+    // `on`: the card it is held on, only to be named. Another card for the visit later leaves this hold where it is.
+    hold: { id: extra.id, label: extra.description, amount_cents: extra.amount_cents, tax_cents: tax - booking.tax_cents, on: { payment_method_id: (card || booking).payment_method_id, card_brand: (card || booking).card_brand, card_last4: (card || booking).card_last4 } },
     fields: { price_cents: extra.total_cents, tax_cents: tax, extra: { ...plain, status: 'approved', answered_at: nowIso() },
       line_items: [...booking.line_items, { kind: 'extra', id: extra.id, label: extra.description, price_cents: extra.amount_cents }],
       consent_text: cards.extraConsent(booking, extra, card), consent_at: nowIso() },

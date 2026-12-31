@@ -67,6 +67,7 @@ struct BusinessOrdersView: View {
         .onChange(of: missedHasLeft) { _, hasLeft in
             if hasLeft { missed = nil }
         }
+        .onChange(of: viewModel.state) { _, state in if state != .loaded { (sheet, missed) = (nil, nil) } }
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("businessOrders")
     }
@@ -181,12 +182,12 @@ struct BusinessOrdersView: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { queueHeight = $0 }
             .refreshable { await viewModel.refresh() }
-            .task(id: viewModel.focused.map { "\($0)-\(viewModel.tab)" }) {
+            .task(id: viewModel.focusedAt) {
                 guard let focused = viewModel.focused, viewModel.orders(viewModel.tab).contains(where: { $0.id == focused }) else { return }
-                try? await Task.sleep(for: .milliseconds(150))
-                withAnimation(.easeInOut(duration: 0.25)) { scroller.scrollTo(focused, anchor: .top) }
-                // Lit for a moment, so the eye finds it.
-                try? await Task.sleep(for: .seconds(4))
+                // Stopped where it moved or another list opened: that one goes to it, and it isn't forgotten before.
+                guard await (try? Task.sleep(for: .milliseconds(150))) != nil else { return }
+                withAnimation(.easeInOut(duration: 0.25)) { scroller.scrollTo(focused, anchor: .top) } // then lit for a moment
+                guard await (try? Task.sleep(for: .seconds(4))) != nil else { return }
                 viewModel.focusShown()
             }
         }

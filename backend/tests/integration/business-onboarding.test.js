@@ -332,25 +332,25 @@ describe('SCENARIO 1: Full business creation → setup → publish flow', () => 
     seedTable('BusinessCatalogItem', []);
   });
 
-  test('initial completeness is low — only name exists (10 points)', async () => {
+  test('a new business with only a name starts at 5 points', async () => {
     const score = await calculateProfileCompleteness(BIZ_ID);
-    expect(score).toBe(10);
+    expect(score).toBe(5);
   });
 
   test('completeness increases progressively as profile fields are added', async () => {
     const profiles = getTable('BusinessProfile');
 
-    // Add description (>= 50 chars): +15 → 25
+    // Description of at least 50 characters adds 15 points.
     profiles[0].description = 'A wonderful business that provides top-notch services to the community and beyond.';
     let score = await calculateProfileCompleteness(BIZ_ID);
-    expect(score).toBe(25);
+    expect(score).toBe(20);
 
-    // Add logo: +10 → 35
+    // A logo adds 9 points.
     profiles[0].logo_file_id = 'logo-file-123';
     score = await calculateProfileCompleteness(BIZ_ID);
-    expect(score).toBe(35);
+    expect(score).toBe(29);
 
-    // Add location with coordinates: +15 → 50
+    // A location with coordinates adds 15 points.
     seedTable('BusinessLocation', [{
       id: 'loc-1',
       business_user_id: BIZ_ID,
@@ -358,17 +358,17 @@ describe('SCENARIO 1: Full business creation → setup → publish flow', () => 
       location: { type: 'Point', coordinates: [-73.9857, 40.7484] },
     }]);
     score = await calculateProfileCompleteness(BIZ_ID);
-    expect(score).toBe(50);
+    expect(score).toBe(44);
 
-    // Add categories: +5 → 55
+    // Categories add 5 points.
     profiles[0].categories = ['home_services', 'plumbing'];
     score = await calculateProfileCompleteness(BIZ_ID);
-    expect(score).toBe(55);
+    expect(score).toBe(49);
 
-    // Add public contact: +10 → 65
+    // A public contact adds 10 points.
     profiles[0].public_phone = '555-1234';
     score = await calculateProfileCompleteness(BIZ_ID);
-    expect(score).toBe(65);
+    expect(score).toBe(59);
   });
 
   test('publish fails when required fields are missing', async () => {
@@ -408,13 +408,13 @@ describe('SCENARIO 1: Full business creation → setup → publish flow', () => 
 
   test('calculateAndStoreCompleteness persists the score to the DB', async () => {
     const score = await calculateAndStoreCompleteness(BIZ_ID);
-    expect(score).toBe(10);
+    expect(score).toBe(5);
 
     const profiles = getTable('BusinessProfile');
-    expect(profiles[0].profile_completeness).toBe(10);
+    expect(profiles[0].profile_completeness).toBe(5);
   });
 
-  test('fully populated profile reaches 100% completeness', async () => {
+  test('self-attestation takes a fully populated profile from 95 to 100 points', async () => {
     const profiles = getTable('BusinessProfile');
     profiles[0].description = 'A wonderful business that provides top-notch services to the community and beyond.';
     profiles[0].logo_file_id = 'logo-123';
@@ -445,8 +445,10 @@ describe('SCENARIO 1: Full business creation → setup → publish flow', () => 
       status: 'active',
     }]);
 
-    const score = await calculateProfileCompleteness(BIZ_ID);
-    expect(score).toBe(100);
+    expect(await calculateProfileCompleteness(BIZ_ID)).toBe(95);
+    const result = await selfAttest(BIZ_ID, 'Test Business LLC');
+    expect(result.verification_status).toBe('self_attested');
+    expect(await calculateProfileCompleteness(BIZ_ID)).toBe(100);
   });
 });
 

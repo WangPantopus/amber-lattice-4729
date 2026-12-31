@@ -62,6 +62,8 @@ extension OrderBookShopView {
 
     /// A tap on a result: beside the others, else a page of its own, as on every iPhone.
     func show(business: String, from row: String) {
+        // Found here: its page views, and an order from it, say Search, as on Android and the web.
+        BusinessPageOpenSource.mark(.search, businessKey: business)
         if holdsBoth {
             opened = OrderBookShopOpened(row: row, business: business)
         } else {
