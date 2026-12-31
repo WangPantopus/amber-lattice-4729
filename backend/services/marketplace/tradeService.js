@@ -15,6 +15,7 @@ const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const notificationService = require('../notificationService');
+const badgeService = require('../badgeService');
 const { assertListingInteractionAllowed } = require('./listingBlocks');
 const { loadTaskPersonName, hydrateListingCreatorIdentities, serializeTaskPerson } = require('../../utils/listingCreatorIdentity');
 
@@ -93,21 +94,39 @@ async function move(trade, actorId, what) {
     throw new Error(`Failed to ${what.replace('_', ' ')} trade: ${error.message}`);
   }
   if (done.error) throw (REFUSED[done.error] || REFUSED.CHANGED)();
+  if (SWAP_STEPS.includes(what) && !(done.trade.status === 'accepted' && oneWordAt(done.trade))) await dropQuestion(done.trade);
   // Trades from before this one that were still open for the same items ended with it.
+  for (const one of done.closed) await dropQuestion(one);
   for (const one of done.closed) for (const userId of [one.proposer_id, one.target_user_id]) if (userId !== actorId) await tellOver(one, userId);
   return { trade: done.trade, title: done.title, again: Boolean(done.again) };
 }
 
-/** One notice about a trade. `body` gets the item it is for and the name of `by` as `userId` may read it. Never throws, and nobody waits for it but where an order matters. */
+/** One notice about a trade. `body` gets the item it is for and the name of `by` as `userId` may read it. Never throws, and nobody waits for it but where an order matters. Answers its row. */
 async function tell(trade, userId, type, title, body, { by = null, item = trade.title } = {}) {
   try {
     const [about, name] = await Promise.all([
       item || supabaseAdmin.from('Listing').select('title').eq('id', trade.target_listing_id).maybeSingle().then(({ data }) => data?.title), by ? loadTaskPersonName(by, 'Someone', userId) : null]);
-    await notificationService.createNotification({
+    return await notificationService.createNotification({
       userId, type, title, body: body(about || 'an item', name), link: `/listing/${trade.target_listing_id}`, metadata: { tradeId: trade.id, listingId: trade.target_listing_id },
     });
   } catch (err) {
     logger.warn('trade.notification_error', { error: err.message, tradeId: trade.id, title });
+    return null;
+  }
+}
+
+const QUESTION = 'Did you two swap?';
+const SWAP_STEPS = ['swapped', 'not_yet', 'take_back', 'settle'];
+/** The question leaves the list of whoever was asked, once it was answered or taken back, or the trade is over. `id`: only that one. Never throws. */
+async function dropQuestion(trade, id = null) {
+  try {
+    let drop = supabaseAdmin.from('Notification').delete().in('user_id', [trade.proposer_id, trade.target_user_id]).eq('type', 'listing_trade_accepted').eq('title', QUESTION).eq('metadata->>tradeId', trade.id);
+    if (id) drop = drop.eq('id', id);
+    const { data, error } = await drop.select('user_id');
+    if (error) throw new Error(error.message);
+    for (const userId of new Set((data || []).map((one) => one.user_id))) badgeService.emitBadgeUpdate(userId);
+  } catch (err) {
+    logger.warn('trade.question_not_dropped', { error: err.message, tradeId: trade.id });
   }
 }
 
@@ -116,18 +135,23 @@ const tellOver = (trade, userId) => tell(trade, userId, 'listing_trade_declined'
 
 /** The other side of a trade that was called off hears it. An item of it may be a third person's by now: what they do with it is news to both sides, without their name. */
 async function tellCalledOff(trade, byUserId, sold = null) {
+  await dropQuestion(trade);
   if (![trade.proposer_id, trade.target_user_id].includes(byUserId)) return void await Promise.all([trade.proposer_id, trade.target_user_id].map((userId) => tellOver(trade, userId)));
   await tell(trade, otherOf(trade, byUserId), 'listing_trade_declined', 'Trade called off', (item, name) => (sold
     ? `${name} marked ${sold} as sold, so your trade has ended. If you did swap, mark your own item as sold too.` : `${name} called off your trade for ${item}.`), { by: byUserId });
 }
 
-/** The other one is asked whether they two swapped: when the first one says so, and as a reminder. */
-const askSwapped = (trade, title) => {
+/** The other one is asked whether they two swapped: when the first one says so, and as a reminder. It takes the place of an earlier one. */
+const askSwapped = async (trade, title) => {
   const by = trade.owner_swapped_at ? trade.target_user_id : trade.proposer_id;
   const days = Math.max(1, Math.ceil((Date.parse(swapEndsAt(trade)) - Date.now()) / DAY));
   const within = days * DAY >= NEVER_ANSWERS.endsAfter ? `within ${days} days` : `within the next ${days === 1 ? 'day' : `${days} days`}`;
-  return tell(trade, otherOf(trade, by), 'listing_trade_accepted', 'Did you two swap?',
+  await dropQuestion(trade);
+  const asked = await tell(trade, otherOf(trade, by), 'listing_trade_accepted', QUESTION,
     (item, name) => `${name} says you swapped for ${item}. Say yes or not yet. Without an answer ${within} it counts as swapped, and everything in it is marked sold.`, { by, item: title });
+  // Answered, taken back or over while this one was on its way: then it asks nothing any more.
+  const { data: now, error } = await supabaseAdmin.from('ListingTrade').select('status, owner_swapped_at, proposer_swapped_at').eq('id', trade.id).maybeSingle();
+  if (asked && !error && !(now?.status === 'accepted' && Date.parse(oneWordAt(now)) === Date.parse(oneWordAt(trade)))) await dropQuestion(trade, asked.id);
 };
 
 // ─── What the two of them see ────────────────────────────────
