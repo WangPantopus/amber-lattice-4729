@@ -101,9 +101,11 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         public let provider: String
         public let externalOrderId: String?
         public let error: String?
+        /// The order ended, and somebody has to cancel it in the register too.
+        public let todo: String?
 
         private enum CodingKeys: String, CodingKey {
-            case provider, error
+            case provider, error, todo
             case externalOrderId = "external_order_id"
         }
     }
