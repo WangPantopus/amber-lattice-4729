@@ -159,8 +159,6 @@ enum StorefrontWayIn {
     static let reorder = "reorder"
     /// Pantopus suggested it.
     static let suggested = StorefrontLink.suggested
-    /// Named beside something sold out at another shop. The server counts it as found there only with its own mark.
-    static let elsewhere = StorefrontLink.elsewhere
 
     static func from(_ source: BusinessPageSource?) -> String {
         switch source {

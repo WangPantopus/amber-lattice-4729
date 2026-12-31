@@ -89,8 +89,6 @@ open class StorefrontOrdersRepository
             body: OrderPreviewRequest,
         ): NetworkResult<OrderPreviewDto> = safeApiCall { api.preview(businessId, body) }
 
-        /** [fresh]: a window was just refused, so no copy kept on the way will do. */
-
         /** One thing like [itemId] at one other shop near [locationId] of [businessId]; none where nothing fits. */
         open suspend fun itemElsewhere(
             businessId: String,
@@ -98,6 +96,7 @@ open class StorefrontOrdersRepository
             locationId: String?,
         ): NetworkResult<ItemElsewhereResponse> = safeApiCall { api.itemElsewhere(businessId, itemId, locationId) }
 
+        /** [fresh]: a window was just refused, so no copy kept on the way will do. */
         open suspend fun pickupSlots(
             businessId: String,
             fresh: Boolean = false,

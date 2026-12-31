@@ -221,8 +221,6 @@ interface StorefrontOrdersApi {
         @Body body: MakeOrderableRequest,
     ): MakeOrderableResponse
 
-    /** `orders.manage` or `catalog.edit`. */
-
     /** Something like a thing that can't be ordered now, at one other shop near it (`backend/routes/businessItemSearch.js`). */
     @GET("api/businesses/{businessId}/items/{itemId}/elsewhere")
     suspend fun itemElsewhere(
@@ -231,6 +229,7 @@ interface StorefrontOrdersApi {
         @Query("location_id") locationId: String? = null,
     ): ItemElsewhereResponse
 
+    /** `orders.manage` or `catalog.edit`. */
     @GET("api/businesses/{businessId}/commerce-settings")
     suspend fun settings(
         @Path("businessId") businessId: String,

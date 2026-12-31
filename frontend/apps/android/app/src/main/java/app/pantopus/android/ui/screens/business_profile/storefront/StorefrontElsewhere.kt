@@ -40,7 +40,7 @@ private const val NEAREST_SAID_MILES = 0.1
 /**
  * Below what happened to the thing, never in its place (web: components/storefront/Elsewhere.tsx): the person chooses, and
  * there it is a bag of its own, at that shop's prices; nothing goes along. It draws nothing until there is one, so the
- * sheet never waits for it. Only on a shop's own page, and not for the shop's own team.
+ * sheet never waits for it. Only on a shop's own page.
  */
 @Composable
 internal fun StorefrontElsewhere(
@@ -49,7 +49,6 @@ internal fun StorefrontElsewhere(
     onClose: () -> Unit,
 ) {
     val shop = shopOnThisPage() ?: return
-    if (shop.isTeam) return
     val lookup: StorefrontElsewhereViewModel = hiltViewModel(key = "elsewhere-${item.id}")
     val found by lookup.hit.collectAsStateWithLifecycle()
     LaunchedEffect(lookup) {

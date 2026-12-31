@@ -64,7 +64,7 @@ final class StorefrontPresenter {
             line,
             businessId: page.businessId,
             businessName: page.header.displayName,
-            wayIn: isSuggested ? StorefrontWayIn.suggested : isElsewhere ? StorefrontWayIn.elsewhere : viewModel.storefrontWayIn
+            wayIn: isSuggested ? StorefrontWayIn.suggested : isElsewhere ? StorefrontLink.elsewhere : viewModel.storefrontWayIn
         )
         if isFirst, let place = suggestedPlace, let menu = menu ?? page.storefront,
            menu.item(line.itemId)?.soldAt?.contains(place) ?? true {

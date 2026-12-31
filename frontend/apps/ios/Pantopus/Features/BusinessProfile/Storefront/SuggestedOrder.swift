@@ -115,7 +115,7 @@ extension StorefrontPresenter {
     private func wayIn(_ link: StorefrontLink?, _ viewModel: BusinessProfileViewModel) -> String {
         guard let link else { return StorefrontWayIn.reorder }
         if isSuggested { return StorefrontWayIn.suggested }
-        if isElsewhere { return StorefrontWayIn.elsewhere }
+        if isElsewhere { return StorefrontLink.elsewhere }
         return link.source.map(StorefrontWayIn.from) ?? viewModel.storefrontWayIn
     }
 

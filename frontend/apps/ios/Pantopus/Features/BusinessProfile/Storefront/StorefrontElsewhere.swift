@@ -89,7 +89,7 @@ struct StorefrontElsewhere: View {
     private static func path(_ found: BusinessItemSearchResponse.Item) -> String? {
         guard let username = found.business.username,
               let name = username.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return nil }
-        return "/b/\(name)?item=\(found.match.id)&order=1&source=\(StorefrontWayIn.elsewhere)"
+        return "/b/\(name)?item=\(found.match.id)&order=1&source=\(StorefrontLink.elsewhere)"
     }
 
     private func read() async {

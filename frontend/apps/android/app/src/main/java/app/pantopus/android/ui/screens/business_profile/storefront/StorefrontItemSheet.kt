@@ -148,8 +148,10 @@ internal fun StorefrontItemSheet(
                 item.onlyAt?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
                 item.batch?.let { BatchWords(it, size = 14.sp, modifier = Modifier.testTag("storefront.itemSheet.batch")) }
                 if (soldOut) {
-                    watch()
-                    SoldOutHere(onDismiss, elsewhere)
+                    SoldOutHere(onDismiss) {
+                        elsewhere()
+                        watch()
+                    }
                     return@Column
                 }
                 groups()
@@ -234,7 +236,7 @@ private fun isOnItsPage(
 
 private fun StorefrontItem.isSoldOutHere(onItsPage: Boolean): Boolean = onItsPage && !inStock
 
-/** What is left to do where an item can't be ordered: [next], then the way to the rest of the shop. */
+/** Where an item can't be ordered: that it is sold out, [next], then the way to the rest of the shop. */
 @Composable
 private fun SoldOutHere(
     onDismiss: () -> Unit,

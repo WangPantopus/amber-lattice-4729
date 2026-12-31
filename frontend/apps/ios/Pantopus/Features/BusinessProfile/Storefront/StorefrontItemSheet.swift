@@ -360,7 +360,7 @@ extension StorefrontItemSheet {
     /// What can be done about what has gone: the same thing at another shop, and the watch.
     private var nextSteps: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
-            if let shop, before == nil, !shop.isTeam {
+            if let shop, before == nil {
                 StorefrontElsewhere(item: item, shop: shop, onOpen: leave)
             }
             watch
