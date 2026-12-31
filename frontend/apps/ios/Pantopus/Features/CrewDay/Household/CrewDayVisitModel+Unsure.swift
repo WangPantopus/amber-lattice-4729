@@ -79,7 +79,7 @@ extension CrewDayVisitModel {
     /// the first tap's, which is over with that.
     func bank(_ key: String) -> CrewDayCardFlow.Bank {
         { visit, open in
-            let endpoint = CrewDayEndpoints.cardCheck(visit: self.id)
+            let endpoint = CrewDayEndpoints.cardCheck(visit: self.id, shown: visit.yes?.card?.shown)
             let check = try self.noted(key, endpoint, isApproval: true, after: self.noted?.id, of: visit)
             guard let mark = self.noted else { throw CrewDayNotStarted() }
             CrewDayUnsure.atBank.insert(mark.id)
@@ -104,7 +104,7 @@ extension CrewDayVisitModel {
         }
         if stands { return check }
         guard card.bankSaidYes else { throw CrewDayNotStarted.overtaken }
-        return try noted(mark.key, CrewDayEndpoints.cardCheck(visit: id), isApproval: true)
+        return try noted(mark.key, CrewDayEndpoints.cardCheck(visit: id, shown: visit.yes?.card?.shown), isApproval: true)
     }
 
     /// Nothing is left to wait for: this tap's note goes, here and on the device. Any other one stays.
@@ -241,7 +241,8 @@ extension CrewDayVisitModel {
         }
         await checking {
             let endpoint = mark.isNumbered ? CrewDayEndpoints.settle(visit: id, number: mark.id)
-                : mark.isApproval ? CrewDayEndpoints.cardCheck(visit: id) : CrewDayEndpoints.read(visit: id)
+                : mark.isAbout(visit) ? CrewDayEndpoints.cardCheck(visit: id, shown: visit?.yes?.card?.shown)
+                : CrewDayEndpoints.read(visit: id)
             do {
                 let answer: CrewDayVisitAnswer = try await APIClient.shared.request(endpoint)
                 if mark.isUnreadable {
@@ -270,7 +271,8 @@ extension CrewDayVisitModel {
 
     private func checkApproval(_ older: CrewDayUnsure) async {
         do {
-            let check = try noted(older.key, CrewDayEndpoints.cardCheck(visit: id), isApproval: true, after: older.id)
+            let endpoint = CrewDayEndpoints.cardCheck(visit: id, shown: visit?.yes?.card?.shown)
+            let check = try noted(older.key, endpoint, isApproval: true, after: older.id)
             let answer: CrewDayVisitAnswer = try await APIClient.shared.request(check)
             guard let mark = noted else { return }
             pending = mark
@@ -293,6 +295,9 @@ extension CrewDayVisitModel {
         let attempt = answer.attempt.flatMap { !mark.isNumbered || $0.isOf(mark.id) ? $0 : nil }
         if let attempt, attempt.known {
             if attempt.again { answered(mark) } else { isOver(mark, attempt) }
+        } else if mark.isApproval, !mark.isNumbered, !mark.isAbout(answer.booking) {
+            // The bank's word was about another card or hold: nothing of it is left to ask.
+            answered(mark)
         }
         show(answer.booking)
         if unsure == nil {

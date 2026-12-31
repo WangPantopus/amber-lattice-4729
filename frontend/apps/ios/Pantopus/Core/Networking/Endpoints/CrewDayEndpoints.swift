@@ -163,8 +163,9 @@ enum CrewDayEndpoints {
     }
 
     /// `POST /visits/:id/card-check`: what Stripe says after the bank's approval. Route `backend/routes/crewDays.js:95`.
-    static func cardCheck(visit id: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(visit(id))/card-check", body: [String: String](), timeout: 45)
+    /// `shown` is the server's code of the card and the hold this is about: another one by then, and nothing is taken for it.
+    static func cardCheck(visit id: String, shown: String? = nil) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/card-check", body: shown.map { ["shown": $0] } ?? [:], timeout: 45)
     }
 
     /// `POST /visits/:id/leave`. Route `backend/routes/crewDays.js:96`.

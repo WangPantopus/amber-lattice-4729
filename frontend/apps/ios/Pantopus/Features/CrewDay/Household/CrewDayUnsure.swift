@@ -44,20 +44,21 @@ struct CrewDayUnsure: Codable, Equatable {
         (self.key, self.isApproval, account) = (key, isApproval, Self.me)
         let tap = isApproval ? "card-check" : Self.taps[key]
         isNumbered = tap.map { visit?.tries?.contains($0) == true } ?? false
-        card = isApproval ? visit.map(Self.print) : nil
+        card = isApproval ? visit.flatMap(Self.print) : nil
     }
 
-    /// The server's own code for what a new card would mean is another one after every card, sum and hold.
-    private static func print(_ visit: CrewDayVisitDTO) -> String {
-        let parts = [
-            visit.agreement?.cardText ?? "", "\(visit.pay?.totalCents ?? visit.agreement?.totalCents ?? 0)", visit.yes?.card?.shown ?? ""
-        ]
+    /// The server's own code for what a new card would mean is another one after every card, sum and hold. Without that code
+    /// nobody can say that it is still the same card: nil, which equals nothing.
+    private static func print(_ visit: CrewDayVisitDTO) -> String? {
+        guard let shown = visit.yes?.card?.shown, !shown.isEmpty else { return nil }
+        let parts = [visit.agreement?.cardText ?? "", "\(visit.pay?.totalCents ?? visit.agreement?.totalCents ?? 0)", shown]
         return SHA256.hash(data: Data(parts.joined(separator: "|").utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 
     /// The visit still has the card and the hold that the bank's page was opened for. Else its word is about another one.
     func isAbout(_ visit: CrewDayVisitDTO?) -> Bool {
-        card != nil && card == visit.map(Self.print)
+        guard let card, let now = visit.flatMap(Self.print) else { return false }
+        return card == now
     }
 
     private init(id: UUID?, key: String, account: String, isNumbered: Bool, isApproval: Bool) {
