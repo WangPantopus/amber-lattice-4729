@@ -113,7 +113,7 @@ function last(booking, side, { seesMoney = true } = {}) {
   const status = lapsed ? 'expired' : extra.status;
   if (!ENDS.includes(status)) return null;
   return { id: extra.id, status, description: extra.description, amount_cents: seesMoney ? extra.amount_cents : null, minutes: extra.minutes ?? null, ended_at: lapsed ? rules.extraExpiresAt(extra) : extra.answered_at || null,
-    text: `${extra.description}: ${status === 'approved' && !seesMoney ? 'They approved it.' : LAST[side][status](m(extra.amount_cents))}` };
+    text: `${rules.inLine(extra.description)}: ${status === 'approved' && !seesMoney ? 'They approved it.' : LAST[side][status](m(extra.amount_cents))}` };
 }
 
 /** What a worker told whoever sets prices. The crew's alone. */

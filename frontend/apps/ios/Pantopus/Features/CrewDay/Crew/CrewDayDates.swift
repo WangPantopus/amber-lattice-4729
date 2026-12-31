@@ -139,7 +139,6 @@ struct CrewDayTimeBox: View {
                 .datePickerStyle(.compact)
                 .tint(Theme.Color.business)
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                .accessibilityLabel(label)
         }
     }
 }

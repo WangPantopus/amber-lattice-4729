@@ -12,6 +12,9 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -24,6 +27,26 @@ data class CrewDayReportPhoto(
     val takenAt: Long,
     val path: String? = null,
 )
+
+/** The end of a day as the server said it; without its word that of the day of [then], where this phone is. */
+internal fun dayEnd(
+    until: String?,
+    then: Long,
+): Instant {
+    until?.let { runCatching { Instant.parse(it) }.getOrNull() }?.let { return it }
+    val zone = ZoneId.systemDefault()
+    return ZonedDateTime.ofInstant(Instant.ofEpochMilli(then), zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant()
+}
+
+/** The midnight after [date] where the street is; null where the page names no date. */
+internal fun midnightAfter(
+    date: String?,
+    timezone: String?,
+): String? {
+    val day = date ?: return null
+    val zone = timezone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
+    return runCatching { LocalDate.parse(day).plusDays(1).atStartOfDay(zone).toInstant().toString() }.getOrNull()
+}
 
 /**
  * One home's report of finished work, as it is on this phone. [label] is the crew's own name for the home ("Home A"): the
@@ -49,16 +72,40 @@ data class CrewDayReport(
     val begunAt: Long = 0,
     /** Photos a report went out with whose answer never came: it may have arrived, and the first one stands. */
     val posted: List<String> = emptyList(),
+    /** The whole of it was sent at least once, also without photos: where no answer came, it may have arrived. */
+    val tried: Boolean = false,
+    /** When its day ends, by the server; null where that wasn't said. */
+    val until: String? = null,
+    /** [agreed] is in the app's own words for Pantopus's keys: nothing in it was copied from anybody. */
+    val byCodes: Boolean = false,
+    /** What was copied from the agreement is gone: its lines have a number, and the ticks are still the worker's. */
+    val bare: Boolean = false,
 ) {
     val isEmpty: Boolean get() = photos.isEmpty() && ticked.isEmpty() && note.isBlank()
+
+    fun end(): Instant = dayEnd(until, begunAt)
+
+    /** Once its day is over only the worker's own stays: photos, note and ticks. */
+    fun asOf(now: Instant): CrewDayReport = if (now.isBefore(end())) this else stripped()
+
+    /** Without anything copied from the agreement: the crew's words, the names of options and extras. */
+    fun stripped(): CrewDayReport {
+        if (bare) return this
+        if (byCodes) return copy(details = null, bare = true)
+        val lines = agreed.indices.map { "Agreed work ${it + 1}" }
+        return copy(details = null, agreed = lines, ticked = lines.filterIndexed { at, _ -> agreed[at] in ticked }, bare = true)
+    }
 
     /** What the household reads: what was done, then the note. */
     val summary: String
         get() =
-            listOf(
-                done(),
-                note.trim(),
-            ).filter(String::isNotEmpty).joinToString(" ").ifEmpty { "The agreed work is done." }.take(LONGEST)
+            listOf(done(), note.trim())
+                .filter(String::isNotEmpty)
+                .joinToString(" ")
+                // The worker's note may have taken all the room there was: it goes before what the app says.
+                .let { if (it.length > LONGEST) note.trim() else it }
+                .ifEmpty { ALL_DONE }
+                .take(LONGEST)
 
     /** When the last photo was taken, on this phone's clock. */
     val capturedAt: String? get() = photos.maxOfOrNull { it.takenAt }?.let { Instant.ofEpochMilli(it).toString() }
@@ -66,8 +113,21 @@ data class CrewDayReport(
     /** How long the note may be beside what was ticked. */
     val noteRoom: Int get() = LONGEST - done().let { if (it.isEmpty()) 0 else it.length + 1 }
 
-    /** Long terms of a private quote aren't said twice: the household has them on the same page. */
+    /** The same report, sent before with the copied words and now without them. */
+    fun isWhat(stored: String?): Boolean = stored == null || stored == summary || (bare && stored.endsWith(note.trim()))
+
+    /**
+     * Long terms of a private quote aren't said twice: the household has them on the same page. Without the copied words the
+     * household reads one sentence, never a number: a report goes out only once every line is ticked.
+     */
     private fun done(): String =
+        if (bare && !byCodes) {
+            ALL_DONE.takeIf { agreed.isNotEmpty() && ticked.containsAll(agreed) }.orEmpty()
+        } else {
+            named()
+        }
+
+    private fun named(): String =
         ticked
             .joinToString(" ") { it.trim().trimEnd('.') + "." }
             .takeIf { it.length in 1..LONGEST_DONE }
@@ -80,6 +140,8 @@ data class CrewDayReport(
         /** Finished here, and not known to have arrived. */
         const val WAITING = "waiting"
         const val REFUSED = "refused"
+
+        private const val ALL_DONE = "The agreed work is done."
 
         /** The server's limit for a summary. */
         private const val LONGEST = 500

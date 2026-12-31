@@ -21,6 +21,8 @@ import Observation
 @Observable
 public final class BusinessCatalogViewModel {
     public private(set) var mutationError: String?
+    /// The item's count as it is now, where a save was refused because it had moved.
+    private(set) var countNow: CatalogCountNow?
     /// Render state.
     public private(set) var state: BusinessCatalogState = .loading
 
@@ -35,12 +37,14 @@ public final class BusinessCatalogViewModel {
     private(set) var importTemplates: CatalogTemplatesResponse?
     /// People can order from the business now; false for someone who may not see its settings.
     private(set) var takesOrders = false
+    /// Card orders are accepted right away, but none with an old count.
+    private(set) var acceptsByItself = false
     /// The business's public page; nil while it isn't published, or for someone who may not see it here.
     private(set) var pageURL: String?
     /// The ordering settings were read, so `pageURL` says what is so.
     private(set) var knowsPage = false
     /// Items whose stock is being changed.
-    private(set) var changingStock: Set<String> = []
+    var changingStock: Set<String> = []
     /// One client key per intended create, reused while the same item or
     /// category is retried, so a lost reply can't add it twice.
     private var pendingItemCreate: (body: BusinessCatalogItemRequest, id: String)?
@@ -80,6 +84,7 @@ public final class BusinessCatalogViewModel {
         await fetch()
         let settings = await commerce?.settings
         takesOrders = settings?.orderingEnabled == true
+        acceptsByItself = settings.map { $0.autoAcceptPrepaid && $0.prepaidEnabled } == true
         (pageURL, knowsPage) = (settings?.pageURL, settings != nil)
         importTemplates = await templates ?? importTemplates
         if let read = await locations?.locations.filter({ $0.locationType != "mailing_only" }) {
@@ -174,15 +179,21 @@ public final class BusinessCatalogViewModel {
             toast = ToastMessage(text: draft.validationError ?? "Check the item details.", kind: .error)
             return false
         }
+        countNow = nil
         return await mutate(successText: "Item saved") {
-            _ = try await self.client.request(
-                BusinessCatalogEndpoints.updateItem(
-                    businessId: self.businessId,
-                    itemId: id,
-                    body: draft.asRequest()
-                ),
-                as: BusinessCatalogItemEnvelope.self
-            )
+            do {
+                _ = try await self.client.request(
+                    BusinessCatalogEndpoints.updateItem(
+                        businessId: self.businessId,
+                        itemId: id,
+                        body: draft.asRequest()
+                    ),
+                    as: BusinessCatalogItemEnvelope.self
+                )
+            } catch let error as APIError {
+                self.countNow = CatalogCountNow(itemId: id, refusedWith: error)
+                throw error
+            }
         }
     }
 
@@ -366,7 +377,8 @@ public final class BusinessCatalogViewModel {
             imageUrl: dto.imageUrl,
             imageFileId: dto.imageFileId,
             soldAt: dto.soldAt ?? [],
-            batch: dto.batch
+            batch: dto.batch,
+            countAsk: dto.oldCount?.byHand == true ? .old(dto.details?.countedAt) : dto.countUndated == true ? .undated : nil
         )
     }
 }

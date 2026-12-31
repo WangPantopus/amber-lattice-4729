@@ -38,6 +38,9 @@ struct PosConnectionsPanel: View {
             }
         }
         .task { await model.load() }
+        .modifier(RegisterPlaceQuestion(move: $model.placeMove) { move in
+            Task { await model.choose(place: move.placeId, for: move.provider, seen: move.count) }
+        })
         .accessibilityIdentifier("posSync")
     }
 
@@ -208,6 +211,11 @@ struct PosConnectionsPanel: View {
                 .hitArea(horizontal: 6, vertical: 12)
             }
             .accessibilityIdentifier("posSync.location")
+        }
+        if let place = provider.place {
+            RegisterPlacePicker(place: place, canManage: canManage) { id in
+                Task { await model.choose(place: id, for: provider) }
+            }
         }
         if provider.canPushOrders, canManage {
             Toggle(isOn: Binding(

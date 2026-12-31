@@ -73,7 +73,12 @@ private fun Difference(
     offers: List<CrewDayBesideOfferDto>,
     columns: Boolean,
 ) {
-    val said = offers.map { offer -> offer.name to (row.values.firstOrNull { it.offerId == offer.id }?.text ?: "Not said") }
+    val said =
+        offers.map { offer ->
+            val text = row.values.firstOrNull { it.offerId == offer.id }?.text ?: "Not said"
+            // In a narrow column a time stays in one piece: "10 AM" never breaks in two.
+            offer.name to text.replace(BEFORE_HALF_OF_DAY, "\u00A0")
+        }
     Column(modifier = Modifier.testTag("crewDay.beside.${row.key}"), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
         CrewDayHeading(row.label, style = smallBold)
         if (!columns) {
@@ -93,5 +98,6 @@ private fun Difference(
     }
 }
 
+private val BEFORE_HALF_OF_DAY = Regex(" (?=[AP]M\\b)")
 private val COLUMN = 180.dp
 private const val LARGE_TEXT = 1.3f

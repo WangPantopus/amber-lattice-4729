@@ -55,7 +55,7 @@ function whoSees(booking, day, crewName) {
   const from = (at) => (at > DateTime.now() ? `from ${rules.formatDeadline(at.toUTC().toISO(), day.timezone)}` : reserved && day.confirmed_at ? 'now' : 'as soon as you reserve');
   const going = day.confirmed_at ? '' : ', once the day is going ahead';
   return [
-    { key: 'address', text: `The person who plans ${crewName}'s day sees your address ${from(planner)}${going}.` },
+    { key: 'address', text: `The person who plans ${rules.whose(crewName)} day sees your address ${from(planner)}${going}.` },
     { key: 'access', text: `The people coming to your home see it, with any access instructions you add, ${from(evening)}${going}.` },
     { key: 'after', text: 'It closes for the crew when the work is reported or the visit is off.' },
     { key: 'neighbors', text: 'Neighbors never see that you booked.' },
