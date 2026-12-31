@@ -6,6 +6,8 @@
  *  - "What fits you" goes by what this home said of itself and by where it is, and by nothing else: its months, its kind of day, its
  *    area and whether a price is listed for a home like it. Never by the price, a rating, what neighbors say or what a crew pays.
  *  - Its reason stands beside every offer. Equal ones stay in the order they came, and the home reads that too.
+ *  - A person with more than one home on the street gets no such order and no reason: "your home" would leave open which one, and the
+ *    price beside it could be the other's.
  *  - It is one order of three. The page's own stays what it is, and nothing here is a recommendation.
  *  - Insurance is only ever said when the state's record shows it for that very day. Anything else is "not shown here": a home never
  *    reads that a day didn't open because of it (./insured.js).
@@ -64,17 +66,18 @@ function reasonOf(offer, request, home) {
 
 /**
  * `offers`: the running ones of this street as the crews sent them, in the order they came. `home`: this person's own, { months, fit,
- * latitude, longitude }. Null while it is off, and with fewer than two offers. `orders[].ids` holds every running offer once.
+ * latitude, longitude }. `several`: this person has more than one home here. Null while it is off, and with fewer than two offers. `orders[].ids` holds every running offer once.
  */
-function of(request, shown, offers, home) {
+function of(request, shown, offers, home, { several = false } = {}) {
   if (!on() || !home) return null;
   const running = new Set(shown.filter((offer) => LIVE.includes(offer.status) && !offer.open_day).map((offer) => String(offer.id)));
   const came = offers.filter((offer) => running.has(String(offer.id))).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
   if (came.length < 2) return null;
-  const reasons = new Map(came.map((offer) => [offer.id, reasonOf(offer, request, home)]));
+  const suits = new Map(shown.map((offer) => [String(offer.id), Boolean(offer.fits_my_home)]));
+  const reasons = new Map(came.map((offer) => [offer.id, several ? { place: 0, fits: suits.get(String(offer.id)), text: null } : reasonOf(offer, request, home)]));
   const ids = (list) => list.map((offer) => offer.id);
   const { months, days, kind } = said(home, request.service);
-  const told = months || days || kind;
+  const told = !several && (months || days || kind);
   return {
     reasons: came.map((offer) => ({ offer_id: offer.id, fits: reasons.get(offer.id).fits, text: reasons.get(offer.id).text })),
     orders: [
@@ -83,7 +86,7 @@ function of(request, shown, offers, home) {
       { key: 'day', label: 'Earliest day', text: 'The earliest day first.', ids: ids([...came].sort((a, b) => a.service_date.localeCompare(b.service_date) || rules.hhmm(a.window_start).localeCompare(rules.hhmm(b.window_start)))) },
       { key: 'came', label: 'As they came', text: 'The offer that came first is first.', ids: ids(came) },
     ],
-    text: `${told ? '' : 'Say which months and days suit you, and what your home is like, to see what fits you. '}No crew can pay for a place, and Pantopus recommends none.`,
+    text: `${several ? 'You have more than one home here, so nothing is sorted by what fits you. ' : told ? '' : 'Say which months and days suit you, and what your home is like, to see what fits you. '}No crew can pay for a place, and Pantopus recommends none.`,
   };
 }
 

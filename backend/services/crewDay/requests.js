@@ -820,7 +820,8 @@ async function pages(list, userId) {
     if (pools.has(id)) Object.assign(whole, { pool: { text: pool().EACH_TEXT }, answer_note: shown.some((o) => o.can.works) && !shown.some((o) => o.open_day) ? 'Say which days work for you, as many as you like.' : whole.answer_note, steps: poolSteps(whole.steps, shown, pools.get(id).visits.size > 0) });
     whole.beside = require('./beside').of(r, shown, street.offers, fit);
     // The home itself: the one the day was asked for, or this person's own among those that joined.
-    const reasons = require('./reasons').of(r, shown, street.offers, starter ? { months: r.request_months, fit, latitude: r.center_latitude, longitude: r.center_longitude } : own_[0] || null);
+    const reasons = require('./reasons').of(r, shown, street.offers, starter ? { months: r.request_months, fit, latitude: r.center_latitude, longitude: r.center_longitude } : own_[0] || null,
+      { several: new Set([...(starter ? [keys.get(id) || null] : []), ...own_.map((row) => row.address_key), ...(pools.get(id)?.homes || []).map((home) => home.address_key)]).size > 1 });
     if (reasons) whole.fit_order = reasons;
     if (starter) return [id, whole];
     const { note: _note, neighbors: _neighbors, fit: _fit, ends_text: _ends, steps, can: _can, months: _months, months_text: _text, answer_note: answerNote, ...theirs } = whole;
