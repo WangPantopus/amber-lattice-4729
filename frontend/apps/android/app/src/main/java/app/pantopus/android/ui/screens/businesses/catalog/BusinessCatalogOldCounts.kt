@@ -119,7 +119,7 @@ private fun countedDay(iso: String?): String? {
     return day.format(DateTimeFormatter.ofPattern(if (day.year == LocalDate.now().year) "MMMM d" else "MMMM d, yyyy", Locale.US))
 }
 
-/** "Do you still have these?": counts made by hand over a week ago, each with its number and one button, or all at once. iPhone's and web's twin. */
+/** "Do you still have these?": counts made by hand over a week ago, each with its number and one button, or all at once. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BusinessCatalogOldCounts(
