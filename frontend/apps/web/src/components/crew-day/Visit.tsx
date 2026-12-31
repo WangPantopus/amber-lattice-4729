@@ -292,7 +292,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     } catch (error) {
       if (error instanceof NotKnown || error instanceof NotStarted) throw error;
       // The yes was for terms that are gone, also after a refused card, or the earlier hold is being let go: the visit as it stands now.
-      const stale = ['CARD_DECLINED', 'QUOTE_CHANGED', 'REVIEW_PAYMENT', 'HOLD_CHANGING', 'HOLD_STAYS', 'NOT_EDITABLE', 'CHANGED'].includes(String(apiError(error).code));
+      const stale = ['CARD_DECLINED', 'QUOTE_CHANGED', 'REVIEW_PAYMENT', 'HOLD_CHANGING', 'HOLD_STAYS', 'NOT_EDITABLE', 'CHANGED', 'TOO_MANY_CARDS'].includes(String(apiError(error).code));
       if (!cardAsked && !stale) throw error;
       const now = await asItStands(error);
       if (!cardAsked) {
