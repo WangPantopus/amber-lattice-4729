@@ -48,6 +48,8 @@ data class StorefrontShop(
     val name: String,
     val commerce: StorefrontCommerceDto,
     val places: StorefrontPlaces,
+    /** The shop's own team, which buys nothing here. */
+    val isTeam: Boolean = false,
 )
 
 /** The shop whose page this is, from the page's own state; null until it is there. */
@@ -55,7 +57,9 @@ data class StorefrontShop(
 internal fun shopOnThisPage(page: BusinessProfileViewModel = hiltViewModel()): StorefrontShop? {
     val state by page.state.collectAsStateWithLifecycle()
     val content = (state as? BusinessProfileUiState.Loaded)?.content ?: return null
-    return content.storefront?.let { StorefrontShop(content.businessId, content.header.displayName, it.commerce, it.places) }
+    return content.storefront?.let {
+        StorefrontShop(content.businessId, content.header.displayName, it.commerce, it.places, content.viewerOnTeam)
+    }
 }
 
 /** Its name, on its own page; null over a Moment, where there is no page to ask. */

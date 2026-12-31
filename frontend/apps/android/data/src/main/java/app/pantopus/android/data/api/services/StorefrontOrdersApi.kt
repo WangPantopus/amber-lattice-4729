@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.businessdiscovery.ItemElsewhereResponse
 import app.pantopus.android.data.api.models.orders.AcceptOrderRequest
 import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
 import app.pantopus.android.data.api.models.orders.BusinessOrdersResponse
@@ -221,6 +222,15 @@ interface StorefrontOrdersApi {
     ): MakeOrderableResponse
 
     /** `orders.manage` or `catalog.edit`. */
+
+    /** Something like a thing that can't be ordered now, at one other shop near it (`backend/routes/businessItemSearch.js`). */
+    @GET("api/businesses/{businessId}/items/{itemId}/elsewhere")
+    suspend fun itemElsewhere(
+        @Path("businessId") businessId: String,
+        @Path("itemId") itemId: String,
+        @Query("location_id") locationId: String? = null,
+    ): ItemElsewhereResponse
+
     @GET("api/businesses/{businessId}/commerce-settings")
     suspend fun settings(
         @Path("businessId") businessId: String,
