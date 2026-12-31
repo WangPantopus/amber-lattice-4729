@@ -119,7 +119,10 @@ struct CrewDayWorksForMe: View {
             guard let problem = model.problem else { return }
             model.toast = ToastMessage(text: problem, kind: .error)
             // Where the offer went away with it, the reason stays at the top of the page: there is nothing left here to read it by.
-            if model.request?.offers.first(where: { $0.id == offer.id })?.can?.works == true { model.problem = nil }
+            // It names the offer then, or it would seem to speak of the ones that are still there.
+            guard let request = model.request, request.pool != nil else { return }
+            let isThere = request.offers.contains { $0.id == offer.id && $0.can?.works == true }
+            model.problem = isThere ? nil : "\(which): \(problem)"
         }
     }
 }

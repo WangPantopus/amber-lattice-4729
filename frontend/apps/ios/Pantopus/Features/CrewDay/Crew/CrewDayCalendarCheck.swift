@@ -33,6 +33,12 @@ final class CrewDayCalendarCheckModel {
         }
     }
 
+    func refresh() async {
+        problem = nil
+        heard = nil
+        await load()
+    }
+
     /// The crew's yes; answers the day it opened.
     func confirm(discoverable: Bool) async -> String? {
         guard busy == nil else { return nil }
@@ -106,9 +112,9 @@ struct CrewDayCalendarCheckView: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            ContentDetailTopBar(title: isPooled ? "Your offer" : "Check your calendar", onBack: onBack, action: nil, scalesType: true)
+            ContentDetailTopBar(title: isAnswering ? "Check your calendar" : "Your offer", onBack: onBack, action: nil, scalesType: true)
             if let check = model.phase.value {
-                CrewDayColumns(onRefresh: model.load) { sections(check) }
+                CrewDayColumns(onRefresh: model.refresh) { sections(check) }
                 if hasSteps(check.offer) { dock(check) }
             } else {
                 CrewDayPhaseNote(phase: model.phase, gone: "This offer isn't here any more") { await model.load() }
@@ -123,6 +129,11 @@ struct CrewDayCalendarCheckView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.calendarCheck")
+    }
+
+    /// Somebody chose it, and the crew has to say whether it is free.
+    private var isAnswering: Bool {
+        model.phase.value.map { $0.offer.status == "chosen" } ?? true
     }
 
     /// It runs on a street that shares its offers: nobody chooses this crew, it opens its day by itself.
@@ -255,7 +266,7 @@ struct CrewDayCalendarCheckView: View {
             }
         }
         if check.offer.can?.withdraw == true {
-            CrewDayQuietButton(title: "Take it back", isBusy: model.busy == "withdraw") { Task { await model.withdraw() } }
+            CrewDayTakeBackButton(asksFirst: true, isBusy: model.busy == "withdraw") { Task { await model.withdraw() } }
                 .disabled(model.busy != nil)
                 .accessibilityIdentifier("crewDay.calendarCheck.withdraw")
         }

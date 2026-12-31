@@ -23,7 +23,7 @@ struct CrewDayOffersView: View {
         VStack(spacing: Spacing.s0) {
             ContentDetailTopBar(title: "Compare offers", onBack: onBack, action: nil, scalesType: true)
             if let request = model.request {
-                CrewDayColumns(onRefresh: model.load) { sections(request) }
+                CrewDayColumns(onRefresh: model.refresh) { sections(request) }
             } else {
                 CrewDayPhaseNote(phase: model.phase, gone: "These offers aren't here any more") { await model.load() }
             }
@@ -72,7 +72,7 @@ struct CrewDayOffersView: View {
             }
             if let closed { CrewDayQuietLine(icon: .info, text: closed) }
             CrewDayProblemNote(text: model.problem)
-            let running = request.offers.filter { $0.status != "expired" && $0.openDay == nil }.count
+            let running = request.offers.filter { $0.status != "expired" }.count
             if running > 0 { CrewDayAskLine(requestId: request.id, offers: running) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
