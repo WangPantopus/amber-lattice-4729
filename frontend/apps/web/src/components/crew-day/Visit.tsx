@@ -325,6 +325,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const asItStands = (error: unknown): Promise<Visit | null> => { const told = visitOf(error); return told ? Promise.resolve(told) : ours(() => crewDays.readVisit(id, who)).then((r) => r.booking).catch((failed) => { if (failed instanceof NotMine) throw failed; return null; }); };
   /** The visit is paid, and wasn't as this tap went out. */
   const paidMeanwhile = (tap: SentTap, now: Visit) => now.status === 'paid' && !tap.was.startsWith('paid|');
+  // The reading right before the bank is asked again. A private link that ended meanwhile is shown at once, instead of a word that it couldn't be read.
+  const readForBank = () => ours(() => crewDays.readVisit(id, who)).catch((error) => { const gone = who ? goneLink(error) : null; if (gone && gone.why !== 'unknown') onGone?.(gone); throw error; });
   /**
    * The bank's own page, a step with a number of its own. Its yes belongs to the card, the sum and the hold it was given for (`before`): the visit is read first, and when any of them is another one,
    * or nobody can tell, the yes isn't sent. The code of what was compared goes along, so that the server can look once more.
@@ -345,7 +347,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       out?.();
       return ours(() => crewDays.checkCard(id, who, tryId, was.shown));
     };
-    const ask = (tryId?: string, out?: () => void, opened?: SentTap) => approveWithBank(id, approve, who, mine, () => tell(tryId, out, opened), again ? () => beforeAgain(id, who, before, opened?.id ?? null, () => ours(() => crewDays.readVisit(id, who))).catch((error) => { changed = error instanceof Elsewhere; throw error; }) : undefined);
+    const ask = (tryId?: string, out?: () => void, opened?: SentTap) => approveWithBank(id, approve, who, mine, () => tell(tryId, out, opened), again ? () => beforeAgain(id, who, before, opened?.id ?? null, readForBank).catch((error) => { changed = error instanceof Elsewhere; throw error; }) : undefined);
     const shownAnew = (answer: { booking: Visit }) => { if (changed && answer.booking.status !== 'paid') setProblem(TERMS_CHANGED); return answer; };
     if (about === 'hold' && !visit.tries?.includes('card-check')) {
       if (!mine()) throw new NotStarted(unknown ?? CHANGED_HERE);
@@ -549,7 +551,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const total = quote?.total_cents ?? agreement?.total_cents ?? (cardAsked ? visit.walk_up?.total_cents : null) ?? null;
   const tax = quote?.tax_cents ?? agreement?.tax_cents ?? 0;
   const address = visit.address ? [visit.address.line, visit.address.city].filter(Boolean).join(', ') : null;
-  if (sheet === 'reserve' && quote) return <Review visit={{ ...visit, quote }} who={who} onVisit={setVisit} onClose={closeReview} />;
+  if (sheet === 'reserve' && quote) return <Review visit={{ ...visit, quote }} who={who} read={readForBank} onVisit={setVisit} onClose={closeReview} />;
 
   // Looking at finished work: what was sent, what was agreed, and the two answers always in view.
   const reviewing = Boolean(work) && visit.status === 'done' && visit.problem?.status !== 'open';
