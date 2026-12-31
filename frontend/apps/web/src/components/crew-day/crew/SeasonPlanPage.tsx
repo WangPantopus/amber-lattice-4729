@@ -47,10 +47,10 @@ function Credits({ credit, days, canEdit, busy, onSave }: { credit: Credit; days
         </li>))}</ul>}
       {canEdit && choices.length > 0 && credit.homes_left > 0 && (
         <div className="flex flex-wrap items-end gap-2 border-t border-app-border-subtle pt-3">
-          <div className="min-w-[12rem] flex-1"><Field label="Give credits on another day">{(p) => (
+          <div className="min-w-[12rem] flex-1"><Field label={credit.days.length ? 'Give credits on another day' : 'Give credits on a day'}>{(p) => (
             <select {...p} className={inputClass} value={picked} onChange={(e) => setAdding(e.target.value)}>
               <option value="">Choose a day</option>
-              {choices.map((day) => <option key={day.id} value={day.id}>{day.title}, {day.date_text}</option>)}
+              {choices.map((day) => <option key={day.id} value={day.id}>{day.title}, {day.date_text}, {day.window_text}</option>)}
             </select>)}</Field></div>
           {picked && <Homes key={picked} day={choices.find((day) => day.id === picked)?.title ?? 'the chosen day'} now={0} saving={busy === picked} onSave={(homes) => onSave(picked, homes)} />}
         </div>
@@ -73,7 +73,7 @@ function Month({ businessId, cycle }: { businessId: string; cycle: crewDays.Crew
     <li className="py-2.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="min-w-0"><span className="block font-semibold text-app-text">{cycle.label}</span><span className={`block ${note}`}>{[cycle.tier_text, money(cycle.price_cents), cycle.refunded_cents ? `${money(cycle.refunded_cents)} went back` : null].filter(Boolean).join(', ')}</span></span>
-        <button type="button" aria-expanded={shown} className={quietButton} onClick={show}>{shown ? 'Close' : 'Statement'}</button>
+        <button type="button" aria-expanded={shown} className={`${quietButton} -ml-3`} onClick={show}>{shown ? 'Close' : 'Statement'}</button>
       </div>
       {shown && <div className="mt-2 space-y-3">
         <Problem>{problem}</Problem>
