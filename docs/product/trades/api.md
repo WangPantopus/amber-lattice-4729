@@ -28,8 +28,8 @@ gets their own. Trades that my item is offered **in** come too, on that item's p
   "finished": null,
   "side": "owner",
   "other_person": { "…": "the same object as `buyer` on an offer of money" },
-  "target_listing": { "id": "…", "title": "Walnut floor lamp", "price": 60, "is_free": false, "condition": "good", "media_url": "…", "status": "pending_pickup", "available": false },
-  "offered_listings": [{ "id": "…", "title": "Oak step stool", "price": 35, "is_free": false, "condition": "good", "media_url": null, "status": "pending_pickup", "available": false }],
+  "target_listing": { "id": "…", "title": "Walnut floor lamp", "price": 60, "is_free": false, "condition": "good", "media_url": "…", "status": "pending_pickup", "available": false, "sold_with_trade": false },
+  "offered_listings": [{ "id": "…", "title": "Oak step stool", "price": 35, "is_free": false, "condition": "good", "media_url": null, "status": "pending_pickup", "available": false, "sold_with_trade": false }],
   "cash_supplement": 20,
   "message": "The stool is solid oak. I could meet on Saturday.",
   "created_at": "…", "expires_at": "…", "responded_at": "…", "completed_at": null,
@@ -48,6 +48,7 @@ gets their own. Trades that my item is offered **in** come too, on that item's p
 | `other_person` | The person on the other side: name, picture, handle and `id` for their profile and for a message. `null` if their account is gone |
 | `offered_listings` | In the order they were offered. An item that was deleted has only its `id` and `available: false` |
 | `available` | On sale now. With `proposed`, one `false` means that the trade can't be accepted at the moment |
+| `sold_with_trade` | On each item: marked sold in the step that ended this trade, and not in a later sale. "Put it back on sale" and "marked … as sold" show only with it; missing (an older server) counts as `true` |
 | `cash_supplement` | Dollars that the proposer adds, 0 for none. Only a number: no money moves through Pantopus |
 | `expires_at` | When an offer without an answer ends |
 | `swap` | `null` before a yes to the trade. `said_at` is when the first of the two said it. `ends_at` is when the trade ends as swapped if the other one doesn't answer: 7 days after `said_at`, and `null` while nobody has said it or once it is finished. After `finished: "no_answer"` one of `said_by_me` and `said_by_them` is `false` |
@@ -127,3 +128,9 @@ Each one links to the page of the item that was asked for, `/listing/:id`, and c
 | `listing_trade_declined` | both | Trade ended | Your trade for Walnut floor lamp has ended: something in it isn't available any more. |
 
 "Did you two swap?" is sent again after 1 day and after 3 days without an answer, with "within the next 6 days" and "within the next 4 days". No new `type` is used, so older apps open all of them.
+
+## Offers of money while the item is kept
+
+While an item is kept for an agreed trade, a waiting offer of money for it can't be accepted. Its seller reads "Kept for Paul" and can only decline: no
+"Accept", no other price. Nobody else learns for whom it is kept. The buyer sees that it is pending and can take the offer back. When the trade is called
+off, everything is as before.
