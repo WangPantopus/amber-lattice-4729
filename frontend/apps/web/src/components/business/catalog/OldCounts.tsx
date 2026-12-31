@@ -93,12 +93,13 @@ export default function OldCounts({ businessId, items, waits, notice = null }: {
         {shown.map((item) => {
           const count = numberOf(item);
           const same = count === item.stock_quantity;
-          const at = (item.details as { counted_at?: string } | null)?.counted_at || item.updated_at;
+          // Only a day somebody counted on is called one.
+          const at = (item.details as { counted_at?: string } | null)?.counted_at;
           return (
             <li key={item.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5" data-testid={`old-count-${item.id}`}>
               <div className="min-w-0 flex-1 basis-40">
                 <p className="truncate text-sm font-semibold text-app">{item.name}</p>
-                <p className="text-xs text-app-secondary">{item.stock_quantity} left{item.count_undated ? ' · not confirmed yet' : at ? ` · counted ${dayText(at)}` : ''}</p>
+                <p className="text-xs text-app-secondary">{item.stock_quantity} left{at ? ` · counted ${dayText(at)}` : ' · not confirmed yet'}</p>
               </div>
               <form className="flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); if (count !== null) void keep(item, count); }}>
                 <input type="number" inputMode="numeric" min={0} max={MOST} step={1} aria-label={`How many of ${item.name} you have`} value={typed[item.id] ?? String(item.stock_quantity)}
