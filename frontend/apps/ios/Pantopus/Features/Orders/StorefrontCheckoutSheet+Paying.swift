@@ -404,7 +404,8 @@ extension StorefrontCheckoutSheet {
                 )
                 .pointerLift()
             }
-            .buttonStyle(.plain)
+            // The plain style would pale the words once more while it waits.
+            .buttonStyle(WordsStayReadable())
             .disabled(!model.canPlace && !asksTime)
             .accessibilityLabel(placeTitle)
             .accessibilityIdentifier("checkout.place")
@@ -448,5 +449,14 @@ extension StorefrontCheckoutSheet {
         let due = preview.amountDueText ?? preview.totalText
         // With a card to pay by, the order is placed on the next sheet.
         return preview.needsCard ? "Continue to payment \u{00B7} \(due)" : "Place order \u{00B7} \(due) due"
+    }
+}
+
+/// A button drawn as its label says, also while it can't be tapped.
+struct WordsStayReadable: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .contentShape(Rectangle())
     }
 }

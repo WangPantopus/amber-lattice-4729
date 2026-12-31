@@ -18,6 +18,11 @@ private struct BusinessOrdersEndedSignal: Decodable, Hashable {
 }
 
 extension BusinessOrdersViewModel {
+    /// The order a notice or a link named, and where it stands: when its list comes in after it, the screen goes to it again.
+    var focusedAt: String? {
+        focused.map { id in "\(id)-\(tab)-\(orders(tab).firstIndex { $0.id == id } ?? -1)" }
+    }
+
     /// The queue is read again: the answer, not this word, is what empties the screen.
     func listenForTheEnd() async {
         let signals = SocketClient.shared.events(
