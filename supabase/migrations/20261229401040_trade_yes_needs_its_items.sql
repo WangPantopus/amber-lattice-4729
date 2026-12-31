@@ -6,13 +6,13 @@
 --
 -- The rule, and why it is safe:
 --  * Such a server only keeps items that are on sale. So whoever had an item before that has lost it, and only somebody who took it since then can stand in the way of this yes.
---  * "Since then" is the last ten minutes, by "ListingTrade".responded_at, the time of the yes. move_listing_trade writes it with the database's clock, the servers before it with their own.
---    Ten minutes are far more than lie between two steps of one request, or between two clocks. An empty time counts as long ago.
+--  * "Since then" is the last ten minutes. The database writes the time of a yes and of a completion itself, into "ListingTrade".updated_at, so no server's clock matters (but for the first
+--    minutes, for trades from before this). responded_at and completed_at stay what the server wrote: the one on dev compares them to find out whether a step was its own.
+--  * Why ten minutes: both servers give up on a request after ten seconds. What the one in production does after a yes it does within a minute; the one on dev looks again before each try.
 --  * It is asked of trades that are accepted now. One that was refused or called off holds nothing up, however new it is.
 --  * And of trades completed in the last minute: such a server completes the trade first and marks its items sold after that, so for a moment they are still kept, for that trade. Within that
---    minute nobody can put them back on sale honestly: take_listing_back refuses it for just as long. A minute is less than two clocks can differ, so the database writes this time itself:
---    "ListingTrade".updated_at, when the trade is completed. completed_at stays what the server wrote: the one on dev compares it to find out whether a step was its own.
---  * The server in production leaves an accepted trade standing when an item of it goes back on sale. Such a trade from before stands in nobody's way, and stays as it is.
+--    minute nobody can put them back on sale: take_listing_back refuses it for just as long (by this same time, once 20261229401070 is in).
+--  * Before 20261229400660 the server in production left an accepted trade standing when an item of it went back on sale. Such a trade stands in nobody's way, and stays as it is.
 --
 -- New since the number was reserved: only this is left here. What goes back on sale beside a trade or a buyer, and take_listing_back, follow in 20261229401070. The two belong together: until
 -- the second is in, a server that is refused here can still put an item on sale that somebody else got meanwhile.
@@ -20,35 +20,41 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
--- Whether a trade took this item in the last ten minutes, or was completed in the last minute (see above).
-CREATE FUNCTION public.trade_just_took_item(p_listing_id uuid) RETURNS boolean
+-- Whether a trade (other than p_not) took this item in the last ten minutes, or was completed in the last minute (see above).
+CREATE FUNCTION public.trade_just_took_item(p_listing_id uuid, p_not uuid DEFAULT NULL) RETURNS boolean
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
- SELECT EXISTS (SELECT FROM public."ListingTrade" WHERE ((status = 'accepted' AND responded_at > clock_timestamp() - interval '10 minutes')
+ SELECT EXISTS (SELECT FROM public."ListingTrade" WHERE ((status = 'accepted' AND updated_at > clock_timestamp() - interval '10 minutes')
    OR (status = 'completed' AND updated_at > clock_timestamp() - interval '1 minute'))
-  AND (target_listing_id = p_listing_id OR p_listing_id = ANY (offered_listing_ids)));
+  AND (target_listing_id = p_listing_id OR p_listing_id = ANY (offered_listing_ids)) AND id IS DISTINCT FROM p_not);
 $$;
 
--- A trade is only accepted while every item is kept, and for nobody else.
+-- A trade is only accepted while every item is kept, and for nobody else. When it is, that is the time of the yes.
 CREATE FUNCTION public.trade_yes_needs_its_items() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '500ms' AS $$
 DECLARE items uuid[]; kept integer;
 BEGIN
  SELECT array_agg(DISTINCT i) INTO items FROM unnest(NEW.offered_listing_ids || NEW.target_listing_id) i;
- -- By id, as everywhere. Whoever takes one back waits for this yes, or is seen here.
- PERFORM 1 FROM public."Listing" WHERE id = ANY (items) ORDER BY id FOR UPDATE;
+ -- By id, as everywhere. Whoever takes one back waits for this yes, or is seen here. But such a server's yes has locked its trade already, and everybody else locks the items first: whoever
+ -- has them now may be waiting for this trade. So it waits for less than the second after which a deadlock is broken, and is refused then, like any yes that came too late.
+ BEGIN
+  PERFORM 1 FROM public."Listing" WHERE id = ANY (items) ORDER BY id FOR UPDATE;
+ EXCEPTION WHEN lock_not_available THEN RETURN NULL;
+ END;
  -- Kept in this very transaction (move_listing_trade, which looked at everything under the same locks and ends older trades itself), or kept before it.
  SELECT count(*) INTO kept FROM public."Listing" l WHERE l.id = ANY (items) AND l.status = 'pending_pickup' AND (l.xmin = pg_current_xact_id()::xid OR NOT (public.trade_just_took_item(l.id)
   OR EXISTS (SELECT FROM public."ListingOffer" o WHERE o.listing_id = l.id AND ((o.status = 'accepted' AND o.ending IS NULL) OR o.ending = 'charging'))));
- RETURN CASE WHEN kept = cardinality(items) THEN NEW END;
+ IF kept <> cardinality(items) THEN RETURN NULL; END IF;
+ NEW.updated_at := clock_timestamp();
+ RETURN NEW;
 END $$;
 CREATE TRIGGER trade_yes_needs_its_items BEFORE UPDATE OF status ON public."ListingTrade"
  FOR EACH ROW WHEN (OLD.status = 'proposed' AND NEW.status = 'accepted') EXECUTE FUNCTION public.trade_yes_needs_its_items();
 
--- When a trade was completed, by the one clock that everybody here reads.
+-- The time of a completion, by the same clock.
 CREATE FUNCTION public.trade_completed_by_this_clock() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$ BEGIN NEW.updated_at := clock_timestamp(); RETURN NEW; END $$;
 CREATE TRIGGER trade_completed_by_this_clock BEFORE UPDATE OF status ON public."ListingTrade"
  FOR EACH ROW WHEN (OLD.status = 'accepted' AND NEW.status = 'completed') EXECUTE FUNCTION public.trade_completed_by_this_clock();
 
-REVOKE ALL ON FUNCTION public.trade_just_took_item(uuid), public.trade_yes_needs_its_items(), public.trade_completed_by_this_clock() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.trade_just_took_item(uuid, uuid), public.trade_yes_needs_its_items(), public.trade_completed_by_this_clock() FROM PUBLIC, anon, authenticated, service_role;
 COMMIT;
