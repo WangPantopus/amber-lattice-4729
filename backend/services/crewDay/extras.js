@@ -249,7 +249,8 @@ async function answer(bookingId, who, body = {}) {
   const tax = rules.taxInside(extra.total_cents, day.tax_rate_bp);
   const updated = await money.holdExtra(mine, day, {
     card, guard: (q) => claims.stands('extra', mark)(sameOpen(extra.id)(q)),
-    hold: { id: extra.id, label: extra.description, amount_cents: extra.amount_cents, tax_cents: tax - booking.tax_cents },
+    // `on`: the card it is held on, for whoever reads it. Another card for the visit later leaves this hold where it is.
+    hold: { id: extra.id, label: extra.description, amount_cents: extra.amount_cents, tax_cents: tax - booking.tax_cents, on: { card_brand: (card || booking).card_brand, card_last4: (card || booking).card_last4 } },
     fields: { price_cents: extra.total_cents, tax_cents: tax, extra: { ...plain, status: 'approved', answered_at: nowIso() },
       line_items: [...booking.line_items, { kind: 'extra', id: extra.id, label: extra.description, price_cents: extra.amount_cents }],
       consent_text: cards.extraConsent(booking, extra, card), consent_at: nowIso() },
