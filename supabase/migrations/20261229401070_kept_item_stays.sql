@@ -4,7 +4,7 @@
 --  * An item that is kept for nobody can be taken back, whatever it was when the request began. The older server ends an item's trade in a step of its own before it asks here, so a trade
 --    that took the item in between was over by then, and the item stayed kept.
 --  * Its trades end before the item changes: while one stands that took it just now, the item stays kept, by the trigger here.
---  * Whether a trade was completed in the last minute is read from the time the database wrote (updated_at), not from a server's clock.
+--  * Whether a trade was completed in the last minute is read from the time the database wrote, not from a server's clock (trade_is_new).
 -- New since the number was reserved: the yes itself moved to 20261229401040. Here are what goes back on sale, what a completed trade needs and becomes when it is set back, and take_listing_back.
 -- Backwards compatible: yes. The function keeps its name, its arguments and its answer. No table or column changes.
 BEGIN;
@@ -30,7 +30,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
  SELECT EXISTS (SELECT FROM public."ListingOffer" o WHERE o.listing_id = p_listing_id AND ((o.status = 'accepted' AND o.ending IS NULL) OR o.ending = 'charging'))
   OR EXISTS (SELECT FROM public."ListingTrade" x WHERE x.id <> p_trade.id AND (x.target_listing_id = p_listing_id OR p_listing_id = ANY (x.offered_listing_ids))
    AND ((x.status = 'accepted' AND (x.responded_at, x.id) > (coalesce(p_trade.responded_at, '-infinity'::timestamptz), p_trade.id))
-    OR (x.status = 'completed' AND x.updated_at > clock_timestamp() - interval '1 minute')));
+    OR (x.status = 'completed' AND public.trade_is_new(x))));
 $$;
 
 -- An older server completes a trade first and marks its items sold after that. When that fails, it sets the trade back to accepted: the one in production without looking whether only the answer
@@ -120,7 +120,7 @@ BEGIN
  PERFORM 1 FROM public."ListingTrade" WHERE status = 'accepted' AND (target_listing_id = l.id OR l.id = ANY (offered_listing_ids)) ORDER BY id FOR UPDATE;
  at := date_trunc('milliseconds', clock_timestamp());
  IF EXISTS (SELECT FROM public."ListingTrade" x WHERE (x.target_listing_id = l.id OR l.id = ANY (x.offered_listing_ids))
-   AND ((x.status = 'accepted' AND NOT (x.offered_listing_ids || x.target_listing_id) <@ locked) OR (x.status = 'completed' AND x.updated_at > at - interval '1 minute'))) THEN
+   AND ((x.status = 'accepted' AND NOT (x.offered_listing_ids || x.target_listing_id) <@ locked) OR (x.status = 'completed' AND public.trade_is_new(x)))) THEN
   RETURN jsonb_build_object('error', 'CHANGED');
  END IF;
  -- All of them are looked at before the first one ends.
