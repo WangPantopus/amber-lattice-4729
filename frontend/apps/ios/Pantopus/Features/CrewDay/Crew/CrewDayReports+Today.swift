@@ -20,9 +20,10 @@ extension CrewDayReports {
         return managers["\(account) \(dayId)"] ?? mine.first { $0.dayId == dayId }?.manager
     }
 
-    /// An unsent stop shows its manager's number on its own card. One whose day has ended has none left to show.
-    var waitingStopHasNumber: Bool {
-        stops.mine.contains { $0.isWaiting && (manager(of: $0.dayId) ?? $0.manager) != nil }
+    /// An unsent stop shows its manager's number on its own card; one whose day has ended has none left to show. A day's
+    /// page has only that day's cards, so only they count there, and their number is the one the page would offer.
+    func waitingStopHasNumber(on dayId: String?) -> Bool {
+        stops.mine.contains { $0.isWaiting && $0.dayId == dayId ?? $0.dayId && (manager(of: $0.dayId) ?? $0.manager) != nil }
     }
 
     /// The server says that this home isn't theirs any more, or that its visit went elsewhere: nothing of it stays among the kept.
