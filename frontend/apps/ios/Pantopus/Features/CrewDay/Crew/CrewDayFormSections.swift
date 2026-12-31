@@ -184,7 +184,7 @@ private struct CrewDayFormPlace: View {
                 CrewDayTimeBox(label: "Until", time: $model.draft.until)
             }
             CrewDayProblemNote(text: model.hoursOutside)
-            CrewDayFormCheck(read: model.check, identifier: "crewDay.form")
+            CrewDayFormCheck(read: model.checkNow, identifier: "crewDay.form")
             if model.asksMinutes { CrewDayFormMinutes(model: model) }
             if model.can("busy") { CrewDayChoice(
                 title: "I have other work that day",
@@ -202,9 +202,7 @@ private struct CrewDayFormPlace: View {
         .task(id: "\(model.draft.hasOtherWork) \(model.draft.date?.timeIntervalSince1970 ?? 0) \(model.teamKey)") {
             await model.readDate()
         }
-        .task(id: "\(model.hoursKey(model.draft.date, model.draft.from, model.draft.until)) \(model.teamKey)") {
-            await model.readCheck()
-        }
+        .task(id: model.visitAsked) { await model.readCheck() }
     }
 
     private var reach: [(value: Int, words: String)] {
