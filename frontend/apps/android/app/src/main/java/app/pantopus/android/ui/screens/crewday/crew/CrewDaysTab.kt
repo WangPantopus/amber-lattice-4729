@@ -21,6 +21,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
+import app.pantopus.android.data.api.models.crewday.CrewDayMyOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayProgressDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
 import app.pantopus.android.data.api.models.crewday.CrewDayRowDto
@@ -234,6 +235,7 @@ fun CrewDaysTab(
                         MyOffer(
                             request,
                             busy,
+                            teamNames,
                             onOffer = { actions.onOffer(businessId, request.id) }.takeIf { list.mayOffer(request) },
                             onCalendar = { actions.onCalendar(businessId, it) },
                             onWithdraw = { id -> withdraw(request, id, { takingBack = it }, viewModel::withdrawOffer) },
@@ -318,6 +320,15 @@ private fun TeamsDoor(
 }
 
 @Composable
+private fun OfferTeam(
+    offer: CrewDayMyOfferDto,
+    teamNames: Map<String, String>?,
+) {
+    val team = offer.teamId?.let { teamNames?.get(it) } ?: return
+    CrewDayQuiet("${offer.dateText}, ${offer.windowText}, $team")
+}
+
+@Composable
 private fun PastDays(
     list: CrewDayListDto,
     onOpen: (CrewDayRowDto) -> Unit,
@@ -391,6 +402,8 @@ private fun AskingStreet(
 private fun MyOffer(
     request: CrewDayRequestDto,
     busy: String?,
+    /** Where there is more than one crew, the team an offer was made for is named. */
+    teamNames: Map<String, String>?,
     onOffer: (() -> Unit)?,
     onCalendar: (String) -> Unit,
     onWithdraw: (String) -> Unit,
@@ -408,6 +421,7 @@ private fun MyOffer(
             offer.text.takeUnless { offer.waitsForHomes },
             deadline = if (offer.can.confirm) offer.confirmByText?.let { "Answer by $it" } else ends,
         )
+        OfferTeam(offer, teamNames)
         if (offer.waitsForHomes) WhatHomesSay(offer, saidAbove = news != null) { onCalendar(offer.id) }
         // Where homes answer for themselves it would be read as their yeses.
         offer.fitsText?.takeUnless { offer.waitsForHomes }?.let { CrewDayQuiet(it) }
@@ -519,7 +533,7 @@ private fun DayRow(
 ) {
     CrewDayRowCard({ onOpen(day) }, Modifier.testTag("crewDays.day.${day.id}")) {
         Text("${day.dateText}, ${day.streetLabel}", style = semibold, color = PantopusColors.appText)
-        CrewDayQuiet("${day.title}, ${day.windowText}")
+        CrewDayQuiet(listOfNotNull(day.title, day.windowText, day.teamName).joinToString(", "))
         Text(
             if (day.state.key == "open") "${day.committed} of ${day.capacity} homes reserved" else day.state.title,
             style = PantopusTextStyle.small,
