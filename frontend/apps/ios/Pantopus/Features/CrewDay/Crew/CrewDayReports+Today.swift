@@ -39,9 +39,9 @@ extension CrewDayReports {
         routes.contains { $0.account == account && $0.stops.contains { $0.homeId == homeId && $0.needsWayIn } }
     }
 
-    /// Its day has ended, and what is written now is a late report.
+    /// Not one of a day that is still running here: also a report that waited for days.
     func isLate(_ homeId: String) -> Bool {
-        routes.contains { $0.account == account && $0.stops.contains { $0.homeId == homeId && $0.isLate } }
+        !routes.contains { $0.account == account && $0.stops.contains { $0.homeId == homeId && !$0.isLate } }
     }
 
     /// The signed-in worker's stops of today that still need a report, and yesterday's.
