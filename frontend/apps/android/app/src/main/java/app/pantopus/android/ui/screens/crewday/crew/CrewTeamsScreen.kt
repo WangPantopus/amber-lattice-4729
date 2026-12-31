@@ -211,7 +211,11 @@ private fun TeamCard(
             style = PantopusTextStyle.body,
             color = PantopusColors.appText,
         )
-        team.work.forEach { CrewDayIconLine(if (it.over) PantopusIcon.AlertCircle else PantopusIcon.Wrench, it.text ?: it.label) }
+        team.work.forEach { work ->
+            // The date alone doesn't say which work: "Gutter cleaning: No end date".
+            val icon = if (work.over) PantopusIcon.AlertCircle else PantopusIcon.Wrench
+            CrewDayIconLine(icon, listOfNotNull(work.label, work.text).joinToString(": "))
+        }
         val has = page.equipment.filter { it.id in team.equipmentIds }.joinToString { it.name }
         if (has.isNotEmpty()) CrewDayIconLine(PantopusIcon.Truck, has)
         team.needs.forEach { CrewDayIconLine(PantopusIcon.AlertCircle, it) }

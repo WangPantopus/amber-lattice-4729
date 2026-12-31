@@ -85,14 +85,21 @@ class CrewDaysTabViewModel
 
         private var askedForTeams = false
 
-        /** Asked once: most businesses have one crew, and nothing else here waits for the answer. */
+        /**
+         * Asked once: most businesses have one crew, and nothing else here waits for the answer. Where there are teams the
+         * names are read again each time the list is, since one may have been made or renamed meanwhile.
+         */
         private fun lookForTeams() {
-            if (askedForTeams) return
+            if (askedForTeams && _teamNames.value == null) return
             askedForTeams = true
             viewModelScope.launch {
                 val page = (teams.teams(businessId) as? NetworkResult.Success)?.data
-                if (page == null) askedForTeams = false
-                _teamNames.value = page?.takeIf { it.on }?.teams?.associate { it.id to it.name }
+                // No answer: what was read before stands.
+                if (page == null) {
+                    askedForTeams = _teamNames.value != null
+                    return@launch
+                }
+                _teamNames.value = page.takeIf { it.on }?.teams?.associate { it.id to it.name }
             }
         }
 

@@ -256,7 +256,9 @@ private fun Street(
     }
     val most = ui.limits?.maxRadiusM ?: Int.MAX_VALUE
     // What a draft already says stays in the list, also when it is too far.
-    val usual = REACH.filter { it.first <= most || it.first == form.radiusM }
+    // The far distance, for a team Pantopus said yes to; its words are the server's.
+    val far = ui.teams?.reaches?.firstOrNull { it.needsYes && ui.team?.far?.allowed == true }
+    val usual = (REACH + listOfNotNull(far?.let { it.meters to it.label })).filter { it.first <= most || it.first == form.radiusM }
     val reach = usual.takeIf { all -> all.any { it.first == form.radiusM } } ?: (usual + (form.radiusM to "${form.radiusM} meters"))
     CrewDaySelect("How far you'll go", reach, form.radiusM, { meters -> viewModel.change { it.copy(radiusM = meters) } })
     if (form.radiusM > most) CrewDayCaution("$most meters at most for now.")

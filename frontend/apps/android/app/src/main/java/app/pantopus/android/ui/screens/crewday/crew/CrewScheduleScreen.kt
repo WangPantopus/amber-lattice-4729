@@ -85,13 +85,15 @@ private fun Spans(
     }
 }
 
-/** Only a Crew Day has a title; the rest is its kind, never whose it is. */
-private fun what(span: CrewScheduleSpanDto): String =
-    span.title?.takeIf(String::isNotEmpty) ?: when (span.kind) {
+/** Only a Crew Day has a title; the rest is its kind, never whose it is. A moved visit says so, beside its day's title. */
+private fun what(span: CrewScheduleSpanDto): String {
+    val title = span.title?.takeIf(String::isNotEmpty)
+    if (span.kind == "moved_visit") return listOfNotNull("Moved visit", title).joinToString(": ")
+    return title ?: when (span.kind) {
         "crew_day" -> "Crew Day"
-        "moved_visit" -> "Moved visit"
         "appointment" -> "Appointment"
         "request" -> "Street request"
         "calendar" -> "Calendar"
         else -> "Busy"
     }
+}
