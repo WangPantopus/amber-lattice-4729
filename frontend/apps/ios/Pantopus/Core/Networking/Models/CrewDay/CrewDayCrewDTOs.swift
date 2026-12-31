@@ -161,11 +161,6 @@ struct CrewDayListDTO: Decodable, Hashable {
     }
 }
 
-struct CrewDayPoint: Codable, Hashable {
-    var latitude: Double
-    var longitude: Double
-}
-
 /// One home, as its crew reads it.
 struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     struct State: Decodable, Hashable {

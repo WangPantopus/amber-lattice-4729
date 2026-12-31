@@ -72,3 +72,8 @@ struct CrewDayConfirmWithDTO: Decodable, Hashable {
         case fixingText = "fixing_text"
     }
 }
+
+struct CrewDayPoint: Codable, Hashable {
+    var latitude: Double
+    var longitude: Double
+}
