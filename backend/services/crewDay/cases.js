@@ -74,7 +74,7 @@ function returnVisit(day, body) {
 async function mustBeAble(day, to) {
   if (!require('./pilot').binds(day)) return;
   if (!(await store.readiness(day.business_user_id)).ready) throw refuse('BUSINESS_NOT_READY', 'Your business can\'t take visits right now. Check its documents and payouts first, or offer a lower price.');
-  const { jobs } = await days.jobsFor(day.business_user_id, to.date);
+  const { jobs } = await days.jobsFor(day.business_user_id, to.date, day.timezone);
   const clash = jobs.find((job) => job.start < to.window_end && job.end > to.window_start);
   if (clash) throw refuse('TIME_TAKEN', `You're busy ${rules.formatDay(to.date)}, ${clash.time_text}. Pick another time.`);
 }
