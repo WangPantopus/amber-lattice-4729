@@ -39,8 +39,6 @@ const gone = (b, day) => known && away(b, day);
 /** Whether this home has one of the day's places. */
 const holds = (b, day) => rules.COMMITTED.includes(b.status) && !gone(b, day);
 
-const count = (rows, day) => rows.filter((b) => gone(b, day) && (rules.COMMITTED.includes(b.status) || rules.doneFree(b))).length;
-
 /** When it moved, as an instant: the home's own pick, the day both agreed on, or the last time anything changed. */
 function movedAt(b) {
   const { new_date_choice: pick, proposal } = b;
@@ -84,4 +82,4 @@ function moneyOf(day, rows, shares) {
     text: `${theirs.length === 1 ? '1 home' : `${theirs.length} homes`} moved to another day and ${theirs.length === 1 ? 'isn\'t' : 'aren\'t'} counted here: ${rules.formatMoney(sum('pays_cents'))}.` };
 }
 
-module.exports = { ready, away, gone, goneBy, holds, count, later, hasPlace, placeOpened, text, named, moneyOf };
+module.exports = { ready, away, gone, goneBy, holds, later, hasPlace, placeOpened, text, named, moneyOf };

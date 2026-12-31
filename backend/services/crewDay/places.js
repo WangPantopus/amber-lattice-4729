@@ -121,14 +121,15 @@ async function worked(day) {
   const zone = was.zone || other;
   const later = jobs.filter((job) => !keysOf(job).some((key) => known.includes(key)));
   const wanted = was.wanted || day.capacity;
-  // `away`: only while it still has its place. Once it gave that back it is in neither (./moved.js).
-  const [here, away] = [rows.filter((b) => b.service_date === day.service_date), rows.filter((b) => b.service_date !== day.service_date && !moved.gone(b, day))];
+  // From here on without the homes that moved and gave their place back (./moved.js).
+  for (const b of rows.filter((one) => moved.gone(one, day))) rows.splice(rows.indexOf(b), 1);
+  const [here, away] = [rows.filter((b) => b.service_date === day.service_date), rows.filter((b) => b.service_date !== day.service_date)];
   // A home that moved to another date keeps its place in the count, and takes no time here.
   const { mixes: kept, fits } = await mixed(day, later, here);
   const room = Math.min(wanted, fits + away.length);
   const least = Math.max(1, day.commitment === 'conditional' ? day.min_homes : 1);
-  const capacity = Math.max(room, here.length + away.length, least);
-  const none = capacity > Math.max(room, here.length + away.length);
+  const capacity = Math.max(room, rows.length, least);
+  const none = capacity > Math.max(room, rows.length);
   return { capacity, later, places: { known, ...(zone ? { zone } : {}), ...withMixes(kept), ...(capacity !== wanted || none ? { wanted, room, ...(none ? { none } : {}), jobs: seen(later) } : {}) } };
 }
 

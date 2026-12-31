@@ -48,7 +48,7 @@ const askDate = require('./askDate');
 const { CrewDayError } = rules;
 const isCommitted = (b) => rules.COMMITTED.includes(b.status);
 /** The day's places that are taken. */
-const committedIn = (rows, day = null) => rows.filter((b) => (isCommitted(b) || rules.doneFree(b)) && !moved.gone(b, day)).length;
+const committedIn = (rows, day) => rows.filter((b) => (isCommitted(b) || rules.doneFree(b)) && !moved.gone(b, day)).length;
 const serviceLabel = (service) => (rules.SERVICES[service] || rules.SERVICES.other).label;
 const factsOf = async (day) => (await store.crewFacts([day.business_user_id])).get(String(day.business_user_id));
 
@@ -550,10 +550,10 @@ async function crewDay(dayId, userId) {
 
 /** A day in the crew's list. `onRoute`: whether whoever reads it works that route (./access.js). */
 function dayCard(day, rows, { onRoute = false } = {}) {
-  const taken = committedIn(rows);
+  const taken = committedIn(rows, day);
   const asks = rows.filter((b) => words.crewHome(b, day, { needsReply: messages.needsReply(b) && !rules.ENDED.includes(b.status) }).group === 'needs_reply').length;
   return { id: day.id, title: day.title, street_label: day.street_label, city: day.city, service_date: day.service_date, date_text: rules.formatDay(day.service_date, { long: true }), window_text: windowText(day.window_start, day.window_end),
-    status: day.status, state: words.crewDay(day, rows, { onRoute }), capacity: day.capacity, min_homes: day.min_homes, committed: taken - moved.count(rows, day), needs_reply: asks, share_url: brought.marked(shareUrl(day), 'crew'), code: day.share_code };
+    status: day.status, state: words.crewDay(day, rows, { onRoute }), capacity: day.capacity, min_homes: day.min_homes, committed: taken, needs_reply: asks, share_url: brought.marked(shareUrl(day), 'crew'), code: day.share_code };
 }
 
 /** GET /business/:id: a crew's days, what they need, and whether it can open one. */
