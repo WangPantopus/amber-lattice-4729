@@ -255,8 +255,8 @@ struct TradeCard: View {
 
     private func box(
         _ title: String,
-        line: String,
         icon: PantopusIcon,
+        line: String,
         warn: Bool = false,
         kept: Bool = false,
         @ViewBuilder content: () -> some View
