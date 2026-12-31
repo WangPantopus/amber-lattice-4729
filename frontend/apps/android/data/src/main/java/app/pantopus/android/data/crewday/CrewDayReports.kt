@@ -621,14 +621,28 @@ class CrewDayReports
             for (photo in report.photos.filter { it.path == null }) {
                 // Its day ended while the photos went up: the next try asks first.
                 if (mine(report.homeId) != null || running != runsNow(report.homeId) || !stillStands(asked)) return Delivery.LATER
-                val jpeg = photo(report.homeId, photo.id) ?: return refuse(report.homeId, UNREADABLE)
-                when (val up = repository.uploadWorkPhoto(report.homeId, jpeg)) {
-                    is NetworkResult.Success -> arrived(report.homeId, photo.id, up.data)
-                    is NetworkResult.Failure -> return failed(report.homeId, up.error)
-                }
+                photoUp(report.homeId, photo.id, asked)?.let { return it }
             }
             // Stopped while the photos went up: the stop goes first.
             return Delivery.LATER.takeIf { mine(report.homeId) != null || running != runsNow(report.homeId) || !stillStands(asked) }
+        }
+
+        /** Null once that photo is up. */
+        private suspend fun photoUp(
+            homeId: String,
+            photoId: String,
+            asked: CrewDayReadTicket,
+        ): Delivery? {
+            val jpeg = photo(homeId, photoId) ?: return refuse(homeId, UNREADABLE)
+            // Reading it took its time.
+            if (!stillStands(asked)) return Delivery.LATER
+            return when (val up = repository.uploadWorkPhoto(homeId, jpeg)) {
+                is NetworkResult.Success -> {
+                    arrived(homeId, photoId, up.data)
+                    null
+                }
+                is NetworkResult.Failure -> failed(homeId, up.error)
+            }
         }
 
         /** The phone keeps that home as one of a day that is still going on. */
@@ -704,6 +718,11 @@ class CrewDayReports
             val now = all.value[report.homeId] ?: return Delivery.DONE
             val paths = now.photos.mapNotNull { it.path }
             mark(now.homeId) { it.copy(posted = (it.posted + paths).distinct(), tried = true) }
+            // Writing that took its time too. Nothing goes, so nothing is noted as tried.
+            if (!stillStands(asked)) {
+                mark(now.homeId) { it.copy(posted = now.posted, tried = now.tried) }
+                return Delivery.LATER
+            }
             return when (val done = repository.reportDone(now.homeId, paths, now.summary, now.capturedAt)) {
                 is NetworkResult.Success -> {
                     val stored = done.data.photos.map { it.path }
