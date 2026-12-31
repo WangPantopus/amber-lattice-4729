@@ -43,6 +43,8 @@ internal data class CatalogStorefrontActions(
     val stockWorking: Set<String>,
     /** With an option, only that size or extra. */
     val onSetInStock: (itemId: String, inStock: Boolean, option: ItemOptionRef?) -> Unit,
+    /** Counts to confirm or change; null while the business takes no orders. */
+    val counts: OldCountActions? = null,
 )
 
 /** Above the items: the importer in one line, and how each connected POS stands. */

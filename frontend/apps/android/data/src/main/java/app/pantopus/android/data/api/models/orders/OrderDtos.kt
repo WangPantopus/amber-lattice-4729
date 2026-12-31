@@ -373,6 +373,8 @@ data class ItemStockRequest(
     @Json(name = "in_stock") val inStock: Boolean,
     @Json(name = "stock_quantity") val stockQuantity: Int? = null,
     val option: ItemOptionRef? = null,
+    /** The number they saw: refused (409 `COUNT_CHANGED`) when something was sold since. */
+    @Json(name = "seen_quantity") val seenQuantity: Int? = null,
 )
 
 /** One size or extra of an item, where only that is sold out or back. */
