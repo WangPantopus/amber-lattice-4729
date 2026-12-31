@@ -88,4 +88,9 @@ extension CrewDayReports {
         readWhatWasLocked()
         return stops.mine.contains { $0.reason == .hurt }
     }
+
+    /// Another try at one the server refused, or that waits.
+    func sendAgain(_ report: CrewDayReport) {
+        _ = finish(report)
+    }
 }

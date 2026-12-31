@@ -10,10 +10,11 @@
 import Foundation
 
 extension CrewDayHomeDTO {
-    /// Read after its day. The server calls a report late only where work never began, and says no end of the day any more.
-    var isAfterItsDay: Bool {
+    /// Read after its day, by the street's clock. The server calls a report late only where work never began, and says no end of
+    /// the day any more.
+    func isAfterItsDay(in zone: String?) -> Bool {
         guard onDay == nil, let serviceDate, !serviceDate.isEmpty else { return reportLate }
-        return reportLate || serviceDate < CrewDayClock.day(Date())
+        return reportLate || serviceDate < CrewDayClock.day(Date(), in: zone)
     }
 }
 

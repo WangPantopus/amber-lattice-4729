@@ -284,9 +284,11 @@ struct CrewDayHomePageDTO: Decodable, Hashable, Identifiable {
         @Kept var title: String
         @Kept var windowStart: String
         @Kept var windowEnd: String
+        /// The street's own, for when its day ends.
+        @KeptPart var timezone: String?
 
         private enum CodingKeys: String, CodingKey {
-            case id, title
+            case id, title, timezone
             case windowStart = "window_start"
             case windowEnd = "window_end"
         }

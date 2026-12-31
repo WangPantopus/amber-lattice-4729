@@ -29,6 +29,8 @@ final class CrewDayReports {
     private(set) var sent: Set<String> = []
     /// A stop that was reported before this one arrived: the first report is what the household sees.
     private(set) var reportedBefore: Set<String> = []
+    /// The server said "wait": something else at that home goes first.
+    private(set) var behind: Set<String> = []
 
     /// Work that was stopped here and that the server doesn't have yet. It goes before a report of the same home.
     let stops = CrewDayStops()
@@ -193,16 +195,12 @@ final class CrewDayReports {
         report.said = nil
         sent.remove(report.homeId)
         reportedBefore.remove(report.homeId)
+        behind.remove(report.homeId)
         guard keep(report) else { return false }
         CrewDayReportReminder.set(for: mine)
         tries = 0
         sendWaiting()
         return true
-    }
-
-    /// Another try at one the server refused, or that waits.
-    func sendAgain(_ report: CrewDayReport) {
-        _ = finish(report)
     }
 
     /// Everything that waits: stops first, each home's before its report.
@@ -293,8 +291,12 @@ final class CrewDayReports {
         let leave = try await leave(for: report.homeId)
         guard stillWaiting(report) != nil else { return true }
         switch leave {
-        case .goes: return nil
-        case .waits: return false
+        case .goes:
+            behind.remove(report.homeId)
+            return nil
+        case .waits:
+            behind.insert(report.homeId)
+            return false
         case let .stays(why): return stop(&report, .needsYou, why)
         case .done:
             // Part of it had gone up: then it is this one that arrived, and only its answer was lost.
