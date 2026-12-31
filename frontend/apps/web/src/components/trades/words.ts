@@ -19,6 +19,9 @@ export const everythingIn = (trade: Trade) => [trade.target_listing, ...trade.of
 export const priceLine = (thing: Thing) => (!thing.title ? 'Not available any more' : thing.is_free ? 'Free' : thing.price ? `Asking ${cashOf(thing.price)}` : '');
 export const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 
+/** Everything in it as the reader has it, what they give first: the order a sentence names them in. */
+export const fromMySide = (trade: Trade) => [...mineOf(trade), ...theirsOf(trade)];
+
 /** An item in a sentence, where the drawings say "the lamp": its title, with "the" unless the title brings its own. */
 export const theOf = (thing: Thing) => (/^(the|an?)\s/i.test(titleOf(thing)) ? titleOf(thing) : `the ${titleOf(thing)}`);
 export const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);

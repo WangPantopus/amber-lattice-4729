@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { listings } from '@pantopus/api';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
-import { everythingIn, firstOf, listed, titleOf, capital, isAre, mineOf, theOf, theirsOf } from './words';
+import { everythingIn, firstOf, listed, titleOf, capital, isAre, mineOf, theOf, theirsOf, fromMySide } from './words';
 
 export const TRADES_KEY = ['listingTrades'] as const;
 
@@ -87,7 +87,7 @@ export function useTradeActions(onChanged?: () => void) {
       const first = firstOf(trade);
       const who = trade.side === 'proposer' ? 'You' : first;
       const said = trade.swap?.said_by_me ? ' You said you’d swapped.' : trade.swap?.said_by_them ? ` ${first} said you’d swapped.` : '';
-      if (!(await confirmStore.open({ title: 'Call off the trade?', description: `${capital(listed(everythingIn(trade).map(theOf)))} go back on sale right away. ${first} is told that you called it off.${said} You can’t bring this trade back. ${who} can make a new offer.`, confirmLabel: 'Call it off', cancelLabel: 'Keep the trade', variant: 'destructive' }))) return;
+      if (!(await confirmStore.open({ title: 'Call off the trade?', description: `${capital(listed(fromMySide(trade).map(theOf)))} go back on sale right away. ${first} is told that you called it off.${said} You can’t bring this trade back. ${who} can make a new offer.`, confirmLabel: 'Call it off', cancelLabel: 'Keep the trade', variant: 'destructive' }))) return;
       await run(trade, () => listings.cancelTrade(trade.id), calledOff(trade));
     },
   };
