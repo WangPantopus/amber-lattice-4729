@@ -270,7 +270,10 @@ class CrewDayVisitViewModel
             if (now != null && _payNote.value == null) cardTerms.follow(now, cardTerms.reading())
             clearProblem()
             val mine = note.ofMine(answer)
-            if (mine != null && mine.outcome in WENT_THROUGH) finish(CHECKED, mine.text) else if (now?.isPaid != true) sayOf(mine, mine?.text)
+            when {
+                mine != null && mine.outcome in WENT_THROUGH -> finish(CHECKED, mine.text)
+                now?.isPaid != true -> sayOf(mine, mine?.text)
+            }
             return true
         }
 
@@ -868,9 +871,8 @@ class CrewDayVisitViewModel
             working(CHECK)
             val answer = sending(note) { repository.checkCard(id, note.tryId) }
             ended(CHECK, note, answer)
-            if (more && note.neverChecked(answer) && _payNote.value == null && visit?.offersPaying == true) {
-                approved(noted(CrewDayPayTap.Check), more = false)
-            }
+            val stillAsks = _payNote.value == null && visit?.offersPaying == true
+            if (more && stillAsks && note.neverChecked(answer)) approved(noted(CrewDayPayTap.Check), more = false)
         }
 
         /** A sheet opened anew starts with a new card: one saved for an earlier try is not used without being shown. */
