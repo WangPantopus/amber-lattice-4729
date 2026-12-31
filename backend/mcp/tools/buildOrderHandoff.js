@@ -36,7 +36,7 @@ const inputSchema = {
         additionalProperties: false,
       },
     },
-    scheduled_for_at: { type: 'string', description: "Optional ISO timestamp, with its time zone, for a later pickup (e.g. '2026-12-20T17:00:00Z'). Only where get_business_storefront gives commerce.scheduled_pickup_days. A time that isn't offered is answered with the nearest ones that are." },
+    scheduled_for_at: { type: 'string', description: "Optional ISO timestamp, with its time zone, for a later pickup (e.g. '2026-12-20T17:00:00Z'). Use a time offered by the shop or a batch. If unavailable, ask the person to choose an alternative before retrying." },
   },
   additionalProperties: false,
 };
@@ -81,10 +81,9 @@ async function run(args) {
   // With no prepaid option, a bag above the shop's limit cannot be placed by any buyer.
   const total = priced.subtotalCents + priced.taxCents;
   const overLimit = !store.prepaid_available && total > store.pay_at_pickup_cap_cents;
-  const valid = !soldOut && !overLimit;
-  const asked = args.scheduled_for_at === undefined ? null : await checkTime({
+  const asked = await checkTime({
     value: args.scheduled_for_at, businessUserId: user.id, settings: read.settings,
-    location: place.shown ? { id: place.shown.id, timezone: place.shown.timezone } : null, prepMinutes: priced.prepMinutes,
+    location: place.shown ? { id: place.shown.id, timezone: place.shown.timezone } : null, prepMinutes: priced.prepMinutes, window: priced.window,
   });
   const pickup = asked?.slot || null;
   const warnings = [];
@@ -96,7 +95,7 @@ async function run(args) {
     warnings.push({ code: 'ORDERS_PAUSED', message: 'This business has paused new orders for now. Check again when the pause ends.', paused_until: store.paused_until });
   } else if (!store.open_for_orders_now && !pickup) {
     // Closed now matters only to an order for now: one for a later time can be placed while the business is closed.
-    const later = daysAhead(store, place);
+    const later = priced.window ? null : daysAhead(store, place);
     warnings.push({ code: 'STORE_CLOSED', message: `This business is closed right now. Check again when it opens${
       later ? `, or now for a later pickup time, up to ${later} day${later === 1 ? '' : 's'} ahead (scheduled_for_at)` : ''}.` });
   }
@@ -108,6 +107,9 @@ async function run(args) {
     }
   }
 
+  // Never turn a refused time into an immediate pickup, even when the shop is open.
+  const pickupAvailable = !asked?.warning && !store.paused_until && (store.open_for_orders_now || Boolean(pickup));
+  const valid = !soldOut && !overLimit && pickupAvailable;
   const prefill = !valid ? null : encodePrefill(priced.lines.map((line) => ({
     itemId: line.catalog_item_id, quantity: line.quantity, optionIds: line.selected_modifiers.map((option) => option.option_id),
   })));
@@ -119,6 +121,9 @@ async function run(args) {
     order: 1, bag: 1, prefill, ...(pickup ? { pickup_at: pickup.startAt } : {}), ...(place.several ? { location: place.row.id } : {}), seen: priced.subtotalCents + priced.taxCents,
   }) : null;
 
+  const unavailable = soldOut ? 'Some items are unavailable.'
+    : overLimit ? 'This bag exceeds the pay-at-pickup limit.'
+      : asked?.warning?.message || warnings[0]?.message;
   return toolResult({
     valid,
     checked_at: new Date().toISOString(),
@@ -149,7 +154,7 @@ async function run(args) {
       : 'Review the warnings and call build_order_handoff again with an updated bag, or open page_url to choose items.',
   }, checkoutUrl
     ? `Bag priced at ${money(total)} before any tip (${priced.lines.length} line${priced.lines.length === 1 ? '' : 's'})${pickup ? `, for pickup ${pickup.text}` : ''}. Share checkout_url for review on Pantopus. Nothing has been reserved, ordered or charged.${warnings.length ? ` ${warnings.length} warning${warnings.length === 1 ? '' : 's'} in structuredContent.` : ''}`
-    : `${soldOut ? 'Some items are unavailable.' : 'This bag exceeds the pay-at-pickup limit.'} No checkout link was made. See warnings in structuredContent.`);
+    : `${unavailable} No checkout link was made. See warnings in structuredContent.`);
 }
 
 module.exports = {
