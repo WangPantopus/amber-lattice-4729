@@ -27,7 +27,7 @@ function Person({ trade, size = 40 }: { trade: Trade; size?: number }) {
 /** Something in it can't be had now: a yes would be refused. */
 export const gone = (trade: Trade) => trade.status === 'proposed' && everythingIn(trade).some((thing) => !thing.available);
 
-export function TradeWhole({ trade, headingId, onChanged }: { trade: Trade; headingId: string; onChanged?: () => void }) {
+export function TradeWhole({ trade, headingId, onChanged, titled }: { trade: Trade; headingId: string; onChanged?: () => void; /** The page's own bar says "Trade offer". */ titled?: boolean }) {
   const { busy, accept, decline } = useTradeActions(onChanged);
   const first = firstOf(trade);
   const missing = gone(trade);
@@ -37,7 +37,7 @@ export function TradeWhole({ trade, headingId, onChanged }: { trade: Trade; head
         : trade.status !== 'cancelled' ? '' : trade.ended === 'taken_back' ? `${first} took this offer back.` : trade.ended === 'no_answer' ? 'This offer ended after 7 days without an answer.' : 'This trade was called off.';
   return (
     <div className="space-y-4" data-testid="trade.whole">
-      <h2 id={headingId} tabIndex={-1} className="pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">Trade offer</h2>
+      <h2 id={headingId} tabIndex={-1} className={titled ? 'sr-only' : 'pr-10 text-[21px] font-bold leading-7 text-app-text outline-none'}>Trade offer</h2>
       <div className="flex items-center gap-3">
         <Person trade={trade} />
         <span className="min-w-0">
