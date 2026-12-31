@@ -221,20 +221,20 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
         await notPaid(error, pays.about === 'date');
         // Its end is known and nothing new may be tapped yet, or the visit couldn't be read: the page says so where the sheet was.
         if (pays.about === 'date' && doubt.current) setSheet(null);
-        else if (pays.about === 'date' && apiError(error).code === 'REVIEW_PAYMENT') await reread(true);
+        else if (pays.about === 'date' && apiError(error).code === 'REVIEW_PAYMENT') await reread(true, error);
         return false;
       }
       setProblem(key === 'report' ? notPaused(error) : apiError(error).message);
       // The terms of a date are others by now: nothing is agreed to before they were read.
-      if (/^(date_ask|date_yes|dates)$/.test(key) && ['QUOTE_CHANGED', 'REVIEW_PAYMENT', 'HOLD_CHANGING'].includes(String(apiError(error).code))) { await reread(apiError(error).code === 'REVIEW_PAYMENT'); return false; }
+      if (/^(date_ask|date_yes|dates)$/.test(key) && ['QUOTE_CHANGED', 'REVIEW_PAYMENT', 'HOLD_CHANGING'].includes(String(apiError(error).code))) { await reread(apiError(error).code === 'REVIEW_PAYMENT', error); return false; }
       if (['CHANGED', 'HOLD_UNSURE', 'QUOTE_CHANGED', 'DEADLINE_PASSED', 'QUOTE_EXPIRED', 'EXTRA_EXPIRED', 'EXTRA_NO_TIME', 'EXTRA_CLOSED', 'OFFER_CLOSED', 'NO_OPEN_PROBLEM', 'REPORT_IN_USE', 'ASK_CLOSED', 'ALREADY_ASKED', 'NOT_ASKABLE', 'TIME_TAKEN', 'EXTRA_OPEN'].includes(String(apiError(error).code))) crewDays.readVisit(id, who).then((r) => setVisit(r.booking)).catch(() => {});
       return false;
     } finally { setBusy(''); }
   };
   /** Reads the visit after a date was refused. Until that succeeds the old terms don't come back. `asksTerms`: the server wants terms with it, and may offer none just now. */
-  const reread = async (asksTerms: boolean) => {
+  const reread = async (asksTerms: boolean, refusal: unknown = null) => {
     try {
-      const { booking } = await crewDays.readVisit(id, who);
+      const booking = visitOf(refusal) ?? (await crewDays.readVisit(id, who)).booking;
       setVisit(booking);
       const none = asksTerms && !offersDate(booking);
       setUnread(none ? 'terms' : null);
