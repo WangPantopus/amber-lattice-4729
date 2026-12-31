@@ -82,8 +82,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     ?? { offerDeliveryId: null, wayIn: null, pickup: null, seenCents: null, expectsLess: false, agreedTo: null };
   const places = store?.places ?? [];
   const location = store?.place ?? null;
-  // Only a business with several places to pick up at is asked for one; otherwise it is the business's own.
-  const locationId = places.length > 1 ? location?.id ?? null : null;
+  // Only a business with several places to pick up at is asked for one. A single one is named too where it isn't the main location: the server
+  // would take that, somebody's home for one, and this page shows the other.
+  const locationId = places.length > 1 || location?.is_primary === false ? location?.id ?? null : null;
   const commerce = store ? commerceAt(store.commerce, location) : undefined;
   const refreshStore = store?.refresh;
   const optionOut = store?.optionOut;
