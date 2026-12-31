@@ -31,6 +31,7 @@ struct TradeWholeView: View {
     let model: ListingTradesModel
     let tradeId: String
     let onBack: @MainActor () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// Opened over this page, not on the tab's stack: a page added there would take this one away, and Back would skip it.
     @State private var opened: ItemPlace?
 
@@ -208,12 +209,13 @@ struct TradeWholeView: View {
     @ViewBuilder
     private func footer(_ trade: ListingTradeDTO) -> some View {
         if trade.allows("decline") || trade.allows("accept") {
-            HStack(spacing: Spacing.s2) {
+            TradeAnswers(isStacked: typeSize.isAccessibilitySize) {
                 if trade.allows("decline") {
                     GhostButton(title: "Decline") { model.ask(.decline, trade, at: "whole") }
                         .asksAboutTrade(model, .decline, trade, at: "whole")
                         .accessibilityIdentifier("trade.decline")
                 }
+            } yes: {
                 if trade.allows("accept") {
                     PrimaryButton(
                         title: "Accept trade",

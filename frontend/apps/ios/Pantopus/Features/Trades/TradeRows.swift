@@ -23,8 +23,30 @@ struct TradeKeptFor: View {
     }
 }
 
+/// The no and the yes of a trade: side by side, and at the largest text one above the other, the yes first, as drawn.
+struct TradeAnswers<No: View, Yes: View>: View {
+    let isStacked: Bool
+    @ViewBuilder var no: No
+    @ViewBuilder var yes: Yes
+
+    var body: some View {
+        if isStacked {
+            VStack(spacing: Spacing.s2) {
+                yes
+                no
+            }
+        } else {
+            HStack(spacing: Spacing.s2) {
+                no
+                yes
+            }
+        }
+    }
+}
+
 struct TradeRows: View {
     let model: ListingTradesModel
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let rows = model.rows
@@ -93,12 +115,13 @@ struct TradeRows: View {
                     .foregroundStyle(Theme.Color.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: Spacing.s2) {
+            TradeAnswers(isStacked: typeSize.isAccessibilitySize) {
                 if !isKept, trade.allows("decline") {
                     GhostButton(title: "Decline") { model.ask(.decline, trade, at: "row") }
                         .asksAboutTrade(model, .decline, trade, at: "row")
                         .accessibilityIdentifier("trade.rowDecline")
                 }
+            } yes: {
                 if isKept {
                     GhostButton(title: "See this trade") { model.looking = TradeLook(id: trade.id) }
                         .accessibilityIdentifier("trade.look")
