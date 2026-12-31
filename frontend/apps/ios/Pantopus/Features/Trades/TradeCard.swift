@@ -41,7 +41,11 @@ struct TradeCard: View {
         case "completed":
             done(trade)
         case "proposed" where !trade.isMine:
-            box("\(first) offers a trade", line: "\(TradeWords.offered(trade)) for your \(TradeWords.title(target))") {
+            box(
+                "\(first) offers a trade",
+                icon: .arrowRightLeft,
+                line: "\(TradeWords.offered(trade)) for your \(TradeWords.title(target))"
+            ) {
                 PrimaryButton(title: "Look at it") { model.looking = TradeLook(id: trade.id) }
                     .accessibilityIdentifier("trade.look")
             }
@@ -51,38 +55,69 @@ struct TradeCard: View {
             if lost {
                 box(
                     "\(TradeWords.title(target)) \(target.status == "sold" ? "is sold" : "isn\u{2019}t on sale now")",
+                    icon: .alertTriangle,
                     line: "\(first) can\u{2019}t accept your offer now. If it comes back on sale, they could. \(still)",
                     warn: true
                 ) { takeBack(trade) }
             } else if short {
-                box("Something you offered isn\u{2019}t on sale", line: "\(first) can\u{2019}t accept this offer now.", warn: true) {
+                box(
+                    "Something you offered isn\u{2019}t on sale",
+                    icon: .alertTriangle,
+                    line: "\(first) can\u{2019}t accept this offer now.",
+                    warn: true
+                ) {
                     TradeSides(trade: trade, onOpenItem: onOpenItem)
                     takeBack(trade)
                 }
             } else {
-                box("You offered a trade", line: "Waiting for \(first) \u{00B7} \(TradeWords.day(trade.createdAt))") {
+                box(
+                    "You offered a trade",
+                    icon: .arrowRightLeft,
+                    line: "Waiting for \(first) \u{00B7} \(TradeWords.day(trade.createdAt))"
+                ) {
                     TradeSides(trade: trade, onOpenItem: onOpenItem)
                     takeBack(trade)
                 }
             }
-        case "declined":
+        default:
+            ended(trade, given: given, still: still)
+        }
+    }
+
+    /// Declined, ran out, or called off.
+    @ViewBuilder
+    private func ended(_ trade: ListingTradeDTO, given: [String], still: String) -> some View {
+        let first = TradeWords.first(trade)
+        let target = trade.targetListing
+        if trade.status == "declined" {
             box(
                 "\(first) said no to this trade",
+                icon: .x,
                 line: still.isEmpty ? "You can offer something else, or money."
                     : "\(still) You can offer something else, or money."
             ) { EmptyView() }
-        default:
-            if trade.ended == "no_answer" {
-                box("Your trade offer ended", line: "\(first) didn\u{2019}t answer within 7 days. \(still)") { EmptyView() }
-            } else if trade.isMine, target.status == "sold" {
-                let mark = given.isEmpty ? "" : " If you did swap, mark your \(TradeWords.listed(given)) as sold too."
-                box("This trade has ended", line: "\(first) marked \(TradeWords.title(target)) as sold.\(mark)") {
-                    EmptyView()
-                }
-            } else {
-                let all = TradeWords.everything(trade).allSatisfy(\.isOnSale)
-                box("This trade was called off", line: all ? "Everything in it is on sale again." : "") { EmptyView() }
+        } else if trade.ended == "no_answer" {
+            box(
+                "Your trade offer ended",
+                icon: .clock,
+                line: "\(first) didn\u{2019}t answer within 7 days. \(still)"
+            ) { EmptyView() }
+        } else if trade.isMine, target.status == "sold" {
+            let mark = given.isEmpty ? "" : " If you did swap, mark your \(TradeWords.listed(given)) as sold too."
+            box(
+                "This trade has ended",
+                icon: .undo2,
+                line: "\(first) marked \(TradeWords.title(target)) as sold.\(mark)"
+            ) {
+                EmptyView()
             }
+        } else {
+            let all = TradeWords.everything(trade).allSatisfy(\.isOnSale)
+            box(
+                "This trade was called off",
+                icon: .undo2,
+                line: all ? "Everything in it is on sale again." : ""
+            ) { EmptyView() }
         }
     }
 
@@ -91,6 +126,7 @@ struct TradeCard: View {
         let first = TradeWords.first(trade)
         return box(
             trade.isMine ? "\(first) said yes to your trade" : "You and \(first) have a trade",
+            icon: .checkCircle,
             line: "Everything here is off sale and kept.",
             kept: true
         ) {
@@ -109,7 +145,12 @@ struct TradeCard: View {
     private func asked(_ trade: ListingTradeDTO) -> some View {
         let day = TradeWords.day(trade.swap?.saidAt)
         let says = "\(TradeWords.first(trade)) says you did"
-        return box("Did you two swap?", line: day.isEmpty ? says : "\(says) \u{00B7} \(day)", kept: true) {
+        return box(
+            "Did you two swap?",
+            icon: .checkCircle,
+            line: day.isEmpty ? says : "\(says) \u{00B7} \(day)",
+            kept: true
+        ) {
             TradeSides(trade: trade, onOpenItem: onOpenItem)
             note("Yes finishes the trade. Everything in it is marked sold, and it can\u{2019}t be opened again.")
             ends(trade) { "If you don\u{2019}t answer by \($0), it counts as swapped and everything in it is marked sold." }
@@ -130,7 +171,11 @@ struct TradeCard: View {
     private func waiting(_ trade: ListingTradeDTO) -> some View {
         let day = TradeWords.day(trade.swap?.saidAt)
         let words = "Waiting for \(TradeWords.first(trade)) to say so too"
-        return box("You said that you swapped", line: day.isEmpty ? words : "\(words) \u{00B7} \(day)") {
+        return box(
+            "You said that you swapped",
+            icon: .clock,
+            line: day.isEmpty ? words : "\(words) \u{00B7} \(day)"
+        ) {
             TradeSides(trade: trade, onOpenItem: onOpenItem)
             note("Everything here stays off sale and kept until then.")
             ends(trade) { "Without an answer by \($0), it counts as swapped and everything in it is marked sold." }
@@ -151,6 +196,7 @@ struct TradeCard: View {
         let reviewed = trade.reviewedByMe == true
         return box(
             reviewed ? "You traded this with \(first)" : "This trade is done",
+            icon: .check,
             line: reviewed || alone ? day : "You both said so \u{00B7} \(day)"
         ) {
             TradeSides(trade: trade, onOpenItem: onOpenItem, isDone: true, ownPagesBut: alone ? model.listingId : nil)
@@ -225,23 +271,32 @@ struct TradeCard: View {
     private func box(
         _ title: String,
         line: String,
+        icon: PantopusIcon,
         warn: Bool = false,
         kept: Bool = false,
         @ViewBuilder content: () -> some View
     ) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            VStack(alignment: .leading, spacing: Spacing.s1) {
-                Text(title)
-                    .scaledFont(18, weight: .bold)
-                    .foregroundStyle(warn ? Theme.Color.warning : Theme.Color.appText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                if !line.isEmpty {
-                    Text(line.trimmingCharacters(in: .whitespaces))
-                        .scaledFont(14)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
+            HStack(alignment: .top, spacing: Spacing.s3) {
+                Icon(icon, size: 20, color: warn ? Theme.Color.warning : Theme.Color.primary600)
+                    .frame(width: 44, height: 44)
+                    .background(warn ? Theme.Color.warningBg : Theme.Color.primary50)
+                    .clipShape(Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Spacing.s1) {
+                    Text(title)
+                        .scaledFont(18, weight: .bold)
+                        .foregroundStyle(warn ? Theme.Color.warning : Theme.Color.appText)
                         .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    if !line.isEmpty {
+                        Text(line.trimmingCharacters(in: .whitespaces))
+                            .scaledFont(14)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                Spacer(minLength: 0)
             }
             content()
         }
