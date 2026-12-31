@@ -76,7 +76,7 @@ function placesOf(locations, profile, settings) {
   const offered = shown.filter(({ row, open }) => open.address && !NOT_OFFERED.has(row.location_type));
   const main = shown.find(({ row }) => row.id === profile.primary_location_id) || shown.find(({ row }) => row.is_primary) || shown[0];
   const places = offered.length ? offered : main ? [main] : [];
-  return places.filter(({ open }) => open.location && (open.address || placeWords.at(settings, row.id).pickup_instructions)).map(({ row, open }) => ({
+  return places.filter(({ row, open }) => open.location && (open.address || placeWords.at(settings, row.id).pickup_instructions)).map(({ row, open }) => ({
     id: row.id, main: row.is_primary === true, name: placeName(open), address: [open.address, open.city].filter(Boolean).join(', '), hidden: !open.address,
     timezone: locationZone(row), latitude: open.location.latitude, longitude: open.location.longitude, several: offered.length > 1,
   }));
