@@ -299,6 +299,7 @@ fun BusinessCatalogScreen(
                             onSetInStock = viewModel::setInStock,
                             onCountSize = viewModel::countSize,
                             onRestock = { restocking = it },
+                            editsItems = canEditItems,
                             counts =
                                 OldCountActions(
                                     waits = commerce?.autoAcceptPrepaid == true && commerce?.prepaidEnabled == true,

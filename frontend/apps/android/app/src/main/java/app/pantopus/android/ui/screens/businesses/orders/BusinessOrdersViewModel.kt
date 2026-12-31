@@ -820,7 +820,10 @@ class BusinessOrdersViewModel
             val unsure = (sheet as? OrdersSheet.Refund)?.let { sentRefunds.of(it.orderId) }?.let { RefundStep.Unsure(it) }
             val seen = (sheet as? OrdersSheet.Refund)?.let { _ui.value.order(it.orderId)?.refundedCents } ?: 0
             _ui.update { it.copy(sheet = sheet, sheetError = null, refund = unsure, refundSeen = seen) }
-            if (sheet == OrdersSheet.Stock) readStock()
+            if (sheet == OrdersSheet.Stock) {
+                readStock()
+                askEditsItems()
+            }
             if (sheet == OrdersSheet.Orderable) {
                 // Nothing starts ticked, also when the list was closed with something ticked.
                 _ui.update { it.copy(orderable = OrdersOrderableUi()) }
@@ -970,6 +973,15 @@ class BusinessOrdersViewModel
             val settings = _ui.value.settings ?: return
             if (itemsRightAsked || (settings.itemsToTurnOn ?: 0) + (settings.itemsNeedingChoices ?: 0) == 0) return
             itemsRightAsked = true
+            viewModelScope.launch {
+                val access = (team.access(businessId) as? NetworkResult.Success)?.data
+                if (access != null) _ui.update { it.copy(editsItems = access.allows(BusinessPermission.CATALOG_EDIT)) }
+            }
+        }
+
+        /** Who may change items gives a count for every size at once; who may only switch stock, one by one. */
+        private fun askEditsItems() {
+            if (_ui.value.editsItems != null) return
             viewModelScope.launch {
                 val access = (team.access(businessId) as? NetworkResult.Success)?.data
                 if (access != null) _ui.update { it.copy(editsItems = access.allows(BusinessPermission.CATALOG_EDIT)) }

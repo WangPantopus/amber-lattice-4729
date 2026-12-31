@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming", "MagicNumber")
+@file:Suppress("PackageNaming", "MagicNumber", "MatchingDeclarationName")
 
 package app.pantopus.android.ui.screens.businesses.catalog
 
@@ -12,6 +12,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,14 @@ import app.pantopus.android.ui.components.closesKeyboardOnTapOrScroll
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Spacing
 
+/** Where each size is counted: what is left of each, and how it is given again. */
+internal data class SizeStock(
+    val counts: CatalogOptionCountsDto? = null,
+    /** Counts up each time the first size that ran out is to be asked for: the whole item's switch, for someone who may not change items. */
+    val askFirstOut: Int = 0,
+    val onCount: (count: Int, seen: Int, option: ItemOptionRef) -> Unit = { _, _, _ -> },
+)
+
 /** A size that ran out, asked how many there are now. */
 private data class Asked(
     val name: String,
@@ -53,14 +62,20 @@ internal fun OptionStockMenu(
     name: String,
     groups: List<CatalogModifierGroupDto>,
     working: Boolean,
-    /** Where each size is counted: what is left of each. */
-    counts: CatalogOptionCountsDto? = null,
-    onCount: (count: Int, seen: Int, option: ItemOptionRef) -> Unit = { _, _, _ -> },
+    sizes: SizeStock = SizeStock(),
     onStock: (inStock: Boolean, option: ItemOptionRef) -> Unit,
 ) {
     if (groups.all { it.options.isNullOrEmpty() }) return
     var isOpen by rememberSaveable(itemId) { mutableStateOf(false) }
     var asking by remember(itemId) { mutableStateOf<Asked?>(null) }
+    val counts = sizes.counts
+
+    LaunchedEffect(sizes.askFirstOut) {
+        val size = counts?.options?.firstOrNull { it.left == 0 }.takeIf { sizes.askFirstOut > 0 } ?: return@LaunchedEffect
+        val group = groups.firstOrNull { it.id == counts?.groupId }
+        val option = group?.options?.firstOrNull { it.id == size.optionId } ?: return@LaunchedEffect
+        asking = Asked(option.name, ItemOptionRef(group.id, option.id), seen = 0)
+    }
 
     // Sold out by the shop's mark, or because none is left of it.
     fun isLeft(
@@ -113,7 +128,7 @@ internal fun OptionStockMenu(
     asking?.let { asked ->
         AskCount(asked.name, onDismiss = { asking = null }) { count ->
             asking = null
-            onCount(count, asked.seen, asked.option)
+            sizes.onCount(count, asked.seen, asked.option)
         }
     }
 }
