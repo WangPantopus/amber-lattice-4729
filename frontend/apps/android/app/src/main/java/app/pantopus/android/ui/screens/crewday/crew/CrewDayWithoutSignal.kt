@@ -53,7 +53,7 @@ internal fun CrewDayHomeDto.morning(
     dayId: String,
     agreed: List<String>,
 ): CrewDayMorningHome? =
-    onDay?.let { CrewDayMorningHome(id, businessId, dayId, label, details, agreed, startedText != null, it, managerPhone) }
+    onDay?.let { CrewDayMorningHome(id, businessId, dayId, label, details, agreed, startedText != null, it, managerPhone, skipped) }
 
 /** A kept home, and whether its day is over: then work is no longer stopped there, only reported. */
 data class CrewDayKeptHome(
@@ -68,17 +68,9 @@ class CrewDayWithoutSignalViewModel
     constructor(
         private val reports: CrewDayReports,
     ) : ViewModel() {
-        private val clock: Flow<Instant> =
-            flow {
-                while (true) {
-                    emit(Instant.now())
-                    delay(TICK_MS)
-                }
-            }
-
         /** Without those a stop or a report of this phone's already stands for. */
         val homes: Flow<List<CrewDayKeptHome>> =
-            combine(reports.mornings, reports.stops, reports.reports, clock) { kept, stops, written, now ->
+            combine(reports.mornings, reports.stops, reports.reports, everyHalfMinute()) { kept, stops, written, now ->
                 kept
                     .filter { it.isOpen(now) && it.homeId !in stops && written[it.homeId]?.isEmpty != false }
                     .map { CrewDayKeptHome(it, it.isLate(now)) }
@@ -99,11 +91,18 @@ class CrewDayWithoutSignalViewModel
         }
 
         suspend fun beginReport(home: CrewDayMorningHome) = reports.begin(home.home(), home.businessId, home.agreed)
+    }
 
-        private companion object {
-            const val TICK_MS = 30_000L
+/** The time, for what changes at midnight while a page stays open. */
+internal fun everyHalfMinute(): Flow<Instant> =
+    flow {
+        while (true) {
+            emit(Instant.now())
+            delay(TICK_MS)
         }
     }
+
+private const val TICK_MS = 30_000L
 
 /**
  * Where a page got no answer today: what to do if something is wrong, at each home it is about. The homes are the ones this

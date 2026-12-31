@@ -406,6 +406,8 @@ data class CrewDayHomeDto(
     @Json(name = "manager_phone") val managerPhone: CrewDayPhoneDto? = null,
     /** For whoever is on the route of a day that goes ahead; null otherwise. */
     @Json(name = "on_day") val onDay: CrewDayOnDayDto? = null,
+    /** The crew went on without getting in: on its day no report is taken until it says that there is a way in. */
+    val skipped: Boolean = false,
     /** What was asked as a step of its own, the open ones first. */
     val asks: List<CrewDayAskDto> = emptyList(),
     // Its own page only.

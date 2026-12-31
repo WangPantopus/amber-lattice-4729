@@ -151,10 +151,13 @@ private fun Writing(
     val unchecked by viewModel.check.photos.collectAsStateWithLifecycle()
     val unread by viewModel.check.unread.collectAsStateWithLifecycle()
     val missing = missing(report, reading, unchecked.size)
+    val skipped by viewModel.skipped.collectAsStateWithLifecycle()
     Column(modifier = Modifier.fillMaxSize()) {
         CrewDayColumn(modifier = Modifier.weight(1f)) {
             Where(report)
-            if (!online) {
+            if (skipped) {
+                Skipped(online)
+            } else if (!online) {
                 CrewDayStateCard(
                     "warn",
                     "No signal. You can still finish",
@@ -205,6 +208,20 @@ private fun Writing(
     }
 }
 
+private fun wayInFirst(online: Boolean): String =
+    (if (online) "Say that there is a way in first." else "When you have a signal again, say that there is a way in first.") +
+        " Then your report can go."
+
+/** Said where it is written, so that nobody is surprised by the refusal. */
+@Composable
+private fun Skipped(online: Boolean) =
+    CrewDayStateCard(
+        "warn",
+        "You marked this home as skipped",
+        wayInFirst(online),
+        Modifier.testTag("crewDay.report.skipped"),
+    )
+
 @Composable
 private fun Where(report: CrewDayReport) =
     CrewDayQuiet(listOfNotNull(report.label, report.details).filter(String::isNotBlank).joinToString(", "))
@@ -242,6 +259,7 @@ private fun Waiting(
     viewModel: CrewDayReportViewModel,
 ) = CrewDayColumn(stands = "${report.stage}$sending") {
     val unsure = report.posted.isNotEmpty()
+    val skipped by viewModel.skipped.collectAsStateWithLifecycle()
     Where(report)
     if (sending) {
         CrewDayStateCard("info", "Sending your report", "Keep the app open if you can. If it stops, it goes on by itself.")
@@ -250,10 +268,10 @@ private fun Waiting(
             "warn",
             if (unsure) "We don't know yet if it arrived" else "Saved on this phone. Not sent yet",
             (if (unsure) "No answer came back. If it did arrive, it isn't sent twice. " else "The household hasn't received it. ") +
-                if (online) {
-                    "We couldn't get through, and keep trying."
-                } else {
-                    "It goes by itself once you're online, also if you close the app."
+                when {
+                    skipped -> wayInFirst(online)
+                    online -> "We couldn't get through, and keep trying."
+                    else -> "It goes by itself once you're online, also if you close the app."
                 },
             icon = PantopusIcon.Smartphone,
         ) {

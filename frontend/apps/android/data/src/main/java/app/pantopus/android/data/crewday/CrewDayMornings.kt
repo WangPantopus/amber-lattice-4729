@@ -43,6 +43,8 @@ data class CrewDayMorningHome(
     val started: Boolean = false,
     val onDay: CrewDayOnDayDto = CrewDayOnDayDto(),
     val manager: CrewDayPhoneDto? = null,
+    /** It was skipped when this was read: on its day the server first wants to hear that there is a way in. */
+    val skipped: Boolean = false,
 ) {
     fun isOpen(now: Instant): Boolean = !now.isBefore(instant(onDay.from) ?: Instant.MAX) && !isOver(now)
 
@@ -51,6 +53,9 @@ data class CrewDayMorningHome(
 
     /** A day after its own: somebody who came home without signal has had the time to write it down. */
     fun isOver(now: Instant): Boolean = !now.isBefore(instant(onDay.until)?.plus(LATE) ?: Instant.MIN)
+
+    /** Its report is refused until somebody says that there is a way in. After midnight it goes as a late one all the same. */
+    fun needsWayIn(now: Instant): Boolean = skipped && !isLate(now)
 
     /** As much of the home as a stop or a report begins with. */
     fun home() = CrewDayHomeDto(id = homeId, label = label, details = details, managerPhone = manager)
