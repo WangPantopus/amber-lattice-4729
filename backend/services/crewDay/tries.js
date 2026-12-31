@@ -170,24 +170,26 @@ function view(line, booking) {
   return { id: line.try_id, outcome, known: outcome !== 'asked', again: outcome !== 'asked' && !pending(booking, line.try_id) && !allPaid(booking), text: TEXT[outcome] || null };
 }
 // For a tap that has ended without anything of its own, while the visit has been taken care of since: by another yes that had its turn after this one. "Nothing of it stands" beside a hold on the
-// very same card would read as if there were none.
+// very same card would read as if there were none, and there is nothing left to approve once another card holds.
 const OVERTAKEN = {
   card: 'Another card request for this visit came after this one. This page shows where your visit stands.', date: 'Another answer about the date came after this one. This page shows where your visit stands.',
+  approved: 'Your bank has approved this since. This page shows where your visit stands.',
 };
 /** The same, with those words where they are true. Never only because a hold is there: the clock may have held the visit's earlier card meanwhile. */
 async function inWords(line, booking) {
   const shown = view(line, booking);
   const { before, way } = line;
-  if (shown.outcome !== 'refused' || !before) return shown;
+  if (!['refused', 'needs_bank'].includes(shown.outcome) || !before) return shown;
   const moved = DATES.includes(way) && hoursOf(booking) !== hoursOf(before);
   const newer = (booking.status === 'paid' && before.status !== 'paid') || (booking.hold_state === 'placed' && (before.hold_state !== 'placed' || booking.invoice_id !== before.invoice_id));
   if (!moved && !newer) return shown;
   // Words only: without an answer the usual ones stay.
-  const after = await require('./paymentYes').turnsAfter(booking.id, line.turn ?? before.hold_attempts).catch(() => []);
+  const after = await require('./paymentYes').turnsAfter(booking.id, line.turn ?? before.hold_attempts).catch(() => null);
+  if (!after) return shown;
   // Two devices with the same page and card have one and the same yes. Where a server stopped right after this tap's yes had its turn, before its line knew, its card isn't on the visit; where the
   // other device used that yes, it is.
   const another = (one) => one.way === 'card' && !(line.turn === undefined && one.shown === line.yes?.shown && one.card !== booking.payment_method_id);
-  const by = moved && after.some((one) => one.way !== 'card') ? 'date' : newer && after.some(another) ? 'card' : null;
+  const by = moved && after.some((one) => one.way !== 'card') ? 'date' : newer && after.some(another) ? 'card' : newer && !after.length && shown.outcome === 'needs_bank' ? 'approved' : null;
   return by ? { ...shown, text: OVERTAKEN[by] } : shown;
 }
 /**
