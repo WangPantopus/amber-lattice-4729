@@ -10,6 +10,11 @@
 import Foundation
 
 extension CrewDayWork {
+    /// From a page that is open, by the name it shows.
+    init(_ home: CrewDayHomeDTO, dayId: String, asked: [String]) {
+        self.init(homeId: home.id, dayId: dayId, place: home.shownName, asked: asked, label: home.label)
+    }
+
     /// Nothing but codes: "Stop 3", and what may be done there on its day.
     init(_ stop: CrewDayMyStopsDTO.Stop, times: OnDay) {
         self.init(

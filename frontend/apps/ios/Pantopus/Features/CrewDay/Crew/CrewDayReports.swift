@@ -34,14 +34,14 @@ final class CrewDayReports {
     let stops = CrewDayStops()
 
     /// The manager's number of a day, by its reader and day, as it was last read: a stop can outlive its kept route.
-    private(set) var managers: [String: CrewDayPhoneDTO] = [:]
+    var managers: [String: CrewDayPhoneDTO] = [:]
 
     /// Stops whose address the server opens no more, with what they are called instead. A form that is open still has the old one.
-    @ObservationIgnored private var closed: [String: String] = [:]
+    @ObservationIgnored var closed: [String: String] = [:]
     /// Made before the phone's first unlock, for a call: nothing could be read yet.
     @ObservationIgnored private var isLocked: Bool
     /// The stops whose form is open now, with their day.
-    @ObservationIgnored private var changing: [String: String] = [:]
+    @ObservationIgnored private(set) var changing: [String: String] = [:]
     /// The report read in its sheet: its place on the page stays while it goes, so the sheet can say that it went.
     var reading: String?
     @ObservationIgnored private let background = CrewDayBackgroundTime("Crew Day report")
@@ -108,10 +108,13 @@ final class CrewDayReports {
     }
 
     @discardableResult
-    private func replace(_ report: CrewDayReport) -> Bool {
+    func replace(_ report: CrewDayReport) -> Bool {
         guard mayKeep(for: report.account) else { return false }
         var report = report
         if let place = closed[report.homeId], !report.place.hasSuffix(place) { report.place = place }
+        // A form that is still open can't bring the crew's words back.
+        let before = all.first { $0.homeId == report.homeId && $0.account == report.account }
+        if report.hasEnded || before?.isTrimmed == true { report = report.trimmed() }
         all.removeAll { $0.homeId == report.homeId && $0.account == report.account }
         all.append(report)
         return CrewDayReportFiles.write(report)
@@ -122,15 +125,20 @@ final class CrewDayReports {
         account.map { $0 == owner } ?? !leavesNothing
     }
 
-    /// The stop's report, or a new one for it; nil while nobody is signed in.
-    func started(homeId: String, dayId: String, place: String) -> CrewDayReport? {
+    /// The stop's report, or a new one for it; nil while nobody is signed in. `isLate`: its day is over.
+    func started(_ work: CrewDayWork, isLate: Bool) -> CrewDayReport? {
         readWhatWasLocked()
         guard let account else { return nil }
-        if var kept = report(of: homeId) {
-            kept.place = place
-            return kept
-        }
-        return CrewDayReport(homeId: homeId, account: account, dayId: dayId, place: place)
+        let kept = report(of: work.homeId)
+        if let kept, kept.isTrimmed == true { return kept }
+        var report = kept ?? CrewDayReport(homeId: work.homeId, account: account, dayId: work.dayId, place: work.place)
+        let stop = routes.flatMap(\.stops).first { $0.homeId == work.homeId }
+        report.place = work.place
+        report.label = work.label ?? stop?.label ?? report.label
+        report.agreed = work.ticks
+        report.dayEnds = work.onDay?.until ?? stop?.onDay?.until ?? report.dayEnds
+        report.begunAt = report.begunAt ?? Date()
+        return isLate || work.isLate || report.hasEnded ? report.trimmed() : report
     }
 
     func photo(_ photo: CrewDayReport.Photo, of report: CrewDayReport) -> UIImage? {
@@ -250,8 +258,11 @@ final class CrewDayReports {
     private func send(_ given: CrewDayReport) async -> Bool {
         var report = given
         do {
-            if let isOver = try await isHeld(&report) { return isOver }
+            let isAsked = asksFirst(report.homeId)
+            if isAsked, let isOver = try await isHeld(&report) { return isOver }
             for photo in given.photos where photo.path == nil {
+                // Its day ended while the photos went up: the rest waits for the question, on the next try.
+                if !isAsked, asksFirst(report.homeId) { return false }
                 guard let jpeg = try? Data(contentsOf: CrewDayReportFiles.photo(photo.id, of: report)) else {
                     return stop(&report, .needsYou, "One photo can't be read any more. Take it out and send the report again.")
                 }
@@ -262,19 +273,15 @@ final class CrewDayReports {
                 keep(now)
                 report = now
             }
-            guard stillWaiting(report) != nil else { return true }
+            guard let now = stillWaiting(report) else { return true }
+            report = now
             let answer: CrewDayHomeAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.done(
                 home: report.homeId,
                 photoPaths: report.photos.compactMap(\.path),
                 summary: report.summary,
                 capturedAt: report.takenAt
             ))
-            // The server answers the same to a report sent twice; one made by somebody else stays as they wrote it.
-            // An earlier one of this worker's stays too, when only its answer was lost.
-            let theirs = Set(answer.home.photos.map(\.path)), ours = Set(report.photos.compactMap(\.path))
-            if answer.home.summary.map({ $0 != report.summary }) ?? false || (!theirs.isEmpty && theirs != ours) {
-                reportedBefore.insert(report.homeId)
-            }
+            if report.isAnother(than: answer.home) { reportedBefore.insert(report.homeId) }
             sent.insert(report.homeId)
             remove(report)
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
@@ -288,7 +295,6 @@ final class CrewDayReports {
     /// Late, or of a day never opened here: whether it may go is asked before a photo leaves the phone. Nil when it goes; else
     /// whether that is all, or it is tried again later.
     private func isHeld(_ report: inout CrewDayReport) async throws -> Bool? {
-        guard asksFirst(report.homeId) else { return nil }
         let leave = try await leave(for: report.homeId)
         guard stillWaiting(report) != nil else { return true }
         switch leave {
@@ -413,71 +419,22 @@ extension CrewDayReports {
         CrewDayReportFiles.write(routes)
     }
 
-    /// What was just read of a day, for later without signal. A day that isn't today's, or isn't theirs any more, leaves none.
-    func keepRoute(of day: CrewDayDetailDTO, businessId: String) {
-        guard let account else { return }
-        // An owner or editor who isn't named on the route still reads what the server opens to them.
-        if day.onRoute == false, !day.canEdit {
-            closeAddresses(ofDay: day.id)
-        } else {
-            let homes = day.groups.flatMap(\.homes) + day.routes.flatMap { $0.stops + $0.offRoute }
-            follow(homes)
-            closeAddresses(ofDay: day.id, except: Set(homes.map(\.id)), as: CrewDayReport.namelessPlace)
-        }
-        stops.wasRead(dayId: day.id)
-        managers["\(account) \(day.id)"] = day.managerPhone
-        keepRoutes(routes.filter { $0.dayId != day.id } + CrewDayKeptRoute.all(of: day, businessId: businessId, account: account))
-    }
-
-    /// The server doesn't open this day to them any more.
-    func forgetRoute(of dayId: String) {
-        closeAddresses(ofDay: dayId)
-        if let account { managers["\(account) \(dayId)"] = nil }
-        keepRoutes(routes.filter { $0.dayId != dayId })
-    }
-
-    /// The route, or one stop, isn't theirs any more: what is kept here loses its address, whether it was ever sent or not,
-    /// and so does a form that is still open.
-    func closeAddresses(
-        ofDay day: String? = nil,
-        ofHome home: String? = nil,
-        except shown: Set<String> = [],
-        as place: String = CrewDayReport.closedPlace
-    ) {
-        func isMeant(_ homeId: String, _ dayId: String) -> Bool {
-            (day ?? dayId) == dayId && (home ?? homeId) == homeId && !shown.contains(homeId)
-        }
-        for (homeId, dayId) in changing where isMeant(homeId, dayId) {
-            closed[homeId] = place
-        }
-        for report in mine where isMeant(report.homeId, report.dayId) && ![place, CrewDayReport.closedPlace].contains(report.place) {
-            closed[report.homeId] = place
-            replace(report)
-        }
-    }
-
-    /// What was just read of these homes: one without an address has none here either, only its name on the day.
-    func follow(_ homes: [CrewDayHomeDTO]) {
-        let open = Set(homes.filter { $0.address != nil }.map(\.id))
-        open.forEach { closed[$0] = nil }
-        for home in homes where !open.contains(home.id) {
-            closed[home.id] = home.label
-            if let report = report(of: home.id), !report.place.hasSuffix(home.label) { replace(report) }
-        }
-        keepRoutes(routes.map { $0.account == account ? $0.after(homes) : $0 })
-    }
-
     /// What a day that has ended leaves here goes from the file at once, or as soon as the app runs again.
     private func tidy() {
         for route in routes where route.stops.allSatisfy(\.isLate) {
             managers["\(route.account) \(route.dayId)"] = nil
         }
         keepRoutes(routes)
+        for report in all where report.hasEnded && report.isTrimmed != true {
+            replace(report)
+        }
+        waitForDayEnd(of: routes)
     }
 
     private func waitForDayEnd(of kept: [CrewDayKeptRoute]) {
         dayEnds?.cancel()
-        dayEnds = CrewDayKeptRoute.nextChange(of: kept).map { end in
+        let begun = all.filter { $0.isTrimmed != true }.compactMap(\.dayEnds).filter { $0 > Date() }.min()
+        dayEnds = [CrewDayKeptRoute.nextChange(of: kept), begun].compactMap { $0 }.min().map { end in
             Task {
                 try? await Task.sleep(for: .seconds(max(1, end.timeIntervalSinceNow)))
                 if !Task.isCancelled { tidy() }
@@ -489,7 +446,11 @@ extension CrewDayReports {
         let next = CrewDayKeptRoute.kept(next)
         waitForDayEnd(of: next)
         guard next != routes else { return }
+        // A home that is gone from here takes the crew's words along from a report that was begun.
+        let gone = Set(routes.filter { $0.account == account }.flatMap(\.stops).map(\.homeId))
+            .subtracting(next.flatMap(\.stops).map(\.homeId))
         routes = next
         CrewDayReportFiles.write(next)
+        trim { gone.contains($0.homeId) }
     }
 }

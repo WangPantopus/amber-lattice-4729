@@ -28,6 +28,7 @@ extension CrewDayReports {
     /// Its stop goes from the kept route; what the worker wrote themself stays.
     func leaves(_ homeId: String) {
         keepRoutes(routes.map { $0.account == account ? $0.without(homeId) : $0 })
+        trim { $0.homeId == homeId }
     }
 
     /// Reported, or stopped: nothing more is asked about it before its route is read again.
