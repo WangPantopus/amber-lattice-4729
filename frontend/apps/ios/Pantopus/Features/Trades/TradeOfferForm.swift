@@ -132,6 +132,7 @@ struct TradeOfferForm<Switcher: View>: View {
             .textFieldStyle(.roundedBorder)
             .accessibilityLabel("Note to \(model.first)")
             .accessibilityIdentifier("trade.note")
+            .onChange(of: model.note) { _, words in if words.count > 500 { model.note = String(words.prefix(500)) } }
         line("Your things stay on sale until \(model.first) says yes. Until then you can take your offer back.")
     }
 
