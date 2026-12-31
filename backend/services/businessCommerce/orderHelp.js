@@ -422,9 +422,17 @@ function reasonFrom(body) {
   return { reason: reason.key, words };
 }
 
+/** An order that goes to an address keeps it while its money is asked back (orderAddress.js). Every other order: nothing. */
+async function holdAddress(order, on) {
+  if (!order?.address_sealed || (order.address_holds || []).includes('return') === on) return;
+  await require('./orderAddress').hold(order.id, 'return', on);
+}
+
 /** Writes a request only while it is as it was read. Answers false when somebody else was first. */
 async function save(order, request, changes) {
   const at = new Date().toISOString();
+  // Before the request stands, never after: the address may be due this very hour. Lifted by the job, once the request is over.
+  if (changes.status === 'waiting') await holdAddress(order, true);
   if (!request) {
     const { error } = await supabaseAdmin.from('AgentRequest').insert({
       id: idOf(order.id), user_id: order.customer_user_id, origin: 'nudge', kind: KIND, subject: { type: 'business', id: order.business_user_id },
@@ -714,6 +722,27 @@ async function follow({ request, order, m, state }, now) {
   return null;
 }
 
+/**
+ * Lifts the hold of a return that is over: answered, taken back, or never saved. One asked again in the same moment is safe: lifting gives
+ * the address 30 more days, and the next run holds it again.
+ */
+async function letAddressesGo({ size = 200, now = Date.now() } = {}) {
+  for (let after = null; ;) {
+    let query = supabaseAdmin.from('BusinessOrder').select('id, address_sealed, address_holds').not('address_sealed', 'is', null).contains('address_holds', ['return']);
+    if (after) query = query.gt('id', after);
+    /* eslint-disable no-await-in-loop -- one page after another */
+    const held = await read('Held addresses', query.order('id').limit(size));
+    if (!held.length) return;
+    const rows = await shared.readByIds(held.map((order) => idOf(order.id)), (some) => supabaseAdmin.from('AgentRequest').select('id, updated_at, status').in('id', some));
+    // One changed this minute may be on its way back to waiting (follow).
+    const open = new Set(rows.filter((row) => row.status === 'waiting' || Date.parse(row.updated_at) > now - PAYING_MS).map((row) => row.id));
+    for (const order of held) if (!open.has(idOf(order.id))) await holdAddress(order, false);
+    /* eslint-enable no-await-in-loop */
+    if (held.length < size) return;
+    after = held[held.length - 1].id;
+  }
+}
+
 /** Ends what nobody answered in time and reminds the shop a day before. It runs whatever the switch says. */
 async function runOrderHelp({ now = Date.now() } = {}) {
   const rows = await read('Open refund requests', supabaseAdmin.from('AgentRequest').select(FIELDS).eq('status', 'waiting').eq('kind', KIND)
@@ -725,6 +754,7 @@ async function runOrderHelp({ now = Date.now() } = {}) {
   if (gone.length) await supabaseAdmin.from('AgentRequest').update({ status: 'cancelled', closed_at: new Date(now).toISOString() }).in('id', gone).eq('status', 'waiting');
   for (const one of found) {
     try {
+      await holdAddress(one.order, true); // eslint-disable-line no-await-in-loop -- a handful at a time
       // eslint-disable-next-line no-await-in-loop -- a handful at a time
       await follow(one, now);
     } catch (err) {
@@ -732,6 +762,7 @@ async function runOrderHelp({ now = Date.now() } = {}) {
       logger.warn('order_help.follow_failed', { id: one.request.id, error: err.message });
     }
   }
+  await letAddressesGo().catch((err) => logger.warn('order_help.addresses_not_let_go', { error: err.message }));
   return { open: rows.length, failed };
 }
 
