@@ -55,21 +55,26 @@ function of({ booking, date_text: date, holds, payments, claimed = false, now })
   const toGo = new Set([...(booking.late_holds || []), ...(mark?.cents && !holds.some((h) => String(h.invoice_id) === String(mark.invoice_id)) ? [mark] : [])].map((one) => String(one.invoice_id)));
   const ended = (payment) => OVER.includes(payment.payment_status);
   const leaves = (payment) => toGo.has(billOf(payment)) && payment.payment_status !== 'authorization_failed' && (!ended(payment) || !payments.some((one) => one.payment !== payment && billOf(one.payment) === billOf(payment) && !ended(one.payment)));
-  const all = payments.map(({ payment, bank }) => ({ payment, invoice: billOf(payment), asked: bank !== undefined, said: bank?.intent_status || (bank?.captured > 0 ? 'succeeded' : null), ...standOf(payment, bank, leaves(payment)) }));
+  // What the bank told us at an earlier look, of each hold the visit still asks it about (./lostHolds.js): money it took, and our payment doesn't say it. Where the bank isn't asked now, that is
+  // what stands: taken, and held no longer. Of several payments for one bill it is the one that isn't ended, and none where our own record has one of them as taken already.
+  const words = new Map(early ? require('./lostHolds').remembered({ letting_go: mark, late_holds: booking.late_holds || [] }).filter((one) => one.taken_cents).map((one) => [String(one.invoice_id), one]) : []);
+  const tookOf = (id) => { const rows = payments.filter((one) => billOf(one.payment) === id); return rows.some((one) => took(one.payment)) ? null : (rows.find((one) => !ended(one.payment)) || rows[0])?.payment; };
+  const toldOf = (payment) => (words.has(billOf(payment)) && tookOf(billOf(payment)) === payment ? { held: 0, moving: 0, not_known: 0, taken: words.get(billOf(payment)).taken_cents } : null);
+  const all = payments.map(({ payment, bank }) => ({ payment, invoice: billOf(payment), asked: bank !== undefined, said: bank?.intent_status || (bank?.captured > 0 ? 'succeeded' : null), ...((bank === undefined && toldOf(payment)) || standOf(payment, bank, leaves(payment))) }));
   const more = (ref, extra = {}) => ({ ref, date: booking.service_date, ...extra });
 
   // What was taken after the work is a charge like any other, and compared there.
   const taken = early ? all.filter((one) => one.taken > 0) : [];
-  for (const one of taken) {
-    const lost = mark?.lost && String(mark.invoice_id) === one.invoice;
-    find.unexplained('taken_early', one.taken, one.payment.captured_at, `${m(one.taken)} was taken for the visit on ${date} before the work was done${lost ? ', after its hold counted as lost' : ''}. Nothing goes back by itself.`, more(one.payment.id, { payment_id: one.payment.id }));
-  }
+  const taking = (cents, invoice, since, ref, payment) => {
+    const which = toGo.has(invoice) || (mark?.also || []).some((id) => String(id) === invoice) ? ', of a hold that belongs to it no longer' : mark?.lost && String(mark.invoice_id) === invoice ? ', after its hold counted as lost' : '';
+    find.unexplained('taken_early', cents, since, `${m(cents)} was taken for the visit on ${date} before the work was done${which}. Nothing goes back by itself.`, more(ref, { payment_id: payment }));
+  };
+  const toldAt = (id) => words.get(id)?.told_at || words.get(id)?.since || null;
+  for (const one of taken) taking(one.taken, one.invoice, one.payment.captured_at || toldAt(one.invoice), one.payment.id, one.payment.id);
   const gone = new Set(taken.map((one) => one.invoice));
-  // The bank told us at an earlier look, and our payment doesn't say it.
-  if (early && mark?.taken_cents && !gone.has(String(mark.invoice_id)) && !all.some((one) => one.asked)) {
-    const own = all.find((one) => one.invoice === String(mark.invoice_id))?.payment.id || null;
-    find.unexplained('taken_early', mark.taken_cents, mark.told_at || mark.since, `${m(mark.taken_cents)} was taken for the visit on ${date} before the work was done, after its hold counted as lost. Nothing goes back by itself.`, more(own || mark.invoice_id, { payment_id: own }));
-    gone.add(String(mark.invoice_id));
+  // The bank told us, and no payment of ours is there to say it of.
+  if (!all.some((one) => one.asked)) {
+    for (const [id, word] of words) if (!gone.has(id) && !all.some((one) => one.invoice === id && took(one.payment))) { taking(word.taken_cents, id, toldAt(id), id, null); gone.add(id); }
   }
 
   const letting = mark && !gone.has(String(mark.invoice_id)) ? mark : null;
