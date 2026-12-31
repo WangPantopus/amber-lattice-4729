@@ -56,13 +56,15 @@ struct TradeOfferForm<Switcher: View>: View {
         }
         .background(Theme.Color.appBg)
         .task { if model.mine == nil { await model.read() } }
-        .fullScreenCover(isPresented: $isListing) {
-            ListingComposeWizardView { _ in
-                isListing = false
-                Task { await model.read() }
-            }
-            .sheetLeavesScreenColumn()
+        // Read again however the form is closed: its last page has an X beside "View".
+        .fullScreenCover(isPresented: $isListing, onDismiss: readAgain) {
+            ListingComposeWizardView { _ in isListing = false }
+                .sheetLeavesScreenColumn()
         }
+    }
+
+    private func readAgain() {
+        Task { await model.read() }
     }
 
     private var wanted: some View {
