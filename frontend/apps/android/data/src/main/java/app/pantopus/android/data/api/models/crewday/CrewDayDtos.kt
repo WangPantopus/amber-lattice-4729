@@ -164,6 +164,8 @@ data class CrewDayOfferDto(
     @Json(name = "window_text") val windowText: String = "",
     /** Under the main button: "Reserve by …" or "Book by …"; null once booking has closed. */
     @Json(name = "book_by_line") val bookByLine: String? = null,
+    /** When a home's card is held on this day, one sentence; null from an older server, where it is always 24 to 48 hours before. */
+    @Json(name = "hold_text") val holdText: String? = null,
     val included: List<String> = emptyList(),
     val excluded: List<String> = emptyList(),
     @Json(name = "outside_only") val outsideOnly: Boolean = false,

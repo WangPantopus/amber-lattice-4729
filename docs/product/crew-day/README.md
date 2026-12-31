@@ -36,6 +36,9 @@ There is no switch: once merged and released it is available, and it does nothin
    says that nothing of it stands or was taken; until then that visit alone waits, no other card is asked, and it counts to what
    is at risk. Then the household confirms its card again. If the bank has taken the money, staff hear of it at once; if it
    stays silent, after half an hour. Nothing goes back by itself.
+   Right before a crew sets off, or starts where it never set off, the bank is asked once whether every hold of that visit
+   stands for its sum, and again if two hours have passed by the start. Without an answer within eight seconds that visit
+   waits and the crew goes on to the next home.
 4. **A card that fails takes the stop off the route** until it is fixed by a stated time; then the spot is released and both
    sides hear.
 5. **Leaving is free until the crew starts the work.** Nobody else's price moves.
@@ -58,6 +61,8 @@ There is no switch: once merged and released it is available, and it does nothin
    a newcomer gets a price only when a spot is free beyond the line.
 12. **One charge, for the total agreed.** A hold is only ever taken for exactly the current total, by the card the page names.
    A charge that keeps failing for something other than the card is tried less often, and Pantopus is told.
+   Of two cards the one given last counts: a request for an earlier one that arrives late is refused, with the visit as it is
+   now, and nothing is asked, held or let go for it (`paymentYes.js`, take).
 13. **A saving is shown only** against the crew's own published catalog price for the same work, both totals as a home would pay
     them. The crew confirms once for each price that it is the same work and whether sales tax is in the catalog price, and is
     asked again when a price, its words, the work or the tax change. Tax that is added to the catalog price gives no comparison

@@ -224,9 +224,14 @@ async function dayConfirmed(day, booking) {
   await household(day, booking, { type: visit('confirmed'), title: `It's happening: ${day.title}`, body: `${await crewName(day)} confirmed the day at your ${m(booking.price_cents)} price. It stays the same if anyone else cancels.`, button: 'See your visit' });
 }
 async function holdFailed(day, booking) {
+  if (booking.hold_failure === again.CONFIRM) {
+    await household(day, booking, { type: visit('card_problem'), title: 'Please confirm your new card', button: 'Confirm your card',
+      body: `The earlier hold is gone, and nothing was charged. Confirm by ${by(booking.hold_fix_by, day)} that we hold ${m(booking.price_cents)} on ${cards.label(booking)} to keep your spot.` });
+    return;
+  }
   if (booking.hold_failure === again.LOST) {
     await household(day, booking, { type: visit('card_problem'), title: 'Please confirm your card again', button: 'Confirm your card',
-      body: `We couldn't keep the hold of ${m(booking.price_cents)} on ${cards.label(booking)}. Nothing was charged. Please confirm your card again by ${by(booking.hold_fix_by, day)} to keep your spot.` });
+      body: `We couldn't keep the hold of ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)}. Nothing was charged. Please confirm your card again by ${by(booking.hold_fix_by, day)} to keep your spot.` });
     return;
   }
   await household(day, booking, { type: visit('card_problem'), title: 'Your card needs attention', body: `We couldn't hold ${m(booking.price_cents)} on ${cards.label(booking)}. Update your card by ${by(booking.hold_fix_by, day)} to keep your spot. Nothing was charged.`, button: 'Update your card' });
@@ -518,7 +523,7 @@ async function dateKept(day, booking) {
   await crew(day, { type: visit('date_kept'), title: 'A home keeps its visit as it is', body: `${day.title}: ${words.visitText(booking)}.`, booking, push: false });
 }
 async function dateAskEnded(day, booking, waitedFor) {
-  await household(day, booking, { type: visit('date_ask_ended'), title: 'Your visit stays as it is', body: waitedFor === 'bank' ? 'We couldn\'t finish moving it in time. Nothing was charged.' : waitedFor === 'crew' ? `${await crewName(day)} didn't answer about another day in time.` : 'You didn\'t answer about the other day in time.' });
+  await household(day, booking, { type: visit('date_ask_ended'), title: 'Your visit stays as it is', body: waitedFor === 'bank' ? `We couldn't finish moving it in time. ${again.nothing(booking)}` : waitedFor === 'crew' ? `${await crewName(day)} didn't answer about another day in time.` : 'You didn\'t answer about the other day in time.' });
   await crew(day, { type: visit('date_ask_ended'), title: 'A visit stays as it is', body: waitedFor === 'bank' ? `${day.title}: we couldn't finish moving it in time.` : `${day.title}: the question about another day ended without an answer.`, booking, push: false });
 }
 async function dateAnswered(day, booking) {

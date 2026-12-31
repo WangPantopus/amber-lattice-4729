@@ -96,7 +96,11 @@ async function committedCount(dayId) {
 }
 
 /** Moves a booking from one of `from` to new fields. CHANGED when it moved meanwhile; the database's own refusals by code. */
-async function transition(booking, from, fields, guard = (q) => q) {
+async function transition(booking, from, given, also = (q) => q) {
+  // Whoever writes `proposal` anew takes along what its bank is still asked about, and never writes over a hold that got lost since the visit was read.
+  const marks = given.proposal === undefined ? {} : money.marksOf(booking);
+  const fields = Object.keys(marks).length ? { ...given, proposal: { ...marks, ...given.proposal } } : given;
+  const guard = given.proposal === undefined || marks.letting_go ? also : (q) => also(q).is('proposal->letting_go', null);
   const { data, error } = await guard(supabaseAdmin.from('CrewDayBooking').update({ ...fields, updated_at: nowIso() }).eq('id', booking.id).in('status', from))
     .select('*').maybeSingle();
   if (error) {
@@ -748,11 +752,25 @@ async function setAccess(bookingId, who, body = {}) {
 
 /** POST /bookings/:id/card: another card, tried now for whatever the last one failed. Answers { booking, approve }. */
 async function useCard(bookingId, who, body = {}) {
-  const { booking, day } = await householdBooking(bookingId, who);
-  if (![...rules.ON_ROUTE, 'new_dates', 'payment_failed'].includes(booking.status)) throw new CrewDayError(409, 'NOT_EDITABLE', "This visit doesn't need a card now.");
+  const { booking: seen, day } = await householdBooking(bookingId, who);
+  let booking = seen;
+  const needsNone = ![...rules.ON_ROUTE, 'new_dates', 'payment_failed'].includes(booking.status);
+  const stays = rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'placed' && (booking.status !== 'booked' || booking.started_at);
+  // The same tap again, its answer lost: it hears what the first one did, whatever the visit takes by now.
+  if ((needsNone || stays) && body.yes) {
+    const card = await cards.chosen(booking, body).catch(() => null);
+    if (card && await require('./paymentYes').doneBefore(booking, 'card', body.yes.shown, card)) return { booking, approve: null };
+  }
+  // Every refusal here has the visit as it is now with it.
+  if (needsNone) throw Object.assign(new CrewDayError(409, 'NOT_EDITABLE', "This visit doesn't need a card now."), { now: booking });
+  if (stays) throw Object.assign(money.holdStays(booking), { now: booking });
   const card = await cards.chosen(booking, body);
+  // The home's yes to this sum on this card, as the visit is right now, and on record before its bank is asked.
+  const agreed = await require('./paymentYes').take('card', { booking, day, who, card, body });
+  ({ booking } = agreed);
+  if (agreed.repeated) return { booking, approve: null };
   if (rules.asking(booking)) return walkUp().anotherCard(booking, day, card, who);
-  const result = await money.useCard(booking, day, card);
+  const result = await money.useCard(booking, day, card, { checked: Boolean(body.setup_intent_id), agreed });
   await store.addEvent({ day, booking: result.booking, actorUserId: who.userId, actorRole: 'household', kind: 'card_changed', visibleTo: 'both' });
   return result;
 }

@@ -198,7 +198,7 @@ private fun PayingAndPrivacy(day: CrewDayOfferDto) =
         }
         CrewDayNamed(
             "Paying",
-            (if (day.joins) JOINING_PAY else USUAL_PAY) + "It's charged after the work, " +
+            (if (day.joins) JOINING_PAY else day.holdText?.let { "$it " } ?: USUAL_PAY) + "It's charged after the work, " +
                 "once you say it looks good, or a day later if nothing's wrong.",
         )
         CrewDayNamed("Canceling", "Free any time before the crew starts. If a neighbor cancels, your price stays the same.")

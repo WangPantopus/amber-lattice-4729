@@ -82,8 +82,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     ?? { offerDeliveryId: null, wayIn: null, pickup: null, seenCents: null, expectsLess: false, agreedTo: null };
   const places = store?.places ?? [];
   const location = store?.place ?? null;
-  // Only a business with several places to pick up at is asked for one; otherwise it is the business's own.
-  const locationId = places.length > 1 ? location?.id ?? null : null;
+  // Only a business with several places to pick up at is asked for one. A single one is named too where it isn't the main location: the server
+  // would take that, somebody's home for one, and this page shows the other.
+  const locationId = places.length > 1 || location?.is_primary === false ? location?.id ?? null : null;
   const commerce = store ? commerceAt(store.commerce, location) : undefined;
   const refreshStore = store?.refresh;
   const optionOut = store?.optionOut;
@@ -575,8 +576,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
             </div>
           )}
           {cancelLine}
+          {/* While it waits it is pale, and its words, which say what to do first, stay readable: as on the phones. */}
           <button type="button" disabled={!canPlace} onClick={() => void place()} data-testid="place-order"
-            className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-center text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50">
+            className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-center text-sm font-bold text-white enabled:hover:bg-violet-700 disabled:bg-violet-600/25 disabled:text-app-text">
             {busy ? 'One moment…' : button}
           </button>
           {/* Until a pickup time is chosen it isn't known until when the shop would answer. */}
