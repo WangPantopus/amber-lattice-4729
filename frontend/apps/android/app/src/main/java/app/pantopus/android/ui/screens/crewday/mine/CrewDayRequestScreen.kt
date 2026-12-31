@@ -79,6 +79,10 @@ class CrewDayRequestViewModel
         /** The offer that was answered last: what goes wrong with that is said there. Null: the last step was about the page. */
         val saidTo: StateFlow<String?> = _saidTo.asStateFlow()
 
+        /** That offer in words: a refusal said at the top names it, since it may be gone from the page. */
+        var saidWhich: String? = null
+            private set
+
         /** A request that ended isn't left standing as if it could still be answered. */
         override val leavesWhenClosed: Boolean get() = true
 
@@ -88,6 +92,8 @@ class CrewDayRequestViewModel
             body: CrewDayWorksBody,
         ) {
             if (busy.value != null) return
+            saidWhich = state.value.loaded?.request?.offers?.firstOrNull { it.id == offerId }
+                ?.let { "${it.crew?.name ?: "This crew"}, ${it.dateText}" }
             _saidTo.value = offerId
             val done =
                 when {
@@ -218,7 +224,10 @@ fun CrewDayRequestScreen(
             }
             val covered = answering || (choosing != null && !lost)
             if (!covered && at == null) {
-                CrewDayProblem(problem ?: "This offer isn't open any more.".takeIf { lost })
+                // A refusal of one offer is named: that offer may be gone, and another day may stand open right below.
+                val named = viewModel.saidWhich?.takeIf { saidTo != null }
+                val said = problem?.let { words -> named?.let { "$it: $words" } ?: words }
+                CrewDayProblem(said ?: "This offer isn't open any more.".takeIf { lost })
             }
             request.offer?.let { opened ->
                 CrewDayButton("See the day and check my price", { onOpenInvitation(opened.code) }, Modifier.testTag("crewDays.request.day"))
