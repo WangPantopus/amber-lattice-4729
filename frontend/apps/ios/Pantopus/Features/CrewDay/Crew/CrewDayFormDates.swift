@@ -56,12 +56,44 @@ extension CrewDayFormModel {
         if let rule = read?.rule { keepInside(rule, from: \.rainFrom, until: \.rainUntil) }
     }
 
-    private func read(_ date: Date, rainFor visit: Date? = nil) async -> CrewDayJobsDTO? {
+    /// Daylight and the day's people for the hours as they stand. It only tells: nothing is held or refused.
+    func readCheck() async {
+        await ask(into: \.check, isOpenDay ? nil : draft.date, from: draft.from, until: draft.until)
+    }
+
+    func readRainCheck() async {
+        let date = draft.hasRainDate && can("rain_date") ? draft.rainDate : nil
+        await ask(into: \.rainCheck, date, rainFor: draft.date, from: draft.rainFrom, until: draft.rainUntil)
+    }
+
+    /// The hours go by while they are picked, so only those that stay are asked about, and an answer for hours that have
+    /// since changed is dropped.
+    private func ask(
+        into slot: ReferenceWritableKeyPath<CrewDayFormModel, CrewDayJobsDTO?>,
+        _ date: Date?,
+        rainFor visit: Date? = nil,
+        from: Date,
+        until: Date
+    ) async {
+        guard let date else {
+            self[keyPath: slot] = nil
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(400))
+        guard !Task.isCancelled else { return }
+        let answer = await read(date, rainFor: visit, start: CrewDayClock.hour(from), end: CrewDayClock.hour(until))
+        guard !Task.isCancelled else { return }
+        self[keyPath: slot] = answer
+    }
+
+    private func read(_ date: Date, rainFor visit: Date? = nil, start: String? = nil, end: String? = nil) async -> CrewDayJobsDTO? {
         try? await APIClient.shared.request(CrewDayCrewEndpoints.jobs(
             businessId: businessId,
             date: CrewDayClock.day(date),
             day: editing,
-            rainFor: visit.map(CrewDayClock.day(_:))
+            rainFor: visit.map(CrewDayClock.day(_:)),
+            start: start,
+            end: end
         ))
     }
 
