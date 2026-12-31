@@ -156,8 +156,42 @@ struct CrewDayKeptRoute: Codable, Hashable {
         }
     }
 
+    /// What was just read of one home, also without its day: the signal may go right after "Skip", or after "There's a way in now".
+    func after(_ homes: [CrewDayHomeDTO]) -> CrewDayKeptRoute {
+        let stops = stops.map { stop in
+            guard let home = homes.first(where: { $0.id == stop.homeId }) else { return stop }
+            var stop = stop
+            stop.isStarted = home.isStarted
+            stop.mayStop = home.offers("stop")
+            stop.mayReport = Self.canReport(home)
+            stop.isSkipped = home.skipped
+            stop.onDay = CrewDayWork.OnDay(home.onDay)
+            return stop
+        }
+        return CrewDayKeptRoute(account: account, dayId: dayId, date: date, stops: stops, manager: manager)
+    }
+
+    private init(account: String, dayId: String, date: String, stops: [CrewDayWork], manager: CrewDayPhoneDTO?) {
+        self.account = account
+        self.dayId = dayId
+        self.date = date
+        self.stops = stops
+        self.manager = manager
+    }
+
     private static func canReport(_ home: CrewDayHomeDTO) -> Bool {
         home.actions.contains { ["on_the_way", "start", "done"].contains($0.key) }
+    }
+}
+
+/// Work done at a home that was skipped, on its day: the server first wants to hear of a way in. The same words on Android.
+enum CrewDaySkippedWords {
+    static let title = "You marked this home as skipped"
+
+    @MainActor static var words: String {
+        NetworkMonitor.shared.isOnline
+            ? "Say that there is a way in first. Then your report can go."
+            : "When you have a signal again, say that there is a way in first. Then your report can go."
     }
 }
 

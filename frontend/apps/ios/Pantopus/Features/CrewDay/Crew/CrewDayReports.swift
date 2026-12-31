@@ -415,6 +415,11 @@ extension CrewDayReports {
         return places.filter(\.isStarted) + places.filter { !$0.isStarted }
     }
 
+    /// Its report goes only once there is a way in.
+    func needsWayIn(_ homeId: String) -> Bool {
+        routes.contains { $0.account == account && $0.stops.contains { $0.homeId == homeId && $0.needsWayIn } }
+    }
+
     /// The signed-in worker's stops of today that still need a report.
     var workToday: [CrewDayWork] {
         guard let account else { return [] }
@@ -477,6 +482,7 @@ extension CrewDayReports {
             closed[home.id] = home.label
             if let report = report(of: home.id), !report.place.hasSuffix(home.label) { replace(report) }
         }
+        keepRoutes(routes.map { $0.account == account ? $0.after(homes) : $0 })
     }
 
     private func keepRoutes(_ next: [CrewDayKeptRoute]) {

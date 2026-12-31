@@ -71,21 +71,16 @@ struct CrewDayFinishSheet: View {
             detents: [.large],
             onClose: onClose
         ) {
-            if !isOnline {
+            // Before anybody takes a photo, not as a refusal after the whole report. "You can still finish" would promise too much here.
+            if reports.needsWayIn(homeId) {
+                CrewDayStateCard(tone: "warn", title: CrewDaySkippedWords.title, words: CrewDaySkippedWords.words)
+                    .accessibilityIdentifier("crewDay.finish.skipped")
+            } else if !isOnline {
                 CrewDayStateCard(
                     tone: "warn",
                     title: "No signal. You can still finish",
                     words: "Photos and notes stay on this device until you're online. Nobody is told before that."
                 )
-            }
-            // Before anybody takes a photo, not as a refusal after the whole report.
-            if work.needsWayIn {
-                CrewDayStateCard(
-                    tone: "warn",
-                    title: "You marked this home as skipped",
-                    words: "When you have a signal again, say that there is a way in first. Then your report can go."
-                )
-                .accessibilityIdentifier("crewDay.finish.skipped")
             }
             photos
             if !asked.isEmpty { ticks }

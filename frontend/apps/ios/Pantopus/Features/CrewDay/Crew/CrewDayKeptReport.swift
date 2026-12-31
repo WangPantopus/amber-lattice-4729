@@ -68,6 +68,10 @@ struct CrewDayReportWords {
             title = "Sending \(count)"
             words = "Keep the app open if you can. If it stops, we try again when you open it."
             (tone, icon) = ("info", .uploadCloud)
+        case .waiting where CrewDayReports.shared.needsWayIn(report.homeId):
+            title = "Saved on this device, not sent"
+            words = "\(CrewDaySkippedWords.title). \(CrewDaySkippedWords.words) Don't delete the app before that."
+            (tone, icon) = ("warn", .smartphone)
         case .waiting:
             title = "Saved on this device, not sent"
             words = "The household hasn't been told yet. It goes by itself when you're online or open the app again. Don't delete the "
