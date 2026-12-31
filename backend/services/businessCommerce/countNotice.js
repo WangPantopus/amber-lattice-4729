@@ -62,15 +62,34 @@ async function goodHour(profile, nowMs) {
   return hour >= DAY.from && hour < DAY.until;
 }
 
-/** Asks one shop, if there is something to ask and nobody was asked for a week. Answers how many people were told. */
-async function askShop(profile, items, nowMs) {
+const PROFILE = 'business_user_id, is_published, primary_location_id, commerce_settings';
+
+/** Whether a shop is asked at all: published, takes orders, isn't paused, and hasn't switched this off. */
+function mayAsk(profile, nowMs) {
+  const settings = settingsOf.resolve(profile?.commerce_settings);
+  return Boolean(profile?.is_published && settings.ordering_enabled && settings.old_count_notice && !settingsOf.pausedUntil(settings, nowMs));
+}
+
+/** The shop as it is this moment, with what it has to be asked: { profile, words }, or null for nothing (any more). */
+async function askNow(shopId, nowMs) {
+  const { data: profile, error } = await supabaseAdmin.from('BusinessProfile').select(PROFILE).eq('business_user_id', shopId).maybeSingle();
+  if (error) throw error;
+  if (!mayAsk(profile, nowMs)) return null;
+  const items = await readAllRows((from, to) => supabaseAdmin.from('BusinessCatalogItem').select(COLUMNS).eq('business_user_id', shopId)
+    .eq('status', 'active').eq('is_orderable', true).eq('track_inventory', true).gt('stock_quantity', 0).order('sort_order').order('id').range(from, to));
   const { auto_accept_prepaid: auto, prepaid_enabled: cards } = settingsOf.resolve(profile.commerce_settings);
   const words = wordsFor(items, { nowMs, byItself: auto && cards });
-  if (!words) return 0;
+  return words ? { profile, words } : null;
+}
+
+/** Asks one shop, if there is something to ask and nobody was asked for a week. Answers how many people were told. */
+async function askShop(shopId, clock) {
+  const nowMs = clock();
+  const first = await askNow(shopId, nowMs);
+  if (!first) return 0;
   const { getTeamMembersWithPermissions, onSeveralTeams } = require('../../utils/businessPermissions');
-  const shopId = profile.business_user_id;
   const staff = await getTeamMembersWithPermissions(shopId, ['catalog.edit']);
-  if (!staff.length || !await goodHour(profile, nowMs)) return 0;
+  if (!staff.length || !await goodHour(first.profile, nowMs)) return 0;
   const { data: told, error } = await supabaseAdmin.from('Notification').select('user_id').eq('type', TYPE).in('user_id', staff)
     .eq('metadata->>business_id', shopId).gt('created_at', new Date(nowMs - WEEK_MS).toISOString());
   if (error) throw error;
@@ -80,39 +99,37 @@ async function askShop(profile, items, nowMs) {
   const { createNotification } = require('../notificationService');
   let sent = 0;
   for (const userId of staff.filter((id) => !asked.has(id))) {
-    // eslint-disable-next-line no-await-in-loop
+    // Right before each one, everything once more: the shop may have answered, closed, paused or switched it off meanwhile, and this person may have left.
+    /* eslint-disable no-await-in-loop */
+    const now = await askNow(shopId, clock());
+    if (!now || !await goodHour(now.profile, clock())) return sent;
+    if (!(await getTeamMembersWithPermissions(shopId, ['catalog.edit'])).includes(userId)) continue;
+    const { words } = now;
     const made = await createNotification({
       userId, type: TYPE, title: words.title, body: several.has(String(userId)) && shop?.name ? `${shop.name}. ${words.body}` : words.body, icon: '📦',
       link: `/app/businesses/${shopId}/dashboard?tab=catalog`, metadata: { business_id: shopId },
       // Two servers at the same moment, or one that starts again: the same day is the same notice.
       idempotencyKey: `${TYPE}:${shopId}:${userId}:${new Date(nowMs).toISOString().slice(0, 10)}`,
     });
+    /* eslint-enable no-await-in-loop */
     if (made) sent += 1;
   }
   return sent;
 }
 
-/** Every shop that takes orders, once an hour. A shop that can't be read is left for the next hour. */
-async function askAll({ nowMs = Date.now(), only = null } = {}) {
+/** Every shop that takes orders, once an hour. A shop that can't be read is left for the next hour. `clock`: the time, asked anew for each. */
+async function askAll({ clock = Date.now, only = null } = {}) {
   let sent = 0;
   const profiles = await readAllRows((from, to) => {
-    const query = supabaseAdmin.from('BusinessProfile').select('business_user_id, primary_location_id, commerce_settings').eq('is_published', true)
-      .eq('commerce_settings->>ordering_enabled', 'true');
+    const query = supabaseAdmin.from('BusinessProfile').select(PROFILE).eq('is_published', true).eq('commerce_settings->>ordering_enabled', 'true');
     return (only ? query.eq('business_user_id', only) : query).order('business_user_id').range(from, to);
   });
-  const shops = profiles.filter((profile) => {
-    const settings = settingsOf.resolve(profile.commerce_settings);
-    return settings.ordering_enabled && settings.old_count_notice && !settingsOf.pausedUntil(settings, nowMs);
-  });
-  for (const profile of shops) {
+  for (const { business_user_id: shopId } of profiles.filter((profile) => mayAsk(profile, clock()))) {
     try {
       // eslint-disable-next-line no-await-in-loop -- one shop at a time: nobody waits for this
-      const items = await readAllRows((from, to) => supabaseAdmin.from('BusinessCatalogItem').select(COLUMNS).eq('business_user_id', profile.business_user_id)
-        .eq('status', 'active').eq('is_orderable', true).eq('track_inventory', true).gt('stock_quantity', 0).order('sort_order').order('id').range(from, to));
-      // eslint-disable-next-line no-await-in-loop
-      if (items.length) sent += await askShop(profile, items, nowMs);
+      sent += await askShop(shopId, clock);
     } catch (err) {
-      logger.warn('businessCommerce.old_counts_unasked', { businessId: profile.business_user_id, error: err.message });
+      logger.warn('businessCommerce.old_counts_unasked', { businessId: shopId, error: err.message });
     }
   }
   if (sent) logger.info('businessCommerce.old_counts_asked', { sent });
