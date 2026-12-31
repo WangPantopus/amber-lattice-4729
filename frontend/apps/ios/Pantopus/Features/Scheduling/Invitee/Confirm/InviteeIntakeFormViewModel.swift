@@ -38,9 +38,11 @@ final class InviteeIntakeFormViewModel {
     let start: String
     let tz: String
 
+    let attempt: InviteeBookingAttempt
     private let prefill: InviteePrefill?
     private let push: @MainActor (SchedulingRoute) -> Void
     private let client: SchedulingClient
+    private var choice: InviteeBookingDraftStore.SlotChoice?
 
     private(set) var state: State = .loading
     private(set) var eventType: PublicEventTypeView?
@@ -82,8 +84,6 @@ final class InviteeIntakeFormViewModel {
     private var didLoad = false
     private var isFetching = false
 
-    /// Designated, test-injectable initializer. No default arguments (Xcode 16.4
-    /// crashes on default-argument `@MainActor` view-model initializers).
     init(
         slug: String,
         eventTypeSlug: String,
@@ -98,6 +98,7 @@ final class InviteeIntakeFormViewModel {
         self.start = start
         self.tz = tz
         selectedTz = tz
+        attempt = InviteeBookingDraftStore.shared.attempt(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
         self.prefill = prefill
         self.push = push
         self.client = client
@@ -130,7 +131,7 @@ final class InviteeIntakeFormViewModel {
     }
 
     var tzChipLabel: String {
-        ConfirmFormat.tzChipLabel(tz: selectedTz)
+        ConfirmFormat.tzChipLabel(tz: selectedTz, at: SchedulingTime.parseUTC(start) ?? Date())
     }
 
     /// Textarea ("What should we cover?") placeholder — interpolates the host's
@@ -163,9 +164,10 @@ final class InviteeIntakeFormViewModel {
     // MARK: - Loading
 
     func load() async {
-        guard !didLoad else { return }
+        guard attempt.current, !didLoad else { return }
         didLoad = true
-        host = InviteeBookingDraftStore.shared.host(slug: slug, eventTypeSlug: eventTypeSlug)
+        choice = InviteeBookingDraftStore.shared.pick(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
+        host = choice?.host
         await fetch()
     }
 
@@ -178,7 +180,11 @@ final class InviteeIntakeFormViewModel {
         isFetching = true
         defer { isFetching = false }
         state = .loading
-        if let event = InviteeBookingDraftStore.shared.oneOff(slug: slug, eventTypeSlug: eventTypeSlug) {
+        if slug == OneOffBooking.slug {
+            guard let event = choice?.invitation, event.selectedDuration != nil else {
+                state = .unavailable(title: "Check the invitation", message: "Go back and choose an offered time again.")
+                return
+            }
             eventType = event
             applyPrefill()
             state = .ready
@@ -218,6 +224,11 @@ final class InviteeIntakeFormViewModel {
             state = .error(message: "This booking type isn't available")
             return
         }
+        if choice?.matches(event) == false {
+            state = .error(message: "This opening changed. Go back to check available times.")
+            return
+        }
+        event.selectedDuration = choice?.minutes
         if event.questions == nil {
             event.questions = InviteeBookingDraftStore.shared.questions(slug: slug, eventTypeSlug: eventTypeSlug)
         }
@@ -227,6 +238,7 @@ final class InviteeIntakeFormViewModel {
     }
 
     private func applyPrefill() {
+        defer { attempt.recovery?.restore(in: self, host: host) }
         guard let prefill, !isPrefilled else { return }
         // An account with no name yet: they type one.
         guard !prefill.name.trimmingCharacters(in: .whitespaces).isEmpty else {
@@ -249,13 +261,11 @@ final class InviteeIntakeFormViewModel {
 
     // MARK: - Prefill chip
 
-    /// A business's booking is the account's own: it's in their My bookings, and only its account can pay for it.
+    /// Payment stays with the reviewer. Free invitations can still name another recipient.
     var canBookAsSomeoneElse: Bool {
-        page?.ownerType?.lowercased() != "business"
+        page?.ownerType?.lowercased() != "business" && eventType?.chargesAtBooking != true
     }
 
-    /// Signed in and booking a business: the booking goes with the account's own email, whatever else they type (an
-    /// account with no name yet types one).
     var usesAccountEmail: Bool {
         prefill != nil && !canBookAsSomeoneElse
     }
@@ -400,17 +410,14 @@ final class InviteeIntakeFormViewModel {
 
     // MARK: - Navigation
 
-    /// Whether the D2 "Pick another time" unwind should pop this screen too
-    /// (D2 → D1 → C6). Checked on re-appear; the C6 picker consumes the relay
-    /// entry, so this only peeks.
     var shouldUnwindForSlotTaken: Bool {
-        SlotTakenRelay.shared.hasPending(slug: slug, eventTypeSlug: eventTypeSlug)
+        attempt.returning != nil
     }
 
     /// Build the draft, stash it for D2, and push the review route.
     func reviewBooking() {
-        // A link made for one booking has no page of its own.
-        guard isValid, let event = eventType, page != nil || slug == OneOffBooking.slug else { return }
+        guard attempt.current, !shouldUnwindForSlotTaken, isValid, let event = eventType,
+              page != nil || slug == OneOffBooking.slug else { return }
         var draft = InviteeBookingDraft(
             firstName: firstName.trimmingCharacters(in: .whitespaces),
             lastName: lastName.trimmingCharacters(in: .whitespaces),
@@ -432,7 +439,8 @@ final class InviteeIntakeFormViewModel {
             eventType: event,
             page: page,
             draft: draft,
-            host: host
+            host: host,
+            usedAccountName: isPrefilled
         )
         InviteeBookingDraftStore.shared.set(context)
         push(.inviteeReviewConfirm(slug: slug, eventTypeSlug: eventTypeSlug, start: start, tz: selectedTz))
