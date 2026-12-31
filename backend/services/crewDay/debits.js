@@ -46,6 +46,8 @@ const read = async (query, where) => { const { data, error } = await query; if (
 const table = () => supabaseAdmin.from('CrewDayDebit');
 /** The debit of one visit, or null. One that was dropped is none. Until payments agreed nobody can have one, and the table isn't read: it may not be there yet. */
 const of = async (bookingId) => (!bank.RULES.agreed ? null : read(table().select('*').eq('booking_id', bookingId).neq('state', 'dropped').maybeSingle(), 'debit'));
+/** As it is now, also when its visit is gone with the crew. */
+const byId = (id) => read(table().select('*').eq('id', id).maybeSingle(), 'debit_now');
 /** Of several visits: Map of visit id to its debit. Nothing is read where nobody could have one. */
 async function ofMany(ids) {
   if (!ids.length || !bank.RULES.agreed) return new Map();
@@ -163,8 +165,8 @@ async function heard(debit, intent) {
   const at = nowIso();
   const reason = intent?.last_payment_error?.code || (intent ? intent.status : 'refused');
   const fields = { ...(intent ? { intent_id: intent.id } : {}), ...(means === 'settled' ? { settled_at: at } : means === 'failed' ? { ended_at: at, reason: String(reason).slice(0, 200) } : {}) };
-  if (means === debit.state) return debit.intent_id ? debit : await move(debit, [debit.state], fields) || of(debit.booking_id);
-  return await move(debit, UNDER_WAY, { state: means, ...fields }) || of(debit.booking_id);
+  if (means === debit.state) return debit.intent_id ? debit : await move(debit, [debit.state], fields) || byId(debit.id);
+  return await move(debit, UNDER_WAY, { state: means, ...fields }) || byId(debit.id);
 }
 
 /**
@@ -206,11 +208,20 @@ async function follow(debit) {
   if (UNDER_WAY.includes(now.state)) {
     const intent = await bank.find(now);
     // It never got there. The same request once more is one debit, and it may be days since: only a fresh one is asked again, and then the card pays.
-    if (!intent && Date.now() - Date.parse(now.asked_at) < 12 * 60 * 60 * 1000) now = await heard(now, await bank.ask(now).catch((err) => { if (bank.refused(err)) return null; throw err; }));
+    if (!intent && now.booking_id && Date.now() - Date.parse(now.asked_at) < 12 * 60 * 60 * 1000) now = await heard(now, await bank.ask(now).catch((err) => { if (bank.refused(err)) return null; throw err; }));
     else now = await heard(now, intent);
   }
   if (now.told_at || !['settled', 'failed'].includes(now.state)) return now.state;
-  const booking = await money.readBooking(now.booking_id);
+  const booking = now.booking_id ? await money.readBooking(now.booking_id) : null;
+  // The crew was deleted meanwhile, and its visit with it: there is nothing to mark paid and no card to charge. Money that came belongs to somebody, so a person looks.
+  if (!booking) {
+    if (now.state === 'settled') {
+      logger.error('crewDay.debit_without_visit', { debitId: now.id });
+      await require('./notices').bankWithoutVisit(now);
+    }
+    await move(now, [now.state], { told_at: nowIso() });
+    return now.state;
+  }
   const day = await store.getDay(booking.crew_day_id);
   if (now.state === 'settled') {
     if (!await money.paidByBank(day, booking, (visit) => bank.record(day, visit, now))) return 'waits';
@@ -234,9 +245,9 @@ async function lookBack() {
   for (const debit of rows.filter((one) => lost.has(one.intent_id))) {
     /* eslint-disable no-await-in-loop -- none, as a rule */
     if (!await move(debit, ['settled'], { state: 'returned', ended_at: nowIso(), reason: 'taken_back' })) continue; // eslint-disable-line no-continue
-    const booking = await require('./money').readBooking(debit.booking_id);
-    await store.addEvent({ day: { id: booking.crew_day_id }, booking, actorRole: 'system', kind: 'bank_returned', visibleTo: 'operator' });
-    logger.error('crewDay.debit_returned', { bookingId: booking.id, debitId: debit.id });
+    const booking = debit.booking_id ? await require('./money').readBooking(debit.booking_id) : null;
+    if (booking) await store.addEvent({ day: { id: booking.crew_day_id }, booking, actorRole: 'system', kind: 'bank_returned', visibleTo: 'operator' });
+    logger.error('crewDay.debit_returned', { bookingId: debit.booking_id, debitId: debit.id });
     returned += 1;
     /* eslint-enable no-await-in-loop */
   }

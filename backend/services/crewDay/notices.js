@@ -28,7 +28,7 @@ const links = {
   crewDay: (day) => `/app/businesses/${day.business_user_id}/crew-days/d/${day.id}`,
   crewHome: (day, booking) => `/app/businesses/${day.business_user_id}/crew-days/d/${day.id}?home=${booking.id}`,
   crewList: (day) => `/app/businesses/${day.business_user_id}/dashboard?tab=crew-days`,
-  admin: (day) => `/app/admin/crew-days/d/${day.id}`,
+  admin: (day) => (day.id ? `/app/admin/crew-days/d/${day.id}` : '/app/admin/crew-days'),
 };
 
 // Emails leave one at a time after the notice is stored, so whoever tapped never waits on the mail server.
@@ -787,12 +787,14 @@ async function alarm({ title, body, link, id, reason }) {
   });
 }
 /** Whether it reached one of them. */
+/** Staff: a home's bank money came after its crew, and so its visit, was deleted (./debits.js). */
+const bankWithoutVisit = (debit) => team('Bank money for a visit that is gone', { id: null, title: 'A deleted Crew Day' }, { type: visit('problem_opened'), body: `${rules.formatReceipt(debit.cents)} arrived from a home's bank account, and its crew was deleted before. No payment holds it. Look for debit ${debit.id} at the bank and send the money where it belongs.` });
 async function staffEmail(subject, day, body, ids) {
   let sent = false;
   await queueEmail(async () => {
     const to = [...new Set([...(await adminAlerts.recipients() || []), ...await addressesOf(ids)].map((address) => address.toLowerCase()))];
     const where = [day.city, day.state].filter(Boolean).join(', ');
-    for (const address of to) sent = (await email(address, { subject: `[Pantopus] ${subject}${where ? `, ${where}` : ''}`, lead: body, facts: [day.title, `Crew Day ${day.id}`], button: 'Open it', link: links.admin(day), footer: 'You got this because you run Crew Days at Pantopus.' })) || sent; // eslint-disable-line no-await-in-loop
+    for (const address of to) sent = (await email(address, { subject: `[Pantopus] ${subject}${where ? `, ${where}` : ''}`, lead: body, facts: [day.title, ...(day.id ? [`Crew Day ${day.id}`] : [])], button: 'Open it', link: links.admin(day), footer: 'You got this because you run Crew Days at Pantopus.' })) || sent; // eslint-disable-line no-await-in-loop
   });
   return sent;
 }
@@ -862,7 +864,7 @@ async function problemOpened(day, booking) {
   await team('Crew Day problem to answer', day, { type: visit('problem_opened'), body: `${require('./problems').KINDS[booking.problem_kind]} on ${day.title}. Payment is paused for that home. Answer by ${by(booking.problem_due_at, day)}.` });
 }
 
-module.exports = {
+module.exports = { bankWithoutVisit,
   yesOpened, yesEnding, holdUnknown, dateWaits, settled, addressNote, linkForGuest, linkAgain, linkRenewed, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn,
   extraProposed, extraReminder, extraEnded, extraNoted, alarm, dutyWanted, dutyAsked, dutyStands, dutyOff, dutyCalledOff, dutyGone, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, homeJoined, walkUpJoined,
   walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, payoutRefused, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding,
