@@ -284,14 +284,14 @@ export default function ConfirmFlow({
     delivery: string;
     redemption: string;
     version: string;
-    token: string;
+    bookingId: string;
     session: string;
   } | null>(null);
   const writing = useRef(false);
   const releasing = useRef(false);
   // Releasing the coupon stops being safe as soon as payment starts. The
   // checkout still belongs to the original session through every retry.
-  const paymentSession = useRef<{ token: string; session: string; guest: boolean } | null>(null);
+  const paymentSession = useRef<{ token: string; bookingId: string; session: string; guest: boolean } | null>(null);
   const paymentStarted = useRef<string | null>(null);
   const active = useRef(false);
   useEffect(() => {
@@ -320,10 +320,10 @@ export default function ConfirmFlow({
   };
 
   const beginPayment = () => {
-    if (releasing.current || !currentPayment()) return false;
+    if (releasing.current || !currentPayment() || !paymentSession.current) return false;
     // A lost response or bank redirect can still lead to a charge. Never undo
     // that checkout on Back, even if an immediate server read says unpaid.
-    paymentStarted.current = manageToken;
+    paymentStarted.current = paymentSession.current.bookingId;
     hold.current = null;
     return true;
   };
@@ -331,9 +331,10 @@ export default function ConfirmFlow({
   const confirmPaid = async () => {
     // An accepted card retries only the server check. The account can also
     // change while waiting for either the processor or the server.
-    if (!manageToken || paymentStarted.current !== manageToken || !currentPayment()) return;
+    const started = paymentStarted.current;
+    if (!manageToken || !started || started !== paymentSession.current?.bookingId || !currentPayment()) return;
     const check = await checkPayment(manageToken);
-    if (paymentStarted.current !== manageToken || !currentPayment()) return;
+    if (started !== paymentSession.current?.bookingId || !currentPayment()) return;
     if (check.state === "paid" || check.state === "closed") dropPurchase(guestScope);
     if (check.state === "closed") {
       setCheckoutNotice({ title: "This time was let go", message: check.message });
@@ -353,7 +354,7 @@ export default function ConfirmFlow({
       accountChanged();
       return false;
     }
-    if (paymentStarted.current === saved.token || saved.token !== manageToken
+    if (paymentStarted.current === saved.bookingId || saved.bookingId !== paymentSession.current?.bookingId
       || saved.delivery !== coupon?.deliveryId || saved.redemption !== coupon.redemptionId) return true;
     releasing.current = true;
     try {
@@ -491,16 +492,21 @@ export default function ConfirmFlow({
         }
 
         if (paidEnabled && res.clientSecret) {
-          paymentSession.current = { token: res.manageToken, session, guest };
+          const bookingId = res.booking.id;
+          paymentSession.current = { token: res.manageToken, bookingId, session, guest };
+          // Editing details can return another manage link for the same unpaid booking.
+          // Only this checkout can keep its original version through that replay.
           const version = res.coupon_reservation_version;
-          if (paymentStarted.current === res.manageToken) {
+          const saved = hold.current;
+          if (!bookingId || guest || !coupon || !couponOff || paymentStarted.current === bookingId) {
             hold.current = null;
-          } else if (!guest && coupon && couponOff && typeof version === "string" && version.trim()) {
+          } else if (typeof version === "string" && version.trim()) {
             hold.current = {
               delivery: coupon.deliveryId, redemption: coupon.redemptionId,
-              version, token: res.manageToken, session,
+              version, bookingId, session,
             };
-          } else if (hold.current?.token !== res.manageToken) {
+          } else if (!saved || saved.bookingId !== bookingId || saved.session !== session
+            || saved.delivery !== coupon.deliveryId || saved.redemption !== coupon.redemptionId) {
             hold.current = null;
           }
           keepPayment(res.manageToken, res.clientSecret);
