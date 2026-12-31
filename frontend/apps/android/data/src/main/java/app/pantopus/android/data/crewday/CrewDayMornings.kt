@@ -45,8 +45,6 @@ data class CrewDayMorningHome(
     val manager: CrewDayPhoneDto? = null,
     /** It was skipped when this was read: on its day the server first wants to hear that there is a way in. */
     val skipped: Boolean = false,
-    /** The day's own list of work, the same for all its homes. */
-    val dayWork: List<String> = emptyList(),
 ) {
     fun isOpen(now: Instant): Boolean = !now.isBefore(instant(onDay.from) ?: Instant.MAX) && !isOver(now)
 
@@ -60,10 +58,15 @@ data class CrewDayMorningHome(
     fun needsWayIn(now: Instant): Boolean = skipped && !isLate(now)
 
     /**
-     * After its day only what a late report needs stays. What the crew wrote for this one home (its price's words, the names of its
-     * options and extras) goes, and the day's list stands in its place.
+     * After its day only the stop itself stays, for a late report: "Home A" and the server's times. Nothing anybody typed, no phone
+     * number, and nothing that says how far the work had come: the worker says what was done.
      */
-    fun asOf(now: Instant): CrewDayMorningHome = if (isLate(now)) copy(details = null, agreed = dayWork) else this
+    fun asOf(now: Instant): CrewDayMorningHome =
+        if (isLate(now)) {
+            CrewDayMorningHome(homeId, businessId, dayId, label, onDay = onDay.copy(stop = emptyList()))
+        } else {
+            this
+        }
 
     /** When something of it goes: at the end of its day, and a day after that. */
     fun ends(): List<Instant> = instant(onDay.until)?.let { listOf(it, it.plus(LATE)) }.orEmpty()

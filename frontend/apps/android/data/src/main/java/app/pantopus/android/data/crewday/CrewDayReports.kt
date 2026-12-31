@@ -113,6 +113,21 @@ class CrewDayReports
             keepMornings(listOfNotNull(home)) { it.homeId == homeId }
         }
 
+        /** The server was asked for that day and refused: taken off its route, or it is gone. Nothing of it stays. */
+        suspend fun dayRefused(
+            dayId: String,
+            error: NetworkError,
+        ) {
+            if (error.code in GONE) keepDay(dayId, emptyList())
+        }
+
+        suspend fun homeRefused(
+            homeId: String,
+            error: NetworkError,
+        ) {
+            if (error.code in GONE) keepHome(homeId, null)
+        }
+
         /** The server has a stop or a report from here: without signal nothing more is offered there until it is read again. */
         private suspend fun forgetMorning(homeId: String) {
             val me = account() ?: return
@@ -431,7 +446,8 @@ class CrewDayReports
             if (stop.problem != null) return false
             _sending.update { it + stop.homeId }
             return try {
-                halts.send(stop).also { if (it) forgetMorning(stop.homeId) }
+                // Heard, or refused for good: either way the server has spoken about this home since it was kept.
+                halts.send(stop).also { if (it || mine(stop.homeId)?.problem != null) forgetMorning(stop.homeId) }
             } finally {
                 _sending.update { it - stop.homeId }
             }
@@ -496,6 +512,7 @@ class CrewDayReports
         ): Delivery {
             val code = error.code
             val waits = code == null || code in WAIT || code >= SERVER_FAULT
+            if (code in GONE) forgetMorning(homeId)
             return if (waits) Delivery.LATER else refuse(homeId, error.crewDayMessage, closed = code in GONE)
         }
 

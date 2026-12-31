@@ -66,8 +66,9 @@ class CrewDayHomeViewModel
 
         /** For when the signal goes: as the server has it now, also right after a tap. */
         private suspend fun keptAhead(answer: NetworkResult<CrewDayHomeDto>) {
+            if (answer is NetworkResult.Failure) reports.homeRefused(id, answer.error)
             val home = (answer as? NetworkResult.Success)?.data ?: return
-            reports.keepHome(id, home.morning(businessId, home.day?.id.orEmpty(), home.agreedWork(home.included), home.included))
+            reports.keepHome(id, home.morning(businessId, home.day?.id.orEmpty(), home.agreedWork(home.included)))
         }
 
         fun send(text: String) {

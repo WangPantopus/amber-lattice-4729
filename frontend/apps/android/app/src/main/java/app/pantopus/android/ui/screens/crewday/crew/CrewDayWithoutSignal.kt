@@ -47,14 +47,13 @@ import javax.inject.Inject
 /** The homes of a day as this phone keeps them for a morning without signal; one the server names nothing for isn't kept. */
 internal fun CrewDayDetailDto.mornings(businessId: String): List<CrewDayMorningHome> =
     routes.flatMap { it.stops }.mapNotNull { home ->
-        home.morning(businessId, id, home.agreedWork(included, addOns), included)?.copy(manager = managerPhone)
+        home.morning(businessId, id, home.agreedWork(included, addOns))?.copy(manager = managerPhone)
     }
 
 internal fun CrewDayHomeDto.morning(
     businessId: String,
     dayId: String,
     agreed: List<String>,
-    dayWork: List<String>,
 ): CrewDayMorningHome? =
     onDay?.let { times ->
         CrewDayMorningHome(
@@ -68,7 +67,6 @@ internal fun CrewDayHomeDto.morning(
             onDay = times,
             manager = managerPhone,
             skipped = skipped,
-            dayWork = dayWork,
         )
     }
 

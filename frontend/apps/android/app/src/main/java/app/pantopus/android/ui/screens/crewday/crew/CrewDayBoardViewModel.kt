@@ -65,7 +65,12 @@ class CrewDayBoardViewModel
         }
 
         override suspend fun read(): NetworkResult<CrewDayDetailDto> =
-            repository.day(dayId).also { if (it is NetworkResult.Success) reports.keepDay(dayId, it.data.mornings(businessId)) }
+            repository.day(dayId).also {
+                when (it) {
+                    is NetworkResult.Success -> reports.keepDay(dayId, it.data.mornings(businessId))
+                    is NetworkResult.Failure -> reports.dayRefused(dayId, it.error)
+                }
+            }
 
         fun openDay(notTaxed: Boolean = false) =
             act(OPEN, { "Your Crew Day is open. Share the link." }) { repository.open(dayId, notTaxed) }
