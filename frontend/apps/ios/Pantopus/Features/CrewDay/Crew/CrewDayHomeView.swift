@@ -89,7 +89,7 @@ struct CrewDayHomeView: View {
         case .finish:
             CrewDayFinishSheet(
                 work: .init(page.home, dayId: page.day.id, asked: page.included),
-                isLate: page.home.reportLate,
+                isLate: page.home.isAfterItsDay,
                 onUnfinished: tellWhatIsLeft,
                 onClose: model.close
             )

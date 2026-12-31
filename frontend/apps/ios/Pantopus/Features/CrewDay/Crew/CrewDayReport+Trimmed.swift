@@ -9,6 +9,14 @@
 
 import Foundation
 
+extension CrewDayHomeDTO {
+    /// Read after its day. The server calls a report late only where work never began, and says no end of the day any more.
+    var isAfterItsDay: Bool {
+        guard onDay == nil, let serviceDate, !serviceDate.isEmpty else { return reportLate }
+        return reportLate || serviceDate < CrewDayClock.day(Date())
+    }
+}
+
 extension CrewDayReport {
     /// Without the server's own end of the day, the end of the day it was begun on.
     var hasEnded: Bool {

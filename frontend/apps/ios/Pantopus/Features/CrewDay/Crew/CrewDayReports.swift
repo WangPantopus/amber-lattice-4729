@@ -72,7 +72,7 @@ final class CrewDayReports {
     }
 
     /// Reads what was closed at the start, once it opens, so nothing new is written over it.
-    private func readWhatWasLocked() {
+    func readWhatWasLocked() {
         guard isLocked, !CrewDayReportFiles.isLocked else { return }
         isLocked = false
         let kept = CrewDayReportFiles.all(since: Date(timeIntervalSinceNow: -Self.month))
@@ -174,17 +174,12 @@ final class CrewDayReports {
             reason: reason,
             note: note,
             pressedAt: Date(),
-            manager: manager(of: place.dayId)
+            manager: manager(of: place.dayId),
+            dayEnds: place.until
         ))
+        waitForDayEnd(of: routes)
         stops.sendWaiting(now: true)
         return true
-    }
-
-    /// Somebody was hurt, and the server isn't known to have heard of it, or refused it. Worth a word before a chosen sign-out
-    /// deletes it: "Pantopus hasn't heard yet that someone was hurt." Asks nobody but this phone.
-    func holdsUnsentHurt() -> Bool {
-        readWhatWasLocked()
-        return stops.mine.contains { $0.reason == .hurt }
     }
 
     // MARK: Sending it
@@ -424,6 +419,10 @@ extension CrewDayReports {
         for route in routes where route.stops.allSatisfy(\.isLate) {
             managers["\(route.account) \(route.dayId)"] = nil
         }
+        for stop in stops.mine where stop.hasEnded {
+            managers["\(stop.account) \(stop.dayId)"] = nil
+        }
+        stops.forgetManagers { $0.hasEnded }
         keepRoutes(routes)
         for report in all where report.hasEnded && report.isTrimmed != true {
             replace(report)
@@ -434,7 +433,7 @@ extension CrewDayReports {
     private func waitForDayEnd(of kept: [CrewDayKeptRoute]) {
         dayEnds?.cancel()
         let begun = all.filter { $0.isTrimmed != true }.compactMap(\.dayEnds).filter { $0 > Date() }.min()
-        dayEnds = [CrewDayKeptRoute.nextChange(of: kept), begun].compactMap { $0 }.min().map { end in
+        dayEnds = [CrewDayKeptRoute.nextChange(of: kept), begun, stops.nextEnd].compactMap { $0 }.min().map { end in
             Task {
                 try? await Task.sleep(for: .seconds(max(1, end.timeIntervalSinceNow)))
                 if !Task.isCancelled { tidy() }

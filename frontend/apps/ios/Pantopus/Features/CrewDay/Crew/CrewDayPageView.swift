@@ -96,7 +96,7 @@ struct CrewDayPageView: View {
         }
         // Straight from the route, which knows all a report needs: the stop's own page can't be read without signal.
         .sheet(item: $model.writing) { writing in
-            CrewDayFinishSheet(work: writing.work, isLate: writing.home?.reportLate == true, onUnfinished: unfinished(writing.home)) {
+            CrewDayFinishSheet(work: writing.work, isLate: writing.home?.isAfterItsDay == true, onUnfinished: unfinished(writing.home)) {
                 model.writing = nil
             }
         }

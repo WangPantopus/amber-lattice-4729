@@ -29,6 +29,8 @@ extension CrewDayReports {
     func leaves(_ homeId: String) {
         keepRoutes(routes.map { $0.account == account ? $0.without(homeId) : $0 })
         trim { $0.homeId == homeId }
+        let account = account
+        stops.forgetManagers { $0.homeId == homeId && $0.account == account }
     }
 
     /// Reported, or stopped: nothing more is asked about it before its route is read again.
@@ -78,5 +80,12 @@ extension CrewDayReports {
         case .tokenReuse, .deviceMismatch, .deviceRevoked, .sessionRevoked, .accountDeletionUnconfirmed: return true
         case .sessionExpiredInactive, .expired, .dpopRequired, .dpopInvalid, .dpopReplay, .resumeGrantInvalid, nil: return false
         }
+    }
+
+    /// Somebody was hurt, and the server isn't known to have heard of it, or refused it. Worth a word before a chosen sign-out
+    /// deletes it: "Pantopus hasn't heard yet that someone was hurt." Asks nobody but this phone.
+    func holdsUnsentHurt() -> Bool {
+        readWhatWasLocked()
+        return stops.mine.contains { $0.reason == .hurt }
     }
 }

@@ -24,8 +24,10 @@ struct CrewDayKeptStop: Codable, Equatable, Identifiable {
     var note = ""
     /// By this phone's clock.
     let pressedAt: Date
-    /// Whom to call about it, as it was known at the press.
+    /// Whom to call about it, as it was known at the press. It goes when the day ends; the worker's own words stay until it's sent.
     var manager: CrewDayPhoneDTO?
+    /// The end of its day where the visit is; nil where the server didn't say.
+    var dayEnds: Date?
     /// Why the server didn't take it, in its words. It isn't sent again.
     var said: String?
 
@@ -35,6 +37,12 @@ struct CrewDayKeptStop: Codable, Equatable, Identifiable {
 
     var isWaiting: Bool {
         said == nil
+    }
+
+    /// Without the server's own end of the day, the end of the day it was pressed on.
+    var hasEnded: Bool {
+        if let dayEnds { return Date() >= dayEnds }
+        return !Calendar.current.isDate(pressedAt, inSameDayAs: Date())
     }
 
     var body: CrewDayStopBody {
@@ -73,6 +81,8 @@ struct CrewDayStopPlace: Hashable, Identifiable {
     let name: String
     let isStarted: Bool
     let reasons: [CrewDayStopReason]
+    /// The end of its day, by the server.
+    let until: Date?
     private let details: String?
 
     /// What tells it from the others where no address may be shown.
@@ -92,6 +102,7 @@ struct CrewDayStopPlace: Hashable, Identifiable {
         name = home.shownName
         isStarted = home.isStarted
         reasons = CrewDayStopReason.allCases.filter { $0.isEarly || home.isStarted }
+        until = CrewDayWork.OnDay(home.onDay)?.until
         details = home.details
     }
 
@@ -104,6 +115,7 @@ struct CrewDayStopPlace: Hashable, Identifiable {
         label = work.label ?? work.place
         name = work.place
         isStarted = work.isStarted == true
+        until = work.onDay?.until
         details = work.line
     }
 }
@@ -182,6 +194,20 @@ final class CrewDayStops {
     func remove(_ stop: CrewDayKeptStop) {
         all.removeAll { $0.homeId == stop.homeId && $0.account == stop.account }
         write()
+    }
+
+    /// The manager's number goes with the end of the day, and at once with a home that isn't theirs any more.
+    func forgetManagers(of isMeant: (CrewDayKeptStop) -> Bool) {
+        guard all.contains(where: { $0.manager != nil && isMeant($0) }) else { return }
+        for at in all.indices where isMeant(all[at]) {
+            all[at].manager = nil
+        }
+        write()
+    }
+
+    /// When the next of these days ends, while a number still lies here.
+    var nextEnd: Date? {
+        all.filter { $0.manager != nil }.compactMap(\.dayEnds).filter { $0 > Date() }.min()
     }
 
     func read(_ heard: CrewDayHeardStop) {
