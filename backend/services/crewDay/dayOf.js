@@ -310,7 +310,9 @@ async function markDone(bookingId, userId, body = {}) {
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_reported', data: { photos: paths.length, ...(late ? { late } : {}), ...(capturedAt ? { captured_at: capturedAt } : {}) }, visibleTo: 'both' });
   if (rules.lateReport(updated)) {
     await store.addEvent({ day, booking: updated, actorRole: 'system', kind: 'report_late', data: capturedAt ? { captured_at: capturedAt } : {}, visibleTo: 'both' });
-    await notices.workLate(day, updated).catch(() => {});
+    const told = await notices.workLate(day, updated).catch(() => null);
+    // Staff reads whether the household heard. A guest's email is on its way, which the crew doesn't wait for.
+    Promise.resolve(told?.mailed).then((mailed) => mailed === true || store.addEvent({ day, booking: updated, actorRole: 'system', kind: 'review_not_told', visibleTo: 'operator' })).catch(() => {});
     return updated;
   }
   const telling = require('./review').tell(day, updated.id);

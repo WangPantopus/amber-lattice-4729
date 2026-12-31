@@ -431,6 +431,9 @@ function feeOf(booking, share) {
   return { basis, fee_pct: pct, fee_cents: fee, commission_cents: fee - card, card_fee_cents: card, net_cents: net, text, final: taken };
 }
 
+/** A late report that Pantopus let go on, with nothing said by the household: there is no case left for the crew to read. */
+const lateAndFine = (b) => b.problem_status === 'resolved' && b.problem_resolution === 'released' && b.proposal?.case?.late === true && !b.problem_note && !b.problem_photo_paths?.length && !b.proposal.case.appeals;
+
 async function crewHome(booking, index, day, reader, { withPhotos = false, alone = false, share = null } = {}) {
   const where = access.view(booking, day, reader);
   people.handedOver(day, booking, { userId: reader.userId, role: where.address_role, reason: access.reasonOf(booking, reader) }, { address: Boolean(where.address), access: Boolean(where.access_note) });
@@ -450,7 +453,7 @@ async function crewHome(booking, index, day, reader, { withPhotos = false, alone
     ...where, gate_ready: Boolean(booking.gate_ready_at),
     extra: seesMoney ? await extras.open(booking, day, { withPhotos }) : null, extra_waiting: works && !seesMoney ? await extras.waiting(booking, day) : null, extra_last: extras.last(booking, 'crew', { seesMoney }), extra_note: works ? await extras.note(booking, { withPhotos }) : null, proposal: booking.status === 'new_dates' ? datesView(booking.proposal, day) : null,
     new_date_choice: booking.new_date_choice?.date || null, route_position: booking.route_position,
-    problem: booking.problem_kind ? { status: booking.problem_status, kind_label: problems.labelOf(booking), note: works ? booking.problem_note : null } : null,
+    problem: booking.problem_kind && !lateAndFine(booking) ? { status: booking.problem_status, kind_label: problems.labelOf(booking), note: works ? booking.problem_note : null } : null,
   };
 }
 

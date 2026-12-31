@@ -176,7 +176,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       if (again.checking(b)) { const said = again.household(b, crewName); return state('review', 'info', said.title, said.body, null); }
       if (!b.charge_due_at) return state('review', 'info', `${crewName} reported the work done`, 'Take a look at the photos. Nothing is charged before you had 24 hours for it. If something\'s wrong, tell us.', 'you');
       if (!again.chargesItself(b)) return state('review', 'info', `${crewName} reported the work done`, 'Look at the work, then approve your payment. If something\'s wrong, tell us.', 'you');
-      return state('review', 'info', `${crewName} reported the work done`, `Take a look. If it's right, you don't have to do anything. If something's wrong, tell us before the ${m(b.price_cents)} charge.`, 'you', b.charge_due_at, `${m(b.price_cents)} charged`);
+      return state('review', 'info', `${crewName} reported the work done`, `Take a look. If it's right, you don't have to do anything. If something's wrong, tell us before the ${m(b.price_cents)} charge.`, 'you', b.charge_due_at, `${m(b.price_cents)} will be charged`);
     case 'payment_failed':
       if (b.problem_status === 'open') return problemState(b, day, state, 'The charge is paused.');
       { const said = again.household(b, crewName, b.holds_gone === true); return state('payment_failed', again.checking(b) ? 'info' : 'warn', said.title, said.body, again.checking(b) ? null : 'you'); }
@@ -418,7 +418,14 @@ function callOff(day, rows) {
 
 const OUTCOMES = { released: 'Closed by Pantopus support', resolved: 'Closed by Pantopus support', refunded: 'Pantopus support gave everything back', partial_refund: 'Pantopus support took money off' };
 /** How a report ended, with support's own note. */
-const outcomeText = (b, note) => (b.problem_status !== 'resolved' ? null : b.proposal?.case?.closed_by === 'agreement' ? 'Settled between you and the crew.' : `${OUTCOMES[b.problem_resolution] || OUTCOMES.resolved}${note ? `: ${note}` : '.'}`);
+const outcomeText = (b, note) => {
+  if (b.problem_status !== 'resolved') return null;
+  if (b.proposal?.case?.closed_by === 'agreement') return 'Settled between you and the crew.';
+  // Money that was charged goes back; before a charge there is less to pay, or nothing.
+  const ended = b.problem_resolution === 'partial_refund' && b.refunded_cents ? 'Pantopus support gave money back'
+    : b.problem_resolution === 'refunded' && b.status === 'cancelled' ? 'Pantopus support cancelled the charge' : OUTCOMES[b.problem_resolution] || OUTCOMES.resolved;
+  return `${ended}${note ? `: ${note}` : '.'}`;
+};
 
 /** What another card does the moment it is given: pays finished work, takes over the hold, or waits for the hold to come. */
 function cardChange(b) {
@@ -537,7 +544,7 @@ function threadLine(event, day, side, { money = true } = {}) {
     case 'report_late': return 'The report came after midnight, with no start time. Pantopus is checking it.';
     case 'problem_withdrawn': return `${them} took the report back. It was a mistake.`;
     case 'problem_note': return `${them} added: ${d.note}`;
-    case 'operator_note': return `Pantopus support: ${d.note}`;
+    case 'operator_note': return `Pantopus support${side === 'crew' ? ' to the household' : ''}: ${d.note}`;
     case 'problem_explained': return `${the} answered the report: ${d.note}`;
     case 'problem_offered': return d.kind === 'finish' ? `${the} offered to come back ${rules.formatDay(d.date)}.` : `${the} offered a lower price.`;
     case 'problem_offer_accepted': return `${them} accepted the return visit.`;
@@ -547,7 +554,7 @@ function threadLine(event, day, side, { money = true } = {}) {
     case 'problem_agreed': return `${them} agreed, and the report is closed.`;
     case 'problem_help': return `${them} asked Pantopus support for help.`;
     case 'problem_appealed': return `${event.actor_role === side ? 'You' : side === 'household' ? 'The crew' : 'The household'} appealed the decision.`;
-    case 'problem_resolved': return `Pantopus support closed the case.${d.note ? ` ${d.note}` : ''}`;
+    case 'problem_resolved': return `Pantopus support closed the case.${d.note ? ` ${side === 'crew' ? 'To the household: ' : ''}${d.note}` : ''}`;
     case 'hold_failed': return you ? 'Your card needs attention.' : 'This home\'s card needs attention.';
     default: return null;
   }
