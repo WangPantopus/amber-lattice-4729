@@ -96,10 +96,8 @@ internal fun OfferToCompare(
     CrewDayCard(modifier = Modifier.testTag("crewDays.offer.${offer.id}")) {
         offer.crew?.let { CrewDayCrewLine(it, onOpen = null) }
         CrewDayIconLine(PantopusIcon.CalendarDays, "${offer.dateText}, ${offer.windowText}")
-        if (each) {
-            Standing(offer)
-            MyPrice(offer)
-        }
+        if (each) Standing(offer)
+        MyPrice(offer)
         val listed = offer.listed(each)
         CrewDayRows(
             listed +

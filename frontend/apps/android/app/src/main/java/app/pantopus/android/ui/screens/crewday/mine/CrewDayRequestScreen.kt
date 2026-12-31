@@ -259,6 +259,7 @@ fun CrewDayRequestScreen(
                     },
                 )
                 if (live > 0) CrewDayQuiet("Choosing a crew doesn't book your visit or anyone else's.")
+                OffersBeside(request.beside)
                 val taking = page.paidRoutes?.open != false
                 request.offers.forEach { offer -> OfferToChoose(offer, taking, busy, viewModel) { choosing = offer.id } }
                 val running = request.offers.count { it.status in RUNNING }

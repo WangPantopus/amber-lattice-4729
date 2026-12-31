@@ -73,6 +73,7 @@ internal fun EachAnswers(
                 "and the total yourself.",
         ).joinToString(" "),
     )
+    OffersBeside(request.beside)
     running.forEach { offer ->
         OfferToCompare(offer, each = true) { WorksForMe(offer, busy, problem?.takeIf { it.first == offer.id }?.second, onSay) }
     }
