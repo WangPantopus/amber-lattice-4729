@@ -79,6 +79,10 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => { setProblem(''); crewDays.crewList(businessId).then(setList).catch((error) => setProblem(apiError(error).message)); }, [businessId]);
   useEffect(load, [load]);
+  // The season plan is off unless the server's switch is on: then it answers, and only then is it offered.
+  const [season, setSeason] = useState(false);
+  const mayPlan = Boolean(list?.can_edit);
+  useEffect(() => { if (mayPlan) crewDays.readSeasonPlan(businessId).then(() => setSeason(true)).catch(() => setSeason(false)); }, [mayPlan, businessId]);
   if (!list) return problem ? <Card><Problem>{problem}</Problem><button type="button" className={`${secondaryButton} mt-3`} onClick={load}>Try again</button></Card> : <p role="status" className="py-8 text-center text-sm text-app-text-secondary">Loading Crew Days…</p>;
   const rows = (days: crewDays.CrewDayCard[]) => <div className="divide-y divide-app-border-subtle rounded-2xl border border-app-border bg-app-surface">{days.map((day) => <DayRow key={day.id} businessId={businessId} day={day} />)}</div>;
   // Today, and what an earlier day still has open, stand apart from what is only coming.
@@ -122,6 +126,7 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
             <Link href={`/app/businesses/${businessId}/crew-days/calendar`} className={quietButton}><CalendarDays className="h-4 w-4" aria-hidden />Your calendar</Link>
             {list.templates && <Link href={`/app/businesses/${businessId}/crew-days/templates`} className={quietButton}><FileText className="h-4 w-4" aria-hidden />Templates</Link>}
             <Link href={`${businessTabHref(businessId, 'money')}&section=payouts`} className={quietButton}><Wallet className="h-4 w-4" aria-hidden />Payouts</Link>
+            {season && <Link href={`/app/businesses/${businessId}/crew-days/season-plan`} className={quietButton}><CalendarDays className="h-4 w-4" aria-hidden />Season plan</Link>}
             {list.past.length > 0 && <Link href={`/app/businesses/${businessId}/crew-days/results`} className={quietButton}><ChartColumn className="h-4 w-4" aria-hidden />Results</Link>}
           </>}
         </div>
