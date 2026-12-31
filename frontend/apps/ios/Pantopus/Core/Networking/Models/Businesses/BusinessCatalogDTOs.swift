@@ -286,12 +286,15 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
 
         public let isOrderable: Bool
         public let stock: Stock
+        /// The count the editor opened with, sent beside a changed one; nil where nobody counted.
+        public let seen: Int?
         /// Nil leaves both as they are.
         public let making: Making?
 
-        public init(isOrderable: Bool, stock: Stock, making: Making? = nil) {
+        public init(isOrderable: Bool, stock: Stock, seen: Int? = nil, making: Making? = nil) {
             self.isOrderable = isOrderable
             self.stock = stock
+            self.seen = seen
             self.making = making
         }
     }
@@ -360,6 +363,7 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         case isOrderable = "is_orderable"
         case trackInventory = "track_inventory"
         case stockQuantity = "stock_quantity"
+        case seenQuantity = "seen_quantity"
         case prepMinutes = "prep_minutes"
         case modifiers
         case soldAt = "available_at_location_ids"
@@ -405,9 +409,11 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
             case .notCounted:
                 try container.encode(false, forKey: .trackInventory)
                 try container.encodeNil(forKey: .stockQuantity)
+                try container.encode(ordering.seen, forKey: .seenQuantity)
             case let .counted(count):
                 try container.encode(true, forKey: .trackInventory)
                 try container.encode(count, forKey: .stockQuantity)
+                try container.encode(ordering.seen, forKey: .seenQuantity)
             }
         }
     }

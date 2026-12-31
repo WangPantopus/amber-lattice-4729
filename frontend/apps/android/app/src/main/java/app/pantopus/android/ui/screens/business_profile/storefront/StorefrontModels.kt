@@ -205,6 +205,10 @@ data class StorefrontContent(
 
     fun item(id: String?): StorefrontItem? = id?.let { wanted -> items.firstOrNull { it.id == wanted } }
 
+    /** Something on the menu has a pickup time of its own and can be ordered for it, whether the shop is open or not. */
+    private val batchOpen: Boolean
+        get() = (commerce.prepaidAvailable || commerce.payAtPickupAvailable) && items.any { it.batch != null && it.canAdd }
+
     /** Why nothing can be ordered at this moment, in plain words; null while it can. */
     val closedText: String?
         get() =
@@ -214,6 +218,7 @@ data class StorefrontContent(
                     clockWords(commerce.pausedUntil)?.let { "Not taking orders right now — back at $it." }
                         ?: "Not taking orders right now."
                 !commerce.openForOrdersNow && commerce.scheduledPickupEnabled == true -> "Closed right now. You can still order for later."
+                !commerce.openForOrdersNow && batchOpen -> "Closed right now. You can still order what shows a pickup time."
                 !commerce.openForOrdersNow -> "Closed for pickup orders right now. You can still fill your bag."
                 else -> null
             }

@@ -29,6 +29,15 @@ final class PosConnectionsModel {
         case notHere
     }
 
+    /// Items somebody set to other places, which the shop is asked about before they move to the register's.
+    struct PlaceMove: Hashable {
+        let provider: PosConnectionDTO
+        let placeId: String
+        let count: Int
+        let place: String
+        let words: String
+    }
+
     /// What a first read that failed says when the server gave no reason.
     static let unread = "Couldn't load your connections."
     private(set) var state: State = .loading
@@ -38,6 +47,8 @@ final class PosConnectionsModel {
     private(set) var note: (text: String, isProblem: Bool)?
     /// The one that note is about.
     private(set) var noteAbout: PosProvider?
+    /// Asked and not answered yet.
+    var placeMove: PlaceMove?
     /// Something in the catalog may have changed.
     var changedCatalog: Bool {
         catalogChanges > 0
@@ -131,6 +142,29 @@ final class PosConnectionsModel {
             let _: PosConnectionResponse = try await self.send(
                 PosSyncEndpoints.update(businessId: self.businessId, provider: provider.provider, body: body)
             )
+        }
+    }
+
+    /// Which of the shop's places the register is at. `seen`: how many items set to other places the shop said may move.
+    func choose(place placeId: String, for provider: PosConnectionDTO, seen: Int? = nil) async {
+        await run(provider.provider) {
+            var body = PosSettingsBody()
+            body.placeId = placeId
+            body.replacesPlaces = seen
+            do {
+                let _: PosConnectionResponse = try await self.send(
+                    PosSyncEndpoints.update(businessId: self.businessId, provider: provider.provider, body: body)
+                )
+            } catch let failure as StorefrontFailure where failure.code == .posPlacesSet {
+                guard let count = failure.refusal?.details?.count, count != seen else { throw failure }
+                self.placeMove = PlaceMove(
+                    provider: provider,
+                    placeId: placeId,
+                    count: count,
+                    place: failure.refusal?.details?.place ?? "that place",
+                    words: failure.message(or: "Some of its items are set to other places.")
+                )
+            }
         }
     }
 
