@@ -407,6 +407,7 @@ async function placeHold(row, day, { quiet = false, first = false, yes = false, 
   // Then nothing is asked now, and the clock comes back to it.
   // Claimed before anything is looked at: whoever read the visit a moment earlier would take a hold that is being asked right now for one that was left behind.
   const booking = await claimHold(row);
+  if (!booking && aloud && !first) throw busyNow();
   if (!booking) return readBooking(row.id);
   // Its hold came meanwhile, or is being let go.
   if (booking.hold_state === 'placed' || booking.proposal?.letting_go || booking.proposal?.late_holds || (booking.hold_state === 'failed' && !yes)) return await unclaim(booking) || readBooking(booking.id);
@@ -444,7 +445,10 @@ async function placeHold(row, day, { quiet = false, first = false, yes = false, 
     }
     return (before ? null : failed) || readBooking(booking.id);
   }
-  return keepHold(day, booking, asked, before);
+  const kept = await keepHold(day, booking, asked, before);
+  // Its bank said yes, and the visit can't take the hold any more: it's let go again. The home that waits hears that the visit changed, never that its card was refused.
+  if (aloud && !first && kept?.invoice_id !== asked.invoice.id) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
+  return kept;
 }
 
 /** What of a visit's bank is still asked, for whoever writes `proposal` anew: it goes on, whatever becomes of the visit. */

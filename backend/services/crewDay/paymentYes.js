@@ -128,9 +128,9 @@ async function doneBefore(booking, way, shown, card) {
 /** A refusal before anything was asked. It takes the visit along as it is now (../../routes/crewDays.js). */
 const refused = (now, message, extra = {}) => Object.assign(new CrewDayError(409, 'QUOTE_CHANGED', message, extra), { now });
 const TURNS = 4;
-/** The yeses that have had their turn after the turn `turn`, each { way, to, turn }: what the visit has since may be theirs, also with the same card. One that never got its turn isn't among them. */
+/** The yeses that have had their turn after the turn `turn`, each { way, to, turn, shown, card }: what the visit has since may be theirs, also with the same card. One that never got its turn isn't among them. */
 async function turnsAfter(bookingId, turn) {
-  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('way:data->>way, to:data->to, turn:data->turn').eq('booking_id', bookingId).eq('kind', 'card_yes').not('data->turn', 'is', null).limit(1000);
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('way:data->>way, to:data->to, turn:data->turn, shown:data->>shown, card:data->>payment_method_id').eq('booking_id', bookingId).eq('kind', 'card_yes').not('data->turn', 'is', null).limit(1000);
   if (error) throw store.unavailable('card_yes_turns', error);
   return data.filter((one) => Number(one.turn) > turn);
 }

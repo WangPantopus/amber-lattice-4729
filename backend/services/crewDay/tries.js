@@ -169,6 +169,27 @@ function view(line, booking) {
   const outcome = ENDED.includes(line.state) ? line.state : 'asked';
   return { id: line.try_id, outcome, known: outcome !== 'asked', again: outcome !== 'asked' && !pending(booking, line.try_id) && !allPaid(booking), text: TEXT[outcome] || null };
 }
+// For a tap that has ended without anything of its own, while the visit has been taken care of since: by another yes that had its turn after this one. "Nothing of it stands" beside a hold on the
+// very same card would read as if there were none.
+const OVERTAKEN = {
+  card: 'Another card request for this visit came after this one. This page shows where your visit stands.', date: 'Another answer about the date came after this one. This page shows where your visit stands.',
+};
+/** The same, with those words where they are true. Never only because a hold is there: the clock may have held the visit's earlier card meanwhile. */
+async function inWords(line, booking) {
+  const shown = view(line, booking);
+  const { before, way } = line;
+  if (shown.outcome !== 'refused' || !before) return shown;
+  const moved = DATES.includes(way) && hoursOf(booking) !== hoursOf(before);
+  const newer = (booking.status === 'paid' && before.status !== 'paid') || (booking.hold_state === 'placed' && (before.hold_state !== 'placed' || booking.invoice_id !== before.invoice_id));
+  if (!moved && !newer) return shown;
+  // Words only: without an answer the usual ones stay.
+  const after = await require('./paymentYes').turnsAfter(booking.id, line.turn ?? before.hold_attempts).catch(() => []);
+  // Two devices with the same page and card have one and the same yes. Where a server stopped right after this tap's yes had its turn, before its line knew, its card isn't on the visit; where the
+  // other device used that yes, it is.
+  const another = (one) => one.way === 'card' && !(line.turn === undefined && one.shown === line.yes?.shown && one.card !== booking.payment_method_id);
+  const by = moved && after.some((one) => one.way !== 'card') ? 'date' : newer && after.some(another) ? 'card' : null;
+  return by ? { ...shown, text: OVERTAKEN[by] } : shown;
+}
 /**
  * It ended without money. `asked`: its card was asked and refused, as far as the visit says; else none was refused for it. `now`: the tap itself has just answered. Later only a
  * refusal that the visit didn't have before is one: a card that was asked and whose answer got lost wasn't refused by anybody.
@@ -249,7 +270,7 @@ async function settle(bookingId, who, raw) {
   }
   line = await look(booking.id, line, LEFT_ALONE_MS.own);
   const now = ENDED.includes(line.state) ? await unnoted(booking.id, id) : await money().readBooking(booking.id);
-  return { booking: now, try: view(line, now) };
+  return { booking: now, try: await inWords(line, now) };
 }
 
 // ── The tap ────────────────────────────────────────────────────
@@ -263,8 +284,8 @@ async function repeated(booking, line, asked) {
   const other = UNSAID.includes(line.way) && (line.price_cents !== booking.price_cents || line.payment_method_id !== booking.payment_method_id);
   if (line.asked !== asked || other) throw refuse('TRY_CHANGED', 'This isn\'t the request it was before, so nothing was asked. Look at the terms and tap again.', line, booking);
   if (!ENDED.includes(line.state)) throw refuse('TRY_ASKED', 'This is still under way. Nothing is asked twice.', line, booking);
-  if (line.error) throw Object.assign(new CrewDayError(line.error.status, line.error.code, line.error.message), { try: view(line, booking) });
-  return { booking, try: view(line, booking) };
+  if (line.error) throw Object.assign(new CrewDayError(line.error.status, line.error.code, line.error.message), { try: await inWords(line, booking) });
+  return { booking, try: await inWords(line, booking) };
 }
 /** The visit notes this tap, or somebody else's that is still under way refuses it. */
 async function noted(bookingId, note) {
@@ -304,7 +325,7 @@ async function run(way, { bookingId, who, body }, act) {
   const { try_id: _id, ...said } = body;
   const { booking } = await require('./bookings').householdBooking(bookingId, who);
   const asked = digest(way, said);
-  const line = { try_id: id, state: 'new', way, asked, at: nowIso(), price_cents: booking.price_cents, quote_no: booking.quote_no, payment_method_id: booking.payment_method_id, extra_id: way === 'extra-answer' ? booking.extra?.id || null : null,
+  const line = { try_id: id, state: 'new', way, asked, at: nowIso(), price_cents: booking.price_cents, quote_no: booking.quote_no, payment_method_id: booking.payment_method_id, extra_id: way === 'extra-answer' ? booking.extra?.id || null : null, ...(said.yes?.shown ? { yes: { shown: String(said.yes.shown) } } : {}),
     before: { crew_day_id: booking.crew_day_id, service_date: booking.service_date, window_start: booking.window_start, window_end: booking.window_end, status: booking.status, hold_state: booking.hold_state, invoice_id: booking.invoice_id, hold_attempts: booking.hold_attempts || 0, charge_attempts: booking.charge_attempts || 0 } };
   if (!await insert(booking, who, line)) return repeated(booking, await read(booking.id, id), asked);
   const note = { id, at: line.at };
@@ -337,8 +358,8 @@ async function run(way, { bookingId, who, body }, act) {
     if (end) last = await turn(booking.id, ctx.line, end, { ended_at: nowIso(), ...(failure ? { error: { status: failure.status, code: failure.code, message: failure.message } } : {}) }) || await read(booking.id, id);
     else if (failure) last = await look(booking.id, ctx.line);
     const after = ENDED.includes(last.state) ? await unnoted(booking.id, id) : now;
-    if (failure) failure.try = view(last, after);
-    else result = { ...(result?.booking ? result : { booking: result }), booking: after, try: view(last, after) };
+    if (failure) failure.try = await inWords(last, after);
+    else result = { ...(result?.booking ? result : { booking: result }), booking: after, try: await inWords(last, after) };
   } catch (err) {
     // What it did stands. Only its end isn't written down, and whoever asks finds it.
     logger.warn('crewDay.try_end_unwritten', { bookingId: booking.id, error: err.message });
