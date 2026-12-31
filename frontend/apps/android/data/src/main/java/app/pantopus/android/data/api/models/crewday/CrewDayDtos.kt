@@ -449,6 +449,15 @@ data class CrewDayPayBody(
     @Json(name = "try_id") val tryId: String? = null,
 )
 
+/** The word after the bank's own page. */
+@JsonClass(generateAdapter = true)
+data class CrewDayCheckBody(
+    /** The code of the card that page was opened for: the server refuses the word where the visit waits for another one by now. */
+    val shown: String? = null,
+    /** This very tap's number, where the visit's `tries` takes one. */
+    @Json(name = "try_id") val tryId: String? = null,
+)
+
 @JsonClass(generateAdapter = true)
 data class CrewDayReturnDto(
     /** `booked` or `reported`. */
