@@ -81,7 +81,7 @@ async function helperFacts(rule, gig, now, proposal = null) {
   const lastRead = Number.isFinite(end) ? Math.max(span.closes, end) : span.closes;
   const [home, booked, feePct, held, busy] = await Promise.all([
     places.homeOf(rule.user_id), places.bookedOf(rule.user_id, { except: gig.id }), stripeService.getEffectiveFeeRate(rule.user_id),
-    places.heldSlots(rule.user_id, { except: gig.id }),
+    places.heldSlots(rule.user_id, { except: gig.id, now }),
     firstRead < lastRead ? providerBusyIntervals(rule.user_id, firstRead - bufferMs, lastRead + bufferMs) : [],
   ]);
   const taken = held.map((row) => {
