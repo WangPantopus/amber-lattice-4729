@@ -293,6 +293,11 @@ fun BusinessCatalogScreen(
                             connected = posUi.connected,
                             stockWorking = stockWorking,
                             onSetInStock = viewModel::setInStock,
+                            counts =
+                                OldCountActions(
+                                    waits = commerce?.autoAcceptPrepaid == true && commerce?.prepaidEnabled == true,
+                                    onKeep = viewModel::keepCounts,
+                                ).takeIf { commerce?.orderingEnabled == true },
                         ).takeIf { (importing.available || commerce != null) && access.canSetStock && !isSlowCheck },
                     onRetry = viewModel::refresh,
                     more =
@@ -577,7 +582,13 @@ private fun CatalogList(
         contentPadding = PaddingValues(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
-        if (!isArchive) storefront?.let { item(key = "storefront") { CatalogStorefrontHead(it) } }
+        if (!isArchive) {
+            storefront?.let { item(key = "storefront") { CatalogStorefrontHead(it) } }
+            storefront?.counts?.let { counts ->
+                val asked = items.filter { it.countIsAsked(counts.waits) }
+                if (asked.isNotEmpty()) item(key = "oldCounts") { BusinessCatalogOldCounts(asked, counts, storefront.stockWorking) }
+            }
+        }
         item(key = "filters") { BusinessCatalogFilterBar(filter, more.onFilter, source.size, categories) }
         when {
             isArchive && more.archived is BusinessCatalogArchive.Loading -> item(key = "loading") { CatalogLoadingRows() }
