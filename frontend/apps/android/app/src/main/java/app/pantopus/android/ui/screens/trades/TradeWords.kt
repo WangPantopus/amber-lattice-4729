@@ -87,8 +87,7 @@ internal fun cardTrade(
         trades.firstOrNull { it.status == TradeStatus.PROPOSED && it.side == side && (side == PROPOSER || it.target.id == listingId) }
 
     val open = trades.firstOrNull { it.status == TradeStatus.ACCEPTED } ?: waiting(PROPOSER) ?: waiting(OWNER)
-    val done = trades.firstOrNull { it.status == TradeStatus.COMPLETED }
-    return open ?: done ?: trades.firstOrNull()?.takeIf { it.isStillToHear() }
+    return open ?: trades.firstOrNull()?.takeIf { it.status == TradeStatus.COMPLETED || it.isStillToHear() }
 }
 
 private fun TradeDto.isStillToHear(): Boolean {
