@@ -259,8 +259,10 @@ struct CrewDayPageView: View {
                 CrewDayOpening(day: day, model: model)
             }
             if day.can.confirmEarly {
-                PrimaryButton(title: "Confirm with \(CrewDayCount.homes(day.card.committed))") { model.open(.confirm) }
+                let fromSpots = "Confirm with \(CrewDayCount.homes(day.card.committed))"
+                PrimaryButton(title: day.confirmWith?.button ?? fromSpots) { model.open(.confirm) }
                     .accessibilityIdentifier("crewDay.day.confirm")
+                if let fixing = day.confirmWith?.fixingText { CrewDayWords(text: fixing, isQuiet: true) }
             }
             // Homes that moved again by themselves count for none of the three.
             if let rain = day.rain, rain.accepted + rain.waiting + rain.declined > 0 {

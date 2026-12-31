@@ -104,7 +104,7 @@ final class CrewDayPageModel {
         busy = key
         problem = nil
         problemAt = nil
-        defer { busy = nil }
+        var isOutdated = false
         do {
             let answer: CrewDayDetailAnswer = try await APIClient.shared.request(endpoint)
             phase = .loaded(answer.crewDay)
@@ -115,7 +115,11 @@ final class CrewDayPageModel {
         } catch {
             problem = CrewDayErrors.message(error)
             problemKey = key
+            // The page's numbers or times aren't so any more: it reads again, and the sheet stays open under the reason.
+            isOutdated = ["HOMES_CHANGED", "TIME_TAKEN"].contains(CrewDayErrors.code(error))
         }
+        busy = nil
+        if isOutdated { await load() }
     }
 
     /// A step at the next stop, straight from the route.

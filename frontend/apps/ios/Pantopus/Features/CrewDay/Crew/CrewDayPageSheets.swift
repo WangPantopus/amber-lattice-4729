@@ -52,8 +52,14 @@ struct CrewDayPageSheet: View {
         open(.crewDay(route))
     }
 
+    /// The server's words; from a server that gives none, the spots taken.
+    private var confirmTitle: String {
+        if let title = day.confirmWith?.title { return title }
+        return day.can.confirmEarly ? "Go ahead with \(CrewDayCount.homes(day.card.committed))?" : "Go ahead early?"
+    }
+
     private var confirm: some View {
-        page("Go ahead with \(CrewDayCount.homes(day.card.committed))?") {
+        page(confirmTitle) {
             CrewDayWords(
                 text: "Every home keeps the price it agreed to, and hears now that the day is on. It stays on even if one cancels. "
                     + "New homes can still join."
@@ -64,9 +70,14 @@ struct CrewDayPageSheet: View {
                     CrewDayRows(rows: [.init(label: "Projected for you", value: projected, isStrong: true)])
                 }
             }
+            if let fixing = day.confirmWith?.fixingText { CrewDayWords(text: fixing) }
             CrewDayProblemNote(text: model.problem)
-            main("Confirm the day", "confirm") {
-                await model.run("confirm", CrewDayCrewEndpoints.confirm(day: day.id)) { _ in "Confirmed. We told every home." }
+            // Read again after a refusal, the day may have no sure home left.
+            if day.can.confirmEarly {
+                main("Confirm the day", "confirm") {
+                    let step = CrewDayCrewEndpoints.confirm(day: day.id, homes: day.confirmWith?.homes)
+                    await model.run("confirm", step) { _ in "Confirmed. We told every home." }
+                }
             }
             GhostButton(title: "Keep waiting", isEnabled: model.busy == nil) { close() }
         }
