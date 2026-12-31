@@ -103,9 +103,13 @@ async function handOver(api, accessToken, row, ticket) {
   }
 }
 
+const MAY_HAVE = 'it may have this order all the same';
+/** Whether these words, kept on an order, say that the register may have it. */
+const mayBeThere = (words) => Boolean(words) && words.includes(MAY_HAVE);
+
 /** What the team reads on the ticket. An order that may be there is looked for before anybody enters it a second time. */
 function wordsFor(err, order, label) {
-  if (err.mayBeThere) return `${label} didn't answer in time, so it may have this order all the same. Look for ${order.order_number} there before you enter it by hand.`;
+  if (err.mayBeThere) return `${label} didn't answer in time, so ${MAY_HAVE}. Look for ${order.order_number} there before you enter it by hand.`;
   if (err instanceof PosError && err.code !== 'POS_UPSTREAM_UNAVAILABLE') return `${err.message} Enter this order there by hand.`;
   return `${label} didn't take this order. Enter it there by hand.`;
 }
@@ -143,4 +147,4 @@ function afterAccepted(order) {
   setImmediate(() => { pushAcceptedOrder(order).catch(() => {}); });
 }
 
-module.exports = { afterAccepted, pushAcceptedOrder, ticketOf };
+module.exports = { afterAccepted, pushAcceptedOrder, ticketOf, mayBeThere };
