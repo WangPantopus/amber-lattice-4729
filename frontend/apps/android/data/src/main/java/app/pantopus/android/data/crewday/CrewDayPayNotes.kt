@@ -93,6 +93,9 @@ class CrewDayPayNotes
 
         private fun account(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.takeIf { it !== leaving }?.user?.id
 
+        /** Whose taps are noted now; null while nobody is signed in, or somebody is signing out. */
+        fun person(): String? = account()
+
         private fun fileOf(visitId: String) = File(root, visitId.filter { it.isLetterOrDigit() || it == '-' })
 
         /** Null only where no file is. One whose person can't be read has none: it counts for whoever is signed in. */
