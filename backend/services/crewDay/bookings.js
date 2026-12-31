@@ -106,6 +106,8 @@ async function transition(booking, from, given, also = (q) => q) {
   const { data, error } = await still(guard(supabaseAdmin.from('CrewDayBooking').update({ ...fields, updated_at: nowIso() }).eq('id', booking.id).in('status', from)))
     .select('*').maybeSingle();
   if (error) {
+    // A home that is reserved and picked a new date, on a day that mixes lengths (./lengths.js).
+    if (given.service_date && /CREW_DAY_FULL/.test(error.message)) throw new CrewDayError(409, 'TIME_TAKEN', 'That date just filled up. Pick another one, or cancel free.', { field: 'choice' });
     if (/CREW_DAY_FULL/.test(error.message)) throw new CrewDayError(409, 'DAY_FULL', 'This Crew Day filled up while you were reserving.');
     if (/CREW_DAY_NOT_OPEN/.test(error.message)) throw new CrewDayError(409, 'DAY_NOT_OPEN', "This Crew Day isn't taking homes any more.");
     if (error.code === '23505') {
