@@ -162,7 +162,7 @@ export interface CrewDayVisit {
   stop?: { reason_text: string; at_text: string; hold_text: string | null } | null; /** Damage the crew found before it started. */ existing_damage?: { note: string; photos: CrewDayPhoto[] } | null;
   steps?: CrewDayStep[] | null; who_sees?: CrewDaySees[] | null;
   agreement: { total_cents: number; tax_cents: number; items: CrewDayLine[]; scope: string | null; accepted_at: string | null; consent_text: string | null; card_text: string; card_status: string; card_change_text: string;
-    /** The first hold and each extra's own. */ holds?: { label: string; amount_cents: number; state_text: string }[] } | null;
+    /** The first hold and each extra's own. `card_text`: the card this very hold is on. Null where there is none to name, and left out by an older server: then no card is named, never the agreement's `card_text`, which can be another card, or two. */ holds?: { label: string; amount_cents: number; state_text: string; card_text?: string | null }[] } | null;
   extra: (CrewDayExtra & { hold_text: string }) | null; extra_last?: CrewDayExtraLast | null;
   /** The taps that take a number of the app's own. Left out by an older server, and until numbers are switched on. */ tries?: string[];
   /** For each way that is offered now. Left out by an older server. */ yes?: (Partial<Record<CrewDayYesWay, CrewDayYesTerms>> & { /** Picking one of the crew's dates: one for each, by its date. */ new_date?: Record<string, CrewDayYesTerms> }) | null;
