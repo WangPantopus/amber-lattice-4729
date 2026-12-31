@@ -51,12 +51,27 @@ function interval(gig, bid = null) {
 
 /** What this person is booked for from now on: [{ gig_id, title, from, to }], soonest first. Throws when unread. */
 async function bookedOf(userId, { except = null } = {}) {
-  const { data, error } = await supabaseAdmin.from('Gig')
-    .select('id, title, scheduled_start, time_window_start, time_window_end, estimated_duration, bids:GigBid(user_id, status, starts_at, ends_at)')
-    .eq('accepted_by', userId).in('status', ['assigned', 'in_progress']).limit(100);
-  if (error) throw new Error(`Bookings read failed: ${error.message}`);
-  return (data || []).filter((gig) => gig.id !== except).map((gig) => {
-    const at = interval(gig, (gig.bids || []).find((bid) => bid.user_id === userId && ['accepted', 'assigned'].includes(bid.status)));
+  // A partial calendar can make a booked hour look free. Read the helper's own
+  // accepted bids with each page, keeping assignments without a bid as well.
+  const gigs = [];
+  let total;
+  do {
+    const query = supabaseAdmin.from('Gig')
+      .select('id, title, scheduled_start, time_window_start, time_window_end, estimated_duration, bids:GigBid(starts_at, ends_at)', { count: 'exact' })
+      .eq('accepted_by', userId).in('status', ['assigned', 'in_progress'])
+      .eq('bids.user_id', userId).in('bids.status', ['accepted', 'assigned'])
+      .order('id').limit(100);
+    if (gigs.length) query.gt('id', gigs[gigs.length - 1].id);
+    // eslint-disable-next-line no-await-in-loop -- the next page needs the last assignment id
+    const { data, error, count } = await query;
+    if (error) throw new Error(`Bookings read failed: ${error.message}`);
+    if (total === undefined) total = count;
+    if (!Array.isArray(data) || !Number.isSafeInteger(count) || count !== total - gigs.length
+      || data.length > count || (count > 0 && !data.length)) throw new Error('Incomplete bookings read');
+    gigs.push(...data);
+  } while (gigs.length < total);
+  return gigs.filter((gig) => gig.id !== except).map((gig) => {
+    const at = interval(gig, gig.bids?.[0]);
     return at && { gig_id: gig.id, title: gig.title, from: at[0], to: at[1] };
   }).filter((item) => item && item.to > Date.now()).sort((a, b) => a.from - b.from);
 }
