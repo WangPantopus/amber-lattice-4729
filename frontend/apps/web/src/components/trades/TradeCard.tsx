@@ -13,7 +13,7 @@ import TradeSides from './TradeSides';
 import { BothHave, CallOffAfterSaid, CannotFinish } from './TradeSwap';
 import { canReach, messagePath, TradeWhole } from './TradeWhole';
 import { useListingTrades, useTradeActions } from './useTrades';
-import { dayOf, firstOf, listed, offeredWords, titleOf } from './words';
+import { dayOf, firstOf, listed, offeredWords, titleOf, ENDED_ALONE, endedAlone } from './words';
 
 type Trade = listings.ListingTrade;
 
@@ -112,11 +112,12 @@ export default function TradeCard({ listingId, signedIn, onChanged }: { listingI
       </Box>
     );
   } else if (trade.status === 'completed') {
-    const both = !!trade.swap?.said_by_me && !!trade.swap?.said_by_them;
+    const alone = endedAlone(trade);
     const day = dayOf(trade.completed_at ?? trade.responded_at ?? trade.created_at);
     card = (
-      <Box title={trade.reviewed_by_me ? `You traded this with ${first}` : 'This trade is done'} line={trade.reviewed_by_me || !both ? day : `You both said so · ${day}`}>
+      <Box title={trade.reviewed_by_me ? `You traded this with ${first}` : 'This trade is done'} line={trade.reviewed_by_me || alone ? day : `You both said so · ${day}`}>
         <TradeSides trade={trade} done />
+        {alone ? <p className="text-[14px] leading-5 text-app-text-secondary">{ENDED_ALONE}</p> : null}
         {trade.reviewed_by_me ? <p className="text-[14px] leading-5 text-app-text-secondary">Your review of {first} is in.</p> : null}
         {can('review') && trade.other_person ? <button type="button" onClick={() => setReviewing(trade.id)} className={`min-h-[48px] w-full ${FILLED_BUTTON}`} data-testid="trade.review">Leave a review of {first}</button> : null}
       </Box>
