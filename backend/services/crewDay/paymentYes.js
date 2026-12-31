@@ -43,7 +43,7 @@ function moves(b, day, to) {
   // Its bank is still being asked about an earlier hold: a date can be picked all the same, and nothing is held for it before that is settled.
   if (asksBank(b)) return { does: 'move', cents, text: `${on}${again.lookedInto(b) ? again.nothing(b) : 'Your bank is still being asked about the earlier hold.'} Once nothing of it is left, ${start} holds ${m(cents)} on ${card} for that date. ${charged}` };
   if (b.hold_state !== 'placed') return { does: 'move', cents, text: `${on}${start} holds ${m(cents)} on ${card} before the visit. ${charged}` };
-  if (to && require('./money').covers({ ...b, service_date: to.date, window_start: to.window_start, window_end: to.window_end }, day) && !rules.extraHolds(b).length) return { does: 'move', cents, text: `${on}Your hold of ${m(cents)} on ${card} stays in place. ${charged}` };
+  if (to && require('./money').covers({ ...b, service_date: to.date, window_start: to.window_start, window_end: to.window_end }, day, { spare: rules.MOVED_SPARE_HOURS }) && !rules.extraHolds(b).length) return { does: 'move', cents, text: `${on}Your hold of ${m(cents)} on ${card} stays in place. ${charged}` };
   return { does: 'move', cents, text: `${on}${start} cancels the hold on ${card} before requesting ${m(cents)} on the same card${on ? ' for that date' : ''}. Your bank may still show the old hold for a while.` };
 }
 
