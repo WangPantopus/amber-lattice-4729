@@ -112,7 +112,10 @@ internal fun TradeForm(
     var cash by rememberSaveable { mutableStateOf("") }
     var note by rememberSaveable { mutableStateOf("") }
     var search by rememberSaveable { mutableStateOf("") }
+    val scroll = rememberScrollState()
     LaunchedEffect(listing.id) { viewModel.loadMyThings() }
+    // A refusal stands at the top of the form: whoever pressed Send at its end is taken to it.
+    LaunchedEffect(send.error) { if (send.error != null) scroll.animateScrollTo(0) }
 
     val things = (mine as? MyThingsState.Ready)?.things.orEmpty()
     val chosen = things.filter { it.id in picked }
@@ -124,7 +127,7 @@ internal fun TradeForm(
             modifier =
                 Modifier
                     .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scroll)
                     .padding(horizontal = Spacing.s5),
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
@@ -203,7 +206,8 @@ private fun ColumnScope.MoneyAndNote(
     FormHeading("Add money, if you like")
     OutlinedTextField(
         value = cash,
-        onValueChange = { typed -> onCash(typed.filter { it.isDigit() || it == '.' }) },
+        // Only what reads as an amount goes in: nothing that was typed may be left out of the offer unsaid.
+        onValueChange = { typed -> typed.replace(',', '.').takeIf(DOLLARS::matches)?.let(onCash) },
         prefix = { Text("$") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -347,4 +351,7 @@ private fun NothingToOffer(onListSomething: () -> Unit) =
 
 private val CARD = RoundedCornerShape(16.dp)
 private const val SEARCH_FROM = 6
+
+/** Dollars and cents, up to the most that the server takes. */
+private val DOLLARS = Regex("""\d{0,8}(\.\d{0,2})?""")
 private const val NOTE_MAX = 500

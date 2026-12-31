@@ -154,7 +154,8 @@ class ListingTradesViewModel
 
         /** My things on sale under my own name, without the item itself and without what is only wanted. */
         fun loadMyThings() {
-            _sending.value = TradeSendState()
+            // An offer on its way stays so: after a look at "Money" and back it can't be sent a second time.
+            if (!_sending.value.sending) _sending.value = TradeSendState()
             _myThings.value = MyThingsState.Loading
             viewModelScope.launch {
                 _myThings.value = readMyThings()?.let(MyThingsState::Ready) ?: MyThingsState.Failed
