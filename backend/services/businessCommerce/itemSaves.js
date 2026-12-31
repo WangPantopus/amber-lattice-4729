@@ -8,6 +8,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const storefront = require('./storefront');
+const stockSplit = require('./stockSplit');
 
 const TABLE = 'BusinessCatalogItem';
 const TRIES = 8;
@@ -38,16 +39,32 @@ async function saveUnchanged({ businessUserId, itemId, columns, write, seen = nu
   return { data: null, error: { code: 'ITEM_BUSY', message: 'The item was changed each time in between' } };
 }
 
+/** `next` with what stockSplit.forSave found, and the time of its count: now where somebody counted, else as it was (a size that was removed took its number along). */
+function countedBySize(row, next, split, details) {
+  const batches = require('./batch');
+  const written = { ...next, ...split.columns };
+  const { stock_quantity: _sum, ...uncounted } = written;
+  const time = split.counted ? storefront.countTime(row, { ...written, stock_quantity: written.stock_quantity ?? row.stock_quantity }, { counted: true })
+    : storefront.countTime(row, Object.fromEntries(Object.entries(uncounted).filter(([, value]) => value !== undefined)));
+  return stockSplit.applied({ ...next, details: { ...batches.ownDetails(details || row.details, row.details), ...time } }, split);
+}
+
 /**
  * The item's form: `body` as it was checked. Written on the item as it is by then, for its options, for the time of its count
  * (storefront.countTime) and for where it can be sold: one whose stock comes from a register at one place is sold there alone
  * (posSync/registerPlace.js). `error.code` 'SOLD_AT_REGISTER' says so in its message, and nothing is written.
+ * `option_counts`, not a column: a count for each size (stockSplit.js). `error.refusal` is what to answer where a count can't be saved as it was sent.
  */
-async function saveForm(businessUserId, itemId, body) {
+async function saveForm(businessUserId, itemId, sent) {
   const batches = require('./batch');
+  const { option_counts: optionCounts, ...body } = sent;
+  let refusal = null;
   let refused = null;
   const write = async (row) => {
+    refusal = null;
     const next = { ...body, ...storefront.itemWrites(body, row) };
+    const split = stockSplit.forSave(row, next, optionCounts);
+    if (split?.refused) { refusal = split.refused; return null; }
     // Asked after the item was read: a register's place that is chosen in between changes the item, and it is asked again.
     if (body.available_at_location_ids !== undefined && row.external_provider === 'square') {
       const where = await require('../posSync/registerPlace').forItem(businessUserId, body.available_at_location_ids);
@@ -55,11 +72,13 @@ async function saveForm(businessUserId, itemId, body) {
       if (refused) return null;
       next.available_at_location_ids = where.places;
     }
+    if (split) return countedBySize(row, next, split, body.details);
     const time = storefront.countTime(row, next);
     if (body.details || time) next.details = { ...batches.ownDetails(body.details || row.details, row.details), ...time };
     return next;
   };
-  const saved = await saveUnchanged({ businessUserId, itemId, columns: 'modifiers, details, track_inventory, stock_quantity, external_provider', write });
+  const saved = await saveUnchanged({ businessUserId, itemId, columns: 'modifiers, details, track_inventory, stock_quantity, in_stock, external_provider', write });
+  if (refusal && !saved.error) return { data: null, error: { code: refusal.code, message: refusal.error, refusal } };
   return refused && !saved.error ? { data: null, error: { code: 'SOLD_AT_REGISTER', message: refused } } : saved;
 }
 
@@ -93,12 +112,17 @@ async function saveImported(businessUserId, rows) {
   for (let i = 0; i < known.length; i += AT_ONCE) {
     // eslint-disable-next-line no-await-in-loop -- a few at a time
     await Promise.all(known.slice(i, i + AT_ONCE).map(async ({ id, business_user_id: _own, updated_at: _at, ...row }) => {
-      const { data, error } = await saveUnchanged({ businessUserId, itemId: id, columns: 'details, modifiers', select: 'id',
-        write: (now) => ({ ...row, modifiers: storefront.keepSoldOut(unmarked(row.modifiers), now.modifiers), details: batches.ownDetails(row.details, now.details) }) });
+      const { data, error } = await saveUnchanged({ businessUserId, itemId: id, columns: 'details, modifiers, track_inventory, stock_quantity, in_stock, external_provider', select: 'id',
+        write: (now) => {
+          const next = { ...row, modifiers: storefront.keepSoldOut(unmarked(row.modifiers), now.modifiers), details: batches.ownDetails(row.details, now.details) };
+          // Its sizes keep their counts, whichever ids the import gave them. Where they can't have one each any more, the item has one count again.
+          const split = stockSplit.forSave(now, next);
+          return split ? stockSplit.applied(next, split.refused ? { split: null, columns: {} } : split) : next;
+        } });
       if (error) throw error;
       if (!data) throw new Error('An item of this import is gone');
     }));
   }
 }
 
-module.exports = { saveForm, saveRegisterOptions, saveImported };
+module.exports = { countedBySize, saveForm, saveRegisterOptions, saveImported };
