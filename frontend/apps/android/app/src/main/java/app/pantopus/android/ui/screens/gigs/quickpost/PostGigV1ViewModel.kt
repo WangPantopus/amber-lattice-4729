@@ -721,6 +721,9 @@ class PostGigV1ViewModel
             }
         }
 
+        fun hasUnsavedChanges(content: PostGigV1UiState.Content): Boolean =
+            if (quietEdit) content.form != loadedForm else content.isPostEnabled
+
         private suspend fun readOpenTask(
             gigId: String,
             draft: PostGigV1Form? = null,

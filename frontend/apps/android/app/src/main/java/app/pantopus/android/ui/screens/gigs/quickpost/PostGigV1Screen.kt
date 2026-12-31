@@ -208,11 +208,16 @@ fun PostGigV1Screen(
 
     FormShell(
         // P4 — the same screen doubles as the owner's gig editor.
-        title = if (viewModel.isEditMode) "Edit gig" else "Post gig",
+        title =
+            when {
+                viewModel.quietEdit -> "Edit task"
+                viewModel.isEditMode -> "Edit gig"
+                else -> "Post gig"
+            },
         leading = FormShellLeading.Back,
         rightActionLabel = if (viewModel.isEditMode) "Save" else "Post",
         isValid = content?.canAttemptSubmit == true,
-        isDirty = content?.isPostEnabled == true,
+        isDirty = content?.let(viewModel::hasUnsavedChanges) == true,
         isSaving = content?.isSubmitting == true,
         onClose = onDismiss,
         onCommit = { viewModel.submit() },
@@ -220,7 +225,12 @@ fun PostGigV1Screen(
         when (val s = state) {
             PostGigV1UiState.Loading -> PostGigV1Loading()
             PostGigV1UiState.Empty -> PostGigV1Empty(onStart = viewModel::startFromEmpty)
-            is PostGigV1UiState.FatalError -> PostGigV1FatalError(message = s.message, onRetry = viewModel::retry)
+            is PostGigV1UiState.FatalError ->
+                PostGigV1FatalError(
+                    title = if (viewModel.quietEdit) "Review task" else "Quick post unavailable",
+                    message = s.message,
+                    onRetry = viewModel::retry,
+                )
             is PostGigV1UiState.Content ->
                 PostGigV1Content(
                     state = s,
@@ -504,7 +514,7 @@ fun PostGigV1Content(
         )
     }
 
-    LegacyStamp()
+    if (!quietEdit) LegacyStamp()
 }
 
 /** Address suggestions under the Location field, listed as Add Home lists them. */
@@ -1622,6 +1632,7 @@ private fun PostGigV1Empty(onStart: () -> Unit) {
 
 @Composable
 private fun PostGigV1FatalError(
+    title: String,
     message: String,
     onRetry: () -> Unit,
 ) {
@@ -1646,7 +1657,7 @@ private fun PostGigV1FatalError(
             )
         }
         Text(
-            text = "Quick post unavailable",
+            text = title,
             style = PantopusTextStyle.h3,
             color = PantopusColors.appText,
             modifier = Modifier.semantics { heading() },
