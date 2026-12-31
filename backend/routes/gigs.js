@@ -973,6 +973,9 @@ function computeCancellationInfo(gig, cancellingUserId) {
 }
 
 const updateGigSchema = Joi.object({
+  // Echo the exact timestamp read when opening the editor, including database microseconds.
+  expected_updated_at: Joi.string().isoDate().raw(),
+  quiet_edit: Joi.boolean().strict(),
   requirements: requirementsSchema,
   title: Joi.string().min(5).max(255),
   description: Joi.string().min(10),
@@ -1021,7 +1024,7 @@ const updateGigSchema = Joi.object({
     homeId: Joi.string().uuid().allow(null).optional(),
     place_id: Joi.string().allow('', null).optional(),
   }),
-}).min(1); // At least one field required
+}).with('quiet_edit', 'expected_updated_at').min(1);
 
 const reportGigSchema = Joi.object({
   reason: Joi.string()
@@ -3866,7 +3869,10 @@ router.patch('/:id', verifyToken, validate(updateGigSchema), async (req, res) =>
       .eq('id', id)
       .single();
 
-    if (fetchError || !existingGig) {
+    if (fetchError && !['PGRST116', '22P02'].includes(fetchError.code)) {
+      return res.status(503).json({ error: 'The task could not be checked. Try again.' });
+    }
+    if (!existingGig) {
       return res.status(404).json({ error: 'Gig not found' });
     }
 
@@ -3875,21 +3881,26 @@ router.patch('/:id', verifyToken, validate(updateGigSchema), async (req, res) =>
       return res.status(403).json({ error: 'You can only update your own gigs' });
     }
 
+    const { expected_updated_at: expected, quiet_edit: quiet, ...updateData } = req.body;
+    if (expected !== undefined && (existingGig.status !== 'open' || expected !== existingGig.updated_at)) {
+      return res.status(409).json({ code: 'GIG_EDIT_CHANGED', error: 'This task changed. Reopen it before editing.' });
+    }
     if (existingGig.status !== 'open') {
       return res.status(400).json({ error: 'Can only update open gigs' });
     }
 
-    const updateData = { ...req.body };
     const scheduleError = gigScheduleError({ ...existingGig, ...updateData }, updateData);
     if (scheduleError) return res.status(400).json({ error: scheduleError, code: 'INVALID_SCHEDULE' });
     if (typeof updateData.category === 'string') updateData.category = canonicalGigCategory(updateData.category);
     const nextCategory = updateData.category ?? existingGig.category;
     if (updateData.requirements !== undefined) {
       if (await scopeOn(req.user)) updateData.requirements = jobScope.cleanRequirements(updateData.requirements, nextCategory);
+      else if (expected !== undefined) return res.status(409).json({ error: 'Reopen this task to check what it includes.' });
       else delete updateData.requirements;
     } else if (existingGig.requirements && nextCategory !== existingGig.category) {
       updateData.requirements = jobScope.keptFor(existingGig.requirements, nextCategory);
     }
+    if (!Object.keys(updateData).length) return res.status(400).json({ error: 'Choose a change to save.' });
     const priceEdit = await gigPriceRules.priceEdit(existingGig, updateData);
     if (priceEdit.refusal) return res.status(priceEdit.refusal.status).json(priceEdit.refusal.body);
 
@@ -3929,22 +3940,36 @@ router.patch('/:id', verifyToken, validate(updateGigSchema), async (req, res) =>
 
     // Nothing else moves updated_at on an edit, so stamp it here: a second edit
     // that read the same version then fails the comparison below instead of saving over this one.
-    updateData.updated_at = new Date().toISOString();
+    // A quiet edit also checks offers under the same task lock as bid admission.
+    const write = quiet
+      ? supabaseAdmin.rpc('edit_quiet_gig', {
+          p_gig_id: id, p_owner_id: existingGig.user_id, p_actor_id: userId,
+          p_expected_updated_at: expected, p_changes: updateData,
+        })
+      : supabaseAdmin.from('Gig')
+          .update({
+            ...updateData,
+            updated_at: new Date(Math.max(Date.now(), (Date.parse(existingGig.updated_at) || 0) + 1)).toISOString(),
+          })
+          .eq('id', id)
+          .eq('status', 'open')
+          .eq('updated_at', existingGig.updated_at)
+          .select();
+    const { data: updatedGig, error } = await write.maybeSingle();
 
-    const { data: updatedGig, error } = await supabaseAdmin
-      .from('Gig')
-      .update(updateData)
-      .eq('id', id)
-      .eq('status', 'open')
-      .eq('updated_at', existingGig.updated_at)
-      .select()
-      .maybeSingle();
+    if (error?.message === 'GIG_EDIT_FORBIDDEN') {
+      return res.status(403).json({ error: 'You no longer have permission to edit this task.' });
+    }
+    if (error?.message === 'GIG_OFFER_WAITING') {
+      return res.status(409).json({ code: 'OFFERS_WAITING', error: 'Review the latest offers before changing this task.' });
+    }
 
     if (error?.message === 'GIG_SCOPE_CHECKOUT') {
       return res.status(409).json({ code: 'CHECKOUT_OPEN', error: 'You’ve started booking someone for this task. Finish that or go back first.' });
     }
     if (error) {
       logger.error('Error updating gig', { error: error.message, gigId: id });
+      if (quiet) return res.status(503).json({ error: 'The task and its offers could not be checked. Try again.' });
       return res.status(500).json({ error: 'Failed to update gig' });
     }
     if (!updatedGig) return res.status(409).json({ error: 'This task changed. Refresh before editing again.' });
