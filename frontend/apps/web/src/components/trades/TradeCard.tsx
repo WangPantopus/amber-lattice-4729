@@ -4,7 +4,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowRightLeft, Check, Clock, Handshake, TriangleAlert, Undo2, X, type LucideIcon } from 'lucide-react';
+import { ArrowRightLeft, Check, Clock, Handshake, TriangleAlert, Undo2, X, type LucideIcon, Lock, MessageCircle, Star } from 'lucide-react';
 import type { listings } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
 import ReviewModal from '@/app/(site)/(app)/app/marketplace/[id]/_components/ReviewModal';
@@ -39,6 +39,16 @@ function Box({ title, line, tone = 'plain', icon: Icon, children }: { title: str
       </div>
       {children}
     </section>
+  );
+}
+
+/** A line under the two sides, with its drawn icon. */
+function Note({ icon: Icon, testId, children }: { icon: LucideIcon; testId?: string; children: React.ReactNode }) {
+  return (
+    <p className="flex gap-2.5 text-[14px] leading-5 text-app-text-secondary" data-testid={testId}>
+      <Icon aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
+      <span>{children}</span>
+    </p>
   );
 }
 
@@ -90,26 +100,27 @@ export default function TradeCard({ listingId, signedIn, onChanged }: { listingI
     card = askedMe ? (
       <Box tone="kept" icon={Handshake} title="Did you two swap?" line={`${first} says you did${saidDay ? ` · ${saidDay}` : ''}`}>
         <TradeSides trade={trade} />
+        <hr className="border-app-border" />
         <p className="text-[14px] leading-5 text-app-text-secondary">Yes finishes the trade. Everything in it is marked sold, and it can’t be opened again.</p>
-        {endDay ? <p className="text-[14px] leading-5 text-app-text-secondary" data-testid="trade.endsAt">Without an answer by {endDay}, it counts as swapped, and everything in it is marked sold.</p> : null}
+        {endDay ? <Note icon={Clock} testId="trade.endsAt">Without an answer by {endDay}, it counts as swapped, and everything in it is marked sold.</Note> : null}
         {can('say_swapped') ? <button type="button" onClick={() => { void sayYes(trade); }} disabled={waits} className={`min-h-[48px] w-full ${FILLED_BUTTON}`} data-testid="trade.swap.yes">Yes, we’ve swapped</button> : null}
         {can('say_not_yet') ? <button type="button" onClick={() => { void answer(trade, 'not_yet'); }} disabled={waits} className={`min-h-[48px] w-full ${QUIET_BUTTON}`} data-testid="trade.swap.notYet">Not yet</button> : null}
         {off}
-        <div className="flex [&>*]:flex-1">{message(false)}</div>
       </Box>
     ) : saidMe ? (
       <Box icon={Clock} title="You said that you swapped" line={`Waiting for ${first} to say so too${saidDay ? ` · ${saidDay}` : ''}`}>
         <TradeSides trade={trade} />
-        <p className="text-[14px] leading-5 text-app-text-secondary">Everything here stays off sale and kept until then.</p>
-        {endDay ? <p className="text-[14px] leading-5 text-app-text-secondary" data-testid="trade.endsAt">Without an answer by {endDay}, it counts as swapped, and everything in it is marked sold.</p> : null}
+        <hr className="border-app-border" />
+        <Note icon={Lock}>Everything here stays off sale and kept until then.</Note>
+        {endDay ? <Note icon={Clock} testId="trade.endsAt">Without an answer by {endDay}, it counts as swapped, and everything in it is marked sold.</Note> : null}
         {can('take_back_swapped') ? <button type="button" onClick={() => { void answer(trade, 'take_back'); }} disabled={waits} className={`min-h-[48px] w-full ${QUIET_BUTTON}`} data-testid="trade.swap.takeBack">Take it back</button> : null}
         {off}
-        <div className="flex [&>*]:flex-1">{message(true)}</div>
       </Box>
     ) : (
       <Box tone="kept" icon={Handshake} title={trade.side === 'proposer' ? `${first} said yes to your trade` : `You and ${first} have a trade`} line="Everything here is off sale and kept.">
         <TradeSides trade={trade} />
-        <p className="text-[14px] leading-5 text-app-text-secondary">Next: agree in a message where and when to meet. A public place is a good idea.</p>
+        <hr className="border-app-border" />
+        <Note icon={MessageCircle}>Next: agree in a message where and when to meet. A public place is a good idea.</Note>
         <div className="flex flex-wrap gap-2 [&>*]:flex-1">
           {message(true)}
           {can('say_swapped') ? <button type="button" onClick={() => setAsking({ kind: 'both', id: trade.id })} disabled={waits} className={`min-h-[48px] ${QUIET_BUTTON}`} data-testid="trade.swapped">We’ve swapped</button> : null}
@@ -125,7 +136,8 @@ export default function TradeCard({ listingId, signedIn, onChanged }: { listingI
     card = alone ? (
       <Box icon={ArrowRightLeft} title="This counts as swapped" line={`${aloneLine(trade)} · ${day}`}>
         <TradeSides trade={trade} done onPage={listingId} />
-        <p className="text-[14px] leading-5 text-app-text-secondary" data-testid="trade.endedAlone">{aloneWhy(trade)}</p>
+        <hr className="border-app-border" />
+        <Note icon={Star} testId="trade.endedAlone">{aloneWhy(trade)}</Note>
         {own ? (
           <>
             <p className="text-[14px] leading-5 text-app-text-secondary">Didn’t swap after all? Then you can sell your {titleOf(own)} again.</p>
@@ -136,7 +148,7 @@ export default function TradeCard({ listingId, signedIn, onChanged }: { listingI
     ) : (
       <Box icon={trade.reviewed_by_me ? ArrowRightLeft : Check} title={trade.reviewed_by_me ? `You traded this with ${first}` : 'This trade is done'} line={trade.reviewed_by_me ? day : `You both said so · ${day}`}>
         <TradeSides trade={trade} done />
-        {trade.reviewed_by_me ? <p className="text-[14px] leading-5 text-app-text-secondary">Your review of {first} is in.</p> : null}
+        {trade.reviewed_by_me ? <Note icon={Check}>Your review of {first} is in.</Note> : null}
         {can('review') && trade.other_person ? <button type="button" onClick={() => setReviewing(trade.id)} className={`min-h-[48px] w-full ${FILLED_BUTTON}`} data-testid="trade.review">Leave a review of {first}</button> : null}
       </Box>
     );

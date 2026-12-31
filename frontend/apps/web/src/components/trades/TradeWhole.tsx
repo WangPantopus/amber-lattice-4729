@@ -45,7 +45,7 @@ export function TradeWhole({ trade, headingId, onChanged }: { trade: Trade; head
           <span className="block text-[14px] leading-5 text-app-text-secondary">{formatTimeAgo(trade.created_at)}{trade.other_person?.handle ? <> · <Link href={`/${encodeURIComponent(trade.other_person.handle)}`} className={`text-primary-600 hover:underline ${FOCUS}`}>See their profile</Link></> : null}</span>
         </span>
       </div>
-      <div className="rounded-xl border border-app-border bg-app-surface p-3"><TradeSides trade={trade} />
+      <div className="rounded-xl border border-app-border bg-app-surface p-3"><TradeSides trade={trade} open />
         {trade.message ? <blockquote className="mt-2 whitespace-pre-line break-words rounded-lg bg-app-surface-sunken p-3 text-[15px] leading-6 text-app-text">“{trade.message}”</blockquote> : null}
       </div>
       {trade.status === 'proposed' && canReach(trade) ? <Link href={messagePath(trade)} className={`w-full ${TEXT_BUTTON}`} data-testid="trade.ask">Ask {first} a question</Link> : null}

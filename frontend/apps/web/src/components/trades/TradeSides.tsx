@@ -26,7 +26,7 @@ function Thing({ thing, theirs, done, own }: { thing: listings.TradeThing; /** I
       </span>
     </>
   );
-  return (own || (theirs && !done)) && thing.title
+  return (own || theirs) && thing.title
     ? <Link href={`/app/marketplace/${encodeURIComponent(thing.id)}`} className={`flex items-center gap-3 rounded-lg py-1.5 hover:bg-app-hover ${FOCUS}`}>{body}<ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-app-text-muted" /></Link>
     : <div className="flex items-center gap-3 py-1.5">{body}</div>;
 }
@@ -43,7 +43,7 @@ function Money({ dollars, line }: { dollars: number; line: string }) {
   );
 }
 
-export default function TradeSides({ trade, done, onPage }: { trade: listings.ListingTrade; /** Finished: what each gave and got. */ done?: boolean; /** Ended by itself: my own things open their pages, but for the one this page is about. */ onPage?: string }) {
+export default function TradeSides({ trade, done, onPage, open }: { trade: listings.ListingTrade; /** Finished: what each gave and got. */ done?: boolean; /** The whole view: the other one's things open their pages. */ open?: boolean; /** Ended by itself: my own things open their pages, but for the one this page is about. */ onPage?: string }) {
   const first = firstOf(trade);
   const cash = trade.cash_supplement;
   const settled = 'Settled between you two';
@@ -54,7 +54,7 @@ export default function TradeSides({ trade, done, onPage }: { trade: listings.Li
       {trade.side === 'proposer' && cash > 0 ? <Money dollars={cash} line={done ? settled : `You give it to ${first} when you meet. It doesn’t go through Pantopus.`} /> : null}
       <div aria-hidden className="my-1 flex items-center gap-2 text-app-text-muted"><span className="h-px flex-1 bg-app-border" /><ArrowRightLeft className="h-4 w-4" /><span className="h-px flex-1 bg-app-border" /></div>
       <Caption>{done ? 'You got' : 'You get'}</Caption>
-      {theirsOf(trade).map((thing) => <Thing key={thing.id} thing={thing} theirs done={done} />)}
+      {theirsOf(trade).map((thing) => <Thing key={thing.id} thing={thing} theirs={!!open && !done} done={done} />)}
       {trade.side === 'owner' && cash > 0 ? <Money dollars={cash} line={done ? settled : `${first} gives it to you when you meet. It doesn’t go through Pantopus.`} /> : null}
     </div>
   );
