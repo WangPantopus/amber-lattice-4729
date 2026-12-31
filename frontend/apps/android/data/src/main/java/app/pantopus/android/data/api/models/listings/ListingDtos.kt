@@ -62,6 +62,9 @@ data class ListingDto(
     /** Food & Baked Goods: what its seller has to give. `bestByDate` is a calendar day ([ListingBestByDay]). */
     val ingredients: List<String>? = null,
     @Json(name = "best_by_date") val bestByDate: String? = null,
+    /** Whether people may offer one of their things for it, and what the seller would like. */
+    @Json(name = "open_to_trades") val openToTrades: Boolean? = null,
+    @Json(name = "trade_preferences") val tradePreferences: String? = null,
     /** What its seller confirmed and when it changes hands, from a server with `deal_items` on; null on list rows. */
     val item: ItemBlockDto? = null,
 )
@@ -183,6 +186,9 @@ data class CreateListingRequest(
     val handoff: RawJson? = null,
     /** What was chosen, from a form that also has private matches. This address refuses `private` and posts nothing then. */
     val audience: String? = null,
+    /** Left out, trades are off. An empty wish is none. */
+    val openToTrades: Boolean? = null,
+    val tradePreferences: String? = null,
 )
 
 /** Envelope from `POST /api/listings` (status 201). */
@@ -227,6 +233,9 @@ data class UpdateListingRequest(
     val handoff: RawJson? = null,
     /** `public` while private matches are on: this address never makes one of a listing. */
     val audience: String? = null,
+    /** Left out, nothing changes; an empty wish takes it away. */
+    val openToTrades: Boolean? = null,
+    val tradePreferences: String? = null,
 )
 
 /** Envelope from `PATCH /api/listings/:id`. */
