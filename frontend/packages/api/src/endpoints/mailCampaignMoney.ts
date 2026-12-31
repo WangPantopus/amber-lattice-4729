@@ -97,6 +97,8 @@ export interface MailCampaignBudget {
   settled_cents: number;
   refunded_cents: number;
   refund_pending_cents: number;
+  /** What the business's bank holds or took back in a dispute. */
+  disputed_cents?: number;
   /** Kept under the refund floor; 0 for nearly every campaign. */
   cancellation_fee_cents: number;
   /** What would go back to the card if the campaign ended now. */

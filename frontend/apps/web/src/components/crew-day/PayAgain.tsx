@@ -15,10 +15,10 @@ export const nobodyKnows = (error: unknown) => { const { status } = apiError(err
 export const NO_ANSWER = "We didn't hear back, so we can't say yet whether you paid. Please don't pay again yet.";
 
 /** The bank asks the household itself: once more, or another card. */
-export function BankAsks({ pay = null, busy, problem, onAsk, onOther }: { /** The sum and the card, where they are known. */ pay?: { sum: string; card: string } | null; busy: boolean; problem: string; onAsk: () => void; onOther: () => void }) {
+export function BankAsks({ pay = null, note = '', busy, problem, onAsk, onOther }: { /** What hangs on it. */ note?: string; /** The sum and the card, where they are known. */ pay?: { sum: string; card: string } | null; busy: boolean; problem: string; onAsk: () => void; onOther: () => void }) {
   return (
     <div className="space-y-3">
-      <StateCard tone="info" title="Your bank wants to check it's you" body={`Approve ${pay ? `${pay.sum} on ${pay.card}` : 'it'} in your bank's app or page, then come back here.`} />
+      <StateCard tone="info" title="Your bank wants to check it's you" body={`Approve ${pay ? `${pay.sum} on ${pay.card}` : 'it'} in your bank's app or page, then come back here.${note && ` ${note}`}`} />
       <Problem>{problem}</Problem>
       <button type="button" className={primaryButton} disabled={busy} onClick={onAsk}><Busy on={busy}>{busy ? 'Waiting for your bank' : pay ? `Ask my bank again for ${pay.sum}` : 'Ask my bank again'}</Busy></button>
       <button type="button" className={secondaryButton} disabled={busy} onClick={onOther}>Use another card</button>

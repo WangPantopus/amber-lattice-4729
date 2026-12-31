@@ -47,10 +47,14 @@ function next(booking, day, side) {
   if (!isOpen(booking)) return null;
   const { offer, return: visit } = caseOf(booking);
   const by = booking.problem_due_at ? `by ${rules.formatDeadline(booking.problem_due_at, day.timezone)}` : null;
-  const turn = (who, text, byText = by) => (who === side ? { who: 'you', text: 'Your answer', by_text: byText } : { who, text, by_text: byText });
+  const over = rules.caseOverdue(booking);
+  // A time that is over isn't named any more: what happens now is.
+  const turn = (who, text, byText = by) => (over ? { who: who === side ? 'you' : who, text: `${rules.OVERDUE.theirs}${who === side ? ' You can still answer.' : ''}`, by_text: null } : who === side ? { who: 'you', text: 'Your answer', by_text: byText } : { who, text, by_text: byText });
+  if (visit?.status === 'booked' && visit.date < rules.todayIn(day.timezone)) return side === 'crew' ? { who: 'you', text: `Your return visit was ${rules.formatDay(visit.date)}. Say how it went.`, by_text: null } : { who: 'crew', text: `The crew was due back ${rules.formatDay(visit.date)} and hasn't said how it went.`, by_text: null };
   if (visit?.status === 'booked') return side === 'crew' ? { who: 'you', text: 'Your return visit', by_text: rules.formatDay(visit.date) } : { who: 'crew', text: 'The crew comes back', by_text: rules.formatDay(visit.date) };
+  if (offer?.status === 'checking' && side !== 'household') return { who: 'pantopus', text: 'Pantopus says whether somebody is on duty that day', by_text: null };
   if (visit?.status === 'reported' || offer?.status === 'open') return turn('household', 'The household\'s answer');
-  if (withPantopus(booking)) return { who: 'pantopus', text: 'An answer from Pantopus support', by_text: by };
+  if (withPantopus(booking)) return over ? { who: 'pantopus', text: rules.OVERDUE.ours, by_text: null } : { who: 'pantopus', text: 'An answer from Pantopus support', by_text: by };
   return turn('crew', 'The crew\'s answer');
 }
 
@@ -89,7 +93,7 @@ async function forStaff(booking, day, userId, people) {
   return {
     owner: owner ? { name: owner.name, since_text: rules.formatDeadline(owner.at, day.timezone), you: String(owner.user_id) === String(userId) } : null,
     own_appeal_text: await ownAppeal(booking, userId) ? 'You made the first decision here.' : null,
-    can: { take: open && !owner, hand_over: open && Boolean(owner) && people.some((one) => String(one.id) !== String(owner.user_id)) },
+    can: { cover: open && caseOf(booking).offer?.status === 'checking', take: open && !owner, hand_over: open && Boolean(owner) && people.some((one) => String(one.id) !== String(owner.user_id)) },
   };
 }
 

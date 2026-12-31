@@ -32,6 +32,13 @@ struct CrewDayOffersView: View {
         .crewDayToast($model.toast)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.offers")
+        .opensCrewDayAsk()
+    }
+
+    /// The server's own sentence while the crew's answer waits for Pantopus.
+    private func waiting(_ offer: CrewDayProposalDTO, in request: CrewDayRequestDTO) -> String? {
+        guard offer.waitsForPantopus, let note = request.answerNote, !note.isEmpty else { return nil }
+        return note
     }
 
     @ViewBuilder
@@ -40,13 +47,13 @@ struct CrewDayOffersView: View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             if let day = request.offer {
                 CrewDayStateCard(tone: "good", title: request.statusText, words: request.answerNote ?? "") {
-                    PrimaryButton(title: "Check my price") { open(.crewDay(.invitation(code: day.code))) }
+                    PrimaryButton(title: "Check my price") { open(.crewDay(.invitation(code: day.code, via: .request))) }
                 }
             } else if let checking = request.offers.first(where: { $0.status == "chosen" }) {
                 CrewDayStateCard(
                     tone: "info",
                     title: "\(checking.crew?.name ?? "The crew") is checking its calendar",
-                    words: "Nothing is booked and no money moves."
+                    words: (waiting(checking, in: request) ?? "Nothing is booked and no money moves.")
                         + (request.offers.count > 1 ? " The other offers stay until they end." : ""),
                     deadline: checking.confirmByText.map { "They answer by \($0)" }
                 )
@@ -58,6 +65,8 @@ struct CrewDayOffersView: View {
             }
             if let closed { CrewDayQuietLine(icon: .info, text: closed) }
             CrewDayProblemNote(text: model.problem)
+            let running = request.offers.filter { $0.status != "expired" }.count
+            if running > 0 { CrewDayAskLine(requestId: request.id, offers: running) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .crewDaySection(.leading, 0)
@@ -94,6 +103,7 @@ private struct CrewDayOfferCard: View {
             if isEnded { CrewDayChip(text: "This offer has ended", tone: "neutral") }
             CrewDayWhen(text: "\(offer.dateText), \(offer.windowText)", isOff: isEnded)
             CrewDayRows(rows: rows)
+            if let ends = offer.expiresText, offer.status == "pending" { CrewDayQuietLine(icon: .clock, text: ends) }
             if let note = offer.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
             if let prep = offer.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
             if !offer.fitsMyHome { CrewDayQuietLine(icon: .info, text: "This day doesn't reach your home, or isn't in a month you chose.") }
@@ -107,19 +117,25 @@ private struct CrewDayOfferCard: View {
         return { onCrew(username) }
     }
 
+    /// That there is none is the crew's word to give. Without it only this is sure: the prices hold none.
+    private var tax: String {
+        if offer.taxIncluded { return "Included in these prices" }
+        guard let notTaxed = offer.notTaxed else { return "Not in these prices" }
+        return notTaxed ? "The crew says this work isn't taxed" : "The crew hasn't said yet"
+    }
+
     /// The same lines in the same order on every offer, so they can be compared.
     private var rows: [CrewDayRows.Row] {
         var rows = (offer.priceOptions + offer.addOns.map(extra)).map { price in
             CrewDayRows.Row(label: price.label, value: price.priceCents.map(CrewDayMoney.text) ?? "Private price", isStrong: false)
         }
         if offer.priceOptions.contains(where: { $0.priceCents != nil }) {
-            rows.append(.init(label: "Tax", value: offer.taxIncluded ? "Included in these prices" : "None on this work"))
+            rows.append(.init(label: "Tax", value: tax))
         }
         rows.append(.init(label: "Needs", value: offer.needsText))
         if !offer.included.isEmpty { rows.append(.init(label: "Included", value: offer.included.joined(separator: ", "))) }
         rows.append(.init(label: "Not included", value: offer.excluded.isEmpty ? "Nothing named" : offer.excluded.joined(separator: ", ")))
         rows.append(.init(label: "Rain date", value: offer.rainDate.map { "\($0.dateText), \($0.windowText)" } ?? "None offered"))
-        if let ends = offer.expiresText, offer.status == "pending" { rows.append(.init(label: "This offer", value: ends)) }
         return rows
     }
 

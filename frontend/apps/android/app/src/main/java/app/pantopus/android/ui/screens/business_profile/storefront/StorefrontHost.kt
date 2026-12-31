@@ -38,6 +38,8 @@ internal fun StorefrontCheckoutHost(
     onSoldOut: () -> Unit = {},
     /** The start of a pickup window a link asked for; chosen while the store still offers it. */
     pickupAt: String? = null,
+    /** What a link asked for that couldn't go in: said here, over the page nobody would read it. */
+    missing: String? = null,
     viewModel: StorefrontCheckoutViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -72,6 +74,8 @@ internal fun StorefrontCheckoutHost(
                     customerId = params.stripeCustomerId,
                     ephemeralKey = params.ephemeralKeySecret,
                     publishableKey = params.publishableKey,
+                    // The sheet's button is the one that orders.
+                    buttonLabel = ui.dueText?.let { "Place order · $it" },
                 ),
         )
     }
@@ -83,6 +87,7 @@ internal fun StorefrontCheckoutHost(
             onVerify = onVerify,
             onVerifyPhone = { verifiesPhone = true },
             onChooseAgain = { choosing = it },
+            missing = missing,
         )
         choosing?.let { line ->
             StorefrontChooseAgain(businessId, line, places, onDone = { choosing = null })

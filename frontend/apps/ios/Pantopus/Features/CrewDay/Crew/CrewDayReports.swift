@@ -14,78 +14,6 @@ import Foundation
 import Observation
 import UIKit
 
-/// One stop's report as its worker made it.
-struct CrewDayReport: Codable, Equatable, Identifiable {
-    struct Photo: Codable, Equatable, Identifiable {
-        /// The name of its file here.
-        let id: String
-        /// Where the server keeps it, once it went up.
-        var path: String?
-        let addedAt: Date
-        /// When it was taken; nil where that isn't known, and then nobody is told a time.
-        var takenAt: Date?
-    }
-
-    enum Stage: String, Codable {
-        /// Still being filled in.
-        case draft
-        /// Finished: it goes as soon as it can.
-        case waiting
-        /// The server read it and said no; its words are in `said`.
-        case needsYou
-        /// The worker isn't on this route any more: nothing is sent, and the address is gone from here.
-        case offRoute
-    }
-
-    let homeId: String
-    let account: String
-    let dayId: String
-    /// The stop as the worker knows it, its address while that is open to them.
-    var place: String
-    var photos: [Photo] = []
-    /// What was ticked of the work that was agreed.
-    var done: [String] = []
-    var note = ""
-    var stage = Stage.draft
-    var said: String?
-    /// When the worker finished it, by this device's clock: only to say so here. The server's clock starts everything else.
-    var finishedAt: Date?
-    var changedAt = Date()
-
-    /// When the last picture was taken, only where every one of them says so.
-    var takenAt: Date? {
-        photos.allSatisfy { $0.takenAt != nil } ? photos.compactMap(\.takenAt).max() : nil
-    }
-
-    static let closedPlace = "A stop on your old route"
-    /// The home moved or closed, and its name on the day isn't known here.
-    static let namelessPlace = "A home on your route"
-
-    var id: String {
-        homeId
-    }
-
-    /// The words the household reads: what was done, then the worker's own. The server takes 500 letters, and the
-    /// worker's own come first where both don't fit.
-    var summary: String {
-        // The server leaves out the same signs; what it keeps is compared with these words.
-        let plain = String(String.UnicodeScalarView(note.unicodeScalars.filter { $0.value > 31 || [9, 10].contains($0.value) }))
-        let words = plain.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !done.isEmpty else { return Self.fitting(words) }
-        let both = "Done: \(done.joined(separator: ". ")).\(words.isEmpty ? "" : " \(words)")"
-        return both.utf16.count <= 500 || words.isEmpty ? Self.fitting(both) : Self.fitting(words)
-    }
-
-    /// As the server counts them: an emoji is two letters or more there.
-    private static func fitting(_ words: String) -> String {
-        var words = words
-        while words.utf16.count > 500 {
-            words.removeLast()
-        }
-        return words.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-}
-
 @Observable
 @MainActor
 final class CrewDayReports {
@@ -102,6 +30,12 @@ final class CrewDayReports {
     /// A stop that was reported before this one arrived: the first report is what the household sees.
     private(set) var reportedBefore: Set<String> = []
 
+    /// Work that was stopped here and that the server doesn't have yet. It goes before a report of the same home.
+    let stops = CrewDayStops()
+
+    /// The manager's number of a day, by its reader and day, as it was last read: a stop can outlive its kept route.
+    private var managers: [String: CrewDayPhoneDTO] = [:]
+
     /// Stops whose address the server opens no more, with what they are called instead. A form that is open still has the old one.
     @ObservationIgnored private var closed: [String: String] = [:]
     /// Made before the phone's first unlock, for a call: nothing could be read yet.
@@ -110,7 +44,7 @@ final class CrewDayReports {
     @ObservationIgnored private var changing: [String: String] = [:]
     /// The report read in its sheet: its place on the page stays while it goes, so the sheet can say that it went.
     var reading: String?
-    @ObservationIgnored private var hold = UIBackgroundTaskIdentifier.invalid
+    @ObservationIgnored private let background = CrewDayBackgroundTime("Crew Day report")
     @ObservationIgnored private var tries = 0
     @ObservationIgnored private var again: Task<Void, Never>?
     @ObservationIgnored private var opening: (any NSObjectProtocol)?
@@ -125,6 +59,7 @@ final class CrewDayReports {
         ) { [weak self] _ in
             Task { @MainActor in self?.sendWaiting() }
         }
+        stops.onArrived = { [weak self] in self?.sendReports() }
         watch()
         settle()
     }
@@ -135,6 +70,7 @@ final class CrewDayReports {
         isLocked = false
         let kept = CrewDayReportFiles.all(since: Date(timeIntervalSinceNow: -Self.month))
         all += kept.filter { one in !all.contains { $0.homeId == one.homeId && $0.account == one.account } }
+        stops.readAgain()
         routes += CrewDayReportFiles.routes().filter { one in !routes.contains { $0.dayId == one.dayId } }
     }
 
@@ -210,6 +146,31 @@ final class CrewDayReports {
         CrewDayReportReminder.set(for: mine)
     }
 
+    /// Stop was pressed: written down, on the page and on its way at once. False while nobody is signed in: nothing was kept.
+    func stop(_ place: CrewDayStopPlace, reason: CrewDayStopReason, note: String) -> Bool {
+        readWhatWasLocked()
+        guard let account else { return false }
+        stops.keep(.init(
+            homeId: place.homeId,
+            account: account,
+            dayId: place.dayId,
+            label: place.label,
+            reason: reason,
+            note: note,
+            pressedAt: Date(),
+            manager: manager(of: place.dayId)
+        ))
+        stops.sendWaiting(now: true)
+        return true
+    }
+
+    /// Somebody was hurt, and the server isn't known to have heard of it, or refused it. Worth a word before a chosen sign-out
+    /// deletes it: "Pantopus hasn't heard yet that someone was hurt." Asks nobody but this phone.
+    func holdsUnsentHurt() -> Bool {
+        readWhatWasLocked()
+        return stops.mine.contains { $0.reason == .hurt }
+    }
+
     // MARK: Sending it
 
     /// The worker finished it: it goes now, or as soon as it can.
@@ -233,13 +194,19 @@ final class CrewDayReports {
         _ = finish(report)
     }
 
-    /// Sends what waits, one after another. A second call while one is out does nothing: a report goes once. One that
-    /// doesn't get through keeps none of the others back.
+    /// Everything that waits: stops first, each home's before its report.
     func sendWaiting() {
         readWhatWasLocked()
+        stops.sendWaiting()
+        sendReports()
+    }
+
+    /// One after another. A second call while one is out does nothing: a report goes once. One that doesn't get through
+    /// keeps none of the others back.
+    private func sendReports() {
         guard sending == nil, NetworkMonitor.shared.isOnline, nextToSend([]) != nil else { return }
         again?.cancel()
-        holdBackground()
+        background.begin()
         // Taken now, not when the task begins, so nothing opens it to change it in between.
         sending = nextToSend([])?.homeId
         Task {
@@ -249,27 +216,15 @@ final class CrewDayReports {
                 if await send(next) { tries = 0 } else { failed.insert(next.homeId) }
             }
             sending = nil
-            releaseBackground()
+            background.end()
             if !failed.isEmpty { tryLater() }
         }
     }
 
     private func nextToSend(_ failed: Set<String>) -> CrewDayReport? {
-        mine.first { $0.stage == .waiting && changing[$0.homeId] == nil && !failed.contains($0.homeId) }
-    }
-
-    /// A little time to finish when the app is left; the system ends an app that keeps it too long.
-    private func holdBackground() {
-        releaseBackground()
-        hold = UIApplication.shared.beginBackgroundTask(withName: "Crew Day report") { [weak self] in
-            Task { @MainActor in self?.releaseBackground() }
+        mine.first {
+            $0.stage == .waiting && changing[$0.homeId] == nil && !failed.contains($0.homeId) && !stops.waits($0.homeId)
         }
-    }
-
-    private func releaseBackground() {
-        guard hold != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(hold)
-        hold = .invalid
     }
 
     /// Its form is open: nothing of it goes while its worker changes it.
@@ -321,9 +276,11 @@ final class CrewDayReports {
         }
     }
 
-    /// The report as it is now, while it is still to go: not taken back, not being changed, its worker still signed in.
+    /// The report as it is now, while it is still to go: not taken back, not being changed, its worker still signed in, and
+    /// no stop pressed since that has to go first.
     private func stillWaiting(_ report: CrewDayReport) -> CrewDayReport? {
-        guard changing[report.homeId] == nil, let now = self.report(of: report.homeId), now.stage == .waiting else { return nil }
+        guard changing[report.homeId] == nil, !stops.waits(report.homeId), let now = self.report(of: report.homeId),
+              now.stage == .waiting else { return nil }
         return now
     }
 
@@ -407,6 +364,7 @@ final class CrewDayReports {
 
     private func stay(_ stays: (String) -> Bool) {
         readWhatWasLocked()
+        stops.keepOnly(stays)
         keepRoutes(routes.filter { stays($0.account) })
         let gone = all.filter { !stays($0.account) }
         guard !gone.isEmpty else { return }
@@ -419,6 +377,44 @@ final class CrewDayReports {
 // MARK: - Today's stops
 
 extension CrewDayReports {
+    /// A home's own page says it too. None there means none any more: the owner took it off, or the route is somebody else's.
+    func heard(manager phone: CrewDayPhoneDTO?, dayId: String) {
+        guard let account else { return }
+        managers["\(account) \(dayId)"] = phone
+        guard phone == nil, let at = routes.firstIndex(where: { $0.account == account && $0.dayId == dayId && $0.manager != nil })
+        else { return }
+        routes[at].manager = nil
+        CrewDayReportFiles.write(routes)
+    }
+
+    /// Whom the signed-in worker calls about this day; without a day, only where today's routes all name the same number.
+    func manager(of dayId: String?) -> CrewDayPhoneDTO? {
+        guard let account else { return nil }
+        let mine = routes.filter { $0.account == account }
+        guard let dayId else {
+            let numbers = Set(mine.map(\.manager))
+            return numbers.count == 1 ? numbers.first.flatMap(\.self) : nil
+        }
+        return managers["\(account) \(dayId)"] ?? mine.first { $0.dayId == dayId }?.manager
+    }
+
+    /// Reported, or stopped: nothing more is asked about it before its route is read again.
+    private func isBehind(_ homeId: String) -> Bool {
+        sent.contains(homeId) || stops.waits(homeId) || stops.taken[homeId] != nil
+    }
+
+    /// Today's homes that can be stopped where no page can be read, the ones where work has begun first. One whose finished
+    /// report still waits here is among them: damage is often found last, and its stop goes before the report.
+    func placesToStop(dayId: String? = nil) -> [CrewDayStopPlace] {
+        guard let account else { return [] }
+        let dates = CrewDayKeptRoute.dates
+        let places = routes.filter { $0.account == account && dates.contains($0.date) && $0.dayId == dayId ?? $0.dayId }
+            .flatMap(\.stops)
+            .filter { $0.mayStop == true && !isBehind($0.homeId) }
+            .map(CrewDayStopPlace.init)
+        return places.filter(\.isStarted) + places.filter { !$0.isStarted }
+    }
+
     /// The signed-in worker's stops of today that still need a report.
     var workToday: [CrewDayWork] {
         guard let account else { return [] }
@@ -427,7 +423,7 @@ extension CrewDayReports {
         // One that is only started still has to be finished.
         return stops.filter { stop in
             let stage = report(of: stop.homeId)?.stage
-            return (stage == nil || stage == .draft) && !sent.contains(stop.homeId)
+            return (stage == nil || stage == .draft) && stop.mayReport != false && !isBehind(stop.homeId)
         }
     }
 
@@ -442,12 +438,15 @@ extension CrewDayReports {
             follow(homes)
             closeAddresses(ofDay: day.id, except: Set(homes.map(\.id)), as: CrewDayReport.namelessPlace)
         }
+        stops.wasRead(dayId: day.id)
+        managers["\(account) \(day.id)"] = day.managerPhone
         keepRoutes(routes.filter { $0.dayId != day.id } + [CrewDayKeptRoute(day, account: account)].compactMap { $0 })
     }
 
     /// The server doesn't open this day to them any more.
     func forgetRoute(of dayId: String) {
         closeAddresses(ofDay: dayId)
+        if let account { managers["\(account) \(dayId)"] = nil }
         keepRoutes(routes.filter { $0.dayId != dayId })
     }
 

@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.api.models.orders.ItemBatchDto
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPlace
 import app.pantopus.android.ui.screens.business_profile.storefront.onlyAtWords
 import app.pantopus.android.ui.theme.PantopusColors
@@ -77,6 +78,9 @@ internal fun BusinessCatalogItemCard(
     onCopy: (() -> Unit)?,
     onStatus: ((BusinessCatalogStatus) -> Unit)?,
     onDelete: (() -> Unit)?,
+    onLink: (() -> Unit)? = null,
+    /** Its batch, or the way to offer one; null for what can't be one. */
+    onBatch: (() -> Unit)? = null,
     storefront: CatalogStorefrontActions? = null,
     /** Where the business sells: says which of them have the item. */
     places: List<StorefrontPlace> = emptyList(),
@@ -122,11 +126,13 @@ internal fun BusinessCatalogItemCard(
                     )
                 }
             }
-            if (onCopy != null || onStatus != null || onDelete != null) {
-                MoreMenu(row, canMoveUp, canMoveDown, onMove, onCopy, onStatus, onDelete)
+            if (listOfNotNull(onBatch, onLink, onCopy, onStatus, onDelete).isNotEmpty()) {
+                MoreMenu(row, canMoveUp, canMoveDown, onMove, onCopy, onStatus, onDelete, onLink, onBatch)
             }
         }
-        if (storefront != null && (row.orderable == true || row.syncedBy != null)) CatalogItemStock(row, storefront)
+        // A batch that is over isn't in stock, whatever its count says.
+        val hasStock = row.batch?.isOpen != false && (row.orderable == true || row.syncedBy != null)
+        if (storefront != null && hasStock) CatalogItemStock(row, storefront, onBatch)
     }
 }
 
@@ -228,6 +234,20 @@ private fun ItemWords(
                 onlyAtWords(row.soldAt, places)?.let { Text(text = it, color = PantopusColors.appTextSecondary, fontSize = 11.sp) }
             }
         }
+        row.batch?.let {
+            val until =
+                when {
+                    it.stateNow() == ItemBatchDto.OFF -> "Orders stopped"
+                    it.isOpen -> it.orderWords
+                    else -> it.closedWords
+                }
+            Text(
+                text = "Batch: ${it.pickupLine}\n$until",
+                color = if (it.isOpen) PantopusColors.appText else PantopusColors.appTextMuted,
+                fontSize = 11.sp,
+                modifier = Modifier.testTag("businessCatalog.batch.${row.id}"),
+            )
+        }
     }
 }
 
@@ -241,6 +261,8 @@ private fun MoreMenu(
     onCopy: (() -> Unit)?,
     onStatus: ((BusinessCatalogStatus) -> Unit)?,
     onDelete: (() -> Unit)?,
+    onLink: (() -> Unit)?,
+    onBatch: (() -> Unit)?,
 ) {
     var isOpen by remember { mutableStateOf(false) }
 
@@ -274,6 +296,8 @@ private fun MoreMenu(
             )
         }
         DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+            onBatch?.let { line(if (row.batch == null) "Offer a batch" else "Batch", action = it) }
+            onLink?.let { line("Link and code", action = it) }
             onCopy?.let { line("Copy into a new item", action = it) }
             onStatus?.let { set ->
                 if (row.status == BusinessCatalogStatus.Draft) {

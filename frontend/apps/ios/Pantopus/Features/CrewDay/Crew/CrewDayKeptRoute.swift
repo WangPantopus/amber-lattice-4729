@@ -18,6 +18,13 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
     var details: String?
     /// The work that was agreed, to be ticked.
     let asked: [String]
+    /// What Stop needs without the page: "Home B", whether work had begun, and whether the server took a stop when the route
+    /// was read. Nil in a route kept by an older version.
+    var label: String?
+    var isStarted: Bool?
+    var mayStop: Bool?
+    /// False for a home that was skipped: it can be stopped, and there is nothing to report.
+    var mayReport: Bool?
 
     var id: String {
         homeId
@@ -29,6 +36,8 @@ struct CrewDayKeptRoute: Codable, Hashable {
     let dayId: String
     let date: String
     let stops: [CrewDayWork]
+    /// Whom to call where there is no signal: the business's own number, while the server gives it to this reader.
+    var manager: CrewDayPhoneDTO?
 
     /// Today, and yesterday: a report finished late in the evening may still be written after midnight.
     @MainActor static var dates: [String] {
@@ -41,22 +50,31 @@ struct CrewDayKeptRoute: Codable, Hashable {
         // Today's first: yesterday's counts only while something of it is still to report.
         let left = Self.dates.compactMap { date in day.routes.first { $0.date == date } }.map { route in
             (date: route.date, stops: route.stops.enumerated().filter { _, home in
-                home.actions.contains { ["on_the_way", "start", "done"].contains($0.key) }
+                Self.canReport(home) || home.offers("stop")
             })
         }
         guard let (date, open) = left.first(where: { !$0.stops.isEmpty }) else { return nil }
         self.account = account
         dayId = day.id
         self.date = date
+        manager = day.managerPhone
         stops = open.map { index, home in
             CrewDayWork(
                 homeId: home.id,
                 dayId: day.id,
                 place: "Stop \(index + 1), \(home.label)",
                 details: home.details,
-                asked: day.offer.included
+                asked: day.offer.included,
+                label: home.label,
+                isStarted: home.isStarted,
+                mayStop: home.offers("stop"),
+                mayReport: Self.canReport(home)
             )
         }
+    }
+
+    private static func canReport(_ home: CrewDayHomeDTO) -> Bool {
+        home.actions.contains { ["on_the_way", "start", "done"].contains($0.key) }
     }
 }
 
@@ -70,13 +88,14 @@ struct CrewDayWriting: Hashable, Identifiable {
     }
 }
 
-/// A crew's page that couldn't be read: the reports still on this phone, today's stops to report, then why and "Try again".
-/// The form of a report opens on the page around this, never in here: this goes the moment the page can be read.
+/// A crew's page that couldn't be read: the reports still on this phone, Stop, today's stops to report, then why and "Try
+/// again". What these open lies on the page around this, never in here: this goes the moment the page can be read.
 struct CrewDayUnreadPage<Value: Sendable & Equatable>: View {
     var dayId: String?
     let phase: CrewDayPhase<Value>
     let gone: String
     let onWrite: @MainActor (CrewDayWork) -> Void
+    let onStop: @MainActor () -> Void
     let retry: @MainActor () async -> Void
 
     private var stops: [CrewDayWork] {
@@ -84,11 +103,20 @@ struct CrewDayUnreadPage<Value: Sendable & Equatable>: View {
         return CrewDayReports.shared.workToday.filter { dayId == nil || $0.dayId == dayId }
     }
 
+    /// Also while the page is still being read: with poor signal that can take long, and Stop doesn't wait for it.
+    private var mayStop: Bool {
+        switch phase {
+        case .loading, .failed: !CrewDayReports.shared.placesToStop(dayId: dayId).isEmpty
+        case .loaded, .gone, .kept: false
+        }
+    }
+
     var body: some View {
-        if CrewDayKeptReports.any(dayId: dayId) || !stops.isEmpty {
+        if CrewDayKeptReports.any(dayId: dayId) || !stops.isEmpty || mayStop {
             ScrollView {
                 VStack(spacing: Spacing.s4) {
                     CrewDayKeptReports(dayId: dayId)
+                    if mayStop { stopping }
                     if !stops.isEmpty { unreported }
                     note
                 }
@@ -110,6 +138,16 @@ struct CrewDayUnreadPage<Value: Sendable & Equatable>: View {
                 GhostButton(title: "Try again") { await retry() }.accessibilityIdentifier("crewDay.failed.retry")
             }
         }
+    }
+
+    private var stopping: some View {
+        CrewDayPanel(title: "Something wrong?", identifier: "crewDay.unread.stop") {
+            CrewDayWords(text: "You can stop work without a connection. Until it's sent, call your manager.")
+            CrewDayProblemButton(title: "Stop work or report a problem", perform: onStop)
+            // An unsent stop above has the number already.
+            if !CrewDayReports.shared.stops.mine.contains(where: \.isWaiting) { CrewDayCallManager(dayId: dayId) }
+        }
+        .environment(\.mainButtonKind, .business)
     }
 
     private var unreported: some View {
