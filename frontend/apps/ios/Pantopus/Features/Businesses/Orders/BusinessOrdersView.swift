@@ -377,7 +377,7 @@ private extension BusinessOrdersView {
         HStack(spacing: Spacing.s2) {
             BusinessOrdersChip(
                 title: "Now",
-                number: liveTabs.reduce(0) { $0 + orders($1).count },
+                number: liveTabs.reduce(0) { $0 + number($1) },
                 isOn: !viewModel.tab.isApart,
                 identifier: "businessOrders.board.now"
             ) {
@@ -396,7 +396,7 @@ private extension BusinessOrdersView {
 
     /// One status on the board: its name with how many, over its tickets.
     func boardStatus(_ tab: BusinessOrdersTab) -> some View {
-        let count = orders(tab).count
+        let count = number(tab)
         return VStack(alignment: .leading, spacing: Spacing.s3) {
             Text(count > 0 ? "\(Self.title(tab)) \u{00B7} \(count)" : Self.title(tab))
                 .scaledFont(14, weight: .bold)
@@ -406,6 +406,13 @@ private extension BusinessOrdersView {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("businessOrders.column.\(tab.rawValue)")
+    }
+
+    /// A status's number as its column says it: the server's, without what stands in another column.
+    func number(_ tab: BusinessOrdersTab) -> Int {
+        let number = viewModel.count(tab) ?? 0
+        guard showsBoard, tab == .scheduled else { return number }
+        return max(number - viewModel.orders(tab).filter { $0.status == .placed }.count, 0)
     }
 
     // MARK: - The tickets

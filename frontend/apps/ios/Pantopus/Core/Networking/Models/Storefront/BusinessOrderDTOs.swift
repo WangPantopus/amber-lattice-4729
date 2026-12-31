@@ -166,6 +166,7 @@ public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
     public let counts: Counts?
     public let nextCursor: String?
     public let settings: CommerceSettingsDTO?
+    public let serverTime: String?
 
     public struct Counts: Decodable, Sendable, Hashable {
         public let placed: Int
@@ -196,6 +197,7 @@ public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
         case orders, counts
         case nextCursor = "next_cursor"
         case settings = "commerce_settings"
+        case serverTime = "server_time"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -204,6 +206,7 @@ public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
         counts = c.lenient(Counts.self, forKey: .counts)
         nextCursor = c.lenient(String.self, forKey: .nextCursor)
         settings = c.lenient(CommerceSettingsDTO.self, forKey: .settings)
+        serverTime = c.lenient(String.self, forKey: .serverTime)
     }
 }
 
