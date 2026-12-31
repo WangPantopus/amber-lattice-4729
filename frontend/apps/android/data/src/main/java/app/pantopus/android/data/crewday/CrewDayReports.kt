@@ -526,7 +526,8 @@ class CrewDayReports
         ): Delivery {
             val code = error.code
             val waits = code == null || code in WAIT || code >= SERVER_FAULT
-            if (code in GONE) forgetMorning(homeId)
+            // Not this person's any more, or the visit moved or was canceled: what was written stays, the kept home goes.
+            if (code in GONE || error.crewDayCode == NOT_ON_ROUTE) forgetMorning(homeId)
             return if (waits) Delivery.LATER else refuse(homeId, error.crewDayMessage, closed = code in GONE)
         }
 
@@ -575,5 +576,6 @@ class CrewDayReports
             /** Signed out for now, timed out, asked too often. */
             val WAIT = setOf(401, 408, 429)
             private val GONE = setOf(403, 404)
+            private const val NOT_ON_ROUTE = "NOT_ON_ROUTE"
         }
     }
