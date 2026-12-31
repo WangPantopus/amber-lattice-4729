@@ -99,7 +99,14 @@ internal fun StorefrontItemSheet(
     val watch: @Composable () -> Unit = {
         if (onItsPage) StorefrontWatchItem(item, WatchChoice(line.optionIds, missing?.name), onClose = onDismiss, choices = groups)
     }
-    if (item.batch != null && item.whyNot != null) return StorefrontItemGone(item, businessName, onDismiss, watch)
+    // Another shop that has something like it, where this one can't be ordered: the shop's own page is where to choose.
+    val elsewhere: @Composable () -> Unit = { if (onItsPage) StorefrontElsewhere(item, onDismiss) }
+    if (item.batch != null && item.whyNot != null) {
+        return StorefrontItemGone(item, businessName, onDismiss) {
+            elsewhere()
+            watch()
+        }
+    }
     ModalBottomSheet(
         modifier = Modifier.sheetKeyboardRules(),
         onDismissRequest = onDismiss,
@@ -141,8 +148,10 @@ internal fun StorefrontItemSheet(
                 item.onlyAt?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
                 item.batch?.let { BatchWords(it, size = 14.sp, modifier = Modifier.testTag("storefront.itemSheet.batch")) }
                 if (soldOut) {
-                    watch()
-                    SoldOutHere(onDismiss)
+                    SoldOutHere(onDismiss) {
+                        elsewhere()
+                        watch()
+                    }
                     return@Column
                 }
                 groups()
@@ -227,9 +236,12 @@ private fun isOnItsPage(
 
 private fun StorefrontItem.isSoldOutHere(onItsPage: Boolean): Boolean = onItsPage && !inStock
 
-/** What is left to do where an item can't be ordered: the way to the rest of the shop. */
+/** Where an item can't be ordered: that it is sold out, [next], then the way to the rest of the shop. */
 @Composable
-private fun SoldOutHere(onDismiss: () -> Unit) {
+private fun SoldOutHere(
+    onDismiss: () -> Unit,
+    next: @Composable () -> Unit,
+) {
     Text(
         "Sold out right now",
         color = commercePalette.text,
@@ -237,6 +249,7 @@ private fun SoldOutHere(onDismiss: () -> Unit) {
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.testTag("storefront.itemSheet.soldOut"),
     )
+    next()
     CommerceButton(
         title = shopOnThisPage()?.let { "See what else ${it.name} has" } ?: "Close",
         onClick = onDismiss,
