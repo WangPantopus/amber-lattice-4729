@@ -148,7 +148,8 @@ async function invitation(code, user = null) {
   if (user?.id) {
     const crew = (await days.crewAccess(day.business_user_id, user.id)).hasAccess;
     const mine = rows.filter((b) => String(b.household_user_id) === String(user.id) && rules.LIVE.includes(b.status));
-    viewer = { role: crew ? 'crew' : mine.length ? 'household' : 'none', booking_id: mine[0]?.id || null, booking_ids: mine.map((b) => b.id) };
+    // `reserved`: a visit of their own stands on this day. A question, a price and a place on the waitlist are bookings here too, and none of them is one.
+    viewer = { role: crew ? 'crew' : mine.length ? 'household' : 'none', booking_id: mine[0]?.id || null, booking_ids: mine.map((b) => b.id), reserved: mine.some((b) => rules.COMMITTED.includes(b.status)) };
     // Ask Pantopus is offered only where it may read this day for this person. What can't be told now is left out, like a no.
     if (await require('./namedReads').mayExplain(user.id, { day, rows, crew }).catch(() => false)) viewer.may_ask = true;
   }
