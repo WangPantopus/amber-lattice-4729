@@ -95,22 +95,32 @@ fun <T> CrewDayPage(
             ContentDetailTopBar(title = title, onBack = onBack, action = action, secondaryAction = secondaryAction)
             OfflineBannerHost(isOffline = !online && !saysOffline) {
                 CompositionLocalProvider(LocalHostedInTab provides crew) {
-                    above?.invoke()
-                    when (state) {
-                        CrewDayUiState.Loading -> CrewDaySkeleton()
-                        is CrewDayUiState.Error ->
-                            if (state.closed) {
-                                EmptyState(
-                                    icon = PantopusIcon.Info,
-                                    headline = "You can't open this",
-                                    subcopy = state.message,
-                                    ctaTitle = "Go back",
-                                    onCta = onBack,
-                                )
-                            } else {
-                                ErrorState(message = state.message, onRetry = onRetry)
+                    // Kept work over a page that can't be read may be long, so the words and "Try again" take their height first.
+                    if (above != null && state is CrewDayUiState.Error && !state.closed) {
+                        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+                            Box(modifier = Modifier.weight(1f, fill = false)) { Column { above() } }
+                            Box(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                                ErrorState(message = state.message, onRetry = onRetry, modifier = Modifier.padding(vertical = Spacing.s4))
                             }
-                        is CrewDayUiState.Loaded -> content(state.data)
+                        }
+                    } else {
+                        above?.invoke()
+                        when (state) {
+                            CrewDayUiState.Loading -> CrewDaySkeleton()
+                            is CrewDayUiState.Error ->
+                                if (state.closed) {
+                                    EmptyState(
+                                        icon = PantopusIcon.Info,
+                                        headline = "You can't open this",
+                                        subcopy = state.message,
+                                        ctaTitle = "Go back",
+                                        onCta = onBack,
+                                    )
+                                } else {
+                                    ErrorState(message = state.message, onRetry = onRetry)
+                                }
+                            is CrewDayUiState.Loaded -> content(state.data)
+                        }
                     }
                 }
             }
