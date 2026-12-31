@@ -56,9 +56,10 @@ class TradeListRoutes(
     val onSeeItem: () -> Unit,
 )
 
-/** The trades about one item, for its offers list: how many there are, and their cards. */
+/** The trades about one item, for its offers list: how many there are, who one keeps it for, and their cards. */
 internal class TradeList(
     val count: Int,
+    val keptFor: String?,
     val cards: @Composable () -> Unit,
 )
 
@@ -84,7 +85,7 @@ internal fun rememberTradeList(
     val kept = mine.firstOrNull { it.status == TradeStatus.ACCEPTED }
     val waiting = mine.filter { it.status == TradeStatus.PROPOSED }
     if (kept == null && waiting.isEmpty()) return null
-    return TradeList(waiting.size + if (kept == null) 0 else 1) {
+    return TradeList(waiting.size + if (kept == null) 0 else 1, kept?.first) {
         Column(
             modifier = Modifier.fillMaxWidth().testTag("trade.list"),
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),

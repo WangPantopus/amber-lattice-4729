@@ -314,6 +314,10 @@ class ListingOffersViewModel
                 isLeading: Boolean,
                 now: Instant = Instant.now(),
                 callbacks: RowCallbacks = RowCallbacks(),
+                /** The server takes no yes for an item that is off sale. */
+                onSale: Boolean = true,
+                /** Who a trade keeps the item for. */
+                keptFor: String? = null,
             ): RowModel {
                 val status = ListingOfferStatus.fromRaw(offer.status)
                 val footer = footerFor(status)
@@ -329,6 +333,10 @@ class ListingOffersViewModel
                             tint = RowChip.Tint.Status(status.chipVariant),
                         ),
                     )
+                if (status == ListingOfferStatus.Pending && keptFor != null) {
+                    val tint = RowChip.Tint.Status(StatusChipVariant.Info)
+                    chips.add(RowChip(text = "Kept for $keptFor", icon = PantopusIcon.Lock, tint = tint))
+                }
                 if (status == ListingOfferStatus.Countered && offer.counterAmount != null) {
                     chips.add(
                         RowChip(
@@ -361,7 +369,7 @@ class ListingOffersViewModel
                     metaTail = metaTail(offer, index, total, now),
                     note = offer.message?.takeIf { it.isNotEmpty() },
                     highlight = if (isLeading) RowHighlight.Leading else null,
-                    footer = footerActions(footer, callbacks),
+                    footer = footerActions(footer, callbacks, onSale),
                 )
             }
 
@@ -377,13 +385,14 @@ class ListingOffersViewModel
             private fun footerActions(
                 variant: ListingOfferFooter,
                 callbacks: RowCallbacks,
+                onSale: Boolean,
             ): RowFooter? =
                 when (variant) {
                     ListingOfferFooter.None -> null
                     ListingOfferFooter.RespondPending ->
                         RowFooter(
                             actions =
-                                listOf(
+                                listOfNotNull(
                                     RowFooterAction(
                                         title = "Decline",
                                         icon = PantopusIcon.X,
@@ -401,7 +410,7 @@ class ListingOffersViewModel
                                         icon = PantopusIcon.Check,
                                         variant = CompactButtonVariant.Primary,
                                         onClick = callbacks.onAccept,
-                                    ),
+                                    ).takeIf { onSale },
                                 ),
                         )
                     ListingOfferFooter.UndoCounter ->
@@ -659,6 +668,7 @@ class ListingOffersViewModel
         private var listing: ListingDto? = null
         private var offers: List<ListingOfferDto> = emptyList()
         private var loadedAtLeastOnce = false
+        private var keptFor: String? = null
         private var sort: ListingOffersSort = ListingOffersSort.HighestOffer
         private var pendingCheckoutOfferId: String? = null
         private var pendingCheckoutUserId: String? = null
@@ -705,6 +715,17 @@ class ListingOffersViewModel
         }
 
         fun refresh() = reload()
+
+        /**
+         * Who a trade keeps the item for, or null. The item is read again whenever that changes: a hold takes the
+         * offers' "Accept" away, and calling the trade off brings it back.
+         */
+        fun keptByTrade(firstName: String?) {
+            if (firstName == keptFor) return
+            keptFor = firstName
+            if (loadedAtLeastOnce) applyState()
+            reload()
+        }
 
         fun loadMoreIfNeeded() = Unit
 
@@ -774,6 +795,8 @@ class ListingOffersViewModel
                         isLeading = dto.id == leadingId,
                         now = now,
                         callbacks = callbacksFor(dto),
+                        onSale = listingSnapshot?.status.let { it == null || it == "active" },
+                        keptFor = keptFor,
                     )
                 }
             _state.value =

@@ -109,6 +109,7 @@ fun ListingOffersScreen(
         tradeRoutes?.let { routes ->
             rememberTradeList(viewModel.listingId, routes) { toastController.show(it) }
         }
+    LaunchedEffect(trades?.keptFor) { viewModel.keptByTrade(trades?.keptFor) }
 
     Box(modifier = Modifier.fillMaxSize().testTag(LISTING_OFFERS_TAG)) {
         ListOfRowsScreen(
