@@ -242,8 +242,8 @@ async function householdPage(booking, given = null) {
   const day = given || await store.getDay(booking.crew_day_id);
   const facts = await factsOf(day);
   const crewName = facts?.name || 'The crew';
-  const [events, requestPhotos, donePhotos, problemPhotos, receipts, extra, closed, rowsOf, routes] = await Promise.all([
-    eventsOf(booking, day, 'household'), photos.signedUrls(booking.request_photo_paths), photos.signedUrls(booking.photo_paths), photos.signedUrls(booking.problem_photo_paths), receiptsOf(booking), extras.open(booking, day),
+  const [events, requestPhotos, donePhotos, problemPhotos, receipts, extra, paidWith, closed, rowsOf, routes] = await Promise.all([
+    eventsOf(booking, day, 'household'), photos.signedUrls(booking.request_photo_paths), photos.signedUrls(booking.photo_paths), photos.signedUrls(booking.problem_photo_paths), receiptsOf(booking), extras.open(booking, day), SETTLED.includes(booking.status) ? cards.paidWith(booking) : null,
     booking.problem_status === 'resolved' ? supabaseAdmin.from('CrewDayEvent').select('data').eq('booking_id', booking.id).eq('kind', 'problem_resolved').order('created_at', { ascending: false }).limit(1) : { data: [] },
     day.confirmed_at ? new Map() : store.bookingsByDay([day.id]), paidRoutes.view('household')]);
   const paid = pilot.within(routes, 'household', day, booking);
@@ -258,8 +258,8 @@ async function householdPage(booking, given = null) {
   const reserved = !rules.asking(booking) && (isCommitted(booking) || booking.status === 'refunded' || rules.doneFree(booking));
   const live = rules.LIVE.includes(booking.status);
   const both = await compare.forVisit(booking, day, { facts, taking });
-  // Two cards can hold one visit: its own and an extra's. Both are named while they do.
-  const line = words.hasHolds(booking) ? words.cardLine(booking) : { card_text: cards.label(booking) };
+  // Two cards can hold one visit, and pay it: its own and an extra's. Both are named.
+  const line = words.hasHolds(booking) ? words.cardLine(booking) : { card_text: paidWith || cards.label(booking) };
   // What was let go is only said once the payment company says so.
   if (again.payOf(booking) && booking.status === 'payment_failed') booking.holds_gone = await money.holdsGone(booking.id).catch(() => false); // eslint-disable-line no-param-reassign
   return {
