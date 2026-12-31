@@ -19,17 +19,13 @@ public struct ListingOffersView: View {
 
     /// The offer a link named (`deal_items`).
     private let opens: String?
-    /// The chat with somebody who offered a trade.
-    private let onOpenChat: (@MainActor (InboxConversationDestination) -> Void)?
+    /// The trades offered for it, under the offers of money in the older list.
+    @State private var trades: ListingTradesModel
 
-    public init(
-        viewModel: ListingOffersViewModel,
-        opens: String? = nil,
-        onOpenChat: (@MainActor (InboxConversationDestination) -> Void)? = nil
-    ) {
+    public init(viewModel: ListingOffersViewModel, opens: String? = nil) {
         _viewModel = State(initialValue: viewModel)
+        _trades = State(initialValue: ListingTradesModel(listingId: viewModel.listingId))
         self.opens = opens
-        self.onOpenChat = onOpenChat
     }
 
     public var body: some View {
@@ -59,8 +55,7 @@ public struct ListingOffersView: View {
                 onOpenProfile: { viewModel.openBuyer(of: $0.asListingOffer) },
                 onOpenPerson: { viewModel.openPerson($0) },
                 onMessage: { viewModel.messageBuyer(of: $0.asListingOffer) },
-                onReview: { viewModel.requestLeaveReview($0.asListingOffer) },
-                trade: TradePlaces(chat: onOpenChat, onOpenProfile: { viewModel.openPerson($0) }, onOpenItem: nil)
+                onReview: { viewModel.requestLeaveReview($0.asListingOffer) }
             )
         )
         // `dismiss` is another one after every step of the stack, and with it this page would be.
@@ -69,7 +64,17 @@ public struct ListingOffersView: View {
 
     private var list: some View {
         @Bindable var bindable = viewModel
+        @Bindable var trades = trades
         return ListOfRowsView(dataSource: viewModel)
+            .rowContent { row in
+                guard row.id == ListingOffersViewModel.tradesRowId else { return nil }
+                return AnyView(
+                    VStack(alignment: .leading, spacing: Spacing.s3) { TradeRows(model: trades) }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, Spacing.s4)
+                        .padding(.top, Spacing.s3)
+                )
+            }
             .opensBeside(openBeside, placeholder: "Pick an offer to see who made it.", icon: .handCoins) { row in
                 guard let buyerId = viewModel.buyerId(ofOffer: row.id) else { return [] }
                 return [HubRoute.publicProfile(userId: buyerId), YouRoute.publicProfile(userId: buyerId)]
@@ -87,6 +92,18 @@ public struct ListingOffersView: View {
                 .presentationDetentsFittingContentOnIPad([.medium])
             }
             .overlay(alignment: .bottom) { errorToast }
+            .task {
+                trades.onSaid = { words, isError in if isError { viewModel.actionError = words } }
+                trades.onChanged = { await viewModel.refresh() }
+                viewModel.onRefreshed = { await trades.read() }
+                await trades.read()
+            }
+            .onChange(of: trades.rows.count, initial: true) { _, count in viewModel.tradeCount = count }
+            .navigationDestination(item: $trades.looking) { look in
+                TradeWholeView(model: trades, tradeId: look.id) { trades.looking = nil }
+                    .readableColumn()
+                    .pushedPage(look)
+            }
     }
 
     /// Asked at the offer's own buttons.

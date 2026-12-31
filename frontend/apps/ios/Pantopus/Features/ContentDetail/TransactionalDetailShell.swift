@@ -67,6 +67,8 @@ public struct TransactionalDetailShell: View {
     private var secondaryDialogs: (@MainActor () -> AnyView)?
     /// Above the title: what has to be seen first (`leadsWith`).
     private var lead: AnyView?
+    /// Under the title and its chips (`followsTitle`).
+    private var underTitle: AnyView?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     @Environment(\.appSceneID) private var sceneID
@@ -121,6 +123,13 @@ public struct TransactionalDetailShell: View {
     func leadsWith(@ViewBuilder _ cards: () -> some View) -> Self {
         var copy = self
         copy.lead = AnyView(cards())
+        return copy
+    }
+
+    /// Cards right under the item's price, title and chips: the page names the item before it says where it stands.
+    func followsTitle(@ViewBuilder _ cards: () -> some View) -> Self {
+        var copy = self
+        copy.underTitle = AnyView(cards())
         return copy
     }
 
@@ -483,6 +492,7 @@ public struct TransactionalDetailShell: View {
     private func contentBody(_ content: ContentDetailContent, panelParts: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             heroBlock(content, showsPrice: panelParts || hasPanelParts(content))
+            underTitle
             if panelParts, !content.statStrip.isEmpty {
                 statStrip(content.statStrip)
                     .padding(.horizontal, Spacing.s5)

@@ -1577,7 +1577,6 @@ public struct YouTabRoot: View {
                     }
                 },
                 onOpenChat: { chat in path.append(.chatConversation(chat)) },
-                onOpenProfile: { path.append(.publicProfile(userId: $0)) },
                 onOpenItem: { path.append(.listingDetail(listingId: $0)) }
             )
             .pushedPage(listingId)
@@ -1609,8 +1608,8 @@ public struct YouTabRoot: View {
                         }
                     }
                 )
-            ) { chat in path.append(.chatConversation(chat)) }
-                .pushedPage(listingId)
+            )
+            .pushedPage(listingId)
         case .composeListing:
             ListingComposeWizardView { listingId in
                 path.removeAll { $0 == .composeListing }

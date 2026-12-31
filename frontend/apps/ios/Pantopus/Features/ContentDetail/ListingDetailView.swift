@@ -52,7 +52,7 @@ public struct ListingDetailView: View {
     private let onEditListing: (@MainActor (ListingDTO) -> Void)?
     /// A sold listing's "Find similar": the host opens the marketplace.
     private let onFindSimilar: (@MainActor () -> Void)?
-    /// Where a trade leads: the other one's chat, their profile, their item.
+    /// Where a trade's card and buttons lead: the other one's chat, their item.
     private let tradePlaces: TradePlaces
 
     /// What people want to know opens over the listing, at one question where it is named.
@@ -68,12 +68,11 @@ public struct ListingDetailView: View {
         onEditListing: (@MainActor (ListingDTO) -> Void)? = nil,
         onFindSimilar: (@MainActor () -> Void)? = nil,
         onOpenChat: (@MainActor (InboxConversationDestination) -> Void)? = nil,
-        onOpenProfile: (@MainActor (String) -> Void)? = nil,
         onOpenItem: (@MainActor (String) -> Void)? = nil
     ) {
         _viewModel = State(initialValue: viewModel)
         _trades = State(initialValue: ListingTradesModel(listingId: viewModel.listingId))
-        tradePlaces = TradePlaces(chat: onOpenChat, onOpenProfile: onOpenProfile, onOpenItem: onOpenItem)
+        tradePlaces = TradePlaces(chat: onOpenChat, onOpenItem: onOpenItem)
         self.opensQuestion = opensQuestion
         self.onBack = onBack
         self.onMessage = onMessage
@@ -103,6 +102,7 @@ public struct ListingDetailView: View {
         // From the photo's Share button: on an iPad the share list points at it.
         .buttonDialogs(glass: photoDialogs)
         .leadsWith { offerCards }
+        .followsTitle { tradeCards }
         .sendsInChat($sendingInChat)
         .opensListingInsights($insights, of: { viewModel.rawListing }, onEdit: onEditListing, onOffers: onViewOffers)
         .hearsSaved { viewModel.heard($0) }
@@ -112,10 +112,17 @@ public struct ListingDetailView: View {
                 isFree: listingIsFree,
                 askingPrice: viewModel.rawListing?.price,
                 sending: $offerSending,
-                errorText: $offerError
-            ) { amount, message in
-                Task { await sendOffer(amount: amount, message: message) }
-            }
+                errorText: $offerError,
+                tradeFor: tradeFor,
+                onTraded: { words in
+                    offerSheetVisible = false
+                    toast = ToastMessage(text: words, kind: .success)
+                    Task { await trades.read() }
+                },
+                onSend: { amount, message in
+                    Task { await sendOffer(amount: amount, message: message) }
+                }
+            )
         }
         .sheet(isPresented: $myOfferSheetVisible) {
             if let offer = viewModel.myOffer {
@@ -140,7 +147,7 @@ public struct ListingDetailView: View {
             onMessage: handleMessage,
             onPay: { Task { await pay() } },
             onSaid: { toast = ToastMessage(text: $0, kind: $1) },
-            tradeFor: viewModel.isOwnedByMe ? nil : viewModel.rawListing.flatMap { $0.takesTrades ? $0 : nil },
+            tradeFor: tradeFor,
             // swiftlint:disable:next trailing_closure
             onTraded: { Task { await trades.read() } }
         ))
@@ -148,7 +155,6 @@ public struct ListingDetailView: View {
             model: trades,
             listing: viewModel,
             isOffering: $isOfferingTrade,
-            places: tradePlaces,
             // swiftlint:disable:next trailing_closure
             onSaid: { toast = ToastMessage(text: $0, kind: $1) }
         ))
@@ -476,16 +482,24 @@ private extension ListingDetailView {
         if let listing = viewModel.rawListing { onViewOffers?(listing) }
     }
 
-    @ViewBuilder var offerCards: some View {
-        ListingReviewCard(listing: viewModel)
+    var tradeCards: some View {
         ItemTradeCards(
             model: trades,
             listing: viewModel.rawListing,
-            needsButton: !viewModel.isOwnedByMe && (viewModel.myOffer != nil || viewModel.ownOffer != nil
-                || !(DealItemsFlags.shared.isOn && viewModel.rawListing?.item != nil)),
+            // "Make offer" has the way to a trade, in its sheet. A button of its own is for who already offered money.
+            needsButton: !viewModel.isOwnedByMe && (viewModel.myOffer != nil || viewModel.ownOffer != nil),
             onOtherOffers: onViewOffers == nil ? nil : openOtherOffers,
             onOpenItem: tradePlaces.onOpenItem
         ) { isOfferingTrade = true }
+    }
+
+    /// The item as something a trade can be offered for, to whoever doesn't own it.
+    private var tradeFor: ListingDTO? {
+        viewModel.isOwnedByMe ? nil : viewModel.rawListing.flatMap { $0.takesTrades ? $0 : nil }
+    }
+
+    @ViewBuilder var offerCards: some View {
+        ListingReviewCard(listing: viewModel)
         if DealItemsFlags.shared.isOn, !viewModel.isOwnedByMe {
             ListingOfferCards(
                 offer: viewModel.ownOffer,

@@ -7,10 +7,9 @@
 
 import SwiftUI
 
-/// Where a trade's page can lead.
+/// Where a trade's card on the item's page can lead.
 struct TradePlaces {
     var onMessage: (@MainActor (ListingTradeDTO) -> Void)?
-    var onOpenProfile: (@MainActor (String) -> Void)?
     var onOpenItem: (@MainActor (String) -> Void)?
 }
 
@@ -18,10 +17,9 @@ extension TradePlaces {
     /// "Message" opens the chat with the other one, about this item.
     init(
         chat: (@MainActor (InboxConversationDestination) -> Void)?,
-        onOpenProfile: (@MainActor (String) -> Void)?,
         onOpenItem: (@MainActor (String) -> Void)?
     ) {
-        self.init(onOpenProfile: onOpenProfile, onOpenItem: onOpenItem)
+        self.init(onOpenItem: onOpenItem)
         guard let chat else { return }
         onMessage = { trade in
             if let destination = TradeWords.chat(trade) { chat(destination) }
@@ -32,8 +30,9 @@ extension TradePlaces {
 struct TradeWholeView: View {
     let model: ListingTradesModel
     let tradeId: String
-    let places: TradePlaces
     let onBack: @MainActor () -> Void
+    /// Opened over this page, not on the tab's stack: a page added there would take this one away, and Back would skip it.
+    @State private var opened: ItemPlace?
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
@@ -56,36 +55,49 @@ struct TradeWholeView: View {
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("trade.whole")
+        .navigationDestination(item: $opened) { place in
+            ItemPlaceView(place: place) { opened = nil }
+                .readableColumn()
+                .toolbar(.hidden, for: .navigationBar)
+                .pushedPage(place)
+        }
+    }
+
+    private func openItem(_ id: String) {
+        opened = .listing(id)
+    }
+
+    /// The chat with the other one, about this item.
+    private func message(_ trade: ListingTradeDTO) {
+        guard let person = trade.otherPerson?.personId else { return }
+        let topic = ChatInitialTopic(
+            topicType: "listing", topicRefId: trade.targetListing.id, title: TradeWords.title(trade.targetListing)
+        )
+        opened = .person(id: person, name: TradeWords.name(trade), topic: topic)
     }
 
     private func content(_ trade: ListingTradeDTO) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             person(trade)
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                TradeSides(trade: trade, onOpenItem: places.onOpenItem)
-                if let message = trade.message, !message.isEmpty {
-                    Text("\u{201C}\(message)\u{201D}")
-                        .scaledFont(15)
-                        .foregroundStyle(Theme.Color.appText)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(Spacing.s3)
-                        .background(Theme.Color.appSurfaceSunken)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                }
+                TradeSides(trade: trade, onOpenItem: openItem)
             }
             .dealBox()
+            if let note = trade.message, !note.isEmpty {
+                Text("\u{201C}\(note)\u{201D}")
+                    .scaledFont(15)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Spacing.s3)
+                    .background(Theme.Color.appSurfaceSunken)
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            }
             if trade.status == "proposed", canAsk(trade) {
-                Button { places.onMessage?(trade) } label: {
-                    Text("Ask \(TradeWords.first(trade)) a question")
-                        .scaledFont(15, weight: .semibold)
-                        .foregroundStyle(Theme.Color.primaryInk)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .contentShape(Rectangle())
-                        .pointerHighlight()
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("trade.ask")
+                DecisionButton(
+                    act: Decision.Act(id: "ask", title: "Ask \(TradeWords.first(trade)) a question", style: .outlined, icon: .send)
+                ) { message(trade) }
+                    .accessibilityIdentifier("trade.ask")
             }
             if let state = state(of: trade) {
                 DealCard(title: state, identifier: "trade.state")
@@ -102,14 +114,14 @@ struct TradeWholeView: View {
             }
             if trade.allows("accept"), !TradeWords.isGone(trade) { ifAccepted }
             if trade.status == "accepted", canAsk(trade) {
-                GhostButton(title: "Message \(TradeWords.first(trade))") { places.onMessage?(trade) }
+                GhostButton(title: "Message \(TradeWords.first(trade))") { message(trade) }
                     .accessibilityIdentifier("trade.ask")
             }
         }
     }
 
     private func canAsk(_ trade: ListingTradeDTO) -> Bool {
-        places.onMessage != nil && trade.otherPerson?.personId != nil
+        trade.otherPerson?.personId != nil
     }
 
     private func person(_ trade: ListingTradeDTO) -> some View {
@@ -123,8 +135,8 @@ struct TradeWholeView: View {
                 Text(TradeWords.ago(trade.createdAt))
                     .scaledFont(14)
                     .foregroundStyle(Theme.Color.appTextSecondary)
-                if let person = trade.otherPerson?.personId, let open = places.onOpenProfile {
-                    Button { open(person) } label: {
+                if let person = trade.otherPerson?.personId {
+                    Button { opened = .profile(person) } label: {
                         Text("See their profile")
                             .scaledFont(14, weight: .semibold)
                             .foregroundStyle(Theme.Color.primaryInk)

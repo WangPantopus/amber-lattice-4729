@@ -22,8 +22,6 @@ struct ItemOffersPlaces {
     let onReview: @MainActor (ItemInboxOffer) -> Void
     /// The page on which it changes hands.
     var onHandover: @MainActor (String) -> Void = { _ in }
-    /// Where a trade leads.
-    var trade = TradePlaces()
 }
 
 struct ItemOffersView: View {
@@ -117,7 +115,7 @@ struct ItemOffersView: View {
         .task { await model.follow() }
         .task { await readTrades() }
         .navigationDestination(item: $trades.looking) { look in
-            TradeWholeView(model: trades, tradeId: look.id, places: places.trade) { trades.looking = nil }
+            TradeWholeView(model: trades, tradeId: look.id) { trades.looking = nil }
                 .readableColumn()
                 .pushedPage(look)
         }

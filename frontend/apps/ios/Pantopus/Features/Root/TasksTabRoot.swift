@@ -504,7 +504,6 @@ public struct TasksTabRoot: View {
                 NeighborhoodDoorStore.shared.pendingSurface = .marketplace
             },
             onOpenChat: { chat in path.append(.chatConversation(chat)) },
-            onOpenProfile: { path.append(.publicProfile(userId: $0)) },
             onOpenItem: { path.append(.listingDetail(listingId: $0)) }
         )
         .pushedPage(listingId)
@@ -558,8 +557,8 @@ public struct TasksTabRoot: View {
                     }
                 }
             )
-        ) { chat in path.append(.chatConversation(chat)) }
-            .pushedPage(listingId)
+        )
+        .pushedPage(listingId)
     }
 
     private static func chatMode(for mode: InboxConversationDestination.Mode) -> ChatThreadMode {

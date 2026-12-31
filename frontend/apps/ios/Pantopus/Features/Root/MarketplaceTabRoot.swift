@@ -197,7 +197,6 @@ public struct MarketplaceTabRoot: View {
                     Task { @MainActor in path.removeAll { _ in true } }
                 },
                 onOpenChat: { chat in path.append(.chatConversation(chat)) },
-                onOpenProfile: { path.append(.publicProfile(userId: $0)) },
                 onOpenItem: { path.append(.listingDetail(listingId: $0)) }
             )
             .pushedPage(listingId)
@@ -244,8 +243,8 @@ public struct MarketplaceTabRoot: View {
                         }
                     }
                 )
-            ) { chat in path.append(.chatConversation(chat)) }
-                .pushedPage(listingId)
+            )
+            .pushedPage(listingId)
         case let .publicProfile(userId):
             PublicProfileView(
                 userId: userId,

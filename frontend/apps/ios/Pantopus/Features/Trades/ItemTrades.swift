@@ -90,7 +90,6 @@ struct TradesOnItem: ViewModifier {
     @Bindable var model: ListingTradesModel
     let listing: ListingDetailViewModel
     @Binding var isOffering: Bool
-    let places: TradePlaces
     let onSaid: @MainActor (String, ToastKind) -> Void
 
     func body(content: Content) -> some View {
@@ -104,7 +103,7 @@ struct TradesOnItem: ViewModifier {
             .onChange(of: listing.rawListing?.status) { _, _ in Task { await model.read() } }
             .onChange(of: model.trades) { _, _ in tell() }
             .navigationDestination(item: $model.looking) { look in
-                TradeWholeView(model: model, tradeId: look.id, places: places) { model.looking = nil }
+                TradeWholeView(model: model, tradeId: look.id) { model.looking = nil }
                     .readableColumn()
                     .pushedPage(look)
             }

@@ -301,7 +301,7 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
         guard let listing else { return loadingContext }
         return Self.context(
             for: listing,
-            offerCount: offers.count,
+            offerCount: offers.count + tradeCount,
             sortLabel: sort.label,
             sortOptions: sortMenuOptions(),
             onSort: nil
@@ -358,6 +358,16 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
 
     private var offers: [ListingOfferDTO] = []
     private var keptFor: String?
+
+    /// The one row under the offers of money that the screen draws the trades in.
+    static let tradesRowId = "trades"
+    /// How many trades are offered for the item: the screen reads them.
+    var tradeCount = 0 {
+        didSet { if tradeCount != oldValue, loadedAtLeastOnce { rebuild() } }
+    }
+
+    /// Reads the trades again after the list has been.
+    @ObservationIgnored var onRefreshed: (@MainActor () async -> Void)?
     private(set) var listing: ListingDTO?
     private var loadedAtLeastOnce = false
     private var sort: ListingOffersSort = .highestOffer
@@ -414,6 +424,7 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
 
     public func refresh() async {
         await fetchAll()
+        await onRefreshed?()
     }
 
     public func loadMoreIfNeeded() async {}
@@ -473,7 +484,7 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
     // MARK: - State projection
 
     private func rebuild() {
-        if offers.isEmpty {
+        if offers.isEmpty, tradeCount == 0 {
             state = .empty(emptyContent())
             return
         }
@@ -496,7 +507,12 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
                 context: context
             )
         }
-        state = .loaded(sections: [RowSection(id: "offers", rows: rows)], hasMore: false)
+        var sections = [RowSection(id: "offers", rows: rows)]
+        if tradeCount > 0 {
+            let trades = RowModel(id: Self.tradesRowId, title: "", template: .statusChip, leading: .none, trailing: .none)
+            sections.append(RowSection(id: Self.tradesRowId, rows: [trades]))
+        }
+        state = .loaded(sections: sections, hasMore: false)
     }
 
     private func emptyContent() -> ListOfRowsState.EmptyContent {

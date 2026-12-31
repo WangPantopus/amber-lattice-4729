@@ -16,6 +16,10 @@ struct MakeOfferSheet: View {
     @Binding var errorText: String?
     let onSend: (Double?, String?) -> Void
 
+    /// What of mine could be given instead of money, where the item is open to trades.
+    @State private var trade: TradeOfferModel?
+    @State private var way = TradeWay.money
+    private let onTraded: (String) -> Void
     @State private var amountText: String
     @State private var messageText = ""
     /// The amount it opens with, to tell what has been typed.
@@ -27,8 +31,12 @@ struct MakeOfferSheet: View {
         askingPrice: Double?,
         sending: Binding<Bool>,
         errorText: Binding<String?>,
+        tradeFor: ListingDTO? = nil,
+        onTraded: @escaping (String) -> Void = { _ in },
         onSend: @escaping (Double?, String?) -> Void
     ) {
+        _trade = State(initialValue: tradeFor.map { TradeOfferModel(target: $0) })
+        self.onTraded = onTraded
         self.isFree = isFree
         _sending = sending
         _errorText = errorText
@@ -50,10 +58,38 @@ struct MakeOfferSheet: View {
         !sending && (isFree || (amount ?? 0) > 0)
     }
 
+    private var isBusy: Bool {
+        sending || trade?.isSending == true
+    }
+
     var body: some View {
+        sheet
+            // The things to pick from need the tall sheet.
+            .presentationDetentsFittingContentOnIPad(trade == nil ? [.medium] : [.large])
+            .sendsOnCommandReturn("Send Offer", enabled: canSend && way == .money, isSending: sending, perform: send)
+            // While it is being sent it stays, on a phone too: only it says when that failed.
+            .keepsTypedWords(!closesFreely || trade?.isTouched == true, isBusy: isBusy)
+            .dismissesOnEscape(enabled: closesFreely && trade?.isTouched != true)
+    }
+
+    @ViewBuilder private var sheet: some View {
+        if let trade, way == .trade {
+            VStack(spacing: Spacing.s0) {
+                DealSheetBar(title: "Make an offer", isBusy: trade.isSending) { dismiss() }
+                TradeOfferForm(model: trade, onSent: onTraded) { TradeWaySwitch(way: $way) }
+            }
+            .background(Theme.Color.appBg)
+            .cardIdealHeight(760)
+        } else {
+            money
+        }
+    }
+
+    private var money: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             Text("Make an offer")
                 .font(.system(size: 18, weight: .bold))
+            if trade != nil { TradeWaySwitch(way: $way) }
             Text("Send the seller your offer. Pickup details get worked out in chat.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -80,11 +116,7 @@ struct MakeOfferSheet: View {
             }
         }
         .padding(Spacing.s5)
-        .presentationDetentsFittingContentOnIPad([.medium])
-        .sendsOnCommandReturn("Send Offer", enabled: canSend, isSending: sending, perform: send)
-        // While it is being sent it stays, on a phone too: only it says when that failed.
-        .keepsTypedWords(!closesFreely, isBusy: sending)
-        .dismissesOnEscape(enabled: closesFreely)
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private var cancelButton: some View {

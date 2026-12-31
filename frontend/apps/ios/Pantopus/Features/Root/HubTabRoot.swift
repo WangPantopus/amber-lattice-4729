@@ -4029,7 +4029,6 @@ public struct HubTabRoot: View {
                     }
                 },
                 onOpenChat: { chat in push(.chatConversation(chat)) },
-                onOpenProfile: { push(.publicProfile(userId: $0)) },
                 onOpenItem: { push(.listingDetail(listingId: $0)) }
             )
             .pushedPage(listingId)
@@ -4059,8 +4058,8 @@ public struct HubTabRoot: View {
                         }
                     }
                 )
-            ) { chat in push(.chatConversation(chat)) }
-                .pushedPage(listingId)
+            )
+            .pushedPage(listingId)
         case .composeListing:
             ListingComposeWizardView(
                 onOpenListingDetail: listingCreatedHandler(push: push),
