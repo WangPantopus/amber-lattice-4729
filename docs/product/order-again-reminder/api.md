@@ -48,7 +48,7 @@ Every request below answers with the whole state, so a screen shows what came ba
 | Field | What it is |
 | --- | --- |
 | `can` | Whether to show anything at all. `false`: show nothing, say nothing. |
-| `version` | How the server stood when this was read. It goes back with a choice. `null` before the first one. |
+| `version` | How the server stood when this was read. It goes back with a choice: send it back as it came, as text. `null` before the first one. |
 | `offer` | The latest end (90 days away) and the first date for each choice: `first_on[every_days][weekday]`. `weekday`: 1 is Monday, 7 is Sunday. All seven days are always there for all three. An end before the first date is refused. `null` while `can` is false. |
 | `reminder` | `null` while there is none. Dates are plain days (`YYYY-MM-DD`) where the shop is; don't turn them into a time. |
 | `state` | `on` or `paused` (this one alone). `next_on` is `null` while paused. |
@@ -84,7 +84,7 @@ gone. One thing in two sizes counts once. A name of more than 40 letters ends af
 
 | Status, code | Words | What the screen does |
 | --- | --- | --- |
-| 400 `REMINDER_TERMS` | Choose how often, a day, and an end within 90 days. | Keeps the form open. |
+| 400 `REMINDER_TERMS` | Choose how often, a day, and an end within 90 days. | Keeps the form open. Also for a `version` that is no time. |
 | 401 | (the usual one) | Sign in. |
 | 404 `NOT_FOUND` | Not found | As for the order itself. Also for somebody else's order. |
 | 409 `REMINDER_NOT_READY` | You can't set a reminder for this order right now. | Shows the words. |

@@ -175,6 +175,24 @@ async function list(userId) {
 
 // ─── The person's own taps ─────────────────────────────────────────────────
 
+/**
+ * A moment as something to compare, to the last digit of the database's microseconds, which a JavaScript date would lose: one moment is the same as `Z`, as
+ * `+00:00` and without its trailing zeros. Null: it is no moment.
+ */
+function momentOf(text) {
+  const [, seconds, fraction = '', zone] = /^(\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?(Z|[+-]\d\d(?::?\d\d)?)$/i.exec(text) || [];
+  const at = seconds ? DateTime.fromISO(`${seconds.replace(' ', 'T')}${zone.toUpperCase()}`, { zone: 'utc' }) : null;
+  return at?.isValid ? `${at.toSeconds()}.${fraction.padEnd(9, '0')}` : null;
+}
+
+/** The version a choice was made over: null for "there was none", which an app may also leave out. */
+function versionFrom({ version = null }) {
+  if (version === null) return null;
+  const moment = typeof version === 'string' ? momentOf(version) : null;
+  if (!moment) throw badTerms();
+  return moment;
+}
+
 function termsFrom(body) {
   const { every_days: every, weekday, ends_on: end } = body || {};
   if (!Object.hasOwn(EVERY, String(every)) || typeof every !== 'number' || !Number.isInteger(weekday) || weekday < 1 || weekday > 7
@@ -186,10 +204,11 @@ const sameTerms = (row, terms) => ['every', 'weekday', 'ends_on'].every((key) =>
 /** `POST …/reorder-reminder`: sets it, or changes the one there is. */
 async function set(order, body, now = Date.now()) {
   const terms = termsFrom(body);
+  const version = versionFrom(body);
   const userId = order.customer_user_id;
   const row = await ownRow(userId, order.id);
   if (isOn(row) && sameTerms(row, terms)) return state(order, { row, now });
-  if (row && row.updated_at !== (body.version ?? null)) throw await changed(order, now);
+  if (row && momentOf(row.updated_at) !== version) throw await changed(order, now);
 
   const zone = isOn(row) ? row.subject.zone : await zoneOf(order);
   const keeps = isOn(row) && row.subject.every === terms.every && row.subject.weekday === terms.weekday;
