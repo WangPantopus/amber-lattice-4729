@@ -6,11 +6,14 @@ import { Busy, Card, Chip, CrewLine, Rows, StateCard, When, dollars, primaryButt
 
 type Offered = crewDays.CrewDayOffered;
 
+/** No sum: the crew sends one after a look, or, in its own preview, it hasn't typed one yet. */
+const noSum = (option: { needs_look?: boolean }) => (option.needs_look === false ? 'No price yet' : 'Private quote');
+
 /** A crew's terms, the same rows in every offer so two can be set beside each other. */
 export function OfferTerms({ offer }: { offer: Pick<crewDays.CrewDayOfferTerms, 'price_options' | 'add_ons' | 'needs_text' | 'included' | 'excluded' | 'outside_only' | 'prep_note' | 'rain_date'> }) {
   const line = (list: string[]) => list.join(', ');
   return (
-    <Rows rows={[...offer.price_options.map((o) => ({ label: o.label, value: o.price_cents === null ? 'Private quote' : dollars(o.price_cents) })), ...offer.add_ons.map((o) => ({ label: `Extra: ${o.label}`, value: o.price_cents === null ? 'Private quote' : `+${dollars(o.price_cents)}` })),
+    <Rows rows={[...offer.price_options.map((o) => ({ label: o.label, value: o.price_cents === null ? noSum(o) : dollars(o.price_cents) })), ...offer.add_ons.map((o) => ({ label: `Extra: ${o.label}`, value: o.price_cents === null ? noSum(o) : `+${dollars(o.price_cents)}` })),
       { label: 'Trip', value: offer.needs_text }, { label: 'Included', value: line(offer.included) || 'Not said' }, ...(offer.excluded.length ? [{ label: 'Not included', value: line(offer.excluded) }] : []),
       ...(offer.outside_only ? [{ label: 'At home', value: "You don't need to be there" }] : []), ...(offer.prep_note ? [{ label: 'Before the visit', value: offer.prep_note }] : []), ...(offer.rain_date ? [{ label: 'Rain date', value: `${offer.rain_date.date_text}, ${offer.rain_date.window_text}` }] : [])]} />
   );
