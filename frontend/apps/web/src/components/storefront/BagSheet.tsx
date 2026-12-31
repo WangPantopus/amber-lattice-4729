@@ -82,8 +82,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     ?? { offerDeliveryId: null, wayIn: null, pickup: null, seenCents: null, expectsLess: false, agreedTo: null };
   const places = store?.places ?? [];
   const location = store?.place ?? null;
-  // Only a business with several places to pick up at is asked for one; otherwise it is the business's own.
-  const locationId = places.length > 1 ? location?.id ?? null : null;
+  // Only a business with several places to pick up at is asked for one. A single one is named too where it isn't the main location: the server
+  // would take that, somebody's home for one, and this page shows the other.
+  const locationId = places.length > 1 || location?.is_primary === false ? location?.id ?? null : null;
   const commerce = store ? commerceAt(store.commerce, location) : undefined;
   const refreshStore = store?.refresh;
   const optionOut = store?.optionOut;
@@ -180,7 +181,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     ...(slot ? { scheduled_for_at: slot.start_at, pickup_window_end_at: slot.end_at } : {}),
   }), [locationId, mode, ready, tipCents, coupon, wayIn, slot, wantsReward, giftCard]);
   // A bag Pantopus suggested (contract 14, section 5): whether its price moved since. Never with only a part of it.
-  const seen = wayIn === 'assistant' && wrong.length === 0 ? seenCents : null;
+  const seen = (wayIn === 'assistant' || wayIn === 'mcp_agent') && wrong.length === 0 ? seenCents : null;
   const wanted = JSON.stringify(seen === null ? input : { ...input, seen_total_cents: seen });
   const asked = useSettled(wanted, 250);
   const preview = useQuery({
@@ -369,7 +370,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
         ...((order.gift_card_id || order.gift_card_code) && priced.amount_due_cents !== undefined ? { expected_amount_due_cents: priced.amount_due_cents } : {}),
         customer_note: note.trim() || null,
         // Not part of what makes it this order (`what`): a repeat may come without it.
-        ...(order.way_in === 'search' || order.way_in === 'global_search' || order.way_in === 'elsewhere' ? { origin_mark: originFor(businessId) } : {}),
+        ...(originFor(businessId, order.way_in) ? { origin_mark: originFor(businessId, order.way_in) } : {}),
         ...(guest ? { guest_email: email, guest_name: name } : {}),
       }));
       purchase = { ...purchase, contents, orderId: answer.order.id, ...(answer.guest_receipt_token ? { receiptToken: answer.guest_receipt_token } : {}) };
@@ -575,8 +576,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
             </div>
           )}
           {cancelLine}
+          {/* While it waits it is pale, and its words, which say what to do first, stay readable: as on the phones. */}
           <button type="button" disabled={!canPlace} onClick={() => void place()} data-testid="place-order"
-            className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-center text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50">
+            className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-center text-sm font-bold text-white enabled:hover:bg-violet-700 disabled:bg-violet-600/25 disabled:text-app-text">
             {busy ? 'One moment…' : button}
           </button>
           {/* Until a pickup time is chosen it isn't known until when the shop would answer. */}

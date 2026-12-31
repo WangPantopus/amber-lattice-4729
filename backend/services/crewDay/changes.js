@@ -86,9 +86,12 @@ async function offerHome(day, given, proposal) {
     /* eslint-disable no-await-in-loop -- the next try only after something else changed the home, a stop above all */
     if (attempt) booking = await bookings().loadBooking(given.id);
     const { kept, closed = {} } = caseMoves(booking);
+    // Its bank is still being asked about an earlier hold: that goes on, whatever date comes next. Until it has answered no card is asked for the new one.
+    const { letting_go: asked } = booking.proposal || {};
+    if (asked) kept.letting_go = { ...asked, lost: true };
     try {
       moved = await bookings().transition(booking, ['booked', 'new_dates', 'on_the_way'], { status: 'new_dates', proposal: { ...proposal, ...kept }, ...closed, new_date_choice: null, eta_start: null, eta_end: null,
-        gate_ready_at: null, reminder_sent_at: null, route_position: null }, (q) => q.is('started_at', null).eq('updated_at', booking.updated_at));
+        gate_ready_at: null, reminder_sent_at: null, route_position: null }, (q) => money.asRead(booking)(q.is('started_at', null)));
     } catch (err) {
       if (err.code === 'CHANGED' && attempt < 2) continue;
       logger.warn('crewDay.home_not_offered_dates', { bookingId: booking.id, error: err.message });
@@ -163,7 +166,7 @@ async function answerDate(bookingId, who, body = {}) {
   if (booking.new_date_choice?.proposal_id === body.proposal_id && booking.new_date_choice?.date === body.choice) return booking;
   if (booking.status !== 'new_dates' || !proposal) throw new CrewDayError(409, 'NO_PROPOSAL', 'There are no new dates to answer.');
   if (body.proposal_id !== proposal.id) throw new CrewDayError(409, 'CHANGED', 'The crew changed the dates. Refresh and pick again.');
-  if (Date.now() >= Date.parse(proposal.deadline_at)) throw new CrewDayError(409, 'DEADLINE_PASSED', 'The time to pick a new date has passed. Nothing was charged.');
+  if (Date.now() >= Date.parse(proposal.deadline_at)) throw new CrewDayError(409, 'DEADLINE_PASSED', `The time to pick a new date has passed. ${require('./again').nothing(booking)}`);
   const answer = { proposal_id: proposal.id, date: body.choice, answered_at: nowIso() };
   if (body.choice === 'cancel') {
     const left = await bookings().end(day, booking, { by: 'household', reason: proposal.dates.length ? 'new_dates_declined' : 'day_off', actorUserId: who.userId, fields: { new_date_choice: answer },
@@ -181,7 +184,7 @@ async function answerDate(bookingId, who, body = {}) {
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'date_picked', data: { id: proposal.id, ...pick }, visibleTo: 'both' });
   await notices.dateAnswered(day, updated).catch(() => {});
   // A date within two days is held for now, as at any reservation.
-  if (rules.hoursUntil(pick.date, pick.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS) return (await money.placeHold(updated, day).catch(() => null)) || updated;
+  if (rules.hoursUntil(pick.date, pick.window_start, day.timezone) <= rules.holdHours(day)) return (await money.placeHold(updated, day).catch(() => null)) || updated;
   return updated;
 }
 

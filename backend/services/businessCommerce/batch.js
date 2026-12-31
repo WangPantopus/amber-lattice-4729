@@ -272,6 +272,14 @@ function notesFor({ item, batch, sold, days, hours, settings, profile, moved }) 
   ];
 }
 
+/** Right after a batch is over, stopped by its shop or by its last moment: an order that was already being paid may still come in. */
+function stillPaying(batch, nowMs) {
+  const over = batch?.closed_at || batch?.order_until;
+  const since = nowMs - ms(over);
+  return since >= 0 && since < CHECKOUT_MINUTES * MINUTE_MS ? [{ code: 'taken_back',
+    text: `Nobody can start an order any more. One that was already being paid may still come in until ${checkoutEnds(over, zoneOf(batch))}.` }] : [];
+}
+
 /** The shop's whole answer about one item's batch. */
 async function answerFor(item, { nowMs = Date.now(), moved = false } = {}) {
   const batch = batchOf(item);
@@ -290,8 +298,7 @@ async function answerFor(item, { nowMs = Date.now(), moved = false } = {}) {
     pickup_times: days.flatMap((day) => day.slots.map((slot) => ({ start_at: slot.start_at, end_at: slot.end_at, day: day.label, label: slot.label }))),
     customers_see: { ...publicView(item, nowMs), name: item.name, price_cents: item.price_cents, in_stock: storefront().inStock(item), low_stock: storefront().lowStock(item) },
     notes: window ? notesFor({ item, batch, sold, days, hours: hours?.location_id === batch.place_id ? hours : null, settings, profile: profile || {}, moved })
-      : batch?.closed_at && nowMs - ms(batch.closed_at) < CHECKOUT_MINUTES * MINUTE_MS
-        ? [{ code: 'taken_back', text: `Nobody can start an order any more. One that was already being paid may still come in until ${checkoutEnds(batch.closed_at, zoneOf(batch))}.` }] : [],
+      : stillPaying(batch, nowMs),
   };
 }
 

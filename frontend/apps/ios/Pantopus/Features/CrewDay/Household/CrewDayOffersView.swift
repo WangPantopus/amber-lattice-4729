@@ -32,6 +32,7 @@ struct CrewDayOffersView: View {
         .crewDayToast($model.toast)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.offers")
+        .opensCrewDayAsk()
     }
 
     /// The server's own sentence while the crew's answer waits for Pantopus.
@@ -64,6 +65,8 @@ struct CrewDayOffersView: View {
             }
             if let closed { CrewDayQuietLine(icon: .info, text: closed) }
             CrewDayProblemNote(text: model.problem)
+            let running = request.offers.filter { $0.status != "expired" }.count
+            if running > 0 { CrewDayAskLine(requestId: request.id, offers: running) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .crewDaySection(.leading, 0)

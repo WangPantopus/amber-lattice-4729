@@ -26,6 +26,7 @@ import GigTimeline from '@/components/gig-detail/GigTimeline';
 import { gigChatHref } from '@/components/gig-detail/gigChatHref';
 import MediaLightbox from '@/components/gig-detail/MediaLightbox';
 import DetailRow from '@/components/gig-detail/DetailRow';
+import TaskInquiry from '@/components/gig-detail/TaskInquiry';
 import QASection from '@/components/gig-detail/QASection';
 import ChangeOrdersSection from '@/components/gig-detail/ChangeOrdersSection';
 import BidPanel from '@/components/gig-detail/BidPanel';
@@ -136,6 +137,7 @@ interface GigActorSummary {
  * Extends GigWithDetails with additional optional fields the backend may return.
  */
 interface GigFullRecord extends GigWithDetails {
+  scope_version?: number;
   [key: string]: unknown;
   user_id?: string;
   poster_user_id?: string;
@@ -825,6 +827,17 @@ function GigDetails({ gigId }: { gigId: string }) {
                 )}
               </div>
             </div>
+
+            {launchFeatures.openGigs && isPoster && currentUserId && gigStatus === 'open' &&
+              gig?.id === gigId && gig.user_id === currentUserId && gig.updated_at &&
+              (gig.scope_version === undefined || (Number.isSafeInteger(gig.scope_version) && gig.scope_version > 0)) && (
+              <ErrorBoundary>
+                <TaskInquiry refreshKey={offersRefreshKey} job={{
+                  gigId, actorId: currentUserId, scopeVersion: gig.scope_version, updatedAt: gig.updated_at,
+                  start: gig.scheduled_start ?? undefined, fixedPrice: setPrice ? gig.price : undefined,
+                }} />
+              </ErrorBoundary>
+            )}
 
             {/* ─── Q&A Section ─── */}
             {/* Launch cut #4 (Open Gigs): task Q&A is hidden. */}

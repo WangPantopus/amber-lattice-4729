@@ -392,7 +392,7 @@ private struct CrewDayReportSheet: View {
         CrewDaySheet(
             title: isStopped ? "Add a note or photo" : adds ? "Add to your report" : "What's wrong?",
             line: line,
-            holdsWork: !words.isEmpty || !tray.photos.isEmpty,
+            holdsWork: !words.isEmpty || !tray.isEmpty,
             isBusy: model.busy != nil,
             detents: [.large],
             onClose: model.close

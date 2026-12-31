@@ -26,6 +26,9 @@ import app.pantopus.android.data.crewday.CrewDayInterestBody
 import app.pantopus.android.data.crewday.CrewDayRequestChangeBody
 import app.pantopus.android.data.crewday.CrewDaysRepository
 import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.screens.crewday.AskPantopus
+import app.pantopus.android.ui.screens.crewday.CrewDayAskLine
+import app.pantopus.android.ui.screens.crewday.CrewDayAskSurface
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
@@ -127,6 +130,7 @@ class CrewDayRequestViewModel
 fun CrewDayRequestScreen(
     onBack: () -> Unit,
     onOpenInvitation: (code: String) -> Unit,
+    onAskPantopus: AskPantopus? = null,
     viewModel: CrewDayRequestViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -160,12 +164,14 @@ fun CrewDayRequestScreen(
     ) { page ->
         val request = page.request
         val can = request.can
-        CrewDayColumn(stands = "${request.status}${page.role}") {
+        // The offer whose sheet was open ran out or was taken back, before or with the tap: its sheet is gone, and the page says so.
+        val lost = choosing != null && request.offers.none { it.id == choosing }
+        CrewDayColumn(stands = "${request.status}${page.role}$lost") {
             RequestHead(request)
             request.lastNo?.takeIf { it.text.isNotBlank() }?.let { no ->
                 CrewDayStateCard("neutral", no.text, no.note?.takeIf(String::isNotBlank)?.let { "\u201C$it\u201D" })
             }
-            if (choosing == null && !answering) CrewDayProblem(problem)
+            if ((choosing == null || lost) && !answering) CrewDayProblem(problem ?: "This offer isn't open any more.".takeIf { lost })
             request.offer?.let { opened ->
                 CrewDayButton("See the day and check my price", { onOpenInvitation(opened.code) }, Modifier.testTag("crewDays.request.day"))
             }
@@ -204,6 +210,8 @@ fun CrewDayRequestScreen(
                 if (live > 0) CrewDayQuiet("Choosing a crew doesn't book your visit or anyone else's.")
                 val taking = page.paidRoutes?.open != false
                 request.offers.forEach { offer -> OfferToCompare(offer, taking, busy, viewModel) { choosing = offer.id } }
+                val running = request.offers.count { it.status in RUNNING }
+                if (running > 0) AskAboutOffers(request.id, running, onAskPantopus)
             }
             OtherWays(otherWays, request.offers.isNotEmpty(), busy, viewModel, onOpenInvitation)
             request.nextWord?.text?.takeIf(String::isNotBlank)?.let {
@@ -271,6 +279,23 @@ private fun RequestHead(request: CrewDayRequestDto) {
         )
     }
 }
+
+/** Offers a home can still answer; not one that ran out, was taken back or has its day by now. */
+private val RUNNING = setOf("pending", "chosen")
+
+@Composable
+private fun AskAboutOffers(
+    requestId: String,
+    /** How many still run. */
+    live: Int,
+    onAsk: AskPantopus?,
+) = CrewDayAskLine(
+    CrewDayAskSurface.Offers,
+    requestId,
+    if (live > 1) "Ask about these offers" else "Ask about this offer",
+    if (live > 1) "How do these offers differ?" else "What does this offer include?",
+    onAsk,
+)
 
 /** What stays true whatever happens here. */
 @Composable

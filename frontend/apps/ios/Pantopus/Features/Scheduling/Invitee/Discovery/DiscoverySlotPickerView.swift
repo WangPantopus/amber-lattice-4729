@@ -21,7 +21,8 @@ struct DiscoverySlotPickerView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        // The notice remains until another choice. Keep the last row visible and tappable.
+        VStack(spacing: 0) {
             content
             if viewModel.slotJustTaken {
                 slotTakenToast
@@ -52,9 +53,9 @@ struct DiscoverySlotPickerView: View {
 
     // MARK: - Slot-just-taken toast (Frame 6)
 
-    /// Floating WARN toast shown when a race condition takes the selected slot.
+    /// Warning shown when another booking takes the selected slot.
     /// Design Frame 6: amber fill + 1px amber border + triangle-alert icon +
-    /// "That time was just taken". Floats above the home indicator at the bottom.
+    /// "That time was just taken". Sits below the scrollable choices.
     private var slotTakenToast: some View {
         HStack(spacing: Spacing.s2) {
             Icon(.triangleAlert, size: 15, strokeWidth: 2.2, color: Theme.Color.warning)
