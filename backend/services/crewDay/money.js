@@ -574,14 +574,16 @@ async function askAbout(booking, open) {
   let { proposal } = booking;
   // Each hold by itself, for what its own bank has said of it: one that was taken never hides another that is silent, nor one of the same sum.
   for (const { invoice_id: id, taken_cents: found = null } of open.length ? open : [{ invoice_id: proposal.letting_go.invoice_id }]) {
-    const { told_at: told, taken_cents: known, since } = lostHolds.wordOf(proposal, id);
-    if (found ? known === found : told || Date.now() - Date.parse(since) < SILENT_MS) continue; // eslint-disable-line no-continue
+    const { told_at: told, taken_cents: known = null, told_cents: heard, since } = lostHolds.wordOf(proposal, id);
     /* eslint-disable no-await-in-loop -- a few at most, each told for itself */
     try {
       // Silent now, but it has said before that it took the money for this very hold: that stays, and staff never hear beside it that it doesn't answer.
-      const taken = found || await saidTaken(booking, id);
-      // Staff first, then the page: it never says that somebody looks into it before somebody was told.
-      if (await tellStaff(booking, id, taken)) proposal = lostHolds.withWord(proposal, id, { told_at: nowIso(), ...(taken ? { taken_cents: taken } : {}) });
+      const taken = found || await saidTaken(booking, id) || known;
+      // Staff heard of this very sum. That they heard of its silence before is another matter.
+      if (taken ? known === taken && heard === taken : told || Date.now() - Date.parse(since) < SILENT_MS) continue; // eslint-disable-line no-continue
+      // Staff first, then the page: it never says that somebody looks into it before somebody was told. What the bank has taken is kept either way.
+      const reached = await tellStaff(booking, id, taken);
+      if (reached || known !== taken) proposal = lostHolds.withWord(proposal, id, { ...(taken ? { taken_cents: taken } : {}), ...(reached ? { told_at: nowIso(), ...(taken ? { told_cents: taken } : {}) } : {}) });
     } catch (err) {
       logger.warn('crewDay.hold_word_unread', { bookingId: booking.id, error: err.message });
     }
@@ -591,9 +593,9 @@ async function askAbout(booking, open) {
 }
 /** What the bank has said it took for this hold, by the record that staff are told from; null when it never said so. */
 async function saidTaken(booking, invoiceId) {
-  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('booking_id', booking.id).eq('kind', 'hold_unknown').eq('data->>invoice_id', String(invoiceId)).order('created_at', { ascending: false });
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data, created_at').eq('booking_id', booking.id).eq('kind', 'hold_unknown').eq('data->>invoice_id', String(invoiceId));
   if (error) throw error;
-  return data.find((one) => one.data.taken_cents)?.data.taken_cents || null;
+  return lostHolds.takenBy(data);
 }
 /**
  * Staff hear once for each hold and for what is known of it. Whether they were told, for sure. A server may stop between any two steps, and the next run goes on:
@@ -834,11 +836,12 @@ function givenUp(now, booking, { also = [], without = null } = {}) {
   const before = now.proposal?.letting_go;
   const extras = new Map(rules.extraHolds(booking).map((hold) => [hold.invoice_id, hold.amount_cents]));
   // What its bank said of each, and whether staff were told, goes along with it.
-  const said = (id) => { const { told_at: told, taken_cents: taken } = before ? lostHolds.wordOf(now.proposal, id) : {}; return { ...(told ? { told_at: told } : {}), ...(taken ? { taken_cents: taken } : {}) }; };
+  const words = new Map(lostHolds.remembered(now.proposal).map((one) => [one.invoice_id, one]));
+  const said = (id) => Object.fromEntries(['told_at', 'taken_cents', 'told_cents'].filter((key) => words.get(id)?.[key]).map((key) => [key, words.get(id)[key]]));
   const more = [...(before?.invoice_id && before.invoice_id !== booking.invoice_id ? [{ invoice_id: before.invoice_id, since: before.since, cents: before.cents ?? rules.basePart(now).price_cents, ...said(before.invoice_id) }] : []),
     ...[...(before?.also || []), ...also].map((id) => ({ invoice_id: id, since: nowIso(), cents: extras.get(id) ?? rules.basePart(now).price_cents, ...said(id) }))];
   const list = [...(now.proposal?.late_holds || []), ...more].filter((one, at, those) => one.invoice_id !== booking.invoice_id && those.findIndex((other) => other.invoice_id === one.invoice_id) === at);
-  const own = booking.invoice_id ? { invoice_id: booking.invoice_id } : list.shift() || { invoice_id: null };
+  const own = booking.invoice_id ? { invoice_id: booking.invoice_id, ...said(booking.invoice_id) } : list.shift() || { invoice_id: null };
   const { late_holds: _late, ...rest } = now.proposal || {};
   const marks = { letting_go: { ...own, since: nowIso(), lost: true }, ...(list.length ? { late_holds: list } : {}) };
   return { ...FREE, ...(also.length ? { extra: without(now.extra) } : {}), proposal: { ...rest, ...marks } };
