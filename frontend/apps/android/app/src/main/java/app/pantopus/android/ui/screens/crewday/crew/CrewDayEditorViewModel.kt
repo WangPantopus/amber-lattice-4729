@@ -249,6 +249,7 @@ private fun CrewDayEditorUi.keep(): String =
         .put("street", street)
         .put("other_work", otherWork)
         .put("packs", packs?.keep())
+        .put("own_priced", ownPriced)
         .toString()
 
 /** The day as the server has it, with what [keep] wrote over it; null when that can't be read. */
@@ -268,6 +269,7 @@ private fun CrewDayEditorUi.typed(
             street = typed.getString("street"),
             otherWork = typed.getBoolean("other_work"),
             packs = typed.optJSONObject("packs")?.let(CrewDayPacks::read) ?: packs,
+            ownPriced = typed.optBoolean("own_priced", ownPriced),
         )
     }.getOrNull()
 
@@ -854,6 +856,8 @@ class CrewDayEditorViewModel
                     homes = ownLines(form),
                     // A form saved with packages brings them; one with prices of its own puts packages away.
                     packs = CrewDayPacks.of(form.priceOptions),
+                    // So that packages read after this don't go beside the form's own prices.
+                    ownPriced = CrewDayPacks.of(form.priceOptions) == null,
                     extras = form.addOns.map(::line),
                     tax = taxTyped(form.taxRateBp),
                 )
