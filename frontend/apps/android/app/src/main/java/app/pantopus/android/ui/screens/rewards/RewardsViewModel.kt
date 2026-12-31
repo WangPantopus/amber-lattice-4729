@@ -64,9 +64,13 @@ class RewardsViewModel
 
         private var job: Job? = null
 
+        /** Goes up as a change of the reminder begins and as it ends: a read that began before either says nothing about it. */
+        private var reminderTurn = 0
+
         fun refresh(pulled: Boolean = false) {
             job?.cancel()
             _ui.update { it.copy(refreshing = pulled, loading = it.loading || it.failed, failed = false) }
+            val turn = reminderTurn
             job =
                 viewModelScope.launch {
                     val punched = async { rewards.myCards() }
@@ -89,8 +93,7 @@ class RewardsViewModel
                                 },
                             giftCardsUnread = gifts is Offered.Unread && ui.giftCards == null,
                             giftCardsAbout = (gifts as? Offered.Yes)?.value?.aboutText ?: ui.giftCardsAbout,
-                            // One being changed right now keeps what the change says.
-                            reminder = if (gifts is Offered.Yes && ui.reminderAsked == null) gifts.value.lowBalance else ui.reminder,
+                            reminder = if (gifts is Offered.Yes && turn == reminderTurn) gifts.value.lowBalance else ui.reminder,
                         )
                     }
                 }
@@ -99,12 +102,17 @@ class RewardsViewModel
         /** Turns the reminder on or off; it stays as it was when the server doesn't say yes. */
         fun setReminder(on: Boolean) {
             if (_ui.value.reminderAsked != null) return
+            reminderTurn++
             _ui.update { it.copy(reminderAsked = on) }
             viewModelScope.launch {
-                when (val result = rewards.setGiftCardReminder(on)) {
+                val result = rewards.setGiftCardReminder(on)
+                reminderTurn++
+                when (result) {
                     is NetworkResult.Success -> _ui.update { it.copy(reminder = result.data, reminderAsked = null) }
                     is NetworkResult.Failure -> {
                         _ui.update { it.copy(reminderAsked = null) }
+                        // It may have been saved all the same: the server says how it stands.
+                        refresh()
                         _problems.emit(result.error.commerceProblem("Couldn't save that. Please try again.").message)
                     }
                 }

@@ -95,6 +95,8 @@ final class RewardsModel {
     private(set) var reminder: GiftCardReminderDTO?
     /// What the switch was just set to, until the server has answered.
     private(set) var reminderAsked: Bool?
+    /// Goes up as a change of the reminder begins and as it ends: a read that began before either says nothing about it.
+    private var reminderTurn = 0
     private(set) var isAdding = false
     private(set) var codeProblem: String?
     var toast: ToastMessage?
@@ -110,11 +112,12 @@ final class RewardsModel {
     }
 
     func load() async {
+        let turn = reminderTurn
         async let cardsRead = readCards()
         async let giftsRead = readGiftCards()
         let (foundCards, foundGifts) = await (cardsRead, giftsRead)
         guard !Task.isCancelled else { return }
-        apply(foundGifts)
+        apply(foundGifts, asOf: turn)
         apply(foundCards)
     }
 
@@ -132,13 +135,12 @@ final class RewardsModel {
         case failed
     }
 
-    private func apply(_ found: GiftCardsRead) {
+    private func apply(_ found: GiftCardsRead, asOf turn: Int) {
         switch found {
         case let .found(answer):
             giftCards = answer.giftCards
             giftCardsAbout = answer.aboutText
-            // One being changed right now keeps what the change says.
-            if reminderAsked == nil { reminder = answer.lowBalance }
+            if turn == reminderTurn { reminder = answer.lowBalance }
             giftCardsFailed = false
         case .off:
             giftCards = nil
@@ -195,15 +197,24 @@ final class RewardsModel {
     func setReminder(_ on: Bool) async {
         guard reminderAsked == nil, reminder?.on != on else { return }
         reminderAsked = on
-        defer { reminderAsked = nil }
+        reminderTurn += 1
         do {
             let answer: GiftCardReminderResponse = try await StorefrontAPI.send(GiftCardEndpoints.lowBalance(on: on), api: api)
             reminder = answer.lowBalance
-        } catch let failure as StorefrontFailure {
-            toast = ToastMessage(text: failure.message(or: "Couldn't save that. Please try again."), kind: .error)
+            settleReminder()
         } catch {
-            toast = ToastMessage(text: "Couldn't save that. Please try again.", kind: .error)
+            let words = "Couldn't save that. Please try again."
+            toast = ToastMessage(text: (error as? StorefrontFailure)?.message(or: words) ?? words, kind: .error)
+            settleReminder()
+            // It may have been saved all the same: the server says how it stands.
+            let turn = reminderTurn
+            await apply(readGiftCards(), asOf: turn)
         }
+    }
+
+    private func settleReminder() {
+        reminderAsked = nil
+        reminderTurn += 1
     }
 
     /// A code from an email goes on this account. False when it was refused.
