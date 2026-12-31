@@ -288,7 +288,7 @@ public struct BusinessCatalogView: View {
         return ScrollView {
             LazyVStack(spacing: Spacing.s2) {
                 if !isArchive { importCard }
-                if !isArchive { oldCounts }
+                if !isArchive { oldCounts(beside: beside) }
                 BusinessCatalogFilterBar(
                     filter: $filter,
                     itemCount: isArchive ? archivedRows.count : content.items.count,
@@ -328,6 +328,9 @@ public struct BusinessCatalogView: View {
                 isChangingStock: viewModel.changingStock.contains(row.id),
                 places: viewModel.places,
                 onStock: { inStock, option in setStock(inStock, option: option, of: row) },
+                onCount: { count, seen, option in
+                    Task { await viewModel.setInStock(true, itemId: row.id, option: option, count: count, seen: seen) }
+                },
                 canMoveUp: index > 0 && !viewModel.isMutating,
                 canMoveDown: index < shown.count - 1 && !viewModel.isMutating,
                 onEdit: { open(.edit(row), beside: beside) },

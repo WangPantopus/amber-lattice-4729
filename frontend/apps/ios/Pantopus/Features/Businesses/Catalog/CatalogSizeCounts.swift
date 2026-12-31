@@ -1,0 +1,217 @@
+//
+//  CatalogSizeCounts.swift
+//  Pantopus
+//
+//  A count for each size (or flavor, or color) of an item (`docs/product/stock-by-size/api.md`): what the item's form holds
+//  of it, what it sends, and its switch and number fields. Web's `SizeCounts.tsx`, Android's `CatalogSizeCounts.kt`.
+//
+
+import SwiftUI
+
+/// The item form's side of the counts by size.
+struct CatalogSizesDraft: Hashable {
+    /// "Count each Size by itself": the group counted one by one; nil for one count.
+    var countBy: String?
+    /// What is typed for each size, by option id.
+    var counts: [String: String] = [:]
+    /// As the item came, where each size was counted.
+    var was: Seeded?
+    /// A till sends its count, or it is offered as a batch: one count.
+    var oneCountOnly = false
+
+    struct Seeded: Hashable {
+        var groupId: String
+        var seen: [String: Int]
+        var doubtful: Bool
+    }
+
+    static let most = 100_000
+
+    init() {}
+
+    init(row: BusinessCatalogItemRow) {
+        oneCountOnly = row.externalProvider == "square" || row.externalProvider == "shopify" || row.batch != nil
+        guard let now = row.optionCounts else { return }
+        countBy = now.groupId
+        counts = Dictionary(now.options.map { ($0.optionId, String($0.left)) }) { first, _ in first }
+        was = Seeded(
+            groupId: now.groupId,
+            seen: Dictionary(now.options.map { ($0.optionId, $0.left) }) { first, _ in first },
+            doubtful: now.doubtful == true
+        )
+    }
+
+    /// Those sizes as the server has them now: shown, and what is seen from here on. The rest of the form stays.
+    mutating func saw(_ now: [CatalogCountNow.Size]) {
+        for size in now {
+            counts[size.optionId] = String(size.left)
+            was?.seen[size.optionId] = size.left
+        }
+    }
+}
+
+extension CatalogOptionGroupDraft {
+    /// Its choices as they will be saved: the ones with a name.
+    var sizes: [Option] {
+        options.filter { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    var word: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Everybody chooses one of them, and only one: each can then have a count.
+    var canBeCounted: Bool {
+        required && !many && !word.isEmpty && !sizes.isEmpty
+    }
+}
+
+extension BusinessCatalogItemDraft {
+    /// The group counted one by one; nil where the item has one count.
+    var countedGroup: CatalogOptionGroupDraft? {
+        sizes.oneCountOnly ? nil : options.first { $0.id == sizes.countBy }
+    }
+
+    private func typed(_ optionId: String) -> Int? {
+        Int((sizes.counts[optionId] ?? "").trimmingCharacters(in: .whitespaces))
+    }
+
+    /// What the typed sizes add up to; an empty one adds nothing.
+    func sizeTotal(_ group: CatalogOptionGroupDraft) -> Int {
+        group.sizes.reduce(0) { $0 + (typed($1.id) ?? 0) }
+    }
+
+    /// The first thing to fix in the sizes, where they are counted.
+    var sizeError: String? {
+        guard canBeOrdered, isOrderable, let group = countedGroup else { return nil }
+        let most = CatalogSizesDraft.most
+        guard group.sizes.allSatisfy({ typed($0.id).map { (0...most).contains($0) } ?? false }) else {
+            return "Enter how many you have of each \(group.word)."
+        }
+        return sizeTotal(group) > most ? "An item can have up to 100,000." : nil
+    }
+
+    /// What is said of the sizes. Nothing while nothing about them changed, so that what was sold meanwhile stays sold.
+    var sizesToSend: BusinessCatalogItemRequest.Ordering.Sizes {
+        guard let group = countedGroup else { return sizes.was == nil ? .unchanged : .ended }
+        let was = sizes.was?.groupId == group.id ? sizes.was : nil
+        let counts = group.sizes.map { option in
+            CatalogSizeCount(optionId: option.id, left: typed(option.id) ?? 0, seen: was?.seen[option.id])
+        }
+        let changed = was == nil || was?.doubtful == true || counts.contains { $0.left != $0.seen }
+        return changed ? .counted(group: group.id, counts: counts) : .unchanged
+    }
+}
+
+/// "Count each Size by itself": the switch, and one number for each size in place of the one count.
+@MainActor
+struct CatalogSizeCountsSection: View {
+    @Binding var draft: BusinessCatalogItemDraft
+
+    var body: some View {
+        let groups = draft.options.filter(\.canBeCounted)
+        let counted = draft.countedGroup
+        if !draft.sizes.oneCountOnly, let first = counted ?? groups.first {
+            // The shop's own word: "Size", "Flavor".
+            let word = first.word.isEmpty ? "one" : first.word
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                Toggle(isOn: Binding(get: { counted != nil }, set: { draft.sizes.countBy = $0 ? groups.first?.id : nil })) {
+                    Text("Count each \(word) by itself")
+                        .scaledFont(13, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                }
+                .tint(Theme.Color.business)
+                .accessibilityIdentifier("businessCatalog.editor.countBySize")
+                if let counted {
+                    if groups.count > 1 { which(counted, among: groups) }
+                    fields(counted, word: word)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func which(_ counted: CatalogOptionGroupDraft, among groups: [CatalogOptionGroupDraft]) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            caption("Which one is counted")
+            ChipPicker(
+                options: groups.map { ChipPicker.Option(id: $0.id, label: $0.word) },
+                selection: Binding<String?>(get: { counted.id }, set: { draft.sizes.countBy = $0 }),
+                style: .tinted,
+                identifier: "businessCatalog.editor.countedGroup"
+            )
+        }
+    }
+
+    private func fields(_ group: CatalogOptionGroupDraft, word: String) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            caption("How many are left of each \(word)")
+            FittingColumns(minimum: 120, most: 3, spacing: Spacing.s3) {
+                ForEach(group.sizes) { option in
+                    PantopusTextField(
+                        option.name.trimmingCharacters(in: .whitespacesAndNewlines),
+                        text: Binding(
+                            get: { draft.sizes.counts[option.id] ?? "" },
+                            set: { draft.sizes.counts[option.id] = String($0.filter(\.isNumber).prefix(6)) }
+                        ),
+                        keyboardType: .numberPad,
+                        identifier: "businessCatalog.editor.size.\(option.id)"
+                    )
+                }
+            }
+            Text("Total: \(draft.sizeTotal(group))")
+                .scaledFont(13, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityIdentifier("businessCatalog.editor.sizeTotal")
+            if draft.sizes.was?.doubtful == true, draft.sizes.was?.groupId == group.id {
+                Text("Count each \(word) again.")
+                    .scaledFont(13, weight: .semibold)
+                    .foregroundStyle(Theme.Color.warningStrong)
+            }
+        }
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text)
+            .pantopusTextStyle(.caption)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension CatalogOptionCounts {
+    /// "Small 3 · Medium 5 · Large sold out". A size stays with its number at the end of a line.
+    var line: String {
+        options.map { "\($0.name)\u{00A0}\($0.soldOut ? "sold\u{00A0}out" : String($0.left))" }.joined(separator: " \u{00B7} ")
+    }
+
+    var againWords: String? {
+        doubtful == true ? "Count each \(groupName.isEmpty ? "one" : groupName) again." : nil
+    }
+
+    func size(_ group: String, _ option: String) -> Size? {
+        groupId == group ? options.first { $0.optionId == option } : nil
+    }
+}
+
+/// The line of sizes under an item's total, in the lists.
+@MainActor
+struct CatalogSizeLine: View {
+    let counts: CatalogOptionCounts
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(counts.line)
+                .scaledFont(12)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+            if let again = counts.againWords {
+                Text(again)
+                    .scaledFont(12, weight: .semibold)
+                    .foregroundStyle(Theme.Color.warningStrong)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+    }
+}

@@ -21,10 +21,18 @@ extension BusinessCatalogView {
     }
 
     /// Old counts, for whoever may mark an item sold out.
-    @ViewBuilder var oldCounts: some View {
+    @ViewBuilder
+    func oldCounts(beside: Bool) -> some View {
         let rows = viewModel.countsToAsk
         if rights.changesStock, !rows.isEmpty {
-            BusinessCatalogOldCounts(rows: rows, waits: viewModel.acceptsByItself, saving: viewModel.changingStock) { count, row in
+            // Counted by size, its numbers are changed in the item.
+            let change: (@MainActor (BusinessCatalogItemRow) -> Void)? = rights.edits ? { open(.edit($0), beside: beside) } : nil
+            BusinessCatalogOldCounts(
+                rows: rows,
+                waits: viewModel.acceptsByItself,
+                saving: viewModel.changingStock,
+                onChange: change
+            ) { count, row in
                 Task { await viewModel.keepCount(count, of: row) }
             } onKeepAll: { rows in
                 Task { await viewModel.keepCounts(of: rows) }

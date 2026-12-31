@@ -96,6 +96,8 @@ private extension String {
 /// The groups, each with its name, its two rules and its options.
 struct CatalogOptionsEditor: View {
     @Binding var groups: [CatalogOptionGroupDraft]
+    /// The group counted one by one: it stays chosen by everybody, one at a time.
+    var counted: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -126,7 +128,15 @@ struct CatalogOptionsEditor: View {
                 }
             }
             rule("They have to choose", isOn: group.required)
+                .disabled(counted == group.wrappedValue.id)
             rule("More than one", isOn: group.many)
+                .disabled(counted == group.wrappedValue.id)
+            if counted == group.wrappedValue.id {
+                Text("Each \(group.wrappedValue.word) has its own count, so people have to choose exactly one.")
+                    .scaledFont(12)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(group.options) { $option in
                 line($option, in: group)
             }

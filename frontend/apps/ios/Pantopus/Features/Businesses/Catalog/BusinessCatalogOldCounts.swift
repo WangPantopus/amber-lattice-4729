@@ -15,6 +15,8 @@ struct BusinessCatalogOldCounts: View {
     /// Orders are accepted right away, but not for these.
     let waits: Bool
     let saving: Set<String>
+    /// Opens an item whose sizes are counted one by one; nil for someone who may not change items.
+    var onChange: (@MainActor (BusinessCatalogItemRow) -> Void)?
     let onKeep: @MainActor (Int, BusinessCatalogItemRow) -> Void
     let onKeepAll: @MainActor ([BusinessCatalogItemRow]) -> Void
 
@@ -95,6 +97,7 @@ struct BusinessCatalogOldCounts: View {
             Text(detail(row))
                 .scaledFont(12)
                 .foregroundStyle(Theme.Color.appTextSecondary)
+            if let counts = row.optionCounts { CatalogSizeLine(counts: counts) }
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(minWidth: 120, alignment: .leading)
@@ -126,29 +129,13 @@ struct BusinessCatalogOldCounts: View {
         let count = number(row)
         let isSaving = saving.contains(row.id)
         return HStack(spacing: Spacing.s2) {
-            TextField("", text: Binding(
-                get: { typed[row.id] ?? "\(row.stockQuantity ?? 0)" },
-                set: { new in
-                    let digits = String(new.filter(\.isNumber).prefix(6))
-                    typed[row.id] = digits == "\(row.stockQuantity ?? 0)" ? nil : digits
-                }
-            ))
-            .keyboardType(.numberPad)
-            .focused($focused, equals: row.id)
-            // A count is typed over, not into: a tap left of its digits would put "12" in front of "4".
-            .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
-                guard let field = note.object as? UITextField, field.keyboardType == .numberPad,
-                      field.text == typed[row.id] ?? "\(row.stockQuantity ?? 0)" else { return }
-                Task { @MainActor in field.selectAll(nil) }
+            // Counted by size, one number for all of them says nothing: they are still right, or changed in the item.
+            if row.optionCounts == nil {
+                field(row, isSaving: isSaving)
+            } else if let onChange {
+                quiet("Change") { onChange(row) }
+                    .accessibilityLabel("Change the counts of \(row.name)")
             }
-            .multilineTextAlignment(.center)
-            .scaledFont(15, weight: .semibold)
-            .foregroundStyle(Theme.Color.appText)
-            .frame(width: 72, height: 44)
-            .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).stroke(Theme.Color.appBorderStrong, lineWidth: 1))
-            .disabled(isSaving)
-            .accessibilityLabel("How many of \(row.name) you have")
             Button {
                 guard let count else { return }
                 focused = nil
@@ -173,6 +160,32 @@ struct BusinessCatalogOldCounts: View {
             .accessibilityLabel("\(title(count, of: row)), \(row.name)")
         }
         .fixedSize()
+    }
+
+    private func field(_ row: BusinessCatalogItemRow, isSaving: Bool) -> some View {
+        TextField("", text: Binding(
+            get: { typed[row.id] ?? "\(row.stockQuantity ?? 0)" },
+            set: { new in
+                let digits = String(new.filter(\.isNumber).prefix(6))
+                typed[row.id] = digits == "\(row.stockQuantity ?? 0)" ? nil : digits
+            }
+        ))
+        .keyboardType(.numberPad)
+        .focused($focused, equals: row.id)
+        // A count is typed over, not into: a tap left of its digits would put "12" in front of "4".
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+            guard let field = note.object as? UITextField, field.keyboardType == .numberPad,
+                  field.text == typed[row.id] ?? "\(row.stockQuantity ?? 0)" else { return }
+            Task { @MainActor in field.selectAll(nil) }
+        }
+        .multilineTextAlignment(.center)
+        .scaledFont(15, weight: .semibold)
+        .foregroundStyle(Theme.Color.appText)
+        .frame(width: 72, height: 44)
+        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).stroke(Theme.Color.appBorderStrong, lineWidth: 1))
+        .disabled(isSaving)
+        .accessibilityLabel("How many of \(row.name) you have")
     }
 
     private func title(_ count: Int?, of row: BusinessCatalogItemRow) -> String {

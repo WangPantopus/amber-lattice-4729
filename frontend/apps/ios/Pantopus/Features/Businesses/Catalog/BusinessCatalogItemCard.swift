@@ -22,6 +22,8 @@ struct BusinessCatalogItemCard: View {
     var places: [Storefront.Place] = []
     /// Sold out or back in stock, on an item people can order (Wave D), or on one of its options.
     var onStock: @MainActor (Bool, CatalogItemStockBody.Option?) -> Void = { _, _ in }
+    /// How many of a size that ran out there are now, and the number it showed.
+    var onCount: @MainActor (Int, Int, CatalogItemStockBody.Option) -> Void = { _, _, _ in }
     let canMoveUp: Bool
     let canMoveDown: Bool
     let onEdit: @MainActor () -> Void
@@ -53,10 +55,21 @@ struct BusinessCatalogItemCard: View {
                 if row.isOrderable, row.batch.map({ $0.state() == .open }) ?? true {
                     if rights.changesStock {
                         stock
-                        OptionStockMenu(itemId: row.id, name: row.name, groups: row.modifiers, isBusy: isChangingStock) { onStock($0, $1) }
+                        sizeLine
+                        OptionStockMenu(
+                            itemId: row.id,
+                            name: row.name,
+                            groups: row.modifiers,
+                            counts: row.optionCounts,
+                            isBusy: isChangingStock,
+                            onCount: onCount
+                        ) { onStock($0, $1) }
                     } else {
                         stockWords
+                        sizeLine
                     }
+                } else {
+                    sizeLine
                 }
             }
             if rights.edits || rights.manages || onLink != nil { more }
@@ -113,6 +126,14 @@ struct BusinessCatalogItemCard: View {
                 .disabled(isChangingStock)
                 .accessibilityLabel("\(row.name) in stock")
                 .accessibilityIdentifier("businessCatalog.stock.\(row.id)")
+        }
+    }
+
+    /// Where each size is counted: "Small 3 · Medium 5 · Large sold out".
+    @ViewBuilder private var sizeLine: some View {
+        if let counts = row.optionCounts {
+            CatalogSizeLine(counts: counts)
+                .accessibilityIdentifier("businessCatalog.sizes.\(row.id)")
         }
     }
 
