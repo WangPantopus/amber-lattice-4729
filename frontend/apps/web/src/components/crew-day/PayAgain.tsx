@@ -17,11 +17,12 @@ const NO_ANSWER: Record<SentTap['about'], string> = {
   pay: "We didn't hear back, so we can't say yet whether you paid. Please don't pay again yet.",
   hold: "We didn't hear back, so we can't say yet whether this card was taken. Please don't try another one yet.",
   extra: "We didn't hear back, so we can't say yet whether the extra work was added. Please don't answer again yet.",
+  date: "We didn't hear back, so we can't say yet whether your visit has its new date. Please don't choose again yet.",
 };
 /** The request of a tap is still open, here or in another tab. */
 export const ON_ITS_WAY = "This is still on its way to us. You don't have to do anything: this page shows what comes of it.";
 const UNREADABLE = "This browser kept something about an earlier payment, and it can't be read any more. Please check how your visit stands first.";
-const AGAIN: Record<SentTap['about'], string> = { pay: 'pay again', hold: 'try another card', extra: 'answer again' };
+const AGAIN: Record<SentTap['about'], string> = { pay: 'pay again', hold: 'try another card', extra: 'answer again', date: 'choose again' };
 
 /** The bank asks the household itself: once more, or another card. */
 export function BankAsks({ pay = null, note = '', busy, problem, onAsk, onOther }: { /** What hangs on it. */ note?: string; /** The sum and the card, where they are known. */ pay?: { sum: string; card: string } | null; busy: boolean; problem: string; onAsk: () => void; /** Left out where no other card is offered. */ onOther?: () => void }) {

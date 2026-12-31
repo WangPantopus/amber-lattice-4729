@@ -7,7 +7,7 @@ import { AUTH_SESSION_CHANGE_KEY, getAuthToken, onTokenChange, type crewDays } f
  */
 export interface SentTap {
   /** The number the server knows it by, where the visit says that this tap takes one. */ id: string; numbered: boolean;
-  way: crewDays.CrewDayTapWay; /** What the page speaks of: a payment, a hold on another card, or extra work. */ about: 'pay' | 'hold' | 'extra';
+  way: crewDays.CrewDayTapWay; /** What the page speaks of: a payment, a hold on another card, extra work, or a new date. */ about: 'pay' | 'hold' | 'extra' | 'date';
   /** The server knows how it ended, and says that nothing new may be tapped yet. */ ended: boolean;
   was: string; session: string;
   /** For the bank's own approval: the code of the card it was about, which says nothing by itself. */ shown?: string;
@@ -48,8 +48,8 @@ export const isPerson = (who: crewDays.CrewDayHousehold, person: string | null) 
 const standing = (visit: crewDays.CrewDayVisit) => [visit.status, visit.state.title, ...visit.actions.map((action) => action.key).filter((key) => ['looks_good', 'fix_card', 'approve_extra'].includes(key))].join('|');
 
 const forget = (at: string) => { try { window.sessionStorage.removeItem(at); } catch { /* Nothing was kept. */ } };
-const WAYS: SentTap['way'][] = ['pay', 'looks-good', 'problem-answer', 'extra-answer', 'card', 'card-check'];
-const complete = (tap: Partial<SentTap> | null) => Boolean(tap && typeof tap.id === 'string' && tap.id && typeof tap.numbered === 'boolean' && WAYS.includes(tap.way as SentTap['way']) && ['pay', 'hold', 'extra'].includes(String(tap.about)) && typeof tap.ended === 'boolean' && typeof tap.was === 'string' && typeof tap.session === 'string');
+const WAYS: SentTap['way'][] = ['pay', 'looks-good', 'problem-answer', 'extra-answer', 'card', 'card-check', 'ask-answer', 'new-date'];
+const complete = (tap: Partial<SentTap> | null) => Boolean(tap && typeof tap.id === 'string' && tap.id && typeof tap.numbered === 'boolean' && WAYS.includes(tap.way as SentTap['way']) && ['pay', 'hold', 'extra', 'date'].includes(String(tap.about)) && typeof tap.ended === 'boolean' && typeof tap.was === 'string' && typeof tap.session === 'string');
 /** The note as it stands there now, whoever's it is. Something that can't be read, or lacks a part, is never "no note": it comes back with `raw`. */
 const stored = (at: string): SentTap | null => {
   let raw: string | null = null;
@@ -124,10 +124,12 @@ export const cardOn = (visit: crewDays.CrewDayVisit) => (visit.yes?.card?.shown 
 export class Elsewhere extends Error { constructor(readonly visit: crewDays.CrewDayVisit) { super(); } }
 /** Everything a yes at the bank is about, as it stands on the visit. Null where a part of it is missing: that never counts as the same. */
 const termsOf = (visit: crewDays.CrewDayVisit) => {
-  const card = visit.yes?.card;
+  const { card, date, new_date: dates } = visit.yes ?? {};
   const { pay, agreement, extra } = visit;
   if (!card?.shown || !agreement || (visit.status === 'payment_failed' && !pay)) return null;
-  return JSON.stringify([card.shown, card.total_cents, card.text, agreement.card_text, agreement.total_cents, pay ? [pay.with, pay.total_cents, pay.card_last4, pay.card_text, pay.text] : null, extra ? [extra.id, extra.total_cents, extra.additional_cents] : null]);
+  return JSON.stringify([card.shown, card.total_cents, card.text, agreement.card_text, agreement.total_cents, pay ? [pay.with, pay.total_cents, pay.card_last4, pay.card_text, pay.text] : null, extra ? [extra.id, extra.total_cents, extra.additional_cents] : null,
+    // Another date that is offered or asked for, with its own terms.
+    date ? [date.shown, date.total_cents] : null, dates ? Object.entries(dates).map(([day, one]) => [day, one.shown, one.total_cents]) : null]);
 };
 /** Whether an approval that came with the visit `before` is still for exactly what stands on it `now`. */
 export const sameTerms = (before: crewDays.CrewDayVisit, now: crewDays.CrewDayVisit) => { const terms = termsOf(before); return terms !== null && terms === termsOf(now); };

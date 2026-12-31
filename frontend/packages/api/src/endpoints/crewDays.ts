@@ -165,7 +165,7 @@ export interface CrewDayVisit {
     /** The first hold and each extra's own. */ holds?: { label: string; amount_cents: number; state_text: string }[] } | null;
   extra: (CrewDayExtra & { hold_text: string }) | null; extra_last?: CrewDayExtraLast | null;
   /** The taps that take a number of the app's own. Left out by an older server, and until numbers are switched on. */ tries?: string[];
-  /** For each way that is offered now. Left out by an older server. */ yes?: Partial<Record<CrewDayYesWay, CrewDayYesTerms>> | null;
+  /** For each way that is offered now. Left out by an older server. */ yes?: (Partial<Record<CrewDayYesWay, CrewDayYesTerms>> & { /** Picking one of the crew's dates: one for each, by its date. */ new_date?: Record<string, CrewDayYesTerms> }) | null;
   /** What was asked as a step of its own, open ones first. */ asks?: CrewDayAsk[] | null; can_ask_date?: CrewDayCanAskDate | null;
   proposal: (CrewDayDates & { /** What picking a date does to the card. */ card_text?: string | null }) | null;
   /** Null while the hold that stands can be taken; left out by an older server. */ pay?: CrewDayPay | null;
@@ -244,7 +244,7 @@ const as = (token: CrewDayHousehold) => (token ? { headers: { 'X-Crew-Day-Token'
 const PUBLIC_PAGE = { stayOnUnauthorized: true };
 const visit = (bookingId: string) => `${base}/visits/${id(bookingId)}`;
 /** The taps that take money or hold it, each the last part of its address. */
-export type CrewDayTapWay = 'pay' | 'looks-good' | 'problem-answer' | 'extra-answer' | 'card' | 'card-check';
+export type CrewDayTapWay = 'pay' | 'looks-good' | 'problem-answer' | 'extra-answer' | 'card' | 'card-check' | 'ask-answer' | 'new-date';
 /** What became of a tap, by the number it was sent with. Go by `known` and `again`: `outcome` is only for words, and one you don't know is no error. */
 export interface CrewDayTry { id: string; outcome: string; /** How it ended is known. */ known: boolean; /** A new tap may be offered now, with the terms read anew and a new number. */ again: boolean; /** For the home, as it is; null where the page says it all. */ text: string | null }
 type Page = { booking: CrewDayVisit; /** Only for a tap with a number. */ try?: CrewDayTry };
@@ -281,7 +281,8 @@ type CardChoice = { setup_intent_id: string } | { payment_method_id: string };
 /** What one tap agrees to at the bank, as the server says it now. `text` stands beside the button: `shown` never goes back without it. */
 export interface CrewDayYesTerms { shown: string; total_cents: number; currency: string; text: string }
 /** The ways that ask for such a yes. A new one only adds its key. */
-export type CrewDayYesWay = 'card';
+/** `date`: asking for another day, and saying yes to the one the crew agreed to. */
+export type CrewDayYesWay = 'card' | 'date';
 /** The yes itself: to exactly these terms. */
 export type CrewDayYes = Pick<CrewDayYesTerms, 'shown' | 'total_cents'>;
 /** Joining on the day waits for the card's hold: up to 45 seconds while the bank is slow. */
@@ -294,7 +295,8 @@ export const checkCard = (bookingId: string, who: CrewDayHousehold = null, tryId
 export const leave = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/leave`, {}, as(who));
 export const setAccess = (bookingId: string, note: string, who: CrewDayHousehold = null) => put<Page>(`${visit(bookingId)}/access`, { note }, as(who));
 export const gateReady = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/gate-ready`, {}, as(who));
-export const pickDate = (bookingId: string, proposalId: string, choice: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/new-date`, { proposal_id: proposalId, choice }, as(who));
+/** `yes`: the terms that stood beside this very date. */
+export const pickDate = (bookingId: string, proposalId: string, choice: string, who: CrewDayHousehold = null, yes?: CrewDayYes, tryId?: string) => post<Page>(`${visit(bookingId)}/new-date`, { proposal_id: proposalId, choice, ...(yes ? { yes } : {}), ...numbered(tryId) }, { ...as(who), timeout: BANK_MS });
 export const answerExtra = (bookingId: string, data: { id: string; approve: boolean; total_cents: number } & Partial<{ setup_intent_id: string; payment_method_id: string }>, who: CrewDayHousehold = null, tryId?: string) => post<Page>(`${visit(bookingId)}/extra-answer`, { ...data, ...numbered(tryId) }, { ...as(who), timeout: BANK_MS });
 export const looksGood = (bookingId: string, who: CrewDayHousehold = null, chargeOk?: CrewDayChargeOk, tryId?: string) => post<Page>(`${visit(bookingId)}/looks-good`, { ...(chargeOk ? { charge_ok: chargeOk } : {}), ...numbered(tryId) }, as(who));
 /** What became of a tap, by its number. One that never arrived is closed in the same step, so a late request can't do anything any more. */
@@ -314,9 +316,9 @@ export const homeSave = (bookingId: string) => get<CrewDayHomeSave>(`${visit(boo
 /** `shown` goes back as it came: when somebody else can read the record by now, or the price changed, nothing is kept (409 CHANGED, with a new preview). */
 export const saveToHome = (bookingId: string, showPrice: boolean, shown?: string) => post<CrewDayHomeSave>(`${visit(bookingId)}/home-save`, { show_price: showPrice, ...(shown ? { shown } : {}) });
 /** Answers what the crew asked for. `photo_paths` is the whole list, three at most. */
-export const answerAsk = (bookingId: string, data: { id: string; answer: 'photo' | 'share' | 'yes' | 'no'; photo_paths?: string[]; /** With a yes that lets the card be held again: the sum and the card that stood beside it. */ card_ok?: CrewDayChargeOk }, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/ask-answer`, data, as(who));
-/** Another day for a reserved visit, one to three to choose from. `card_ok` only with the card's sentence shown; the visit stays until both said yes. */
-export const askDate = (bookingId: string, data: { dates: { date: string; part: string }[]; note?: string; card_ok?: CrewDayChargeOk }, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/ask-date`, data, as(who));
+export const answerAsk = (bookingId: string, data: { id: string; answer: 'photo' | 'share' | 'yes' | 'no'; photo_paths?: string[]; /** With a yes that lets the card be held again: the terms that stood beside it. */ yes?: CrewDayYes; /** The same for an older server. */ card_ok?: CrewDayChargeOk }, who: CrewDayHousehold = null, tryId?: string) => post<Page>(`${visit(bookingId)}/ask-answer`, { ...data, ...numbered(tryId) }, { ...as(who), timeout: BANK_MS });
+/** Another day for a reserved visit, one to three to choose from. `yes`, or `card_ok` for an older server, only with the card's sentence shown; the visit stays until both said yes. */
+export const askDate = (bookingId: string, data: { dates: { date: string; part: string }[]; note?: string; yes?: CrewDayYes; card_ok?: CrewDayChargeOk }, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/ask-date`, data, as(who));
 export const endOwnAsk = (bookingId: string, askId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/ask-end`, { id: askId }, as(who));
 /** `covered`: a new one only takes the place of the same photo, so a crew that asked for one more isn't answered by it. */
 export const setPhotos = (bookingId: string, paths: string[], who: CrewDayHousehold = null, covered = false) => put<Page>(`${visit(bookingId)}/photos`, { photo_paths: paths, ...(covered ? { covered } : {}) }, as(who));

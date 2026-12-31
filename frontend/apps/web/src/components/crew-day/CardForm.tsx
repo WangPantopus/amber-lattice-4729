@@ -19,7 +19,7 @@ const OVER = ['TIME_TAKEN', 'NO_TIME_TODAY', 'HOLD_UNSURE'];
 /** The earlier hold is being let go, or it stays because the crew set off: nothing to press here, and the server's sentence says why. */
 const WAITS = ['HOLD_CHANGING', 'HOLD_STAYS'];
 /** The server's own words for this are for an app that can't send the yes. Here the terms stand right below. */
-const READ_AGAIN = 'Please read this again, then press the button.';
+export const READ_AGAIN = 'Please read this again, then press the button.';
 /** For a hold: with a yes on record the server knows a tap it did already, so the same one can be made again. Never for a payment. */
 const NOT_HEARD = "We didn't hear back. Press the button again: nothing is asked of your card twice.";
 type Terms = crewDays.CrewDayYesTerms;
