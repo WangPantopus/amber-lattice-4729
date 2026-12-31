@@ -143,7 +143,7 @@ export default function ConfirmFlow({
     if (conflict || wasConflict.current) heading.current?.focus();
     wasConflict.current = Boolean(conflict);
   }, [conflict]);
-  const [clientSecret, setClientSecret] = useState<string | null>(null);
+  const [panel, setPanel] = useState<{ secret: string; path: string } | null>(null);
   const [manageToken, setManageToken] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // This email address has had its share of bookings as a guest: an account books on.
@@ -291,7 +291,7 @@ export default function ConfirmFlow({
   const releasing = useRef(false);
   // Releasing the coupon stops being safe as soon as payment starts. The
   // checkout still belongs to the original session through every retry.
-  const paymentSession = useRef<{ token: string; bookingId: string; session: string; guest: boolean } | null>(null);
+  const paymentSession = useRef<{ token: string; bookingId: string; session: string; guest: boolean; panel: typeof panel } | null>(null);
   const paymentStarted = useRef<string | null>(null);
   const active = useRef(false);
   useEffect(() => {
@@ -319,8 +319,18 @@ export default function ConfirmFlow({
     return true;
   };
 
+  // Even a retry of this same booking can open another payment form. A late
+  // answer belongs only to the one that asked, including after Edit and Back.
+  const currentPanel = () => panel !== null && paymentSession.current?.panel === panel
+    && window.location.pathname + window.location.search === panel.path && currentPayment();
+
+  const closePanel = () => {
+    if (paymentSession.current) paymentSession.current.panel = null;
+    setPanel(null);
+  };
+
   const beginPayment = () => {
-    if (releasing.current || !currentPayment() || !paymentSession.current) return false;
+    if (releasing.current || !currentPanel() || !paymentSession.current) return false;
     // A lost response or bank redirect can still lead to a charge. Never undo
     // that checkout on Back, even if an immediate server read says unpaid.
     paymentStarted.current = paymentSession.current.bookingId;
@@ -332,9 +342,9 @@ export default function ConfirmFlow({
     // An accepted card retries only the server check. The account can also
     // change while waiting for either the processor or the server.
     const started = paymentStarted.current;
-    if (!manageToken || !started || started !== paymentSession.current?.bookingId || !currentPayment()) return;
+    if (!manageToken || !started || started !== paymentSession.current?.bookingId || !currentPanel()) return;
     const check = await checkPayment(manageToken);
-    if (started !== paymentSession.current?.bookingId || !currentPayment()) return;
+    if (started !== paymentSession.current?.bookingId || !currentPanel()) return;
     if (check.state === "paid" || check.state === "closed") dropPurchase(guestScope);
     if (check.state === "closed") {
       setCheckoutNotice({ title: "This time was let go", message: check.message });
@@ -389,6 +399,7 @@ export default function ConfirmFlow({
 
   const goBackToPicker = async () => {
     if (!(await leaveCheckout())) return;
+    closePanel();
     const base = buildBookingEventPath(slug, eventTypeSlug);
     const qs = new URLSearchParams();
     if (coupon && !checkoutNotice) {
@@ -493,7 +504,8 @@ export default function ConfirmFlow({
 
         if (paidEnabled && res.clientSecret) {
           const bookingId = res.booking.id;
-          paymentSession.current = { token: res.manageToken, bookingId, session, guest };
+          const nextPanel = { secret: res.clientSecret, path: window.location.pathname + window.location.search };
+          paymentSession.current = { token: res.manageToken, bookingId, session, guest, panel: nextPanel };
           // Editing details can return another manage link for the same unpaid booking.
           // Only this checkout can keep its original version through that replay.
           const version = res.coupon_reservation_version;
@@ -510,7 +522,7 @@ export default function ConfirmFlow({
             hold.current = null;
           }
           keepPayment(res.manageToken, res.clientSecret);
-          setClientSecret(res.clientSecret);
+          setPanel(nextPanel);
           setStep("payment");
           setSubmitting(false);
           return;
@@ -757,7 +769,10 @@ export default function ConfirmFlow({
           guests={step !== "details" ? values.guests : []}
           answers={step !== "details" ? answersSummary : []}
           onEdit={
-            step !== "details" ? () => setStep("details") : goBackToPicker
+            step !== "details" ? () => {
+              closePanel();
+              setStep("details");
+            } : goBackToPicker
           }
           onChangeTz={() => setTzOpen(true)}
         />
@@ -852,11 +867,11 @@ export default function ConfirmFlow({
           </>
         )}
 
-        {step === "payment" && clientSecret && (
+        {step === "payment" && panel && (
           <>
             <RefundText eventType={priced} />
             <CheckoutPanel
-              clientSecret={clientSecret}
+              clientSecret={panel.secret}
               payLabel={reviewCtaLabel(priced, true)}
               pillar={pillar}
               onPaid={confirmPaid}
