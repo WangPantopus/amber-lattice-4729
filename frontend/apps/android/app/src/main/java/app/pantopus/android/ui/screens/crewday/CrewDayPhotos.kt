@@ -303,7 +303,8 @@ private fun PickedPhoto(
                         .clip(RoundedCornerShape(Radii.lg))
                         .background(PantopusColors.sheetScrimDark)
                         .then(if (photo.problem != null) Modifier.clickable(role = Role.Button, onClick = onRetry) else Modifier),
-                contentAlignment = Alignment.Center,
+                // The corner's 48 dp for × take in the middle of so small a picture: the arrow that sends it again stands below them.
+                contentAlignment = if (photo.sending) Alignment.Center else Alignment.BottomCenter,
             ) {
                 if (photo.sending) {
                     CircularProgressIndicator(
@@ -315,6 +316,7 @@ private fun PickedPhoto(
                     PantopusIconImage(
                         PantopusIcon.RefreshCw,
                         "Send photo $number again",
+                        modifier = Modifier.padding(bottom = Spacing.s3),
                         size = Spacing.s6,
                         tint = PantopusColors.appTextInverse,
                     )
