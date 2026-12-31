@@ -126,7 +126,9 @@ class CrewDayReports
             load()
             val me = account() ?: return
             ahead.keep(me, homes, { account() == me }, replaced)
-            if (homes.isNotEmpty()) CrewDayReportWorker.lookAfter(context)
+            if (homes.isEmpty()) return
+            CrewDayReportWorker.lookAfter(context)
+            CrewDayReportWorker.lookAfterAt(context, homes.flatMap { it.ends() }.toSet())
         }
 
         private val _sending = MutableStateFlow<Set<String>>(emptySet())

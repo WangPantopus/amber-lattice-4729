@@ -45,6 +45,8 @@ data class CrewDayMorningHome(
     val manager: CrewDayPhoneDto? = null,
     /** It was skipped when this was read: on its day the server first wants to hear that there is a way in. */
     val skipped: Boolean = false,
+    /** The day's own list of work, the same for all its homes. */
+    val dayWork: List<String> = emptyList(),
 ) {
     fun isOpen(now: Instant): Boolean = !now.isBefore(instant(onDay.from) ?: Instant.MAX) && !isOver(now)
 
@@ -56,6 +58,15 @@ data class CrewDayMorningHome(
 
     /** Its report is refused until somebody says that there is a way in. After midnight it goes as a late one all the same. */
     fun needsWayIn(now: Instant): Boolean = skipped && !isLate(now)
+
+    /**
+     * After its day only what a late report needs stays. What the crew wrote for this one home (its price's words, the names of its
+     * options and extras) goes, and the day's list stands in its place.
+     */
+    fun asOf(now: Instant): CrewDayMorningHome = if (isLate(now)) copy(details = null, agreed = dayWork) else this
+
+    /** When something of it goes: at the end of its day, and a day after that. */
+    fun ends(): List<Instant> = instant(onDay.until)?.let { listOf(it, it.plus(LATE)) }.orEmpty()
 
     /** As much of the home as a stop or a report begins with. */
     fun home() = CrewDayHomeDto(id = homeId, label = label, details = details, managerPhone = manager)
@@ -173,7 +184,8 @@ class CrewDayMornings
             account: String,
             homes: List<CrewDayMorningHome>,
         ) {
-            val coming = homes.filterNot { it.isOver(Instant.now()) }
+            val now = Instant.now()
+            val coming = homes.filterNot { it.isOver(now) }.map { it.asOf(now) }
             val same = coming == _kept.value && coming.size == homes.size
             _kept.value = coming
             if (same) return

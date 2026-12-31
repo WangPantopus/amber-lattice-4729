@@ -46,14 +46,31 @@ import javax.inject.Inject
 
 /** The homes of a day as this phone keeps them for a morning without signal; one the server names nothing for isn't kept. */
 internal fun CrewDayDetailDto.mornings(businessId: String): List<CrewDayMorningHome> =
-    routes.flatMap { it.stops }.mapNotNull { it.morning(businessId, id, it.agreedWork(included, addOns))?.copy(manager = managerPhone) }
+    routes.flatMap { it.stops }.mapNotNull { home ->
+        home.morning(businessId, id, home.agreedWork(included, addOns), included)?.copy(manager = managerPhone)
+    }
 
 internal fun CrewDayHomeDto.morning(
     businessId: String,
     dayId: String,
     agreed: List<String>,
+    dayWork: List<String>,
 ): CrewDayMorningHome? =
-    onDay?.let { CrewDayMorningHome(id, businessId, dayId, label, details, agreed, startedText != null, it, managerPhone, skipped) }
+    onDay?.let { times ->
+        CrewDayMorningHome(
+            homeId = id,
+            businessId = businessId,
+            dayId = dayId,
+            label = label,
+            details = details,
+            agreed = agreed,
+            started = startedText != null,
+            onDay = times,
+            manager = managerPhone,
+            skipped = skipped,
+            dayWork = dayWork,
+        )
+    }
 
 /** A kept home, and whether its day is over: then work is no longer stopped there, only reported. */
 data class CrewDayKeptHome(
@@ -73,7 +90,7 @@ class CrewDayWithoutSignalViewModel
             combine(reports.mornings, reports.stops, reports.reports, everyHalfMinute()) { kept, stops, written, now ->
                 kept
                     .filter { it.isOpen(now) && it.homeId !in stops && written[it.homeId]?.isEmpty != false }
-                    .map { CrewDayKeptHome(it, it.isLate(now)) }
+                    .map { CrewDayKeptHome(it.asOf(now), it.isLate(now)) }
                     .filter { !it.late || it.home.onDay.report }
             }
 
