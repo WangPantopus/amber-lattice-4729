@@ -22,6 +22,7 @@ import app.pantopus.android.data.api.models.orders.OrderHelpRequest
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
 import app.pantopus.android.data.api.models.orders.OrderPreviewRequest
 import app.pantopus.android.data.api.models.orders.OrderStatusRequest
+import app.pantopus.android.data.api.models.orders.PickupDayDto
 import app.pantopus.android.data.api.models.orders.PickupSlotsResponse
 import app.pantopus.android.data.api.models.orders.RefundOrderRequest
 import app.pantopus.android.data.api.models.orders.SavedCouponsResponse
@@ -122,6 +123,13 @@ interface StorefrontOrdersApi {
         @Query("cursor") cursor: String?,
         @Query("limit") limit: Int?,
     ): BusinessOrdersResponse
+
+    /** One pickup day counted; without a day, the latest with pickups. Route `backend/routes/businessOrders.js`. */
+    @GET("api/businesses/{businessId}/pickup-day")
+    suspend fun pickupDay(
+        @Path("businessId") businessId: String,
+        @Query("day") day: String?,
+    ): PickupDayDto
 
     @GET("api/businesses/{businessId}/orders/{orderId}")
     suspend fun businessOrder(
