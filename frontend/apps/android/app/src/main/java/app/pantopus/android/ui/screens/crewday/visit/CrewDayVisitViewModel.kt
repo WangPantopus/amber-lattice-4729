@@ -268,6 +268,8 @@ class CrewDayVisitViewModel
             val now = (answer as? NetworkResult.Success)?.data?.booking
             val over = judged(note, answer)
             now?.let(::show)
+            // Asked after any refusal, so this is the visit with what changed.
+            if (now != null) _termsOld.value = false
             if (!over) return now != null
             if (now == null) refresh()
             if (now != null && _payNote.value == null) cardTerms.follow(now, cardTerms.reading())
