@@ -409,6 +409,8 @@ async function open(day, userId, { reviewed = false, asSent = false } = {}) {
   const ready = await store.readiness(day.business_user_id);
   if (!ready.ready) throw notReady(ready);
   await paidRoutes.mustBeOpen('crew', { about: { day } });
+  // Before anybody is looked for to be on duty.
+  if (pilot.takesPart(day.business_user_id)) await require('./insured').must(day.business_user_id, day.service_date, reviewed ? 'staff' : asSent ? 'offer' : 'open');
   if (pilot.takesPart(day.business_user_id)) await require('./duty').must(day, day.service_date, 'crew', 'open');
   pilot.mustTake('crew', day);
   await require('./alarms').mustBeTested().catch((err) => { checks.refused({ day, gate: 'people' }); throw err; });
@@ -436,6 +438,8 @@ async function open(day, userId, { reviewed = false, asSent = false } = {}) {
   const giveBack = async () => { await route.giveBack(); await weekBack(); };
   // Read again: somebody may have accepted this date, or given it up, since.
   const newest = await store.getDay(day.id);
+  // Everything above was asked for the date that was read first.
+  if (newest?.service_date !== day.service_date) { await giveBack(); throw new CrewDayError(409, 'CHANGED', 'This Crew Day just changed. Refresh and try again.'); }
   if (!pilot.dutyStands(newest, day.service_date)) { await giveBack(); throw new CrewDayError(409, 'NEEDS_DUTY', pilot.dutyText('open', day.service_date)); }
   const opened = await require('./oneRoute').taking(newest, newest.assigned_user_ids, () => update({ ...newest, status: day.status }, { status: 'open', pilot: { ...require('./payouts').opened(newest), ...route.pilot, ...rules.holdRule(day.commitment), ...calendar }, submitted_at: day.submitted_at || now,
     ...(guaranteed ? {} : { decide_by: start.minus({ hours: rules.DECIDE_HELD_HOURS }).toUTC().toISO() }), ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}) })).catch(async (err) => { await giveBack(); throw err; });
@@ -483,6 +487,7 @@ async function create(userId, body = {}, { operatorId = null, from = null } = {}
   }
   const team = await teamOnly(businessUserId, body.assigned_user_ids);
   // Whether its homes fit beside the crew's other jobs is asked before it is saved: a refusal leaves no draft behind, and nobody is looked for to be on duty.
+  if (wants) await require('./insured').must(businessUserId, form.service_date, 'save');
   if (wants) await require('./oneRoute').mustBeFree({ ...form, id: null, business_user_id: businessUserId }, team);
   if (wants) await places.atOpening({ ...form, id: null, business_user_id: businessUserId, assigned_user_ids: team });
   const request = body.request_id ? await require('./requests').forCrew(body.request_id, businessUserId) : null;
