@@ -110,9 +110,10 @@ struct CrewDayScheduleView: View {
         ForEach(entry.shares, id: \.self) { Text($0).scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary) }
     }
 
-    /// Only a Crew Day has a title; the rest is its kind, never whose it is.
+    /// Only a Crew Day has a title; the rest is its kind, never whose it is. A moved visit says so before its day's title, or
+    /// it reads as the same day twice.
     private static func what(_ entry: CrewDayScheduleDTO.Entry) -> String {
-        if let title = entry.title, !title.isEmpty { return title }
+        if let title = entry.title, !title.isEmpty { return entry.kind == "moved_visit" ? "Moved visit: \(title)" : title }
         switch entry.kind {
         case "crew_day": return "Crew Day"
         case "moved_visit": return "Moved visit"
