@@ -195,7 +195,7 @@ async function sendSettled(row, owner, now, left) {
     const { data: own, error: ownError } = await supabaseAdmin.from('GigBid').select('id').eq('gig_id', gig.id).eq('user_id', row.user_id).in('status', LIVE).limit(1);
     if (ownError) throw new Error(`Bids read failed: ${ownError.message}`);
     // A bid of their own waits there: changing it is theirs.
-    if (own.length || !inside(gig, offer.terms, await helperFacts(row, gig, now), row.config) || !(await stillOn(row))) continue;
+    if (own.length || !inside(gig, offer.terms, await helperFacts(row, gig, now, offer.terms), row.config) || !(await stillOn(row))) continue;
     const answer = await send(row, gig, more.updated_at, await bidOf(gig, offer.terms, offer.facts_version), ctx.thread);
     if (STOPS.includes(answer.error)) break;
     if (!answer.bid) continue;
@@ -205,7 +205,7 @@ async function sendSettled(row, owner, now, left) {
   return done;
 }
 // Read late: the negotiation's job reads this file too.
-const helperFacts = (row, gig, now) => require('./talk/run').helperFacts(row, gig, now);
+const helperFacts = (row, gig, now, terms) => require('./talk/run').helperFacts(row, gig, now, terms);
 
 /** The jobs at a named price that fit, best first, and whose posters asked for less than the minimum: remembered, so that a higher price next isn't answered. */
 async function candidates(row, now) {
