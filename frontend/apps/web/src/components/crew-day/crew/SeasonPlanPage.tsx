@@ -21,8 +21,8 @@ const note = 'text-sm leading-5 text-app-text-secondary';
 
 /** One day's number of homes with a credit: what it should have, not one to add. */
 function Homes({ day, now, saving, onSave }: { /** Said aloud: which day this box is for. */ day: string; now: number; saving: boolean; onSave: (homes: number) => void }) {
+  // Given `key={now}`, so what is typed starts again from the server's number when that changes.
   const [typed, setTyped] = useState(String(now));
-  useEffect(() => setTyped(String(now)), [now]);
   const value = /^\d{1,3}$/.test(typed.trim()) ? Number(typed) : null;
   return (
     <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (value !== null) onSave(value); }}>
@@ -43,7 +43,7 @@ function Credits({ credit, days, canEdit, busy, onSave }: { credit: Credit; days
       {credit.days.length > 0 && <ul className="divide-y divide-app-border-subtle">{credit.days.map((one) => (
         <li key={one.crew_day_id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
           <span className="min-w-0"><span className="block font-semibold text-app-text">{one.title ?? 'A Crew Day'}</span><span className={`block ${note}`}>{[one.date_text, `${one.taken} of ${one.homes} taken`, one.used ? `${one.used} used` : null].filter(Boolean).join(', ')}</span></span>
-          {canEdit && <Homes day={[one.title ?? 'a Crew Day', one.date_text].filter(Boolean).join(', ')} now={one.homes} saving={busy === one.crew_day_id} onSave={(homes) => onSave(one.crew_day_id, homes)} />}
+          {canEdit && <Homes key={one.homes} day={[one.title ?? 'a Crew Day', one.date_text].filter(Boolean).join(', ')} now={one.homes} saving={busy === one.crew_day_id} onSave={(homes) => onSave(one.crew_day_id, homes)} />}
         </li>))}</ul>}
       {canEdit && choices.length > 0 && credit.homes_left > 0 && (
         <div className="flex flex-wrap items-end gap-2 border-t border-app-border-subtle pt-3">
@@ -52,7 +52,7 @@ function Credits({ credit, days, canEdit, busy, onSave }: { credit: Credit; days
               <option value="">Choose a day</option>
               {choices.map((day) => <option key={day.id} value={day.id}>{day.title}, {day.date_text}</option>)}
             </select>)}</Field></div>
-          {picked && <Homes day={choices.find((day) => day.id === picked)?.title ?? 'the chosen day'} now={0} saving={busy === picked} onSave={(homes) => onSave(picked, homes)} />}
+          {picked && <Homes key={picked} day={choices.find((day) => day.id === picked)?.title ?? 'the chosen day'} now={0} saving={busy === picked} onSave={(homes) => onSave(picked, homes)} />}
         </div>
       )}
     </div>
