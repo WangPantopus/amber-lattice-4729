@@ -62,7 +62,7 @@ export default function TradeCard({ listingId, signedIn, onChanged }: { listingI
   const sheet = (
     <>
       <DecisionSheet onClose={close} opened={body ? { kind: 'other', name: `trade:${asking!.kind}:${asked!.id}`, body } : looked ? { kind: 'other', name: `trade:${looked.id}`, body: (id) => <TradeWhole trade={looked} headingId={id} onChanged={onChanged} /> } : null} />
-      {reviewed?.other_person ? <ReviewModal open onClose={() => setReviewing(null)} reviewedId={reviewed.other_person.id} reviewedName={firstOf(reviewed)} tradeId={reviewed.id} context="listing_trade" onReviewSubmitted={() => { void read.refetch(); }} /> : null}
+      {reviewed?.other_person ? <ReviewModal open onClose={() => setReviewing(null)} reviewedId={reviewed.other_person.id ?? reviewed.other_person.userId ?? ''} reviewedName={firstOf(reviewed)} tradeId={reviewed.id} context="listing_trade" onReviewSubmitted={() => { void read.refetch(); }} /> : null}
     </>
   );
   if (!trade) return sheet;
