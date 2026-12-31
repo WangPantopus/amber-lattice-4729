@@ -35,7 +35,7 @@ const SHOWN = 200;
 // Never an address, a note or a name: they aren't needed here, so they aren't read.
 const HOME = 'id, crew_day_id, status, quote_accepted_at, price_cents, refunded_cents, paid_at, invoice_id, extra, case:proposal->case, day:crew_day_id(business_user_id)';
 // What a visit says of its holds, before its money is taken.
-const HOLDING = 'id, crew_day_id, status, hold_state, service_date, started_at, price_cents, invoice_id, hold_expires_at, hold_claimed_at, charge_claimed_at, extra, letting_go:proposal->letting_go, day:crew_day_id(business_user_id)';
+const HOLDING = 'id, crew_day_id, status, hold_state, service_date, started_at, price_cents, invoice_id, hold_expires_at, hold_claimed_at, charge_claimed_at, extra, letting_go:proposal->letting_go, late_holds:proposal->late_holds, day:crew_day_id(business_user_id)';
 // As long as money.js lets somebody ask or charge a card.
 const CLAIM_MS = 15 * 60 * 1000;
 const BEFORE_PAID = ['booked', 'new_dates', 'on_the_way', 'done'];
@@ -75,7 +75,7 @@ async function ours() {
   // Before the payments: a hold is written down before its visit says that it is placed, so one that is placed meanwhile is never taken for a missing one.
   const holding = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(HOLDING)
     // Every visit that isn't paid yet. A lost hold is asked about until its bank has answered, whatever became of its visit.
-    .or(`status.in.(${BEFORE_PAID.join(',')}),proposal->letting_go->lost.not.is.null`), 'check_holds');
+    .or(`status.in.(${BEFORE_PAID.join(',')}),proposal->letting_go->lost.not.is.null,proposal->late_holds.not.is.null`), 'check_holds');
   const closed = new Set((await byIds(holding.flatMap((b) => [b.invoice_id, ...rules.extraHolds(b).map((h) => h.invoice_id)]), 'BusinessInvoice', 'id, status', 'id', 'check_hold_invoices')).filter((i) => i.status === 'void').map((i) => String(i.id)));
   const [dated, undated, paidHomes, visitInvoices] = await Promise.all([
     clock.everyRow(() => ofCrewDays().not('captured_at', 'is', null), 'check_payments'),

@@ -22,11 +22,20 @@ struct InviteeReviewConfirmView: View {
 
     var body: some View {
         @Bindable var viewModel = viewModel
+        let sending = viewModel.attempt.current && viewModel.state == .confirming
         return content
             .background(Theme.Color.appBg)
             .navigationTitle("Review & confirm")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden(sending)
+            .interactiveDismissDisabled(sending)
             .task { await viewModel.load() }
+            .onChange(of: viewModel.attempt.current) { _, current in
+                if !current {
+                    viewModel.showSlotTakenSheet = false
+                    viewModel.showPolicySheet = false
+                }
+            }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .accessibilityIdentifier("scheduling.inviteeReviewConfirm")
             .sheet(isPresented: $viewModel.showSlotTakenSheet) { slotTakenSheet }
@@ -40,11 +49,29 @@ struct InviteeReviewConfirmView: View {
 
     @ViewBuilder
     private var content: some View {
+        if !viewModel.attempt.current {
+            ConfirmBanner(
+                tone: .warning,
+                icon: .alertTriangle,
+                title: "This booking or sign-in changed",
+                message: "Go back and check the original booking before trying again."
+            )
+            .padding(Spacing.s4)
+            .readableColumn()
+        } else {
+            currentReview
+        }
+    }
+
+    @ViewBuilder
+    private var currentReview: some View {
         switch viewModel.state {
         case .loading:
             loadingScroll
-        case .ready, .confirming:
+        case .ready, .confirming, .termsChanged, .timeReleased:
             reviewScroll
+        case .checkOriginal, .providerChanged, .invitationChanged:
+            recovery
         case let .error(message):
             errorState(message)
         }
@@ -52,8 +79,13 @@ struct InviteeReviewConfirmView: View {
 
     private var footer: some View {
         ConfirmFooter(underTrailingColumn: hasPaymentColumn) {
-            if viewModel.state == .confirming {
+            if viewModel.state.needsNewReview {
+                ConfirmPrimaryButton(label: "Review service and times", accent: viewModel.accent) { dismiss() }
+                    .accessibilityIdentifier("scheduling.inviteeReviewConfirm.reviewChanges")
+            } else if viewModel.state == .confirming {
                 ConfirmShimmerButton(label: viewModel.asksApproval ? "Sending your request" : "Confirming your booking")
+            } else if viewModel.slotTakenActive {
+                ConfirmPrimaryButton(label: "See other times", accent: viewModel.accent) { viewModel.presentSlotTaken() }
             } else {
                 ConfirmPrimaryButton(
                     label: viewModel.ctaLabel,
@@ -65,7 +97,7 @@ struct InviteeReviewConfirmView: View {
                 }
                 .accessibilityIdentifier("scheduling.inviteeReviewConfirm.cta")
             }
-            if viewModel.showsPaidSurfaces {
+            if viewModel.showsPaidSurfaces, !viewModel.state.needsNewReview {
                 HStack(spacing: Spacing.s1) {
                     Icon(.info, size: 11, color: Theme.Color.appTextMuted)
                     Text("We'll confirm once payment clears.")
@@ -262,11 +294,9 @@ struct InviteeReviewConfirmView: View {
             takenTimeLabel: viewModel.slotTakenLabel,
             timeZoneIdentifier: viewModel.tz,
             accent: viewModel.accent,
-            onSelect: { alternative in Task { await viewModel.selectAlternative(alternative) } },
+            onSelect: { viewModel.selectAlternative($0) },
             onPickAnotherTime: {
-                // Signal the relay, then start the D2 → D1 → C6 unwind; D1
-                // continues it and the picker consumes the taken slot.
-                viewModel.pickAnotherTime()
+                viewModel.showSlotTakenSheet = false
                 dismiss()
             }
         )
@@ -303,6 +333,32 @@ struct InviteeReviewConfirmView: View {
 }
 
 private extension InviteeReviewConfirmView {
+    var recovery: some View {
+        let check = viewModel.state == .checkOriginal
+        let bookings = check && viewModel.attempt.signedIn && !viewModel.otherRecipient
+        let changed = viewModel.state == .invitationChanged ? "The offered time changed" : "This provider is no longer available"
+        let original = bookings
+            ? "Check My bookings before trying again. We couldn’t verify this appointment."
+            : "Check the booking email before trying again. We couldn’t verify this appointment."
+        return ScrollView {
+            ConfirmBanner(
+                tone: .warning,
+                icon: .alertTriangle,
+                title: check ? "Check your original booking" : changed,
+                message: check ? original : "Review who’s available and choose a time again."
+            )
+            .padding(Spacing.s4)
+            .readableColumn()
+        }
+        .safeAreaInset(edge: .bottom) {
+            ConfirmFooter {
+                ConfirmPrimaryButton(label: bookings ? "My bookings" : "Back to available times", accent: viewModel.accent) {
+                    if bookings { viewModel.push(.customerMyBookings) } else { dismiss() }
+                }
+            }
+        }
+    }
+
     var reviewScroll: some View {
         ScrollView {
             // Where the screen holds two phone-wide columns: the booking on the left, what it costs and how it's paid
@@ -390,7 +446,7 @@ private extension InviteeReviewConfirmView {
     }
 
     var confirming: Bool {
-        viewModel.state == .confirming
+        viewModel.state == .confirming || viewModel.state.needsNewReview
     }
 
     /// A banner sits above the booking summary.
