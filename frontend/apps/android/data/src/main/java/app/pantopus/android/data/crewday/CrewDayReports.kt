@@ -48,7 +48,7 @@ data class CrewDaySentReport(
 
 /**
  * Taken before a read whose answer is to be kept on the phone: whose it was, since which sign-in, and after how many losses of
- * access. An answer that comes late says nothing about somebody else, and nothing about what was lost meanwhile.
+ * access. An answer that comes late says nothing about somebody else, and one asked before a loss is old as a whole.
  */
 data class CrewDayReadTicket(
     val account: String?,
@@ -124,6 +124,9 @@ class CrewDayReports
         private fun isAskers(asked: CrewDayReadTicket): Boolean =
             asked.account != null && asked.account == account() && asked.session == sessions.get()
 
+        /** Nothing was lost since it was asked either: else nothing of the answer is restored or written. */
+        private fun stillStands(asked: CrewDayReadTicket): Boolean = isAskers(asked) && asked.losses == losses.get()
+
         /** A day was just read: its homes as they are now take the place of what was kept for it. */
         suspend fun keepDay(
             dayId: String,
@@ -158,13 +161,17 @@ class CrewDayReports
         ) {
             load()
             val me = account() ?: return
-            if (!isAskers(asked)) return
+            if (!stillStands(asked)) return
             val named = list.stops.map { it.id }.toSet()
-            if (asked.losses == losses.get()) halts.theirsAgain(named + businessId)
+            halts.theirsAgain(named + businessId) { stillStands(asked) }
             val before = ahead.kept.value.filter { it.businessId == businessId }.map { it.homeId }
-            ahead.change(me, { isAskers(asked) }) { kept ->
+            var taken = false
+            // Asked again under the disk's lock: a loss may have come while this waited for it.
+            ahead.change(me, { stillStands(asked) }) { kept ->
+                taken = true
                 kept.after(list, businessId, Instant.now()).filterNot { halts.isLost(it.homeId, it.businessId) }
             }
+            if (!taken) return
             // Kept until now, or with a stop still to send, and neither named by the list nor beyond it: not this person's any more.
             val stopped = halts.kept.value.values.filter { it.businessId == businessId }.map { it.homeId }
             val after = ahead.kept.value.map { it.homeId }.toSet()
@@ -213,7 +220,7 @@ class CrewDayReports
             if (error.code !in GONE) return
             load()
             lost(ahead.kept.value.filter { it.dayId == dayId }.map { it.homeId }.toSet())
-            keepDay(dayId, emptyList(), beforeReading())
+            forgetMornings { it.dayId == dayId }
         }
 
         suspend fun homeRefused(
@@ -223,13 +230,16 @@ class CrewDayReports
             if (error.code !in GONE) return
             load()
             lost(setOf(homeId))
-            keepHome(homeId, null, beforeReading())
+            forgetMorning(homeId)
         }
 
         /** The server has a stop or a report from here: without signal nothing more is offered there until it is read again. */
-        private suspend fun forgetMorning(homeId: String) {
+        private suspend fun forgetMorning(homeId: String) = forgetMornings { it.homeId == homeId }
+
+        /** A removal holds however old the question was. */
+        private suspend fun forgetMornings(which: (CrewDayMorningHome) -> Boolean) {
             val me = account() ?: return
-            ahead.keep(me, emptyList(), { account() == me }) { it.homeId == homeId }
+            ahead.keep(me, emptyList(), { account() == me }, which)
         }
 
         private suspend fun keepMornings(
@@ -239,9 +249,9 @@ class CrewDayReports
         ) {
             load()
             val me = account() ?: return
-            if (!isAskers(asked)) return
-            if (asked.losses == losses.get()) halts.theirsAgain(homes.flatMap { listOf(it.homeId, it.businessId) }.toSet())
-            ahead.keep(me, homes.filterNot { halts.isLost(it.homeId, it.businessId) }, { isAskers(asked) }, replaced)
+            if (!stillStands(asked)) return
+            halts.theirsAgain(homes.flatMap { listOf(it.homeId, it.businessId) }.toSet()) { stillStands(asked) }
+            ahead.keep(me, homes.filterNot { halts.isLost(it.homeId, it.businessId) }, { stillStands(asked) }, replaced)
             lookAfterKept()
         }
 
@@ -728,8 +738,9 @@ class CrewDayReports
         }
 
         private suspend fun notTheirs(homeId: String) {
-            forgetMorning(homeId)
+            // The loss first: a late answer that is waiting for the disk then writes nothing after the removal.
             lost(setOf(homeId))
+            forgetMorning(homeId)
         }
 
         private suspend fun refuse(

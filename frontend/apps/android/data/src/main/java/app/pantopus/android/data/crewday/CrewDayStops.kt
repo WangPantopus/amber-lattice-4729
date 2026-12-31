@@ -189,10 +189,11 @@ class CrewDayStops
                 _kept.value.values.filter { it.manager != null && isLost(it.homeId, it.businessId) }.forEach { write(it) }
             }
 
-        /** A read asked since the loss says that they are this person's. */
-        internal fun theirsAgain(ids: Set<String>) {
-            lost -= ids
-        }
+        /** A read asked since the loss says that they are this person's. [allowed] is asked under the lock: another loss may have come. */
+        internal suspend fun theirsAgain(
+            ids: Set<String>,
+            allowed: () -> Boolean,
+        ) = disk.withLock { if (allowed()) lost -= ids }
 
         /** Refused for good: said on its card, without the number. Only of the stop that was sent, and as it stands now. */
         private suspend fun refused(
