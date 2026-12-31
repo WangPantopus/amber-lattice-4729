@@ -70,10 +70,9 @@ extension StorefrontCheckoutModel {
         takesSchedule && !isApart && problem?.over.isEmpty != false
     }
 
-    /// The time was chosen for a batch that isn't one any more, at a shop that takes no orders for later: only a yes makes it
-    /// an order for now.
+    /// A time was chosen, or came with a link, and the shop takes no orders for later (any more): only a yes makes it an order for now.
     var timeGone: Bool {
-        bag?.pickup?.forBatch == true && !takesSchedule && !isPaused && !isBringing
+        (bag?.pickup != nil || bag?.owesTime == true) && !takesSchedule && !isPaused && !isBringing
     }
 
     /// "Pickup Sat, Jan 2, 9:00 AM – 12:00 PM" under a batch's name: as the server has it by now, before that as the page had it.
@@ -117,7 +116,8 @@ extension StorefrontCheckoutModel {
         // The pickup time they chose stands while the bag is to be brought.
         guard !isBringing else { return }
         guard takesSchedule else {
-            if bag?.pickup != nil, !timeGone { bags.setPickup(nil, businessId: businessId) }
+            if wantedPickup != nil { bags.loseTime(businessId: businessId) }
+            wantedPickup = nil
             return
         }
         if let wanted = wantedPickup {
@@ -127,13 +127,14 @@ extension StorefrontCheckoutModel {
                 bags.setPickup(.init(found.slot, on: found.day), businessId: businessId)
             } else {
                 // The time they were sent here for can't be had: it never becomes "as soon as possible" unasked.
-                bags.setPickup(nil, businessId: businessId)
+                bags.loseTime(businessId: businessId)
                 isScheduling = true
                 if times.isRead { timeLost = "That pickup time is no longer available. Choose another time." }
                 return
             }
         }
-        isScheduling = bag?.pickup != nil || mustSchedule
+        isScheduling = bag?.pickup != nil || bag?.owesTime == true || mustSchedule
+        if bag?.owesTime == true, timeLost == nil { timeLost = "Choose your pickup time again." }
     }
 
     func readTimes() async {
@@ -164,7 +165,7 @@ extension StorefrontCheckoutModel {
     func loseTime(saying words: String, full: Bool) {
         // The server's list of times can be half a minute old: this one isn't offered again from it.
         if let start = bag?.pickup?.startAt { times.lose(start, full: full) }
-        bags.setPickup(nil, businessId: businessId)
+        bags.loseTime(businessId: businessId)
         isScheduling = takesSchedule
         problem = nil
         notice = words

@@ -154,24 +154,44 @@ public struct BusinessCatalogManagedItemDTO: Decodable, Sendable, Hashable, Iden
     public let batch: ItemBatchDTO?
     /// How it can be had: `pickup`, `local_delivery`.
     public let fulfillmentModes: [String]?
+    /// Its count is too old to go by; nil while it isn't, and from an older server.
+    public let oldCount: OldCount?
+    /// Counted by hand, and nobody has said when.
+    public let countUndated: Bool?
 
-    /// What an import kept beside the item.
+    public struct OldCount: Decodable, Sendable, Hashable {
+        /// The business can say itself that it is still right; a register's count is the register's.
+        public let byHand: Bool?
+
+        private enum CodingKeys: String, CodingKey {
+            case byHand = "by_hand"
+        }
+    }
+
+    /// What an import kept beside the item, and when it was counted.
     public struct Details: Decodable, Sendable, Hashable {
         /// Its sizes or colors couldn't be imported.
         public let choicesLeftOut: Bool?
+        /// When somebody typed its count, or said that it is still right.
+        public let countedAt: String?
 
         private enum CodingKeys: String, CodingKey {
             case choicesLeftOut = "choices_left_out"
+            case countedAt = "counted_at"
         }
 
         public init(from decoder: any Decoder) throws {
-            choicesLeftOut = (try? decoder.container(keyedBy: CodingKeys.self))?.lenient(Bool.self, forKey: .choicesLeftOut)
+            let read = try? decoder.container(keyedBy: CodingKeys.self)
+            choicesLeftOut = read?.lenient(Bool.self, forKey: .choicesLeftOut)
+            countedAt = read?.lenient(String.self, forKey: .countedAt)
         }
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, description, kind, status, currency, category, modifiers, details, batch
         case fulfillmentModes = "fulfillment_modes"
+        case oldCount = "old_count"
+        case countUndated = "count_undated"
         case soldAt = "available_at_location_ids"
         case imageUrl = "image_url"
         case imageFileId = "image_file_id"
@@ -269,12 +289,15 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
 
         public let isOrderable: Bool
         public let stock: Stock
+        /// The count the editor opened with, sent beside a changed one; nil where nobody counted.
+        public let seen: Int?
         /// Nil leaves both as they are.
         public let making: Making?
 
-        public init(isOrderable: Bool, stock: Stock, making: Making? = nil) {
+        public init(isOrderable: Bool, stock: Stock, seen: Int? = nil, making: Making? = nil) {
             self.isOrderable = isOrderable
             self.stock = stock
+            self.seen = seen
             self.making = making
         }
     }
@@ -343,6 +366,7 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
         case isOrderable = "is_orderable"
         case trackInventory = "track_inventory"
         case stockQuantity = "stock_quantity"
+        case seenQuantity = "seen_quantity"
         case prepMinutes = "prep_minutes"
         case modifiers
         case soldAt = "available_at_location_ids"
@@ -388,9 +412,11 @@ public struct BusinessCatalogItemRequest: Encodable, Sendable, Hashable {
             case .notCounted:
                 try container.encode(false, forKey: .trackInventory)
                 try container.encodeNil(forKey: .stockQuantity)
+                try container.encode(ordering.seen, forKey: .seenQuantity)
             case let .counted(count):
                 try container.encode(true, forKey: .trackInventory)
                 try container.encode(count, forKey: .stockQuantity)
+                try container.encode(ordering.seen, forKey: .seenQuantity)
             }
         }
     }

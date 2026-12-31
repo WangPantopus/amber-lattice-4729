@@ -66,10 +66,17 @@ struct GiftCardBuySheet: View {
     private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s5) {
-                Text("A gift card for \(model.businessName). It can be used only there.")
-                    .scaledFont(15)
-                    .foregroundStyle(Theme.Color.appText)
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: Spacing.s1) {
+                    Text("A gift card for \(model.businessName). \(model.offer.worksText ?? "It can be used only there.")")
+                        .scaledFont(15)
+                        .foregroundStyle(Theme.Color.appText)
+                    if let back = model.offer.backText {
+                        Text(back)
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
                 amounts
                 recipient
                 if let problem = model.problem {
@@ -88,8 +95,8 @@ struct GiftCardBuySheet: View {
     private var amounts: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             title("How much")
-            // At the accessibility text sizes a big screen gives an amount more room.
-            let narrowest: CGFloat = WideLayout.isBigScreen && typeSize.isAccessibilitySize ? 160 : 92
+            // At the accessibility text sizes an amount gets more room.
+            let narrowest: CGFloat = typeSize.isAccessibilitySize ? 160 : 92
             LazyVGrid(columns: [GridItem(.adaptive(minimum: narrowest), spacing: Spacing.s2)], spacing: Spacing.s2) {
                 ForEach(model.offer.presets, id: \.self) { preset in
                     chip(BusinessMoneyFormat.money(preset), on: !model.isCustom && model.cents == preset) { model.pick(preset) }
@@ -211,6 +218,10 @@ struct GiftCardBuySheet: View {
             Text(label)
                 .scaledFont(14, weight: .semibold)
                 .foregroundStyle(on ? Theme.Color.appTextInverse : Theme.Color.appText)
+                // "$100.00" is never broken: it gets smaller where even the wider column is too narrow.
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.horizontal, Spacing.s1)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Capsule().fill(on ? Theme.Color.businessSolid : Theme.Color.appSurface))
                 .overlay(Capsule().stroke(on ? Color.clear : Theme.Color.appBorder, lineWidth: 1))

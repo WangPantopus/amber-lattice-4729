@@ -130,7 +130,9 @@ export default async function PickupPage({ searchParams }: { searchParams: Promi
             : !data ? <Note alert>We couldn’t look right now. <a href={hrefOf(ask)} className={link}>Try again</a></Note>
                 : !data.items.length ? (
                   <Note>
-                    <p className="m-0">{q ? `No shop near ${data.area} has “${q}”` : `No shop near ${data.area} takes orders`} for pickup {day ? dayWords(day) : 'in the next 7 days'}.</p>
+                    {/* The search knows what can be ordered at this moment: a shop with no order for later is missing from it while closed, not without the thing. */}
+                    <p className="m-0">{q ? `No shop near ${data.area} is taking orders for “${q}” right now,` : `No shop near ${data.area} is taking orders right now`} for pickup {day ? dayWords(day) : 'in the next 7 days'}.</p>
+                    <p className="m-0 mt-2 text-app-text-secondary">A shop where you can’t schedule a pickup is listed only while it’s open, for pickup the same day.</p>
                     {nextDay && <p className="m-0 mt-2">The next day there is something: <Link href={hrefOf({ ...ask, day: nextDay })} prefetch={false} className={link} data-testid="pickup-next">{capital(nextDay)}</Link></p>}
                     {!nextDay && q && <p className="m-0 mt-2"><Link href={hrefOf({ ...ask, q: '' })} prefetch={false} className={link}>See everything there is</Link></p>}
                   </Note>

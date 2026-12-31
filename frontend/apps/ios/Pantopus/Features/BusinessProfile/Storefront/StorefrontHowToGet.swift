@@ -70,7 +70,7 @@ struct StorefrontHowToGet: View {
     }
 
     private var cancel: String {
-        commerce.acceptsAtOnce
+        commerce.acceptsAtOnce && !item.looksFirst
             ? "\(shop.name) accepts card orders right away, so you can't cancel after you pay."
             : "Cancel free until \(shop.name) accepts."
     }
