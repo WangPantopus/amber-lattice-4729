@@ -352,6 +352,9 @@ export const today = () => get<{ visits: CrewDayVisitCard[]; nearby: CrewDayNear
 export const dismiss = (dayId: string) => post<{ dismissed: boolean }>(`${base}/${id(dayId)}/dismiss`, {});
 /** What a home is asked for each kind of work. The same for everybody. */
 export const questions = () => get<{ services: { service: string; questions: CrewDayQuestion[] }[] }>(`${base}/questions`);
+/** What it usually costs here (D33): one of the two is there. Show its words as they come, and never work with the two numbers. An older server: 404. */
+export interface CrewDayUsualPrice { usual: { low_cents: number; high_cents: number; text: string; for_text: string; from_text: string; week: string } | null; pending: { title: string; text: string } | null }
+export const usualPrice = (data: { service: string; home_id: string; fit?: CrewDayFit }) => post<CrewDayUsualPrice>(`${base}/prices`, data);
 export const askForDay = (data: { service: string; business_id?: string; home_id?: string; months: string[]; note?: string; neighbors?: boolean; fit?: CrewDayFit }) => post<{ id: string }>(`${base}/requests`, data);
 const request = (requestId: string) => `${base}/requests/${id(requestId)}`;
 const offer = (offerId: string) => `${base}/offers/${id(offerId)}`;
