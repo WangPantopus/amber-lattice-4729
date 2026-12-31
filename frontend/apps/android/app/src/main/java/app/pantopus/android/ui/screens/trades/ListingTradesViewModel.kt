@@ -35,6 +35,8 @@ data class ListingTradesUi(
     val busyId: String? = null,
     /** A line to say once: what was done, or the server's refusal as it stands. */
     val said: String? = null,
+    /** [said] is a refusal, or that no answer came. */
+    val refused: Boolean = false,
     /** Goes up after every answer, so the item's own page is read again. */
     val revision: Int = 0,
 )
@@ -130,7 +132,7 @@ class ListingTradesViewModel
                 read()
                 // Told by the refusal's code, never by its words: the card then says why in the app's own.
                 val line = if (why != null) "This trade can’t be finished." else error?.message ?: said
-                _ui.update { it.copy(busyId = null, said = line, revision = it.revision + 1) }
+                _ui.update { it.copy(busyId = null, said = line, refused = error != null, revision = it.revision + 1) }
             }
         }
 

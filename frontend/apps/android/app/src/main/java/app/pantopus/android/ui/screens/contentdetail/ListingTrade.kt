@@ -214,7 +214,7 @@ internal fun rememberListingTrade(
     LaunchedEffect(ui.revision) { if (ui.revision > 0) item.readAgain() }
     LaunchedEffect(ui.said) {
         ui.said?.let {
-            say(it, ToastKind.Info)
+            say(it, if (ui.refused) ToastKind.Error else ToastKind.Info)
             trades.saidShown()
         }
     }

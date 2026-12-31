@@ -46,6 +46,8 @@ import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.screens.contentdetail.GigDetailViewModel.Projection.initialsFromName
 import app.pantopus.android.ui.screens.deals.DealFace
 import app.pantopus.android.ui.screens.listing_offers.ListingOffersViewModel
@@ -78,8 +80,18 @@ fun TradeOfferScreen(
     var question by remember { mutableStateOf<TradeQuestion?>(null) }
     LaunchedEffect(listingId) { viewModel.load(listingId) }
     val trade = ui.trades.firstOrNull { it.id == tradeId }
-    // Answered: the page this came from shows what became of it.
-    LaunchedEffect(ui.revision) { if (ui.revision > 0 && ui.said != null) routes.onBack() }
+    val toasts = remember { ToastController() }
+    LaunchedEffect(ui.said) {
+        val said = ui.said ?: return@LaunchedEffect
+        if (ui.refused) {
+            // Nothing was done: the page stays, says why, and shows the trade as it was read again.
+            toasts.error(said)
+            viewModel.saidShown()
+        } else {
+            // Answered: the page this came from shows what became of it.
+            routes.onBack()
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).statusBarsPadding().testTag("trade.whole")) {
         Box(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.Center) {
@@ -92,18 +104,21 @@ fun TradeOfferScreen(
                 modifier = Modifier.semantics { heading() },
             )
         }
-        Column(
-            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Spacing.s5),
-            verticalArrangement = Arrangement.spacedBy(Spacing.s4),
-        ) {
-            when {
-                trade != null -> OfferBody(trade, routes)
-                !ui.loaded -> repeat(LOADING_ROWS) { Shimmer(width = 340.dp, height = 96.dp, cornerRadius = 16.dp) }
-                else -> {
-                    Text("We couldn’t load this trade.", fontSize = 16.sp, color = PantopusColors.appText)
-                    CareButton("Try again", { viewModel.load(listingId) }, Modifier.fillMaxWidth(), kind = CareButtonKind.Outlined)
+        Box(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Spacing.s5),
+                verticalArrangement = Arrangement.spacedBy(Spacing.s4),
+            ) {
+                when {
+                    trade != null -> OfferBody(trade, routes)
+                    !ui.loaded -> repeat(LOADING_ROWS) { Shimmer(width = 340.dp, height = 96.dp, cornerRadius = 16.dp) }
+                    else -> {
+                        Text("We couldn’t load this trade.", fontSize = 16.sp, color = PantopusColors.appText)
+                        CareButton("Try again", { viewModel.load(listingId) }, Modifier.fillMaxWidth(), kind = CareButtonKind.Outlined)
+                    }
                 }
             }
+            ToastHost(controller = toasts)
         }
         if (trade != null && trade.status == TradeStatus.PROPOSED) {
             Answers(trade, busy = ui.busyId == trade.id, onAsk = { question = TradeQuestion.Decline(trade) }, viewModel = viewModel)
@@ -144,16 +159,31 @@ private fun OfferBody(
         )
     }
     if (trade.status == TradeStatus.PROPOSED) {
-        CareButton(
-            "Ask ${trade.first} a question",
-            { routes.onMessage(trade) },
-            Modifier.fillMaxWidth().testTag("trade.ask"),
-            kind = CareButtonKind.Outlined,
-            icon = PantopusIcon.Send,
-        )
+        if (trade.otherPerson != null) {
+            CareButton(
+                "Ask ${trade.first} a question",
+                { routes.onMessage(trade) },
+                Modifier.fillMaxWidth().testTag("trade.ask"),
+                kind = CareButtonKind.Outlined,
+                icon = PantopusIcon.Send,
+            )
+        }
         if (trade.may("accept")) IfYouAccept() else CannotAccept(trade)
+    } else {
+        TradeNote(PantopusIcon.Info, trade.whatBecame())
     }
 }
+
+/** An offer that was answered or ended meanwhile, in the website's words. */
+private fun TradeDto.whatBecame(): String =
+    when {
+        status == TradeStatus.ACCEPTED -> "You two have a trade. Everything here is off sale and kept."
+        status == TradeStatus.DECLINED -> "This trade was declined."
+        status == TradeStatus.COMPLETED -> "This trade is finished."
+        ended == "taken_back" -> "$first took this offer back."
+        ended == "no_answer" -> "This offer ended after 7 days without an answer."
+        else -> "This trade was called off."
+    }
 
 /** Who offers it: their face and name, and the way to their profile. */
 @Composable
