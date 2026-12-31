@@ -21,8 +21,9 @@ final class CrewDayCardFlow {
     private(set) var lastError: (any Error)?
     /// The bank said yes on its own page. A payment that still isn't through then is no refusal.
     private(set) var bankSaidYes = false
-    /// Around the bank's own page: what has to be done before it opens, and how the visit is asked for after it.
-    typealias Bank = @MainActor (_ open: @MainActor () async -> Void) async throws -> CrewDayVisitAnswer
+    /// Around the bank's own page: what has to be done before it opens, and how the visit is asked for after it. `visit` is the
+    /// one it opens for.
+    typealias Bank = @MainActor (_ visit: CrewDayVisitDTO, _ open: @MainActor () async -> Void) async throws -> CrewDayVisitAnswer
     /// Saved by an earlier press: another press only sends it again.
     private var saved: String?
     private let sheet = StripePaymentSheetPresenter()
@@ -75,7 +76,7 @@ final class CrewDayCardFlow {
     func finish(_ answer: CrewDayVisitAnswer, visitId: String, bank: Bank? = nil) async throws -> CrewDayVisitDTO {
         bankSaidYes = false
         guard let approve = answer.approve, !approve.clientSecret.isEmpty else { return answer.booking }
-        return try await approved(approve, visitId: visitId, bank: bank)
+        return try await approved(approve, of: answer.booking, visitId: visitId, bank: bank)
     }
 
     func forget() {
@@ -112,7 +113,12 @@ final class CrewDayCardFlow {
     }
 
     /// The bank's own step, then the visit as Stripe leaves it: approved, or with a card that needs attention.
-    private func approved(_ approve: CrewDayApproveDTO, visitId: String, bank: Bank?) async throws -> CrewDayVisitDTO {
+    private func approved(
+        _ approve: CrewDayApproveDTO,
+        of visit: CrewDayVisitDTO,
+        visitId: String,
+        bank: Bank?
+    ) async throws -> CrewDayVisitDTO {
         let open: @MainActor () async -> Void = {
             let outcome = await self.sheet.approve(
                 clientSecret: approve.clientSecret,
@@ -122,7 +128,7 @@ final class CrewDayCardFlow {
             if case let .failed(message) = outcome { self.problem = message }
             if case .completed = outcome { self.bankSaidYes = true }
         }
-        if let bank { return try await bank(open).booking }
+        if let bank { return try await bank(visit, open).booking }
         await open()
         let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.cardCheck(visit: visitId))
         return answer.booking
