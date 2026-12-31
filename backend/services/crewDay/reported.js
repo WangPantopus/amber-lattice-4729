@@ -9,7 +9,7 @@ const rules = require('./rules');
 
 /** What the crew has to do about it, or null: it is somebody else's turn, or there is nothing to answer. */
 function turnOf(b, day) {
-  const turn = require('./caseFile').next(b, day, 'crew');
+  const turn = require('./caseFile').facts(b, day, 'crew').next;
   return turn?.who === 'you' ? turn : null;
 }
 /** The home on the crew's list. `state` as in ./words.js, crewHome. */
@@ -30,7 +30,10 @@ function onDay(state, day, rows) {
   const theirs = rows.filter((b) => b.problem_status === 'open' && ['done', 'paid'].includes(b.status) && require('./words').crewHome(b, day).finished);
   if (!theirs.length) return state;
   const first = theirs.map((b) => b.problem_due_at).filter((at) => at && Date.parse(at) > Date.now()).sort()[0];
-  return { ...state, tone: 'warn', body: `${theirs.length === 1 ? '1 home' : `${theirs.length} homes`} reported a problem. ${first ? `Answer by ${rules.formatDeadline(first, day.timezone)}.` : 'The time to answer is over. You can still answer.'} ${state.body}` };
+  return { ...state, reported: true, tone: 'warn', body: `${theirs.length === 1 ? '1 home' : `${theirs.length} homes`} reported a problem. ${first ? `Answer by ${rules.formatDeadline(first, day.timezone)}.` : 'The time to answer is over. You can still answer.'} ${state.body}` };
 }
 
-module.exports = { home, asFinished, onDay };
+/** Whether a day on the crew's board waits for an answer to a report. A day that is over does so too, up to two weeks after the charge. */
+const waits = (card) => card.state.reported === true;
+
+module.exports = { home, asFinished, onDay, waits };
