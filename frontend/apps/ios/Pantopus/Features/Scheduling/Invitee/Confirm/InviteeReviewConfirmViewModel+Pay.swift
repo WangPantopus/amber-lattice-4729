@@ -48,6 +48,7 @@ extension InviteeReviewConfirmViewModel {
         case let .closed(message):
             unpaidToken = nil
             show(title: "That time was let go", message: message)
+            state = .timeReleased
         case let .refused(message), let .tryAgain(message):
             show(title: "Not paid yet", message: message)
         case .settling:
@@ -59,6 +60,8 @@ extension InviteeReviewConfirmViewModel {
     func finish(manageToken: String) {
         guard attempt.current else { return }
         unpaidToken = nil
+        // The stack replaces the form with the receipt. A returning intake must not dismiss that receipt.
+        attempt.returning = nil
         InviteeBookingDraftStore.shared.clear(slug: slug, eventTypeSlug: eventTypeSlug, start: draftStart)
         // Ready before D3 is pushed: its Done pops back onto this screen, which would otherwise stay in its shimmer.
         state = .ready
@@ -66,6 +69,8 @@ extension InviteeReviewConfirmViewModel {
     }
 
     private func show(title: String, message: String) {
+        // A booking already exists. Back must skip its old intake, which would start another booking.
+        returnToPicker(.refresh)
         state = .ready
         inlineBanner = InlineBanner(tone: .warning, icon: .clock, title: title, message: message)
     }

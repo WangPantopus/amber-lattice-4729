@@ -75,6 +75,11 @@ data class CrewDayPilotDto(
     @Json(name = "next_route") val nextRoute: CrewDayNextRouteDto? = null,
 )
 
+@JsonClass(generateAdapter = true)
+data class CrewDayPlacesDto(
+    val text: String = "",
+)
+
 /** Only what isn't null is asked for. Not [open]: such a day can be saved, and not opened yet. */
 @JsonClass(generateAdapter = true)
 data class CrewDayNextRouteDto(
@@ -84,6 +89,13 @@ data class CrewDayNextRouteDto(
     val commitment: String? = null,
     val capacity: Int? = null,
     @Json(name = "min_homes") val minHomes: Int? = null,
+)
+
+/** By how a day goes ahead: whoever books, or only with enough homes. */
+@JsonClass(generateAdapter = true)
+data class CrewDayHoldTextsDto(
+    val guaranteed: String? = null,
+    val conditional: String? = null,
 )
 
 /** `GET /api/crew-days/business/:id`. */
@@ -99,6 +111,8 @@ data class CrewDayListDto(
     val requests: List<CrewDayRequestDto> = emptyList(),
     /** With no street waiting: how one gets here. */
     @Json(name = "requests_note") val requestsNote: String? = null,
+    /** For the form, when the homes' cards are held; null from an older server, and for who may not set up a day. */
+    @Json(name = "hold_texts") val holdTexts: CrewDayHoldTextsDto? = null,
     @Json(name = "usual_prices") val usualPrices: List<CrewDayUsualPriceDto> = emptyList(),
     val services: List<CrewDayServiceDto> = emptyList(),
     val limits: CrewDayLimitsDto = CrewDayLimitsDto(),
@@ -576,6 +590,8 @@ data class CrewDayDetailDto(
     val rain: CrewDayDatesDto? = null,
     @Json(name = "rain_date") val rainDate: CrewDayRainDateDto? = null,
     @Json(name = "rain_check") val rainCheck: CrewDayRainCheckDto? = null,
+    /** Another job took places of this day away. Null: every place the crew set still fits. */
+    val places: CrewDayPlacesDto? = null,
     /** Null from a server without the pilot's limits. */
     val pilot: CrewDayPilotDto? = null,
     /** Null from a server where nobody can join at the truck. */

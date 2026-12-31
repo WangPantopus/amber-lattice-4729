@@ -146,6 +146,9 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     public let pickupTimezone: String?
     /// What came off is a punch card's reward, not a coupon.
     public let usedReward: Bool
+    /// It ended without a pickup: what became of the card, the gift card and the reward that paid for it, as it stands now, in the
+    /// words of its notice. Nil otherwise, and from an older server.
+    public let endedText: String?
     /// What a gift card paid of it; nil on an order without one.
     public let giftCard: OrderGiftCardDTO?
     /// What the buyer's own card pays, beside the gift card; nil from an older server, where that is the total.
@@ -171,6 +174,7 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         case scheduledPickupText = "scheduled_pickup_text"
         case pickupTimezone = "pickup_timezone"
         case usedReward = "loyalty_reward_applied"
+        case endedText = "ended_text"
         case giftCard = "gift_card"
         case amountDueCents = "amount_due_cents"
         case amountDueText = "amount_due_text"
@@ -241,6 +245,7 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         scheduledPickupText = c.lenient(String.self, forKey: .scheduledPickupText)
         pickupTimezone = c.lenient(String.self, forKey: .pickupTimezone)
         usedReward = c.lenient(Bool.self, forKey: .usedReward) ?? false
+        endedText = c.lenient(String.self, forKey: .endedText)
         giftCard = c.lenient(OrderGiftCardDTO.self, forKey: .giftCard)
         amountDueCents = c.lenient(Int.self, forKey: .amountDueCents)
         amountDueText = c.lenient(String.self, forKey: .amountDueText)
