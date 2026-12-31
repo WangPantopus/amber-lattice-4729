@@ -267,7 +267,7 @@ function crewProblem(b, day, state, line, canEdit) {
   if (visit?.status === 'reported' || offer?.status === 'open') return state('reported', 'Waiting for their answer', 'info', line);
   if (b.proposal?.case?.stopped) return state('needs_reply', 'Stopped', 'warn', `${canEdit ? 'Offer a price for what was done.' : 'Your manager offers a price for what was done.'} ${line}`);
   if (rules.lateReport(b)) return state('reported', 'Late report', 'warn', 'Pantopus looks at it before anyone is charged.');
-  return state('reported', 'Problem reported', 'warn', line);
+  return require('./reported').home(b, day, state, line);
 }
 
 /** Stopped work, for its crew: what comes next for whoever reads it. Only those who set prices offer one. */
@@ -432,7 +432,7 @@ function cardChange(b) {
 function crewDay(day, rows, { onRoute = false } = {}) {
   const committed = rows.filter((b) => rules.COMMITTED.includes(b.status)).length;
   const at = (iso) => rules.formatDeadline(iso, day.timezone);
-  const state = (key, label, tone, title, body) => ({ key, label, tone, title, body });
+  const state = (key, label, tone, title, body) => require('./reported').onDay({ key, label, tone, title, body }, day, rows);
   if (day.status === 'draft') return state('draft', 'Draft', 'neutral', 'Not open yet', 'Check the offer, then open it for booking.');
   if (day.status === 'awaiting_crew') return state('awaiting_crew', 'Needs your OK', 'warn', 'Pantopus set this up for you', 'Check the date, homes, scope, price and fee. Nobody can open the link until you approve it.');
   if (day.status === 'pending_review') return state('pending_review', 'With Pantopus', 'info', 'Waiting for Pantopus', 'We check a crew\'s first days until its documents are verified. We\'ll tell you within a business day.');

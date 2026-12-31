@@ -303,7 +303,7 @@ async function markDone(bookingId, userId, body = {}) {
   // Nobody tapped Start: when the work began stays unknown. The report's own time is never written down for it.
   const updated = await bookings.transition(booking, ON_ROUTE, { status: 'done', done_at: doneAt.toISO(), done_by: userId, missed_at: null,
     ...(late ? require('./cases').lateCase(booking, day) : {}),
-    done_note: summary, photo_paths: paths, // The household's 24 hours start once it was told (./review.js). A late report has its own rule.
+    done_note: require('./extras').inReport(booking, summary), photo_paths: paths, // The household's 24 hours start once it was told (./review.js). A late report has its own rule.
     charge_due_at: late ? doneAt.plus({ hours: rules.CHARGE_DELAY_HOURS }).toISO() : null, access_note: null, cant_get_in_at: null },
   (q) => notStopped(q).eq('price_cents', booking.price_cents));
   await startDay(day);
