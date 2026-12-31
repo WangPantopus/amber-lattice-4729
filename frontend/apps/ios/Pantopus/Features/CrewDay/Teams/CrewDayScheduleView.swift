@@ -13,13 +13,21 @@ struct CrewDayScheduleView: View {
     let open: CrewDayOpen
     @State private var phase = CrewDayPhase<CrewDayScheduleDTO>.loading
     @State private var start = CrewDayClock.fromToday(0)
+    @Environment(\.dynamicTypeSize) private var typeSize
     private static let days = 7
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
             ContentDetailTopBar(title: "Team schedule", onBack: onBack, action: nil, scalesType: true)
             if let now = phase.value {
-                CrewDayColumns(onRefresh: load) { sections(now) }
+                // Over both columns where there are two teams or more, or the week reads as the left team's own. At the
+                // largest text sizes it scrolls with the page, so it doesn't take the screen.
+                let isOver = now.teams.count > 1 && !typeSize.isAccessibilitySize
+                if isOver { week.wideColumnsMargins().padding(.top, Spacing.s4) }
+                CrewDayColumns(onRefresh: load) {
+                    if !isOver { week.crewDaySection(.leading, 0) }
+                    sections(now)
+                }
             } else {
                 CrewDayPhaseNote(phase: phase, gone: "The schedule isn't available here") { await load() }
             }
@@ -47,7 +55,6 @@ struct CrewDayScheduleView: View {
 
     @ViewBuilder
     private func sections(_ now: CrewDayScheduleDTO) -> some View {
-        week.crewDaySection(.leading, 0)
         ForEach(Array(now.teams.enumerated()), id: \.element.id) { index, team in
             panel(team.name, team.spans).crewDaySection(index.isMultiple(of: 2) ? .leading : .trailing, index + 1)
         }

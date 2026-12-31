@@ -30,17 +30,21 @@ struct CrewDayTeamWorkFields: View {
     private func until(_ service: CrewDayTeamsDTO.Service) -> some View {
         let key = service.key
         let ends = draft.ending.contains(key)
-        CrewDayChoice(title: "No end date for \(service.label.lowercased())", isBox: true, isOn: !ends) {
-            if ends { draft.ending.remove(key) } else { draft.ending.insert(key) }
+        // Indented under its work, so it doesn't read as another kind of work.
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            CrewDayChoice(title: "No end date for \(service.label.lowercased())", isBox: true, isOn: !ends) {
+                if ends { draft.ending.remove(key) } else { draft.ending.insert(key) }
+            }
+            if ends {
+                CrewDayDateBox(
+                    label: "Last date",
+                    date: Binding(get: { draft.lasts[key] }, set: { draft.lasts[key] = $0 }),
+                    range: CrewDayClock.fromToday(0)...CrewDayClock.fromToday(1825),
+                    identifier: "crewDay.team.until.\(key)"
+                )
+            }
         }
-        if ends {
-            CrewDayDateBox(
-                label: "Last date",
-                date: Binding(get: { draft.lasts[key] }, set: { draft.lasts[key] = $0 }),
-                range: CrewDayClock.fromToday(0)...CrewDayClock.fromToday(1825),
-                identifier: "crewDay.team.until.\(key)"
-            )
-        }
+        .padding(.leading, Spacing.s5)
     }
 }
 
@@ -155,7 +159,16 @@ struct CrewDayTeamAreaFields: View {
     /// The usual distances, and the saved one where it is another.
     private var radiusChoices: [(value: Int, words: String)] {
         let all = Self.radii.contains(draft.radius) ? Self.radii : (Self.radii + [draft.radius]).sorted()
-        return all.map { (value: $0, words: $0.isMultiple(of: 1000) ? "\($0 / 1000) km" : "\($0) meters") }
+        return all.map { (value: $0, words: Self.words(meters: $0)) }
+    }
+
+    /// "5 km, about 3 miles", as the street distances name both.
+    private static func words(meters: Int) -> String {
+        let metric = meters.isMultiple(of: 1000) ? "\(meters / 1000) km" : "\(meters) meters"
+        let miles = Double(meters) / 1609.344
+        let rounded = miles < 3 ? (miles * 10).rounded() / 10 : miles.rounded()
+        let number = rounded.formatted(.number.precision(.fractionLength(0...1)).locale(Locale(identifier: "en_US")))
+        return "\(metric), about \(number) \(rounded == 1 ? "mile" : "miles")"
     }
 }
 

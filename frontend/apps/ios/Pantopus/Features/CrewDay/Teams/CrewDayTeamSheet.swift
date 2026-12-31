@@ -68,11 +68,22 @@ struct CrewDayTeamSheet: View {
         await model.write("team", endpoint, done: "Saved.")
     }
 
+    /// "Also on South team": ticking a person or a thing shares it between the teams; it doesn't move it.
+    private func alsoOn(_ has: (CrewDayTeamsDTO.Team) -> Bool) -> String? {
+        let names = page.teams.filter { $0.id != team?.id && has($0) }.map(\.name)
+        return names.isEmpty ? nil : "Also on \(names.formatted(.list(type: .and)))"
+    }
+
     private var peoplePicker: some View {
         CrewDayField(label: "Who is on it", isGroup: true) {
             VStack(spacing: Spacing.s2) {
                 ForEach(everybody) { person in
-                    CrewDayChoice(title: person.name, isBox: true, isOn: draft.people.contains(person.id)) {
+                    CrewDayChoice(
+                        title: person.name,
+                        detail: alsoOn { $0.people.contains { $0.id == person.id } },
+                        isBox: true,
+                        isOn: draft.people.contains(person.id)
+                    ) {
                         if draft.people.contains(person.id) { draft.people.remove(person.id) } else { draft.people.insert(person.id) }
                     }
                 }
@@ -84,7 +95,12 @@ struct CrewDayTeamSheet: View {
         CrewDayField(label: "Its vehicles and equipment", isGroup: true) {
             VStack(spacing: Spacing.s2) {
                 ForEach(page.equipment) { one in
-                    CrewDayChoice(title: one.name, isBox: true, isOn: draft.equipment.contains(one.id)) {
+                    CrewDayChoice(
+                        title: one.name,
+                        detail: alsoOn { $0.equipmentIds.contains(one.id) },
+                        isBox: true,
+                        isOn: draft.equipment.contains(one.id)
+                    ) {
                         if draft.equipment.contains(one.id) { draft.equipment.remove(one.id) } else { draft.equipment.insert(one.id) }
                     }
                 }

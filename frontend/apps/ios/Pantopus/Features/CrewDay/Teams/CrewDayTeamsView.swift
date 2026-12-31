@@ -87,7 +87,7 @@ struct CrewDayTeamsView: View {
             let has = page.equipment.filter { team.equipmentIds.contains($0.id) }.map(\.name)
             if !has.isEmpty { CrewDayQuietLine(icon: .truck, text: has.joined(separator: ", ")) }
             ForEach(team.needs, id: \.self) { CrewDayQuietLine(icon: .alertCircle, text: $0) }
-            if let far = team.far, !far.text.isEmpty { CrewDayWords(text: far.text, isQuiet: true) }
+            if let far = team.far, far.allowed, !far.text.isEmpty { CrewDayWords(text: far.text, isQuiet: true) }
             if team.coming > 0 {
                 CrewDayWords(text: "\(team.coming) open \(team.coming == 1 ? "day" : "days") ahead", isQuiet: true)
             }

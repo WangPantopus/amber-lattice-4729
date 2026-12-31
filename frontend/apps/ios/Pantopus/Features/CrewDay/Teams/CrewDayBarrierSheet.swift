@@ -60,7 +60,7 @@ struct CrewDayBarrierSheet: View {
         ) {
             CrewDayTextBox(label: "Name", text: $name, placeholder: "Washougal River", limit: 60, identifier: "crewDay.barrier.name")
             CrewDayTextBox(
-                label: "Minutes the way around takes",
+                label: "How many minutes longer the way around takes",
                 text: $minutes,
                 limit: 3,
                 keyboard: .numberPad,
@@ -85,8 +85,20 @@ struct CrewDayBarrierSheet: View {
     }
 
     private var map: some View {
-        CrewDayField(label: "Its line", hint: "Tap the map along it, from one end to the other.", isGroup: true) {
+        CrewDayField(label: "Its line", isGroup: true) {
             VStack(alignment: .leading, spacing: Spacing.s2) {
+                CrewDayWords(text: "Tap the map along it, from one end to the other.", isQuiet: true)
+                CrewDayBeside {
+                    CrewDayQuietButton(title: "Undo last point", fills: false) {
+                        guard !points.isEmpty else { return }
+                        points.removeLast()
+                        changed = true
+                    }
+                    CrewDayQuietButton(title: "Start over", fills: false) {
+                        points = []
+                        changed = true
+                    }
+                }
                 MapReader { proxy in
                     Map(position: $camera) {
                         if points.count > 1 { MapPolyline(coordinates: points).stroke(Theme.Color.error, lineWidth: 4) }
@@ -106,17 +118,6 @@ struct CrewDayBarrierSheet: View {
                 .frame(height: 300)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .accessibilityIdentifier("crewDay.barrier.map")
-                CrewDayBeside {
-                    CrewDayQuietButton(title: "Undo last point", fills: false) {
-                        guard !points.isEmpty else { return }
-                        points.removeLast()
-                        changed = true
-                    }
-                    CrewDayQuietButton(title: "Start over", fills: false) {
-                        points = []
-                        changed = true
-                    }
-                }
             }
         }
     }
