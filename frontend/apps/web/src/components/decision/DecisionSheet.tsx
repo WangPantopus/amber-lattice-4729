@@ -17,7 +17,7 @@ const JUST_OPENED_MS = 500;
  * is little height. (WithDecision is the one that goes beside its page.) What is in it can change in place, from loading to
  * the question to what happened: the keyboard goes to the new title, and a double click never answers what came after.
  */
-export default function DecisionSheet({ opened, onClose }: { opened: Opened; onClose: () => void }) {
+export default function DecisionSheet({ opened, onClose, className }: { opened: Opened; onClose: () => void; /** A wider sheet, for what stands in two columns. */ className?: string }) {
   const short = useShortWindow();
   const id = useId();
   const key = opened ? `${opened.kind}:${opened.kind === 'other' ? opened.name : opened.view.title}` : null;
@@ -46,7 +46,7 @@ export default function DecisionSheet({ opened, onClose }: { opened: Opened; onC
     onKeyDownCapture: (event: KeyboardEvent) => settling.onKeyDownCapture(event),
   };
   return (
-    <BottomSheet open={!!opened} onClose={close} labelledBy={id} fill={short} tall>
+    <BottomSheet open={!!opened} onClose={close} labelledBy={id} fill={short} tall className={className}>
       <div {...guard}>
         <div className={short ? 'flex' : 'pointer-events-none relative z-10 -mb-9 max-[260px]:mb-0 -mr-1 -mt-3 flex [&>*]:pointer-events-auto'}>
           <button type="button" aria-label="Close" onClick={onClose} className={`ml-auto flex h-11 w-11 items-center justify-center rounded-full text-app-text-secondary hover:bg-app-hover ${FOCUS}`}><X aria-hidden className="h-5 w-5" /></button>

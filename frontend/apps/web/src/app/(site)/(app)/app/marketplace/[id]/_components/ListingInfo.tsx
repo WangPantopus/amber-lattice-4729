@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { formatTimeAgo } from '@pantopus/ui-utils';
 import {
   CONDITION_LABELS,
@@ -22,9 +22,11 @@ interface ListingInfoProps {
   listing: ListingDetail;
   /** How the sale stands, in the server's own words, or 'above' when a card over the listing says it. Then the page has none of its own beside it ("Pending pickup" of something nobody paid for). */
   stands?: deals.Badge | 'above' | null;
+  /** Stands between the title and the description: the reader's trade about it. */
+  children?: ReactNode;
 }
 
-export default function ListingInfo({ listing, stands }: ListingInfoProps) {
+export default function ListingInfo({ listing, stands, children }: ListingInfoProps) {
   const [descExpanded, setDescExpanded] = useState(false);
 
   const description = listing.description || '';
@@ -108,11 +110,21 @@ export default function ListingInfo({ listing, stands }: ListingInfoProps) {
               {CATEGORY_LABELS[listing.category] || listing.category.replace(/_/g, ' ')}
             </span>
           )}
+          {listing.open_to_trades && !listing.is_wanted && (
+            <span className="flex items-center gap-1 px-2.5 py-1 bg-primary-50 text-primary-700 text-sm rounded-full font-medium" data-testid="listing.openToTrades">
+              Open to trades
+            </span>
+          )}
           <span className="flex items-center gap-1 px-2.5 py-1 bg-app-surface-sunken text-app-text-secondary text-sm rounded-full">
             Posted {formatTimeAgo(listing.created_at)}
           </span>
         </div>
 
+        {listing.open_to_trades && !listing.is_wanted && listing.trade_preferences ? (
+          <p className="mb-4 break-words text-sm text-app-text-secondary" data-testid="listing.wouldLike">
+            <span className="font-semibold text-app-text">{listing.creator?.displayName ? `${listing.creator.displayName.split(' ')[0]} would like:` : 'Would like:'}</span> {listing.trade_preferences}
+          </p>
+        ) : null}
         {/* Context tags */}
         {listing.context_tags && listing.context_tags.length > 0 && (
           <div className="flex flex-wrap gap-1.5 mb-4">
@@ -145,6 +157,7 @@ export default function ListingInfo({ listing, stands }: ListingInfoProps) {
         )}
       </div>
 
+      {children}
       {/* Description */}
       {description && (
         <div className="bg-app-surface rounded-xl border border-app-border p-6 mb-6">

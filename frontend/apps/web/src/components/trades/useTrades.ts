@@ -1,0 +1,60 @@
+'use client';
+
+// The trades about one item, and what a person can do with one. A button is drawn only when the server says so (`can`).
+
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { listings } from '@pantopus/api';
+import { confirmStore } from '@/components/ui/confirm-store';
+import { toast } from '@/components/ui/toast-store';
+import { everythingIn, firstOf, listed, titleOf } from './words';
+
+export const TRADES_KEY = ['listingTrades'] as const;
+
+export function useListingTrades(listingId: string, on = true) {
+  return useQuery({
+    queryKey: [...TRADES_KEY, listingId],
+    queryFn: async () => (await listings.getListingTrades(listingId)).trades ?? [],
+    enabled: on && !!listingId,
+    staleTime: 0,
+  });
+}
+
+export function useTradeActions(onChanged?: () => void) {
+  const client = useQueryClient();
+  const [busy, setBusy] = useState<string | null>(null);
+  // After any answer the trades are read again: a refusal means that something changed.
+  const run = async (trade: listings.ListingTrade, call: () => Promise<unknown>, said?: string) => {
+    setBusy(trade.id);
+    try {
+      await call();
+      if (said) toast.success(said);
+    } catch (error) {
+      toast.error((error as Error)?.message || 'That didn’t go through. Try again.');
+    } finally {
+      await client.invalidateQueries({ queryKey: TRADES_KEY });
+      setBusy(null);
+      onChanged?.();
+    }
+  };
+  return {
+    busy,
+    accept: (trade: listings.ListingTrade) => run(trade, () => listings.respondToTrade(trade.id, 'accept')),
+    decline: async (trade: listings.ListingTrade) => {
+      const first = firstOf(trade);
+      if (!(await confirmStore.open({ title: `Decline ${first}’s trade?`, description: `A declined offer can’t be reopened. ${first} is told, and can make a new one.`, confirmLabel: 'Decline', cancelLabel: 'Keep offer', variant: 'destructive' }))) return;
+      await run(trade, () => listings.respondToTrade(trade.id, 'decline'));
+    },
+    takeBack: async (trade: listings.ListingTrade) => {
+      if (!(await confirmStore.open({ title: 'Take your offer back?', description: `${firstOf(trade)} can’t accept it any more, and nobody gets a message about it. You can make a new one while ${titleOf(trade.target_listing)} is on sale.`, confirmLabel: 'Take it back', cancelLabel: 'Keep the offer', variant: 'destructive' }))) return;
+      await run(trade, () => listings.cancelTrade(trade.id));
+    },
+    callOff: async (trade: listings.ListingTrade) => {
+      const first = firstOf(trade);
+      const who = trade.side === 'proposer' ? 'You' : first;
+      const said = trade.swap?.said_by_me ? ' You said you’d swapped.' : trade.swap?.said_by_them ? ` ${first} said you’d swapped.` : '';
+      if (!(await confirmStore.open({ title: 'Call off the trade?', description: `${listed(everythingIn(trade).map(titleOf))} go back on sale right away. ${first} is told that you called it off.${said} You can’t bring this trade back. ${who} can make a new offer.`, confirmLabel: 'Call it off', cancelLabel: 'Keep the trade', variant: 'destructive' }))) return;
+      await run(trade, () => listings.cancelTrade(trade.id), 'Called off. It’s on sale again.');
+    },
+  };
+}

@@ -17,7 +17,6 @@ import QASection from './_components/QASection';
 import SimilarListings from './_components/SimilarListings';
 import MessageSellerModal from './_components/MessageSellerModal';
 import OfferModal from './_components/OfferModal';
-import TradeModal from './_components/TradeModal';
 import ReviewModal from './_components/ReviewModal';
 import AskCard from '@/components/deals/items/AskCard';
 import { FactsCard, HandoffCard } from '@/components/deals/items/ItemParts';
@@ -36,8 +35,13 @@ import { InfoCard } from '@/components/deals/parts';
 import HeldItem from '@/components/deals/items/HeldItem';
 import ChangeAudience from '@/components/deals/private/ChangeAudience';
 import { webPathForAppLink } from '@/lib/appLinks';
+import { QUIET_BUTTON } from '@/components/takenCareOf/parts';
 import { launchFeatures } from '@/lib/featureFlags';
 import { toast } from '@/components/ui/toast-store';
+import TradeCard from '@/components/trades/TradeCard';
+import TradeForm, { TradeSheet, WaySwitch } from '@/components/trades/TradeForm';
+import { rowsOf } from '@/components/trades/TradeWhole';
+import { useListingTrades } from '@/components/trades/useTrades';
 
 export default function Page() {
   // With the Marketplace hidden there is no listing to look at, only what is still held for its two people.
@@ -117,7 +121,10 @@ function ListingDetailPage() {
     if (lastOffer && !['completed', 'withdrawn'].includes(lastOffer.status)) toast.info(endedWords(lastOffer, itemOf(listing)?.can_offer ?? false, listing?.status === 'archived'));
   }, [offerId, showOfferModal, setShowOfferModal, lastOffer, listing]);
 
-  const [showTradeModal, setShowTradeModal] = useState(false);
+  // "Money" or "A trade" in the offer sheet, which opens on money; and the trade sheet on its own.
+  const [way, setWay] = useState<'money' | 'trade'>('money');
+  const [showTradeSheet, setShowTradeSheet] = useState(false);
+  const trades = useListingTrades(listingId, !!user);
   const [showReviewModal, setShowReviewModal] = useState(false);
 
   // ── Loading state ──────────────────────────────────────────
@@ -160,6 +167,9 @@ function ListingDetailPage() {
   const reviewedName = (isOwner ? toReview?.buyer : toReview?.seller)?.displayName || (isOwner ? 'the buyer' : 'the seller');
   // What its seller confirmed, and its hours: null while the server has none of it.
   const item = itemOf(listing);
+  const tradeable = !!user && !isOwner && !!listing.open_to_trades && !listing.is_wanted && listing.status === 'active';
+  const switcher = tradeable ? <WaySwitch way={way} onChange={setWay} /> : null;
+  const tradeSent = () => { void offerChanged(); };
   const movedTo = (listing as { moved_to?: { line: string; link: string } } | null)?.moved_to ?? null;
 
   return (
@@ -201,7 +211,9 @@ function ListingDetailPage() {
 
         <ListingGallery images={images} title={listing.title} />
 
-        <ListingInfo listing={listing} stands={stands} />
+        <ListingInfo listing={listing} stands={stands}>
+          <TradeCard listingId={listingId} signedIn={!!user} onChanged={() => { void refreshOffer(); void retryLoad(); }} />
+        </ListingInfo>
 
         {item && isOwner && !movedTo && !listing.is_wanted && !listing.is_free ? <SellCard listingId={listingId} className="mb-6" /> : null}
         {item && isOwner && listing.status === 'active' ? <WaitingQuestions listingId={listingId} /> : null}
@@ -233,8 +245,8 @@ function ListingDetailPage() {
           onStatusChange={handleStatusChange}
           onMessageSeller={() => setShowMessageModal(true)}
           onReport={() => setShowReportModal(true)}
-          onMakeOffer={() => setShowOfferModal(true)}
-          activeOfferCount={isOwner ? openOfferCount : 0}
+          onMakeOffer={() => { setWay('money'); setShowOfferModal(true); }}
+          activeOfferCount={isOwner ? openOfferCount + rowsOf(trades.data, listingId).length : 0}
           offersHref={item ? offersPath(listingId) : undefined}
           canOffer={item?.can_offer}
           listingIsFree={listing.is_free}
@@ -255,14 +267,12 @@ function ListingDetailPage() {
           />
         )}
 
-        {listing.open_to_trades && !isOwner && (
+        {/* With an offer of money already out, the offer button shows that one: a trade is offered from here. */}
+        {tradeable && existingOffer ? (
           <div className="mb-6">
-            <button onClick={() => setShowTradeModal(true)}
-              className="w-full flex items-center justify-center gap-2 py-3 border border-emerald-500 text-emerald-600 rounded-xl font-semibold text-sm hover:bg-emerald-50 transition">
-              &#x1F501; Propose a Trade
-            </button>
+            <button onClick={() => setShowTradeSheet(true)} className={`min-h-[48px] w-full ${QUIET_BUTTON}`} data-testid="listing.offerTrade">Offer a trade</button>
           </div>
-        )}
+        ) : null}
 
         {isOwner && movedTo ? null : <QASection
           listing={listing}
@@ -316,6 +326,8 @@ function ListingDetailPage() {
           onClose={() => setShowOfferModal(false)}
           onSent={() => { void offerChanged(); }}
           onGone={(words) => { toast.error(words); void offerChanged(); }}
+          switcher={switcher}
+          instead={tradeable && way === 'trade' ? (id) => <TradeForm listing={listing} headingId={id} switcher={switcher} onSent={() => { setShowOfferModal(false); tradeSent(); }} /> : null}
         />
       ) : showOfferModal && (
         <OfferModal
@@ -323,16 +335,12 @@ function ListingDetailPage() {
           existingOffer={existingOffer}
           onOfferSent={handleOfferSent}
           onClose={() => setShowOfferModal(false)}
+          switcher={switcher}
+          instead={tradeable && way === 'trade' ? <TradeForm listing={listing} headingId="trade-offer-title" switcher={switcher} onSent={() => { setShowOfferModal(false); tradeSent(); }} /> : null}
         />
       )}
 
-      {/* Trade Modal */}
-      <TradeModal
-        open={showTradeModal}
-        onClose={() => setShowTradeModal(false)}
-        listing={listing}
-        onTradeProposed={handleStatusChange}
-      />
+      <TradeSheet listing={listing} open={showTradeSheet} onClose={() => setShowTradeSheet(false)} onSent={tradeSent} />
 
       {/* Review Modal */}
       <ReviewModal

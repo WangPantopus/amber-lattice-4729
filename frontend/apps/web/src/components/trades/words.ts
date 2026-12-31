@@ -1,0 +1,20 @@
+// The words of a trade, read from the person who is looking (docs/product/trades on the drawings).
+import type { listings } from '@pantopus/api';
+import { dollarsOf } from '@/components/deals/parts';
+
+type Trade = listings.ListingTrade;
+type Thing = listings.TradeThing;
+
+export const nameOf = (trade: Trade) => trade.other_person?.displayName || 'The other person';
+export const firstOf = (trade: Trade) => trade.other_person?.displayName?.split(' ')[0] || 'The other person';
+export const cashOf = (dollars: number) => dollarsOf(Math.round(Number(dollars) * 100));
+export const titleOf = (thing: Thing) => thing.title || 'An item that was deleted';
+export const listed = (words: string[]) => (words.length < 2 ? words[0] ?? '' : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
+
+/** What the proposer gives: the items in the order they were offered, then the money. */
+export const offeredWords = (trade: Trade) => listed([...trade.offered_listings.map(titleOf), ...(trade.cash_supplement > 0 ? [cashOf(trade.cash_supplement)] : [])]);
+export const mineOf = (trade: Trade): Thing[] => (trade.side === 'owner' ? [trade.target_listing] : trade.offered_listings);
+export const theirsOf = (trade: Trade): Thing[] => (trade.side === 'owner' ? trade.offered_listings : [trade.target_listing]);
+export const everythingIn = (trade: Trade) => [trade.target_listing, ...trade.offered_listings];
+export const priceLine = (thing: Thing) => (!thing.title ? 'Not available any more' : thing.is_free ? 'Free' : thing.price ? `Asking ${cashOf(thing.price)}` : '');
+export const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });

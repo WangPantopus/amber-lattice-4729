@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, type ReactNode } from 'react';
 import Image from 'next/image';
 import * as api from '@pantopus/api';
 import type { ListingOffer } from '@pantopus/api';
@@ -17,9 +17,13 @@ interface OfferModalProps {
   existingOffer: ListingOffer | null;
   onOfferSent: (offer: any) => void;
   onClose: () => void;
+  /** "Money" or "A trade", where the item is open to trades. */
+  switcher?: ReactNode;
+  /** Drawn in place of this form, in the same window: "A trade". Its title is `trade-offer-title`. */
+  instead?: ReactNode;
 }
 
-export default function OfferModal({ listing, existingOffer, onOfferSent, onClose }: OfferModalProps) {
+export default function OfferModal({ listing, existingOffer, onOfferSent, onClose, switcher = null, instead = null }: OfferModalProps) {
   const isFree = listing.is_free === true;
   const askingPrice = listing.price ?? 0;
 
@@ -114,6 +118,17 @@ export default function OfferModal({ listing, existingOffer, onOfferSent, onClos
   const canSubmit = isFree || (amount && parseFloat(amount) > 0);
   const thumbnailUri = listing.media_urls?.[0];
 
+  if (instead) {
+    return (
+      <div className="fixed inset-0 bg-black/30 z-50 flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
+        <div role="dialog" aria-modal="true" aria-labelledby="trade-offer-title" className="relative bg-app-surface rounded-t-2xl sm:rounded-2xl w-full max-w-md md:max-w-3xl max-h-[92dvh] overflow-y-auto p-4" onClick={e => e.stopPropagation()}>
+          <button type="button" aria-label="Close" onClick={onClose} className="absolute right-3 top-3 flex h-11 w-11 items-center justify-center rounded-full text-app-text-secondary hover:bg-app-hover">✕</button>
+          {instead}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="fixed inset-0 bg-black/30 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-app-surface rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
@@ -145,6 +160,8 @@ export default function OfferModal({ listing, existingOffer, onOfferSent, onClos
             </p>
           </div>
         </div>
+
+        {switcher && !existingOffer ? <div className="px-6 pt-4">{switcher}</div> : null}
 
         {/* Counter offer section */}
         {isCountered && existingOffer && (

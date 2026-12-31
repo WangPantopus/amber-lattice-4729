@@ -61,6 +61,10 @@ export type ListingVisibilityScope = 'neighborhood' | 'city' | 'radius' | 'globa
 export interface Listing {
   id: string;
   user_id: string;
+  /** People can offer a trade for it. */
+  open_to_trades?: boolean;
+  /** What its seller would like, up to 500 characters. */
+  trade_preferences?: string | null;
   title: string;
   description?: string | null;
   price?: number | null;
