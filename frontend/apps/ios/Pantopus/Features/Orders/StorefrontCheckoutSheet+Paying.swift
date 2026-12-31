@@ -451,12 +451,3 @@ extension StorefrontCheckoutSheet {
         return preview.needsCard ? "Continue to payment \u{00B7} \(due)" : "Place order \u{00B7} \(due) due"
     }
 }
-
-/// A button drawn as its label says, also while it can't be tapped.
-struct WordsStayReadable: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? 0.7 : 1)
-            .contentShape(Rectangle())
-    }
-}
