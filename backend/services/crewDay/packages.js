@@ -152,12 +152,16 @@ function fitOf(day, answers) {
 
 /**
  * What a home chose, with the option its answers lead to: the body as ./bookings.js reads it, and `scope` to keep with the price. A day with the crew's own
- * options, or a question alone, stays as it was sent. `half`: a price is only looked at, so open questions are no fault.
+ * options, or a question alone, stays as it was sent. `before`: what was answered already for this very home (saidFor). `half`: a price is only looked at, so
+ * open questions are no fault.
  */
 function chosen(day, body, { before = null, half = false } = {}) {
   const { scope: _never, ...sent } = body;
   if (!crewOf(day.price_options) || (sent.answers === undefined && !sent.option_id)) return sent;
   if (sent.answers === undefined) {
+    // An app from before packages changes the note, say, and names the option it reads: what its home answered still holds.
+    const same = before && before.option_id === sent.option_id && Object.keys(before.answers).length;
+    if (same && fitOf(day, answersFrom(day.service, crewOf(day.price_options), undefined, before.answers)).outcome !== 'ask') return chosen(day, { ...sent, answers: {} }, { before });
     const other = day.price_options.find((one) => one.package === OTHER);
     return { ...sent, option_id: other.id, scope: { package: OTHER, answers: {}, reasons: ['The questions about the home weren\'t answered.'] } };
   }
@@ -170,6 +174,11 @@ function chosen(day, body, { before = null, half = false } = {}) {
 }
 
 const scopeOf = (booking) => (booking.line_items || []).find((item) => item.scope)?.scope || null;
+/** What a home on this day answered already, for `chosen`, or null. `place`: the home that is named now, where one is: answers never go along to another one. */
+function saidFor(booking, place = null) {
+  const same = !place || (place.home_id && String(place.home_id) === String(booking.home_id)) || (place.address_key && place.address_key === booking.address_key);
+  return same && scopeOf(booking) ? { ...scopeOf(booking), option_id: booking.option_id } : null;
+}
 /** The lines of a price with what the home answered kept beside the first. */
 const withScope = (items, scope) => (scope && items?.length ? items.map((item, i) => (i ? item : { ...item, scope })) : items);
 const keep = (booking, items) => withScope(items, scopeOf(booking));
@@ -253,12 +262,14 @@ async function found(bookingId, userId, body = {}) {
 const proofNeeded = (booking, day) => (scopeOf(booking) && kindOf(day.service)?.proof || []).filter((one) => !one.only || one.only(scopeOf(booking).answers)).map(({ key, label }) => ({ key, label }));
 
 /**
- * Which photo shows what, from the crew's report: { proof, proof_note } to keep with it, or nothing on another day. `paths`: the photos of the report.
+ * Which photo shows what, from the crew's report: { proof, proof_rest, proof_note } to keep with it, or nothing on another day. `paths`: the photos of the report,
+ * `proof_rest` those that show none of it. Where one thing has to be shown, a report that doesn't say so shows it with every photo: apps from before packages send none.
  * One that is missing needs a word on why, which the home reads: a photo from before the work can't be taken afterwards.
  */
 function proofFrom(booking, day, body, paths) {
   const needed = proofNeeded(booking, day);
   if (!needed.length) return {};
+  if (body.proof === undefined && needed.length === 1 && paths.length) return { proof: { [needed[0].key]: paths } };
   const used = new Set();
   const proof = Object.fromEntries(needed.map(({ key }) => {
     const own = (Array.isArray(body.proof?.[key]) ? [...new Set(body.proof[key].map(String))] : []).filter((path) => paths.includes(path) && !used.has(path));
@@ -270,13 +281,22 @@ function proofFrom(booking, day, body, paths) {
   if (missing.length && !note) {
     throw new CrewDayError(422, 'PROOF_MISSING', `A photo is missing: ${missing.map((one) => one.label.charAt(0).toLowerCase() + one.label.slice(1)).join(', ')}. Add it, or say why there is none. If this app can't do that, report the work on pantopus.com.`, { field: 'proof', missing: missing.map((one) => one.key) });
   }
-  return { proof, ...(note ? { proof_note: note } : {}) };
+  const rest = paths.filter((path) => !used.has(path));
+  return { proof, ...(rest.length ? { proof_rest: rest } : {}), ...(note ? { proof_note: note } : {}) };
 }
-/** { proof, proof_note } for a page. `events`: the visit's. `signed`: the photos of the report that are still there. */
+/**
+ * { proof, proof_note } for a page. `events`: the visit's. `signed`: the photos of the report that are still there. One may have been taken out since: the photo
+ * that came in its place shows the same, and what no photo shows any more isn't named.
+ */
 function proofView(booking, day, events, signed) {
   const said = events.filter((e) => e.kind === 'work_reported' && e.data?.proof).pop()?.data;
   if (!said) return { proof: [], proof_note: null };
-  return { proof: proofNeeded(booking, day).map((one) => ({ ...one, photos: signed.filter((photo) => (said.proof[one.key] || []).includes(photo.path)) })), proof_note: said.proof_note || null };
+  const [needed, of] = [proofNeeded(booking, day), (key) => said.proof[key] || []];
+  const first = new Set([...Object.values(said.proof).flat(), ...(said.proof_rest || [])]);
+  const later = signed.filter((photo) => !first.has(photo.path));
+  const lost = needed.filter(({ key }) => of(key).some((path) => !signed.some((photo) => photo.path === path)));
+  const shows = ({ key }) => [...signed.filter((photo) => of(key).includes(photo.path)), ...(lost.length === 1 && lost[0].key === key ? later : [])];
+  return { proof: needed.map((one) => ({ ...one, photos: shows(one) })).filter((one) => one.photos.length || !of(one.key).length), proof_note: said.proof_note || null };
 }
 
-module.exports = { KINDS, on, has, crewOf, labelOf, setup, parse, rawMinutes, mayBeSeen, fitOf, chosen, scopeOf, withScope, keep, forInvitation, mustStillStand, view, found, proofNeeded, proofFrom, proofView };
+module.exports = { KINDS, on, has, crewOf, labelOf, setup, parse, rawMinutes, mayBeSeen, fitOf, chosen, scopeOf, saidFor, withScope, keep, forInvitation, mustStillStand, view, found, proofNeeded, proofFrom, proofView };

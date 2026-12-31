@@ -200,12 +200,12 @@ async function homeFrom(day, body, userId) {
 const sharedAddress = (on) => (on ? { share_address: true } : null);
 
 /** What a home asks for, as it is kept: its address, what fits it, and its note. Empty for a question alone. */
-async function detailsFrom(day, body, userId, sameHome = false) {
+async function detailsFrom(day, body, userId, sameHome = false, place = null) {
   if (!body.option_id) return {};
   const price = priceFor(day, body.option_id, body.add_on_ids || []);
   // Sharing the address for a price is the household's own choice, for the address it is made for: another one starts closed.
   const sharing = body.share_address === undefined && sameHome ? {} : { proposal: sharedAddress(body.share_address === true) };
-  return { ...(sameHome ? {} : await homeFrom(day, body, userId)), ...sharing, option_id: price.option_id, add_on_ids: price.add_on_ids, line_items: packages.withScope(price.line_items, body.scope),
+  return { ...(sameHome ? {} : place || await homeFrom(day, body, userId)), ...sharing, option_id: price.option_id, add_on_ids: price.add_on_ids, line_items: packages.withScope(price.line_items, body.scope),
     request_note: text(body.note, 500) };
 }
 
@@ -341,7 +341,9 @@ async function start(code, user, sent = {}) {
   const details = await detailsFrom(day, body, user?.id);
   if (user) {
     const live = await liveOneOf(day.id, { userId: user.id, addressKey: details.address_key });
-    if (live) return { booking: await addTo(day, live, { userId: user.id }, details, message) };
+    // The same home once more, from an app that asks no questions: what it answered still holds.
+    const more = live && sent.answers === undefined ? packages.chosen(day, sent, { before: packages.saidFor(live, details) }) : body;
+    if (live) return { booking: await addTo(day, live, { userId: user.id }, more.option_id === body.option_id ? details : await detailsFrom(day, more, user.id, false, details), message) };
   }
   const { data: booking, error } = await supabaseAdmin.from('CrewDayBooking').insert({
     crew_day_id: day.id,
@@ -469,13 +471,15 @@ async function applyDetails(day, booking, who, details) {
 /** POST /bookings/:id/details: what a home needs, added to a question or corrected before it reserves. Priced again. */
 async function details(bookingId, who, sent = {}) {
   const { booking, day } = await householdBooking(bookingId, who);
-  const body = packages.chosen(day, sent, { before: packages.scopeOf(booking) });
   if (!['question', 'waitlisted', ...rules.ASKING].includes(booking.status)) {
     throw new CrewDayError(409, 'NOT_EDITABLE', 'Your visit is reserved. Message the crew to change what it includes.');
   }
-  if (!body.option_id) throw invalid('Pick what fits your home.', 'option_id');
+  if (!sent.option_id && (sent.answers === undefined || !packages.has(day.price_options))) throw invalid('Pick what fits your home.', 'option_id');
   // Neither an address nor a home named: the one it already gave stays.
-  return applyDetails(day, booking, who, await detailsFrom(day, body, booking.household_user_id, Boolean(booking.address_line) && !body.address && !body.home_id));
+  const sameHome = Boolean(booking.address_line) && !sent.address && !sent.home_id;
+  const place = sameHome ? null : await homeFrom(day, sent, booking.household_user_id);
+  const body = packages.chosen(day, sent, { before: packages.saidFor(booking, place) });
+  return applyDetails(day, booking, who, await detailsFrom(day, body, booking.household_user_id, sameHome, place));
 }
 
 /**
