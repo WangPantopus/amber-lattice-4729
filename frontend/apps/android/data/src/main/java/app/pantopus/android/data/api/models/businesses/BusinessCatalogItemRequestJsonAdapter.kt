@@ -48,6 +48,7 @@ class BusinessCatalogItemRequestJsonAdapter {
             if (value.sendsStock) {
                 writer.name("track_inventory").value(value.stockQuantity != null)
                 writer.name("stock_quantity").value(value.stockQuantity)
+                writer.name("seen_quantity").value(value.seenQuantity)
             }
             if (value.sendsPhoto) {
                 writer.name("image_url").value(value.imageUrl)

@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.businesses.PosProviderDto
 import app.pantopus.android.data.api.models.businesses.PosSettingsRequest
+import app.pantopus.android.data.api.models.businesses.RegisterPlaceDto
 import app.pantopus.android.data.orders.clockWords
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Shimmer
@@ -86,6 +87,50 @@ internal fun BusinessPosPanel(
             else -> repeat(3) { Shimmer(width = 320.dp, height = 72.dp, cornerRadius = Radii.xl, modifier = Modifier.fillMaxWidth()) }
         }
     }
+    ui.placeMove?.let { move -> PlaceMoveDialog(move, viewModel) }
+}
+
+/** Asked before items somebody set to other places move to the register's. */
+@Composable
+private fun PlaceMoveDialog(
+    move: PlaceMove,
+    viewModel: BusinessPosViewModel,
+) = AlertDialog(
+    onDismissRequest = viewModel::leavePlaces,
+    title = { Text("Sell ${if (move.count == 1) "it" else "them"} at ${move.place} only?") },
+    text = { Text(move.words) },
+    confirmButton = {
+        TextButton(
+            onClick = { viewModel.choosePlace(move.provider, move.placeId, move.count) },
+            modifier = Modifier.testTag("catalogImport.pos.place.yes"),
+        ) { Text("Yes, only there") }
+    },
+    dismissButton = { TextButton(onClick = viewModel::leavePlaces) { Text("Change nothing") } },
+)
+
+/** "Which of your places is this register's?" Every sentence is the server's. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RegisterPlacePicker(
+    place: RegisterPlaceDto,
+    enabled: Boolean,
+    onChoose: (String) -> Unit,
+) {
+    val palette = commercePalette
+    Text(place.question, color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        (place.places.map { it.id to (it.name ?: it.id) } + (RegisterPlaceDto.ALL to "All of my places")).forEach { (id, name) ->
+            CommerceChip(
+                text = name,
+                selected = place.problem == null && id == place.chosen,
+                onClick = { onChoose(id) },
+                enabled = enabled,
+                modifier = Modifier.testTag("catalogImport.pos.place.$id"),
+            )
+        }
+    }
+    place.text?.let { Text(it, color = palette.textSecondary, fontSize = 12.5.sp, lineHeight = 17.sp) }
+    place.problem?.let { CommerceBanner(it, CommerceTone.Bad, modifier = Modifier.testTag("catalogImport.pos.place.closed")) }
 }
 
 @Composable
@@ -233,6 +278,9 @@ private fun ConnectedCard(
                     )
                 }
             }
+        }
+        provider.place?.takeIf { !lost }?.let { place ->
+            RegisterPlacePicker(place, enabled = canManage && !working) { viewModel.choosePlace(provider, it) }
         }
         if (!lost) PosSwitches(provider, enabled = canManage && !working, viewModel)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {

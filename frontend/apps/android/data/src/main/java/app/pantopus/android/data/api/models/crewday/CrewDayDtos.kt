@@ -130,6 +130,8 @@ data class CrewDayViewerDto(
     @Json(name = "booking_ids") val bookingIds: List<String>? = null,
     /** Ask Pantopus can read this day for this person. Missing: it can't. */
     @Json(name = "may_ask") val mayAsk: Boolean = false,
+    /** A visit of their own stands on this day: not a question, a price or a waitlist place. Missing: no. */
+    val reserved: Boolean = false,
 )
 
 /** Of `GET /api/ai/health`: 1 when Ask can read Crew Days for whoever may see them. */

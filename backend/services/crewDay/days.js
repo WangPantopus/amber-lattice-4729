@@ -700,15 +700,17 @@ async function removeTemplate(businessUserId, userId, service) {
 /**
  * GET /business/:id/jobs?date=: what the crew already has on a date, as hours, to work out the time left. Its own
  * calendar only: no customer's name or address is in the answer, and none of it is ever shown on an invitation.
+ * With `start`, `end` and `team` as the form has them, `daylight` and `team` say what else speaks for or against that date (./dateCheck.js).
  */
-async function jobsOn(businessUserId, userId, date, { day: dayId = null, rain_for: rainFor = null } = {}) {
+async function jobsOn(businessUserId, userId, date, { day: dayId = null, rain_for: rainFor = null, start, end, team } = {}) {
   if (!(await crewAccess(businessUserId, userId, 'profile.edit')).hasAccess) throw new CrewDayError(404, 'NOT_FOUND', "We couldn't find that business.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) || !DateTime.fromISO(date).isValid) throw invalid('Pick the date.', 'date');
   if (rainFor && (!/^\d{4}-\d{2}-\d{2}$/.test(String(rainFor)) || !DateTime.fromISO(rainFor).isValid)) throw invalid('Pick the date.', 'rain_for');
   const day = dayId ? await store.getDay(String(dayId), { kind: 'offer' }).catch(() => null) : null;
   const own = day && String(day.business_user_id) === String(businessUserId) ? day : null;
   const { jobs, main_timezone: _main, ...rest } = await jobsFor(businessUserId, date, own?.timezone);
-  return { ...rest, jobs: jobs.map(({ team: _team, ids: _ids, before: _before, ...job }) => job), pilot_day: pilot.takesPart(businessUserId) ? await week().forDate(date, { day: own, rainFor }) : null };
+  const { daylight, team: people } = await require('./dateCheck').look({ businessUserId, date, day: own, zone: rest.timezone, asked: { start, end, team } });
+  return { ...rest, jobs: jobs.map(({ team: _team, ids: _ids, before: _before, ...job }) => job), daylight, team: people, pilot_day: pilot.takesPart(businessUserId) ? await week().forDate(date, { day: own, rainFor }) : null };
 }
 
 /**

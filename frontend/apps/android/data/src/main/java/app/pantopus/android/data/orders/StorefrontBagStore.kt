@@ -71,6 +71,8 @@ data class StorefrontBag(
     val originMarks: List<String>? = null,
     /** The location chosen to pick it up at; null until someone chooses. */
     val locationId: String? = null,
+    /** The start of the pickup time they chose, or that a link brought: it stays, also when it is gone, until they say otherwise. */
+    val pickupAt: String? = null,
     /** Brought out to the car, where the shop does that. */
     val toCar: Boolean = false,
     /** What Pantopus said this bag costs when it suggested it, until something in it changes. */
