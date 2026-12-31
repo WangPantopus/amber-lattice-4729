@@ -41,9 +41,9 @@ type Doubt = { tap: SentTap; text: string | null };
 type Heard = { booking: Visit; try?: crewDays.CrewDayTry; byPage?: boolean; onItsWay?: boolean };
 type Sheet = 'reserve' | 'card' | 'details' | 'access' | 'dates' | 'report' | 'leave' | 'drop' | 'share' | 'extra_card' | 'appeal' | 'updates' | 'another_day' | null;
 
-/** How often an open page looks again: sooner while something is about to happen. */
 /** The bank would have been asked again for something that is another one by now. */
 const TERMS_CHANGED = "The amount, the card or something else about this visit changed, so your bank wasn't asked. Please read it again.";
+/** How often an open page looks again: sooner while something is about to happen. */
 const EVERY_MS = 20_000;
 const SOON_MS = 4_000;
 /** What a home can do while its card is still being asked: there is nothing yet to prepare or report. */
