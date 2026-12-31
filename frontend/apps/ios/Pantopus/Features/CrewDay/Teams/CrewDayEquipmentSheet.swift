@@ -62,7 +62,7 @@ struct CrewDayEquipmentSheet: View {
             detents: [.large],
             onClose: close
         ) {
-            CrewDayTextBox(label: "Name", text: $draft.name, limit: 60, identifier: "crewDay.equipment.name")
+            CrewDayTextBox(label: "Name", text: $draft.name, limit: 40, identifier: "crewDay.equipment.name")
             CrewDayPicker(
                 label: "What it is",
                 choices: [(value: "vehicle", words: "Vehicle"), (value: "equipment", words: "Equipment")],

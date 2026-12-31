@@ -95,10 +95,10 @@ struct CrewDayTeamSheet: View {
 
     private var reachAndMinutes: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
+            // The far distance is Pantopus's to say yes to, not a setting of the team; its card says whether it did.
             CrewDayPicker(
                 label: "How far it goes along a street",
-                hint: page.reaches.first { $0.meters == draft.reach && $0.needsYes }.map { _ in "This distance needs Pantopus's yes." },
-                choices: page.reaches.map { (value: $0.meters, words: $0.label) },
+                choices: page.reaches.filter { !$0.needsYes }.map { (value: $0.meters, words: $0.label) },
                 selection: $draft.reach,
                 identifier: "crewDay.team.reach"
             )

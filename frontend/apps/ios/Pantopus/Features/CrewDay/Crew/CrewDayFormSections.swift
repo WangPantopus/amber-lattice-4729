@@ -209,7 +209,7 @@ private struct CrewDayFormPlace: View {
 
     private var reach: [(value: Int, words: String)] {
         let most = model.limits.map(\.maxRadiusM).flatMap { $0 > 0 ? $0 : nil } ?? .max
-        let usual = CrewDayFormModel.reach.filter { $0.value <= most }
+        let usual = (CrewDayFormModel.reach + [model.farReach].compactMap(\.self)).filter { $0.value <= most }
         return usual.contains { $0.value == model.draft.radius } ? usual : usual + [(model.draft.radius, "\(model.draft.radius) meters")]
     }
 }

@@ -39,6 +39,12 @@ extension CrewDayFormModel {
         return mustSay && (teams?.teams.count ?? 0) > 1 && team == nil ? "Pick which team goes." : nil
     }
 
+    /// The far distance, for a team Pantopus said yes to; its words are the server's.
+    var farReach: (value: Int, words: String)? {
+        guard team?.far?.allowed == true else { return nil }
+        return teams?.reaches.first(where: \.needsYes).map { ($0.meters, $0.label) }
+    }
+
     /// What changes when the team or its things do, so the date is read again.
     var teamKey: String {
         "\(team?.id ?? "") \(draft.equipment?.joined(separator: ",") ?? "all")"
