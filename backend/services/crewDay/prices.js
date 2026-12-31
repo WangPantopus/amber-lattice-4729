@@ -17,7 +17,8 @@
  *  - The same for a whole square of about seven miles, worked out once for each week, Monday at nine, and fixed until the next.
  *  - Whoever is on the team of a crew that does this work reads what everybody reads where there are too few. No page ever says why, or how many are missing.
  *
- * It is kept as an event for staff: two rounded numbers and the band, no crew, no price, no home. It stands in no timeline, export or link (./store.js, eventsFor).
+ * It is kept as an event for staff: two rounded numbers and the band, no crew, no price, no home. It stands in no timeline, export or link (./store.js, eventsFor), and at a
+ * day that opened once: a draft can be deleted, and its events with it, and a second range in the same week would tell what changed. Only what is kept is ever said.
  */
 
 const crypto = require('crypto');
@@ -114,23 +115,22 @@ async function fixed(service, by, square, week) {
   const read = async () => { const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('id', id).maybeSingle(); if (error) throw store.unavailable(KIND, error); return data?.data || null; };
   const kept = await read();
   if (kept) return kept;
-  // An event needs a day to stand at: the newest there is, whoever's it is. It says nothing about it.
-  const { data: day, error } = await supabaseAdmin.from('CrewDay').select('id').eq('kind', 'offer').order('created_at', { ascending: false }).order('id').limit(1).maybeSingle();
+  // An event needs a day to stand at: the oldest that ever opened, whoever's it is. It says nothing about it, and such a day is never deleted or a draft again.
+  const { data: day, error } = await supabaseAdmin.from('CrewDay').select('id').eq('kind', 'offer').not('status', 'in', `(${rules.NOT_OPENED.join(',')})`).order('created_at').order('id').limit(1).maybeSingle();
   if (error) throw store.unavailable(KIND, error);
   if (!day) return { none: true };
   const data = { service, kind: by, square: square.key, week: week.date, ...await workOut(service, by, square, week.from) };
   const { error: unsaved } = await supabaseAdmin.from('CrewDayEvent').upsert([{ id, crew_day_id: day.id, actor_role: 'system', kind: KIND, visible_to: 'operator', data }], { onConflict: 'id', ignoreDuplicates: true });
   if (unsaved) throw store.unavailable(KIND, unsaved);
-  return await read() || data;
+  return await read() || { none: true };
 }
 
 /** Whether this person is on the team of a crew that does this work: it could tell the others' prices from its own. */
 async function doesThisWork(userId, service) {
-  const { data: teams, error } = await supabaseAdmin.from('BusinessTeam').select('business_user_id').eq('user_id', userId).eq('is_active', true).limit(200);
-  if (error) throw store.unavailable('price_reader', error);
+  const teams = await require('./clock').everyRow(() => supabaseAdmin.from('BusinessTeam').select('id, business_user_id').eq('user_id', userId).eq('is_active', true), 'price_reader');
   const ids = [...new Set([String(userId), ...teams.map((t) => String(t.business_user_id))])];
-  const [days, profiles] = await Promise.all([supabaseAdmin.from('CrewDay').select('id').eq('kind', 'offer').eq('service', service).in('business_user_id', ids).limit(1),
-    supabaseAdmin.from('BusinessProfile').select('business_user_id, categories, description').in('business_user_id', ids)]);
+  const [days, profiles] = await Promise.all([store.inParts(ids, 100, (some) => supabaseAdmin.from('CrewDay').select('id').eq('kind', 'offer').eq('service', service).in('business_user_id', some).limit(1)),
+    store.inParts(ids, 100, (some) => supabaseAdmin.from('BusinessProfile').select('business_user_id, categories, description').in('business_user_id', some))]);
   if (days.error || profiles.error) throw store.unavailable('price_reader', days.error || profiles.error);
   return days.data.length > 0 || profiles.data.some((p) => crews.fit(service, null, [...(p.categories || []), String(p.description || '').slice(0, 300)]) > 0);
 }
