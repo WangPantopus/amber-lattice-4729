@@ -302,7 +302,7 @@ export async function createGigV2(data: GigCreateRequest): Promise<{ gig: Gig }>
  */
 export async function updateGig(
   gigId: string,
-  data: Partial<GigCreateForm>
+  data: Partial<GigCreateForm> & { expected_updated_at?: string; quiet_edit?: boolean }
 ): Promise<{ gig: Gig }> {
   return patch<{ gig: Gig }>(`/api/gigs/${gigId}`, data);
 }
