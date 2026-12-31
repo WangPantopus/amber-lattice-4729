@@ -7,7 +7,7 @@ import { crewDays } from '@pantopus/api';
 import StripeProvider from '@/components/payments/StripeProvider';
 import { apiError } from '@/components/money/money';
 import { BankAsks, BankRefused, nobodyKnows } from './PayAgain';
-import { NotKnown, NotMine } from './lostTap';
+import { CHANGED_HERE, NotKnown, NotMine, NotStarted, isPerson, personOf } from './lostTap';
 import { Busy, Card, Choice, Problem, besidePlus, footBar, primaryButton, secondaryButton } from './parts';
 
 type Result = { booking: crewDays.CrewDayVisit; approve?: crewDays.CrewDayApprove | null };
@@ -26,10 +26,11 @@ type Terms = crewDays.CrewDayYesTerms;
 /** The yes to the terms that were shown. Undefined where there are none. */
 const yesTo = (terms: Terms | null): crewDays.CrewDayYes | undefined => (terms ? { shown: terms.shown, total_cents: terms.total_cents } : undefined);
 
-/** The bank wants the household itself to approve the hold or the payment: its own step, then what Stripe says of it. `then`: how the bank's yes is told to us, once its page has closed. */
-export async function approveWithBank(bookingId: string, approve: crewDays.CrewDayApprove, who: crewDays.CrewDayHousehold, then: () => ReturnType<typeof crewDays.checkCard> = () => crewDays.checkCard(bookingId, who)) {
+/** The bank wants the household itself to approve the hold or the payment: its own step, then what Stripe says of it. `then`: how the bank's yes is told to us, once its page has closed. `mine`: that the same person is still signed in, asked once more when Stripe's script is there, which can take a while. */
+export async function approveWithBank(bookingId: string, approve: crewDays.CrewDayApprove, who: crewDays.CrewDayHousehold, mine: () => boolean, then: () => ReturnType<typeof crewDays.checkCard> = () => crewDays.checkCard(bookingId, who)) {
   const stripe = approve.publishable_key ? await loadStripe(approve.publishable_key) : null;
   if (!stripe) throw new BankRefused("We couldn't open your bank's approval. Please try again.");
+  if (!mine()) throw new NotStarted(CHANGED_HERE);
   const { error } = await stripe.confirmCardPayment(approve.client_secret, { payment_method: approve.payment_method_id });
   // Its own line broke: whether the bank said yes is not known.
   if (error && ['api_connection_error', 'api_error'].includes(error.type)) throw new Error('No answer from the bank');
@@ -43,6 +44,7 @@ function Form({ onBusy, onClose, setupId, consent, permission, consentTo, button
 }) {
   const stripe = useStripe();
   const elements = useElements();
+  const [person] = useState(() => personOf(who));
   const [agreed, setAgreed] = useState(false);
   const [mayArrange, setMayArrange] = useState(false);
   const [untouched, setUntouched] = useState(false);
@@ -60,7 +62,7 @@ function Form({ onBusy, onClose, setupId, consent, permission, consentTo, button
   const [saved, setSaved] = useState(false);
   // The bank asked and nobody approved yet: what it needs, and the visit as it stands meanwhile.
   const [bank, setBank] = useState<{ approve: crewDays.CrewDayApprove; booking: crewDays.CrewDayVisit } | null>(null);
-  const approved = async (approve: crewDays.CrewDayApprove, before: crewDays.CrewDayVisit) => onDone((await (atBank ? atBank(approve, before) : approveWithBank(bookingId, approve, who))).booking);
+  const approved = async (approve: crewDays.CrewDayApprove, before: crewDays.CrewDayVisit) => onDone((await (atBank ? atBank(approve, before) : approveWithBank(bookingId, approve, who, () => isPerson(who, person)))).booking);
   const submit = async () => {
     if (!stripe || !elements || busy) return;
     if (unticked) {

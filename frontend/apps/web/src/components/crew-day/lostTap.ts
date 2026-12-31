@@ -26,20 +26,24 @@ export const CHANGED_HERE = "This couldn't start, because your sign-in changed i
 export class NotKnown extends Error {}
 
 /** Somebody else is signed in by now than when the page was opened: nothing was sent for them, or its answer isn't theirs. Nothing of it is shown. */
-export class NotMine extends NotKnown { constructor() { super('Your sign-in changed in this browser. Load this page again to see how your visit stands.'); } }
+export class NotMine extends NotKnown { constructor(message = 'Your sign-in changed in this browser. Load this page again to see how your visit stands.') { super(message); } }
+/** The browser doesn't say who is signed in: then it is never "the same person", and nothing goes out. */
+export const CANT_TELL = "This browser doesn't let us check who is signed in, so nothing was sent. Allow this site to save data, then load this page again.";
 /** Each call of a page to the server: only while `mine` says that the same person is signed in, asked right before it goes out and again once its answer is there. */
-export const askingAs = (mine: () => boolean) => async <T>(ask: () => Promise<T>): Promise<T> => {
-  if (!mine()) throw new NotMine();
+export const askingAs = (mine: () => boolean, why?: string) => async <T>(ask: () => Promise<T>): Promise<T> => {
+  if (!mine()) throw new NotMine(why);
   let answer: T;
-  try { answer = await ask(); } catch (error) { throw mine() ? error : new NotMine(); }
-  if (!mine()) throw new NotMine();
+  try { answer = await ask(); } catch (error) { throw mine() ? error : new NotMine(why); }
+  if (!mine()) throw new NotMine(why);
   return answer;
 };
 
 /** Whose tap it is. The mark changes whenever somebody signs in or out in this browser. A private link belongs to nobody signed in. Throws where the browser keeps nothing. */
 const sessionOf = (who: crewDays.CrewDayHousehold) => (who ? 'link' : `account:${window.localStorage.getItem(AUTH_SESSION_CHANGE_KEY) ?? ''}`);
-/** The same, or null where the browser keeps nothing. */
-export const personOf = (who: crewDays.CrewDayHousehold) => { try { return sessionOf(who); } catch { return null; } };
+/** The same, or null where nobody can tell: the browser denies it, or nobody is signed in. A private link is always known. */
+export const personOf = (who: crewDays.CrewDayHousehold) => { try { return !who && getAuthToken() === null ? null : sessionOf(who); } catch { return null; } };
+/** Whether whoever is signed in now is that person. Somebody unknown is never the same as somebody unknown. */
+export const isPerson = (who: crewDays.CrewDayHousehold, person: string | null) => person !== null && personOf(who) === person;
 /** How the visit stands about its money, in the server's own terms. */
 const standing = (visit: crewDays.CrewDayVisit) => [visit.status, visit.state.title, ...visit.actions.map((action) => action.key).filter((key) => ['looks_good', 'fix_card', 'approve_extra'].includes(key))].join('|');
 
