@@ -103,7 +103,7 @@ struct TradeCard: View {
                 icon: .clock,
                 line: "\(first) didn\u{2019}t answer within 7 days. \(still)"
             ) { EmptyView() }
-        } else if trade.isMine, target.status == "sold" {
+        } else if trade.isMine, target.isSoldByTrade {
             let mark = given.isEmpty ? "" : " If you did swap, mark your \(TradeWords.listed(given)) as sold too."
             box(
                 "This trade has ended",
@@ -329,7 +329,7 @@ private extension TradeCard {
     /// The 7-day end: no reviews, and my own sold item on this page can go back on sale.
     private func countsAsSwapped(_ trade: ListingTradeDTO) -> some View {
         let day = TradeWords.day(trade.completedAt ?? trade.respondedAt)
-        let own = TradeWords.mine(trade).first { $0.id == model.listingId && $0.status == "sold" }
+        let own = TradeWords.mine(trade).first { $0.id == model.listingId && $0.isSoldByTrade }
         return box(
             "This counts as swapped",
             icon: .arrowRightLeft,

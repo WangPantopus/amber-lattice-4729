@@ -30,15 +30,23 @@ public struct TradeThingDTO: Decodable, Sendable, Hashable, Identifiable {
     public let status: String?
     /// On sale now.
     public let available: Bool?
+    /// Marked sold in the step that ended this trade, and not in a later sale.
+    public let soldWithTrade: Bool?
 
     public var isOnSale: Bool {
         available == true
+    }
+
+    /// Sold by this very trade. An older server doesn't say: then by its state.
+    public var isSoldByTrade: Bool {
+        status == "sold" && soldWithTrade != false
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, title, price, status, available
         case isFree = "is_free"
         case mediaUrl = "media_url"
+        case soldWithTrade = "sold_with_trade"
     }
 }
 
