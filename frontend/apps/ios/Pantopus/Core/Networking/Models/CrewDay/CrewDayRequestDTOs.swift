@@ -161,6 +161,10 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
         }
     }
 
+    struct PriceForMe: Decodable, Hashable {
+        @KeptPart var label: String?
+    }
+
     /// The crew opened its day: now each home can confirm for itself.
     struct OpenDay: Decodable, Hashable {
         @Kept var code: String
@@ -215,6 +219,8 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
     @Kept var waitsForPantopus: Bool
     /// What it costs this home, in the server's words, tax said: "Private quote" where no listed price is for it.
     @KeptPart var priceText: String?
+    /// The listed price that is for a home like this one; nil where the crew prices it in private.
+    @KeptPart var priceForMe: PriceForMe?
     /// "5+ homes fit this offer", for the crew that made it.
     @KeptPart var fitsText: String?
     @Kept var fitsMyHome: Bool
@@ -265,6 +271,7 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
         case confirmByText = "confirm_by_text"
         case waitsForPantopus = "waits_for_pantopus"
         case priceText = "price_text"
+        case priceForMe = "price_for_me"
         case fitsText = "fits_text"
         case fitsMyHome = "fits_my_home"
         case recommendedText = "recommended_text"

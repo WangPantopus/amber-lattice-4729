@@ -189,6 +189,7 @@ private struct CrewDayOfferCard: View {
         rows.append(.init(label: "Needs", value: offer.needsText))
         if !offer.included.isEmpty { rows.append(.init(label: "Included", value: offer.included.joined(separator: ", "))) }
         rows.append(.init(label: "Not included", value: offer.excluded.isEmpty ? "Nothing named" : offer.excluded.joined(separator: ", ")))
+        if offer.outsideOnly { rows.append(.init(label: "At home", value: "You don't need to be there")) }
         rows.append(.init(label: "Rain date", value: offer.rainDate.map { "\($0.dateText), \($0.windowText)" } ?? "None offered"))
         return rows
     }
