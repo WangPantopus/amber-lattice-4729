@@ -90,6 +90,9 @@ final class CrewDayVisitModel {
         // Whatever kept it from being paid is over.
         if visit.status == "paid", self.visit?.status != "paid" { problem = nil }
         phase = .loaded(visit)
+        termsAreOld = false
+        // Somebody else in the home answered meanwhile: a sheet with nothing left to ask closes, and the page says the rest.
+        if sheet?.isAnswered(in: visit) == true { sheet = nil }
         clearUnsure(visit)
         // Another window may have a tap of its own on its way.
         if pending == nil, noted == nil { pending = CrewDayUnsure.kept(for: id) }
@@ -109,6 +112,9 @@ final class CrewDayVisitModel {
     private(set) var askNeedsCard = false
     /// What the page said when "Ask for another day" was opened: the sheet stays while the page reads itself again.
     private(set) var mayAskDate: CrewDayCanAskDateDTO?
+
+    /// A yes was refused because something changed, and what stands now couldn't be read: no button goes with the old terms.
+    var termsAreOld = false
 
     /// The last step was refused for what was left out: an older server wants a report's words with it.
     @ObservationIgnored private var wantsWordsFirst = false
@@ -137,7 +143,7 @@ final class CrewDayVisitModel {
     /// Runs one step and shows what the server answered.
     @discardableResult
     func run(_ key: String, _ endpoint: Endpoint, done: String? = nil, isFree costsNothing: Bool = false) async -> Bool {
-        let pays = !costsNothing && CrewDayUnsure.taps[key] != nil
+        let pays = !costsNothing && CrewDayUnsure.notes(key, visit)
         guard busy == nil, !pays || unsure == nil else { return false }
         busy = key
         problem = nil
@@ -151,11 +157,14 @@ final class CrewDayVisitModel {
                 await lost(nil, says: answer.attempt?.text)
                 return false
             }
-            if pays { ended(answer.attempt) }
+            if pays {
+                came = answer.attempt
+                ended(answer.attempt)
+            }
             // A question that was just asked or answered stands at the top too.
             if answer.booking.state != visit?.state || answer.booking.asks != visit?.asks { stepped += 1 }
-            took(answer.booking, done: done)
-            // It was heard, and the card or the bank said no all the same.
+            // It was heard, and the card or the bank said no all the same: then that is what the page says.
+            took(answer.booking, done: pays && answer.attempt?.text != nil ? nil : done)
             if pays { problem = words(of: answer.attempt) }
             return true
         } catch {
@@ -170,8 +179,9 @@ final class CrewDayVisitModel {
             extraNeedsCard = code == "EXTRA_CARD_FAILED"
             askNeedsCard = code == "CARD_DECLINED" && key == "yes"
             if Self.changed.contains(code) || (pays && pending != nil) {
-                await readAgain()
+                termsAreOld = await !readAgain()
             }
+            if pays, unsure != nil { sheet = nil }
             return false
         }
     }
@@ -180,8 +190,9 @@ final class CrewDayVisitModel {
     private static let changed: Set<String> = [
         "CHANGED", "QUOTE_CHANGED", "DEADLINE_PASSED", "QUOTE_EXPIRED", "EXTRA_EXPIRED", "EXTRA_NO_TIME", "EXTRA_CLOSED",
         "ASK_CLOSED", "TIME_TAKEN", "NOT_ASKABLE", "ALREADY_ASKED", "OFFER_CLOSED", "NO_OPEN_PROBLEM", "NOTHING_DECIDED",
+        "NO_PROPOSAL",
         "ALREADY_APPEALED",
-        "NOTHING_TO_PAY",
+        "NOTHING_TO_PAY", "REVIEW_PAYMENT", "HOLD_CHANGING",
         "CARD_DECLINED"
     ]
 
@@ -215,8 +226,8 @@ final class CrewDayVisitModel {
     func answer(_ ask: CrewDayAskDTO, _ answer: String) async {
         let endpoint = answer == "end"
             ? CrewDayEndpoints.endAsk(visit: id, ask: ask.id)
-            : CrewDayEndpoints.answerAsk(visit: id, .init(ask, answer: answer))
-        if await !run(answer, endpoint) { failedAsk = ask.id }
+            : CrewDayEndpoints.answerAsk(visit: id, .init(ask, answer: answer, shown: ask.asksCard ? visit?.yes?.date : nil))
+        if await !run(answer, endpoint, isFree: !ask.asksCard) { failedAsk = ask.id }
     }
 
     /// A photo that comes the usual way answers the crew too.
@@ -342,7 +353,7 @@ final class CrewDayVisitModel {
             "pick_date": .dates, "add_to_report": .report, "leave": .leave, "cancel_dates": .dropDates
         ]
         if key == "fix_card", visit?.mayChangeCard != true { return nil }
-        if unsure != nil, key == "fix_card" || CrewDayUnsure.taps[key] != nil { return nil }
+        if unsure != nil, CrewDayUnsure.buttons.contains(key) { return nil }
         if let sheet = sheets[key] { return { self.open(sheet) } }
         guard let visit else { return nil }
         switch key {

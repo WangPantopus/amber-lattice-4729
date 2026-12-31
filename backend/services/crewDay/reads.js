@@ -551,8 +551,10 @@ async function crewList(businessUserId, userId) {
   const asks = require('./requests');
   const fee = await money.shareOf({ business_user_id: businessUserId }, 10000);
   const [requests, prices, templates] = canEdit ? await Promise.all([asks.waitingFor(businessUserId), days.usualPrices(businessUserId), days.templatesOf(businessUserId, userId)]) : [[], [], []];
+  // Null when it can't be read: a phone keeps what it has then.
+  const myStops = await require('./myStops').forCrew(businessUserId, userId).catch((err) => { logger.warn('crewDay.my_stops_unread', { businessUserId, error: err.message }); return null; });
   return {
-    can_edit: canEdit, paid_routes: pilot.forCrew(await paidRoutes.view('crew'), businessUserId), pilot: { ...pilot.view(businessUserId), ...(canEdit ? { weeks_taken: await weeksTaken(businessUserId), next_route: await nextRoute(businessUserId) } : {}) }, readiness: { ready: ready.ready, missing: ready.missing, documents_verified: ready.documents_verified, can_offer: ready.can_offer, offer_missing: ready.offer_missing, offer_text: ready.offer_text }, fee_pct: fee.fee_pct,
+    my_stops: myStops, can_edit: canEdit, paid_routes: pilot.forCrew(await paidRoutes.view('crew'), businessUserId), pilot: { ...pilot.view(businessUserId), ...(canEdit ? { weeks_taken: await weeksTaken(businessUserId), next_route: await nextRoute(businessUserId) } : {}) }, readiness: { ready: ready.ready, missing: ready.missing, documents_verified: ready.documents_verified, can_offer: ready.can_offer, offer_missing: ready.offer_missing, offer_text: ready.offer_text }, fee_pct: fee.fee_pct,
     needs_you: [...cardsIn(['awaiting_crew', 'declined']), ...active.filter((d) => d.needs_reply > 0)], active: active.filter((d) => !d.needs_reply), drafts: cardsIn(['draft']), past: cardsIn(['done', 'cancelled']).slice(0, 50),
     requests, requests_note: canEdit && !requests.length ? await asks.noneWaitingText(businessUserId) : null, usual_prices: prices, templates, hold_texts: canEdit ? cards.heldWhenTexts() : null,
     services: rules.SERVICE_KEYS.map((key) => ({ key, label: rules.SERVICES[key].label, day_title: rules.SERVICES[key].day, included: rules.SERVICES[key].included })),

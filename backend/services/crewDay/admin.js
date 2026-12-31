@@ -80,8 +80,8 @@ async function dayCards(days) {
 }
 
 async function caseWhole(b, day, userId, staff) {
-  const [both, own] = await Promise.all([caseFor(b, day), caseFile.forStaff(b, day, userId, staff)]);
-  return { ...both, ...own, can: { ...both.can, ...own.can } };
+  const [both, own, returning] = await Promise.all([caseFor(b, day), caseFile.forStaff(b, day, userId, staff), require('./insured').returnLine(b, day)]);
+  return { ...both, ...own, return_insurance: returning, can: { ...both.can, ...own.can } };
 }
 
 /** A visit with its stop and its case: the same in the queue, on the day's page and in the answer to a decision. */
@@ -92,7 +92,7 @@ async function whole(b, day, person, { userId, staff }) {
   return { ...visit(b, day, person), urgent: stops.urgent(b) || Boolean(late), hold_ends: holdEnds(b, day), payment_waits: paymentWaits(b, day), stop: await stops.crewView(b, day, { operator: true }), late_stops: await stops.lateViews(late, day), case_no: caseFile.numberOf(b), case: b.problem_kind ? await caseWhole(b, day, userId, staff) : null };
 }
 
-/** GET /?tab=, and `find`: the case with this number, a closed one too. */
+/** GET /?tab=, and `find`: the visit with this number, with its case or none, a closed one too. */
 async function list(tab, { userId, find = null } = {}) {
   const [waiting, open, done, troubled, unpaid, asked, risky, lost] = await Promise.all([
     offers(['pending_review', 'awaiting_crew']), offers(['open', 'in_progress']), offers(['done', 'cancelled']),
@@ -179,7 +179,9 @@ async function detail(dayId, operatorId) {
   const rated = await require('./guestRating').forStaff(rows).catch(() => new Map());
   const visits = await Promise.all(rows.map(async (b) => ({ guest_rating: rated.get(String(b.id)) || null, brought_by: broughtBy.get(String(b.id)) || null, ...await whole(b, day, people.get(String(b.household_user_id)), { userId: operatorId, staff }), photos: await photos.signedUrls(b.photo_paths), problem_photos: await photos.signedUrls(b.problem_photo_paths) })));
   const gates = ['draft', 'pending_review', 'open', 'in_progress'].includes(day.status) ? await require('./paidRoutes').gatesFor(day).catch(() => null) : [];
-  return { duty: await require('./duty').forDay(day), gates, day: { ...reads.offer(day), ...reads.dayCard(day, rows), crew: facts.get(String(day.business_user_id)) || null, review_note: day.review_note, pilot: day.pilot }, money: totals, visits, staff };
+  // Null when it can't be read: the rest of the day's page comes all the same.
+  const line = await require('./line').forStaff(day).catch((err) => { logger.warn('crewDay.line_unread', { crewDayId: day.id, error: err.message }); return null; });
+  return { duty: await require('./duty').forDay(day), gates, line, day: { ...reads.offer(day), ...reads.dayCard(day, rows), crew: facts.get(String(day.business_user_id)) || null, review_note: day.review_note, pilot: day.pilot }, money: totals, visits, staff };
 }
 
 /** PATCH /:id/pilot: the minutes a person has to write down. */

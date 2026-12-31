@@ -128,6 +128,7 @@ async function proposeDates(dayId, userId, body = {}) {
   const dates = parseDates(day, asked, 1);
   if (alone) {
     pilot.mustFit(day, dates[0], { field: 'dates.0.date' });
+    await require('./insured').mustToMove(day, dates[0].date);
     if (bound) await require('./duty').mayMove(day, dates[0].date, 'crew', 'rain');
     if (bound) await require('./pilotWeek').takeForRain(day);
     const [clash] = await days().rainClashes(day, dates[0]);
@@ -154,6 +155,7 @@ async function proposeForHome(bookingId, userId, body = {}) {
   const reason = booking.missed_at ? 'missed' : booking.cant_get_in_at ? 'blocked' : 'crew';
   const dates = parseDates(day, body, 1);
   dates.forEach((to, i) => pilot.mustFit(day, to, { field: `dates.${i}.date` }));
+  await require('./insured').mustToMove(day, dates.map((to) => to.date));
   if (pilot.binds(day)) for (const to of dates) await require('./duty').mayMove(day, to.date); // eslint-disable-line no-await-in-loop -- three at most
   await require('./oneRoute').mustBeFree(day, day.assigned_user_ids, { dates });
   const moved = await offerHome(day, booking, proposalOf(day, dates, body, reason));
@@ -185,6 +187,7 @@ async function answerDate(bookingId, who, body = {}) {
   pilot.mustFit(day, pick, { field: 'choice' });
   if (pilot.binds(day)) await require('./duty').mayMove(day, pick.date, 'household');
   await require('./paidRoutes').mustNotBeStopped('picking');
+  await require('./insured').mustStillReach(day, pick.date, proposal.dates.length > 1 ? 'Pick another of the dates, or cancel free.' : 'You can cancel free, or ask the crew for another date.');
   // The pick is also the yes to hold the card for that date.
   // Other dates, another answer or out of time when the visit is read again: that is said, and not that a sum changed.
   const agreed = await require('./paymentYes').take('new_date', { booking, day, who, body, to: pick }).catch((err) => { if (err.now) mustAnswer(err.now, body); throw err; });
