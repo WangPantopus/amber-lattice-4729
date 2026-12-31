@@ -224,10 +224,11 @@ const terms = ({ booking, total_cents, payment_method_id }, to = null) => ({ tot
  *  - `none`: no yes to a date is on record;
  *  - `words`: its words don't say that the hold is replaced: those of the reservation, or those beside a yes to this very date;
  *  - `over`: it is older than a day, or the hold it named has ended;
- *  - `changed`: the card, the sum, its parts, or the date and hours are others by now, or something else had its turn since (`turn`, ./askDate.js, write): another card, also when the
- *    first one is back, or a hold.
+ *  - `changed`: the card, the sum, its parts, or the date and hours are others by now, or another yes of this home had its turn since (`turn`): another card above all, also when the first
+ *    one is back. A hold that the clock places, or a bank that can't be reached, raises the visit's number too and is no yes: it ends nothing. One without a `turn` covers nothing.
+ * Whoever goes on after this writes only on the visit as it was read (./money.js, asRead): a yes that has its turn in between makes that write fail.
  */
-function stillCovers(booking, _day, to, now = Date.now()) {
+async function stillCovers(booking, _day, to, now = Date.now()) {
   const { askOf, itemsOf, inPart, YES_HOURS } = require('./askDate');
   const no = (why) => ({ ok: false, why });
   const { terms: yes, dates = [] } = askOf(booking) || {};
@@ -238,8 +239,8 @@ function stillCovers(booking, _day, to, now = Date.now()) {
   if (!(now - Date.parse(yes.at) <= YES_HOURS * 60 * 60 * 1000) || (yes.hold_until && Date.parse(yes.hold_until) <= now)) return no('over');
   const named = yes.to ? exact : dates.some((d) => d.date === to.date && inPart(d.part, rules.hhmm(to.window_start)));
   // Extra work with a hold of its own: on the new date the whole is one hold, and that is another yes.
-  const same = yes.turn === (booking.hold_attempts || 0) && yes.total_cents === booking.price_cents && yes.payment_method_id === booking.payment_method_id && yes.items === itemsOf(booking) && !rules.extraHolds(booking).length;
-  return named && same ? { ok: true, why: null } : no('changed');
+  const same = Number.isInteger(yes.turn) && yes.total_cents === booking.price_cents && yes.payment_method_id === booking.payment_method_id && yes.items === itemsOf(booking) && !rules.extraHolds(booking).length;
+  return named && same && !await turnsAfter(booking.id, yes.turn) ? { ok: true, why: null } : no('changed');
 }
 
 module.exports = { TERMS, CURRENCY, offer, page, turnsAfter, take, terms, mustBeSame, goneOn, doneBefore, stillCovers };
