@@ -437,6 +437,7 @@ class CrewDayReports
                         begunAt = System.currentTimeMillis(),
                         until = until,
                         byCodes = byCodes,
+                        proofNeeded = home.proofNeeded,
                     )
                 reports + (home.id to report)
             }
@@ -461,8 +462,9 @@ class CrewDayReports
         suspend fun addPhoto(
             homeId: String,
             jpeg: ByteArray,
+            key: String? = null,
         ): Boolean {
-            val photo = CrewDayReportPhoto(UUID.randomUUID().toString(), System.currentTimeMillis())
+            val photo = CrewDayReportPhoto(UUID.randomUUID().toString(), System.currentTimeMillis(), key = key)
             val written =
                 disk.withLock {
                     // Asked for under the lock: after a sign-out there is no report any more, and nothing to write.
@@ -692,7 +694,8 @@ class CrewDayReports
             val now = all.value[report.homeId] ?: return Delivery.DONE
             val paths = now.photos.mapNotNull { it.path }
             mark(now.homeId) { it.copy(posted = (it.posted + paths).distinct(), tried = true) }
-            return when (val done = repository.reportDone(now.homeId, paths, now.summary, now.capturedAt)) {
+            val note = now.proofNote.trim().takeIf { it.isNotEmpty() && now.unshown != null }
+            return when (val done = repository.reportDone(now.homeId, paths, now.summary, now.capturedAt, now.proof(), note)) {
                 is NetworkResult.Success -> {
                     val stored = done.data.photos.map { it.path }
                     val same = stored.toSet() == paths.toSet() && now.isWhat(done.data.summary)

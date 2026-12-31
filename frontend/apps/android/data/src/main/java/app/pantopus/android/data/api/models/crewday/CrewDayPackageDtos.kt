@@ -85,3 +85,18 @@ data class CrewDayAnsweredDto(
     val value: Any? = null,
     val label: String = "",
 )
+
+/** A photo the report needs one of: `before`, `after`, `haul`. */
+@JsonClass(generateAdapter = true)
+data class CrewDayProofKeyDto(
+    val key: String = "",
+    val label: String = "",
+)
+
+/** The photos shown for one of those, as they are read back. */
+@JsonClass(generateAdapter = true)
+data class CrewDayProofDto(
+    val key: String = "",
+    val label: String = "",
+    val photos: List<CrewDayPhotoDto> = emptyList(),
+)

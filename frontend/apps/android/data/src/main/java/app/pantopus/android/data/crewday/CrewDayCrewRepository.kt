@@ -389,7 +389,10 @@ open class CrewDayCrewRepository
             photoPaths: List<String>,
             summary: String,
             capturedAt: String? = null,
-        ): NetworkResult<CrewDayHomeDto> = homeOf { api.reportDone(homeId, CrewDayDoneBody(photoPaths, summary, capturedAt)) }
+            proof: Map<String, List<String>>? = null,
+            proofNote: String? = null,
+        ): NetworkResult<CrewDayHomeDto> =
+            homeOf { api.reportDone(homeId, CrewDayDoneBody(photoPaths, summary, capturedAt, proof, proofNote)) }
 
         open suspend fun uploadWorkPhoto(
             homeId: String,

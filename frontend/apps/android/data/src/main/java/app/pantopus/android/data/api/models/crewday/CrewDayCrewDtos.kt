@@ -444,6 +444,10 @@ data class CrewDayHomeDto(
     val included: List<String> = emptyList(),
     @Json(name = "can_message") val canMessage: Boolean = false,
     @Json(name = "package") val pack: CrewDayPackageDto? = null,
+    /** Which photos the report needs one of each; empty for most work. Then what was shown, or why one is missing. */
+    @Json(name = "proof_needed") val proofNeeded: List<CrewDayProofKeyDto> = emptyList(),
+    val proof: List<CrewDayProofDto> = emptyList(),
+    @Json(name = "proof_note") val proofNote: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -847,6 +851,9 @@ data class CrewDayDoneBody(
     val summary: String,
     /** When the phone took the photos, kept beside the time the report arrived. It decides nothing. */
     @Json(name = "captured_at") val capturedAt: String? = null,
+    /** Which photos show what, by the keys the home's page asked for; [photoPaths] stays the list of all of them. */
+    val proof: Map<String, List<String>>? = null,
+    @Json(name = "proof_note") val proofNote: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

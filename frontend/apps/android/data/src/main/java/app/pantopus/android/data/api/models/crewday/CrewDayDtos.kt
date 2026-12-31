@@ -404,6 +404,8 @@ data class CrewDayWorkDto(
     @Json(name = "received_text") val receivedText: String? = null,
     val summary: String? = null,
     val photos: List<CrewDayPhotoDto> = emptyList(),
+    val proof: List<CrewDayProofDto> = emptyList(),
+    @Json(name = "proof_note") val proofNote: String? = null,
 )
 
 /** How the crew offers to put a problem right: come back (`finish`), take money off (`lower_price`) or `explain`. */
