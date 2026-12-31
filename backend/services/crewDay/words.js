@@ -62,6 +62,18 @@ function cardLine(b) {
   const alike = new Set(parts.map((one) => one.label)).size < parts.length;
   return { card_text: inOne(names), card_status: parts.map((one) => `${one.label[0].toUpperCase()}${one.label.slice(1)}: ${m(one.cents)}${alike ? ` for ${one.what}` : ''} ${state(one)}.`).join(' ') };
 }
+/**
+ * The holds that a new date takes the place of, where extra work is held apart: on the new date the whole is one hold on the visit's card (./money.js, moveVisit). { text, count, same } or null when
+ * there is only the visit's own. Each as its bank has it, "$217.60 on Visa ending 4242 and $30.00 on Visa ending 1881"; `same`: all of them are on the very card the visit has.
+ */
+function replaced(b) {
+  const extras = rules.extraHolds(b).filter((hold) => !hold.paid);
+  if (!extras.length) return null;
+  const sum = rules.formatReceipt;
+  const all = [...(b.hold_state === 'placed' ? [[rules.basePart(b).price_cents, cards.label(b)]] : []), ...extras.map((hold) => [hold.amount_cents, extraCardText(b, hold)])];
+  const same = Boolean(b.payment_method_id) && extras.every((hold) => extraCard(b, hold)?.payment_method_id === b.payment_method_id);
+  return { text: same ? `${inOne(all.map(([cents]) => sum(cents)))} on ${cards.label(b)}` : inOne(all.map(([cents, label]) => `${sum(cents)} on ${label}`)), count: all.length, same };
+}
 /** Whether the visit has holds to speak of, certain or not: one that was charged, or that its bank is being asked about, has words of its own. */
 const hasHolds = (b) => b.hold_state === 'placed' && !['paid', 'refunded'].includes(b.status) && !again.asksBank(b);
 /** For the step of the card: "$217.60 set aside. Not charged.", and what isn't certain beside it. */
@@ -540,4 +552,4 @@ function threadLine(event, day, side, { money = true } = {}) {
   }
 }
 
-module.exports = { extraCard, extraCardText, ranOut, cardLine, heldNow, hasHolds, setAside, awaitingReport, household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };
+module.exports = { extraCard, extraCardText, ranOut, cardLine, heldNow, hasHolds, setAside, replaced, awaitingReport, household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };

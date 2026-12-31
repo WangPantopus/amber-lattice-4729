@@ -42,6 +42,9 @@ function moves(b, day, to) {
   const charged = `It's charged after the work, ${cards.WHEN}`;
   // Its bank is still being asked about an earlier hold: a date can be picked all the same, and nothing is held for it before that is settled.
   if (asksBank(b)) return { does: 'move', cents, text: `${on}${again.lookedInto(b) ? again.nothing(b) : 'Your bank is still being asked about the earlier hold.'} Once nothing of it is left, ${start} holds ${m(cents)} on ${card} for that date. ${charged}` };
+  // Extra work with a hold of its own, on this card or another: every one of them goes, and the whole is held as one.
+  const old = require('./words').replaced(b);
+  if (old) return { does: 'move', cents, text: `${on}${start} cancels the ${old.count > 1 ? 'holds' : 'hold'} of ${old.text} before requesting ${m(cents)} on ${old.same ? 'the same card' : card}${on ? ' for that date' : ''}. Your bank may still show the old ${old.count > 1 ? 'holds' : 'hold'} for a while.` };
   if (b.hold_state !== 'placed') return { does: 'move', cents, text: `${on}${start} holds ${m(cents)} on ${card} before the visit. ${charged}` };
   if (to && require('./money').covers({ ...b, service_date: to.date, window_start: to.window_start, window_end: to.window_end }, day) && !rules.extraHolds(b).length) return { does: 'move', cents, text: `${on}Your hold of ${m(cents)} on ${card} stays in place. ${charged}` };
   return { does: 'move', cents, text: `${on}${start} cancels the hold on ${card} before requesting ${m(cents)} on the same card${on ? ' for that date' : ''}. Your bank may still show the old hold for a while.` };
@@ -80,7 +83,9 @@ const WAYS = {
  * goes up, so a tap that was held up on its way never puts an earlier card back, also when the visit has the card again that it had when the tap was made.
  */
 const facts = (way, b, { does, cents }, count, to) => [way, does, question(way, b), to ? [to.date, rules.hhmm(to.window_start), rules.hhmm(to.window_end)] : null, b.id, b.household_user_id || null, cents, b.price_cents, b.tax_cents, CURRENCY, b.payment_method_id || null, count,
-  (b.line_items || []).map((item) => [item.kind, item.id, item.label, item.price_cents]), rules.extraHolds(b).map((h) => [h.id, h.amount_cents, Boolean(h.paid)]),
+  (b.line_items || []).map((item) => [item.kind, item.id, item.label, item.price_cents]),
+  // A yes to a date names the card of each hold that goes for it (moves).
+  rules.extraHolds(b).map((h) => [h.id, h.amount_cents, Boolean(h.paid), ...(way === 'card' ? [] : [h.invoice_id, (h.on || h.card)?.payment_method_id || null])]),
   b.quote_no, TERMS, b.service_date, rules.hhmm(b.window_start), rules.hhmm(b.window_end), b.hold_state === 'placed' ? [b.invoice_id, b.hold_expires_at] : null,
   // A card that was refused has used its yes up: trying again is another one.
   b.status === 'payment_failed' ? b.charge_attempts || 0 : b.hold_state === 'failed' ? b.hold_attempts || 0 : null];
