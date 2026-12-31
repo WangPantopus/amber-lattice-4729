@@ -112,8 +112,7 @@ struct CrewDayProblemSheet: View {
     }
 
     private var reasons: [CrewDayStopReason] {
-        guard let place else { return [] }
-        return CrewDayStopReason.allCases.filter { $0.isEarly || place.isStarted }
+        place?.reasons ?? []
     }
 
     var body: some View {
@@ -315,12 +314,16 @@ struct CrewDayCallManager: View {
     let dayId: String?
     /// The number that lies with an unsent stop: the route it was read with may be gone.
     var kept: CrewDayPhoneDTO?
+    /// A stop's own card asks for the call, so where no number is left it says so, and nobody looks for one.
+    var saysWhenNone = false
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         if let phone = CrewDayReports.shared.manager(of: dayId) ?? kept, let url = URL(string: "tel:\(phone.number)") {
             CrewDayIconButton(title: "Call your manager, \(phone.text)", icon: .phone) { openURL(url) }
                 .accessibilityIdentifier("crewDay.callManager")
+        } else if saysWhenNone {
+            CrewDayWords(text: "No number for them is kept here. Call them the way you usually do.")
         }
     }
 }

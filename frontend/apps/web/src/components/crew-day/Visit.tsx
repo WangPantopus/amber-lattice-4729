@@ -290,6 +290,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const cardOnItsWay = useRef(false);
   const onCardBusy = useCallback((now: boolean) => { cardOnItsWay.current = now; }, []);
   const closeCard = () => { if (!cardOnItsWay.current) setSheet(null); };
+  // The card sheet is called what was pressed to open it: the server's button, or "Use another card".
+  const [cardTitle, setCardTitle] = useState('');
   // The card sheet stands on the visit as it was when it opened, whatever the page learns meanwhile. Only a refusal brings it the new one.
   const [cardFor, setCardFor] = useState(first);
   /** Another card on the day itself is a new try: with it there is a visit, or the price stands as before, or nothing fits any more. */
@@ -578,7 +580,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
 
   // What each action does. One this page doesn't know is left out.
   const doing: Record<string, () => void> = {
-    check_price: () => open('details'), edit_details: () => open('details'), reserve: () => open('reserve'), fix_card: () => open(extraOpen ? 'extra_card' : 'card'), access: () => open('access'), pick_date: () => open('dates'),
+    check_price: () => open('details'), edit_details: () => open('details'), reserve: () => open('reserve'), fix_card: () => { setCardTitle(visit.actions.find((action) => action.key === 'fix_card')?.label ?? ''); open(extraOpen ? 'extra_card' : 'card'); }, access: () => open('access'), pick_date: () => open('dates'),
     report: () => void reportNow(), add_to_report: () => open('report'), leave: () => open('leave'), receipt: () => void receipt(),
     cancel_dates: () => open('drop'),
     gate_ready: () => void run('gate_ready', () => ours(() => crewDays.gateReady(id, who)), 'We told the crew.'),
@@ -619,7 +621,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   const settled = ['paid', 'refunded'].includes(visit.status) && visit.problem?.status !== 'open';
   // A server that knows the yes names each way it offers. Extra work has a card of its own.
   const cardOffered = !visit.yes || Boolean(visit.yes.card);
-  const otherCard = cardOffered && !unsure ? () => open('card') : undefined;
+  const otherCard = cardOffered && !unsure ? () => { setCardTitle('Use another card'); open('card'); } : undefined;
   const noCard = (action: { key: string }) => action.key === 'fix_card' && !extraOpen && !cardOffered;
   // While a tap isn't over nothing that pays or holds may be pressed. The answer to extra work waits as a whole.
   const waits = (action: { key: string }) => unsure !== null && (['looks_good', 'fix_card', 'approve_extra', 'pick_date'].includes(action.key) || (unsure.tap.about === 'extra' && action.key === 'decline_extra'));
@@ -740,7 +742,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
           {total !== null && !settled && (
             <Card title={work ? 'What you agreed' : agreement && !cardAsked ? 'Your visit' : 'Your price'} className="order-4">
               {work && <div className="mb-3"><Checks items={day.included} /></div>}
-              <Rows rows={[...rows, { label: totalLabel(tax), value: dollars(total), strong: true }, ...(agreement && !held ? agreement.holds && agreement.holds.length > 1 ? agreement.holds.map((hold) => ({ label: `${hold.label}, ${agreement.card_text}`, value: `${dollars(hold.amount_cents)}, ${hold.state_text.charAt(0).toLowerCase()}${hold.state_text.slice(1)}` })) : [{ label: agreement.card_text, value: agreement.card_status }] : [])]} />
+              <Rows rows={[...rows, { label: totalLabel(tax), value: dollars(total), strong: true }, ...(agreement && !held ? agreement.holds && agreement.holds.length > 1 ? agreement.holds.map((hold) => ({ label: hold.card_text ? `${hold.label}, ${hold.card_text}` : hold.label, value: `${dollars(hold.amount_cents)}, ${hold.state_text.charAt(0).toLowerCase()}${hold.state_text.slice(1)}` })) : [{ label: agreement.card_text, value: agreement.card_status }] : [])]} />
               {scope && <p className="mt-3 text-sm leading-5 text-app-text-strong">{scope}</p>}
             </Card>
           )}
@@ -783,7 +785,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
 
       {who && visit.contact && <WhereUpdatesGo visit={visit} who={who} open={sheet === 'updates'} onClose={() => setSheet(null)} onVisit={setVisit} onToken={(token) => onToken?.(token)} onGone={(why) => onGone?.(why)} />}
       {quote || day.can_share ? <ShareSheet day={day} open={sheet === 'share'} onClose={() => setSheet(null)} /> : null}
-      <BottomSheet open={sheet === 'card'} onClose={closeCard} title={cardAsked ? 'Try another card' : cardFor.status === 'payment_failed' ? 'Pay with another card' : 'Update your card'} subhead={cardFor.yes ? undefined : cardAsked && total !== null ? `We hold ${dollars(total)} on it now and charge it after the work.` : agreement?.card_change_text} tall fill className={longSheet}>
+      <BottomSheet open={sheet === 'card'} onClose={closeCard} title={cardTitle || (cardAsked ? 'Try another card' : cardFor.status === 'payment_failed' ? 'Pay with another card' : 'Update your card')} subhead={cardFor.yes ? undefined : cardAsked && total !== null ? `We hold ${dollars(total)} on it now and charge it after the work.` : agreement?.card_change_text} tall fill className={longSheet}>
         <div className="pb-4"><CardForm bookingId={id} who={who} button={(terms) => (cardFor.status !== 'payment_failed' ? 'Use this card' : terms ? `Pay ${dollars(terms.total_cents)}` : cardFor.pay ? `Pay ${dollars(cardFor.pay.total_cents)}` : total !== null && agreement?.card_change_text.includes(dollars(total)) ? `Pay ${dollars(total)}` : 'Pay with this card')} terms={cardFor.yes?.card ?? null} onBusy={onCardBusy} onClose={() => setSheet(null)} send={useCard} atBank={(approve, before, again) => atBank(approve, cardFor.status === 'payment_failed' ? 'pay' : 'hold', before, again)} bankNote={cardAsked ? APPROVE_SOON : undefined} onOver={(message) => void ours(() => crewDays.readVisit(id, who)).then((r) => notJoined(r.booking, { message, code: 'TIME_TAKEN' })).catch(() => {})} onDone={(booking) => { setVisit(booking); setSheet(null); showStanding(); }} /></div>
       </BottomSheet>
       <BottomSheet open={sheet === 'extra_card' && Boolean(visit.extra)} onClose={closeCard} title="Another card for the extra work" subhead={visit.extra ? `Only ${dollars(visit.extra.additional_cents ?? visit.extra.amount_cents)} more is held on it. Your first card stays as it is.` : undefined} tall fill className={longSheet}>

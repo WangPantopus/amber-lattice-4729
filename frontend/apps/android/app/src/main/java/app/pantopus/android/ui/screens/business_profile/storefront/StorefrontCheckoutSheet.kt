@@ -649,6 +649,7 @@ private fun PlaceButton(
         CommerceButton(
             title = placeTitle(ui, total),
             onClick = viewModel::place,
+            style = if (ui.canPlace || ui.placing) CommerceButtonStyle.Filled else CommerceButtonStyle.Waits,
             enabled = ui.canPlace || ui.placing,
             loading = ui.placing || (ui.pricing && ui.preview != null && ui.failed == null),
             minHeight = 54.dp,

@@ -23,7 +23,7 @@ struct CrewDayOffersView: View {
         VStack(spacing: Spacing.s0) {
             ContentDetailTopBar(title: "Compare offers", onBack: onBack, action: nil, scalesType: true)
             if let request = model.request {
-                CrewDayColumns(onRefresh: model.load) { sections(request) }
+                CrewDayColumns(onRefresh: model.refresh) { sections(request) }
             } else {
                 CrewDayPhaseNote(phase: model.phase, gone: "These offers aren't here any more") { await model.load() }
             }
@@ -43,7 +43,9 @@ struct CrewDayOffersView: View {
 
     @ViewBuilder
     private func sections(_ request: CrewDayRequestDTO) -> some View {
-        let closed = model.phase.value?.paidRoutes?.closedText
+        // A street that shares its offers says for each crew whether it can be booked.
+        let closed = request.pool == nil ? model.phase.value?.paidRoutes?.closedText : nil
+        let openDays = request.openDays
         VStack(alignment: .leading, spacing: Spacing.s3) {
             if let day = request.offer {
                 CrewDayStateCard(tone: "good", title: request.statusText, words: request.answerNote ?? "") {
@@ -57,6 +59,11 @@ struct CrewDayOffersView: View {
                         + (request.offers.count > 1 ? " The other offers stay until they end." : ""),
                     deadline: checking.confirmByText.map { "They answer by \($0)" }
                 )
+            } else if request.pool != nil {
+                // A day that opened comes first: there is something to do there, and only there.
+                if openDays.isEmpty { CrewDayWorksIntro(request: request) } else {
+                    CrewDayHeading(text: openDays.count == 1 ? "A day is open" : "Days that are open")
+                }
             } else {
                 CrewDayWords(
                     text: "Choosing a crew doesn't book your visit or anyone else's. The crew first checks that it is really free. "
@@ -73,10 +80,44 @@ struct CrewDayOffersView: View {
         if request.offers.isEmpty {
             CrewDayPanel { CrewDayWords(text: "No offers right now. We tell you when a crew sends one.") }.crewDaySection(.leading, 1)
         }
-        ForEach(Array(request.offers.enumerated()), id: \.element.id) { index, offer in
-            CrewDayOfferCard(offer: offer, model: model, isClosed: closed != nil) { open(.business(username: $0)) }
-                // Two across where there is room: the first beside the second, then below.
-                .crewDaySection(index.isMultiple(of: 2) ? .leading : .trailing, 2 + index)
+        let running = request.offers.filter { $0.openDay == nil }
+        if request.pool != nil, !openDays.isEmpty {
+            cards(openDays, of: request, isClosed: false, from: 2)
+            if !running.isEmpty {
+                VStack(alignment: .leading, spacing: Spacing.s3) { CrewDayWorksIntro(request: request) }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .crewDaySection(.leading, 20)
+                beside(request, 21)
+                cards(running, of: request, isClosed: false, from: 22)
+            }
+        } else {
+            beside(request, 1)
+            cards(request.offers, of: request, isClosed: closed != nil, from: 2)
+        }
+    }
+
+    /// Beside the introduction where there is room, between it and the offers on a phone.
+    @ViewBuilder
+    private func beside(_ request: CrewDayRequestDTO, _ order: Int) -> some View {
+        if let beside = compared(request) { CrewDaySideBySide(beside: beside).crewDaySection(.trailing, order) }
+    }
+
+    /// What stands side by side: nothing where only one offer can be compared.
+    private func compared(_ request: CrewDayRequestDTO) -> CrewDayBesideDTO? {
+        request.beside.flatMap { $0.offers.count > 1 ? $0 : nil }
+    }
+
+    private func cards(_ offers: [CrewDayProposalDTO], of request: CrewDayRequestDTO, isClosed: Bool, from order: Int) -> some View {
+        ForEach(Array(offers.enumerated()), id: \.element.id) { index, offer in
+            CrewDayOfferCard(
+                offer: offer,
+                model: model,
+                isClosed: isClosed,
+                isPooled: request.pool != nil,
+                open: open
+            )
+            // Two across where there is room. Beside a comparison they keep to their own column: else one lands far below it.
+            .crewDaySection(compared(request) == nil && !index.isMultiple(of: 2) ? .trailing : .leading, order + index)
         }
     }
 }
@@ -86,10 +127,28 @@ private struct CrewDayOfferCard: View {
     let model: CrewDayRequestModel
     /// New paid bookings are closed: no crew can be asked now, and the page says so.
     let isClosed: Bool
-    let onCrew: @MainActor (String) -> Void
+    let isPooled: Bool
+    let open: CrewDayOpen
 
     private var isEnded: Bool {
         offer.status == "expired"
+    }
+
+    /// This home has its visit on that day: what it costs stands on the visit's own page, and may be another sum than the list's.
+    private var isReserved: Bool {
+        offer.openDay?.bookingId != nil
+    }
+
+    /// This home's own price stands large on the card, its tax with it.
+    private var saysOwnPrice: Bool {
+        !isReserved && offer.priceText?.isEmpty == false
+    }
+
+    /// The only price there is needn't be said twice. "Private quote" or "From $185" above says something else than a listed sum, and
+    /// that one stays.
+    private var isSaid: Bool {
+        guard saysOwnPrice, offer.priceOptions.count == 1, let only = offer.priceOptions.first else { return false }
+        return (only.priceCents != nil) == (offer.priceText?.hasPrefix("$") == true)
     }
 
     private var name: String {
@@ -99,22 +158,33 @@ private struct CrewDayOfferCard: View {
     var body: some View {
         CrewDayPanel(identifier: "crewDay.offer") {
             if let crew = offer.crew { CrewDayCrewLine(crew: crew, onOpen: opener(crew)) }
-            if let recommended = offer.recommendedText { CrewDayChip(text: recommended, tone: "info") }
+            if isPooled, let day = offer.openDay {
+                CrewDayChip(text: day.bookingId == nil ? "Open for booking" : "Reserved", tone: "good")
+            }
+            if let recommended = offer.recommendedText {
+                // In a shared street it says that the date suits others too, not that the crew is praised.
+                CrewDayChip(text: isPooled ? "Works for other homes too" : recommended, tone: "info")
+            }
             if isEnded { CrewDayChip(text: "This offer has ended", tone: "neutral") }
+            if saysOwnPrice { CrewDayPriceForMe(offer: offer) }
             CrewDayWhen(text: "\(offer.dateText), \(offer.windowText)", isOff: isEnded)
             CrewDayRows(rows: rows)
             if let ends = offer.expiresText, offer.status == "pending" { CrewDayQuietLine(icon: .clock, text: ends) }
             if let note = offer.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
             if let prep = offer.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
             if !offer.fitsMyHome { CrewDayQuietLine(icon: .info, text: "This day doesn't reach your home, or isn't in a month you chose.") }
-            if let from = offer.chooseText { CrewDayQuietLine(icon: .clock, text: from) }
-            buttons
+            if isPooled {
+                CrewDayWorksForMe(offer: offer, model: model, open: open)
+            } else {
+                if let from = offer.chooseText { CrewDayQuietLine(icon: .clock, text: from) }
+                buttons
+            }
         }
     }
 
     private func opener(_ crew: CrewDayCrewDTO) -> (@MainActor () -> Void)? {
         guard let username = crew.username, !username.isEmpty else { return nil }
-        return { onCrew(username) }
+        return { open(.business(username: username)) }
     }
 
     /// That there is none is the crew's word to give. Without it only this is sure: the prices hold none.
@@ -126,15 +196,17 @@ private struct CrewDayOfferCard: View {
 
     /// The same lines in the same order on every offer, so they can be compared.
     private var rows: [CrewDayRows.Row] {
-        var rows = (offer.priceOptions + offer.addOns.map(extra)).map { price in
+        let prices = isReserved ? [] : (isSaid ? [] : offer.priceOptions) + offer.addOns.map(extra)
+        var rows = prices.map { price in
             CrewDayRows.Row(label: price.label, value: price.priceCents.map(CrewDayMoney.text) ?? "Private price", isStrong: false)
         }
-        if offer.priceOptions.contains(where: { $0.priceCents != nil }) {
+        if !isReserved, !isSaid || !offer.addOns.isEmpty, offer.priceOptions.contains(where: { $0.priceCents != nil }) {
             rows.append(.init(label: "Tax", value: tax))
         }
         rows.append(.init(label: "Needs", value: offer.needsText))
         if !offer.included.isEmpty { rows.append(.init(label: "Included", value: offer.included.joined(separator: ", "))) }
         rows.append(.init(label: "Not included", value: offer.excluded.isEmpty ? "Nothing named" : offer.excluded.joined(separator: ", ")))
+        if offer.outsideOnly { rows.append(.init(label: "At home", value: "You don't need to be there")) }
         rows.append(.init(label: "Rain date", value: offer.rainDate.map { "\($0.dateText), \($0.windowText)" } ?? "None offered"))
         return rows
     }

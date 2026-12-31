@@ -137,6 +137,12 @@ enum CrewDayEndpoints {
         Endpoint(method: .post, path: "\(base)/offers/\(id)/recommend", body: ["on": isOn])
     }
 
+    /// This home's own yes to an offer, its first choice, or its yes taken back: answers with the whole request.
+    /// `POST /offers/:id/works`. Route `backend/routes/crewDays.js`.
+    static func works(offer id: String, _ body: CrewDayWorksBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/offers/\(id)/works", body: body)
+    }
+
     /// `GET /visits/:id`. Route `backend/routes/crewDays.js:81`.
     static func read(visit id: String) -> Endpoint {
         Endpoint(method: .get, path: visit(id))

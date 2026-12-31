@@ -79,6 +79,9 @@ fun CrewDayEditorScreen(
                                 !steps ->
                                     "The street, date and hours stay as homes agreed to them. To move the day, use Move for rain. " +
                                         "Homes that reserved keep their prices."
+                                viewModel.offerDaysOf(ui) != null ->
+                                    "It opens nothing and doesn't block your calendar. Each home says for itself whether it works. You " +
+                                        "read when several do, and open your day when you like. Other crews never see it."
                                 viewModel.offering ->
                                     "The homes compare it with other crews' offers. It opens nothing and doesn't block your " +
                                         "calendar: if they choose you, you check your calendar first."
