@@ -927,15 +927,20 @@ public struct UpdateGigBody: Encodable, Sendable, Equatable {
     public let scheduleType: String?
     public let scheduledStart: String?
     public let attachments: [String]?
-    /// ISO-8601. `Joi.date().iso().min('now')` — the schema has no
-    /// `allow(null)`, so an unset deadline is *omitted*, never cleared.
-    public let deadline: String?
+    /// Absent leaves the stored value alone. A poster clearing a saved value in Insights sends null.
+    private let deadlineChange: JSONValue?
+    private let durationChange: JSONValue?
+    public var deadline: String? {
+        deadlineChange?.stringValue
+    }
+
+    public var estimatedDuration: Double? {
+        durationChange?.numberValue
+    }
+
     public let cancellationPolicy: String?
     public let isUrgent: Bool?
     public let tags: [String]?
-    /// Hours. `Joi.number().positive()` — same "omit, never clear" rule
-    /// as `deadline`.
-    public let estimatedDuration: Double?
     public let items: [GigItemDTO]?
     public let location: CreateGigLocation?
     /// What the job must include; left out while `gig_scope` is off, or when nobody changed it.
@@ -965,7 +970,9 @@ public struct UpdateGigBody: Encodable, Sendable, Equatable {
         requirements: [GigRequirementChoice]? = nil,
         timeWindowStart: String? = nil,
         timeWindowEnd: String? = nil,
-        quietEditVersion: String? = nil
+        quietEditVersion: String? = nil,
+        clearDeadline: Bool = false,
+        clearDuration: Bool = false
     ) {
         self.timeWindowStart = timeWindowStart
         self.timeWindowEnd = timeWindowEnd
@@ -979,11 +986,11 @@ public struct UpdateGigBody: Encodable, Sendable, Equatable {
         self.scheduleType = scheduleType
         self.scheduledStart = scheduledStart
         self.attachments = attachments
-        self.deadline = deadline
+        deadlineChange = quietEditVersion != nil && clearDeadline ? .null : deadline.map(JSONValue.string)
         self.cancellationPolicy = cancellationPolicy
         self.isUrgent = isUrgent
         self.tags = tags
-        self.estimatedDuration = estimatedDuration
+        durationChange = quietEditVersion != nil && clearDuration ? .null : estimatedDuration.map(JSONValue.number)
         self.items = items
         self.location = location
         self.requirements = requirements
@@ -995,11 +1002,11 @@ public struct UpdateGigBody: Encodable, Sendable, Equatable {
         case scheduleType = "schedule_type"
         case scheduledStart = "scheduled_start"
         case attachments
-        case deadline
+        case deadlineChange = "deadline"
         case cancellationPolicy = "cancellation_policy"
         case isUrgent = "is_urgent"
         case tags
-        case estimatedDuration = "estimated_duration"
+        case durationChange = "estimated_duration"
         case items
         case location
         case requirements

@@ -959,7 +959,9 @@ extension PostGigV1ViewModel {
             requirements: loadedForm?.requirements == form.requirements ? nil : requirements(from: form),
             timeWindowStart: window.map { DealTimes.iso($0.start) },
             timeWindowEnd: window.map { DealTimes.iso($0.start.addingTimeInterval($0.length)) },
-            quietEditVersion: quietEditVersion
+            quietEditVersion: quietEditVersion,
+            clearDeadline: loadedForm?.deadline != nil && closes == nil,
+            clearDuration: loadedForm?.estimatedDuration.isEmpty == false && form.estimatedDuration.isEmpty
         )
     }
 

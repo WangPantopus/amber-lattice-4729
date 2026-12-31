@@ -361,9 +361,7 @@ struct PostGigV1UrgentToggle: View {
     }
 }
 
-/// Optional `deadline` — off by default; enabling reveals the picker.
-/// `Joi.date().iso().min('now')` has no `allow(null)`, so once a
-/// deadline exists the editor can move it but not clear it.
+/// Turning off the deadline in Insights clears a previously saved deadline.
 struct PostGigV1DeadlineField: View {
     let deadline: Date?
     let onChange: (Date?) -> Void
