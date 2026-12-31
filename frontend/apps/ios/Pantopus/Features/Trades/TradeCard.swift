@@ -67,7 +67,7 @@ struct TradeCard: View {
                     line: "\(first) can\u{2019}t accept this offer now.",
                     warn: true
                 ) {
-                    TradeSides(trade: trade, onOpenItem: onOpenItem)
+                    TradeSides(trade: trade)
                     takeBack(trade)
                 }
             } else {
@@ -76,7 +76,7 @@ struct TradeCard: View {
                     icon: .arrowRightLeft,
                     line: "Waiting for \(first) \u{00B7} \(TradeWords.day(trade.createdAt))"
                 ) {
-                    TradeSides(trade: trade, onOpenItem: onOpenItem)
+                    TradeSides(trade: trade)
                     takeBack(trade)
                 }
             }
@@ -126,8 +126,9 @@ struct TradeCard: View {
             line: "Everything here is off sale and kept.",
             kept: true
         ) {
-            TradeSides(trade: trade, onOpenItem: onOpenItem)
-            note("Next: agree in a message where and when to meet. A public place is a good idea.")
+            TradeSides(trade: trade)
+            rule
+            note("Next: agree in a message where and when to meet. A public place is a good idea.", icon: .messageCircle)
             if !trade.isMine, let onOtherOffers {
                 textButton("Other offers", color: Theme.Color.primaryInk, identifier: "trade.otherOffers") {
                     onOtherOffers()
@@ -147,7 +148,8 @@ struct TradeCard: View {
             line: day.isEmpty ? says : "\(says) \u{00B7} \(day)",
             kept: true
         ) {
-            TradeSides(trade: trade, onOpenItem: onOpenItem)
+            TradeSides(trade: trade)
+            rule
             note("Yes finishes the trade. Everything in it is marked sold, and it can\u{2019}t be opened again.")
             ends(trade)
             if trade.allows("say_swapped") {
@@ -172,8 +174,9 @@ struct TradeCard: View {
             icon: .clock,
             line: day.isEmpty ? words : "\(words) \u{00B7} \(day)"
         ) {
-            TradeSides(trade: trade, onOpenItem: onOpenItem)
-            note("Everything here stays off sale and kept until then.")
+            TradeSides(trade: trade)
+            rule
+            note("Everything here stays off sale and kept until then.", icon: .lock)
             ends(trade)
             if trade.allows("take_back_swapped") {
                 GhostButton(title: "Take it back", isLoading: model.busyId == trade.id) {
@@ -182,56 +185,6 @@ struct TradeCard: View {
                 .accessibilityIdentifier("trade.swap.takeBack")
             }
             callOff(trade)
-        }
-    }
-
-    @ViewBuilder
-    private func done(_ trade: ListingTradeDTO) -> some View {
-        if TradeWords.endedAlone(trade) {
-            countsAsSwapped(trade)
-        } else {
-            swappedByBoth(trade)
-        }
-    }
-
-    private func swappedByBoth(_ trade: ListingTradeDTO) -> some View {
-        let first = TradeWords.first(trade)
-        let day = TradeWords.day(trade.completedAt ?? trade.respondedAt)
-        let reviewed = trade.reviewedByMe == true
-        return box(
-            reviewed ? "You traded this with \(first)" : "This trade is done",
-            icon: reviewed ? .arrowRightLeft : .check,
-            line: reviewed ? day : "You both said so \u{00B7} \(day)"
-        ) {
-            TradeSides(trade: trade, onOpenItem: onOpenItem, isDone: true)
-            if reviewed { note("Your review of \(first) is in.") }
-            if trade.allows("review") {
-                PrimaryButton(title: "Leave a review of \(first)") { model.writeReview(trade) }
-                    .accessibilityIdentifier("trade.review")
-            }
-        }
-    }
-
-    /// The 7-day end: no reviews, and my own sold item on this page can go back on sale.
-    private func countsAsSwapped(_ trade: ListingTradeDTO) -> some View {
-        let day = TradeWords.day(trade.completedAt ?? trade.respondedAt)
-        let own = TradeWords.mine(trade).first { $0.id == model.listingId && $0.status == "sold" }
-        return box(
-            "This counts as swapped",
-            icon: .arrowRightLeft,
-            line: "\(TradeWords.aloneLine(trade)) \u{00B7} \(day)"
-        ) {
-            TradeSides(trade: trade, onOpenItem: onOpenItem, isDone: true, ownPagesBut: model.listingId)
-            note(TradeWords.aloneWhy(trade))
-                .accessibilityIdentifier("trade.endedAlone")
-            if let own {
-                note("Didn\u{2019}t swap after all? Then you can sell your \(TradeWords.title(own)) again.")
-                GhostButton(title: "Put it back on sale", isLoading: model.busyId == trade.id) {
-                    model.ask(.putBack, trade, at: "card")
-                }
-                .asksAboutTrade(model, .putBack, trade, at: "card")
-                .accessibilityIdentifier("trade.putBack")
-            }
         }
     }
 
@@ -250,16 +203,29 @@ struct TradeCard: View {
     @ViewBuilder
     private func ends(_ trade: ListingTradeDTO) -> some View {
         if let date = trade.swap?.endsAt {
-            note("Without an answer by \(TradeWords.day(date)), it counts as swapped, and everything in it is marked sold.")
+            let words = "Without an answer by \(TradeWords.day(date)), it counts as swapped, and everything in it is marked sold."
+            note(words, icon: .clock)
                 .accessibilityIdentifier("trade.endsAt")
         }
     }
 
-    private func note(_ words: String) -> some View {
-        Text(words)
-            .scaledFont(14)
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .fixedSize(horizontal: false, vertical: true)
+    /// A line under the two sides, with its drawn icon.
+    private func note(_ words: String, icon: PantopusIcon? = nil) -> some View {
+        HStack(alignment: .top, spacing: Spacing.s2) {
+            if let icon {
+                Icon(icon, size: 16, color: Theme.Color.appTextSecondary)
+                    .padding(.top, 2)
+                    .accessibilityHidden(true)
+            }
+            Text(words)
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var rule: some View {
+        Rectangle().fill(Theme.Color.appBorder).frame(height: 1).accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -325,6 +291,61 @@ struct TradeCard: View {
             if kept {
                 RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                     .stroke(Theme.Color.primary600, lineWidth: 1.5)
+            }
+        }
+    }
+}
+
+// MARK: - Finished
+
+private extension TradeCard {
+    @ViewBuilder
+    func done(_ trade: ListingTradeDTO) -> some View {
+        if TradeWords.endedAlone(trade) {
+            countsAsSwapped(trade)
+        } else {
+            swappedByBoth(trade)
+        }
+    }
+
+    private func swappedByBoth(_ trade: ListingTradeDTO) -> some View {
+        let first = TradeWords.first(trade)
+        let day = TradeWords.day(trade.completedAt ?? trade.respondedAt)
+        let reviewed = trade.reviewedByMe == true
+        return box(
+            reviewed ? "You traded this with \(first)" : "This trade is done",
+            icon: reviewed ? .arrowRightLeft : .check,
+            line: reviewed ? day : "You both said so \u{00B7} \(day)"
+        ) {
+            TradeSides(trade: trade, isDone: true)
+            if reviewed { note("Your review of \(first) is in.", icon: .check) }
+            if trade.allows("review") {
+                PrimaryButton(title: "Leave a review of \(first)") { model.writeReview(trade) }
+                    .accessibilityIdentifier("trade.review")
+            }
+        }
+    }
+
+    /// The 7-day end: no reviews, and my own sold item on this page can go back on sale.
+    private func countsAsSwapped(_ trade: ListingTradeDTO) -> some View {
+        let day = TradeWords.day(trade.completedAt ?? trade.respondedAt)
+        let own = TradeWords.mine(trade).first { $0.id == model.listingId && $0.status == "sold" }
+        return box(
+            "This counts as swapped",
+            icon: .arrowRightLeft,
+            line: "\(TradeWords.aloneLine(trade)) \u{00B7} \(day)"
+        ) {
+            TradeSides(trade: trade, onOpenItem: onOpenItem, isDone: true, ownPagesBut: model.listingId)
+            rule
+            note(TradeWords.aloneWhy(trade), icon: .star)
+                .accessibilityIdentifier("trade.endedAlone")
+            if let own {
+                note("Didn\u{2019}t swap after all? Then you can sell your \(TradeWords.title(own)) again.")
+                GhostButton(title: "Put it back on sale", isLoading: model.busyId == trade.id) {
+                    model.ask(.putBack, trade, at: "card")
+                }
+                .asksAboutTrade(model, .putBack, trade, at: "card")
+                .accessibilityIdentifier("trade.putBack")
             }
         }
     }
