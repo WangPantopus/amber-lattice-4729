@@ -15,7 +15,17 @@ const REASONS: { key: DeclineReason; label: string }[] = [
   { key: 'other', label: 'Something else' },
 ];
 
-/** Turning an order down, or cancelling one already accepted: why, in a word the customer reads. */
+/** Where the money of an order paid ahead goes: each part to where it came from. What a card paid is less than the total where a gift card paid all of it or a part. */
+function moneyWords({ delivery, gift_card: gift, refunded_cents: back, total_cents: total, total_text: text, amount_due_cents: byCard = total, payment_state: state }: QueueOrder, accepted: boolean): string {
+  if (!total) return 'Nothing was charged.';
+  // What went back already isn't in the total, and which part it was of the server knows.
+  if (accepted && state === 'partially_refunded') return delivery && !gift ? `The rest, ${formatCents(total - (back ?? 0))}, goes back to their card.` : 'The rest of the money goes back to them.';
+  if (byCard === total) return accepted ? `${text} goes back to their card.` : 'The hold on their card is released.';
+  if (!byCard) return accepted ? `${text} goes back to their gift card.` : 'Nothing is taken from their gift card.';
+  return accepted ? `${formatCents(total - byCard)} goes back to their gift card and ${formatCents(byCard)} to their card.` : 'The hold on their card is released, and nothing is taken from their gift card.';
+}
+
+/** Turning an order down, or calling off one already accepted: why, in a word the customer reads. */
 export default function DeclineSheet({ businessId, order: opened, onClose, onDone, onStale }: {
   businessId: string;
   order: QueueOrder;
@@ -31,7 +41,7 @@ export default function DeclineSheet({ businessId, order: opened, onClose, onDon
   const [gone, setGone] = useState<string[]>(() => (items.length === 1 ? [items[0][0]] : []));
   const [note, setNote] = useState('');
   const [problem, setProblem] = useState('');
-  const money = order.payment_mode !== 'prepaid' ? 'Nothing was charged.' : accepted ? (order.payment_state === 'partially_refunded' ? (order.delivery && !order.gift_card ? `The rest, ${formatCents(order.total_cents - (order.refunded_cents ?? 0))}, goes back to their card.` : 'The rest of the money goes back to them.') : `${order.total_text} goes back to their card.`) : 'The hold on their card is released.';
+  const money = order.payment_mode !== 'prepaid' ? 'Nothing was charged.' : moneyWords(order, accepted);
 
   const send = async () => {
     setBusy(true);
