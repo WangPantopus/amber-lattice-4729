@@ -752,7 +752,9 @@ function poolSteps(steps, offers, booked = false) {
   // Whoever reserved is through, also without having said before what works.
   if (booked) all.splice(3, 3, { ...all[3], text: yes ? all[3].text : 'You picked a day', done: true }, { ...all[4], text: 'It did', done: true }, { title: 'You\'ve reserved', text: 'Your visit has its own page', done: true });
   const running = offers.filter((o) => o.status === 'pending').length;
-  if (offers.length || booked) all[2] = { ...all[2], text: running || !(open || booked) ? count(running, 'offer') : 'One became a day', done: true };
+  // An offer whose day opened is still one they had, beside those that run.
+  const had = running && running + offers.filter((o) => o.status === 'opened').length;
+  if (offers.length || booked) all[2] = { ...all[2], text: running || !(open || booked) ? count(had, 'offer') : 'One became a day', done: true };
   if (booked) all.forEach((step) => { step.done = true; });
   const first = all.findIndex((step) => !step.done);
   const now = first < 0 ? all.length : first;
