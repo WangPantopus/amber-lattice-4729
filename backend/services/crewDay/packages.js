@@ -15,6 +15,7 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
 const rules = require('./rules');
 const scopes = require('./scopes');
 const store = require('./store');
@@ -177,7 +178,9 @@ const keep = (booking, items) => withScope(items, scopeOf(booking));
 async function forInvitation(day, userId) {
   const crew = crewOf(day.price_options);
   if (!crew) return null;
-  return { questions: asked(day.service, crew), said: userId ? await saidBefore(day.service, crew, userId) : [], text: 'A few questions about your home, and you see your price. "Not sure" is always fine.' };
+  // Only a help: without it the questions start empty, and the invitation still opens.
+  const said = userId ? await saidBefore(day.service, crew, userId).catch((err) => { logger.warn('crewDay.packages_said_unread', { crewDayId: day.id, error: err.message }); return []; }) : [];
+  return { questions: asked(day.service, crew), said, text: 'A few questions about your home, and you see your price. "Not sure" is always fine.' };
 }
 async function saidBefore(service, crew, userId) {
   const [joined, own] = await Promise.all([
