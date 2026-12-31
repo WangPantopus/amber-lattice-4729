@@ -11,15 +11,16 @@
 --  * It is asked of trades that are accepted now. One that was refused or called off holds nothing up, however new it is.
 --  * And of trades completed in the last minute: such a server completes the trade first and marks its items sold after that, so for a moment they are still kept, for that trade. Within that
 --    minute nobody can put them back on sale honestly: take_listing_back refuses it for just as long. A minute is less than two clocks can differ, so the database writes this time itself:
---    "ListingTrade".updated_at, when the trade is completed. completed_at stays what the server wrote, which compares it to find out whether it was its own step.
---  * Until 20261229400660 an item that went back on sale left its accepted trade standing. Such a trade stands in nobody's way, and stays as it is.
+--    "ListingTrade".updated_at, when the trade is completed. completed_at stays what the server wrote: the one on dev compares it to find out whether a step was its own.
+--  * The server in production leaves an accepted trade standing when an item of it goes back on sale. Such a trade from before stands in nobody's way, and stays as it is.
 --
--- New since the number was reserved: only this is left here. What goes back on sale beside a trade or a buyer, and take_listing_back, follow in 20261229401070.
+-- New since the number was reserved: only this is left here. What goes back on sale beside a trade or a buyer, and take_listing_back, follow in 20261229401070. The two belong together: until
+-- the second is in, a server that is refused here can still put an item on sale that somebody else got meanwhile.
 -- Backwards compatible: yes. It replaces no function, changes no table or column, and touches no stored row.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
--- Whether a trade took this item in the last ten minutes and still has it. Only to be asked about an item that was on sale a moment ago (see above).
+-- Whether a trade took this item in the last ten minutes, or was completed in the last minute (see above).
 CREATE FUNCTION public.trade_just_took_item(p_listing_id uuid) RETURNS boolean
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
  SELECT EXISTS (SELECT FROM public."ListingTrade" WHERE ((status = 'accepted' AND responded_at > clock_timestamp() - interval '10 minutes')
