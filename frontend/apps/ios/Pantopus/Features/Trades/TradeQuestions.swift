@@ -14,7 +14,7 @@ extension View {
         let id = TradeQuestion(kind: kind, trade: trade, place: place).id
         return dialogsOpenHere { anchor in
             anchor.confirmationDialog(
-                TradeQuestions.title(kind, trade),
+                TradeQuestions.title(kind, trade, on: model.listingId),
                 isPresented: DialogPlace.button(id).isPresented(model.question?.id) { model.question = nil },
                 titleVisibility: .visible,
                 presenting: model.question
@@ -43,12 +43,14 @@ enum TradeQuestions {
         question.kind == .callOff && question.trade.swap?.saidByThem == true && question.trade.allows("say_swapped")
     }
 
-    static func title(_ kind: TradeQuestion.Kind, _ trade: ListingTradeDTO) -> String {
+    /// `itemId`: the item of the page the question is asked on.
+    static func title(_ kind: TradeQuestion.Kind, _ trade: ListingTradeDTO, on itemId: String) -> String {
         switch kind {
         case .decline: "Decline \(TradeWords.first(trade))\u{2019}s trade?"
         case .takeBack: "Take your offer back?"
         case .callOff: "Call off the trade?"
-        case .putBack: "Put it back on sale?"
+        case .putBack:
+            "Put \(TradeWords.mine(trade).first { $0.id == itemId }.map(TradeWords.the) ?? "it") back on sale?"
         }
     }
 
@@ -66,7 +68,7 @@ enum TradeQuestions {
         case .decline: "Keep offer"
         case .takeBack: "Keep the offer"
         case .callOff: "Keep the trade"
-        case .putBack: "Not now"
+        case .putBack: "Keep it sold"
         }
     }
 
@@ -74,20 +76,22 @@ enum TradeQuestions {
         let first = TradeWords.first(trade)
         switch kind {
         case .putBack:
-            return "Buyers can find it again and make offers. The trade stays finished."
+            let theirs = TradeWords.theirs(trade)
+            return "People can find it and make offers again. The trade with \(first) stays finished, and their "
+                + "\(TradeWords.listed(theirs.map(TradeWords.title))) \(theirs.count > 1 ? "aren\u{2019}t" : "isn\u{2019}t") changed."
         case .decline:
             return "A declined offer can\u{2019}t be reopened. \(first) is told, and can make a new one."
         case .takeBack:
             return "\(first) can\u{2019}t accept it any more, and nobody gets a message about it. You can make a new one "
-                + "while \(TradeWords.title(trade.targetListing)) is on sale."
+                + "while \(TradeWords.the(trade.targetListing)) is on sale."
         case .callOff:
-            let things = TradeWords.listed(TradeWords.everything(trade).map(TradeWords.title))
+            let things = TradeWords.listed(TradeWords.everything(trade).map(TradeWords.the))
             if trade.swap?.saidByThem == true, trade.swap?.saidByMe != true {
                 return "\(first) already said that you two swapped. If you did, say yes instead. If you call it off, "
                     + "\(things) go back on sale right away. \(first) is told."
             }
             let said = trade.swap?.saidByMe == true ? " You said you\u{2019}d swapped." : ""
-            return "\(things) go back on sale right away. \(first) is told that you called it off.\(said) "
+            return "\(TradeWords.capital(things)) go back on sale right away. \(first) is told that you called it off.\(said) "
                 + "You can\u{2019}t bring this trade back. \(trade.isMine ? "You" : first) can make a new offer."
         }
     }

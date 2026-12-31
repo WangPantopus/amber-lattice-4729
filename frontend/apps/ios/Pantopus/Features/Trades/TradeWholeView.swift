@@ -75,6 +75,18 @@ struct TradeWholeView: View {
                 }
             }
             .dealBox()
+            if trade.status == "proposed", canAsk(trade) {
+                Button { places.onMessage?(trade) } label: {
+                    Text("Ask \(TradeWords.first(trade)) a question")
+                        .scaledFont(15, weight: .semibold)
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                        .pointerHighlight()
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("trade.ask")
+            }
             if let state = state(of: trade) {
                 DealCard(title: state, identifier: "trade.state")
             }
@@ -89,17 +101,15 @@ struct TradeWholeView: View {
                 )
             }
             if trade.allows("accept"), !TradeWords.isGone(trade) { ifAccepted }
-            if trade.status == "proposed" || trade.status == "accepted", places.onMessage != nil,
-               trade.otherPerson?.personId != nil {
-                GhostButton(title: askLabel(trade)) { places.onMessage?(trade) }
+            if trade.status == "accepted", canAsk(trade) {
+                GhostButton(title: "Message \(TradeWords.first(trade))") { places.onMessage?(trade) }
                     .accessibilityIdentifier("trade.ask")
             }
         }
     }
 
-    private func askLabel(_ trade: ListingTradeDTO) -> String {
-        let first = TradeWords.first(trade)
-        return trade.status == "proposed" ? "Ask \(first) a question" : "Message \(first)"
+    private func canAsk(_ trade: ListingTradeDTO) -> Bool {
+        places.onMessage != nil && trade.otherPerson?.personId != nil
     }
 
     private func person(_ trade: ListingTradeDTO) -> some View {

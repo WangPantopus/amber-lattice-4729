@@ -54,9 +54,10 @@ struct TradeCard: View {
             let short = !lost && trade.offeredListings.contains { !$0.isOnSale }
             if lost {
                 box(
-                    "\(TradeWords.title(target)) \(target.status == "sold" ? "is sold" : "isn\u{2019}t on sale now")",
+                    "\(TradeWords.capital(TradeWords.the(target))) \(target.status == "sold" ? "is sold" : "isn\u{2019}t on sale now")",
                     icon: .alertTriangle,
-                    line: "\(first) can\u{2019}t accept your offer now. If it comes back on sale, they could. \(still)",
+                    line: "\(first) can\u{2019}t accept your offer now. "
+                        + "If \(TradeWords.the(target)) comes back on sale, they could. \(still)",
                     warn: true
                 ) { takeBack(trade) }
             } else if short {
@@ -107,17 +108,12 @@ struct TradeCard: View {
             box(
                 "This trade has ended",
                 icon: .undo2,
-                line: "\(first) marked \(TradeWords.title(target)) as sold.\(mark)"
+                line: "\(first) marked \(TradeWords.the(target)) as sold.\(mark)"
             ) {
                 EmptyView()
             }
         } else {
-            let all = TradeWords.everything(trade).allSatisfy(\.isOnSale)
-            box(
-                "This trade was called off",
-                icon: .undo2,
-                line: all ? "Everything in it is on sale again." : ""
-            ) { EmptyView() }
+            box("This trade was called off", icon: .undo2, line: TradeWords.onSaleAgain(trade)) { EmptyView() }
         }
     }
 
@@ -153,7 +149,7 @@ struct TradeCard: View {
         ) {
             TradeSides(trade: trade, onOpenItem: onOpenItem)
             note("Yes finishes the trade. Everything in it is marked sold, and it can\u{2019}t be opened again.")
-            ends(trade) { "If you don\u{2019}t answer by \($0), it counts as swapped and everything in it is marked sold." }
+            ends(trade)
             if trade.allows("say_swapped") {
                 PrimaryButton(title: "Yes, we\u{2019}ve swapped", isLoading: model.busyId == trade.id) {
                     await model.swapped(trade, "yes")
@@ -178,7 +174,7 @@ struct TradeCard: View {
         ) {
             TradeSides(trade: trade, onOpenItem: onOpenItem)
             note("Everything here stays off sale and kept until then.")
-            ends(trade) { "Without an answer by \($0), it counts as swapped and everything in it is marked sold." }
+            ends(trade)
             if trade.allows("take_back_swapped") {
                 GhostButton(title: "Take it back", isLoading: model.busyId == trade.id) {
                     await model.swapped(trade, "take_back")
@@ -189,29 +185,52 @@ struct TradeCard: View {
         }
     }
 
+    @ViewBuilder
     private func done(_ trade: ListingTradeDTO) -> some View {
+        if TradeWords.endedAlone(trade) {
+            countsAsSwapped(trade)
+        } else {
+            swappedByBoth(trade)
+        }
+    }
+
+    private func swappedByBoth(_ trade: ListingTradeDTO) -> some View {
         let first = TradeWords.first(trade)
-        let alone = TradeWords.endedAlone(trade)
         let day = TradeWords.day(trade.completedAt ?? trade.respondedAt)
         let reviewed = trade.reviewedByMe == true
         return box(
             reviewed ? "You traded this with \(first)" : "This trade is done",
-            icon: .check,
-            line: reviewed || alone ? day : "You both said so \u{00B7} \(day)"
+            icon: reviewed ? .arrowRightLeft : .check,
+            line: reviewed ? day : "You both said so \u{00B7} \(day)"
         ) {
-            TradeSides(trade: trade, onOpenItem: onOpenItem, isDone: true, ownPagesBut: alone ? model.listingId : nil)
-            if alone { note(TradeWords.endedAloneWords) }
-            if alone, TradeWords.mine(trade).contains(where: { $0.id == model.listingId && $0.status == "sold" }) {
+            TradeSides(trade: trade, onOpenItem: onOpenItem, isDone: true)
+            if reviewed { note("Your review of \(first) is in.") }
+            if trade.allows("review") {
+                PrimaryButton(title: "Leave a review of \(first)") { model.writeReview(trade) }
+                    .accessibilityIdentifier("trade.review")
+            }
+        }
+    }
+
+    /// The 7-day end: no reviews, and my own sold item on this page can go back on sale.
+    private func countsAsSwapped(_ trade: ListingTradeDTO) -> some View {
+        let day = TradeWords.day(trade.completedAt ?? trade.respondedAt)
+        let own = TradeWords.mine(trade).first { $0.id == model.listingId && $0.status == "sold" }
+        return box(
+            "This counts as swapped",
+            icon: .arrowRightLeft,
+            line: "\(TradeWords.aloneLine(trade)) \u{00B7} \(day)"
+        ) {
+            TradeSides(trade: trade, onOpenItem: onOpenItem, isDone: true, ownPagesBut: model.listingId)
+            note(TradeWords.aloneWhy(trade))
+                .accessibilityIdentifier("trade.endedAlone")
+            if let own {
+                note("Didn\u{2019}t swap after all? Then you can sell your \(TradeWords.title(own)) again.")
                 GhostButton(title: "Put it back on sale", isLoading: model.busyId == trade.id) {
                     model.ask(.putBack, trade, at: "card")
                 }
                 .asksAboutTrade(model, .putBack, trade, at: "card")
                 .accessibilityIdentifier("trade.putBack")
-            }
-            if reviewed { note("Your review of \(first) is in.") }
-            if trade.allows("review") {
-                PrimaryButton(title: "Leave a review of \(first)") { model.writeReview(trade) }
-                    .accessibilityIdentifier("trade.review")
             }
         }
     }
@@ -227,11 +246,11 @@ struct TradeCard: View {
         }
     }
 
-    /// The date it ends by itself, on both waiting cards. There are no reviews then.
+    /// The date it ends by itself, on both waiting cards.
     @ViewBuilder
-    private func ends(_ trade: ListingTradeDTO, _ words: (String) -> String) -> some View {
+    private func ends(_ trade: ListingTradeDTO) -> some View {
         if let date = trade.swap?.endsAt {
-            note("\(words(TradeWords.day(date))) There are no reviews then.")
+            note("Without an answer by \(TradeWords.day(date)), it counts as swapped, and everything in it is marked sold.")
                 .accessibilityIdentifier("trade.endsAt")
         }
     }

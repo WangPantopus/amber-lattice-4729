@@ -29,8 +29,40 @@ enum TradeWords {
         trade.status == "completed" && trade.finished == "no_answer"
     }
 
-    static let endedAloneWords = "Only one of you said that you swapped, and 7 days passed without an answer, "
-        + "so it counts as swapped. Nobody can leave a review."
+    /// Who didn't answer, under "This counts as swapped".
+    static func aloneLine(_ trade: ListingTradeDTO) -> String {
+        trade.swap?.saidByMe == true
+            ? "\(first(trade)) didn\u{2019}t answer within 7 days"
+            : "You didn\u{2019}t answer \(first(trade)) within 7 days"
+    }
+
+    static func aloneWhy(_ trade: ListingTradeDTO) -> String {
+        let who = trade.swap?.saidByMe == true ? "you" : first(trade)
+        return "There are no reviews, because only \(who) said that you swapped."
+    }
+
+    /// An item in a sentence, where the drawings say "the lamp": its title, with "the" unless it brings its own.
+    static func the(_ thing: TradeThingDTO) -> String {
+        let title = title(thing)
+        let own = ["the ", "a ", "an "].contains { title.lowercased().hasPrefix($0) }
+        return own ? title : "the \(title)"
+    }
+
+    static func capital(_ words: String) -> String {
+        words.prefix(1).uppercased() + words.dropFirst()
+    }
+
+    static func isAre(_ count: Int) -> String {
+        count > 1 ? "are" : "is"
+    }
+
+    /// Under "called off": what is on sale again, said only when everything in it is.
+    static func onSaleAgain(_ trade: ListingTradeDTO) -> String {
+        guard everything(trade).allSatisfy(\.isOnSale) else { return "" }
+        let (mine, theirs) = (mine(trade), theirs(trade))
+        return "Your \(listed(mine.map(title))) \(isAre(mine.count)) on sale again, "
+            + "and so \(isAre(theirs.count)) \(listed(theirs.map(the)))."
+    }
 
     static func cash(_ dollars: Double) -> String {
         ListingDetailViewModel.usd(dollars)

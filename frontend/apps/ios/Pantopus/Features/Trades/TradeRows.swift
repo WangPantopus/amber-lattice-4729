@@ -16,15 +16,16 @@ struct TradeRows: View {
         let waiting = rows.filter { $0.status != "accepted" }
         if !kept.isEmpty {
             DealOverline(text: "Kept for")
-            ForEach(kept) { row($0) }
+            ForEach(kept) { row($0, keptFor: nil) }
         }
         if !waiting.isEmpty {
             if !kept.isEmpty { DealOverline(text: "Still waiting for your answer") }
-            ForEach(waiting) { row($0) }
+            ForEach(waiting) { row($0, keptFor: kept.first.map(TradeWords.first)) }
         }
     }
 
-    private func row(_ trade: ListingTradeDTO) -> some View {
+    /// `keptFor`: who the item is kept for by another trade.
+    private func row(_ trade: ListingTradeDTO, keptFor: String?) -> some View {
         let isKept = trade.status == "accepted"
         let target = trade.targetListing
         let blocked = !isKept && !target.isOnSale
@@ -70,7 +71,8 @@ struct TradeRows: View {
                     .lineLimit(2)
             }
             if blocked {
-                Text("You can\u{2019}t accept this while \(TradeWords.title(target)) isn\u{2019}t on sale.")
+                Text("You can\u{2019}t accept this while \(TradeWords.the(target)) "
+                    + (keptFor.map { "is kept for \($0)." } ?? "isn\u{2019}t on sale."))
                     .scaledFont(14)
                     .foregroundStyle(Theme.Color.warning)
                     .fixedSize(horizontal: false, vertical: true)

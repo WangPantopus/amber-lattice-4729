@@ -51,7 +51,10 @@ enum TradeRequests {
             case .forbidden:
                 return SwapRefusal(words: "\(words) You can still call the trade off.", forGood: answer == "yes")
             case .clientError(409, _):
-                return SwapRefusal(words: words, forGood: answer == "yes" && words.contains("finished"))
+                guard answer == "yes", words.contains("finished") else { return SwapRefusal(words: words, forGood: false) }
+                // Something in it is no longer kept: said as drawn, under "This trade can't be finished".
+                let kept = "Something in it isn\u{2019}t kept for you two any more. You can call the trade off."
+                return SwapRefusal(words: kept, forGood: true)
             default:
                 return SwapRefusal(words: words, forGood: false)
             }

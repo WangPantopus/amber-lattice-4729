@@ -103,7 +103,9 @@ final class ListingTradesModel {
         case .takeBack:
             await run(trade) { await TradeRequests.cancel(trade, api: self.api) }
         case .callOff:
-            await run(trade, said: "Called off. It\u{2019}s on sale again.") {
+            let mine = TradeWords.mine(trade)
+            let back = TradeWords.capital(TradeWords.listed(mine.map(TradeWords.the)))
+            await run(trade, said: "Called off. \(back) \(TradeWords.isAre(mine.count)) on sale again.") {
                 await TradeRequests.cancel(trade, api: self.api)
             }
         case .putBack:

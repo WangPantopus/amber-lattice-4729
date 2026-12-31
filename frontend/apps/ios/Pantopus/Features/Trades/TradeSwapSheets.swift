@@ -35,7 +35,7 @@ struct TradeBothHaveSheet: View {
     }
 
     private func things(_ things: [TradeThingDTO], money: Double?) -> String {
-        TradeWords.listed(things.map(TradeWords.title) + (money.map { ["the \(TradeWords.cash($0))"] } ?? []))
+        TradeWords.listed(things.map(TradeWords.the) + (money.map { ["the \(TradeWords.cash($0))"] } ?? []))
     }
 
     private func has(_ who: String, _ what: String) -> some View {
