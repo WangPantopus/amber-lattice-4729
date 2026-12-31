@@ -7,6 +7,9 @@
 //  message thread to the seller.
 //
 
+// swiftlint:disable file_length type_body_length
+// The page hosts its sheets and cards; each lives in a file of its own.
+
 import SwiftUI
 
 public struct ListingDetailView: View {
@@ -33,6 +36,9 @@ public struct ListingDetailView: View {
     @State private var offering = ItemOffering()
     @State private var asking = ItemAskModel()
     @State private var waiting = WaitingQuestionsModel()
+    /// The trades about this item, and the sheet for offering one.
+    @State private var trades: ListingTradesModel
+    @State private var isOfferingTrade = false
     /// "Sell with Pantopus", and what it runs.
     @State private var selling: SellModel?
     @State private var openedDeal: String?
@@ -46,6 +52,8 @@ public struct ListingDetailView: View {
     private let onEditListing: (@MainActor (ListingDTO) -> Void)?
     /// A sold listing's "Find similar": the host opens the marketplace.
     private let onFindSimilar: (@MainActor () -> Void)?
+    /// Where a trade leads: the other one's chat, their profile, their item.
+    private let tradePlaces: TradePlaces
 
     /// What people want to know opens over the listing, at one question where it is named.
     private let opensQuestion: String??
@@ -58,9 +66,14 @@ public struct ListingDetailView: View {
         onOpenInbox: (@MainActor () -> Void)? = nil,
         onViewOffers: (@MainActor (ListingDTO) -> Void)? = nil,
         onEditListing: (@MainActor (ListingDTO) -> Void)? = nil,
-        onFindSimilar: (@MainActor () -> Void)? = nil
+        onFindSimilar: (@MainActor () -> Void)? = nil,
+        onOpenChat: (@MainActor (InboxConversationDestination) -> Void)? = nil,
+        onOpenProfile: (@MainActor (String) -> Void)? = nil,
+        onOpenItem: (@MainActor (String) -> Void)? = nil
     ) {
         _viewModel = State(initialValue: viewModel)
+        _trades = State(initialValue: ListingTradesModel(listingId: viewModel.listingId))
+        tradePlaces = TradePlaces(chat: onOpenChat, onOpenProfile: onOpenProfile, onOpenItem: onOpenItem)
         self.opensQuestion = opensQuestion
         self.onBack = onBack
         self.onMessage = onMessage
@@ -77,7 +90,7 @@ public struct ListingDetailView: View {
             onGlassAction: { icon in handleGlassAction(icon) },
             activeGlassActions: viewModel.isSaved ? [.bookmark] : [],
             onBack: onBack,
-            onPrimaryAction: { if viewModel.isOffSale { viewModel.asksToPutBack = true } else { handlePrimaryAction() } },
+            onPrimaryAction: { primaryTapped() },
             onSecondaryAction: { handleMessage() },
             onQuietAction: {
                 if viewModel.isOffSale, let listing = viewModel.rawListing { onViewOffers?(listing) }
@@ -126,6 +139,17 @@ public struct ListingDetailView: View {
             listingId: viewModel.listingId,
             onMessage: handleMessage,
             onPay: { Task { await pay() } },
+            onSaid: { toast = ToastMessage(text: $0, kind: $1) },
+            tradeFor: viewModel.isOwnedByMe ? nil : viewModel.rawListing.flatMap { $0.takesTrades ? $0 : nil },
+            // swiftlint:disable:next trailing_closure
+            onTraded: { Task { await trades.read() } }
+        ))
+        .modifier(TradesOnItem(
+            model: trades,
+            listing: viewModel,
+            isOffering: $isOfferingTrade,
+            places: tradePlaces,
+            // swiftlint:disable:next trailing_closure
             onSaid: { toast = ToastMessage(text: $0, kind: $1) }
         ))
         .modifier(AnswersQuestions(
@@ -155,6 +179,17 @@ public struct ListingDetailView: View {
     /// the current user — surfaced server-side via the listing payload
     /// — and the host wired an `onViewOffers` callback, we push to the
     /// seller's offers panel instead of the buyer's "Make offer" sheet.
+    private func primaryTapped() {
+        // "Message Mara", for the two of an accepted trade.
+        if let trade = trades.accepted {
+            if let message = tradePlaces.onMessage { message(trade) } else { handleMessage() }
+        } else if viewModel.isOffSale {
+            viewModel.asksToPutBack = true
+        } else {
+            handlePrimaryAction()
+        }
+    }
+
     private func handlePrimaryAction() {
         if viewModel.takesOnlyMessages {
             handleMessage()
@@ -418,8 +453,20 @@ private extension ListingDetailView {
         }
     }
 
+    private func openOtherOffers() {
+        if let listing = viewModel.rawListing { onViewOffers?(listing) }
+    }
+
     @ViewBuilder var offerCards: some View {
         ListingReviewCard(listing: viewModel)
+        ItemTradeCards(
+            model: trades,
+            listing: viewModel.rawListing,
+            needsButton: !viewModel.isOwnedByMe && (viewModel.myOffer != nil || viewModel.ownOffer != nil
+                || !(DealItemsFlags.shared.isOn && viewModel.rawListing?.item != nil)),
+            onOtherOffers: onViewOffers == nil ? nil : openOtherOffers,
+            onOpenItem: tradePlaces.onOpenItem
+        ) { isOfferingTrade = true }
         if DealItemsFlags.shared.isOn, !viewModel.isOwnedByMe {
             ListingOfferCards(
                 offer: viewModel.ownOffer,

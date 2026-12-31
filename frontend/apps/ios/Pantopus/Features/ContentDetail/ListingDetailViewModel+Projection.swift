@@ -67,7 +67,8 @@ extension ListingDetailViewModel {
         checkoutButton: ContentDetailDockButton? = nil,
         myOffer: ListingOfferDTO? = nil,
         deal: ListingDealLook = ListingDealLook(),
-        isPuttingBack: Bool = false
+        isPuttingBack: Bool = false,
+        tradeWith: String? = nil
     ) -> ContentDetailContent {
         let isViewerOwner: Bool = {
             guard let owner = listing.userId, !owner.isEmpty,
@@ -79,13 +80,17 @@ extension ListingDetailViewModel {
         // An accepted offer or trade holds the listing for that buyer until the handoff.
         let onHold = !sold && listing.status == "pending_pickup"
         let isGone = isOffSale(listing)
-        let buttons = isViewerOwner && isGone ? offSaleDock(isPuttingBack: isPuttingBack, deal: deal) : dock(
+        let usual = isViewerOwner && isGone ? offSaleDock(isPuttingBack: isPuttingBack, deal: deal) : dock(
             isViewerOwner: isViewerOwner,
             instead: insteadOfAnOffer(on: listing, myOffer: myOffer),
             checkoutButton: checkoutButton,
             myOffer: myOffer,
             deal: deal.given(away: listing.isFree == true)
         )
+        // The two of an accepted trade message each other; the card above says the rest.
+        let buttons = tradeWith.map {
+            ContentDetailDock(primary: ContentDetailDockButton(label: "Message \($0)", icon: .send))
+        } ?? usual
         return ContentDetailContent(
             kind: .listing,
             cover: cover(for: listing, sold: sold),
@@ -138,6 +143,9 @@ extension ListingDetailViewModel {
             let handoff = listing.item?.handoff
             if handoff == nil || handoff?.pickup != nil { pills.append(ContentDetailPill(label: "Pickup", icon: .hand, tone: .neutral)) }
             if handoff?.delivery != nil { pills.append(ContentDetailPill(label: "Delivery", icon: .truck, tone: .neutral)) }
+        }
+        if listing.openToTrades == true, listing.isWanted != true {
+            pills.append(ContentDetailPill(label: "Open to trades", icon: .arrowRightLeft, tone: .neutral))
         }
         if let distance = distanceLabel(listing.distanceMeters) {
             pills.append(ContentDetailPill(label: distance, icon: nil, tone: .neutral))

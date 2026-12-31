@@ -502,7 +502,10 @@ public struct TasksTabRoot: View {
             onFindSimilar: {
                 // Tasks and Marketplace both present from the Pulse tab: switch to the marketplace.
                 NeighborhoodDoorStore.shared.pendingSurface = .marketplace
-            }
+            },
+            onOpenChat: { chat in path.append(.chatConversation(chat)) },
+            onOpenProfile: { path.append(.publicProfile(userId: $0)) },
+            onOpenItem: { path.append(.listingDetail(listingId: $0)) }
         )
         .pushedPage(listingId)
     }
@@ -554,7 +557,8 @@ public struct TasksTabRoot: View {
                         path.append(.editListing(listingId: listingId, jumpToStep: .price))
                     }
                 }
-            )
+            ),
+            onOpenChat: { chat in path.append(.chatConversation(chat)) }
         )
         .pushedPage(listingId)
     }

@@ -19,10 +19,17 @@ public struct ListingOffersView: View {
 
     /// The offer a link named (`deal_items`).
     private let opens: String?
+    /// The chat with somebody who offered a trade.
+    private let onOpenChat: (@MainActor (InboxConversationDestination) -> Void)?
 
-    public init(viewModel: ListingOffersViewModel, opens: String? = nil) {
+    public init(
+        viewModel: ListingOffersViewModel,
+        opens: String? = nil,
+        onOpenChat: (@MainActor (InboxConversationDestination) -> Void)? = nil
+    ) {
         _viewModel = State(initialValue: viewModel)
         self.opens = opens
+        self.onOpenChat = onOpenChat
     }
 
     public var body: some View {
@@ -52,7 +59,8 @@ public struct ListingOffersView: View {
                 onOpenProfile: { viewModel.openBuyer(of: $0.asListingOffer) },
                 onOpenPerson: { viewModel.openPerson($0) },
                 onMessage: { viewModel.messageBuyer(of: $0.asListingOffer) },
-                onReview: { viewModel.requestLeaveReview($0.asListingOffer) }
+                onReview: { viewModel.requestLeaveReview($0.asListingOffer) },
+                trade: TradePlaces(chat: onOpenChat, onOpenProfile: { viewModel.openPerson($0) }, onOpenItem: nil)
             )
         )
         // `dismiss` is another one after every step of the stack, and with it this page would be.

@@ -1,0 +1,110 @@
+//
+//  TradeRows.swift
+//  Pantopus
+//
+//  The trades offered for my item, below the offers of money: the kept one first.
+//
+
+import SwiftUI
+
+struct TradeRows: View {
+    let model: ListingTradesModel
+
+    var body: some View {
+        let rows = model.rows
+        let kept = rows.filter { $0.status == "accepted" }
+        let waiting = rows.filter { $0.status != "accepted" }
+        if !kept.isEmpty {
+            DealOverline(text: "Kept for")
+            ForEach(kept) { row($0) }
+        }
+        if !waiting.isEmpty {
+            if !kept.isEmpty { DealOverline(text: "Still waiting for your answer") }
+            ForEach(waiting) { row($0) }
+        }
+    }
+
+    private func row(_ trade: ListingTradeDTO) -> some View {
+        let isKept = trade.status == "accepted"
+        let target = trade.targetListing
+        let blocked = !isKept && !target.isOnSale
+        return VStack(alignment: .leading, spacing: Spacing.s3) {
+            HStack(spacing: Spacing.s3) {
+                TradeFace(trade: trade, size: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(TradeWords.name(trade))
+                        .scaledFont(15, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(isKept && trade.respondedAt != nil ? "Accepted \(TradeWords.day(trade.respondedAt))"
+                        : TradeWords.ago(trade.createdAt))
+                        .scaledFont(13)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                chip
+            }
+            HStack(spacing: Spacing.s2) {
+                ForEach(trade.offeredListings.prefix(3)) { TradePicture(url: $0.mediaUrl, size: 40) }
+                if let money = TradeWords.money(trade) {
+                    Text("+ \(TradeWords.cash(money))")
+                        .scaledFont(13, weight: .bold)
+                        .foregroundStyle(Theme.Color.success)
+                        .padding(.horizontal, Spacing.s2)
+                        .padding(.vertical, Spacing.s1)
+                        .background(Theme.Color.successBg)
+                        .clipShape(Capsule())
+                }
+                Icon(.arrowRightLeft, size: 16, color: Theme.Color.appTextMuted)
+                TradePicture(url: target.mediaUrl, size: 40)
+            }
+            .accessibilityHidden(true)
+            Text("\(TradeWords.offered(trade)) for your \(TradeWords.title(target))")
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let message = trade.message, !message.isEmpty, !isKept {
+                Text("\u{201C}\(message)\u{201D}")
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.appText)
+                    .lineLimit(2)
+            }
+            if blocked {
+                Text("You can\u{2019}t accept this while \(TradeWords.title(target)) isn\u{2019}t on sale.")
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: Spacing.s2) {
+                if !isKept, trade.allows("decline") {
+                    GhostButton(title: "Decline") { model.ask(.decline, trade, at: "row") }
+                        .asksAboutTrade(model, .decline, trade, at: "row")
+                        .accessibilityIdentifier("trade.rowDecline")
+                }
+                if isKept {
+                    GhostButton(title: "See this trade") { model.looking = TradeLook(id: trade.id) }
+                        .accessibilityIdentifier("trade.look")
+                } else if !blocked {
+                    PrimaryButton(title: "Look at it") { model.looking = TradeLook(id: trade.id) }
+                        .accessibilityIdentifier("trade.look")
+                }
+            }
+        }
+        .dealBox()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("trade.row")
+    }
+
+    private var chip: some View {
+        HStack(spacing: Spacing.s1) {
+            Icon(.arrowRightLeft, size: 13, color: Theme.Color.primaryInk)
+            Text("Trade")
+                .scaledFont(13, weight: .bold)
+                .foregroundStyle(Theme.Color.primaryInk)
+        }
+        .padding(.horizontal, Spacing.s2)
+        .padding(.vertical, Spacing.s1)
+        .background(Theme.Color.primary50)
+        .clipShape(Capsule())
+    }
+}

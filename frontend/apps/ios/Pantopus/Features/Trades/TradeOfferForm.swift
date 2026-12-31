@@ -1,0 +1,234 @@
+//
+//  TradeOfferForm.swift
+//  Pantopus
+//
+//  "A trade" in the offer sheet: what do you give, with any money and a note, and the one button under it.
+//
+
+import SwiftUI
+
+/// Money or a trade, where an item is open to both.
+enum TradeWay: String, CaseIterable {
+    case money, trade
+
+    var label: String {
+        self == .money ? "Money" : "A trade"
+    }
+}
+
+struct TradeWaySwitch: View {
+    @Binding var way: TradeWay
+
+    var body: some View {
+        Picker("What you offer", selection: $way) {
+            ForEach(TradeWay.allCases, id: \.self) { Text($0.label).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("trade.way")
+    }
+}
+
+/// The form under the sheet's own bar, with "Send trade offer" pinned below it.
+struct TradeOfferForm<Switcher: View>: View {
+    @Bindable var model: TradeOfferModel
+    let onSent: @MainActor (String) -> Void
+    @ViewBuilder var switcher: Switcher
+    @State private var isListing = false
+
+    var body: some View {
+        VStack(spacing: Spacing.s0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    wanted
+                    switcher
+                    if let wish = model.target.tradePreferences, !wish.isEmpty {
+                        line("\(model.firstCapital) would like: \(wish)")
+                    }
+                    content
+                }
+                .padding(.horizontal, Spacing.s4)
+                .padding(.top, Spacing.s2)
+                .padding(.bottom, Spacing.s6)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            if model.mine?.isEmpty == false { footer }
+        }
+        .background(Theme.Color.appBg)
+        .task { if model.mine == nil { await model.read() } }
+        .fullScreenCover(isPresented: $isListing) {
+            ListingComposeWizardView { _ in
+                isListing = false
+                Task { await model.read() }
+            }
+            .sheetLeavesScreenColumn()
+        }
+    }
+
+    private var wanted: some View {
+        HStack(spacing: Spacing.s3) {
+            TradePicture(url: model.target.mediaUrls?.first)
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                Text(model.title)
+                    .scaledFont(16, weight: .bold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let price = model.target.price, price > 0 {
+                    line("\(model.firstCapital) asks \(TradeWords.cash(price))")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .dealBox()
+    }
+
+    @ViewBuilder private var content: some View {
+        if model.isUnread {
+            VStack(spacing: Spacing.s3) {
+                line("We couldn\u{2019}t load your things.")
+                GhostButton(title: "Try again") { await model.read() }
+            }
+            .frame(maxWidth: .infinity)
+        } else if let mine = model.mine {
+            if mine.isEmpty { nothing } else { picking(mine) }
+        } else {
+            DealSkeleton(rows: 3)
+        }
+    }
+
+    private var nothing: some View {
+        EmptyState(
+            icon: .package,
+            headline: "You have nothing on sale yet",
+            subcopy: "You can trade things that are on sale under your own name. List something first, then come back here.",
+            cta: .init(title: "List something") { isListing = true }
+        )
+        .frame(maxWidth: .infinity)
+        .accessibilityIdentifier("trade.nothing")
+    }
+
+    @ViewBuilder
+    private func picking(_ mine: [ListingDTO]) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            heading("What do you give?")
+            line("One thing or more, from your own things on sale.")
+        }
+        if mine.count > 6 {
+            TextField("Search your things", text: $model.search)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityIdentifier("trade.search")
+        }
+        if model.shown.isEmpty { line("Nothing of yours has those words.") }
+        ForEach(model.shown, id: \.id) { item in row(item) }
+        heading("Add money, if you like")
+        TextField("$", text: $model.money)
+            .keyboardType(.decimalPad)
+            .textFieldStyle(.roundedBorder)
+            .accessibilityLabel("Add money, in dollars")
+            .accessibilityIdentifier("trade.money")
+        line("You hand it to \(model.first) yourself when you meet. It doesn\u{2019}t go through Pantopus.")
+        heading("Note to \(model.first), if you like")
+        TextField("", text: $model.note, axis: .vertical)
+            .lineLimit(2...5)
+            .textFieldStyle(.roundedBorder)
+            .accessibilityLabel("Note to \(model.first)")
+            .accessibilityIdentifier("trade.note")
+        line("Your things stay on sale until \(model.first) says yes. Until then you can take your offer back.")
+    }
+
+    private func row(_ item: ListingDTO) -> some View {
+        let isPicked = model.picked.contains(item.id)
+        return Button { model.toggle(item.id) } label: {
+            HStack(spacing: Spacing.s3) {
+                TradePicture(url: item.mediaUrls?.first)
+                VStack(alignment: .leading, spacing: Spacing.s1) {
+                    Text(item.title ?? "Item")
+                        .scaledFont(16, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    line(onSale(item))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Icon(isPicked ? .checkCircle : .circle, size: 24, color: isPicked ? Theme.Color.primary600 : Theme.Color.appTextMuted)
+            }
+            .dealBox(isChosen: isPicked)
+            .pointerCardHover(cornerRadius: Radii.xl)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isPicked ? .isSelected : [])
+        .accessibilityIdentifier("trade.pick")
+    }
+
+    private func onSale(_ item: ListingDTO) -> String {
+        if item.isFree == true { return "On sale for free" }
+        guard let price = item.price, price > 0 else { return "On sale" }
+        return "On sale for \(TradeWords.cash(price))"
+    }
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            if let refusal = model.refusal {
+                Text(refusal)
+                    .scaledFont(13, weight: .medium)
+                    .foregroundStyle(Theme.Color.error)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("trade.refusal")
+            }
+            if WideLayout.isBigScreen { line(model.summary) }
+            PrimaryButton(title: "Send trade offer", isLoading: model.isSending, isEnabled: model.canSend) { await send() }
+                .accessibilityIdentifier("trade.send")
+        }
+        .padding(Spacing.s4)
+        .background(Theme.Color.appSurface)
+    }
+
+    private func send() async {
+        Keyboard.close()
+        if await model.send() { onSent("Sent. Your trade offer is with \(model.first).") }
+    }
+
+    private func heading(_ words: String) -> some View {
+        Text(words)
+            .scaledFont(16, weight: .bold)
+            .foregroundStyle(Theme.Color.appText)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func line(_ words: String) -> some View {
+        Text(words)
+            .scaledFont(14)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// A sheet of its own, for who already has an offer of money and would rather trade.
+struct TradeOfferSheet: View {
+    @State private var model: TradeOfferModel
+    let onSent: @MainActor (String) -> Void
+    let onClose: @MainActor () -> Void
+
+    init(target: ListingDTO, onSent: @escaping @MainActor (String) -> Void, onClose: @escaping @MainActor () -> Void) {
+        _model = State(initialValue: TradeOfferModel(target: target))
+        self.onSent = onSent
+        self.onClose = onClose
+    }
+
+    var body: some View {
+        VStack(spacing: Spacing.s0) {
+            DealSheetBar(title: "Make an offer", isBusy: model.isSending, onClose: close)
+            TradeOfferForm(model: model, onSent: onSent) { EmptyView() }
+        }
+        .background(Theme.Color.appBg)
+        .keepsTypedWords(model.isTouched, isBusy: model.isSending)
+        .closesOnEscape(enabled: !model.isTouched && !model.isSending, perform: close)
+        .cardIdealHeight(760)
+        .presentationDetentsFittingContentOnIPad([.large])
+        .accessibilityIdentifier("trade.offerSheet")
+    }
+
+    private func close() {
+        guard !model.isSending else { return }
+        Keyboard.close()
+        onClose()
+    }
+}

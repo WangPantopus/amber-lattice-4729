@@ -195,7 +195,10 @@ public struct MarketplaceTabRoot: View {
                 onFindSimilar: {
                     // This stack's root is the marketplace.
                     Task { @MainActor in path.removeAll { _ in true } }
-                }
+                },
+                onOpenChat: { chat in path.append(.chatConversation(chat)) },
+                onOpenProfile: { path.append(.publicProfile(userId: $0)) },
+                onOpenItem: { path.append(.listingDetail(listingId: $0)) }
             )
             .pushedPage(listingId)
             // A listing link that replaces the open listing (a deep link while a detail is shown) must
@@ -240,7 +243,8 @@ public struct MarketplaceTabRoot: View {
                             path.append(.editListing(listingId: listingId, jumpToStep: .price))
                         }
                     }
-                )
+                ),
+                onOpenChat: { chat in path.append(.chatConversation(chat)) }
             )
             .pushedPage(listingId)
         case let .publicProfile(userId):

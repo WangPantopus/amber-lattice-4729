@@ -4027,7 +4027,10 @@ public struct HubTabRoot: View {
                             push(.marketplace)
                         }
                     }
-                }
+                },
+                onOpenChat: { chat in push(.chatConversation(chat)) },
+                onOpenProfile: { push(.publicProfile(userId: $0)) },
+                onOpenItem: { push(.listingDetail(listingId: $0)) }
             )
             .pushedPage(listingId)
         case let .listingOffers(listingId, titleHint):
@@ -4055,7 +4058,8 @@ public struct HubTabRoot: View {
                             push(.editListing(listingId: listingId, jumpToStep: .price))
                         }
                     }
-                )
+                ),
+                onOpenChat: { chat in push(.chatConversation(chat)) }
             )
             .pushedPage(listingId)
         case .composeListing:

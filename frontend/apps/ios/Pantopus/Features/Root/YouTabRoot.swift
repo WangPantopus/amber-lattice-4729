@@ -1575,7 +1575,10 @@ public struct YouTabRoot: View {
                             path.append(.marketplace)
                         }
                     }
-                }
+                },
+                onOpenChat: { chat in path.append(.chatConversation(chat)) },
+                onOpenProfile: { path.append(.publicProfile(userId: $0)) },
+                onOpenItem: { path.append(.listingDetail(listingId: $0)) }
             )
             .pushedPage(listingId)
         case let .listingOffers(listingId, titleHint):
@@ -1605,7 +1608,8 @@ public struct YouTabRoot: View {
                             path.append(.editListing(listingId: listingId, jumpToStep: .price))
                         }
                     }
-                )
+                ),
+                onOpenChat: { chat in path.append(.chatConversation(chat)) }
             )
             .pushedPage(listingId)
         case .composeListing:

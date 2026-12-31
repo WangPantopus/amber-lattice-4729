@@ -325,6 +325,9 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
     public var bodyText: String
     public var priceKind: ListingComposePriceKind?
     public var priceAmount: String
+    /// "Open to trades" and what they would like: set on Edit listing.
+    public var openToTrades = false
+    public var tradePreferences = ""
     public var fulfillment: ListingComposeFulfillment
     public var deliveryEnabled: Bool
     public var locationKind: ListingComposeLocationKind?
@@ -401,6 +404,7 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
         case bodyText
         case priceKind
         case priceAmount
+        case openToTrades, tradePreferences
         case fulfillment
         case deliveryEnabled
         case locationKind
@@ -425,6 +429,8 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
         bodyText = try container.decodeIfPresent(String.self, forKey: .bodyText) ?? ""
         priceKind = try container.decodeIfPresent(ListingComposePriceKind.self, forKey: .priceKind)
         priceAmount = try container.decodeIfPresent(String.self, forKey: .priceAmount) ?? ""
+        openToTrades = try container.decodeIfPresent(Bool.self, forKey: .openToTrades) ?? false
+        tradePreferences = try container.decodeIfPresent(String.self, forKey: .tradePreferences) ?? ""
         fulfillment = try container.decodeIfPresent(ListingComposeFulfillment.self, forKey: .fulfillment) ?? .pickup
         deliveryEnabled = try container.decodeIfPresent(Bool.self, forKey: .deliveryEnabled) ?? false
         locationKind = try container.decodeIfPresent(ListingComposeLocationKind.self, forKey: .locationKind)

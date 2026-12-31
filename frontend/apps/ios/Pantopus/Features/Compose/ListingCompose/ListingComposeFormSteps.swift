@@ -225,6 +225,39 @@ struct ListingComposePriceStep: View {
             }
             .id("listing.at.price")
         }
+        if viewModel.asksTrades { trades }
+    }
+
+    @ViewBuilder private var trades: some View {
+        Toggle(isOn: Binding(get: { viewModel.form.openToTrades }, set: { viewModel.setOpenToTrades($0) })) {
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                Text("Open to trades")
+                    .pantopusTextStyle(.body)
+                    .foregroundStyle(Theme.Color.appText)
+                Text("People can offer you something of theirs instead of money. You always choose.")
+                    .pantopusTextStyle(.caption)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .tint(Theme.Color.primarySolid)
+        .accessibilityIdentifier("listingCompose_openToTrades")
+        if viewModel.form.openToTrades {
+            FormFieldsBlock {
+                PantopusTextField(
+                    "What would you like? (optional)",
+                    text: tradeWishBinding,
+                    identifier: "listingCompose_tradePreferences"
+                )
+            }
+        }
+    }
+
+    private var tradeWishBinding: Binding<String> {
+        Binding(
+            get: { viewModel.form.tradePreferences },
+            set: { viewModel.setTradeWish($0) }
+        )
     }
 
     @ViewBuilder private var fulfillment: some View {
