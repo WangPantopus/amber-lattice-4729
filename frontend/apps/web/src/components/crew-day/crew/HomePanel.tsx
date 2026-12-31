@@ -96,6 +96,8 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
   const [problem, setProblem] = useState('');
   /** Said to a screen reader after a tap that has no words of its own. */
   const [news, setNews] = useState('');
+  // Counts the steps taken here: each can take away the button that was pressed.
+  const [acted, setActed] = useState(0);
   /** The last message that asked for something not yet filled in. It goes, or changes, as that is filled. */
   const [asked, setAsked] = useState('');
   const [cents, setCents] = useState<number | null>(null);
@@ -126,6 +128,8 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
   const askIsOver = (step === 'agree_date' || step === 'date_no') && Boolean(home) && !home?.asks?.some((ask) => ask.kind === 'date' && ask.state === 'open');
   useEffect(() => { if (askIsOver) setStep(null); }, [askIsOver]);
 
+  // Focus left on the page itself goes to the home's name, not to the top.
+  useEffect(() => { if (acted && (!document.activeElement || document.activeElement === document.body)) heading.current?.focus({ preventScroll: true }); }, [acted]);
   const run = async (key: string, call: () => Promise<{ home: Home }>, done?: string, then?: () => void) => {
     if (busy) return;
     setBusy(key);
@@ -137,6 +141,7 @@ export default function HomePanel({ homeId, first = null, known = null, pilot = 
       if (step) drafts.current.delete(step);
       typed.current = {};
       setStep(null);
+      setActed((count) => count + 1);
       top.current?.scrollIntoView({ block: 'nearest' });
       if (done) toast.success(done); else setNews([next.state.label, next.state.line].filter(Boolean).join('. '));
       onChanged();
