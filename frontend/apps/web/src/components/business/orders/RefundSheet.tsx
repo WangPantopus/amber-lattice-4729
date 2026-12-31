@@ -34,8 +34,14 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
   /** Nothing more is done from this sheet. */
   const [over, setOver] = useState(false);
   const cents = part ? parseDollars(amount) : null;
-  const ok = !part || (cents !== null && cents >= 50 && cents <= order.total_cents);
+  const tip = order.tip_cents || 0;
+  /** The most a part can be: what is left without the tip, which goes back only with all of it. A refund that was sent already keeps its own amount: it is sent again as it was. */
+  const most = Math.max(0, order.total_cents - (order.refunded_cents ?? 0) - tip);
+  const tooMuch = part && cents !== null && cents > most;
+  const canPart = most >= 50;
+  const ok = !part || (cents !== null && cents >= 50 && !tooMuch);
   const before = (order.refunded_cents ?? 0) > 0;
+  const all = before ? 'All that is left' : 'All of it';
   /** Asked only of a refund that brings back all there is. */
   const reward = order.reward_back && (!part || (cents !== null && cents >= order.reward_back.all_back_cents)) ? order.reward_back : null;
   /** Refunded meanwhile, by somebody else or by this very refund, so that nothing more can go back here. */
@@ -159,16 +165,18 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
         {order.returned_note && <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-app-text" data-testid="refund-returned-note">{order.returned_note}</p>}
         <div role="radiogroup" aria-label="How much to refund" className="grid grid-cols-2 gap-2">
           {[false, true].map((isPart) => (
-            <button key={String(isPart)} type="button" role="radio" aria-checked={part === isPart} onClick={() => setPart(isPart)}
-              className={`h-11 rounded-xl border text-sm font-semibold ${part === isPart ? 'border-violet-600 bg-violet-50 text-violet-700' : 'border-app-border text-app-text hover:bg-app-hover'}`}>{isPart ? 'A part' : before ? 'All that is left' : 'All of it'}</button>
+            <button key={String(isPart)} type="button" role="radio" aria-checked={part === isPart} disabled={isPart && !canPart && !part} onClick={() => setPart(isPart)}
+              className={`h-11 rounded-xl border text-sm font-semibold disabled:opacity-50 ${part === isPart ? 'border-violet-600 bg-violet-50 text-violet-700' : 'border-app-border text-app-text hover:bg-app-hover'}`}>{isPart ? 'A part' : all}</button>
           ))}
         </div>
         {order.gift_card && <p className="text-sm text-app-text-secondary">A gift card paid {order.gift_card.applied_text} of this. That goes back to the gift card first{order.amount_due_cents ? ', then to their card' : ''}.</p>}
         {!part && order.refund_ask?.refund_note && <p className="text-sm font-semibold text-app-text" data-testid="refund-ends-order">{order.refund_ask.refund_note}</p>}
+        {!part && tip > 0 && <p className="text-sm text-app-text-secondary" data-testid="refund-tip">{canPart ? `The ${order.tip_text} tip goes back too.` : `Only the ${order.tip_text} tip is left to go back${most > 0 ? `, and ${formatCents(most)}` : ''}.`}</p>}
         {part && (
           <div>
-            <label htmlFor="order-refund" className="mb-1 block text-xs text-app-text-secondary">Amount. A tip stays with the business.</label>
-            <input id="order-refund" inputMode="decimal" placeholder="$0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm" />
+            <label htmlFor="order-refund" className="mb-1 block text-xs text-app-text-secondary">Amount, up to {formatCents(most)}.{tip > 0 ? ` The ${order.tip_text} tip stays with the business.` : ''}</label>
+            <input id="order-refund" inputMode="decimal" placeholder="$0.00" value={amount} onChange={(e) => setAmount(e.target.value)} aria-invalid={tooMuch || undefined} aria-describedby={tooMuch ? 'order-refund-most' : undefined} className="h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm" />
+            {tooMuch && <p id="order-refund-most" role="alert" className="mt-1 text-sm text-red-600" data-testid="refund-too-much">{tip > 0 ? `A part can be up to ${formatCents(most)}. To give the tip back too, choose “${all}”.` : `Only ${formatCents(most)} is left to refund.`}</p>}
           </div>
         )}
         {reward && (

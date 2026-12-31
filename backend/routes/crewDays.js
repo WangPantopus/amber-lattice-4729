@@ -30,6 +30,7 @@ const late = require('../services/crewDay/late');
 const statement = require('../services/crewDay/statement');
 const results = require('../services/crewDay/results');
 const grow = require('../services/crewDay/grow');
+const guestRating = require('../services/crewDay/guestRating');
 const worthIt = require('../services/crewDay/worthIt');
 const messages = require('../services/crewDay/messages');
 const problems = require('../services/crewDay/problems');
@@ -115,7 +116,11 @@ router.get('/today', verifyToken, answer('today', (req) => reads.today(req.user.
 
 router.use('/visits/:id', privateLimiter, asHousehold);
 const visit = (where, fn) => answer(`visit_${where}`, async (req) => {
-  const done = await fn(req.params.id, req.who, req.body || {}, req);
+  // A card that came too late: the refusal has the visit as it is now, with the card it has.
+  const done = await fn(req.params.id, req.who, req.body || {}, req).catch(async (err) => {
+    if (err.now) err.extra = { ...err.extra, ...await page(err.now).catch(() => ({})) };
+    throw err;
+  });
   const booking = done?.booking || done;
   return { ...await page(booking), ...(done?.approve !== undefined ? { approve: done.approve } : {}) };
 });
@@ -172,6 +177,11 @@ router.post('/visits/:id/problem-answer', visit('problem_answer', (id, who, body
 router.post('/visits/:id/problem-withdraw', visit('problem_withdraw', (id, who) => cases.withdraw(id, who)));
 router.post('/visits/:id/problem-appeal', visit('problem_appeal', (id, who, body) => cases.appealByHousehold(id, who, body)));
 router.put('/visits/:id/photos', visit('photos', (id, who, body) => bookings.requestPhotos(id, who, body.photo_paths, body.covered === true)));
+// How a guest found a paid visit: its own word, for the crew alone.
+const rating = (fn) => async (id, who, body) => { const { booking, day } = await own(id, who); return fn(booking, day, body); };
+router.put('/visits/:id/rating', visit('rate', rating(guestRating.rate)));
+router.delete('/visits/:id/rating', visit('rating_take_back', rating(guestRating.takeBack)));
+router.post('/visits/:id/rating-later', visit('rating_later', rating(guestRating.later)));
 router.post('/visits/:id/hear-again', visit('hear_again', async (id, who, body) => { const { booking, day } = await own(id, who); return hearAgain.set(booking, day, body); }));
 router.post('/visits/:id/reminder', visit('reminder', async (id, who, body) => { const { booking, day } = await own(id, who); return season.set(booking, day, body); }));
 router.patch('/visits/:id', visit('remind', async (id, who, body) => { const { booking, day } = await own(id, who); return season.set(booking, day, { on: Boolean(body.remind_next_season) }); }));
@@ -242,6 +252,7 @@ router.post('/:id/dismiss', verifyToken, answer('dismiss', (req) => bookings.dis
 
 router.get('/business/:businessId', verifyToken, answer('crew_list', (req) => reads.crewList(req.params.businessId, req.user.id)));
 router.get('/business/:businessId/grow', verifyToken, answer('crew_grow', (req) => grow.page(req.params.businessId, req.user.id)));
+router.get('/business/:businessId/guest-ratings', verifyToken, answer('crew_guest_ratings', (req) => guestRating.forBusiness(req.params.businessId, req.user.id)));
 // Whether the discount is worth it to the crew: for the form as it stands, or a day that exists. Keeps nothing.
 router.post('/business/:businessId/worth', verifyToken, answer('crew_worth_form', (req) => worthIt.ofForm(req.params.businessId, req.user.id, req.body || {})));
 router.get('/business/:businessId/results/seasons', verifyToken, answer('crew_seasons', (req) => results.seasons(req.params.businessId, req.user.id)));

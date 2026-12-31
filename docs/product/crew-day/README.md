@@ -36,6 +36,9 @@ There is no switch: once merged and released it is available, and it does nothin
    says that nothing of it stands or was taken; until then that visit alone waits, no other card is asked, and it counts to what
    is at risk. Then the household confirms its card again. If the bank has taken the money, staff hear of it at once; if it
    stays silent, after half an hour. Nothing goes back by itself.
+   Right before a crew sets off, or starts where it never set off, the bank is asked once whether every hold of that visit
+   stands for its sum, and again if two hours have passed by the start. Without an answer within eight seconds that visit
+   waits and the crew goes on to the next home.
 4. **A card that fails takes the stop off the route** until it is fixed by a stated time; then the spot is released and both
    sides hear.
 5. **Leaving is free until the crew starts the work.** Nobody else's price moves.
@@ -58,6 +61,8 @@ There is no switch: once merged and released it is available, and it does nothin
    a newcomer gets a price only when a spot is free beyond the line.
 12. **One charge, for the total agreed.** A hold is only ever taken for exactly the current total, by the card the page names.
    A charge that keeps failing for something other than the card is tried less often, and Pantopus is told.
+   Of two cards the one given last counts: a request for an earlier one that arrives late is refused, with the visit as it is
+   now, and nothing is asked, held or let go for it (`paymentYes.js`, take).
 13. **A saving is shown only** against the crew's own published catalog price for the same work, both totals as a home would pay
     them. The crew confirms once for each price that it is the same work and whether sales tax is in the catalog price, and is
     asked again when a price, its words, the work or the tax change. Tax that is added to the catalog price gives no comparison
@@ -78,6 +83,12 @@ There is no switch: once merged and released it is available, and it does nothin
 17. **Silence ends.** A crew asked by name is reminded after 2 days and the request ends after 10, with "ask any local crew
     instead". An open request ends when its months have passed, or after 60 days. Until then, crews that join or change what
     their page says are told once a day.
+18. **A guest's word on a paid visit is for the crew alone.** Somebody without an account rates its own paid visit by its
+    private link within 60 days: one word for each visit, that it may change or take back. It isn't on the crew's public page and doesn't
+    count in its stars. The crew must not be able to tell whose it is: new ones reach it in groups of three guests or more,
+    without a home, a day or a time, a change comes with the next group, and all of it only at 9 AM and 5 PM. Pantopus support
+    reads each with its visit
+    (`backend/services/crewDay/guestRating.js`).
 
 ## What every app must do
 
