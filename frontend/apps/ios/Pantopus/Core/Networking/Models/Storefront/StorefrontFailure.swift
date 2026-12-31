@@ -40,6 +40,7 @@ public enum StorefrontRefusalCode: String, Sendable, Hashable {
     case posNeedsReconnect = "POS_NEEDS_REAUTH"
     case posLocationRequired = "POS_LOCATION_REQUIRED"
     case posSyncing = "POS_SYNC_IN_PROGRESS"
+    case posPlacesSet = "POS_PLACES_SET"
     case paymentNotAuthorized = "PAYMENT_NOT_AUTHORIZED"
     case captureFailed = "PAYMENT_CAPTURE_FAILED"
     case noShowTooEarly = "NO_SHOW_TOO_EARLY"
@@ -84,6 +85,9 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
     public let verifyWith: [String]
     /// The line of the bag whose options aren't what they were.
     public let chooseAgain: Line?
+    /// How many of a register's items are set to other places than `place` (`POS_PLACES_SET`).
+    public let count: Int?
+    public let place: String?
     /// Which of them is sold out, where that is why: its name and its id.
     public let optionSoldOut: String?
     public let soldOutOptionId: String?
@@ -112,7 +116,7 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case items
+        case items, count, place
         case resumeAt = "resume_at"
         case capText = "cap_text"
         case currentStatus = "current_status"
@@ -140,6 +144,8 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
         retryAfterSeconds = c.lenient(Int.self, forKey: .retryAfterSeconds)
         verifyWith = c.lenient([String].self, forKey: .verifyWith) ?? []
         chooseAgain = c.lenient(Line.self, forKey: .chooseAgain)
+        count = c.lenient(Int.self, forKey: .count)
+        place = c.lenient(String.self, forKey: .place)
         optionSoldOut = c.lenient(String.self, forKey: .optionSoldOut)
         soldOutOptionId = c.lenient(String.self, forKey: .soldOutOptionId)
     }

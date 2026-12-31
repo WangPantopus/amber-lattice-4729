@@ -45,6 +45,14 @@ function Form({ onBusy, onClose, setupId, consent, consentIds, permission, conse
 }) {
   const stripe = useStripe();
   const elements = useElements();
+  /* Stripe's own script can be blocked or never arrive, and then nothing at all stands in the card box: say so. */
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (stripe) return undefined;
+    const wait = setTimeout(() => setLate(true), 12000);
+    return () => clearTimeout(wait);
+  }, [stripe]);
+  const unloaded = late && !stripe ? "The card form didn't load. Check your connection, then reload this page." : '';
   const [person] = useState(() => personOf(who));
   const [agreed, setAgreed] = useState(false);
   const [mayArrange, setMayArrange] = useState(false);
@@ -124,8 +132,8 @@ function Form({ onBusy, onClose, setupId, consent, consentIds, permission, conse
         {consent && <Choice type="checkbox" describedBy={consentIds} checked={agreed} onChange={() => setAgreed((v) => !v)} title={<span className="text-sm font-normal leading-5">{consent}</span>} />}
       </div>}
       <div className={page ? `${footBar} ${who ? '' : besidePlus} space-y-2.5` : 'space-y-4'}>
-        <Problem>{problem || missing}</Problem>
-        {note && !problem && !missing && <p className="text-center text-sm font-medium leading-5 text-app-text">{note}</p>}
+        <Problem>{problem || unloaded || missing}</Problem>
+        {note && !problem && !unloaded && !missing && <p className="text-center text-sm font-medium leading-5 text-app-text">{note}</p>}
         {terms && !waits && <p className="text-center text-sm font-medium leading-5 text-app-text">{terms.text}</p>}
         {!waits && <button type="submit" className={primaryButton} disabled={busy || !stripe || !elements}><Busy on={busy}>{busy ? 'One moment' : typeof button === 'function' ? button(terms) : button}</Busy></button>}
         {waits && onClose && <button type="button" className={secondaryButton} onClick={onClose}>Close</button>}

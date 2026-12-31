@@ -37,6 +37,8 @@ public struct PosConnectionDTO: Decodable, Sendable, Hashable, Identifiable {
     /// `ok`, `syncing`, `error`, or nil before the first one.
     public let lastSyncStatus: String?
     public let lastSyncError: String?
+    /// Which of the shop's own places it is at; nil where that isn't asked (one place, or not Square).
+    public let place: RegisterPlaceDTO?
 
     public var id: String {
         provider.rawValue
@@ -69,6 +71,7 @@ public struct PosConnectionDTO: Decodable, Sendable, Hashable, Identifiable {
         case lastSyncedAt = "last_synced_at"
         case lastSyncStatus = "last_sync_status"
         case lastSyncError = "last_sync_error"
+        case place
     }
 
     public init(from decoder: any Decoder) throws {
@@ -90,7 +93,22 @@ public struct PosConnectionDTO: Decodable, Sendable, Hashable, Identifiable {
         lastSyncedAt = c.lenient(String.self, forKey: .lastSyncedAt)
         lastSyncStatus = c.lenient(String.self, forKey: .lastSyncStatus)
         lastSyncError = c.lenient(String.self, forKey: .lastSyncError)
+        place = c.lenient(RegisterPlaceDTO.self, forKey: .place)
     }
+}
+
+/// "Which of your places is this register's?", with the server's words for what the answer means.
+public struct RegisterPlaceDTO: Decodable, Sendable, Hashable {
+    /// The answer that names no place: one count for all of them.
+    public static let all = "all"
+
+    public let question: String
+    public let places: [PosConnectionDTO.Location]
+    /// One of `places`, one that is closed since, `all`, or nil: not said yet.
+    public let chosen: String?
+    public let text: String?
+    /// The chosen place is closed, so its items are sold nowhere.
+    public let problem: String?
 }
 
 public struct PosConnectionsResponse: Decodable, Sendable, Hashable {
@@ -162,11 +180,16 @@ public struct PosSettingsBody: Encodable, Sendable, Hashable {
     public var locationId: String?
     public var syncsInventory: Bool?
     public var pushesOrders: Bool?
+    public var placeId: String?
+    /// How many items set to other places may move there: the number the shop said yes to.
+    public var replacesPlaces: Int?
 
     private enum CodingKeys: String, CodingKey {
         case locationId = "external_location_id"
         case syncsInventory = "sync_inventory"
         case pushesOrders = "push_orders"
+        case placeId = "place_id"
+        case replacesPlaces = "replace_places"
     }
 }
 

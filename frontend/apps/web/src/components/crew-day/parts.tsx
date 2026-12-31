@@ -32,7 +32,7 @@ const TONES: Record<Tone, { box: string; icon: string; chip: string; Icon: Lucid
 };
 
 export function Chip({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
-  return <span className={`inline-flex flex-none items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold leading-4 ${TONES[tone].chip}`}>{children}</span>;
+  return <span className={`inline-flex max-w-full flex-none items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold leading-4 ${TONES[tone].chip}`}>{children}</span>;
 }
 
 /** Where things stand, who acts next and by when. */
@@ -156,7 +156,7 @@ export const totalLabel = (tax: number): ReactNode => <>Total{tax > 0 && <span c
 export function Card({ title, aside, children, className = '' }: { title?: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={`rounded-2xl border border-app-border bg-app-surface p-4 sm:p-5 ${className}`}>
-      {(title || aside) && <div className="mb-3 flex items-center justify-between gap-3">{title && <h2 className="text-base font-bold leading-6 text-app-text">{title}</h2>}{aside}</div>}
+      {(title || aside) && <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">{title && <h2 className="flex-1 text-base font-bold leading-6 text-app-text">{title}</h2>}{aside}</div>}
       {children}
     </section>
   );
