@@ -265,7 +265,7 @@ final class CrewDayReports {
                 guard let jpeg = try? Data(contentsOf: CrewDayReportFiles.photo(photo.id, of: report)) else {
                     return stop(&report, .needsYou, "One photo can't be read any more. Take it out and send the report again.")
                 }
-                let path = try await MultipartUploader.shared.uploadCrewDayPhoto(jpeg, to: .work(homeId: report.homeId))
+                let path = try await sendPhoto(jpeg, home: report.homeId, while: yes)
                 // Only this photo's place on the server is new; the rest is as its worker left it meanwhile.
                 guard var now = stillWaiting(report) else { return true }
                 if let at = now.photos.firstIndex(where: { $0.id == photo.id }) { now.photos[at].path = path }
@@ -275,12 +275,7 @@ final class CrewDayReports {
             guard let now = stillWaiting(report) else { return true }
             guard yes == asked else { return false }
             report = now
-            let answer: CrewDayHomeAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.done(
-                home: report.homeId,
-                photoPaths: report.photos.compactMap(\.path),
-                summary: report.summary,
-                capturedAt: report.takenAt
-            ))
+            let answer = try await sendDone(report, while: yes)
             if report.isAnother(than: answer.home) { reportedBefore.insert(report.homeId) }
             sent.insert(report.homeId)
             remove(report)

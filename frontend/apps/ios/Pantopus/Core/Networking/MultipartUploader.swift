@@ -94,6 +94,7 @@ public final class MultipartUploader: @unchecked Sendable {
         headers: [String: String] = [:],
         expectedSessionGeneration: Int? = nil,
         patient: Bool = false,
+        dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil,
         progress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> (Data, HTTPURLResponse) {
         let sessionOwner = auth
@@ -141,6 +142,8 @@ public final class MultipartUploader: @unchecked Sendable {
 
         let deviceId = sessionOwner.deviceId
         let token = sessionOwner.accessToken
+        // Asked after every wait, right before the bytes leave, as an endpoint's `dispatchGuard` is.
+        try dispatchGuard?()
         var (data, response) = try await uploadPayload(
             makeRequest(token: token, deviceId: deviceId), body: body, file: bodyFile, patient: patient, progress: progress
         )
@@ -153,6 +156,7 @@ public final class MultipartUploader: @unchecked Sendable {
             switch outcome {
             case .rotated:
                 let refreshed = sessionOwner.accessToken
+                try dispatchGuard?()
                 (data, response) = try await uploadPayload(
                     makeRequest(token: refreshed, deviceId: deviceId), body: body, file: bodyFile, patient: patient, progress: progress
                 )
