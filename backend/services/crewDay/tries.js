@@ -89,6 +89,18 @@ async function turn(bookingId, line, state, more = {}) {
   return data?.data || null;
 }
 
+/**
+ * What the tap that is running has done so far, for its line: `more(line)` answers the fields. Written before the bank is asked, so whoever settles it later knows which bills are its own. When
+ * the tap was closed meanwhile, or this can't be written, nothing goes on. Without a number nothing is written.
+ */
+async function tell(bookingId, more) {
+  const now = running.getStore();
+  if (!now || now.over || String(now.booking_id) !== String(bookingId)) return;
+  const next = await turn(bookingId, now.line, 'asked', more(now.line));
+  if (!next) throw new CrewDayError(409, 'TRY_CLOSED', 'This tap was closed meanwhile, so nothing was asked for it.');
+  now.line = next;
+}
+
 // ── What became of it ──────────────────────────────────────────
 
 const TEXT = {
@@ -103,14 +115,25 @@ const pending = (b, id = null, now = Date.now()) => Boolean(money().claimLive(b.
   || (b.proposal?.try && b.proposal.try.id !== id) || (b.status === 'payment_failed' && again.approved(b))
   || (b.status === 'done' && b.problem_status !== 'open' && (b.household_confirmed_at || (b.charge_due_at && Date.parse(b.charge_due_at) <= now))));
 
-/** What the visit itself says, with money: paid, or held since this tap. Null when it says neither. */
-function seen(b, { before, extra_id: extraId, way }) {
+/**
+ * Whether the hold or the payment the visit has now is this tap's doing: the bill that stood on it when the tap arrived, unless it gave another card, or one that it asked a bank for itself. Else
+ * only what somebody finished with this tap's own yes, the clock above all: no card has taken its turn and no hold was begun since (`hold_attempts`, `turn`), or its card was only saved and is held by now.
+ */
+function own(b, { before, way, bills = [], turn: since = before.hold_attempts, card = null }) {
+  return (b.invoice_id && (bills.includes(b.invoice_id) || (way !== 'card' && b.invoice_id === before.invoice_id))) || (b.hold_attempts || 0) === since || Boolean(card && !bills.length && b.payment_method_id === card);
+}
+/** What the visit itself says, with this tap's own money: paid, or held since. Null when it says neither, also where another card has paid or is held. */
+function seen(b, line) {
+  const { before, extra_id: extraId, way, bills = [] } = line;
+  const [paid, held] = [['paid', 'refunded'].includes(b.status), b.hold_state === 'placed'];
   // The bank may tell us before the app does: then all that its word was for was there when it arrived. Whether it was this card, ./paymentYes.js (mustBeSame) has asked before.
-  if (way === 'card-check' && (['paid', 'refunded'].includes(before.status) || (before.hold_state === 'placed' && b.hold_state === 'placed' && b.invoice_id === before.invoice_id))) return 'done';
-  if (['paid', 'refunded'].includes(b.status)) return ['paid', 'refunded'].includes(before.status) ? null : 'paid';
-  const newHold = b.hold_state === 'placed' && (b.invoice_id !== before.invoice_id || before.hold_state !== 'placed');
-  if (['card', 'card-check'].includes(way) && newHold && rules.ON_ROUTE.includes(b.status)) return 'held';
-  return way === 'extra-answer' && extraId && b.extra?.id === extraId && b.extra.status === 'approved' ? 'held' : null;
+  if (way === 'card-check' && b.invoice_id === before.invoice_id && (['paid', 'refunded'].includes(before.status) || (before.hold_state === 'placed' && held))) return 'done';
+  if (paid) return ['paid', 'refunded'].includes(before.status) || !own(b, line) ? null : 'paid';
+  const newHold = held && (b.invoice_id !== before.invoice_id || before.hold_state !== 'placed');
+  if (['card', 'card-check'].includes(way) && newHold && rules.ON_ROUTE.includes(b.status)) return own(b, line) ? 'held' : null;
+  if (way !== 'extra-answer' || !extraId || b.extra?.id !== extraId || b.extra.status !== 'approved') return null;
+  const hold = rules.extraHolds(b).find((one) => one.id === extraId);
+  return !hold || bills.includes(hold.invoice_id) ? 'held' : null;
 }
 /** Paid, with no report open: there is nothing to tap any more. */
 const allPaid = (b) => ['paid', 'refunded'].includes(b.status) && b.problem_status !== 'open';
@@ -153,8 +176,10 @@ async function unnoted(bookingId, id) {
  * How a tap that arrived has ended, or null while nobody can say. Its bank is asked under the visit's claim, and in the write that gives the claim back the note goes: from
  * then on nothing of that request can reach a card.
  */
-async function ending(bookingId, line) {
+async function ending(bookingId, given) {
   const booking = await money().readBooking(bookingId);
+  // The line after the visit: whatever that tap did to the visit, its line has known before.
+  let line = await read(bookingId, given.try_id);
   const got = seen(booking, line);
   if (got) return got;
   if (pending(booking, line.try_id)) return null;
@@ -163,6 +188,7 @@ async function ending(bookingId, line) {
   const mine = claimed.hold_claimed_at;
   let freed = null;
   try {
+    line = await read(bookingId, given.try_id);
     const won = seen(claimed, line);
     if (won) return won;
     if (pending({ ...claimed, hold_claimed_at: null }, line.try_id) || !await money().allKnown(claimed, { mine })) return null;
@@ -183,7 +209,7 @@ async function look(bookingId, line, patient = 0) {
   if (justBegan(line, patient)) return line;
   const end = await ending(bookingId, line).catch((err) => { logger.warn('crewDay.try_unsettled', { bookingId, error: err.message }); return null; });
   if (!end) return line;
-  return await turn(bookingId, line, end, { ended_at: nowIso() }) || await read(bookingId, line.try_id);
+  return await turn(bookingId, await read(bookingId, line.try_id), end, { ended_at: nowIso() }) || await read(bookingId, line.try_id);
 }
 
 /** POST /visits/:id/tries/:try_id/settle: { booking, try }. */
@@ -241,8 +267,8 @@ function answered(b, line, result, ctx) {
   if (pending(b, line.try_id)) return null;
   // `hold_attempts` also goes up when a card only takes its turn (./paymentYes.js): without a claim to ask it, nobody refused it.
   const failed = without(b, line, true, ctx.asked);
-  // It answered without an error, but the visit had changed and took nothing of it.
-  return failed === 'refused' && b.status !== 'payment_failed' && (ctx.asked || !ctx.missed || !ctx.terms) ? 'done' : failed;
+  // It answered without an error, but the visit had changed and took nothing of it. The bank's word is about one payment: without that one it has done nothing.
+  return failed === 'refused' && line.way !== 'card-check' && b.status !== 'payment_failed' && (ctx.asked || !ctx.missed || !ctx.terms) ? 'done' : failed;
 }
 
 /**
@@ -268,7 +294,7 @@ async function run(way, { bookingId, who, body }, act) {
     return repeated(now, await read(booking.id, id), asked);
   }
 
-  const ctx = { booking_id: booking.id, note, asking: false, asked: false, missed: false, over: false, terms: UNSAID.includes(way) ? { price_cents: line.price_cents, payment_method_id: line.payment_method_id } : null };
+  const ctx = { booking_id: booking.id, note, line: open, asking: false, asked: false, missed: false, over: false, terms: UNSAID.includes(way) ? { price_cents: line.price_cents, payment_method_id: line.payment_method_id } : null };
   let [result, failure] = [null, null];
   try {
     result = await running.run(ctx, () => act(said));
@@ -279,13 +305,13 @@ async function run(way, { bookingId, who, body }, act) {
   try {
     const now = await money().readBooking(booking.id);
     let end = null;
-    if (!failure) end = answered(now, open, result, ctx);
+    if (!failure) end = answered(now, ctx.line, result, ctx);
     // Refused by its bank, or by us before any card was asked.
     else if (failure.status === 402) end = 'declined';
     else if (failure instanceof CrewDayError && failure.status < 500 && !ctx.asked) end = pending(now, id) ? null : 'refused';
-    let last = open;
-    if (end) last = await turn(booking.id, open, end, { ended_at: nowIso(), ...(failure ? { error: { status: failure.status, code: failure.code, message: failure.message } } : {}) }) || await read(booking.id, id);
-    else if (failure) last = await look(booking.id, open);
+    let last = ctx.line;
+    if (end) last = await turn(booking.id, ctx.line, end, { ended_at: nowIso(), ...(failure ? { error: { status: failure.status, code: failure.code, message: failure.message } } : {}) }) || await read(booking.id, id);
+    else if (failure) last = await look(booking.id, ctx.line);
     const after = ENDED.includes(last.state) ? await unnoted(booking.id, id) : now;
     if (failure) failure.try = view(last, after);
     else result = { ...(result?.booking ? result : { booking: result }), booking: after, try: view(last, after) };
@@ -300,4 +326,4 @@ async function run(way, { bookingId, who, body }, act) {
   return result;
 }
 
-module.exports = { WAYS, offered, fenced, run, settle, pending };
+module.exports = { WAYS, offered, fenced, tell, run, settle, pending };

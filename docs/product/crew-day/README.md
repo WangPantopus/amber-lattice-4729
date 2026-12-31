@@ -95,6 +95,8 @@ There is no switch: once merged and released it is available, and it does nothin
    when that tap is over and nothing else is being asked: not after a time, not from silence (`services/crewDay/tries.js`).
    The bank's own page belongs to one card: its word comes with the code of the card the app has read, and is refused when
    the visit has another card, attempt or sum by then, before a bank is asked.
+   "Held" and "paid" are only said of a tap's own bill, never of one that another card has. And a charge begins only on the
+   visit that was meant: its card, sum and bill, with no card, hold or charge begun since.
 
 ## What every app must do
 
