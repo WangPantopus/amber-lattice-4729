@@ -42,6 +42,10 @@ struct CrewDayFormView: View {
             return "The street, date and hours stay as homes agreed to them. To move the day, use Move for rain. "
                 + "Homes that reserved keep their prices."
         }
+        if model.pool != nil {
+            return "It opens nothing and doesn't block your calendar. Each home says for itself whether it works. You read when several "
+                + "do, and open your day when you like. Other crews never see it."
+        }
         if model.offered != nil {
             return "An offer lasts 24 hours and blocks nothing on your calendar. If they choose you, you check your calendar first. "
                 + "Other crews never see it."
@@ -102,12 +106,7 @@ struct CrewDayFormView: View {
                 CrewDayFormSections(model: model, list: list)
                 if model.step == .preview { summary(list) }
                 if model.editing != nil || model.step == .prices {
-                    CrewDayWords(
-                        text: "Homes can cancel free any time before you start the work. Their card is held 24 to 48 hours before, and "
-                            + "charged after they've seen the work.",
-                        isQuiet: true
-                    )
-                    .padding(.horizontal, Spacing.s4)
+                    CrewDayWords(text: cardWords(list), isQuiet: true).padding(.horizontal, Spacing.s4)
                 }
                 if model.editing == nil, model.offered == nil {
                     CrewDayQuietButton(title: "Save as a draft", isBusy: model.busy == "draft") { Task { await send(opens: false) } }
@@ -123,6 +122,15 @@ struct CrewDayFormView: View {
                 .onDisappear { isPreviewBeside = false }
         }
         .crewDayShowsPartsAtTop(press: model.asked, missing: model.missingPart)
+    }
+
+    /// When homes' cards are held and charged, for the kind of day this is. An older server leaves it to the app.
+    private func cardWords(_ list: CrewDayListDTO) -> String {
+        guard let held = model.draft.isConditional ? list.holdTexts?.conditional : list.holdTexts?.guaranteed else {
+            return "Homes can cancel free any time before you start the work. Their card is held 24 to 48 hours before, and charged "
+                + "after they've seen the work."
+        }
+        return "Homes can cancel free any time before you start the work. \(held) Homes are charged after they've seen the work."
     }
 
     private func commit() {
