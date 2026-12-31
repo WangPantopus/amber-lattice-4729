@@ -91,6 +91,8 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
     /// Which of them is sold out, where that is why: its name and its id.
     public let optionSoldOut: String?
     public let soldOutOptionId: String?
+    /// How a reminder to order again stands now (`REMINDER_CHANGED`): the whole answer is the details.
+    public let reminderNow: OrderReminderAnswer?
 
     public struct Line: Decodable, Sendable, Hashable {
         public let catalogItemId: String
@@ -148,6 +150,7 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
         place = c.lenient(String.self, forKey: .place)
         optionSoldOut = c.lenient(String.self, forKey: .optionSoldOut)
         soldOutOptionId = c.lenient(String.self, forKey: .soldOutOptionId)
+        reminderNow = try? OrderReminderAnswer(from: decoder)
     }
 }
 
