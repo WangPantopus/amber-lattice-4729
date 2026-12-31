@@ -161,6 +161,24 @@ class CrewDayStops
         internal suspend fun load(account: String) =
             disk.withLock { _kept.value = withContext(Dispatchers.IO) { store.load(account) }.associateBy { it.homeId } }
 
+        private val pressed: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        /** "Stop" was just tapped there and isn't written down yet. */
+        fun isPressed(homeId: String): Boolean = homeId in pressed
+
+        /** From the tap until the stop is kept, its home counts as stopped: writing it down may have to wait. */
+        internal suspend fun pressing(
+            homeId: String,
+            keeping: suspend () -> Unit,
+        ) {
+            pressed += homeId
+            try {
+                keeping()
+            } finally {
+                pressed -= homeId
+            }
+        }
+
         /**
          * On the screen at once and tried in any case, also when the phone can't write it down. [allowed] is asked under the
          * lock: after a sign-out has begun nothing is written any more.

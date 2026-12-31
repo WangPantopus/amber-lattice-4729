@@ -14,6 +14,14 @@ import javax.inject.Singleton
 
 /** In-memory request tag only; never serialized or included in headers/logs. */
 class AuthenticatedDispatchGuard(val verify: suspend (TokenStorage.SessionCredentials?) -> Unit) {
+    /**
+     * How many attempts passed at the network and went on to be written. With none, nothing can have left the phone; for a
+     * caller that has to know, since OkHttp may send a request again after a broken connection.
+     */
+    @Volatile
+    var attempts = 0
+        internal set
+
     suspend fun requireCredentials(tokens: TokenStorage): TokenStorage.SessionCredentials {
         val selected = tokens.sessionCredentials()
         verify(selected)
@@ -41,6 +49,7 @@ class AuthenticatedDispatchGuardInterceptor(
         } catch (_: Exception) {
             throw NonRetriableIOException("Session changed before dispatch")
         }
+        guard.attempts++
         return chain.proceed(request)
     }
 }
