@@ -163,8 +163,8 @@ enum CrewDayEndpoints {
     }
 
     /// `POST /visits/:id/card`: another card, tried at once. Route `backend/routes/crewDays.js:93`.
-    static func card(visit id: String, setupIntentId: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(visit(id))/card", body: ["setup_intent_id": setupIntentId], timeout: 45)
+    static func card(visit id: String, _ body: CrewDayCardBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/card", body: body, timeout: 45)
     }
 
     /// `POST /visits/:id/card-check`: what Stripe says after the bank's approval. Route `backend/routes/crewDays.js:95`.

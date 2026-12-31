@@ -175,6 +175,8 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptPart var existingDamage: CrewDayDamageDTO?
     /// Nil while the hold that stands can be taken.
     @KeptPart var pay: CrewDayPayDTO?
+    /// What a card may be asked now, for each way that is offered.
+    @KeptPart var yes: CrewDayYesDTO?
     @KeptList var problemKinds: [ProblemKind]
     @KeptPart var receipt: Receipt?
     @KeptList var receipts: [Receipt]
@@ -196,7 +198,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, status, day, state, actions, visit, address, request, quote, agreement, extra, proposal, access, work, problem, receipt
-        case thread, calendar, receipts, steps, stop, pay, asks, reminder
+        case thread, calendar, receipts, steps, stop, pay, yes, asks, reminder
         case existingDamage = "existing_damage"
         case whoSees = "who_sees"
         case extraLast = "extra_last"

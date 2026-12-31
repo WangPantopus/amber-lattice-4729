@@ -213,7 +213,7 @@ struct CrewDayVisitView: View {
         if let another = anotherCardFirst(visit) {
             VStack(spacing: Spacing.s3) {
                 if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
-                CrewDayActionButton(action: another, busy: model.busy) { model.open(.card) }
+                CrewDayActionButton(action: another, busy: model.isPaySettling ? "settling" : model.busy) { model.open(.card) }
             }
             .crewDaySection(.leading, 0)
         }
@@ -395,7 +395,7 @@ extension CrewDayVisitView {
 
     /// The card was refused: another one is the only thing left to do, so it stands right under those words.
     private func anotherCardFirst(_ visit: CrewDayVisitDTO) -> CrewDayActionDTO? {
-        guard visit.status == "payment_failed", visit.payBeside("pay") == nil else { return nil }
+        guard visit.status == "payment_failed", visit.payBeside("pay") == nil, visit.mayChangeCard else { return nil }
         return visit.actions.first { $0.key == "fix_card" }
     }
 

@@ -1,0 +1,88 @@
+//
+//  CrewDayVisitModel+Card.swift
+//  Pantopus
+//
+//  Another card for a visit, with the home's yes to exactly the terms that stood beside the button.
+//
+
+import Foundation
+
+/// The terms the card sheet shows. They are the sheet's own: whatever the page reads meanwhile doesn't change them under a finger.
+struct CrewDayCardTerms {
+    /// Nil where the server asks for no yes.
+    var now: CrewDayYesTerms?
+    /// The server refused what is shown, and what stands now couldn't be read yet: no yes to it is sent again.
+    var isOld = false
+    /// Read right now, after a refusal.
+    var isReading = false
+    /// An earlier hold is being let go, or stays for this visit: no card can be used here now.
+    var isShut = false
+
+    init(_ visit: CrewDayVisitDTO? = nil) {
+        now = visit?.yes?.card
+    }
+}
+
+extension CrewDayVisitDTO {
+    /// A server that knows of the yes names each way it takes a card now. An older one only shows its buttons.
+    var mayChangeCard: Bool {
+        yes == nil || yes?.card != nil
+    }
+}
+
+extension CrewDayVisitModel {
+    /// The refusal may mean that the terms, or the visit, are others by now. None of them asked the bank for a hold that stands.
+    private static let refused: Set<String> = [
+        "QUOTE_CHANGED", "REVIEW_PAYMENT", "HOLD_CHANGING", "HOLD_STAYS", "NOT_EDITABLE",
+        "CARD_DECLINED", "PAYMENT_METHOD_INVALID", "TIME_TAKEN", "NO_TIME_TODAY"
+    ]
+
+    /// Another card, with the yes to the terms that stood beside the button; none for a server that asks for none.
+    func changeCard(_ yes: CrewDayYes?) async {
+        guard !cardTerms.isReading, !cardTerms.isShut else { return }
+        let (visitId, wasAsking) = (id, visit?.isAskingCard == true)
+        let booking = await card.run(
+            visitId: visitId,
+            isWanted: { self.sheet == .card },
+            send: { try await APIClient.shared.request(CrewDayEndpoints.card(visit: visitId, .init(setupIntentId: $0, yes: yes))) }
+        )
+        if let booking {
+            took(booking, done: nil)
+            problem = card.problem
+        } else if visit?.status == "payment_failed", card.isUnsure {
+            await payIsUnsure()
+        } else if let refusal = card.refusal, Self.refused.contains(refusal) {
+            // The card's own refusal says nothing against the terms.
+            cardTerms.isOld = !["CARD_DECLINED", "PAYMENT_METHOD_INVALID"].contains(refusal)
+            cardTerms.isShut = ["HOLD_CHANGING", "HOLD_STAYS"].contains(refusal)
+            await readTerms(leaves: yes != nil || wasAsking)
+        }
+    }
+
+    /// The terms as they are now, for another tap. The reason stays beside them.
+    func readTerms(leaves: Bool = true) async {
+        guard !cardTerms.isReading else { return }
+        cardTerms.isReading = true
+        let isRead = await readAgain()
+        cardTerms.isReading = false
+        guard isRead, !cardTerms.isShut, sheet == .card else { return }
+        (cardTerms.now, cardTerms.isOld) = (visit?.yes?.card, false)
+        // Another card isn't offered any more, or a visit today isn't asked for any more: the page says why.
+        let isOver = visit?.yes == nil ? leaves && visit?.isAskingCard != true : visit?.yes?.card == nil
+        if isOver {
+            sheet = nil
+            problem = card.problem
+        }
+    }
+
+    /// Nobody can say whether it was paid: no second try stands beside those words.
+    private func payIsUnsure() async {
+        settle()
+        cardTerms.isShut = true
+        await readAgain()
+        sheet = nil
+        // It went through all the same, or the page itself says now that it is being checked.
+        let isSaid = visit?.status == "paid" || visit?.actions.contains { $0.key == "fix_card" } == false
+        problem = isSaid ? nil : card.problem
+    }
+}

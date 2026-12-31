@@ -64,6 +64,15 @@ enum CrewDayErrors {
         return MoneyErrorBody.rawBody(of: error).flatMap { try? JSONDecoder().decode(Body.self, from: Data($0.utf8)) }?.next
     }
 
+    /// Whether the charge may still happen: the server couldn't say, or its answer never came.
+    static func leavesOpen(_ error: any Error) -> Bool {
+        switch error as? APIError {
+        case .server: true
+        case let .transport(underlying): ![.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost].contains(underlying.code)
+        default: false
+        }
+    }
+
     static func isGone(_ error: any Error) -> Bool {
         if case .notFound = error as? APIError { return true }
         return false
