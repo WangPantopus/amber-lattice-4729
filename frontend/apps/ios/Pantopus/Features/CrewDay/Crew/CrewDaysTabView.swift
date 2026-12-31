@@ -308,7 +308,8 @@ struct CrewDaysTabView: View {
             words: askedAgain ? "Your offer ended. A new one says yes." : offer.text ?? ""
         ) {
             CrewDayWords(text: "\(offer.dateText), \(offer.windowText)", isQuiet: true)
-            if let fits = offer.fitsText, !fits.isEmpty { CrewDayQuietLine(icon: .users, text: fits) }
+            // On a street that shares its offers how many fit would be taken for how many said yes.
+            if !offer.isPooled, let fits = offer.fitsText, !fits.isEmpty { CrewDayQuietLine(icon: .users, text: fits) }
             if offer.isPooled, offer.status == "pending" {
                 if enough == nil { CrewDayQuietLine(icon: .thumbsUp, text: offer.worksText ?? CrewDayPooledWords.fewYet) }
                 // Why it can't be opened; where it can, the button says enough.

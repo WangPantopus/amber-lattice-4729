@@ -126,6 +126,11 @@ private struct CrewDayOfferCard: View {
         offer.openDay?.bookingId != nil
     }
 
+    /// This home's own price stands large on the card, its tax with it.
+    private var saysOwnPrice: Bool {
+        isPooled && !isReserved && offer.priceText?.isEmpty == false
+    }
+
     private var name: String {
         offer.crew?.name ?? "this crew"
     }
@@ -141,7 +146,7 @@ private struct CrewDayOfferCard: View {
                 CrewDayChip(text: isPooled ? "Works for other homes too" : recommended, tone: "info")
             }
             if isEnded { CrewDayChip(text: "This offer has ended", tone: "neutral") }
-            if isPooled, !isReserved { CrewDayPriceForMe(offer: offer) }
+            if saysOwnPrice { CrewDayPriceForMe(offer: offer) }
             CrewDayWhen(text: "\(offer.dateText), \(offer.windowText)", isOff: isEnded)
             CrewDayRows(rows: rows)
             if let ends = offer.expiresText, offer.status == "pending" { CrewDayQuietLine(icon: .clock, text: ends) }
@@ -171,11 +176,13 @@ private struct CrewDayOfferCard: View {
 
     /// The same lines in the same order on every offer, so they can be compared.
     private var rows: [CrewDayRows.Row] {
-        let prices = isReserved ? [] : offer.priceOptions + offer.addOns.map(extra)
+        // The only price there is needn't be said twice.
+        let isSaid = saysOwnPrice && offer.priceOptions.count == 1
+        let prices = isReserved ? [] : (isSaid ? [] : offer.priceOptions) + offer.addOns.map(extra)
         var rows = prices.map { price in
             CrewDayRows.Row(label: price.label, value: price.priceCents.map(CrewDayMoney.text) ?? "Private price", isStrong: false)
         }
-        if !isReserved, offer.priceOptions.contains(where: { $0.priceCents != nil }) {
+        if !isReserved, !isSaid || !offer.addOns.isEmpty, offer.priceOptions.contains(where: { $0.priceCents != nil }) {
             rows.append(.init(label: "Tax", value: tax))
         }
         rows.append(.init(label: "Needs", value: offer.needsText))
