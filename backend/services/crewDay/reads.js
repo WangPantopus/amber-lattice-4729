@@ -447,11 +447,11 @@ async function crewHome(booking, index, day, reader, { withPhotos = false, alone
     details: booking.option_id ? bookings.detailsLabel(booking) : null, note: works ? booking.request_note : null, price_cents: seesMoney ? booking.price_cents : null, pays_now_cents: seesMoney && booking.price_cents !== null ? booking.price_cents - (booking.refunded_cents || 0) : null, refunded_cents: seesMoney ? booking.refunded_cents || 0 : null, fee: seesMoney ? feeOf(booking, share) : null, extras: works || seesMoney ? extrasOf(booking, seesMoney) : [], scope: seesMoney ? booking.quote_scope : rules.withoutAmounts(booking.quote_scope), sees_money: seesMoney,
     on_day: reader.onRoute ? stops.onDay(booking, day) : null, stop: await stops.crewView(booking, day, { works, canEdit: reader.canEdit }), existing_damage: works ? await stops.damageView(booking) : null, time_text: alone && works ? await extras.shortText(booking, day) : null, skipped: rules.skipped(booking), here_at: works ? booking.proposal?.route?.here_at || null : null, report_by_at: by.at, report_by_text: by.text, report_late: by.late, can_edit: reader.canEdit, started_at: works ? booking.started_at : null, started_text: works && booking.started_at && booking.started_at !== booking.done_at ? `Started at ${rules.formatTime(booking.started_at, day.timezone)}` : null,
     service_date: booking.service_date, visit_text: words.visitText(booking, false), needs_reply: needsReply, unread: messages.unread(booking, 'crew'),
+    // On its own page a home that waits for an answer to its report is finished work.
+    ...(alone && booking.done_at ? { state: require('./reported').asFinished(words.crewHome(booking, day, { needsReply, money: seesMoney, canEdit: reader.canEdit })) } : {}),
     ...where, gate_ready: Boolean(booking.gate_ready_at),
     extra: seesMoney ? await extras.open(booking, day, { withPhotos }) : null, extra_waiting: works && !seesMoney ? await extras.waiting(booking, day) : null, extra_last: extras.last(booking, 'crew', { seesMoney }), extra_note: works ? await extras.note(booking, { withPhotos }) : null, proposal: booking.status === 'new_dates' ? datesView(booking.proposal, day) : null,
     new_date_choice: booking.new_date_choice?.date || null, route_position: booking.route_position,
-    // On its own page a home that waits for an answer to its report is finished work.
-    ...(alone && booking.done_at ? { state: require('./reported').asFinished(words.crewHome(booking, day, { needsReply, money: seesMoney, canEdit: reader.canEdit })) } : {}),
     problem: booking.problem_kind ? { status: booking.problem_status, kind_label: problems.labelOf(booking), note: works ? booking.problem_note : null } : null,
   };
 }
