@@ -5,13 +5,13 @@
 
 import { useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import Link from 'next/link';
-import { ArrowRightLeft, Banknote, Check, Clock, Info } from 'lucide-react';
+import { ArrowRightLeft, Banknote, Check, Clock, Info, Plus } from 'lucide-react';
 import { listings } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
 import { InfoCard, FIELD, SheetButtons } from '@/components/deals/parts';
 import { FILLED_BUTTON, FOCUS } from '@/components/takenCareOf/parts';
 import { toast } from '@/components/ui/toast-store';
+import ListSomething from './ListSomething';
 import { Picture } from './TradeSides';
 import { TRADES_KEY } from './useTrades';
 import { cashOf, listed } from './words';
@@ -46,6 +46,7 @@ export default function TradeForm({ listing, headingId, switcher, onSent }: { li
   const [search, setSearch] = useState('');
   const [problem, setProblem] = useState('');
   const [sending, setSending] = useState(false);
+  const [adding, setAdding] = useState(false);
   const first = sellerName(listing);
   const read = useQuery({ queryKey: ['tradeMine'], queryFn: async () => (await listings.getMyListings({ status: 'active', limit: 100 })).listings ?? [], staleTime: 0 });
   const mine = (read.data ?? []).filter((item) => item.id !== listing.id && !(item as { is_wanted?: boolean }).is_wanted && (item as { listing_type?: string }).listing_type !== 'wanted_request');
@@ -86,7 +87,7 @@ export default function TradeForm({ listing, headingId, switcher, onSent }: { li
             : read.isError ? <InfoCard tone="plain" title="We couldn’t load your things." status><button type="button" onClick={() => { void read.refetch(); }} className="text-[14px] font-semibold text-primary-600">Try again</button></InfoCard>
               : !mine.length ? (
                 <InfoCard tone="plain" title="You have nothing on sale yet" line="You can trade things that are on sale under your own name. List something first, then come back here." testId="trade.nothing">
-                  <Link href="/app/marketplace?create=true" className={`w-full ${FILLED_BUTTON}`}>List something</Link>
+                  <button type="button" onClick={() => setAdding(true)} className={`w-full ${FILLED_BUTTON}`} data-testid="trade.listSomething"><Plus aria-hidden className="h-4 w-4" />List something</button>
                 </InfoCard>
               ) : (
                 <fieldset className="space-y-2">
@@ -131,6 +132,7 @@ export default function TradeForm({ listing, headingId, switcher, onSent }: { li
           </div>
         </SheetButtons>
       ) : null}
+      {adding ? <ListSomething onClose={() => setAdding(false)} onCreated={() => { void read.refetch(); }} /> : null}
     </div>
   );
 }
