@@ -105,6 +105,10 @@ There is no switch: once merged and released it is available, and it does nothin
     over the same hours, or where a home of either day moved. Asked when a day opens, when people are added to an open one and when
     homes are offered other dates; the crew reads who it is and which other day. A day that names nobody goes by the crew's
     calendar alone (`backend/services/crewDay/oneRoute.js`).
+21. **No paid day beyond the crew's insurance.** The state's own record is asked, anew and for the very date, before a day opens
+    (whoever opens it), before a new day is saved as open, before a crew's yes to an offer and before homes are offered another
+    date. No, too old or can't be read are the same: that step doesn't happen, and everything that was set up stays. The crew and
+    staff read what to do; a home never reads that it was about insurance (`backend/services/crewDay/insured.js`).
 22. **A phone without a signal knows a stop, never a home.** A worker's list of coming stops (`GET /business/:id/my-stops`) has a place on the
     route, the kind of work in codes, its hours and what can stop it: from 5 PM the evening before, only for the route that worker is
     on, and nothing of whose home it is or where. Reading it hands nothing over and marks nothing as read. Before a kept report goes

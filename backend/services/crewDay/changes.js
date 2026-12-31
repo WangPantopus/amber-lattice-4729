@@ -128,6 +128,7 @@ async function proposeDates(dayId, userId, body = {}) {
   const dates = parseDates(day, asked, 1);
   if (alone) {
     pilot.mustFit(day, dates[0], { field: 'dates.0.date' });
+    await require('./insured').mustToMove(day, dates[0].date);
     if (bound) await require('./duty').mayMove(day, dates[0].date, 'crew', 'rain');
     if (bound) await require('./pilotWeek').takeForRain(day);
     const [clash] = await days().rainClashes(day, dates[0]);
@@ -154,6 +155,7 @@ async function proposeForHome(bookingId, userId, body = {}) {
   const reason = booking.missed_at ? 'missed' : booking.cant_get_in_at ? 'blocked' : 'crew';
   const dates = parseDates(day, body, 1);
   dates.forEach((to, i) => pilot.mustFit(day, to, { field: `dates.${i}.date` }));
+  await require('./insured').mustToMove(day, dates.map((to) => to.date));
   if (pilot.binds(day)) for (const to of dates) await require('./duty').mayMove(day, to.date); // eslint-disable-line no-await-in-loop -- three at most
   await require('./oneRoute').mustBeFree(day, day.assigned_user_ids, { dates });
   const moved = await offerHome(day, booking, proposalOf(day, dates, body, reason));
