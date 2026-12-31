@@ -614,28 +614,25 @@ class CrewDayReports
         /** Sends the photos that aren't up yet; null once all are, and the report itself can go. */
         private suspend fun photosUp(
             report: CrewDayReport,
-            /** When the server was asked whether it may go. */
-            asked: CrewDayReadTicket,
+            /** Whether it may still go; asked again after every wait. */
+            holds: () -> Boolean,
         ): Delivery? {
-            val running = runsNow(report.homeId)
             for (photo in report.photos.filter { it.path == null }) {
-                // Its day ended while the photos went up: the next try asks first.
-                if (mine(report.homeId) != null || running != runsNow(report.homeId) || !stillStands(asked)) return Delivery.LATER
-                photoUp(report.homeId, photo.id, asked)?.let { return it }
+                if (!holds()) return Delivery.LATER
+                photoUp(report.homeId, photo.id, holds)?.let { return it }
             }
-            // Stopped while the photos went up: the stop goes first.
-            return Delivery.LATER.takeIf { mine(report.homeId) != null || running != runsNow(report.homeId) || !stillStands(asked) }
+            return Delivery.LATER.takeIf { !holds() }
         }
 
         /** Null once that photo is up. */
         private suspend fun photoUp(
             homeId: String,
             photoId: String,
-            asked: CrewDayReadTicket,
+            holds: () -> Boolean,
         ): Delivery? {
             val jpeg = photo(homeId, photoId) ?: return refuse(homeId, UNREADABLE)
             // Reading it took its time.
-            if (!stillStands(asked)) return Delivery.LATER
+            if (!holds()) return Delivery.LATER
             return when (val up = repository.uploadWorkPhoto(homeId, jpeg)) {
                 is NetworkResult.Success -> {
                     arrived(homeId, photoId, up.data)
@@ -714,12 +711,24 @@ class CrewDayReports
 
         private suspend fun deliver(report: CrewDayReport): Delivery {
             val asked = beforeReading()
-            (stillTheirs(report, asked) ?: photosUp(report, asked))?.let { return it }
-            val now = all.value[report.homeId] ?: return Delivery.DONE
+            stillTheirs(report, asked)?.let { return it }
+            val running = runsNow(report.homeId)
+            // The server's yes holds while no stop is waiting for this home (it goes first), its day is as it was (else the next
+            // try asks anew) and nothing was lost.
+            val holds = { mine(report.homeId) == null && running == runsNow(report.homeId) && stillStands(asked) }
+            return photosUp(report, holds) ?: reportUp(report.homeId, holds)
+        }
+
+        /** The report itself, once its photos are up. */
+        private suspend fun reportUp(
+            homeId: String,
+            holds: () -> Boolean,
+        ): Delivery {
+            val now = all.value[homeId] ?: return Delivery.DONE
             val paths = now.photos.mapNotNull { it.path }
             mark(now.homeId) { it.copy(posted = (it.posted + paths).distinct(), tried = true) }
             // Writing that took its time too. Nothing goes, so nothing is noted as tried.
-            if (!stillStands(asked)) {
+            if (!holds()) {
                 mark(now.homeId) { it.copy(posted = now.posted, tried = now.tried) }
                 return Delivery.LATER
             }
