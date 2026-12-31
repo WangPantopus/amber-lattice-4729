@@ -385,8 +385,9 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     const ask = (tryId?: string, out?: () => void) => approveWithBank(id, approve, who, () => tell(tryId, out));
     if (about === 'hold' && !visit.tries?.includes('card-check')) return ask().catch((error) => { if (error instanceof Elsewhere) return { booking: error.visit }; throw error; });
     try { return await tapped('card-check', about, ask, was?.shown); } catch (error) {
-      // Somebody asked about this number while the bank's page was open, and that closed it. The bank's yes still has to reach us: once more, under a number of its own.
-      if (!saidYes || apiError(error).code !== 'TRY_CLOSED') throw error;
+      // Somebody asked about this number while the bank's page was open, and that closed it: at the server, or here with its note. The bank's yes still has to reach us: once more, under a number of its own.
+      const closed = apiError(error).code === 'TRY_CLOSED' || (error instanceof NotStarted && personOf(who) === person);
+      if (!saidYes || !closed) throw error;
       return tapped('card-check', about, tell, was?.shown);
     }
   };
