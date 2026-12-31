@@ -611,12 +611,15 @@ async function mineView(mine, { facts }) {
     const zone = asked?.timezone || rules.DEFAULT_TIMEZONE;
     return { ...whole, ...leaving, last_text: null, title: `${name(theirs)} is checking its calendar`, text: `There are enough homes for ${rules.formatDay(theirs.service_date, { long: true })}. ${waits ? 'Pantopus still looks for somebody on duty that day, then the crew answers. ' : ''}Nothing is held yet.`, answer_by: by, answer_by_text: by ? `It answers by ${rules.formatDeadline(by, zone)}.` : null };
   }
+  // Its yes is there and its days aren't: it is just being written, or its server stopped (becameOf). Nobody reads that as reserved.
+  if (isSaving(mine)) return { ...whole, ...leaving, last_text: null, title: 'We\'re still saving your choice', text: 'Nothing is held or charged. Look again in a moment.' };
   const possible = alternatives.filter((one) => one.state === 'possible');
   // After its last day there is nothing left to wait for.
   const ends = rules.formatDay([new Date(Date.parse(mine.consent_at) + KEPT_DAYS * DAY_MS).toISOString().slice(0, 10), possible.map((one) => one.date).sort().pop()].filter(Boolean).sort()[0]);
   return { ...whole, ...leaving, ...(last ? { title: 'You\'re still reserved', text: `${possible.length === 1 ? `${possible[0].crew_name} on ${rules.formatDay(stand.get(String(mine.options.find((o) => String(o.proposal_id) === String(possible[0].offer_id)).id)).offer.service_date, { long: true })} is` : 'Your other days are'} still possible. Nothing is held or charged.` }
     : { title: 'You\'ve reserved. No crew has said yes yet.', text: 'Nothing is held or charged. We tell you as soon as there is a crew for you.' }), ends_text: `It ends by itself on ${ends} if no crew can come.` };
 }
+const isSaving = (mine) => mine.status === 'open' && !mine.options.length;
 async function visitOf(reservation) {
   const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('reservation_id', reservation.id).order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (error) throw store.unavailable('reservation_booking', error);
@@ -636,7 +639,7 @@ async function brief(request, homes, userId) {
   if (!mine) return null;
   const { id, status, title, text, booking_id: booking, alternatives } = await mineView(mine, { facts: new Map() });
   // What stands in it still: a page doesn't list these once more under the street's other offers.
-  return { id, status, title, text, home_id: mine.home_id, booking_id: booking, offer_ids: alternatives.filter((one) => one.state !== 'over').map((one) => one.offer_id) };
+  return { id, status, title, text, saving: isSaving(mine), home_id: mine.home_id, booking_id: booking, offer_ids: alternatives.filter((one) => one.state !== 'over').map((one) => one.offer_id) };
 }
 /** A home that changes its answers: refused while what it reserved is for other homes than it says now. `fit`: the new answers. */
 async function mustStillFit(service, addressKey, userId, fit) {
