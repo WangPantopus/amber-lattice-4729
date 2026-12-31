@@ -22,10 +22,13 @@ struct InviteeReviewConfirmView: View {
 
     var body: some View {
         @Bindable var viewModel = viewModel
+        let sending = viewModel.attempt.current && viewModel.state == .confirming
         return content
             .background(Theme.Color.appBg)
             .navigationTitle("Review & confirm")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden(sending)
+            .interactiveDismissDisabled(sending)
             .task { await viewModel.load() }
             .onChange(of: viewModel.attempt.current) { _, current in
                 if !current {
@@ -65,7 +68,7 @@ struct InviteeReviewConfirmView: View {
         switch viewModel.state {
         case .loading:
             loadingScroll
-        case .ready, .confirming, .termsChanged:
+        case .ready, .confirming, .termsChanged, .timeReleased:
             reviewScroll
         case .checkOriginal, .providerChanged, .invitationChanged:
             recovery
@@ -76,7 +79,7 @@ struct InviteeReviewConfirmView: View {
 
     private var footer: some View {
         ConfirmFooter(underTrailingColumn: hasPaymentColumn) {
-            if viewModel.state == .termsChanged {
+            if viewModel.state.needsNewReview {
                 ConfirmPrimaryButton(label: "Review service and times", accent: viewModel.accent) { dismiss() }
                     .accessibilityIdentifier("scheduling.inviteeReviewConfirm.reviewChanges")
             } else if viewModel.state == .confirming {
@@ -94,7 +97,7 @@ struct InviteeReviewConfirmView: View {
                 }
                 .accessibilityIdentifier("scheduling.inviteeReviewConfirm.cta")
             }
-            if viewModel.showsPaidSurfaces, viewModel.state != .termsChanged {
+            if viewModel.showsPaidSurfaces, !viewModel.state.needsNewReview {
                 HStack(spacing: Spacing.s1) {
                     Icon(.info, size: 11, color: Theme.Color.appTextMuted)
                     Text("We'll confirm once payment clears.")
@@ -443,7 +446,7 @@ private extension InviteeReviewConfirmView {
     }
 
     var confirming: Bool {
-        viewModel.state == .confirming || viewModel.state == .termsChanged
+        viewModel.state == .confirming || viewModel.state.needsNewReview
     }
 
     /// A banner sits above the booking summary.

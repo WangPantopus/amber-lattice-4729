@@ -27,7 +27,12 @@ final class InviteeReviewConfirmViewModel {
         case providerChanged
         case invitationChanged
         case termsChanged
+        case timeReleased
         case error(message: String)
+
+        var needsNewReview: Bool {
+            self == .termsChanged || self == .timeReleased
+        }
     }
 
     // Route payload
