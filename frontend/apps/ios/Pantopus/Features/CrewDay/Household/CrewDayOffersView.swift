@@ -10,8 +10,8 @@ import SwiftUI
 
 struct CrewDayOffersView: View {
     @State private var model: CrewDayRequestModel
-    /// The order this home chose; empty for the page's own.
-    @State private var order = ""
+    /// The order this home tapped; nil for the page as it stands. It isn't kept.
+    @State private var order: String?
     private let onBack: @MainActor () -> Void
     private let open: CrewDayOpen
 
@@ -107,7 +107,9 @@ struct CrewDayOffersView: View {
 
     /// What stands side by side: nothing where only one offer can be compared.
     private func compared(_ request: CrewDayRequestDTO) -> CrewDayBesideDTO? {
-        request.beside.flatMap { $0.offers.count > 1 ? $0 : nil }
+        guard var beside = request.beside, beside.offers.count > 1 else { return nil }
+        beside.offers = inChosenOrder(beside.offers, of: request)
+        return beside
     }
 
     private func cards(_ offers: [CrewDayProposalDTO], of request: CrewDayRequestDTO, isClosed: Bool, from start: Int) -> some View {
@@ -126,7 +128,7 @@ struct CrewDayOffersView: View {
     }
 
     /// The server's order for the choice; what it doesn't name (an offer that ended, an open day) keeps its place after those.
-    private func inChosenOrder(_ offers: [CrewDayProposalDTO], of request: CrewDayRequestDTO) -> [CrewDayProposalDTO] {
+    private func inChosenOrder<Offer: Identifiable<String>>(_ offers: [Offer], of request: CrewDayRequestDTO) -> [Offer] {
         guard let ids = request.fitOrder?.orders.first(where: { $0.key == order })?.ids else { return offers }
         let place = Dictionary(ids.enumerated().map { ($0.element, $0.offset) }) { first, _ in first }
         return offers.enumerated()
@@ -135,25 +137,21 @@ struct CrewDayOffersView: View {
     }
 }
 
-/// The orders this home can choose among. The page's own is the first, and stays until another is chosen.
+/// The server's orders. None is marked until this home taps one; a tap on the marked one puts the page back as it was.
 private struct CrewDayOfferOrder: View {
     let fit: CrewDayFitDTO
-    @Binding var order: String
-
-    /// An order the server no longer offers falls back to the page's own.
-    private var shown: String {
-        fit.orders.contains { $0.key == order } ? order : ""
-    }
+    @Binding var order: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            CrewDayPicker(
-                label: "Order",
-                hint: fit.orders.first { $0.key == shown }?.text,
-                choices: [(value: "", words: "As listed")] + fit.orders.map { (value: $0.key, words: $0.label) },
-                selection: Binding(get: { shown }, set: { order = $0 }),
+            ChipPicker(
+                options: fit.orders.map { .init(id: $0.key, label: $0.label) },
+                selection: $order,
                 identifier: "crewDay.offers.order"
             )
+            if let chosen = fit.orders.first(where: { $0.key == order }), !chosen.text.isEmpty {
+                CrewDayWords(text: chosen.text, isQuiet: true)
+            }
             if !fit.text.isEmpty { CrewDayWords(text: fit.text, isQuiet: true) }
         }
     }
@@ -207,8 +205,9 @@ private struct CrewDayOfferCard: View {
             if isEnded { CrewDayChip(text: "This offer has ended", tone: "neutral") }
             if saysOwnPrice { CrewDayPriceForMe(offer: offer) }
             CrewDayWhen(text: "\(offer.dateText), \(offer.windowText)", isOff: isEnded)
-            if let reason, let why = reason.text, !why.isEmpty {
-                CrewDayQuietLine(icon: reason.fits ? .checkCircle : .info, text: why)
+            // The same quiet line whether it fits or not: the home may still choose that offer.
+            if let why = reason?.text, !why.isEmpty {
+                CrewDayQuietLine(icon: .home, text: why)
                     .accessibilityIdentifier("crewDay.offer.reason")
             }
             CrewDayRows(rows: rows)
@@ -250,7 +249,6 @@ private struct CrewDayOfferCard: View {
             rows.append(.init(label: "Tax", value: tax))
         }
         rows.append(.init(label: "Needs", value: offer.needsText))
-        if let insurance = offer.insuranceText, !insurance.isEmpty { rows.append(.init(label: "Insurance", value: insurance)) }
         if !offer.included.isEmpty { rows.append(.init(label: "Included", value: offer.included.joined(separator: ", "))) }
         rows.append(.init(label: "Not included", value: offer.excluded.isEmpty ? "Nothing named" : offer.excluded.joined(separator: ", ")))
         if offer.outsideOnly { rows.append(.init(label: "At home", value: "You don't need to be there")) }

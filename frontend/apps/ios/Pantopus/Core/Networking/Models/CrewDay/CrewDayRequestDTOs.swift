@@ -238,8 +238,6 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
     @KeptPart var bookingOpen: Bool?
     @KeptPart var bookingText: String?
     @KeptPart var openDay: OpenDay?
-    /// What the state's record shows about insurance for that day, or that nothing is shown here. Only where offers are compared.
-    @KeptPart var insuranceText: String?
     /// To its own crew, in a street that shares its offers: "5+ homes say this works", and whether it can open its day now.
     @Kept var isPooled: Bool
     @KeptPart var worksText: String?
@@ -257,7 +255,6 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
         case bookingOpen = "booking_open"
         case bookingText = "booking_text"
         case openDay = "open_day"
-        case insuranceText = "insurance_text"
         case isPooled = "pooled"
         case worksText = "works_text"
         case canOpen = "can_open"
