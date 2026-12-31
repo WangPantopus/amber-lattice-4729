@@ -11,6 +11,7 @@
  * on sale only where nobody else holds it. A listing that its owner puts back on sale, away, marks sold or deletes ends its trades in that same step (take_listing_back).
  */
 
+const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const notificationService = require('../notificationService');
@@ -213,28 +214,41 @@ async function tradesOf(listingId, userId) {
 
 // ─── Public API ──────────────────────────────────────────────
 
+const SALE = 'id, status, taken_down_at, is_wanted, is_free, listing_type, expires_at';
+/** As for an offer of money: something wanted isn't there to give, and what has reached its end is off sale even before the job puts it away. */
+const onSale = (listing) => !listing.taken_down_at && !require('./listingOfferService').offerRefusal(listing, null);
+
+/** The same offer, sent twice at the same moment, gets the same id: so the database keeps one. `before`: how many like it there were that are over. */
+const idOf = (offer, items, before) => {
+  const hash = crypto.createHash('sha256').update(JSON.stringify([offer.target_listing_id, offer.proposer_id, items, offer.message, Number(offer.cash_supplement), before])).digest('hex');
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+};
+
 async function proposeTrade({ targetListingId, proposerId, offeredListingIds, message, cashSupplement }) {
-  const { data: target, error: unread } = await supabaseAdmin.from('Listing').select('id, user_id, title, status, open_to_trades, taken_down_at').eq('id', targetListingId).maybeSingle();
-  if (unread) throw new Error(`Failed to read the item: ${unread.message}`);
+  const { data: target, error: unread } = await supabaseAdmin.from('Listing').select(`user_id, title, open_to_trades, ${SALE}`).eq('id', targetListingId).maybeSingle();
+  if (unread && unread.code !== '22P02') throw new Error(`Failed to read the item: ${unread.message}`);
   if (!target) throw refuse(404, undefined, 'Listing not found');
   if (target.user_id === proposerId) throw refuse(400, 'OWN_ITEM', 'This is your own item.');
   await assertListingInteractionAllowed(proposerId, target.user_id);
-  if (target.status !== 'active' || target.taken_down_at) throw refuse(409, 'NOT_ON_SALE', 'This item isn’t on sale right now.');
+  if (!onSale(target)) throw refuse(409, 'NOT_ON_SALE', 'This item isn’t on sale right now.');
   if (!target.open_to_trades) throw refuse(400, 'NOT_OPEN_TO_TRADES', 'This item isn’t open to trades.');
 
   const items = [...new Set(offeredListingIds)];
-  const { data: offered, error: offeredErr } = await supabaseAdmin.from('Listing').select('id').in('id', items).eq('user_id', proposerId).eq('status', 'active').is('taken_down_at', null);
+  const { data: offered, error: offeredErr } = await supabaseAdmin.from('Listing').select(SALE).in('id', items).eq('user_id', proposerId);
   if (offeredErr) throw new Error(`Failed to read the offered items: ${offeredErr.message}`);
-  if (offered.length !== items.length) throw refuse(400, 'ITEMS_NOT_YOURS', 'Something you offered isn’t on sale any more. Choose again.');
+  if (offered.filter(onSale).length !== items.length) throw refuse(400, 'ITEMS_NOT_YOURS', 'Something you offered isn’t on sale any more. Choose again.');
 
   const offer = { target_listing_id: target.id, target_user_id: target.user_id, proposer_id: proposerId, message: message || null, cash_supplement: cashSupplement || 0, status: 'proposed' };
   // The same offer again, as after an answer that was lost: it stands already.
-  const { data: open } = await supabaseAdmin.from('ListingTrade').select('*').eq('target_listing_id', target.id).eq('proposer_id', proposerId).eq('status', 'proposed');
-  const same = (open || []).find((one) => Date.parse(endsAt(one)) > Date.now() && one.message === offer.message && Number(one.cash_supplement) === Number(offer.cash_supplement)
-    && String([...one.offered_listing_ids].sort()) === String([...items].sort()));
+  const { data: earlier, error: earlierErr } = await supabaseAdmin.from('ListingTrade').select('*').eq('target_listing_id', target.id).eq('proposer_id', proposerId).order('created_at', { ascending: false }).limit(500);
+  if (earlierErr) throw new Error(`Failed to read earlier trades: ${earlierErr.message}`);
+  const alike = earlier.filter((one) => one.message === offer.message && Number(one.cash_supplement) === Number(offer.cash_supplement) && String([...one.offered_listing_ids].sort()) === String([...items].sort()));
+  const same = alike.find((one) => one.status === 'proposed' && Date.parse(endsAt(one)) > Date.now());
   if (same) return answer(same, proposerId);
 
-  const { data: trade, error } = await supabaseAdmin.from('ListingTrade').insert({ ...offer, offered_listing_ids: items }).select().single();
+  const id = idOf(offer, [...items].sort(), alike.length);
+  const { data: trade, error } = await supabaseAdmin.from('ListingTrade').insert({ ...offer, id, offered_listing_ids: items }).select().single();
+  if (error?.code === '23505') return answer(await fetchTrade(id), proposerId);
   if (error) throw new Error(`Failed to create trade: ${error.message}`);
   tell(trade, trade.target_user_id, 'listing_trade_proposed', 'Trade offer', (item, name) => `${name} offers a trade for your ${item}.`, { by: proposerId, item: target.title });
   return answer(trade, proposerId);

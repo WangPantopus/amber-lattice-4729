@@ -19,7 +19,8 @@ const proposeTradeSchema = Joi.object({
     .min(1)
     .required(),
   message: Joi.string().max(500).allow('', null),
-  cashSupplement: Joi.number().min(0).allow(null),
+  // As the column holds it: dollars and cents.
+  cashSupplement: Joi.number().min(0).max(99999999.99).precision(2).allow(null),
 });
 
 const respondTradeSchema = Joi.object({
