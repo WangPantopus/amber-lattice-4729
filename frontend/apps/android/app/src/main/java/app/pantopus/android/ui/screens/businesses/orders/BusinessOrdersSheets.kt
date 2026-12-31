@@ -55,6 +55,7 @@ import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.rememberWaitingSheet
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.businesses.catalog.CatalogSizeRestockDialog
 import app.pantopus.android.ui.screens.businesses.catalog.OptionStockMenu
 import app.pantopus.android.ui.screens.businesses.money.MoneySegmented
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
@@ -202,6 +203,15 @@ private fun StockSheet(
     val palette = commercePalette
     val rows = ui.stock.rows
     val error = ui.stock.error
+    // The item whose sizes are asked for, in place of its switch.
+    var restocking by remember { mutableStateOf<StockRow?>(null) }
+    restocking?.let { row ->
+        row.counts?.let { counts ->
+            CatalogSizeRestockDialog(row.name, counts, onDismiss = { restocking = null }) { sizes, done ->
+                viewModel.restock(row.id, counts.groupId, sizes, done)
+            }
+        }
+    }
     OrdersSheetFrame(
         title = "Sold out items",
         text = "One tap shows an item as sold out on your page, the map and your live Moments.",
@@ -226,7 +236,9 @@ private fun StockSheet(
             else ->
                 rows.forEachIndexed { index, row ->
                     if (index > 0) HorizontalDivider(color = palette.borderSubtle)
-                    StockLine(row, working = row.id in ui.stock.working) { viewModel.setInStock(row.id, !row.inStock) }
+                    StockLine(row, working = row.id in ui.stock.working) {
+                        if (!row.inStock && row.asksBySize) restocking = row else viewModel.setInStock(row.id, !row.inStock)
+                    }
                     OptionStockMenu(
                         row.id,
                         row.name,

@@ -157,6 +157,7 @@ fun BusinessCatalogScreen(
     }
     var linkedId by rememberSaveable { mutableStateOf<String?>(null) }
     var showsCategories by remember { mutableStateOf(false) }
+    var restocking by remember { mutableStateOf<BusinessCatalogItemRow?>(null) }
     var showsBooking by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<BusinessCatalogItemRow?>(null) }
     var droppingReview by remember { mutableStateOf(false) }
@@ -297,6 +298,7 @@ fun BusinessCatalogScreen(
                             stockWorking = stockWorking,
                             onSetInStock = viewModel::setInStock,
                             onCountSize = viewModel::countSize,
+                            onRestock = { restocking = it },
                             counts =
                                 OldCountActions(
                                     waits = commerce?.autoAcceptPrepaid == true && commerce?.prepaidEnabled == true,
@@ -335,6 +337,14 @@ fun BusinessCatalogScreen(
                 toast = it,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 88.dp),
             )
+        }
+    }
+
+    restocking?.let { row ->
+        row.optionCounts?.let { counts ->
+            CatalogSizeRestockDialog(row.name, counts, onDismiss = { restocking = null }) { sizes, done ->
+                viewModel.restock(row.id, counts.groupId, sizes, done)
+            }
         }
     }
 

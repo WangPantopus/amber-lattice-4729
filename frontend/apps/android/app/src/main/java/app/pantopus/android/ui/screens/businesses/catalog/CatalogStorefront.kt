@@ -45,6 +45,8 @@ internal data class CatalogStorefrontActions(
     val onSetInStock: (itemId: String, inStock: Boolean, option: ItemOptionRef?) -> Unit,
     /** How many of a size that ran out there are now, and the number it showed. */
     val onCountSize: (itemId: String, option: ItemOptionRef, count: Int, seen: Int) -> Unit = { _, _, _, _ -> },
+    /** Counted by size with none left, its switch asks how many of each. */
+    val onRestock: (BusinessCatalogItemRow) -> Unit = {},
     /** Counts to confirm or change; null while the business takes no orders. */
     val counts: OldCountActions? = null,
 )
@@ -134,9 +136,13 @@ internal fun CatalogItemStock(
                 working = row.id in actions.stockWorking,
                 tag = "businessCatalog.stock.${row.id}",
                 onToggle = {
-                    // A batch is so many: back in stock, it asks how many.
+                    // A batch is so many: back in stock, it asks how many. Counted by size, how many of each.
                     val asksHowMany = !row.inStock && row.batch != null && (row.stockLeft ?: 0) == 0
-                    if (asksHowMany && onBatch != null) onBatch() else actions.onSetInStock(row.id, !row.inStock, null)
+                    when {
+                        asksHowMany && onBatch != null -> onBatch()
+                        !row.inStock && row.asksBySize -> actions.onRestock(row)
+                        else -> actions.onSetInStock(row.id, !row.inStock, null)
+                    }
                 },
             )
         }

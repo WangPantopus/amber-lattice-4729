@@ -93,11 +93,24 @@ data class CatalogSizeDto(
     @Json(name = "sold_out") val soldOut: Boolean = false,
 )
 
-/** One size's count as the item's form sends it. [seen]: the number it opened with; [left] equal to it means "not touched". */
+/** One size's count as it is sent. [seen]: the number it showed; [left] equal to it means "not touched". */
+@JsonClass(generateAdapter = true)
 data class CatalogSizeCountRequest(
-    val optionId: String,
+    @Json(name = "option_id") val optionId: String,
     val left: Int,
     val seen: Int? = null,
+)
+
+/** `PATCH …/catalog/items/:itemId` with only the counts by size. */
+@JsonClass(generateAdapter = true)
+data class CatalogItemCountsRequest(
+    @Json(name = "option_counts") val optionCounts: CatalogSizeCountsRequest,
+)
+
+@JsonClass(generateAdapter = true)
+data class CatalogSizeCountsRequest(
+    @Json(name = "group_id") val groupId: String,
+    val counts: List<CatalogSizeCountRequest>,
 )
 
 /** What the item's form says of the sizes (`option_counts`). */

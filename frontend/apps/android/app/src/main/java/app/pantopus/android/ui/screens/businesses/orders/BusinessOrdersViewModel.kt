@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogManagedItemDto
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.data.api.models.businesses.CatalogOptionCountsDto
+import app.pantopus.android.data.api.models.businesses.CatalogSizeCountRequest
+import app.pantopus.android.data.api.models.businesses.CatalogSizeCountsRequest
 import app.pantopus.android.data.api.models.orders.BusinessOrderCountsDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
@@ -131,7 +133,10 @@ data class StockRow(
     val groups: List<CatalogModifierGroupDto> = emptyList(),
     /** Where each size is counted: what is left of each. */
     val counts: CatalogOptionCountsDto? = null,
-)
+) {
+    /** Counted by size with none left: its own switch can't say how many, so the sizes are asked. */
+    val asksBySize: Boolean get() = counts != null && left == 0
+}
 
 data class OrdersStockUi(
     val rows: List<StockRow>? = null,
@@ -901,6 +906,20 @@ class BusinessOrdersViewModel
         ) {
             // Refused, it moved meanwhile: the list is read again.
             switchStock(itemId, onRefused = ::readStock) { orders.setInStock(businessId, itemId, true, option, count, seen) }
+        }
+
+        /** The counts by size, asked in place of the item's switch. [onDone] gets the server's words where it refused, else null. */
+        fun restock(
+            itemId: String,
+            groupId: String,
+            counts: List<CatalogSizeCountRequest>,
+            onDone: (String?) -> Unit,
+        ) {
+            viewModelScope.launch {
+                val result = catalog.setSizeCounts(businessId, itemId, CatalogSizeCountsRequest(groupId, counts))
+                readStock()
+                onDone((result as? NetworkResult.Failure)?.error?.commerceProblem(ACTION_FAILED)?.message)
+            }
         }
 
         private fun switchStock(

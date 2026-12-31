@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemRequest
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.data.api.models.businesses.CatalogItemPhotoDto
+import app.pantopus.android.data.api.models.businesses.CatalogSizeCountRequest
+import app.pantopus.android.data.api.models.businesses.CatalogSizeCountsRequest
 import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
 import app.pantopus.android.data.api.models.orders.ItemOptionRef
 import app.pantopus.android.data.api.models.orders.ItemStockDto
@@ -250,6 +252,20 @@ class BusinessCatalogViewModel
         ) {
             // Refused, it moved meanwhile: the list is read again.
             switchStock(itemId, onRefused = { fetch() }) { orders.setInStock(businessId, itemId, true, option, count, seen) }
+        }
+
+        /** The counts by size, asked in place of the item's switch. [onDone] gets the server's words where it refused, else null. */
+        fun restock(
+            itemId: String,
+            groupId: String,
+            counts: List<CatalogSizeCountRequest>,
+            onDone: (String?) -> Unit,
+        ) {
+            viewModelScope.launch {
+                val result = repo.setSizeCounts(businessId, itemId, CatalogSizeCountsRequest(groupId, counts))
+                fetch()
+                onDone((result as? NetworkResult.Failure)?.let { message(it.error) })
+            }
         }
 
         private fun switchStock(

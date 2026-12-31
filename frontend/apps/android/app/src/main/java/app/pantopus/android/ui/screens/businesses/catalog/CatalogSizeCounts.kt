@@ -6,10 +6,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -24,6 +32,7 @@ import app.pantopus.android.ui.components.ChipPicker
 import app.pantopus.android.ui.components.ChipPickerOption
 import app.pantopus.android.ui.components.ChipPickerStyle
 import app.pantopus.android.ui.components.PantopusTextField
+import app.pantopus.android.ui.components.closesKeyboardOnTapOrScroll
 import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
@@ -204,6 +213,75 @@ private fun SizeFields(
 @Composable
 private fun Caption(text: String) {
     Text(text, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary, modifier = Modifier.fillMaxWidth())
+}
+
+/** Counted by size with none left: its own switch can't say how many, so the sizes are asked. */
+internal val BusinessCatalogItemRow.asksBySize: Boolean get() = optionCounts != null && stockLeft == 0
+
+/** Every size with what it has and what was typed; null while nothing was typed, or something can't be saved. */
+private fun entered(
+    counts: CatalogOptionCountsDto,
+    typed: Map<String, String>,
+): List<CatalogSizeCountRequest>? {
+    if (typed.values.all { it.isEmpty() }) return null
+    return counts.options.map { size ->
+        val text = typed[size.optionId].orEmpty()
+        val left = if (text.isEmpty()) size.left else text.toIntOrNull()?.takeIf { it <= CatalogSizesDraft.MOST } ?: return null
+        CatalogSizeCountRequest(size.optionId, left, size.left)
+    }
+}
+
+/** "How many are left of each Size": one field each, asked in place of the switch. A field left empty stays as it is. */
+@Composable
+internal fun CatalogSizeRestockDialog(
+    name: String,
+    counts: CatalogOptionCountsDto,
+    onDismiss: () -> Unit,
+    /** Saves them; answers with the server's words where it refused, else null. */
+    onSave: (List<CatalogSizeCountRequest>, (String?) -> Unit) -> Unit,
+) {
+    var typed by remember { mutableStateOf(emptyMap<String, String>()) }
+    var refused by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val ready = entered(counts, typed)
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text("How many are left of each ${counts.groupName.ifEmpty { "one" }}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                Text(name, color = PantopusColors.appTextSecondary, fontSize = 13.sp)
+                counts.options.forEach { size ->
+                    PantopusTextField(
+                        label = size.name,
+                        value = typed[size.optionId].orEmpty(),
+                        onValueChange = { new -> typed = typed + (size.optionId to new.filter { it in '0'..'9' }.take(MOST_DIGITS)) },
+                        placeholder = size.left.toString(),
+                        keyboardType = KeyboardType.Number,
+                        fieldTestTag = "businessCatalog.restock.${size.optionId}",
+                    )
+                }
+                refused?.let {
+                    Text(it, color = PantopusColors.error, fontSize = 13.sp, modifier = Modifier.testTag("businessCatalog.restock.refused"))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = ready != null && !saving,
+                onClick = {
+                    ready?.let { sizes ->
+                        saving = true
+                        onSave(sizes) { words ->
+                            saving = false
+                            if (words == null) onDismiss() else refused = words
+                        }
+                    }
+                },
+            ) { Text(if (saving) "Saving…" else "Save") }
+        },
+        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") } },
+        modifier = Modifier.closesKeyboardOnTapOrScroll().testTag("businessCatalog.restock"),
+    )
 }
 
 /** "Small 3 · Medium 5 · Large sold out": a size stays with its number at the end of a line. */
