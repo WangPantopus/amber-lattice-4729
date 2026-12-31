@@ -14,25 +14,66 @@ const Joi = require('joi');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const settingsOf = require('./settings');
-const { soldAtOf } = require('./soldAt');
+const { soldAtOf, pickupAt } = require('./soldAt');
 const batches = require('./batch');
-const { ORDERABLE_KINDS, MIN_ORDERABLE_CENTS } = require('./orderableItems');
+const { ORDERABLE_KINDS, MIN_ORDERABLE_CENTS, publicModes } = require('./orderableItems');
 
 const MAX_PAGE_ITEMS = 300;
 const COMMERCE_COLUMNS = 'category_id, is_orderable, fulfillment_modes, modifiers, track_inventory, stock_quantity, in_stock, prep_minutes, '
-  + 'available_at_location_ids, external_provider, updated_at, details';
+  + 'available_at_location_ids, external_provider, last_synced_at, updated_at, details';
 // A count typed by hand is taken at its word this long. (`updated_at` is the item's last change of any kind, a sale included,
 // so a count called old is at least this old; one hidden by a later edit of the price isn't found.)
 const COUNT_GOOD_FOR_MS = 7 * 24 * 60 * 60 * 1000;
+// The registers that tell their stock (posSync). Each is read whole about once a day, and says so on every item it still has: after two days without
+// it, it stopped, and what sold there since isn't known here.
+const COUNTING_REGISTERS = new Set(['square', 'shopify']);
+const REGISTER_GOOD_FOR_MS = 48 * 60 * 60 * 1000;
 const KEYS = ['is_orderable', 'fulfillment_modes', 'modifiers', 'track_inventory', 'stock_quantity', 'in_stock', 'prep_minutes'];
 
 const tracked = (item) => item.track_inventory === true && Number.isSafeInteger(item.stock_quantity);
-/** Whether it can be had: also not where its batch is over (batch.js), for whoever reads the item's `details`. */
-const inStock = (item) => item.in_stock !== false && (!tracked(item) || item.stock_quantity > 0) && !batches.isOver(item) && !batches.isUncounted(item);
+const optionsOf = (group) => (Array.isArray(group?.options) ? group.options : []);
+/** Something that has to be chosen, of which nothing is left: every size is sold out, and so the item is. */
+const nothingToChoose = (modifiers) => (Array.isArray(modifiers) ? modifiers : [])
+  .some((group) => group.required === true && optionsOf(group).length > 0 && optionsOf(group).every((option) => option.sold_out === true));
+/**
+ * Whether it can be had: also not where its batch is over (batch.js), for whoever reads the item's `details`. (Where an item was read without its
+ * options, only its own stock is asked.)
+ */
+const inStock = (item) => item.in_stock !== false && (!tracked(item) || item.stock_quantity > 0) && !nothingToChoose(item.modifiers)
+  && !batches.isOver(item) && !batches.isUncounted(item);
 const lowStock = (item) => inStock(item) && tracked(item) && item.stock_quantity <= 3;
-/** Counted by hand, and nothing about the item has changed for a week: it may have run out since. A register keeps its own. */
-const oldCount = (item, nowMs = Date.now()) => inStock(item) && tracked(item) && !item.external_provider
-  && nowMs - Date.parse(item.updated_at) > COUNT_GOOD_FOR_MS;
+const fromRegister = (item) => COUNTING_REGISTERS.has(item.external_provider);
+/**
+ * Its count is too old to go by, whether or not something is left of it. By hand: nobody typed it or said that it is still right for a week
+ * (`details.counted_at`; nothing about the item has changed for a week where that isn't known, see countTime). By a register: it hasn't been read for two days, or nobody
+ * can say when. An item read without `last_synced_at` is never called old for its register.
+ */
+const countIsOld = (item, nowMs = Date.now()) => {
+  if (!tracked(item)) return false;
+  if (!fromRegister(item)) return !(nowMs - Date.parse(item.details?.counted_at || item.details?.count_since || item.updated_at) <= COUNT_GOOD_FOR_MS);
+  return item.last_synced_at !== undefined && !(nowMs - Date.parse(item.last_synced_at) <= REGISTER_GOOD_FOR_MS);
+};
+/** Counted by hand, and nobody has said when: from before `counted_at` was kept. A sale since then has made it look new, so it may be as old as any. */
+const countIsUndated = (item) => tracked(item) && !fromRegister(item) && !item.details?.counted_at;
+/** No order with it is accepted by itself (stockCheck.js): its count is old, or nobody can say how old it is. */
+const looksFirst = (item, nowMs = Date.now()) => countIsOld(item, nowMs) || countIsUndated(item);
+/** It may have run out since it was counted. */
+const oldCount = (item, nowMs = Date.now()) => inStock(item) && countIsOld(item, nowMs);
+/**
+ * What a save of `next` changes in an item's `details` for the time of its count, or null for nothing. A number typed in is counted now; `counted`: also the
+ * same number, said to be still right. Any other change leaves the time as it was. Where nobody has said when it was counted, it still isn't said, but the
+ * day it last changed before is kept (`count_since`), so that a new description doesn't make it look new.
+ */
+function countTime(row, next, { counted = false, at = new Date().toISOString() } = {}) {
+  const now = { ...row, ...next };
+  if (!tracked(now) || fromRegister(row)) return null;
+  const typed = Number.isSafeInteger(next.stock_quantity) && (counted || next.stock_quantity !== row.stock_quantity || row.track_inventory !== true);
+  if (typed) return { counted_at: at };
+  return !row.details?.counted_at && !row.details?.count_since && row.updated_at ? { count_since: new Date(row.updated_at).toISOString() } : null;
+}
+/** What the shop's team reads beside an old count, or null. */
+const oldCountNote = (item) => (oldCount(item)
+  ? `${fromRegister(item) ? "Your register hasn't sent this count for over two days." : 'This count is over a week old.'} Check it first.` : null);
 
 /** An item's options as a buyer sees them: never the POS's own ids. */
 function publicModifiers(modifiers) {
@@ -40,8 +81,25 @@ function publicModifiers(modifiers) {
     id: String(group.id), name: String(group.name || ''), required: group.required === true, max_select: Math.max(1, Number(group.max_select) || 1),
     options: (Array.isArray(group.options) ? group.options : []).map((option) => ({
       id: String(option.id), name: String(option.name || ''), price_delta_cents: Number.isSafeInteger(option.price_delta_cents) ? option.price_delta_cents : 0,
+      ...(option.sold_out === true ? { sold_out: true } : {}),
     })),
   }));
+}
+
+const nameOf = (one) => String(one?.name || '').trim().toLowerCase();
+
+/**
+ * An item's options about to be written, with "sold out" where it stood before. That mark is set on the option by the shop, by itself
+ * (`orders.quickStockToggle`): the item's form, a register's sync and an import write the options without knowing of it, and must not take it away.
+ * The same option by its id, or by its name under the same name of a group where the ids are new.
+ */
+function keepSoldOut(next, before) {
+  const marked = (Array.isArray(before) ? before : []).flatMap((group) => optionsOf(group).filter((option) => option.sold_out === true).map((option) => ({ group, option })));
+  return (Array.isArray(next) ? next : []).map((group) => ({ ...group, options: optionsOf(group).map(({ sold_out: said, ...option }) => {
+    const was = marked.some((one) => (String(one.group.id) === String(group.id) && String(one.option.id) === String(option.id))
+      || (nameOf(one.group) === nameOf(group) && nameOf(one.option) === nameOf(option)));
+    return (said ?? was) === true ? { ...option, sold_out: true } : option;
+  }) }));
 }
 
 /**
@@ -82,7 +140,7 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
     const decorated = rows.map((item) => {
       // How many are left stays here: the page gets in stock and running low.
       const { category_id: _c, is_orderable: _o, fulfillment_modes: _f, modifiers: _m, track_inventory: _t, stock_quantity: _q, in_stock: _s,
-        prep_minutes: _p, available_at_location_ids: _l, external_provider: _e, updated_at: _u, details: _d, ...row } = item;
+        prep_minutes: _p, available_at_location_ids: _l, external_provider: _e, updated_at: _u, last_synced_at: _y, details: _d, ...row } = item;
       const at = soldAt(item);
       const batch = batches.publicView(item);
       return {
@@ -93,19 +151,21 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
         is_orderable: item.is_orderable === true && at?.length !== 0,
         // Null: at every location.
         sold_at_location_ids: at,
-        fulfillment_modes: Array.isArray(item.fulfillment_modes) ? item.fulfillment_modes : ['pickup'],
+        fulfillment_modes: publicModes(item.fulfillment_modes),
         in_stock: inStock(item),
         track_inventory: item.track_inventory === true,
         // "Few left" is a promise about a number, so not one that nobody has looked at for a week.
         low_stock: lowStock(item) && !oldCount(item),
         ...(oldCount(item) ? { stock_unsure: true } : {}),
+        // A shop that accepts by itself doesn't here: said with how it can be had.
+        ...(looksFirst(item) ? { looks_first: true } : {}),
         prep_minutes: Number.isSafeInteger(item.prep_minutes) ? item.prep_minutes : null,
         modifiers: publicModifiers(item.modifiers),
         ...(batch ? { batch } : {}),
       };
     });
-    const pickup = locations.find((l) => l.id === (profile?.primary_location_id || read.profile.primary_location_id))
-      || locations.find((l) => l.is_primary) || locations[0] || null;
+    // Open or closed is said of the place an order without a place of its own goes to.
+    const pickup = pickupAt(locations, profile?.primary_location_id || read.profile.primary_location_id);
     return { items: decorated, total, commerce: settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: pickup ? pickup.is_open_now : null }) };
   } catch (err) {
     logger.warn('businessCommerce.page_keys_unread', { businessUserId, error: err.message });
@@ -129,6 +189,7 @@ const modifiersSchema = Joi.array().max(8).items(Joi.object({
     name: Joi.string().trim().min(1).max(60).required(),
     price_delta_cents: Joi.number().integer().min(0).max(1000000).default(0),
     external_id: Joi.string().max(120).allow(null).optional(),
+    sold_out: Joi.boolean().optional(),
   })).required(),
 }));
 
@@ -167,10 +228,11 @@ function checkItem(body, current = {}) {
   return null;
 }
 
-/** What saving `body` writes for the ordering fields: a count of 0 is sold out; turning the count off clears it. */
-function itemWrites(body) {
+/** What saving `body` writes for the ordering fields: a count of 0 is sold out; turning the count off clears it. `current`: the stored row, for an update. */
+function itemWrites(body, current = {}) {
   const out = {};
   for (const key of KEYS) if (body[key] !== undefined) out[key] = body[key];
+  if (out.modifiers) out.modifiers = keepSoldOut(out.modifiers, current?.modifiers);
   if (out.track_inventory === false) out.stock_quantity = null;
   if (Number.isSafeInteger(out.stock_quantity) && out.stock_quantity === 0) out.in_stock = false;
   // A count typed in for an item that had run out puts it back on sale, unless the same save says it is sold out.
@@ -183,7 +245,10 @@ function teamItem(item) {
   if (!item) return item;
   const { search_tsv: _search, ...rest } = item;
   const batch = batches.teamView(rest);
-  return { ...rest, low_stock: lowStock(rest), ...(batch ? { batch } : {}) };
+  const old = oldCountNote(rest);
+  // `by_hand`: the shop can say itself that it is still right; a register's count is the register's.
+  return { ...rest, low_stock: lowStock(rest), ...(batch ? { batch } : {}), ...(old ? { old_count: { note: old, by_hand: !fromRegister(rest) } } : {}),
+    ...(countIsUndated(rest) && inStock(rest) ? { count_undated: true } : {}) };
 }
 
-module.exports = { forPage, publicModifiers, itemKeys, checkItem, itemWrites, teamItem, inStock, lowStock, oldCount, KEYS, MAX_PAGE_ITEMS };
+module.exports = { forPage, publicModifiers, itemKeys, checkItem, itemWrites, teamItem, inStock, lowStock, oldCount, countIsOld, countIsUndated, looksFirst, countTime, oldCountNote, nothingToChoose, keepSoldOut, KEYS, MAX_PAGE_ITEMS };

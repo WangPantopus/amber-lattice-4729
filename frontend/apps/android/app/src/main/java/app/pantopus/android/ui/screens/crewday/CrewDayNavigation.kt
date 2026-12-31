@@ -8,6 +8,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import app.pantopus.android.data.api.models.crewday.CrewDayVia
+import app.pantopus.android.data.ideas.AskWords
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardActions
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDayBoardSheet
@@ -27,6 +28,7 @@ import app.pantopus.android.ui.screens.crewday.crew.CrewDayStatementScreen
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTab
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTabActions
 import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTabViewModel
+import app.pantopus.android.ui.screens.crewday.invite.AskCrew
 import app.pantopus.android.ui.screens.crewday.invite.CrewDayInvitationActions
 import app.pantopus.android.ui.screens.crewday.invite.CrewDayInvitationScreen
 import app.pantopus.android.ui.screens.crewday.invite.CrewDayInvitationViewModel
@@ -199,6 +201,10 @@ data class CrewDayExternalRoutes(
     /** The business's page, to publish it. */
     val openPublish: (businessId: String) -> Unit,
     val openPayouts: (businessId: String) -> Unit,
+    /** The crew's chat with words in the message box, not sent. */
+    val askCrew: AskCrew? = null,
+    /** Ask Pantopus about what the context names, with the words handed over ([AskWords]) in its box. */
+    val askPantopus: AskPantopus? = null,
     /** The person's own profile, to change it. */
     val openEditProfile: (() -> Unit)? = null,
 )
@@ -285,7 +291,7 @@ fun NavGraphBuilder.crewDayRoutes(
     external: CrewDayExternalRoutes,
 ) {
     householdPages(nav, external)
-    crewPages(nav)
+    crewPages(nav, external.askPantopus)
     crewLists(nav, external)
     moneyPages(nav)
 }
@@ -302,6 +308,8 @@ private fun NavGraphBuilder.householdPages(
                 onOpenVisit = { id, review -> nav.navigate(CrewDayRoutes.visit(id, review)) },
                 onOpenDay = { businessId, dayId -> nav.navigate(CrewDayRoutes.board(businessId, dayId)) },
                 onOpenBusiness = external.openBusiness,
+                onAskCrew = external.askCrew,
+                onAskPantopus = external.askPantopus,
             ),
         )
     }
@@ -310,7 +318,14 @@ private fun NavGraphBuilder.householdPages(
         CrewDayRoutes.words(CrewDayVisitViewModel.BOOKING_ID_KEY) + CrewDayRoutes.flag(CrewDayVisitViewModel.REVIEW_KEY),
     ) { entry ->
         CrewDayVisitScreen(
-            CrewDayVisitActions(back, external.openInvoice, external.openBusiness, external.openEditProfile),
+            CrewDayVisitActions(
+                onBack = back,
+                onOpenInvoice = external.openInvoice,
+                onOpenBusiness = external.openBusiness,
+                onEditProfile = external.openEditProfile,
+                onAskCrew = external.askCrew,
+                onAskPantopus = external.askPantopus,
+            ),
             review = entry.arguments?.getBoolean(CrewDayVisitViewModel.REVIEW_KEY) == true,
         )
     }
@@ -330,6 +345,8 @@ private fun NavGraphBuilder.householdPages(
         CrewDayRequestScreen(
             onBack = back,
             onOpenInvitation = { nav.navigate(CrewDayRoutes.invitation(it, CrewDayVia.REQUEST)) },
+            onOpenVisit = { nav.navigate(CrewDayRoutes.visit(it)) },
+            onAskPantopus = external.askPantopus,
         )
     }
     composable(CrewDayRoutes.ASK, CrewDayRoutes.words(AskForCrewDayViewModel.CREW_ID_KEY, AskForCrewDayViewModel.CREW_NAME_KEY)) {
@@ -347,7 +364,11 @@ private fun NavGraphBuilder.householdPages(
     }
 }
 
-private fun NavGraphBuilder.crewPages(nav: NavHostController) {
+@Suppress("LongMethod")
+private fun NavGraphBuilder.crewPages(
+    nav: NavHostController,
+    askPantopus: AskPantopus?,
+) {
     val back: () -> Unit = { nav.popBackStack() }
     val business = CrewDaysTabViewModel.BUSINESS_ID_KEY
     val day = CrewDayBoardViewModel.DAY_ID_KEY
@@ -364,6 +385,7 @@ private fun NavGraphBuilder.crewPages(nav: NavHostController) {
                 onPreview = { nav.navigate(CrewDayRoutes.preview(businessId, dayId)) },
                 onOpenInvitation = { nav.navigate(CrewDayRoutes.invitation(it)) },
                 onStatement = { nav.navigate(CrewDayRoutes.statement(businessId, dayId)) },
+                onAskPantopus = askPantopus,
             ),
             first = entry.openedFor(),
         )

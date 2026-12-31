@@ -70,6 +70,14 @@ struct CrewDayFormSections: View {
                     lines: 2...6,
                     identifier: "crewDay.form.note"
                 )
+                if let pool = model.pool {
+                    CrewDayPicker(
+                        label: "How long your offer stands",
+                        choices: pool.choices.map { ($0, "\($0) days") },
+                        selection: $model.offerDays,
+                        identifier: "crewDay.form.offerDays"
+                    )
+                }
             }
         } else { FormFieldGroup("Who can find it") {
             CrewDayChoice(
@@ -175,6 +183,7 @@ private struct CrewDayFormPlace: View {
                 CrewDayTimeBox(label: "Until", time: $model.draft.until)
             }
             CrewDayProblemNote(text: model.hoursOutside)
+            if model.asksMinutes { CrewDayFormMinutes(model: model) }
             if model.can("busy") { CrewDayChoice(
                 title: "I have other work that day",
                 detail: "Offer only the time that's left. Homes never see your other jobs.",
@@ -198,58 +207,6 @@ private struct CrewDayFormPlace: View {
     }
 }
 
-/// The hours already taken, and how many homes the rest holds.
-private struct CrewDayFormOtherWork: View {
-    @Bindable var model: CrewDayFormModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            if model.draft.date == nil {
-                CrewDayWords(text: "Pick the date to see your other jobs.", isQuiet: true)
-            } else if let jobs = model.jobs {
-                CrewDayWords(text: words(jobs), isQuiet: true)
-            }
-            ForEach(model.draft.busy) { job in
-                CrewDayBeside(alignment: .bottom) {
-                    CrewDayTimeBox(label: "Busy from", time: $model.draft.busy.row(job).from)
-                    CrewDayTimeBox(label: "Until", time: $model.draft.busy.row(job).until)
-                    CrewDayRemoveButton(label: "Remove these hours") { $model.draft.busy.remove(job) }
-                }
-            }
-            if model.draft.busy.count < 8, model.draft.date != nil {
-                CrewDayIconButton(title: "Add busy hours", icon: .plus) {
-                    model.draft.busy.append(.init(from: model.draft.from, until: CrewDayClock.time("10:00")))
-                }
-            }
-            Stepper(value: $model.draft.minutesPerHome, in: 10...600, step: 5) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(model.draft.minutesPerHome) minutes for one home")
-                        .scaledFont(15, weight: .medium)
-                        .foregroundStyle(Theme.Color.appText)
-                    if let fits = model.fits {
-                        Text(fits == 0 ? "No home fits in the time left."
-                            : "\(fits) \(fits == 1 ? "home fits" : "homes fit") in the time left.")
-                            .scaledFont(13)
-                            .foregroundStyle(fits == 0 ? Theme.Color.error : Theme.Color.appTextSecondary)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(Spacing.s3)
-        .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-    }
-
-    private func words(_ jobs: [CrewDayJobsDTO.Job]) -> String {
-        guard !jobs.isEmpty else { return "Nothing is on your Pantopus calendar that day. Add the hours you're busy." }
-        var seen: [String] = []
-        for job in jobs.map({ "\($0.what), \($0.timeText)" }) where !seen.contains(job) {
-            seen.append(job)
-        }
-        return "On your calendar: \(seen.joined(separator: "; "))."
-    }
-}
-
 // MARK: - Prices
 
 private struct CrewDayFormPrices: View {
@@ -270,6 +227,7 @@ private struct CrewDayFormPrices: View {
                     price: $model.draft.prices.row(price),
                     placeholder: "One story",
                     usual: list.usualPrices,
+                    isNotTaxed: model.draft.isNotTaxed,
                     keeps: { model.keeps($0) },
                     onRemove: model.draft.prices.count > 1 ? remover(of: price) : nil
                 )
@@ -278,12 +236,14 @@ private struct CrewDayFormPrices: View {
                 CrewDayIconButton(title: "Add a kind of home", icon: .plus) { model.draft.prices.append(CrewDayPriceInput()) }
                     .accessibilityIdentifier("crewDay.form.addPrice")
             }
+            CrewDayWorthIt(model: model)
             CrewDayHeading(text: "Extras")
             ForEach(model.draft.addOns) { price in
                 CrewDayPriceEditor(
                     price: $model.draft.addOns.row(price),
                     placeholder: "Gutter guards",
                     usual: [],
+                    isNotTaxed: false,
                     keeps: { model.keeps($0) },
                     onRemove: { $model.draft.addOns.remove(price) }
                 )
@@ -333,12 +293,17 @@ private struct CrewDayPriceEditor: View {
     @Binding var price: CrewDayPriceInput
     let placeholder: String
     let usual: [CrewDayListDTO.UsualPrice]
+    let isNotTaxed: Bool
     let keeps: @MainActor (Int) -> Int?
     let onRemove: (@MainActor () -> Void)?
 
     /// A saving is only ever shown against the crew's own published price for the same work.
     private var higher: [CrewDayListDTO.UsualPrice] {
-        price.priceCents.map { cents in usual.filter { $0.priceCents > cents } } ?? []
+        price.priceCents.map { cents in usual.filter { $0.priceCents > cents || $0.id == price.usualItemId } } ?? []
+    }
+
+    private var against: CrewDayListDTO.UsualPrice? {
+        higher.first { $0.id == price.usualItemId }
     }
 
     private var kept: Int? {
@@ -383,9 +348,16 @@ private struct CrewDayPriceEditor: View {
                     identifier: "crewDay.price.usual"
                 )
             }
+            if !price.needsLook, let against {
+                CrewDaySameWork(item: against, price: $price, isNotTaxed: isNotTaxed)
+            } else if price.isCompared, price.savedId != nil, let text = price.usual?.text {
+                CrewDayWords(text: text, isQuiet: true)
+            }
         }
         .padding(Spacing.s3)
         .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        // The price or its name changed, or another service was picked: what was said of the old one goes.
+        .onChange(of: price.basis) { price.askAgain() }
     }
 }
 
@@ -433,7 +405,7 @@ private struct CrewDayLineBox: View {
     }
 }
 
-private struct CrewDayRemoveButton: View {
+struct CrewDayRemoveButton: View {
     let label: String
     let perform: @MainActor () -> Void
 

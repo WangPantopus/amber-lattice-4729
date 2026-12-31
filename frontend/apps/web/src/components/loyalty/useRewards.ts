@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { getAuthToken, giftCards, loyalty } from '@pantopus/api';
-import type { GiftCard } from '@pantopus/api/endpoints/giftCards';
+import type { GiftCard, MyGiftCards } from '@pantopus/api/endpoints/giftCards';
 import type { LoyaltyCard } from '@pantopus/api/endpoints/loyalty';
 
 export const MY_CARDS_KEY = ['loyalty', 'mine'] as const;
@@ -30,15 +30,21 @@ export function useMyLoyaltyCards(options: { enabled?: boolean; staleTime?: numb
 }
 
 /** Their gift cards; `data` null while gift cards are off for them. */
-export function useMyGiftCards(options: { enabled?: boolean; staleTime?: number } = {}) {
-  return useQuery<GiftCard[] | null>({
-    queryKey: MY_GIFT_CARDS_KEY,
-    queryFn: async () => (await orNone(giftCards.listMyGiftCards))?.gift_cards ?? null,
-    enabled: (options.enabled ?? true) && Boolean(getAuthToken()),
-    staleTime: options.staleTime ?? 0,
-    retry: 1,
-  });
+export function useMyGiftCards(options: { enabled?: boolean } = {}) {
+  return useQuery<MyGiftCards | null, Error, GiftCard[] | null>({ ...giftCardsQuery(options), select: cardsOf });
 }
+
+/** The same answer with what stands beside the cards: where they work, and the reminder when one gets low. */
+export const useMyGiftCardList = (options: { enabled?: boolean } = {}) => useQuery<MyGiftCards | null>(giftCardsQuery(options));
+
+const cardsOf = (answer: MyGiftCards | null) => answer?.gift_cards ?? null;
+const giftCardsQuery = ({ enabled = true }: { enabled?: boolean }) => ({
+  queryKey: MY_GIFT_CARDS_KEY,
+  queryFn: () => orNone(giftCards.listMyGiftCards),
+  enabled: enabled && Boolean(getAuthToken()),
+  staleTime: 0,
+  retry: 1,
+});
 
 /** "Rewards" in the menu: there once the server has loyalty, with how many rewards are ready. */
 export function useRewardsRow(enabled = true): { known: boolean; ready: number } {

@@ -46,7 +46,12 @@ struct CrewDayNextStop: View {
                 CrewDayArrivalPicker(minutes: $minutes, agreed: home.agreedUntilText)
             }
             if model.sheet == nil {
-                CrewDayStepProblem(text: model.problem, home: home, code: model.problemCode, next: model.problemNext) {
+                CrewDayStepProblem(
+                    text: model.problemAt == home.id ? model.problem : nil,
+                    home: home,
+                    code: model.problemCode,
+                    next: model.problemNext
+                ) {
                     onOpen($0 == "release" ? .release : .newTime)
                 }
             }
@@ -84,8 +89,8 @@ struct CrewDayNextStop: View {
 
     private func go(_ next: CrewDayActionDTO) async {
         switch next.key {
-        case "on_the_way": await model.atStop(next.key, CrewDayHomeModel.onTheWay(home: home.id, minutes: minutes))
-        case "start": await model.atStop(next.key, CrewDayCrewEndpoints.start(home: home.id))
+        case "on_the_way": await model.atStop(next.key, CrewDayHomeModel.onTheWay(home: home.id, minutes: minutes), home: home.id)
+        case "start": await model.atStop(next.key, CrewDayCrewEndpoints.start(home: home.id), home: home.id)
         case "access_restored": await model.tap(next.key, home: home.id)
         default: onOpen(.report)
         }

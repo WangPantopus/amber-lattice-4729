@@ -21,6 +21,16 @@ enum CrewDayCrewEndpoints {
         Endpoint(method: .get, path: "\(base)/business/\(businessId)")
     }
 
+    /// `GET /business/:businessId/my-stops`: this worker's own stops, opaque. 404 with `NOT_ON_TEAM` once they aren't on the team.
+    static func myStops(businessId: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/business/\(businessId)/my-stops")
+    }
+
+    /// `GET /my-stops/:id`: may a kept report go? Any date, no business, no trace.
+    static func mayReport(home id: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/my-stops/\(id)")
+    }
+
     /// `GET /business/:businessId/jobs?date=`: its other jobs on a date, and what the first paid days take then. `day` is the day
     /// being edited, which doesn't stand in its own way; `rainFor` the visit's date, where the one asked about is its rain date.
     static func jobs(businessId: String, date: String, day: String? = nil, rainFor: String? = nil) -> Endpoint {
@@ -83,6 +93,11 @@ enum CrewDayCrewEndpoints {
     /// `GET /business/:id/results?before=`: how finished days went, for whoever may see money there.
     static func results(businessId: String, before: String? = nil) -> Endpoint {
         Endpoint(method: .get, path: "\(base)/business/\(businessId)/results", query: before.map { ["before": $0] } ?? [:])
+    }
+
+    /// `GET /business/:id/guest-ratings`: 404 for who may not see the business's reviews.
+    static func guestRatings(businessId: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/business/\(businessId)/guest-ratings")
     }
 
     /// `GET /business/:id/results/seasons`: settled days of the last two years.
@@ -267,6 +282,12 @@ enum CrewDayCrewEndpoints {
             case scope
             case totalCents = "total_cents"
         }
+    }
+
+    /// `POST /business/:businessId/worth`: whether the discount is worth it, for the form as it stands. Keeps nothing. Route
+    /// `backend/routes/crewDays.js:222`.
+    static func worth(businessId: String, _ body: CrewDayWorthItBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/business/\(businessId)/worth", body: body)
     }
 
     // MARK: Offers and usual terms

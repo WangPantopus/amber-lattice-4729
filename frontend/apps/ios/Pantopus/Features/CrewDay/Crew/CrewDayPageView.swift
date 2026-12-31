@@ -96,11 +96,18 @@ struct CrewDayPageView: View {
         }
         // Straight from the route, which knows all a report needs: the stop's own page can't be read without signal.
         .sheet(item: $model.writing) { writing in
-            CrewDayFinishSheet(work: writing.work, onUnfinished: unfinished(writing.home)) { model.writing = nil }
+            CrewDayFinishSheet(
+                work: writing.work,
+                isLate: writing.home?.isAfterItsDay(in: model.day?.offer.timezone) == true,
+                onUnfinished: unfinished(writing.home)
+            ) {
+                model.writing = nil
+            }
         }
         .crewDayStopping($isStopping, dayId: model.dayId)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.day")
+        .opensCrewDayAsk()
     }
 
     /// The reader works the route and doesn't run the day.
@@ -137,7 +144,7 @@ struct CrewDayPageView: View {
         if opens == .report {
             let asked = model.day?.offer.included ?? []
             model.writing = CrewDayWriting(
-                work: .init(homeId: home.id, dayId: model.dayId, place: home.shownName, asked: asked),
+                work: .init(home, dayId: model.dayId, asked: asked),
                 home: home
             )
         } else if beside {
@@ -176,6 +183,7 @@ struct CrewDayPageView: View {
         ForEach(model.stopped) { home in
             CrewDayStoppedStop(home: home, model: model) { openHome(home, beside: beside, opens: $0) }.crewDaySection(.leading, 0)
         }
+        if model.sheet == nil, let words = model.problemElsewhere { CrewDayProblemNote(text: words).crewDaySection(.leading, 1) }
         if let next = model.nextStop {
             CrewDayNextStop(home: next, model: model) { openHome(next, beside: beside, opens: $0) }
                 .id("\(next.id) \(next.state.label)")
@@ -204,6 +212,13 @@ struct CrewDayPageView: View {
         if let walkUps = day.walkUps, day.card.state.key != "called_off", walkUps.canChange || (day.canEdit && walkUps.why != nil) {
             CrewDayWalkUps(day: day, walkUps: walkUps, model: model).crewDaySection(.trailing, 22)
         }
+        if ["open", "in_progress"].contains(day.status) {
+            CrewDayAskLine(
+                dayId: day.id,
+                question: day.money == nil ? "What is this day waiting for?" : "What's missing, and is it worth it?"
+            )
+            .crewDaySection(.trailing, 22)
+        }
         CrewDayDaySteps(day: day, model: model, open: open).crewDaySection(.trailing, 23)
     }
 
@@ -229,11 +244,10 @@ struct CrewDayPageView: View {
         let state = day.card.state
         return VStack(spacing: Spacing.s3) {
             CrewDayStateCard(tone: state.tone, title: state.title, words: state.body) {
-                if state.key == "forming", let needed = day.offer.minHomes, needed > 0 {
-                    CrewDayProgress(committed: min(day.card.committed, needed), needed: needed)
-                }
+                CrewDayProgress(day.card, minHomes: day.offer.minHomes)
             }
-            if model.sheet == nil, model.problemKey != CrewDayWalkUps.key { CrewDayProblemNote(text: model.problem) }
+            if model.sheet == nil, model.problemAt == nil,
+               model.problemKey != CrewDayWalkUps.key { CrewDayProblemNote(text: model.problem) }
             if let closed = closedLine(day) { CrewDayQuietLine(icon: .info, text: closed) }
             if day.can.open {
                 CrewDayPanel(title: "What homes will see") {
@@ -295,13 +309,15 @@ struct CrewDayPageView: View {
     private func facts(_ day: CrewDayDetailDTO) -> some View {
         CrewDayPanel(title: "This day") {
             CrewDayRows(rows: factRows(day))
+            if day.canEdit { CrewDaySavingsWaiting(prices: day.offer.priceOptions) }
             if day.canEdit, !day.can.open, let tax = day.form.taxText { CrewDayWords(text: tax, isQuiet: true) }
             if let note = day.addressNoteText { CrewDayQuietLine(icon: .info, text: note) }
         }
     }
 
     private func factRows(_ day: CrewDayDetailDTO) -> [CrewDayRows.Row] {
-        var rows: [CrewDayRows.Row] = [.init(label: "Spots", value: "\(day.card.committed) of \(day.capacity) filled")]
+        let spots = "\(day.card.committed) of \(day.capacity) filled"
+        var rows = [CrewDayRows.Row(label: "Spots", value: spots, under: day.form.places?.text)]
         // Not of a day that was called off, nor of one that isn't sure yet.
         if day.status != "cancelled", !["called_off", "unsure"].contains(day.card.state.key) { rows.append(.init(
             label: "Goes ahead",

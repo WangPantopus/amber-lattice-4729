@@ -74,7 +74,7 @@ function returnVisit(day, body) {
 async function mustBeAble(day, to) {
   if (!require('./pilot').binds(day)) return;
   if (!(await store.readiness(day.business_user_id)).ready) throw refuse('BUSINESS_NOT_READY', 'Your business can\'t take visits right now. Check its documents and payouts first, or offer a lower price.');
-  const { jobs } = await days.jobsFor(day.business_user_id, to.date);
+  const { jobs } = await days.jobsFor(day.business_user_id, to.date, day.timezone);
   const clash = jobs.find((job) => job.start < to.window_end && job.end > to.window_start);
   if (clash) throw refuse('TIME_TAKEN', `You're busy ${rules.formatDay(to.date)}, ${clash.time_text}. Pick another time.`);
 }
@@ -355,6 +355,7 @@ function moneyText(booking, side) {
   if (booking.status === 'refunded') return you ? 'All of it went back to your card.' : 'All of it went back to the household.';
   if (booking.status === 'paid') return booking.refunded_cents ? `${rules.formatReceipt(booking.refunded_cents)} went back${you ? ' to your card' : ''}. ${you ? 'You paid' : 'The household paid'} ${now} in the end.` : `${you ? 'You paid' : 'The household paid'} ${now}.`;
   if (booking.status === 'payment_failed') return again.line(booking, side);
+  if (again.checking(booking)) return you ? 'We\'re checking the payment. You don\'t have to do anything.' : 'Payment comes after the review.';
   if (!again.chargesItself(booking)) return you ? `${rules.formatReceipt(rules.dueCents(booking))} is due after the review. It waits for approval.` : 'Payment comes after the review.';
   return `${now} is charged after the review.`;
 }

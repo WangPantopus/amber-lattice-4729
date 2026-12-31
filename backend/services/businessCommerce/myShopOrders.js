@@ -16,7 +16,7 @@ const logger = require('../../utils/logger');
 const { money } = require('../businessMoney/shared');
 const pricing = require('./pricing');
 const settingsOf = require('./settings');
-const { openLocations } = require('./soldAt');
+const { openLocations, isShown, pickupAt } = require('./soldAt');
 const views = require('./orderViews');
 
 const MOST_OPEN = 8;
@@ -147,8 +147,10 @@ const soldOut = (answer) => answer.warnings.find(({ code }) => code === 'OUT_OF_
 /** Where an earlier order would be picked up now: { id, moved }, as the checkout chooses it when the place it was is gone. */
 async function placeNow(order, profile) {
   const open = await openLocations(order.business_user_id);
-  if (open.some(({ id }) => id === order.location_id)) return { id: order.location_id, moved: false };
-  const next = open.find(({ id }) => id === profile.primary_location_id) || open.find((one) => one.is_primary) || open[0];
+  const was = open.find(({ id }) => id === order.location_id);
+  const next = pickupAt(open, profile.primary_location_id);
+  // It went to the shop's own home once: the bag wouldn't go there now.
+  if (was && (isShown(was) || was.id === next.id)) return { id: was.id, moved: false };
   return { id: next?.id || null, moved: Boolean(order.location_id && next) };
 }
 
@@ -184,7 +186,7 @@ async function nowOf(order, view, userId, until) {
         businessUserId: order.business_user_id, settings, body: { items: [lineOf(line)] }, viewer: { id: userId }, paymentMode: 'prepaid', locationId: place.id, cardOrders: false,
       }).catch((err) => {
         if (!isRefusal(err)) throw err;
-        Object.assign(line, { quantity: 0, why: err.details?.choose_again ? 'comes with other choices now' : "can't be ordered there now" });
+        Object.assign(line, { quantity: 0, why: err.details?.option_sold_out ? `${err.details.option_sold_out} is sold out` : err.details?.choose_again ? 'comes with other choices now' : "can't be ordered there now" });
       })));
     }
     answer = await bag();

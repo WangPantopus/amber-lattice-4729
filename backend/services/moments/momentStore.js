@@ -624,6 +624,10 @@ function briefOf(row, seen) {
   return { id: row.id, kind: meta(row).kind, created_at: shownAt(row), expires_at: answeredEnd(row), seen };
 }
 
+/** For a business shown with its Moment: the mark for the place it was posted for; null for nobody signed in or no place. */
+const shownMark = (business, viewerId) => require('../businessCommerce/saleOrigin')
+  .markFor({ businessId: business?.id, channel: 'business_moment', userId: viewerId, locationId: business?.location_id });
+
 /**
  * A Moment as CONTRACT "Moment" for `viewerId`. `links` holds signed links by storage key; `own` adds the author's
  * counts (`reactionCounts` from reactionCountsFor).
@@ -693,7 +697,8 @@ function serializeMoment(row, { author, viewerId, seen = false, myReaction = nul
     reaction_counts: own ? reactionCounts || [] : null,
     // Wave B2: Business Moment storefront metadata & hydrated Action Chip (available regardless of reinvented flag).
     ...(businessHydration ? {
-      business: businessHydration.business,
+      // With it the server's word that it showed them this business here (saleOrigin): it goes back with an order.
+      business: { ...businessHydration.business, origin_mark: shownMark(businessHydration.business, viewerId) },
       action: businessHydration.action,
     } : {}),
     // Pulse, reinvented (only for a reader with the switch on): the stamps its author placed, with the values the

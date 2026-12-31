@@ -23,14 +23,26 @@ final class InviteeReviewConfirmViewModel {
         case loading
         case ready
         case confirming
+        case checkOriginal
+        case providerChanged
+        case invitationChanged
+        case termsChanged
+        case timeReleased
         case error(message: String)
+
+        var needsNewReview: Bool {
+            self == .termsChanged || self == .timeReleased
+        }
     }
 
     // Route payload
+    let attempt: InviteeBookingAttempt
     let slug: String
     let eventTypeSlug: String
     let tz: String
 
+    /// The intake draft stays keyed to the original time, even after a conflict.
+    let draftStart: String
     private(set) var bookingStart: String
 
     let push: @MainActor (SchedulingRoute) -> Void
@@ -83,6 +95,8 @@ final class InviteeReviewConfirmViewModel {
     ) {
         self.slug = slug
         self.eventTypeSlug = eventTypeSlug
+        attempt = InviteeBookingDraftStore.shared.attempt(slug: slug, eventTypeSlug: eventTypeSlug, start: start)
+        draftStart = start
         bookingStart = start
         self.tz = tz
         self.push = push
@@ -162,11 +176,11 @@ final class InviteeReviewConfirmViewModel {
             hostName: page?.title,
             pillarTitle: ConfirmPillar.title(forOwnerType: page?.ownerType),
             dateLine: ConfirmFormat.dayAndTime(startUTC: bookingStart, endUTC: endAtISO, tz: tz),
-            tzLabel: ConfirmFormat.tzChipLabel(tz: tz),
+            tzLabel: ConfirmFormat.tzChipLabel(tz: tz, at: SchedulingTime.parseUTC(bookingStart) ?? Date()),
             locationTitle: place.title,
             locationSub: draft.address.isEmpty ? place.sub : draft.address,
             locationIcon: place.icon,
-            attendeePrimary: "\(draft.fullName) (you)",
+            attendeePrimary: otherRecipient ? draft.fullName : "\(draft.fullName) (you)",
             attendeeSecondary: guests.isEmpty ? nil : "+ \(guests.joined(separator: ", "))",
             answers: answerPairs()
         )
@@ -214,19 +228,25 @@ final class InviteeReviewConfirmViewModel {
     // MARK: - Loading
 
     func load() async {
-        guard !didLoad else { return }
+        guard attempt.current, !didLoad else { return }
         didLoad = true
-        host = InviteeBookingDraftStore.shared.host(slug: slug, eventTypeSlug: eventTypeSlug)
+        if attempt.returning != nil {
+            state = .checkOriginal
+            return
+        }
+        host = InviteeBookingDraftStore.shared.pick(slug: slug, eventTypeSlug: eventTypeSlug, start: draftStart)?.host
         defer {
             waitsForCredits = mayHaveCredits
             Task { await readCredits() }
         }
-        if let context = InviteeBookingDraftStore.shared.context(slug: slug, eventTypeSlug: eventTypeSlug, start: bookingStart) {
+        if let context = InviteeBookingDraftStore.shared.context(slug: slug, eventTypeSlug: eventTypeSlug, start: draftStart) {
             eventType = context.eventType
             page = context.page
             draft = context.draft
             host = context.host
             state = .ready
+        } else if slug == OneOffBooking.slug {
+            stopForReview(.invitationChanged)
         } else {
             await fetchContext()
         }
@@ -257,17 +277,13 @@ final class InviteeReviewConfirmViewModel {
         await load()
     }
 
-    var needsDetails: Bool {
-        draft.fullName.isEmpty || draft.email.isEmpty
-    }
-
     // MARK: - Confirm
 
     func confirm() async {
-        guard state != .confirming, let event = eventType, !needsDetails else { return }
+        guard attempt.current, state == .ready, !slotTakenActive, let event = eventType,
+              !needsDetails, canSubmit(event) else { return }
         inlineBanner = nil
         asksAgain = false
-        slotTakenActive = false
         guard !cannotBePaidHere else { return sayItCannotBePaidHere() }
         // Its payment is still going through: the booking's own page asks the server again; nothing is paid twice.
         if settles, let unpaidToken {
@@ -288,6 +304,8 @@ final class InviteeReviewConfirmViewModel {
             address: event.addressNeeded == true ? draft.address : nil
         )
         request.requestedHostId = host?.id
+        request.expectedActorId = attempt.expectedActorId
+        request.termsRevision = event.termsRevision
         if usesCredit {
             request.creditId = credit?.id
         } else {
@@ -300,9 +318,11 @@ final class InviteeReviewConfirmViewModel {
                     slug: slug,
                     eventTypeSlug: eventTypeSlug,
                     request,
-                    signedIn: BookingPlace.isSignedIn
-                )
+                    signedIn: attempt.signedIn
+                ) { [attempt] in try attempt.checkDispatch() }
             )
+            guard attempt.current else { return }
+            guard matchesReview(response, event: event) else { return stopForReview(.checkOriginal) }
             if SchedulingFeatureFlags.paidEnabled, let secret = response.clientSecret, !secret.isEmpty {
                 unpaidToken = response.manageToken
                 await pay(manageToken: response.manageToken, clientSecret: secret)
@@ -310,25 +330,34 @@ final class InviteeReviewConfirmViewModel {
                 finish(manageToken: response.manageToken)
             }
         } catch let error as SchedulingError {
-            handle(error)
+            if attempt.current { handle(error) }
         } catch {
+            guard attempt.current else { return }
             state = .ready
             heardNothing()
         }
     }
+}
 
-    private func handle(_ error: SchedulingError) {
+private extension InviteeReviewConfirmViewModel {
+    func handle(_ error: SchedulingError) {
         state = .ready
+        if reviewRequired(after: error) { return }
         if usesCredit, let code = error.code, Self.creditRefusals.contains(code) {
             creditRefused(error.userMessage)
             return
         }
         switch error {
+        case .conflict("BOOKING_CHANGED", _), .slotConflict("BOOKING_CHANGED", _, _), .decoding:
+            stopForReview(.checkOriginal)
+        case .unknown("HOST_NOT_OFFERED", _), .conflict("HOST_UNAVAILABLE", _):
+            stopForReview(.providerChanged)
         case let .slotConflict(_, message, alternatives):
-            slotTakenAlternatives = alternatives
+            slotTakenAlternatives = slug == OneOffBooking.slug ? [] : alternatives
             slotTakenMessage = message
             slotTakenActive = true
-        case .transport, .decoding, .server:
+            returnToPicker(.taken(bookingStart))
+        case .transport, .server:
             heardNothing()
         case let .conflict(code, message):
             if code == "BOOKING_IN_PROGRESS" {
@@ -363,9 +392,7 @@ final class InviteeReviewConfirmViewModel {
             refuse(title: "Couldn't confirm your booking", message: error.userMessage)
         }
     }
-}
 
-private extension InviteeReviewConfirmViewModel {
     func refuse(title: String, message: String?) {
         inlineBanner = InlineBanner(tone: .error, icon: .alertTriangle, title: title, message: message)
     }
@@ -375,38 +402,45 @@ private extension InviteeReviewConfirmViewModel {
         asksAgain = true
         refuse(
             title: "Couldn't confirm your booking",
-            message: BookingPlace.isSignedIn
+            message: attempt.signedIn && !otherRecipient
                 ? "We couldn't hear back. Try again: you won't be booked twice."
-                : "We couldn't hear back. If you've just booked it, it's in your email."
+                : "We couldn't hear back. Check the booking email before trying again."
         )
     }
 }
 
 extension InviteeReviewConfirmViewModel {
+    var needsDetails: Bool {
+        draft.fullName.isEmpty || draft.email.isEmpty
+    }
+
     // MARK: - Slot-taken recovery
 
     func presentSlotTaken() {
         showSlotTakenSheet = true
     }
 
-    /// "Pick another time" from the slot-taken sheet. Records the conflicted
-    /// slot on the relay so the unwind continues past D1 back onto the C6
-    /// picker (which shows the Frame 6 taken treatment); the view follows this
-    /// with `dismiss()`.
-    func pickAnotherTime() {
+    /// A time row updates the review. Only the separate confirmation button can book it.
+    func selectAlternative(_ alternative: SchedulingSlotAlternative) {
+        guard slug != OneOffBooking.slug, attempt.current, showSlotTakenSheet, slotTakenActive,
+              state == .ready, unpaidToken == nil, !settles,
+              slotTakenAlternatives.contains(alternative), let eventType else { return }
+        guard let start = SchedulingTime.parseUTC(alternative.start), start > Date(),
+              let end = SchedulingTime.parseUTC(alternative.end),
+              end.timeIntervalSince(start) == TimeInterval(eventType.bookingDuration) * 60 else {
+            slotTakenAlternatives.removeAll { $0 == alternative }
+            return
+        }
         showSlotTakenSheet = false
-        SlotTakenRelay.shared.signal(slug: slug, eventTypeSlug: eventTypeSlug, start: bookingStart)
-    }
-
-    /// Books another time. Only the first one tapped: the others can still be tapped while the sheet slides away, and each
-    /// would be a booking of its own.
-    func selectAlternative(_ alternative: SchedulingSlotAlternative) async {
-        guard showSlotTakenSheet, state != .confirming else { return }
-        showSlotTakenSheet = false
-        bookingStart = alternative.start
-        unpaidToken = nil
         slotTakenActive = false
-        await confirm()
+        slotTakenAlternatives = []
+        bookingStart = alternative.start
+        inlineBanner = InlineBanner(
+            tone: .info,
+            icon: .clock,
+            title: "Review your new time",
+            message: "Check the start and finish before you confirm."
+        )
     }
 
     var slotTakenLabel: String? {
@@ -414,18 +448,12 @@ extension InviteeReviewConfirmViewModel {
     }
 
     var slotTakenTitle: String {
-        BookingPlace.isSignedIn ? "This time was just taken" : "This time isn't free any more"
+        "This time isn’t available anymore"
     }
 
-    /// The slot-taken banner body, interpolating the just-taken time when known
-    /// (JSX: "Someone booked Wed, Jun 17 at 9:30 AM before you finished…").
     var slotTakenBannerBody: String {
-        // Signed out, the app can't know whose booking took it; the server says what to do.
-        if !BookingPlace.isSignedIn, let slotTakenMessage { return slotTakenMessage }
-        if let when = slotTakenLabel {
-            return "Someone booked \(when) before you finished. Nothing was charged."
-        }
-        return "Someone booked it before you finished. Nothing was charged."
+        if attempt.signedIn, !otherRecipient { return "This attempt didn’t book or charge you. Choose another time." }
+        return slotTakenMessage ?? "If you just booked this time, check the booking email before choosing another."
     }
 }
 

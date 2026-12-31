@@ -130,7 +130,10 @@ enum SchedulingRouter {
         case let .bookingsInbox(owner):
             BookingsInboxStubView(viewModel: BookingsInboxStubViewModel(owner: owner, push: push))
         case let .bookingDetail(owner, bookingId):
+            // A second link can replace the detail in place. Its loading task and
+            // approval controls belong to one owner and booking, even mid-fetch.
             BookingDetailStubView(viewModel: BookingDetailStubViewModel(owner: owner, bookingId: bookingId, push: push))
+                .id(route)
         // I9 — Bookings Extras
         case let .groupRoster(owner, bookingId):
             GroupRosterStubView(viewModel: GroupRosterStubViewModel(owner: owner, bookingId: bookingId, push: push))
