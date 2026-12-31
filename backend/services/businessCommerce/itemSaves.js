@@ -49,26 +49,37 @@ function countedBySize(row, next, split, details) {
   return stockSplit.applied({ ...next, details: { ...batches.ownDetails(details || row.details, row.details), ...time } }, split);
 }
 
+/** The form's count is older than the item's: what to answer, with the number it is now (null: nobody counts it). */
+const countChanged = (now) => ({ code: 'COUNT_CHANGED', stock_quantity: now,
+  message: `The count changed while this was open${now === null ? '' : `: ${now} now`}. Nothing was saved. Please look again.` });
+
 /**
- * The item's form: `body` as it was checked. Written on the item as it is by then, for its options, for the time of its count
+ * The item's form: `sent` as it was checked. Written on the item as it is by then, for its options, for the time of its count
  * (storefront.countTime) and for where it can be sold: one whose stock comes from a register at one place is sold there alone
  * (posSync/registerPlace.js). `error.code` 'SOLD_AT_REGISTER' says so in its message, and nothing is written.
  * `option_counts`, not a column: a count for each size (stockSplit.js). `error.refusal` is what to answer where a count can't be saved as it was sent.
+ * `seen_quantity`, not a column: the count the form opened with. A count is written only over that one, so that what was sold
+ * meanwhile isn't counted back in: else `error.code` 'COUNT_CHANGED', and nothing is written. An older app sends none.
  */
 async function saveForm(businessUserId, itemId, sent) {
   const batches = require('./batch');
-  const { option_counts: optionCounts, ...body } = sent;
-  let refusal = null;
+  const { option_counts: optionCounts, seen_quantity: seen, ...body } = sent;
   let refused = null;
   const write = async (row) => {
-    refusal = null;
-    const next = { ...body, ...storefront.itemWrites(body, row) };
+    refused = null;
+    const writes = storefront.itemWrites(body, row);
+    const next = { ...body, ...writes };
     const split = stockSplit.forSave(row, next, optionCounts);
-    if (split?.refused) { refusal = split.refused; return null; }
+    if (split?.refused) { refused = { code: split.refused.code, message: split.refused.error, refusal: split.refused }; return null; }
+    if (seen !== undefined && writes.stock_quantity !== undefined) {
+      const now = row.track_inventory === true && Number.isSafeInteger(row.stock_quantity) ? row.stock_quantity : null;
+      // The same number as it is by now is written: a save sent again after its answer was lost.
+      if (now !== seen && now !== writes.stock_quantity) { refused = countChanged(now); return null; }
+    }
     // Asked after the item was read: a register's place that is chosen in between changes the item, and it is asked again.
     if (body.available_at_location_ids !== undefined && row.external_provider === 'square') {
       const where = await require('../posSync/registerPlace').forItem(businessUserId, body.available_at_location_ids);
-      refused = where.refused || null;
+      refused = where.refused ? { code: 'SOLD_AT_REGISTER', message: where.refused } : null;
       if (refused) return null;
       next.available_at_location_ids = where.places;
     }
@@ -78,8 +89,7 @@ async function saveForm(businessUserId, itemId, sent) {
     return next;
   };
   const saved = await saveUnchanged({ businessUserId, itemId, columns: 'modifiers, details, track_inventory, stock_quantity, in_stock, external_provider', write });
-  if (refusal && !saved.error) return { data: null, error: { code: refusal.code, message: refusal.error, refusal } };
-  return refused && !saved.error ? { data: null, error: { code: 'SOLD_AT_REGISTER', message: refused } } : saved;
+  return refused && !saved.error ? { data: null, error: refused } : saved;
 }
 
 /** The options a register sends for an item, with the shop's own marks. Answers whether anything was written; throws when it couldn't be. */
