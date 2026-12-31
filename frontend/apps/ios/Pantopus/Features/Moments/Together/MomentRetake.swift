@@ -335,7 +335,7 @@ private struct MomentRetakeFramePicture: View {
     let frame: RetakeDTO.Frame
 
     var body: some View {
-        AsyncImage(url: frame.picture) { image in
+        CachedAsyncImage(url: frame.picture, keepsOnDisk: false, maxPixelSize: 1600) { image in
             image.resizable().scaledToFit()
         } placeholder: {
             Theme.Color.appSurfaceSunken.frame(height: 320)

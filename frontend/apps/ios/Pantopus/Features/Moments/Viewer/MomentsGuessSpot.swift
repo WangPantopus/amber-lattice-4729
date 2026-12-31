@@ -204,6 +204,7 @@ struct MomentGuessSheet: View {
                 }
                 guessColumn
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             // Up under the bar too: on an iPad the sheet's own ground is as light as the app, and the title, in the viewer's
             // dark, was white on white over the picture's half.
@@ -227,7 +228,7 @@ struct MomentGuessSheet: View {
 
     /// The Moment being guessed, fitted on black.
     private var picture: some View {
-        AsyncImage(url: pictureURL) { image in
+        CachedAsyncImage(url: pictureURL, keepsOnDisk: false, maxPixelSize: 1600) { image in
             image.resizable().scaledToFit()
         } placeholder: {
             Color.black

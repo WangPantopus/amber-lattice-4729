@@ -192,6 +192,8 @@ struct MomentsSoundSend {
             if failure.code == "PULSE_REINVENTED_OFF" { await PulseReinventedFlags.shared.recheck() }
             guard kept else { break }
         }
+        // All retries are exhausted: remove the temporary audio files before exiting.
+        kept = false
         return failure.message("It couldn't be sent. Try again on a new Moment.")
     }
 }

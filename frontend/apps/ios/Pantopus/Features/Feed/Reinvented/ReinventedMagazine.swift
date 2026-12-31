@@ -170,7 +170,7 @@ struct ReinventedMagazineView: View {
                 case .loaded: if let magazine = model.magazine { pages(magazine) }
                 }
             }
-            .frame(maxWidth: WideLayout.isBigScreen ? .infinity : nil, alignment: .leading)
+            .frame(minWidth: 0, maxWidth: WideLayout.isBigScreen ? .infinity : nil, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if WideLayout.mayBeBigScreen { width = $0 } }
             .padding(Spacing.s4)
         }
@@ -299,7 +299,7 @@ struct ReinventedMagazineView: View {
     @ViewBuilder
     private func picture(_ item: ReinventedMagazineItemDTO) -> some View {
         if let url = item.thumbURL {
-            AsyncImage(url: url) { image in
+            CachedAsyncImage(url: url, keepsOnDisk: false, maxPixelSize: 720) { image in
                 image.resizable().scaledToFill()
             } placeholder: {
                 Theme.Color.appSurfaceSunken

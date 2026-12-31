@@ -95,6 +95,8 @@ final class MomentsComposerModel {
     var postsUnderMadeUpName = false
     /// What is counted about it (`ReinventedMaking`); nil unless the new Pulse's + opened it.
     @ObservationIgnored var making: ReinventedMaking?
+    /// Re-entrancy guard while Post finishes any pending hand-drawn blur before `isPosting` turns on.
+    @ObservationIgnored var isStartingPost = false
     /// The Studio's stamps ("Pulse, reinvented" step 3, `MomentsStudioStamps`): where each sits on the picture; the
     /// server fills what they read. Only the Studio places any; empty, nothing is sent.
     var studioStamps: [MomentStampPlacement] = []
@@ -292,7 +294,7 @@ final class MomentsComposerModel {
         capture = nil
         takenAt = nil
         draft = .photo(photo)
-        prepare([{ folder in try MomentsMediaExport.photo(photo, into: folder) }])
+        prepare([{ folder in try await Self.exportPhoto(photo, into: folder) }])
     }
 
     func use(video url: URL) async {
@@ -403,6 +405,7 @@ final class MomentsComposerModel {
     func discardPrepared() {
         dropMade()
         guard let preparation else { return }
+        preparation.cancel()
         self.preparation = nil
         Task {
             for part in await preparation.value ?? [] {
@@ -456,7 +459,7 @@ extension MomentsComposerModel {
     /// A photo from the album made the draft: exported as taken, then placed whole when its shape asks for it
     /// (`placeWholeByDefault`).
     func prepareLibraryPhoto(_ image: UIImage) {
-        prepare([{ folder in try MomentsMediaExport.photo(image, into: folder) }])
+        prepare([{ folder in try await Self.exportPhoto(image, into: folder) }])
         placeWholeByDefault(image)
     }
 
@@ -468,13 +471,9 @@ extension MomentsComposerModel {
         let backdrop = marking.backdrop
         draft = .photo(base)
         marking.keep(marks, base: base, placement: placement, backdrop: backdrop)
-        // Done before the colours were read: the Post screen reads them again (the export reads them for itself).
         if placement != nil, backdrop == nil { marking.sampleBackdrop(base) }
         if let placement {
-            let export: @MainActor (URL) async throws -> MomentPreparedMedia = { folder in
-                try await MomentPlacementDrawing.export(base, at: placement, backdrop: backdrop, marks, into: folder)
-            }
-            prepare([export])
+            prepare([{ folder in try await MomentPlacementDrawing.export(base, at: placement, backdrop: backdrop, marks, into: folder) }])
         } else {
             prepare([{ folder in try await MomentMarksDrawing.export(base, marks, into: folder) }])
         }

@@ -71,7 +71,7 @@ final class ReinventedPlacesYouFollow {
     private(set) var error: String?
     private(set) var saving = false
 
-    private struct FirstPage: Decodable {
+    private struct FirstPage: Decodable, Sendable {
         let followed: [ReinventedExploreItemDTO]
 
         private enum CodingKeys: String, CodingKey {
@@ -85,9 +85,13 @@ final class ReinventedPlacesYouFollow {
     }
 
     /// Explore answered a page: the first one carries `followed`.
-    func explored(_ data: Data, first: Bool) {
+    func explored(_ data: Data, first: Bool) async {
         guard first else { return }
-        followed = (try? JSONDecoder().decode(FirstPage.self, from: data))?.followed ?? []
+        let items = await Task.detached(priority: .userInitiated) {
+            (try? JSONDecoder().decode(FirstPage.self, from: data))?.followed ?? []
+        }.value
+        guard !Task.isCancelled else { return }
+        followed = items
     }
 
     func load() async {

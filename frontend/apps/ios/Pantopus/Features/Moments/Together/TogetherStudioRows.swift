@@ -276,7 +276,7 @@ struct TogetherStudioGhost: View {
             ZStack {
                 Color.clear
                 if together.ghostOn, case let .retakeFrame(_, _, ghost?) = together.context {
-                    AsyncImage(url: ghost) { image in
+                    CachedAsyncImage(url: ghost, keepsOnDisk: false, maxPixelSize: 1200) { image in
                         image.resizable().scaledToFill()
                     } placeholder: {
                         Color.clear

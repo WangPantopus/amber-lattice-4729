@@ -143,7 +143,11 @@ struct ReinventedKeptPicture: View {
             MomentsTextCard(text: moment.text ?? "", background: moment.background)
         } else {
             ground.overlay {
-                AsyncImage(url: moment.kind == .video ? moment.poster ?? moment.media : moment.media) { phase in
+                CachedAsyncImage(
+                    url: moment.kind == .video ? moment.poster ?? moment.media : moment.media,
+                    keepsOnDisk: false,
+                    maxPixelSize: 1600
+                ) { phase in
                     if let image = phase.image {
                         image.resizable().scaledToFit()
                     } else if phase.error == nil {

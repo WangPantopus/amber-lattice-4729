@@ -184,7 +184,7 @@ struct MomentCrowdView: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .padding(Spacing.s4)
         }
@@ -208,7 +208,7 @@ struct MomentCrowdView: View {
         let boxWidth = width
         // One box for every phone's picture, so a tall one never pushes "Walk around it" off the screen while scrubbing.
         // On a big screen the box takes the sheet's height, so the scene is large with the slider under it.
-        AsyncImage(url: moment.kind == .video ? moment.poster : moment.media) { image in
+        CachedAsyncImage(url: moment.kind == .video ? moment.poster : moment.media, keepsOnDisk: false, maxPixelSize: 1600) { image in
             image.resizable().scaledToFit()
         } placeholder: {
             Theme.Color.appSurfaceSunken

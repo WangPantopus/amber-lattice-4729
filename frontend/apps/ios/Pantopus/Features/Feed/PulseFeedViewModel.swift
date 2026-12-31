@@ -1744,19 +1744,38 @@ public final class PulseFeedViewModel {
     }
 
     nonisolated static func relative(timestamp: String) -> String {
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let date = parser.date(from: timestamp) ?? ISO8601DateFormatter().date(from: timestamp) ?? Date()
-        // A fresh post can be a hair ahead of the phone's clock; "in 0 sec." reads as a bug.
-        if Date().timeIntervalSince(date) < 60 { return "Just now" }
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .short
-        return formatter.localizedString(for: date, relativeTo: Date())
+        PulseTimestampFormatters.relative(timestamp: timestamp)
     }
 
     nonisolated static func initials(from name: String) -> String {
         let parts = name.split(separator: " ").prefix(2)
         return parts.compactMap { $0.first.map(String.init) }.joined().uppercased()
+    }
+}
+
+/// Thread-safe cached date formatters for feed card timestamps (avoids per-row formatter allocations on scroll/rebuild).
+private enum PulseTimestampFormatters {
+    private static let lock = NSLock()
+    private static let fractionalISO: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    private static let plainISO = ISO8601DateFormatter()
+    private static let relativeFormatter: RelativeDateTimeFormatter = {
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .short
+        return f
+    }()
+
+    static func relative(timestamp: String) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        let now = Date()
+        let date = fractionalISO.date(from: timestamp) ?? plainISO.date(from: timestamp) ?? now
+        // A fresh post can be a hair ahead of the phone's clock; "in 0 sec." reads as a bug.
+        if now.timeIntervalSince(date) < 60 { return "Just now" }
+        return relativeFormatter.localizedString(for: date, relativeTo: now)
     }
 }
 

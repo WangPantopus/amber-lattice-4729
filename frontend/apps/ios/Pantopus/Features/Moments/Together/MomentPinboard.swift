@@ -349,7 +349,7 @@ struct MomentPinboardView: View {
         VStack(alignment: .leading, spacing: 4) {
             TogetherTile(standing: WideLayout.isBigScreen) { Color.clear }
                 .overlay {
-                    AsyncImage(url: piece.picture) { image in
+                    CachedAsyncImage(url: piece.picture, keepsOnDisk: false, maxPixelSize: 720) { image in
                         image.resizable().scaledToFill()
                     } placeholder: {
                         Theme.Color.appSurfaceSunken

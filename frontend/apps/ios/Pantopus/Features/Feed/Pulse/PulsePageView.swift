@@ -115,44 +115,6 @@ public struct PulsePageView: View {
             guard visibleEndRead != nil else { return }
             await viewModel.endShown()
         }
-        .confirmationDialog("Post options", isPresented: presenting($menuCardId), titleVisibility: .hidden) {
-            cardMenu
-        }
-        .confirmationDialog("Report this post?", isPresented: presenting($reportingCardId), titleVisibility: .visible) {
-            ForEach(pulseReportReasons, id: \.key) { reason in
-                Button(reason.label) {
-                    guard let id = reportingCardId else { return }
-                    reportingCardId = nil
-                    Task { await viewModel.reportPost(cardId: id, reason: reason.key) }
-                }
-                .accessibilityIdentifier("pulsePageReportReason_\(reason.key)")
-            }
-            Button("Cancel", role: .cancel) { reportingCardId = nil }
-        } message: {
-            Text("Reports are reviewed by the Pantopus team. The author isn't told who reported.")
-        }
-        .confirmationDialog("Delete post?", isPresented: presenting($deletingCardId), titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
-                guard let id = deletingCardId else { return }
-                deletingCardId = nil
-                Task { await viewModel.deletePost(cardId: id) }
-            }
-            .accessibilityIdentifier("pulsePageDeleteConfirm")
-            Button("Cancel", role: .cancel) { deletingCardId = nil }
-        } message: {
-            Text("This will permanently remove your post.")
-        }
-        .confirmationDialog(muteTitle, isPresented: presenting($mutingCardId), titleVisibility: .visible) {
-            Button("Mute", role: .destructive) {
-                guard let id = mutingCardId else { return }
-                mutingCardId = nil
-                Task { await viewModel.muteAuthor(cardId: id) }
-            }
-            .accessibilityIdentifier("pulsePageMuteConfirm")
-            Button("Cancel", role: .cancel) { mutingCardId = nil }
-        } message: {
-            Text("You won't see their posts in any feed. You can undo this from their profile.")
-        }
         .alert("Close this question?", isPresented: closingAsk) {
             Button("Close", role: .destructive) {
                 guard let id = viewModel.closingAskCardId else { return }
@@ -256,7 +218,8 @@ public struct PulsePageView: View {
                             if !handled { onOpenPost(card.id) }
                         }
                     },
-                    onMenu: { menuCardId = card.id }
+                    onMenu: { menuCardId = card.id },
+                    menuDialogs: AnyView(cardDialogs(for: card))
                 )
                 .padding(.horizontal, Spacing.s4)
             }
@@ -328,6 +291,66 @@ public struct PulsePageView: View {
 // MARK: - The card's "…"
 
 private extension PulsePageView {
+    @ViewBuilder
+    func cardDialogs(for card: PulsePageCard) -> some View {
+        let place = DialogPlace.button(card.id)
+        Color.clear
+            .confirmationDialog(
+                "Post options",
+                isPresented: place.isPresented(menuCardId) { menuCardId = nil },
+                titleVisibility: .hidden
+            ) {
+                cardMenu
+            }
+            .confirmationDialog(
+                "Report this post?",
+                isPresented: place.isPresented(reportingCardId) { reportingCardId = nil },
+                titleVisibility: .visible
+            ) {
+                ForEach(pulseReportReasons, id: \.key) { reason in
+                    Button(reason.label) {
+                        guard let id = reportingCardId else { return }
+                        reportingCardId = nil
+                        Task { await viewModel.reportPost(cardId: id, reason: reason.key) }
+                    }
+                    .accessibilityIdentifier("pulsePageReportReason_\(reason.key)")
+                }
+                Button("Cancel", role: .cancel) { reportingCardId = nil }
+            } message: {
+                Text("Reports are reviewed by the Pantopus team. The author isn't told who reported.")
+            }
+            .confirmationDialog(
+                "Delete post?",
+                isPresented: place.isPresented(deletingCardId) { deletingCardId = nil },
+                titleVisibility: .visible
+            ) {
+                Button("Delete", role: .destructive) {
+                    guard let id = deletingCardId else { return }
+                    deletingCardId = nil
+                    Task { await viewModel.deletePost(cardId: id) }
+                }
+                .accessibilityIdentifier("pulsePageDeleteConfirm")
+                Button("Cancel", role: .cancel) { deletingCardId = nil }
+            } message: {
+                Text("This will permanently remove your post.")
+            }
+            .confirmationDialog(
+                muteTitle,
+                isPresented: place.isPresented(mutingCardId) { mutingCardId = nil },
+                titleVisibility: .visible
+            ) {
+                Button("Mute", role: .destructive) {
+                    guard let id = mutingCardId else { return }
+                    mutingCardId = nil
+                    Task { await viewModel.muteAuthor(cardId: id) }
+                }
+                .accessibilityIdentifier("pulsePageMuteConfirm")
+                Button("Cancel", role: .cancel) { mutingCardId = nil }
+            } message: {
+                Text("You won't see their posts in any feed. You can undo this from their profile.")
+            }
+    }
+
     @ViewBuilder var cardMenu: some View {
         if let id = menuCardId, let card = viewModel.card(id) {
             if let saved = card.saved {

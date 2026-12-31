@@ -127,7 +127,7 @@ struct ReinventedTownFilmCard: View {
             onPlay(film.moments.map { MomentRingDTO(moment: $0, mine: me != nil && $0.author.id == me) })
         } label: {
             HStack(spacing: Spacing.s3) {
-                AsyncImage(url: cover) { image in
+                CachedAsyncImage(url: cover, keepsOnDisk: false, maxPixelSize: 480) { image in
                     image.resizable().scaledToFill()
                 } placeholder: {
                     ZStack {

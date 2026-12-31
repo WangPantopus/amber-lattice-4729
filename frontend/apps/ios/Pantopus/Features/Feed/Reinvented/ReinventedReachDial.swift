@@ -51,7 +51,7 @@ struct ReinventedReachDial: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { choicesHeight = $0 }
             }
             .readableColumn()
-            .navigationDestination(for: ReinventedCircleRoute.self) { route in destination(route).readableColumn() }
+            .navigationDestination(for: ReinventedCircleRoute.self) { route in destination(route).readableColumn().pushedPage(route) }
             .toolbar(.hidden, for: .navigationBar)
         }
         // On an iPad window, a page-wide card as tall as the choices, and as a list sheet for the circles' pages, which lay

@@ -316,8 +316,10 @@ public final class PulsePostDetailViewModel {
     /// being read (or that read failed).
     private var commentsPending = false
     private var commentsReadFailed = false
-    /// An emoji pick is waiting for the server; taps meanwhile are ignored.
+    /// An emoji pick or toggle action is waiting for the server; duplicate taps meanwhile are ignored.
     @ObservationIgnored private var reactionInFlight = false
+    @ObservationIgnored private var inFlightPostActions: Set<String> = []
+    @ObservationIgnored private var inFlightCommentLikes: Set<String> = []
 
     init(postId: String, currentUserId: String? = nil, client: APIClient = .shared) {
         self.postId = postId
@@ -396,8 +398,14 @@ public final class PulsePostDetailViewModel {
     /// "Keep open 7 more days": the Ask stays up 7 more days, once.
     public func keepAskOpen() async {
         let isConversation = conversation != nil
-        if isConversation, !beginConversationAction("keepOpen") { return }
-        defer { if isConversation { finishConversationAction("keepOpen") } }
+        if isConversation {
+            guard beginConversationAction("keepOpen") else { return }
+        } else {
+            guard inFlightPostActions.insert("keepOpen").inserted else { return }
+        }
+        defer {
+            if isConversation { finishConversationAction("keepOpen") } else { inFlightPostActions.remove("keepOpen") }
+        }
         do {
             _ = try await client.request(PulseEndpoints.keepAskOpen(postId: postId), as: PulseAskActionResponse.self)
             showToast("Kept open for 7 more days.", kind: .success)
@@ -417,8 +425,14 @@ public final class PulsePostDetailViewModel {
     /// the asker still sees it here and can restore it from My posts.
     public func closeAsk() async {
         let isConversation = conversation != nil
-        if isConversation, !beginConversationAction("close") { return }
-        defer { if isConversation { finishConversationAction("close") } }
+        if isConversation {
+            guard beginConversationAction("close") else { return }
+        } else {
+            guard inFlightPostActions.insert("close").inserted else { return }
+        }
+        defer {
+            if isConversation { finishConversationAction("close") } else { inFlightPostActions.remove("close") }
+        }
         do {
             _ = try await client.request(PulseEndpoints.closeAsk(postId: postId), as: PulseAskActionResponse.self)
             showToast("Question closed.", kind: .success)
@@ -474,7 +488,9 @@ public final class PulsePostDetailViewModel {
     /// Tap an Event's Going: the like toggle, optimistic, reconciled with the
     /// server's answer.
     public func tapReaction() async {
-        guard case var .loaded(content) = state, content.reactions.kind == .going else { return }
+        guard !reactionInFlight, case var .loaded(content) = state, content.reactions.kind == .going else { return }
+        reactionInFlight = true
+        defer { reactionInFlight = false }
 
         var optimistic = content.reactions
         let wasOn = optimistic.isOn
@@ -551,6 +567,8 @@ public final class PulsePostDetailViewModel {
     /// Heart toggle on a single comment — optimistic, reconciled with
     /// the server's `{liked, likeCount}`, rolled back on failure.
     public func toggleCommentLike(commentId: String) async {
+        guard inFlightCommentLikes.insert(commentId).inserted else { return }
+        defer { inFlightCommentLikes.remove(commentId) }
         guard case let .loaded(content) = state else { return }
         guard let index = content.comments.firstIndex(where: { $0.id == commentId }) else { return }
         let original = content.comments[index]
@@ -599,8 +617,14 @@ public final class PulsePostDetailViewModel {
     /// Author-only comment delete; re-fetches so counts stay in sync.
     public func deleteComment(commentId: String) async {
         let isConversation = conversation != nil
-        if isConversation, !beginConversationAction("deleteReply") { return }
-        defer { if isConversation { finishConversationAction("deleteReply") } }
+        if isConversation {
+            guard beginConversationAction("deleteReply") else { return }
+        } else {
+            guard inFlightPostActions.insert("deleteComment:\(commentId)").inserted else { return }
+        }
+        defer {
+            if isConversation { finishConversationAction("deleteReply") } else { inFlightPostActions.remove("deleteComment:\(commentId)") }
+        }
         do {
             _ = try await client.request(
                 PostsEndpoints.deleteComment(postId: postId, commentId: commentId),
@@ -624,6 +648,8 @@ public final class PulsePostDetailViewModel {
 
     /// Author-only post delete. Sets `didDeletePost` so the view pops.
     public func deletePost() async {
+        guard inFlightPostActions.insert("deletePost").inserted else { return }
+        defer { inFlightPostActions.remove("deletePost") }
         do {
             _ = try await client.request(
                 PostsEndpoints.deletePost(id: postId),
@@ -644,6 +670,8 @@ public final class PulsePostDetailViewModel {
 
     /// File a report against the post.
     public func reportPost(reason: String) async {
+        guard inFlightPostActions.insert("reportPost").inserted else { return }
+        defer { inFlightPostActions.remove("reportPost") }
         do {
             _ = try await client.request(
                 PostsEndpoints.report(id: postId, reason: reason),
@@ -658,6 +686,8 @@ public final class PulsePostDetailViewModel {
 
     /// File a report against someone else's reply, with the post's reasons.
     public func reportComment(commentId: String, reason: String) async {
+        guard inFlightPostActions.insert("reportComment:\(commentId)").inserted else { return }
+        defer { inFlightPostActions.remove("reportComment:\(commentId)") }
         do {
             _ = try await client.request(
                 PostsEndpoints.reportComment(postId: postId, commentId: commentId, reason: reason),
@@ -674,8 +704,14 @@ public final class PulsePostDetailViewModel {
     /// View (contract §5).
     public func toggleSave() async {
         let isConversation = conversation != nil
-        if isConversation, !beginConversationAction("save") { return }
-        defer { if isConversation { finishConversationAction("save") } }
+        if isConversation {
+            guard beginConversationAction("save") else { return }
+        } else {
+            guard inFlightPostActions.insert("save").inserted else { return }
+        }
+        defer {
+            if isConversation { finishConversationAction("save") } else { inFlightPostActions.remove("save") }
+        }
         let original = isSaved
         isSaved.toggle()
         do {
@@ -703,6 +739,8 @@ public final class PulsePostDetailViewModel {
     /// from the Repost chooser (contract §2); says what it did as the feed
     /// does (contract §1).
     public func toggleRepost() async {
+        guard inFlightPostActions.insert("repost").inserted else { return }
+        defer { inFlightPostActions.remove("repost") }
         let original = isReposted
         isReposted.toggle()
         do {
@@ -1079,11 +1117,24 @@ public final class PulsePostDetailViewModel {
         return ts
     }
 
-    /// An unreadable date counts as now, as the "Just now" header shows it.
-    private func postDate(_ iso: String) -> Date {
+    private static let fractionalISO: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) ?? Date()
+        return formatter
+    }()
+
+    private static let plainISO = ISO8601DateFormatter()
+
+    private static let mediumDateFormatter: DateFormatter = {
+        let display = DateFormatter()
+        display.dateStyle = .medium
+        display.timeStyle = .none
+        return display
+    }()
+
+    /// An unreadable date counts as now, as the "Just now" header shows it.
+    private func postDate(_ iso: String) -> Date {
+        Self.fractionalISO.date(from: iso) ?? Self.plainISO.date(from: iso) ?? Date()
     }
 
     private func relativeTimestamp(_ iso: String) -> String {
@@ -1095,10 +1146,7 @@ public final class PulsePostDetailViewModel {
         case ..<86400: return "\(Int(elapsed / 3600))h ago"
         case ..<604_800: return "\(Int(elapsed / 86400))d ago"
         default:
-            let display = DateFormatter()
-            display.dateStyle = .medium
-            display.timeStyle = .none
-            return display.string(from: date)
+            return Self.mediumDateFormatter.string(from: date)
         }
     }
 

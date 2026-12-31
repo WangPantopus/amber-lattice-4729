@@ -11,6 +11,7 @@
 //
 
 import Foundation
+import UIKit
 
 /// One Moment's files being made ready: its outbox folder, and what's in it once the export is done.
 struct MomentsPreparedPart {
@@ -19,8 +20,17 @@ struct MomentsPreparedPart {
 }
 
 extension MomentsComposerModel {
+    static func exportPhoto(_ photo: UIImage, into folder: URL) async throws -> MomentPreparedMedia {
+        try await Task.detached(priority: .userInitiated) {
+            try MomentsMediaExport.photo(photo, into: folder)
+        }.value
+    }
+
     /// Posts. True when the composer can close.
     func post() async -> Bool {
+        guard !isStartingPost, canPost, draft != nil else { return false }
+        isStartingPost = true
+        defer { isStartingPost = false }
         // A box drawn by hand that isn't blurred in yet is blurred in first, before the photo to send is taken: the
         // sheet's closing starts that blur without waiting for it, and a quick tap on Post sent the photo as it was.
         guard await blurWhatWaits(), canPost, let draft else { return false }

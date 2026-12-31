@@ -101,14 +101,22 @@ enum StudioPostEndpoints {
 }
 
 extension MomentsComposerModel {
-    /// Posts the picture or the words as the kind picked. True when the composer can close.
-    func postStudioKind() async -> Bool {
-        // As for a Moment: a hand-drawn blur box still waiting is blurred in before the photo to send is taken.
-        guard await blurWhatWaits(), let kind = studioPostKind, let draft, !isPosting else { return false }
+    private func prepareStudioKindPost() async -> (StudioPostKind, Draft)? {
+        guard await blurWhatWaits(), let kind = studioPostKind, let draft, !isPosting else { return nil }
         if let blocker = studioKindBlocker {
             error = blocker.message
-            return false
+            return nil
         }
+        return (kind, draft)
+    }
+
+    /// Posts the picture or the words as the kind picked. True when the composer can close.
+    func postStudioKind() async -> Bool {
+        guard !isStartingPost, !isPosting, studioPostKind != nil, draft != nil else { return false }
+        isStartingPost = true
+        defer { isStartingPost = false }
+        // As for a Moment: a hand-drawn blur box still waiting is blurred in before the photo to send is taken.
+        guard let (kind, draft) = await prepareStudioKindPost() else { return false }
         isPosting = true
         defer { (isPosting, isSending) = (false, false) }
         error = nil
@@ -340,16 +348,22 @@ extension MomentsComposerModel {
             .appendingPathComponent("MomentsOutbox", isDirectory: true)
             .appendingPathComponent(part.folderId, isDirectory: true)
             .appendingPathComponent(media.file)
-        return try? Data(contentsOf: file)
+        return await Task.detached(priority: .userInitiated) {
+            try? Data(contentsOf: file)
+        }.value
     }
+
+    private static let wallClockFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:00'Z'"
+        return formatter
+    }()
 
     /// An event's time as today's apps store it: the wall-clock time picked, labelled UTC.
     private static func wallClock(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = .current
-        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:00'Z'"
-        return formatter.string(from: date)
+        wallClockFormatter.timeZone = .current
+        return wallClockFormatter.string(from: date)
     }
 }
 

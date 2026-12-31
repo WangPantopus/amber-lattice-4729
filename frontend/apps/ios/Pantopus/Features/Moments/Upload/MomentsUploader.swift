@@ -53,6 +53,7 @@ final class MomentsUploader {
     /// Postings picked up from the outbox at launch: the system may still be carrying their upload.
     @ObservationIgnored private var pickedUp: Set<String> = []
     private let logger = Logger(label: "app.pantopus.ios.MomentsUploader")
+    private static let ioQueue = DispatchQueue(label: "app.pantopus.ios.moments.uploader.io", qos: .utility)
 
     // MARK: - Posting
 
@@ -138,7 +139,9 @@ final class MomentsUploader {
     /// joined (or its answer taken), not sent twice. A 401 means the token ran out on the way, which
     /// the session can't renew by itself: renewed here, then once more.
     private func upload(id: String, momentId: String, media: MomentPreparedMedia) async throws -> MomentDTO {
+        let throttle = MomentsProgressThrottle()
         let progress: @Sendable (Double) -> Void = { fraction in
+            guard throttle.shouldPublish(fraction) else { return }
             Task { @MainActor [weak self] in
                 self?.update(id) { $0.progress = max($0.progress, fraction) }
                 self?.cardProgress(id)
@@ -158,7 +161,11 @@ final class MomentsUploader {
         guard outcome.status != 0 else { throw MomentsFailure.offline }
         guard outcome.succeeded else { throw MomentsFailure(status: outcome.status, body: outcome.body) }
         update(id) { $0.progress = 1 }
-        if let moment = try? JSONDecoder().decode(MomentEnvelope.self, from: outcome.body).moment { return moment }
+        let bodyData = outcome.body
+        let decoded = await Task.detached(priority: .userInitiated) {
+            try? JSONDecoder().decode(MomentEnvelope.self, from: bodyData).moment
+        }.value
+        if let moment = decoded { return moment }
         // The file is in but its answer didn't come whole (it arrived with the app closed): read the Moment.
         return try await MomentsAPI.send(MomentsEndpoints.moment(id: momentId), as: MomentEnvelope.self).moment
     }
@@ -182,7 +189,10 @@ final class MomentsUploader {
         let boundary = "PantopusBoundary-\(UUID().uuidString)"
         let request = try await MomentsBackgroundUpload.request(momentId: momentId, boundary: boundary, renewing: renewing)
         // The body stays in the folder while the system sends it; it goes with the folder.
-        let body = try MomentsUploadBody.write(media: media, folder: folder, boundary: boundary)
+        let body = try await Task.detached(priority: .userInitiated) {
+            try MomentsUploadBody.write(media: media, folder: folder, boundary: boundary)
+        }.value
+        try Task.checkCancellation()
         // Should the app be swiped away now, iOS stops the transfer and nothing runs to say so: the reminder is set first.
         // A later part waits behind the ones before it: its reminder allows for them.
         MomentsUploadReminder.schedule(id, account: Self.signedInAccount, behind: postings.first { $0.id == id }?.part ?? 0)
@@ -198,11 +208,14 @@ final class MomentsUploader {
             update(id) { $0.phase = .checking }
             for _ in 0..<30 where state == .checking && !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
                 if let reply: MomentEnvelope = try? await MomentsAPI.send(MomentsEndpoints.moment(id: momentId)) {
                     (state, shareAt) = (reply.moment.state, reply.moment.sky.shareAt)
                 }
             }
         }
+        // Discarded or signed out while waiting for the check: do not mark live or announce.
+        guard !Task.isCancelled, postings.contains(where: { $0.id == id }) else { return }
         let hours = postings.first { $0.id == id }?.hours ?? 24
         let quiet = postings.first { $0.id == id }?.quiet ?? false
         if state == .held {
@@ -265,7 +278,7 @@ final class MomentsUploader {
         media.removeValue(forKey: id)
         tasks.removeValue(forKey: id)
         if let folder = try? Self.outboxRoot().appendingPathComponent(id, isDirectory: true) {
-            try? FileManager.default.removeItem(at: folder)
+            Self.ioQueue.async { try? FileManager.default.removeItem(at: folder) }
         }
     }
 
@@ -284,9 +297,11 @@ final class MomentsUploader {
         guard case let .signedIn(user) = AuthManager.shared.state else { return nil }
         return user.id
     }
+}
 
-    // MARK: - After a relaunch
+// MARK: - After a relaunch
 
+extension MomentsUploader {
     /// Uploads the app was closed in the middle of, for the signed-in account, pick up again.
     func resume(account: String?) {
         guard !resumed, let account, let root = try? Self.outboxRoot() else { return }
@@ -301,10 +316,8 @@ final class MomentsUploader {
                 if !unsent.contains(folder.lastPathComponent) { try? FileManager.default.removeItem(at: folder) }
                 continue
             }
-            // Another account's waits for it.
             if saved.account == account { waiting.append(saved) }
         }
-        // A folder listing has no order of its own: a long video's parts come back in theirs.
         waiting.sort { ($0.series ?? $0.id, $0.part ?? 0) < ($1.series ?? $1.id, $1.part ?? 0) }
         for saved in waiting {
             let id = saved.id
@@ -350,10 +363,10 @@ final class MomentsUploader {
             later: posting.later
         )
         guard let data = try? JSONEncoder().encode(manifest) else { return }
-        try? data.write(
-            to: folder.appendingPathComponent("manifest.json"),
-            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
-        )
+        let destination = folder.appendingPathComponent("manifest.json")
+        Self.ioQueue.async {
+            try? data.write(to: destination, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
     }
 
     private func manifest(_ id: String) -> MomentOutboxManifest? {
@@ -365,19 +378,13 @@ final class MomentsUploader {
     /// Sign-out: nothing of the last account's waits.
     func reset() {
         tasks.values.forEach { $0.cancel() }
-        tasks = [:]
-        media = [:]
-        pickedUp = []
+        (tasks, media, pickedUp, postings) = ([:], [:], [], [])
         MomentsBackgroundUpload.shared.cancelAll()
         MomentsUploadReminder.cancelAll()
         PostingLiveActivityController.shared.removeAll()
-        postings = []
-        plainNote = nil
-        liveNote = nil
-        (liveSpot, liveMomentId) = (nil, nil)
-        resumed = false
+        (plainNote, liveNote, liveSpot, liveMomentId, resumed) = (nil, nil, nil, nil, false)
         MomentsUnsent.shared.reset()
-        if let root = try? Self.outboxRoot() { try? FileManager.default.removeItem(at: root) }
+        if let root = try? Self.outboxRoot() { Self.ioQueue.async { try? FileManager.default.removeItem(at: root) } }
     }
 
     private static func outboxRoot() throws -> URL {
@@ -460,7 +467,7 @@ extension MomentsUploader {
     static func discardFolder(_ id: String) {
         MomentsUnsent.shared.forget(id)
         guard let folder = try? outboxRoot().appendingPathComponent(id, isDirectory: true) else { return }
-        try? FileManager.default.removeItem(at: folder)
+        ioQueue.async { try? FileManager.default.removeItem(at: folder) }
     }
 
     /// A text card is live the moment it's made: the map says so and reads its rings again.
@@ -484,17 +491,5 @@ extension MomentsUploader {
         cardEndsClosed(card, answer: MomentsBackgroundUpload.shared.takeFinished(id)?.body, succeeded: true)
         removeFiles(id)
         finished += 1
-    }
-}
-
-/// One stretch of background time, handed back once: when the work ends, or when the system says the time is up.
-@MainActor
-final class MomentsBackgroundHold {
-    var id = UIBackgroundTaskIdentifier.invalid
-
-    func end() {
-        guard id != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(id)
-        id = .invalid
     }
 }

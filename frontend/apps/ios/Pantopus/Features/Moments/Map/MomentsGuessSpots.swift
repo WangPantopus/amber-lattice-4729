@@ -158,7 +158,7 @@ struct MomentsGuessSpotsList: View {
             ZStack {
                 RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.appSurfaceRaised)
                 if let thumb {
-                    AsyncImage(url: thumb) { image in
+                    CachedAsyncImage(url: thumb, keepsOnDisk: false, maxPixelSize: 360) { image in
                         image.resizable().scaledToFill()
                     } placeholder: {
                         Color.clear

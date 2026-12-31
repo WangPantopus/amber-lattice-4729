@@ -172,8 +172,11 @@ final class ReinventedMapAsk {
                 if answer.answer != nil { answers += 1 }
             } catch {
                 guard !Task.isCancelled, let self else { return }
-                self.error = await Self.words(for: error)
+                let message = await Self.words(for: error)
+                guard !Task.isCancelled else { return }
+                self.error = message
             }
+            guard !Task.isCancelled else { return }
             self?.asking = false
         }
     }

@@ -32,7 +32,7 @@ struct MomentPinboardKeptPiece: View {
                         .background(big ? Color.black : Color.clear)
                         .overlay {
                             // Whole on a big screen, as on the board (`MomentPinboard`); on phones it fills its card, as before.
-                            AsyncImage(url: piece.picture) { image in
+                            CachedAsyncImage(url: piece.picture, keepsOnDisk: false, maxPixelSize: 1600) { image in
                                 image.resizable().aspectRatio(contentMode: big ? .fit : .fill)
                             } placeholder: {
                                 Theme.Color.appSurfaceRaised

@@ -342,12 +342,11 @@ struct ReinventedAtlasPicture: View {
                         .padding(large ? Spacing.s6 : Spacing.s2)
                 }
         case .photo, .video:
+            let url = moment.kind == .video ? moment.poster ?? moment.media : moment.media
             Color.clear.overlay {
-                AsyncImage(url: moment.kind == .video ? moment.poster ?? moment.media : moment.media) { image in
+                CachedAsyncImage(url: url, keepsOnDisk: false, maxPixelSize: large ? 1600 : 720) { image in
                     image.resizable().scaledToFill()
-                } placeholder: {
-                    Theme.Color.appSurfaceRaised
-                }
+                } placeholder: { Theme.Color.appSurfaceRaised }
             }
             .clipped()
         }
@@ -396,7 +395,7 @@ struct ReinventedAtlasItem: View {
             details
         }
         .padding(Spacing.s4)
-        .frame(maxWidth: WideLayout.isBigScreen ? .infinity : nil, alignment: .leading)
+        .frame(minWidth: 0, maxWidth: WideLayout.isBigScreen ? .infinity : nil, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if WideLayout.mayBeBigScreen { width = $0 } }
     }
 

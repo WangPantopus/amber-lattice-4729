@@ -113,14 +113,18 @@ final class YourDayModel {
         "Your \(day.formatted(.dateTime.weekday(.wide)))"
     }
 
-    /// The day as the server keeps it: YYYY-MM-DD in the phone's own time zone.
-    static func dateKey(_ date: Date) -> String {
+    private static let dayKeyFormatter: DateFormatter = {
         let format = DateFormatter()
         format.calendar = Calendar(identifier: .gregorian)
         format.locale = Locale(identifier: "en_US_POSIX")
-        format.timeZone = .current
         format.dateFormat = "yyyy-MM-dd"
-        return format.string(from: date)
+        return format
+    }()
+
+    /// The day as the server keeps it: YYYY-MM-DD in the phone's own time zone.
+    static func dateKey(_ date: Date) -> String {
+        dayKeyFormatter.timeZone = .current
+        return dayKeyFormatter.string(from: date)
     }
 
     static var isEvening: Bool {
@@ -191,7 +195,14 @@ final class YourDayModel {
         var apart: [YourDayAside] = []
         var unreadable = 0
         for item in items.prefix(room) {
-            guard let data = await item(), let image = UIImage(data: data) else {
+            guard let data = await item() else {
+                unreadable += 1
+                continue
+            }
+            let thumb = await Task.detached(priority: .userInitiated) {
+                ReinventedTilePictures.downsample(data: data, maxPixelSize: 320)
+            }.value
+            guard let thumb else {
                 unreadable += 1
                 continue
             }
@@ -200,11 +211,11 @@ final class YourDayModel {
                 let why: YourDayAside.Why = tagged == nil ? .noPlace : .otherDay
                 // Picked again: it is on the card already.
                 if (aside + apart).contains(where: { $0.bytes == data.count && $0.why == why }) { continue }
-                guard let file = Self.keep(data) else {
+                guard let file = await Self.keepAsync(data) else {
                     unreadable += 1
                     continue
                 }
-                apart.append(YourDayAside(file: file, why: why, bytes: data.count, thumbnail: Self.thumbnail(image)))
+                apart.append(YourDayAside(file: file, why: why, bytes: data.count, thumbnail: thumb))
                 continue
             }
             let point = CLLocationCoordinate2D(latitude: tagged.latitude, longitude: tagged.longitude)
@@ -213,11 +224,11 @@ final class YourDayModel {
             if known.contains(where: { $0.bytes == data.count && $0.at == at && $0.coordinate.latitude == point.latitude }) {
                 continue
             }
-            guard let file = Self.keep(data) else {
+            guard let file = await Self.keepAsync(data) else {
                 unreadable += 1
                 continue
             }
-            added.append(YourDayPhoto(file: file, at: at, coordinate: point, bytes: data.count, thumbnail: Self.thumbnail(image)))
+            added.append(YourDayPhoto(file: file, at: at, coordinate: point, bytes: data.count, thumbnail: thumb))
         }
         // The account signed out while its photos were being read (the card was emptied then): they are no one else's.
         // Put on the card all the same, the next account to sign in that evening was shown them, with Share.
@@ -403,11 +414,13 @@ final class YourDayModel {
         FileManager.default.temporaryDirectory.appendingPathComponent("your-day", isDirectory: true)
     }
 
-    private static func keep(_ data: Data) -> URL? {
+    private static func keepAsync(_ data: Data) async -> URL? {
         let folder = folder
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = folder.appendingPathComponent(UUID().uuidString)
-        return (try? data.write(to: file, options: .atomic)) == nil ? nil : file
+        return await Task.detached(priority: .utility) {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appendingPathComponent(UUID().uuidString)
+            return (try? data.write(to: file, options: .atomic)) == nil ? nil : file
+        }.value
     }
 
     private static func drop(_ files: [URL]) {

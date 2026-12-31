@@ -67,6 +67,7 @@ final class MomentsUnsent {
     private static let day: TimeInterval = 24 * 60 * 60
     /// Words pin where the person is: another try goes only from about the same spot (as on the website).
     private static let sameSpotMeters: CLLocationDistance = 50
+    private static let ioQueue = DispatchQueue(label: "app.pantopus.ios.moments.unsent.io", qos: .utility)
 
     // MARK: - While Post is out
 
@@ -81,7 +82,10 @@ final class MomentsUnsent {
         guard kept.count == parts.count else { return }
         let unsent = MomentUnsent(id: id, account: user.id, created: Date(), parts: kept, losesSound: losesSound)
         guard let data = try? JSONEncoder().encode(unsent) else { return }
-        try? data.write(to: Self.file(id, in: root), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        let fileURL = Self.file(id, in: root)
+        Self.ioQueue.async {
+            try? data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
         out = id
     }
 
@@ -89,7 +93,12 @@ final class MomentsUnsent {
     func forget(_ id: String) {
         if out == id { out = nil }
         waiting.removeAll { $0.id == id }
-        if let root = try? Self.root() { try? FileManager.default.removeItem(at: Self.file(id, in: root)) }
+        if let root = try? Self.root() {
+            let fileURL = Self.file(id, in: root)
+            Self.ioQueue.async {
+                try? FileManager.default.removeItem(at: fileURL)
+            }
+        }
     }
 
     // MARK: - After a restart
@@ -119,7 +128,11 @@ final class MomentsUnsent {
     /// Sign-out: nothing of the last account's waits.
     func reset() {
         (waiting, sending, problem, out) = ([], nil, nil, nil)
-        if let root = try? Self.root() { try? FileManager.default.removeItem(at: root) }
+        if let root = try? Self.root() {
+            Self.ioQueue.async {
+                try? FileManager.default.removeItem(at: root)
+            }
+        }
     }
 
     /// "Continue sharing": the Moment is made now, and its file goes up as any other's.

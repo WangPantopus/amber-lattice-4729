@@ -350,4 +350,74 @@ extension ReinventedPulseModel {
         if let sky = moment.together.convergence { return "sky-\(sky.id)" }
         return moment.together.pinboard.map { "board-\($0.startId)" }
     }
+
+    /// A list's first page is here: the list, unless it is open and what the map shows takes its place (`partInstead`).
+    func begin(with page: ReinventedListResponse, from point: CLLocationCoordinate2D?, revision: Int, number: Int) async {
+        name(page)
+        let part = await partInstead(of: page, from: point, revision: revision)
+        guard part != .shown, !Task.isCancelled, number == readNumber else { return }
+        endRead(failed: part == .unread)
+        keep(page)
+        place.point = point
+        await arrive(page, revision: revision)
+    }
+
+    /// With the map's box the answer names no place: the pill keeps the town's name.
+    func name(_ page: ReinventedListResponse) {
+        if box == nil || page.placeLabel != nil { placeLabel = page.placeLabel }
+    }
+
+    func showPosts(revision: Int) {
+        let posts: [FeedPostDTO] = items.compactMap {
+            if case let .post(post) = $0.content { return post }
+            return nil
+        }
+        cards.show(posts, readRevision: revision)
+    }
+
+    var hasMore: Bool {
+        cursor != nil
+    }
+
+    /// A first page's read starts: the count dims; if no answer comes within 2 seconds the rows stop being dimmed and
+    /// "Couldn't refresh · Try again" shows (PHASE-6 H). Answers the read's number.
+    func startRead(firstPage: Bool) -> Int {
+        guard firstPage else { return readNumber }
+        place.tried = nil
+        readNumber += 1
+        let number = readNumber
+        counting = true
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard let self, number == readNumber, counting else { return }
+            if !items.isEmpty {
+                stale = false
+                couldNotRefresh = true
+                return
+            }
+            // Nothing on screen and still no answer after 10 seconds (the request itself may try for a minute): said,
+            // with Try again, while the read stays out; its answer still lands if it comes.
+            try? await Task.sleep(for: .seconds(8))
+            guard number == readNumber, counting, items.isEmpty, load == .loading else { return }
+            load = .failed("Couldn't load Pulse. Check your connection and try again.")
+        }
+        return number
+    }
+
+    func endRead(failed: Bool) {
+        counting = false
+        stale = false
+        couldNotRefresh = failed
+    }
+
+    /// The last 20 areas' first pages, newest last.
+    func keep(_ page: ReinventedListResponse) {
+        let key = keepKey
+        kept[key] = page
+        keptOrder.removeAll { $0 == key }
+        keptOrder.append(key)
+        while keptOrder.count > 20 {
+            kept[keptOrder.removeFirst()] = nil
+        }
+    }
 }

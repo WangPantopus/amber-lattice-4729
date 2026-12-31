@@ -1393,18 +1393,7 @@ public struct PulseComposeContent: View {
     private func photoThumbnail(_ photo: PulseComposePhoto) -> some View {
         Button { actions.onRemovePhoto(photo.id) } label: {
             ZStack(alignment: .topTrailing) {
-                if let image = UIImage(data: photo.data) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 64, height: 64)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                } else {
-                    RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                        .fill(Theme.Color.appSurfaceSunken)
-                        .frame(width: 64, height: 64)
-                        .overlay(Text(photo.mimeType == "application/pdf" ? "PDF" : "Video").font(.caption))
-                }
+                PulseComposeAttachmentThumbnail(photo: photo)
                 if photo.liveVideo != nil {
                     Text("LIVE")
                         .font(.system(size: 9, weight: .bold))
@@ -1753,23 +1742,32 @@ public struct PulseComposeContent: View {
 
     /// The Last seen date field's `yyyy-MM-dd` is the day the picker shows, in the phone's
     /// time zone: in UTC, an evening pick in the Americas stored the next day.
-    private static func makeISOFormatter() -> DateFormatter {
+    private static let isoDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .iso8601)
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = .current
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter
-    }
+    }()
+
+    private static let eventDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .iso8601)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return formatter
+    }()
 
     private static func parseISO(_ value: String) -> Date? {
         let trimmed = value.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return nil }
-        return makeISOFormatter().date(from: trimmed)
+        isoDateFormatter.timeZone = .current
+        return isoDateFormatter.date(from: trimmed)
     }
 
     private static func formatISO(_ date: Date) -> String {
-        makeISOFormatter().string(from: date)
+        isoDateFormatter.timeZone = .current
+        return isoDateFormatter.string(from: date)
     }
 
     /// Date+time encoder for the Event picker. Emits a `yyyy-MM-dd HH:mm`
@@ -1778,18 +1776,60 @@ public struct PulseComposeContent: View {
     private static func parseDate(_ value: String) -> Date? {
         let trimmed = value.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return nil }
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .iso8601)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd HH:mm"
-        return formatter.date(from: trimmed)
+        eventDateFormatter.timeZone = .current
+        return eventDateFormatter.date(from: trimmed)
     }
 
     private static func formatDate(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .iso8601)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd HH:mm"
-        return formatter.string(from: date)
+        eventDateFormatter.timeZone = .current
+        return eventDateFormatter.string(from: date)
+    }
+}
+
+/// Decodes and caches a downsampled 64pt attachment thumbnail off the main thread so keystrokes don't re-decode JPEGs.
+private struct PulseComposeAttachmentThumbnail: View {
+    let photo: PulseComposePhoto
+    @State private var image: UIImage?
+
+    private static let cache: NSCache<NSUUID, UIImage> = {
+        let store = NSCache<NSUUID, UIImage>()
+        store.countLimit = 40
+        return store
+    }()
+
+    private var shown: UIImage? {
+        image ?? Self.cache.object(forKey: photo.id as NSUUID)
+    }
+
+    var body: some View {
+        Group {
+            if let shown {
+                Image(uiImage: shown)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 64, height: 64)
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            } else {
+                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                    .fill(Theme.Color.appSurfaceSunken)
+                    .frame(width: 64, height: 64)
+                    .overlay(Text(photo.mimeType == "application/pdf" ? "PDF" : "Video").font(.caption))
+            }
+        }
+        .task(id: photo.id) {
+            if let cached = Self.cache.object(forKey: photo.id as NSUUID) {
+                image = cached
+                return
+            }
+            let mime = photo.mimeType?.lowercased() ?? ""
+            guard !mime.hasPrefix("video/"), mime != "application/pdf" else { return }
+            let data = photo.data
+            let decoded = await Task.detached(priority: .userInitiated) {
+                ReinventedTilePictures.downsample(data: data, maxPixelSize: 192)
+            }.value
+            guard !Task.isCancelled, let decoded else { return }
+            Self.cache.setObject(decoded, forKey: photo.id as NSUUID)
+            image = decoded
+        }
     }
 }

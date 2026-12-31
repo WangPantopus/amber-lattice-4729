@@ -124,4 +124,33 @@ extension MomentsMapViewModel {
         guard let closest = rings.map(distance).min() else { return [] }
         return rings.filter { distance($0) <= closest * 1.5 + 0.002 }
     }
+
+    /// What plays after a tapped face: that person's spots, then the others as after a tapped ring.
+    func watchQueue(from person: MomentsStripPerson) -> [MomentRingDTO] {
+        guard let first = person.rings.first else { return [] }
+        let theirs = Set(person.rings.map(\.id))
+        return person.rings + watchQueue(from: first).filter { !theirs.contains($0.id) }
+    }
+
+    /// What plays after a tapped ring: that ring, then the others shown, new
+    /// before watched, nearest to the tapped one first.
+    func watchQueue(from tapped: MomentRingDTO) -> [MomentRingDTO] {
+        let origin = CLLocationCoordinate2D(latitude: tapped.latitude, longitude: tapped.longitude)
+        let cosLat = cos(origin.latitude * .pi / 180)
+        let cosLatSq = cosLat * cosLat
+        let others = stripRings.filter { $0.id != tapped.id }.sorted { first, second in
+            if first.isNew != second.isNew { return first.isNew }
+            return Self.distSq(from: origin, cosLatSq: cosLatSq, to: first) < Self.distSq(from: origin, cosLatSq: cosLatSq, to: second)
+        }
+        return [tapped] + others
+    }
+
+    /// "8 new near you" counts people with something new, never yourself.
+    nonisolated static func newPeople(in rings: [MomentRingDTO]) -> Int {
+        Set(rings.filter { $0.isNew && !$0.mine }.map(\.author.id)).count
+    }
+
+    nonisolated static func people(in rings: [MomentRingDTO]) -> Int {
+        Set(rings.map(\.author.id)).count
+    }
 }

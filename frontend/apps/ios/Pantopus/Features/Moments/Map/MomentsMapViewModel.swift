@@ -164,6 +164,7 @@ final class MomentsMapViewModel {
     @ObservationIgnored private var viewport: MomentsViewport?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var nameTask: Task<Void, Never>?
+    @ObservationIgnored private var placeTask: Task<Void, Never>?
     @ObservationIgnored private var namedAt: CLLocation?
     @ObservationIgnored private var namedWide = false
     /// Moments watched here since the last read, and people muted or blocked: the map shows them so at once.
@@ -248,12 +249,13 @@ final class MomentsMapViewModel {
         recenterRequest += 1
         looksAround = true
         herePlace = nil
+        placeTask?.cancel()
         guard source == .gps else { return }
         // What this spot reads as, for the empty card ("Share what's happening at Esther Short Park.").
-        Task { [weak self] in
+        placeTask = Task { [weak self] in
             let endpoint = MomentsEndpoints.placePreview(latitude: coordinate.latitude, longitude: coordinate.longitude)
             let preview: MomentPlacePreviewDTO? = try? await MomentsAPI.send(endpoint)
-            guard let self, center == coordinate else { return }
+            guard !Task.isCancelled, let self, center == coordinate else { return }
             herePlace = preview?.placeLabel
         }
     }
@@ -359,20 +361,24 @@ final class MomentsMapViewModel {
     /// The strip: the spot zoomed into (M2), or every ring in view; you first, then new ones, then nearest.
     var stripRings: [MomentRingDTO] {
         let shown = focus.map { focus in currentRings.filter { focus.ringIds.contains($0.id) } } ?? visibleRings
-        let origin = distanceOrigin
+        let origin = distanceOriginCoord
+        let cosLat = cos(origin.latitude * .pi / 180)
+        let cosLatSq = cosLat * cosLat
         return shown.sorted { first, second in
             if first.mine != second.mine { return first.mine }
             // Connections' Moments with no location first: the strip is the only place they show.
             if first.noLocation != second.noLocation { return first.noLocation }
             if first.isNew != second.isNew { return first.isNew }
-            return origin.distance(from: first.location) < origin.distance(from: second.location)
+            return Self.distSq(from: origin, cosLatSq: cosLatSq, to: first) < Self.distSq(from: origin, cosLatSq: cosLatSq, to: second)
         }
     }
 
     /// The strip's faces: one per person, in the strip's order. Someone with Moments at several spots is one
     /// face, and their spots play one after another, nearest first.
     var stripPeople: [MomentsStripPerson] {
-        let origin = distanceOrigin
+        let origin = distanceOriginCoord
+        let cosLat = cos(origin.latitude * .pi / 180)
+        let cosLatSq = cosLat * cosLat
         var order: [String] = []
         var spots: [String: [MomentRingDTO]] = [:]
         for ring in stripRings {
@@ -383,45 +389,24 @@ final class MomentsMapViewModel {
             // Their Moments with no location first (the strip is the only place they show), then the nearest spot.
             let rings = (spots[author] ?? []).sorted { first, second in
                 if first.noLocation != second.noLocation { return first.noLocation }
-                return origin.distance(from: first.location) < origin.distance(from: second.location)
+                return Self.distSq(from: origin, cosLatSq: cosLatSq, to: first) < Self.distSq(from: origin, cosLatSq: cosLatSq, to: second)
             }
             return MomentsStripPerson(rings: rings)
         }
     }
 
-    /// What plays after a tapped face: that person's spots, then the others as after a tapped ring.
-    func watchQueue(from person: MomentsStripPerson) -> [MomentRingDTO] {
-        guard let first = person.rings.first else { return [] }
-        let theirs = Set(person.rings.map(\.id))
-        return person.rings + watchQueue(from: first).filter { !theirs.contains($0.id) }
-    }
-
-    /// What plays after a tapped ring: that ring, then the others shown, new
-    /// before watched, nearest to the tapped one first.
-    func watchQueue(from tapped: MomentRingDTO) -> [MomentRingDTO] {
-        let origin = tapped.location
-        let others = stripRings.filter { $0.id != tapped.id }.sorted { first, second in
-            if first.isNew != second.isNew { return first.isNew }
-            return origin.distance(from: first.location) < origin.distance(from: second.location)
-        }
-        return [tapped] + others
-    }
-
-    /// "8 new near you" counts people with something new, never yourself.
-    nonisolated static func newPeople(in rings: [MomentRingDTO]) -> Int {
-        Set(rings.filter { $0.isNew && !$0.mine }.map(\.author.id)).count
-    }
-
-    nonisolated static func people(in rings: [MomentRingDTO]) -> Int {
-        Set(rings.map(\.author.id)).count
-    }
-
     /// "Nearest first" from you when the map shows where you are, else from the map's middle.
-    private var distanceOrigin: CLLocation {
-        if let center, centerSource == .gps { return CLLocation(latitude: center.latitude, longitude: center.longitude) }
-        if let region = lastRegion { return CLLocation(latitude: region.center.latitude, longitude: region.center.longitude) }
-        if let center { return CLLocation(latitude: center.latitude, longitude: center.longitude) }
-        return CLLocation(latitude: 0, longitude: 0)
+    private var distanceOriginCoord: CLLocationCoordinate2D {
+        if let center, centerSource == .gps { return CLLocationCoordinate2D(latitude: center.latitude, longitude: center.longitude) }
+        if let region = lastRegion { return region.center }
+        if let center { return CLLocationCoordinate2D(latitude: center.latitude, longitude: center.longitude) }
+        return CLLocationCoordinate2D(latitude: 0, longitude: 0)
+    }
+
+    static func distSq(from origin: CLLocationCoordinate2D, cosLatSq: Double, to ring: MomentRingDTO) -> Double {
+        let dLat = ring.latitude - origin.latitude
+        let dLng = ring.longitude - origin.longitude
+        return dLat * dLat + dLng * dLng * cosLatSq
     }
 
     /// Nothing in view: board M3.

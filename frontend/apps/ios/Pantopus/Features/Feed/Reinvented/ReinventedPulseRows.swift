@@ -59,7 +59,7 @@ extension ReinventedPulseModel {
 
     /// A post's travel (CONTRACT 8f): who passed it on or carried it here, an Eyes-on Ask's window.
     func travel(of postId: String) -> ReinventedTravelDTO? {
-        items.first { $0.id == postId }?.travel
+        itemsById[postId]?.travel
     }
 
     /// The Moment's author is the person watching.
@@ -295,7 +295,7 @@ enum ReinventedPulseLine: Identifiable {
 extension ReinventedPulseModel {
     /// The post whose first photo carries a stamp, playable items or dots, for its grid and viewer; nil for others.
     func cover(of postId: String) -> PostMediaCover? {
-        guard let item = items.first(where: { $0.id == postId }), item.placed, case let .post(post) = item.content else { return nil }
+        guard let item = itemsById[postId], item.placed, case let .post(post) = item.content else { return nil }
         return PostMediaCover(postId: post.id, authorId: post.userId ?? "", placed: true)
     }
 }
