@@ -46,14 +46,15 @@ async function outcomesOf(listings, userId) {
   const ids = listings.map((l) => l.id);
   const [deals, trades] = await Promise.all([
     readByIds(ids, (some) => supabaseAdmin.from('ListingOffer').select('listing_id, amount').in('listing_id', some).eq('status', 'completed')),
-    ids.length ? readAllRows((a, b) => supabaseAdmin.from('ListingTrade').select('id, target_listing_id, offered_listing_ids', { count: 'exact' }).eq('status', 'completed')
+    ids.length ? readAllRows((a, b) => supabaseAdmin.from('ListingTrade').select('id, target_listing_id, offered_listing_ids, completed_at', { count: 'exact' }).eq('status', 'completed')
       .or(`target_user_id.eq.${userId},proposer_id.eq.${userId}`).order('id').range(a, b)) : [],
   ]);
   const agreed = new Map(deals.map((d) => [d.listing_id, cents(d.amount)]));
-  const traded = new Set(trades.flatMap((t) => [t.target_listing_id, ...(t.offered_listing_ids || [])]));
+  // One that was put back on sale after its trade, and sold since, went in that later sale.
+  const traded = (l) => trades.some((t) => [t.target_listing_id, ...(t.offered_listing_ids || [])].includes(l.id) && !(Date.parse(l.sold_at) - Date.parse(t.completed_at) > 30000));
   return new Map(listings.map((l) => {
     if (l.is_wanted) return [l.id, { how: 'found', cents: agreed.get(l.id) || 0 }];
-    if (l.status === 'traded' || traded.has(l.id)) return [l.id, { how: 'traded', cents: 0 }];
+    if (l.status === 'traded' || traded(l)) return [l.id, { how: 'traded', cents: 0 }];
     if (l.is_free) return [l.id, { how: 'given', cents: 0 }];
     if (agreed.get(l.id) > 0) return [l.id, { how: 'sold', cents: agreed.get(l.id) }];
     return [l.id, priced(l) ? { how: 'asking', cents: cents(l.price) } : { how: 'gone', cents: 0 }];
