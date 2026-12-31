@@ -297,9 +297,10 @@ private fun Done(
         EndedAlone(trade, actions, page)
         return
     }
+    val day = tradeDay(trade.completedAt)
     TradeBox(
-        title = "This trade is done",
-        line = "You both said so · ${tradeDay(trade.completedAt)}",
+        title = if (trade.reviewedByMe) "You traded this with ${trade.first}" else "This trade is done",
+        line = if (trade.reviewedByMe) day else "You both said so · $day",
         icon = PantopusIcon.CheckCheck,
         tone = TradeTone.Good,
     ) {
