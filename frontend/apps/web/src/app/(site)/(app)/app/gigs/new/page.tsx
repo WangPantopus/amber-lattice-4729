@@ -682,10 +682,13 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
         setFieldErrors(nextFieldErrors);
         setError('Please fix the highlighted fields.');
         setSheet(null);
+      } else if (isEditMode && (errData?.statusCode === 404 || errData?.statusCode === 405)) {
+        setError('Editing is unavailable right now. Your changes are still here. Try saving again later.');
       } else {
         setError(err instanceof Error ? err.message : isEditMode ? 'Failed to update task' : 'Failed to post task');
       }
-      if (!isEditMode) console.error('Failed to create gig:', err);
+      if (isEditMode) window.scrollTo({ top: 0 });
+      else console.error('Failed to create gig:', err);
     } finally {
       editPending.current = false;
       setSubmitting(false);
