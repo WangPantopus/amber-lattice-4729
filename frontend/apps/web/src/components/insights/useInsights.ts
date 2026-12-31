@@ -37,7 +37,7 @@ function addressOf(action: Action): string | null {
     case 'edit_listing': return `/app/marketplace/${id}/edit`;
     case 'new_listing': return '/app/marketplace?create=true';
     case 'see_offers': return action.about === 'task' ? `/app/gigs/${id}` : `/app/listing-offers?listingId=${id}`;
-    case 'edit_task': return `/app/gigs/${id}/edit`;
+    case 'edit_task': return id ? `/app/gigs/new?editGigId=${id}&quiet=1` : null;
     case 'new_task': return '/app/gigs-v2/new';
     case 'find_tasks': return `/app/gigs${action.category ? `?category=${encodeURIComponent(action.category)}` : ''}`;
     default: return null;
