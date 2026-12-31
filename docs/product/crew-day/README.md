@@ -124,6 +124,12 @@ There is no switch: once merged and released it is available, and it does nothin
     home. Both ends go past the prices to the next $20, it is the same for about seven miles around, and it stands for a week.
     Whoever is on such a crew's team reads "Prices pending", like everybody where there are too few; no page says why. It is never
     called anonymous: with three crews each end is near a price that is public on its day (`backend/services/crewDay/prices.js`).
+24. **A credit is money that is there, and never a permission to charge.** A home's credit is promised only once its money is set aside
+    (`backend/services/crewDay/funds.js`), one for a visit whoever pays. The card is held and charged for the full price, the crew's share
+    stays as agreed, and the credit goes back to that card after the paid visit. What was promised is kept, also when whoever pays takes the
+    money back. Whoever pays is named, gets no address, and moves nobody up in a list.
+25. **A crew's plan sells no access.** Its months, statements and credits stand in `backend/services/crewDay/seasonPlan.js`; who bills it is the
+    business's one subscription, not Crew Day. It recommends keeping or pausing the plan only from finished months and settled days.
 
 ## What every app must do
 

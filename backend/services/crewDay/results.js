@@ -160,6 +160,16 @@ async function list(businessId, userId, before = null) {
   return { days, next_before: more ? `${whole[whole.length - 1].service_date}_${whole[whole.length - 1].id}` : null, empty_text: days.length || more ? null : 'Your finished Crew Days show up here.', text: 'Estimates turn into real amounts when payments settle.' };
 }
 
+/** For the season plan (./seasonPlan.js), which asks first who may read it: results of a stretch, and how many days are planned in the next thirty. */
+async function between(businessId, from, to) {
+  const ahead = DateTime.fromISO(to).plus({ days: 30 }).toISODate();
+  const [found, planned] = await Promise.all([
+    supabaseAdmin.from('CrewDay').select('*, work:CrewDayBooking!inner(id)').not('work.done_at', 'is', null).eq('kind', 'offer').eq('business_user_id', businessId).in('status', ['open', 'in_progress', 'done']).gte('service_date', from).lte('service_date', to).order('service_date', { ascending: false }).order('id').limit(SEASON_DAYS),
+    supabaseAdmin.from('CrewDay').select('id', { count: 'exact', head: true }).eq('kind', 'offer').eq('business_user_id', businessId).in('status', ['draft', 'awaiting_crew', 'pending_review', 'open']).gte('service_date', to).lte('service_date', ahead)]);
+  if (found.error || planned.error) throw store.unavailable('results_between', found.error || planned.error);
+  return { days: await resultsOf(found.data.map(({ work: _work, ...day }) => day)), planned: planned.count || 0 };
+}
+
 /** One day's, whether it is over or not. */
 async function ofDay(dayId, userId) {
   const day = await open(dayId, userId);
@@ -197,4 +207,4 @@ async function seasons(businessId, userId) {
   return { seasons: list, text: found.length > SEASON_DAYS ? `The last ${SEASON_DAYS} days, once their money settled.` : 'Days of the last two years, once their money settled.', empty_text: list.length ? null : 'Your seasons show up here once a finished day has settled.' };
 }
 
-module.exports = { costsOf, setCosts, resultOf, list, ofDay, seasons, recordsOf };
+module.exports = { costsOf, setCosts, resultOf, list, between, ofDay, seasons, recordsOf };
