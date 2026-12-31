@@ -458,7 +458,9 @@ function crewDay(day, rows, { onRoute = false } = {}) {
     return state('moving', 'Moving', 'warn', `Waiting on ${count(waiting, 'home')}`, 'The original visit is off for them until they pick a date.');
   }
   // The title names the homes a crew can count on, as its button does (./sure.js); one whose card was refused is said beside them.
-  const { homes: sure, fixing_text: fixing } = require('./sure').sureHomes(day, rows);
+  // A home that already moved to another date is no question for this day's title.
+  const { fixing: refused, fixing_text: fixing } = require('./sure').sureHomes(day, rows.filter((b) => b.service_date === day.service_date));
+  const sure = Math.max(0, committed - refused);
   const beside = fixing ? `${fixing} ` : '';
   if (!day.confirmed_at) {
     const more = Math.max(0, day.min_homes - committed);
