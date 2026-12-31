@@ -174,8 +174,10 @@ struct CatalogSizeCountsSection: View {
 
     private func caption(_ text: String) -> some View {
         Text(text)
-            .pantopusTextStyle(.caption)
+            // Scales with the text size, as the fields under it do.
+            .scaledFont(12)
             .foregroundStyle(Theme.Color.appTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
