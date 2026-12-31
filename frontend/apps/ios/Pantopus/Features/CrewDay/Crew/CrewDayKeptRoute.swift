@@ -209,7 +209,7 @@ struct CrewDayKeptRoute: Codable, Hashable {
                 dayId: day.id,
                 place: "Stop \(index + 1), \(home.label)",
                 details: home.details,
-                asked: day.offer.included,
+                asked: CrewDayWork.lines(day.offer.included, with: home),
                 label: home.label,
                 isStarted: home.isStarted,
                 mayStop: home.offers("stop"),

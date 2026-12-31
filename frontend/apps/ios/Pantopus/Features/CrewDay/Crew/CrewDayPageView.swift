@@ -315,6 +315,9 @@ struct CrewDayPageView: View {
             if day.canEdit, !day.can.open, let tax = day.form.taxText { CrewDayWords(text: tax, isQuiet: true) }
             if let note = day.addressNoteText { CrewDayQuietLine(icon: .info, text: note) }
         }
+        .task(id: day.assignedUserIds) {
+            if day.canEdit, !day.assignedUserIds.isEmpty { await model.readTeam(quietly: true) }
+        }
     }
 
     private func factRows(_ day: CrewDayDetailDTO) -> [CrewDayRows.Row] {
@@ -333,6 +336,9 @@ struct CrewDayPageView: View {
         rows.append(.init(label: "Booking closes", value: day.offer.bookingClosesText))
         if let rain = day.offer.rainDate {
             rows.append(.init(label: "Rain date", value: "\(rain.dateText), \(rain.windowText)", under: day.rainCheck?.text))
+        }
+        if day.canEdit, day.status != "cancelled", let names = model.workers(of: day) {
+            rows.append(.init(label: "Who works it", value: names))
         }
         rows.append(.init(label: "Found by", value: day.discoverable ? "Link and people nearby" : "Link only"))
         rows.append(.init(label: "Invitation opened", value: CrewDayCount.times(day.invitationsOpened)))

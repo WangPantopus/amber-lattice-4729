@@ -156,7 +156,15 @@ final class CrewDayPageModel {
         await atStop(key, tap.endpoint(home: id), home: id)
     }
 
-    func readTeam() async {
+    /// The people picked for this route by name, or that nobody is. Nil until the team has been read.
+    func workers(of day: CrewDayDetailDTO) -> String? {
+        if day.assignedUserIds.isEmpty { return "Nobody picked" }
+        let names = (team ?? []).filter { day.assignedUserIds.contains($0.id) }.map(\.name)
+        return names.isEmpty ? nil : names.joined(separator: ", ")
+    }
+
+    /// `quietly` for the line on the page itself: a failed read is said when the sheet asks for it.
+    func readTeam(quietly: Bool = false) async {
         guard team == nil else { return }
         do {
             let read: BusinessTeamMembersResponse = try await APIClient.shared
@@ -167,6 +175,7 @@ final class CrewDayPageModel {
         } catch is CancellationError {
             return
         } catch {
+            if quietly { return }
             problemAt = nil
             problem = "We couldn't read your team. Check your connection, close this and open it again."
         }
