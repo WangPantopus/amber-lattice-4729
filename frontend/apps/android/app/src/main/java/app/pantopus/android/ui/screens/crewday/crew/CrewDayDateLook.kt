@@ -15,6 +15,8 @@ data class CrewDayAsked(
     val date: String,
     val start: String,
     val end: String,
+    /** The team and its things the answer is for. */
+    val team: String = "",
 )
 
 /** What the server said about them. It is shown only while the form still says them. */

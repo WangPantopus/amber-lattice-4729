@@ -85,7 +85,8 @@ open class CrewDayCrewRepository
         open suspend fun jobs(
             businessId: String,
             date: String,
-        ): NetworkResult<List<CrewDayJobDto>> = crewDayCall { api.jobs(businessId, date).jobs }
+            team: Map<String, String> = emptyMap(),
+        ): NetworkResult<List<CrewDayJobDto>> = crewDayCall { api.jobs(businessId, date, team = team).jobs }
 
         /** What the pilot says about [date], for a day of its own or the rain date of the one on [rainFor]; null: nothing. */
         open suspend fun pilotDay(
@@ -102,7 +103,8 @@ open class CrewDayCrewRepository
             dayId: String?,
             start: String,
             end: String,
-        ): NetworkResult<CrewDayJobsResponse> = crewDayCall { api.jobs(businessId, date, dayId, start = start, end = end) }
+            team: Map<String, String> = emptyMap(),
+        ): NetworkResult<CrewDayJobsResponse> = crewDayCall { api.jobs(businessId, date, dayId, start = start, end = end, team = team) }
 
         /** A new day from [form]; [open]: opened for booking now, else kept as a draft. */
         open suspend fun create(
@@ -149,9 +151,11 @@ open class CrewDayCrewRepository
         open suspend fun confirmOffer(
             offerId: String,
             discoverable: Boolean,
+            teamId: String? = null,
         ): NetworkResult<String> =
             crewDayCall {
-                requireNotNull(api.confirmOffer(offerId, CrewDayConfirmOfferBody(discoverable)).crewDay) { "no day in the answer" }.id
+                val body = CrewDayConfirmOfferBody(discoverable, teamId)
+                requireNotNull(api.confirmOffer(offerId, body).crewDay) { "no day in the answer" }.id
             }
 
         open suspend fun declineOffer(
@@ -223,7 +227,7 @@ open class CrewDayCrewRepository
             dayId: String,
             form: CrewDayForm,
             fields: List<String>?,
-        ): NetworkResult<CrewDayStep> = stepOf { api.edit(dayId, form.json(fields).body()) }
+        ): NetworkResult<CrewDayStep> = stepOf { api.edit(dayId, form.json(fields).also(form::teamInto).body()) }
 
         open suspend fun setTeam(
             dayId: String,
