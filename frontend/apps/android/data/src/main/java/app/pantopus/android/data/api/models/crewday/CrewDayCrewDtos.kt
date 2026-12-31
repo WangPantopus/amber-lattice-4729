@@ -397,6 +397,8 @@ data class CrewDayHomeDto(
     /** By when the report is due, or that it is late and can still be sent; null: no limit is known. */
     @Json(name = "report_by_text") val reportByText: String? = null,
     @Json(name = "report_late") val reportLate: Boolean = false,
+    /** Midnight after the visit's day, where a report is still awaited. */
+    @Json(name = "report_by_at") val reportByAt: String? = null,
     /** Extra work the household approved, in that order; null from an older server. */
     val extras: List<CrewDayApprovedExtraDto>? = null,
     /** The work stopped here before it was finished; null otherwise. */

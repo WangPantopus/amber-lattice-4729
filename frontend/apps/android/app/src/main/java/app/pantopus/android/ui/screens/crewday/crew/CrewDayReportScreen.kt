@@ -176,8 +176,10 @@ private fun Writing(
             if (report.agreed.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                     CrewDayHeading("What was done?", style = smallBold)
-                    report.agreed.forEach { line ->
-                        CrewDayChoice(line in report.ticked, { viewModel.tick(line) }, line, multiple = true)
+                    val words by viewModel.words.collectAsStateWithLifecycle()
+                    report.agreed.forEachIndexed { at, line ->
+                        val shown = words.takeIf { it.size == report.agreed.size }?.get(at) ?: line
+                        CrewDayChoice(line in report.ticked, { viewModel.tick(line) }, shown, multiple = true)
                     }
                 }
             }

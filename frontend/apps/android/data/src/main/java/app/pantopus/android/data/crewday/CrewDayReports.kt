@@ -361,7 +361,7 @@ class CrewDayReports
             load()
             val me = account() ?: return
             _sent.update { it - home.id }
-            val until = home.onDay?.until ?: ahead.kept.value.firstOrNull { it.homeId == home.id }?.onDay?.until
+            val until = home.onDay?.until ?: home.reportByAt ?: ahead.kept.value.firstOrNull { it.homeId == home.id }?.onDay?.until
             all.update { reports ->
                 if (reports[home.id]?.accountId == me) return@update reports
                 val report =
@@ -691,6 +691,9 @@ class CrewDayReports
         /** Writes the report as it is now, if the disk has it differently. */
         private suspend fun keep(homeId: String): Boolean =
             disk.withLock {
+                // Every write is trimmed: a page left open must not put back what went at midnight.
+                val now = Instant.now()
+                all.update { reports -> reports[homeId]?.let { reports + (homeId to it.asOf(now)) } ?: reports }
                 val report = all.value[homeId]
                 if (report != null && report.accountId != account()) {
                     // Begun as its person was signing out: it goes, unwritten.
