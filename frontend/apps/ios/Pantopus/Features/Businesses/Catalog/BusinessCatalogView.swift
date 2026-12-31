@@ -288,7 +288,7 @@ public struct BusinessCatalogView: View {
         return ScrollView {
             LazyVStack(spacing: Spacing.s2) {
                 if !isArchive { importCard }
-                if !isArchive { oldCounts(onChange: rights.edits ? { open(.edit($0), beside: beside) } : nil) }
+                if !isArchive { oldCounts(onChange: openForCounts(beside: beside)) }
                 BusinessCatalogFilterBar(
                     filter: $filter,
                     itemCount: isArchive ? archivedRows.count : content.items.count,
@@ -405,6 +405,12 @@ private extension BusinessCatalogView {
 // MARK: - The editor
 
 private extension BusinessCatalogView {
+    /// Where the old counts open an item whose sizes are counted one by one; nil for someone who may not change items.
+    func openForCounts(beside: Bool) -> (@MainActor (BusinessCatalogItemRow) -> Void)? {
+        guard rights.edits else { return nil }
+        return { open(.edit($0), beside: beside) }
+    }
+
     /// An item's tap and Add item: beside the list where both fit, else in a sheet.
     func open(_ target: BusinessCatalogEditorTarget, beside: Bool) {
         if beside {
