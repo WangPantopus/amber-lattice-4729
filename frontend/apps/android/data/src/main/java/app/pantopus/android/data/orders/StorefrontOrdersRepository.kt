@@ -342,7 +342,8 @@ open class StorefrontOrdersRepository
             val result =
                 safeApiCall {
                     val json = JSONObject()
-                    changes.forEach { (key, value) -> json.put(key, value ?: JSONObject.NULL) }
+                    // Wrapped: put() alone writes a map within it as text.
+                    changes.forEach { (key, value) -> json.put(key, JSONObject.wrap(value) ?: JSONObject.NULL) }
                     api.updateSettings(businessId, json.toString().toRequestBody(JSON)).commerceSettings
                 }
             (result as? NetworkResult.Success)?.let { _savedSettings.tryEmit(businessId to it.data) }
