@@ -92,8 +92,9 @@ class CrewDayRequestViewModel
             body: CrewDayWorksBody,
         ) {
             if (busy.value != null) return
-            saidWhich = state.value.loaded?.request?.offers?.firstOrNull { it.id == offerId }
-                ?.let { "${it.crew?.name ?: "This crew"}, ${it.dateText}" }
+            saidWhich =
+                state.value.loaded?.request?.offers?.firstOrNull { it.id == offerId }
+                    ?.let { "${it.crew?.name ?: "This crew"}, ${it.dateText}" }
             _saidTo.value = offerId
             val done =
                 when {

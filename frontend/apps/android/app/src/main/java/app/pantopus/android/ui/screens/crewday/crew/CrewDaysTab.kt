@@ -195,10 +195,7 @@ fun CrewDaysTab(
                             busy,
                             onOffer = { actions.onOffer(businessId, request.id) }.takeIf { list.mayOffer(request) },
                             onCalendar = { actions.onCalendar(businessId, it) },
-                            // Where homes answer for themselves every yes goes with it, so it asks first.
-                            onWithdraw = { id ->
-                                if (request.myOffer?.waitsForHomes == true) takingBack = id else viewModel.withdrawOffer(id)
-                            },
+                            onWithdraw = { id -> withdraw(request, id, { takingBack = it }, viewModel::withdrawOffer) },
                         )
                     },
                     onSetUp = { actions.onCreate(businessId, request.id, false) }.takeIf { list.maySetUp(request) },
@@ -225,11 +222,7 @@ fun CrewDaysTab(
             if (empty && !list.canEdit) CrewDayQuiet("No Crew Days yet.")
         }
     }
-    takingBack?.let { offerId ->
-        WithdrawSheet(busy == CrewDaysTabViewModel.WITHDRAW + offerId, problem, { takingBack = null }) {
-            viewModel.withdrawOffer(offerId)
-        }
-    }
+    TakeBack(takingBack, busy, problem, { takingBack = null }, viewModel::withdrawOffer)
     declining?.let { requestId ->
         CrewPane {
             var note by rememberSaveable { mutableStateOf("") }
@@ -484,3 +477,24 @@ private fun DayRow(
         }
     }
 }
+
+/** The question before an offer is taken back that homes have answered. */
+@Composable
+private fun TakeBack(
+    offerId: String?,
+    busy: String?,
+    problem: String?,
+    onClose: () -> Unit,
+    onTake: (String) -> Unit,
+) {
+    offerId ?: return
+    WithdrawSheet(busy == CrewDaysTabViewModel.WITHDRAW + offerId, problem, onClose) { onTake(offerId) }
+}
+
+/** Where homes answer for themselves every yes goes with the offer, so taking it back asks first. */
+private fun withdraw(
+    request: CrewDayRequestDto,
+    offerId: String,
+    ask: (String) -> Unit,
+    now: (String) -> Unit,
+) = if (request.myOffer?.waitsForHomes == true) ask(offerId) else now(offerId)
