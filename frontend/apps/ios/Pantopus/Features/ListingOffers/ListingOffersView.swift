@@ -14,7 +14,6 @@ import SwiftUI
 
 public struct ListingOffersView: View {
     @State private var viewModel: ListingOffersViewModel
-    @Environment(\.openBeside) private var openBeside
     @Environment(\.dismiss) private var dismiss
 
     /// The offer a link named (`deal_items`).
@@ -65,38 +64,40 @@ public struct ListingOffersView: View {
     private var list: some View {
         @Bindable var bindable = viewModel
         @Bindable var trades = trades
-        return listWithBeside
-            .rowDialogs { row in AnyView(declineQuestion(ofOffer: row.id)) }
-            .accessibilityIdentifier("listing-offers")
-            .sheet(item: $bindable.counterTarget) { target in
-                CounterOfferSheet(
-                    target: target,
-                    onCancel: { viewModel.cancelCounter() },
-                    onConfirm: { amount, message in
-                        Task { await viewModel.confirmCounter(amount: amount, message: message, target: target) }
-                    }
-                )
-                .presentationDetentsFittingContentOnIPad([.medium])
-            }
-            .overlay(alignment: .bottom) { errorToast }
-            .task {
-                trades.onSaid = { words, isError in if isError { viewModel.actionError = words } }
-                trades.onChanged = { await viewModel.refresh() }
-                viewModel.onRefreshed = { await trades.read() }
-                viewModel.onLook = { trades.looking = TradeLook(id: $0) }
-                await trades.read()
-            }
-            .onChange(of: trades.rows.map(\.id), initial: true) { _, ids in viewModel.tradeIds = ids }
-            .navigationDestination(item: $trades.looking) { look in
-                TradeWholeView(model: trades, tradeId: look.id) { trades.looking = nil }
-                    .readableColumn()
-                    .pushedPage(look)
-            }
+        return ReadsOpenBeside { openBeside in
+            offers(beside: openBeside)
+                .rowDialogs { row in AnyView(declineQuestion(ofOffer: row.id)) }
+        }
+        .accessibilityIdentifier("listing-offers")
+        .sheet(item: $bindable.counterTarget) { target in
+            CounterOfferSheet(
+                target: target,
+                onCancel: { viewModel.cancelCounter() },
+                onConfirm: { amount, message in
+                    Task { await viewModel.confirmCounter(amount: amount, message: message, target: target) }
+                }
+            )
+            .presentationDetentsFittingContentOnIPad([.medium])
+        }
+        .overlay(alignment: .bottom) { errorToast }
+        .task {
+            trades.onSaid = { words, isError in if isError { viewModel.actionError = words } }
+            trades.onChanged = { await viewModel.refresh() }
+            viewModel.onRefreshed = { await trades.read() }
+            viewModel.onLook = { trades.looking = TradeLook(id: $0) }
+            await trades.read()
+        }
+        .onChange(of: trades.rows.map(\.id), initial: true) { _, ids in viewModel.tradeIds = ids }
+        .navigationDestination(item: $trades.looking) { look in
+            TradeWholeView(model: trades, tradeId: look.id) { trades.looking = nil }
+                .readableColumn()
+                .pushedPage(look)
+        }
     }
 
     /// The rows, with what opens beside them on a big screen: an offer's buyer where the tab has that page, and a
     /// trade itself.
-    private var listWithBeside: ListOfRowsView<ListingOffersViewModel, EmptyView> {
+    private func offers(beside openBeside: OpenBeside?) -> ListOfRowsView<ListingOffersViewModel, EmptyView> {
         let list = ListOfRowsView(dataSource: viewModel)
             .rowContent { row in
                 guard let id = ListingOffersViewModel.tradeId(ofRow: row.id) else { return nil }
