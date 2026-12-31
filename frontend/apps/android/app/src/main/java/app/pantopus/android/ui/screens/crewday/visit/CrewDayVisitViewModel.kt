@@ -152,15 +152,20 @@ class CrewDayVisitViewModel
             // The app was closed while the bank's page was open: ask what Stripe says before anything else.
             val fromBank = kept.get<Boolean>(AT_BANK) == true && _cardAsk.value == null
             if (fromBank) kept[AT_BANK] = false
-            if (fromBank && note == null) return repository.checkCard(id)
-            if (fromBank && note?.kind == CrewDayPayTap.Check.name) {
-                val now = (repository.visit(id) as? NetworkResult.Success)?.data ?: return null
-                // Another card has been given since: that yes isn't for it, and its number is closed.
-                val number = note.tryId.takeIf { !now.asksFor(note) } ?: return sending(note) { repository.checkCard(id, note.tryId) }
-                return repository.settleTry(id, number)
+            return when {
+                note == null -> if (fromBank) repository.checkCard(id) else null
+                fromBank && note.kind == CrewDayPayTap.Check.name -> wordOfBank(note)
+                // Over, but something else was still open: what may be tapped now and the visit come in one answer.
+                note.known -> note.tryId?.let { repository.settleTry(id, it) }
+                else -> null
             }
-            // Over, but something else was still open: what may be tapped now and the visit come in one answer.
-            return note?.takeIf { it.known }?.tryId?.let { repository.settleTry(id, it) }
+        }
+
+        /** After a restart. Another card may have been given since: that yes isn't for it, and its number is closed. */
+        private suspend fun wordOfBank(note: CrewDayPayNote): NetworkResult<CrewDayVisitResponse>? {
+            val now = (repository.visit(id) as? NetworkResult.Success)?.data ?: return null
+            if (now.asksFor(note)) return sending(note) { repository.checkCard(id, note.tryId) }
+            return note.tryId?.let { repository.settleTry(id, it) }
         }
 
         // ── A tap that takes money, and whose answer got lost ──
@@ -848,7 +853,13 @@ class CrewDayVisitViewModel
                 } else {
                     // Its number may be closed by now. The bank's yes goes out all the same, with a new one.
                     val before = mine?.takeIf { it.kind == CrewDayPayTap.Check.name }
-                    viewModelScope.launch { if (note != null) approved(note) else if (before != null) checkOnceMore(before) else refresh() }
+                    viewModelScope.launch {
+                        when {
+                            note != null -> approved(note)
+                            before != null -> checkOnceMore(before)
+                            else -> refresh()
+                        }
+                    }
                 }
                 return
             }
