@@ -50,12 +50,15 @@ final class CrewDaysTabModel {
         canGrow = now != nil
     }
 
-    /// Asked once: most businesses have one crew, and then there is no way in.
+    /// Asked once: most businesses have one crew, and then there is no way in. Where there is one, the names are read again
+    /// each time the list is, since a team may have been made or renamed meanwhile.
     func lookForTeams() async {
-        guard !askedForTeams, phase.value?.canEdit == true else { return }
+        guard phase.value?.canEdit == true, !askedForTeams || teamNames != nil else { return }
         askedForTeams = true
         let page: CrewDayTeamsDTO? = try? await APIClient.shared.request(CrewDayTeamEndpoints.teams(businessId: businessId))
-        teamNames = page.flatMap { $0.on ? Dictionary($0.teams.map { ($0.id, $0.name) }) { first, _ in first } : nil }
+        // No answer: what was read before stands.
+        guard let page else { return }
+        teamNames = page.on ? Dictionary(page.teams.map { ($0.id, $0.name) }) { first, _ in first } : nil
     }
 
     func withdraw(_ offer: CrewDayProposalDTO) async {
