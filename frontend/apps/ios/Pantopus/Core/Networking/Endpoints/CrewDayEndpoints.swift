@@ -137,6 +137,12 @@ enum CrewDayEndpoints {
         Endpoint(method: .post, path: "\(base)/offers/\(id)/recommend", body: ["on": isOn])
     }
 
+    /// This home's own yes to an offer, its first choice, or its yes taken back: answers with the whole request.
+    /// `POST /offers/:id/works`. Route `backend/routes/crewDays.js`.
+    static func works(offer id: String, _ body: CrewDayWorksBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/offers/\(id)/works", body: body)
+    }
+
     /// `GET /visits/:id`. Route `backend/routes/crewDays.js:81`.
     static func read(visit id: String) -> Endpoint {
         Endpoint(method: .get, path: visit(id))
@@ -163,13 +169,14 @@ enum CrewDayEndpoints {
     }
 
     /// `POST /visits/:id/card`: another card, tried at once. Route `backend/routes/crewDays.js:93`.
-    static func card(visit id: String, setupIntentId: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(visit(id))/card", body: ["setup_intent_id": setupIntentId], timeout: 45)
+    static func card(visit id: String, _ body: CrewDayCardBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/card", body: body, timeout: 45)
     }
 
     /// `POST /visits/:id/card-check`: what Stripe says after the bank's approval. Route `backend/routes/crewDays.js:95`.
-    static func cardCheck(visit id: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(visit(id))/card-check", body: [String: String](), timeout: 45)
+    /// `shown` is the server's code of the card and the hold this is about: another one by then, and nothing is taken for it.
+    static func cardCheck(visit id: String, shown: String? = nil) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/card-check", body: shown.map { ["shown": $0] } ?? [:], timeout: 45)
     }
 
     /// `POST /visits/:id/leave`. Route `backend/routes/crewDays.js:96`.
@@ -188,8 +195,8 @@ enum CrewDayEndpoints {
     }
 
     /// `POST /visits/:id/new-date`: a date offered, or `cancel`. Route `backend/routes/crewDays.js:99`.
-    static func newDate(visit id: String, proposalId: String, choice: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(visit(id))/new-date", body: ["proposal_id": proposalId, "choice": choice], timeout: 45)
+    static func newDate(visit id: String, _ body: CrewDayNewDateBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/new-date", body: body, timeout: 45)
     }
 
     /// `POST /visits/:id/share-address`: whether the crew reads the house number while it works out a price.
@@ -229,6 +236,16 @@ enum CrewDayEndpoints {
     static func looksGood(visit id: String, shown: CrewDayPayDTO?) -> Endpoint {
         let body = CrewDayChargeBody(chargeOk: CrewDayChargeOk(shown))
         return Endpoint(method: .post, path: "\(visit(id))/looks-good", body: body, timeout: 45)
+    }
+
+    /// `POST /visits/:id/tries/:number/settle`: what became of that very tap. One that never arrived is closed in the same step.
+    static func settle(visit id: String, number: UUID) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "\(visit(id))/tries/\(number.uuidString.lowercased())/settle",
+            body: [String: String](),
+            timeout: 45
+        )
     }
 
     /// `POST /visits/:id/pay`: a payment that waits, on the card that is saved. It may answer with the bank's own approval.

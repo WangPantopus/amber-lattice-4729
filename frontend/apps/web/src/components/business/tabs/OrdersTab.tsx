@@ -11,6 +11,7 @@ import { apiError } from '@/components/money/money';
 import Drawer from '@/components/storefront/Drawer';
 import { clockTime } from '@/components/storefront/storeWords';
 import DeclineSheet from '../orders/DeclineSheet';
+import DayCount from '../orders/DayCount';
 import DeliverySettings from '../orders/DeliverySettings';
 import OrderingSettings from '../orders/OrderingSettings';
 import OrderTicket, { type TicketChange } from '../orders/OrderTicket';
@@ -199,6 +200,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
           </button>
         ))}
       </div>
+
+      {shownView === 'completed' && <DayCount key={businessId} businessId={businessId} />}
 
       {(list ?? queue).isPending ? (
         <div className="grid gap-4 lg:grid-cols-2" aria-busy="true" aria-label="Loading orders">{[0, 1].map((n) => <div key={n} className="h-56 animate-pulse rounded-2xl bg-app-surface-sunken" />)}</div>

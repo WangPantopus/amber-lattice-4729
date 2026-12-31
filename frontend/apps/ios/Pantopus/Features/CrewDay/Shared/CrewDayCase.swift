@@ -185,7 +185,7 @@ struct CrewDayCaseAnswer: View {
         let can = problem.can
         if can?.answer == true || can?.help == true || can?.appeal == true || can?.withdraw == true {
             VStack(spacing: Spacing.s3) {
-                if can?.answer == true, let offer = problem.offer {
+                if can?.answer == true, model.unsure == nil, let offer = problem.offer {
                     let shown = pay
                     if let shown { CrewDayPayWords(pay: shown) }
                     PrimaryButton(title: yes(offer), isLoading: model.busy == "case_accept", isEnabled: model.busy == nil) {
