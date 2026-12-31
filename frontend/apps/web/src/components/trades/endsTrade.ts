@@ -23,7 +23,7 @@ export async function askBeforeEndingTrade(listingId: string, status: string): P
   const back = theirs.length ? `, and their ${listed(theirs)} ${theirs.length > 1 ? 'go' : 'goes'} back on sale` : '';
   const yes = await confirmStore.open({
     title: `This ends your trade with ${first}`,
-    description: `${said.doing(mine ? titleOf(mine) : 'it')} calls the trade off. ${first} is told${back}.`,
+    description: `${said.doing(mine ? titleOf(mine) : 'it')} calls the trade off. ${first} is told${back}.${trade.can.includes('say_swapped') ? ' If you two did swap, keep the trade and press “We’ve swapped” instead.' : ''}`,
     confirmLabel: said.button, cancelLabel: 'Keep the trade', variant: 'destructive',
   });
   return yes ? 'yes' : 'no';

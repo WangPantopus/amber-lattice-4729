@@ -845,9 +845,16 @@ export async function getUserReputation(userId: string): Promise<{ reputation: R
   return get(`/api/marketplace/reputation/${userId}`);
 }
 
+/** `yes`: we swapped. `not_yet`: the other one's yes is cleared. `take_back`: mine is. The second yes finishes the trade. */
+export async function answerSwapped(tradeId: string, answer: 'yes' | 'not_yet' | 'take_back'): Promise<{ trade: ListingTrade }> {
+  return post(`/api/trades/${tradeId}/swapped`, { answer });
+}
+
 export async function createTransactionReview(params: {
   reviewed_id: string;
   context: string;
+  /** A review of a trade says which. */
+  trade_id?: string;
   offer_id?: string;
   listing_id?: string;
   rating: number;

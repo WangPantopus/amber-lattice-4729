@@ -37,8 +37,33 @@ export function useTradeActions(onChanged?: () => void) {
       onChanged?.();
     }
   };
+  /** Why finishing was refused for good: calling off is what is left. */
+  const cannotFinish = (error: unknown) => {
+    const e = error as { code?: string; statusCode?: number; message?: string };
+    if (e?.code === 'TRADE_OVER') return e.message || 'This trade can’t be finished.';
+    return e?.statusCode === 403 ? `${e.message || 'This trade can’t be finished.'} You can still call the trade off.` : null;
+  };
+  /** The words of a refusal that ends it, or null. */
+  const answer = async (trade: listings.ListingTrade, word: 'yes' | 'not_yet' | 'take_back'): Promise<string | null> => {
+    setBusy(trade.id);
+    try {
+      await listings.answerSwapped(trade.id, word);
+      return null;
+    } catch (error) {
+      const words = word === 'yes' ? cannotFinish(error) : null;
+      if (!words) toast.error((error as Error)?.message || 'That didn’t go through. Try again.');
+      return words;
+    } finally {
+      await client.invalidateQueries({ queryKey: TRADES_KEY });
+      setBusy(null);
+      onChanged?.();
+    }
+  };
   return {
     busy,
+    answer,
+    /** Calling off without the question, for a sheet that has just asked it. */
+    callOffNow: (trade: listings.ListingTrade) => run(trade, () => listings.cancelTrade(trade.id), 'Called off. It’s on sale again.'),
     accept: (trade: listings.ListingTrade) => run(trade, () => listings.respondToTrade(trade.id, 'accept')),
     decline: async (trade: listings.ListingTrade) => {
       const first = firstOf(trade);

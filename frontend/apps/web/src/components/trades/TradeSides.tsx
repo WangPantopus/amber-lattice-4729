@@ -16,17 +16,17 @@ export function Picture({ thing, size = 48 }: { thing: { media_url?: string | nu
     : <span aria-hidden className="flex shrink-0 items-center justify-center rounded-lg bg-app-surface-sunken" style={{ width: size, height: size }}><Package className="h-5 w-5 text-app-text-muted" /></span>;
 }
 
-function Thing({ thing, theirs }: { thing: listings.TradeThing; /** It is the other person's: they can be asked about it from its own page. */ theirs: boolean }) {
+function Thing({ thing, theirs, done }: { thing: listings.TradeThing; /** It is the other person's: they can be asked about it from its own page. */ theirs: boolean; /** The trade is finished. */ done?: boolean }) {
   const body = (
     <>
       <Picture thing={thing} />
       <span className="min-w-0 flex-1">
         <span className="block break-words text-[16px] font-bold leading-6 text-app-text">{titleOf(thing)}</span>
-        <span className="block text-[14px] leading-5 text-app-text-secondary">{[priceLine(thing), theirs && thing.title ? 'See photos and details' : ''].filter(Boolean).join(' · ')}</span>
+        <span className="block text-[14px] leading-5 text-app-text-secondary">{done ? 'Marked sold' : [priceLine(thing), theirs && thing.title ? 'See photos and details' : ''].filter(Boolean).join(' · ')}</span>
       </span>
     </>
   );
-  return theirs && thing.title
+  return theirs && thing.title && !done
     ? <Link href={`/app/marketplace/${encodeURIComponent(thing.id)}`} className={`flex items-center gap-3 rounded-lg py-1.5 hover:bg-app-hover ${FOCUS}`}>{body}<ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-app-text-muted" /></Link>
     : <div className="flex items-center gap-3 py-1.5">{body}</div>;
 }
@@ -43,18 +43,19 @@ function Money({ dollars, line }: { dollars: number; line: string }) {
   );
 }
 
-export default function TradeSides({ trade }: { trade: listings.ListingTrade }) {
+export default function TradeSides({ trade, done }: { trade: listings.ListingTrade; /** Finished: what each gave and got. */ done?: boolean }) {
   const first = firstOf(trade);
   const cash = trade.cash_supplement;
+  const settled = 'Settled between you two';
   return (
     <div data-testid="trade.sides">
-      <Caption>You give</Caption>
-      {mineOf(trade).map((thing) => <Thing key={thing.id} thing={thing} theirs={false} />)}
-      {trade.side === 'proposer' && cash > 0 ? <Money dollars={cash} line={`You give it to ${first} when you meet. It doesn’t go through Pantopus.`} /> : null}
+      <Caption>{done ? 'You gave' : 'You give'}</Caption>
+      {mineOf(trade).map((thing) => <Thing key={thing.id} thing={thing} theirs={false} done={done} />)}
+      {trade.side === 'proposer' && cash > 0 ? <Money dollars={cash} line={done ? settled : `You give it to ${first} when you meet. It doesn’t go through Pantopus.`} /> : null}
       <div aria-hidden className="my-1 flex items-center gap-2 text-app-text-muted"><span className="h-px flex-1 bg-app-border" /><ArrowRightLeft className="h-4 w-4" /><span className="h-px flex-1 bg-app-border" /></div>
-      <Caption>You get</Caption>
-      {theirsOf(trade).map((thing) => <Thing key={thing.id} thing={thing} theirs />)}
-      {trade.side === 'owner' && cash > 0 ? <Money dollars={cash} line={`${first} gives it to you when you meet. It doesn’t go through Pantopus.`} /> : null}
+      <Caption>{done ? 'You got' : 'You get'}</Caption>
+      {theirsOf(trade).map((thing) => <Thing key={thing.id} thing={thing} theirs done={done} />)}
+      {trade.side === 'owner' && cash > 0 ? <Money dollars={cash} line={done ? settled : `${first} gives it to you when you meet. It doesn’t go through Pantopus.`} /> : null}
     </div>
   );
 }

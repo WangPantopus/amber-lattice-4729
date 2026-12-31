@@ -14,6 +14,7 @@ type ReviewModalProps = {
   reviewedName: string;
   offerId?: string;
   listingId?: string;
+  tradeId?: string;
   context: 'listing_sale' | 'listing_trade';
   onReviewSubmitted: () => void;
 };
@@ -25,6 +26,7 @@ export default function ReviewModal({
   reviewedName,
   offerId,
   listingId,
+  tradeId,
   context,
   onReviewSubmitted,
 }: ReviewModalProps) {
@@ -49,6 +51,7 @@ export default function ReviewModal({
         context,
         offer_id: offerId,
         listing_id: listingId,
+        trade_id: tradeId,
         rating,
         comment: comment.trim() || undefined,
       });
