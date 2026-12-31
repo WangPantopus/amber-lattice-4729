@@ -14,7 +14,7 @@ export function SizeLine({ item }: { item: Pick<CatalogItem, 'option_counts'> })
   if (!counts) return null;
   return (
     <p className="text-xs text-app-secondary" data-testid="size-line">
-      {counts.options.map((option, at) => <span key={option.option_id}>{at > 0 && ' · '}<span className="whitespace-nowrap">{option.name} {option.sold_out ? 'sold out' : option.left}</span></span>)}
+      {counts.options.map((option, at) => <span key={option.option_id}>{at > 0 && '\u00a0· '}<span className="whitespace-nowrap">{option.name} {option.sold_out ? 'sold out' : option.left}</span></span>)}
       {counts.doubtful && <span className="block font-medium text-amber-700">Count each {counts.group_name || 'one'} again.</span>}
     </p>
   );
