@@ -17,6 +17,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTermsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
+import app.pantopus.android.data.api.models.crewday.CrewDayYesTermsDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDaysRepository
@@ -97,11 +98,19 @@ class CrewDayVisitViewModel
         /** What to open now; [cardAskShown] once it is. */
         val cardAsk: StateFlow<CrewDayCardAsk?> = _cardAsk.asStateFlow()
 
+        /** Another card where the visit says what a tap agrees to. A reservation and extra work keep their own way below. */
+        val cardTerms = CrewDayCardTerms(kept)
+
         private val visit: CrewDayVisitDto? get() = state.value.loaded
 
         override val mayRefresh: Boolean get() = busy.value == null && _cardAsk.value == null
 
         override suspend fun read(): NetworkResult<CrewDayVisitDto> {
+            val began = cardTerms.reading()
+            return readNow().also { if (it is NetworkResult.Success && cardTerms.follow(it.data, began)) clearProblem() }
+        }
+
+        private suspend fun readNow(): NetworkResult<CrewDayVisitDto> {
             // The app was closed while the bank's page was open: ask what Stripe says before anything else.
             if (kept.get<Boolean>(AT_BANK) == true && _cardAsk.value == null) {
                 kept[AT_BANK] = false
@@ -278,6 +287,7 @@ class CrewDayVisitViewModel
         /** Pays what waits, for exactly the sum and the card in [shown]. */
         fun pay(shown: CrewDayPayDto) {
             if (busy.value != null) return
+            if (cardTerms.unsure) return checkAgain()
             clearProblem()
             working(PAY)
             viewModelScope.launch {
@@ -380,6 +390,99 @@ class CrewDayVisitViewModel
 
         fun setHearAgain(on: Boolean) = step("hear_again") { repository.setHearAgain(id, on) }
 
+        // ── Another card, with a yes to the terms beside the button ──
+
+        private var wantsForm = false
+
+        /** Stripe's form only saves the card: it covers the terms, so the yes is a tap of its own after it. */
+        fun takeCard() {
+            if (busy.value != null) return
+            clearProblem()
+            working(CARD)
+            wantsForm = true
+            viewModelScope.launch {
+                val setup = repository.cardSetup(id)
+                if (!wantsForm) return@launch
+                wantsForm = false
+                when (setup) {
+                    is NetworkResult.Success -> {
+                        cardTerms.formOpened(setup.data.setupIntentId)
+                        _cardAsk.value = CrewDayCardAsk.Form(setup.data, "Save this card")
+                    }
+                    is NetworkResult.Failure -> {
+                        working(null)
+                        refused(setup.error)
+                    }
+                }
+            }
+        }
+
+        /** The sheet was closed: a form that hasn't come up yet stays away. A yes that is on its way goes on, and the page shows it. */
+        fun leaveCard() {
+            if (!wantsForm) return
+            wantsForm = false
+            working(null)
+        }
+
+        private fun cardTaken(result: CrewDayCardResult) {
+            if (result == CrewDayCardResult.Done) cardTerms.taken() else cardTerms.formLeft()
+            working(null)
+            if (result is CrewDayCardResult.Refused) say(result.message ?: "Your card couldn't be saved. Try another card.")
+        }
+
+        /** The yes, to exactly the [terms] that stood beside the button, with the card that was typed. */
+        fun sayYes(terms: CrewDayYesTermsDto) {
+            val card = cardTerms.chosen.value
+            if (busy.value != null || card == null) return
+            val waited = visit?.waitsForCard() == true
+            clearProblem()
+            working(CARD)
+            cardTerms.sending()
+            viewModelScope.launch {
+                when (val result = repository.changeCard(id, CrewDayCardBody(card, yes = terms.yes()))) {
+                    is NetworkResult.Success -> {
+                        cardTerms.drop()
+                        result.data.booking?.let(::show)
+                        working(null)
+                        finish(CARD)
+                        askBank(result.data.approve)
+                    }
+                    is NetworkResult.Failure -> yesRefused(result.error, waited)
+                }
+            }
+        }
+
+        /** The visit couldn't be read after a payment got no answer: until it is, no button pays. */
+        fun checkAgain() {
+            viewModelScope.launch { refresh() }
+        }
+
+        /** Without an answer the same hold can be asked for again, card and terms as they are: the server knows one it has done already. */
+        private suspend fun yesRefused(
+            error: NetworkError,
+            waited: Boolean,
+        ) {
+            val lost = error.code.let { it == null || it >= SERVER_FAULT }
+            if (error.crewDayCode in CARD_REFUSED) cardTerms.drop()
+            if (lost) cardTerms.unanswered() else cardTerms.refused(error.crewDayCode)
+            working(null)
+            say(error.crewDayMessage)
+            val paying = cardTerms.unsure
+            refresh()
+            // The server says that the payment still waits: only now is another try right.
+            if (paying && !cardTerms.unsure && visit?.waitsForCard() == true) say(NOT_THROUGH)
+            // It waited for a card and doesn't any more: this one went through before the answer was lost, now or at the tap before this one.
+            val unknown = lost || error.crewDayCode == NOT_NEEDED
+            if (unknown && waited && visit?.waitsForCard() == false) {
+                cardTerms.drop()
+                clearProblem()
+                finish(CARD)
+            }
+        }
+
+        /** Its hold or payment failed. The quiet "Use another card" beside extra work isn't that. */
+        private fun CrewDayVisitDto.waitsForCard(): Boolean = actions.any { it.key == "fix_card" && it.style == "primary" }
+
         // ── The card ──
 
         /** Opens Stripe's form for the quote on screen ([quote]) or for another card; one already saved is only sent again. */
@@ -397,6 +500,7 @@ class CrewDayVisitViewModel
         }
 
         private fun openForm(button: String) {
+            cardTerms.formLeft()
             clearProblem()
             working(CARD)
             viewModelScope.launch {
@@ -419,6 +523,7 @@ class CrewDayVisitViewModel
         }
 
         fun cardFormEnded(result: CrewDayCardResult) {
+            if (cardTerms.formOpen) return cardTaken(result)
             when (result) {
                 CrewDayCardResult.Done -> {
                     kept[SAVED] = true
@@ -532,6 +637,12 @@ class CrewDayVisitViewModel
             private const val EXTRA = "crewDay.card.extra"
             private const val MAY_ARRANGE = "crewDay.card.mayArrange"
             private const val CARD_DECLINED = "CARD_DECLINED"
+            private val CARD_REFUSED = setOf(CARD_DECLINED, "PAYMENT_METHOD_INVALID")
+
+            private const val NOT_THROUGH = "Your payment hasn't gone through. You can try again."
+
+            /** "This visit doesn't need a card now." */
+            private const val NOT_NEEDED = "NOT_EDITABLE"
             private const val EXTRA_CARD_FAILED = "EXTRA_CARD_FAILED"
             private const val AT_BANK = "crewDay.card.atBank"
             private const val QUOTE_CHANGED = "QUOTE_CHANGED"

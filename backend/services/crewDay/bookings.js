@@ -399,9 +399,11 @@ async function addTo(day, live, who, details, message) {
   return booking;
 }
 
+// Whoever's answer to the code got lost has a visit, and its link in their email. One sentence for every id, known or not, so that nobody learns from it whether there is one.
+const AFTER_CODE = 'No request waits for this code. If your code went through before, your visit is there: open the link in our email. If not, start your request again.';
 async function unverified(bookingId) {
   const booking = await loadBooking(bookingId);
-  if (!booking || booking.status !== 'unverified' || !booking.contact_email) throw new CrewDayError(404, 'NOT_FOUND', 'Start your request again.');
+  if (!booking || booking.status !== 'unverified' || !booking.contact_email) throw new CrewDayError(404, 'NOT_FOUND', AFTER_CODE);
   const day = await store.getDay(booking.crew_day_id);
   if (!day || !rules.LIVE_DAY_STATUSES.includes(day.status)) throw dayNotFound();
   return { booking, day };
