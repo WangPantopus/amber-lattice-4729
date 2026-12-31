@@ -135,7 +135,8 @@ async function promised() {
     // and before the visit has it. After the work it is what the work was for, unless the visit remembers it as lost.
     const saidSo = bills.get(String(b.id)) || new Set();
     const asked = committed ? require('./lostHolds').remembered(b.proposal) : [];
-    const taken = new Set([...asked.filter((one) => one.taken_cents || saidSo.has(one.invoice_id)).map((one) => one.invoice_id), ...(['done', 'payment_failed'].includes(b.status) ? [] : saidSo)]);
+    const toCome = committed && !['done', 'payment_failed'].includes(b.status);
+    const taken = new Set([...asked.filter((one) => one.taken_cents || saidSo.has(one.invoice_id)).map((one) => one.invoice_id), ...(toCome ? saidSo : [])]);
     const own = said.find((id) => id && !taken.has(id) && all.some((one) => one.invoice_id === id));
     // A visit to come counts with what it will hold; one that is over with what may still stand.
     if (home && own) { const line = lineFor(own); home.cents = committed ? Math.max(home.cents, line.cents) : line.cents; }
