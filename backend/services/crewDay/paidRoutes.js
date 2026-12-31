@@ -118,10 +118,12 @@ async function promised() {
       : mark?.lost && !charged ? { cents: mark.cents ?? cents, why: 'Its hold was lost, and the bank hasn\'t said yet that nothing was taken' } : null;
     // Extra work that was charged stands among the charges.
     const extras = committed ? rules.extraHolds(b).filter((hold) => !(captured.get(String(hold.invoice_id)) >= hold.amount_cents)) : [];
-    // What stands or may stand, each once: the bank was asked for it, its bill is there before that, and it is here until its bank has said that it is gone. Besides that only the hold
-    // that is being let go: its money may have been taken, and then somebody at Pantopus decides. Others that the visit still remembers beside it are settled when they aren't here.
+    // What stands or may stand, each once: the bank was asked for it, its bill is there before that, and it is here until its bank has said that it is gone. Besides that the hold
+    // that is being let go: its money may have been taken, and then somebody at Pantopus decides.
     const all = [...(standing.get(String(b.id)) || [])];
     if (mark?.invoice_id && !charged && !all.some((one) => one.invoice_id === mark.invoice_id)) all.push({ id: mark.invoice_id, invoice_id: mark.invoice_id, cents: mark.cents ?? cents });
+    // The same for each other one that the visit remembers: it leaves the list as soon as its own bank has said that nothing is left of it (./money.js, withoutEnded).
+    for (const one of b.proposal?.late_holds || []) if (one.invoice_id && !captured.has(String(one.invoice_id)) && !all.some((other) => other.invoice_id === one.invoice_id)) all.push({ id: one.invoice_id, invoice_id: one.invoice_id, cents: one.cents ?? cents });
     // The line of something stands for one of its bill's payments, the largest. Another one on the same bill counts beside it.
     const lineFor = (invoice) => { const [first] = all.filter((one) => one.invoice_id === invoice).sort((x, y) => y.cents - x.cents); if (first) all.splice(all.indexOf(first), 1); return first; };
     for (const one of extras) lineFor(one.invoice_id);
@@ -130,8 +132,8 @@ async function promised() {
     const bill = (what, mark) => require('./money').billOf(b, what, mark);
     const said = committed && b.hold_state === 'placed' ? [b.invoice_id, bill('charge')] : committed ? [mark?.invoice_id, b.invoice_id, bill('hold'), bill('charge')] : claim ? [] : [mark?.invoice_id];
     // Money that was taken for one is no hold any more: a visit to come counts beside it, until somebody has decided.
-    const taken = committed && mark?.taken_cents ? mark.invoice_id : null;
-    const own = said.find((id) => id && id !== taken && all.some((one) => one.invoice_id === id));
+    const taken = new Set(committed ? require('./lostHolds').remembered(b.proposal).filter((one) => one.taken_cents).map((one) => one.invoice_id) : []);
+    const own = said.find((id) => id && !taken.has(id) && all.some((one) => one.invoice_id === id));
     // A visit to come counts with what it will hold; one that is over with what may still stand.
     if (home && own) { const line = lineFor(own); home.cents = committed ? Math.max(home.cents, line.cents) : line.cents; }
     // Extra work that is being approved has a line of its own: only the bill that was written for this very extra, under its claim, is the same.
