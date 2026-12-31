@@ -166,13 +166,13 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
       if (key.current !== who) return;
       // While the bank is asked, "refused" is only that nobody approved yet: the page stays, unless it was paid or reported.
       if (working.current || (asking.current && booking.status === 'payment_failed' && booking.problem?.status !== 'open')) return;
-      if (turn.show(booking)) { setBank(null); wasRead(booking); }
+      if (mine() && turn.show(booking)) { setBank(null); wasRead(booking); }
       if (tap && doubt.current?.tap.id === tap.id) endTap(tap, heard);
     } catch (error) {
       const gone = goneLink(error);
       if (gone && key.current === who && !working.current) onGone?.(gone);
     }
-  }, [id, who, onGone, begin, endTap, lookUp, wasRead]);
+  }, [id, who, ours, mine, onGone, begin, endTap, lookUp, wasRead]);
   useEffect(() => { readAgain.current = () => void read(); return () => { readAgain.current = () => {}; }; }, [read]);
   // From the email "Your crew may not make it today": the step where a visit ends free stands open. Opening ends nothing.
   const asksToLeave = visit.actions.some((action) => action.key === 'leave');
