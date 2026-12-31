@@ -52,3 +52,6 @@ internal val CrewDayVisitDto.waitsForCard: Boolean get() = actions.any { it.key 
 
 /** It was paid, also where the money went back since: no tap from before can take any more. */
 internal val CrewDayVisitDto.isPaid: Boolean get() = status == "paid" || status == "refunded"
+
+/** The visit still waits for the very card the bank's page was opened for. Another one may have been given meanwhile, from another phone. */
+internal fun CrewDayVisitDto.asksFor(note: CrewDayPayNote): Boolean = !isPaid && cardTerms?.shown == note.about

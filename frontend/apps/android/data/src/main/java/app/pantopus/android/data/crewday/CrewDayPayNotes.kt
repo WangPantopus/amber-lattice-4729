@@ -27,6 +27,8 @@ data class CrewDayPayNote(
     val numbered: Boolean = false,
     /** How it ended is known, but something of the visit is still open: until that is over too, nothing may be tapped anew. */
     val known: Boolean = false,
+    /** With the bank's own page: the server's code for the card it was opened for. It says nothing about the card, and another one has another. */
+    val about: String? = null,
 ) {
     val tryId: String? get() = id.takeIf { numbered }
 
@@ -109,6 +111,7 @@ class CrewDayPayNotes
                 id = number ?: said.text("id") ?: local,
                 numbered = number != null,
                 known = number != null && said.optBoolean("known"),
+                about = said.text("about"),
             )
         }
 
@@ -133,6 +136,7 @@ class CrewDayPayNotes
                         .put("id", note.id)
                         .put("numbered", note.numbered)
                         .put("known", note.known)
+                        .putOpt("about", note.about)
                 val fresh = File(root, "${fileOf(visitId).name}$FRESH")
                 FileOutputStream(fresh).use {
                     it.write(text.toString().toByteArray())
@@ -150,6 +154,7 @@ class CrewDayPayNotes
             visitId: String,
             kind: String,
             numbered: Boolean,
+            about: String? = null,
         ): CrewDayPayNote? {
             var noted: CrewDayPayNote? = null
             try {
@@ -157,7 +162,7 @@ class CrewDayPayNotes
                     synchronized(disk) {
                         val me = account()
                         if (me == null || of(visitId) != null) return@synchronized null
-                        val note = CrewDayPayNote(me, kind, UUID.randomUUID().toString(), numbered)
+                        val note = CrewDayPayNote(me, kind, UUID.randomUUID().toString(), numbered, about = about)
                         // Before any page can read it.
                         noted = note
                         leaves(note)
