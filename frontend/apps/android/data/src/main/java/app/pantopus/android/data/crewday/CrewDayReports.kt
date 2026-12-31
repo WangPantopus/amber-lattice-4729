@@ -612,11 +612,15 @@ class CrewDayReports
         }
 
         /** Sends the photos that aren't up yet; null once all are, and the report itself can go. */
-        private suspend fun photosUp(report: CrewDayReport): Delivery? {
+        private suspend fun photosUp(
+            report: CrewDayReport,
+            /** When the server was asked whether it may go. */
+            asked: CrewDayReadTicket,
+        ): Delivery? {
             val running = runsNow(report.homeId)
             for (photo in report.photos.filter { it.path == null }) {
                 // Its day ended while the photos went up: the next try asks first.
-                if (mine(report.homeId) != null || running != runsNow(report.homeId)) return Delivery.LATER
+                if (mine(report.homeId) != null || running != runsNow(report.homeId) || !stillStands(asked)) return Delivery.LATER
                 val jpeg = photo(report.homeId, photo.id) ?: return refuse(report.homeId, UNREADABLE)
                 when (val up = repository.uploadWorkPhoto(report.homeId, jpeg)) {
                     is NetworkResult.Success -> arrived(report.homeId, photo.id, up.data)
@@ -624,7 +628,7 @@ class CrewDayReports
                 }
             }
             // Stopped while the photos went up: the stop goes first.
-            return Delivery.LATER.takeIf { mine(report.homeId) != null || running != runsNow(report.homeId) }
+            return Delivery.LATER.takeIf { mine(report.homeId) != null || running != runsNow(report.homeId) || !stillStands(asked) }
         }
 
         /** The phone keeps that home as one of a day that is still going on. */
@@ -635,14 +639,21 @@ class CrewDayReports
 
         /**
          * Nothing leaves the phone before the server has said that this home is still this person's, its photos neither: also on its
-         * day, since they may have been moved since the phone last heard. Null: it is theirs.
+         * day, since they may have been moved since the phone last heard. Null: it is theirs. An answer overtaken by a loss or another
+         * sign-in counts for nothing, and the next try asks anew.
          */
-        private suspend fun stillTheirs(report: CrewDayReport): Delivery? =
-            when (val asked = repository.myStop(report.homeId)) {
-                is NetworkResult.Success -> answered(report, asked.data)
+        private suspend fun stillTheirs(
+            report: CrewDayReport,
+            asked: CrewDayReadTicket,
+        ): Delivery? {
+            val answer = repository.myStop(report.homeId)
+            if (!stillStands(asked)) return Delivery.LATER
+            return when (answer) {
+                is NetworkResult.Success -> answered(report, answer.data)
                 // An older server doesn't know the question. Any other answer is none.
-                is NetworkResult.Failure -> if (asked.error.code == NOT_THERE) byItsPage(report) else Delivery.LATER
+                is NetworkResult.Failure -> if (answer.error.code == NOT_THERE) byItsPage(report) else Delivery.LATER
             }
+        }
 
         /** Its worker opened it, and its day isn't over. */
         private fun openedToday(homeId: String): Boolean {
@@ -688,7 +699,8 @@ class CrewDayReports
         }
 
         private suspend fun deliver(report: CrewDayReport): Delivery {
-            (stillTheirs(report) ?: photosUp(report))?.let { return it }
+            val asked = beforeReading()
+            (stillTheirs(report, asked) ?: photosUp(report, asked))?.let { return it }
             val now = all.value[report.homeId] ?: return Delivery.DONE
             val paths = now.photos.mapNotNull { it.path }
             mark(now.homeId) { it.copy(posted = (it.posted + paths).distinct(), tried = true) }
