@@ -67,7 +67,7 @@ DROP TRIGGER IF EXISTS crew_day_debit_guard ON public."CrewDayDebit";
 CREATE TRIGGER crew_day_debit_guard BEFORE UPDATE ON public."CrewDayDebit" FOR EACH ROW EXECUTE FUNCTION public.crew_day_debit_guard();
 
 -- Nothing was ever asked for it, and its visit is gone: the account's codes needn't stay either. The server itself may not delete a row.
-CREATE OR REPLACE FUNCTION public.crew_day_debit_leave() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+CREATE OR REPLACE FUNCTION public.crew_day_debit_leave() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   DELETE FROM public."CrewDayDebit" WHERE id = NEW.id AND booking_id IS NULL AND state IN ('chosen', 'dropped');
   RETURN NULL;
