@@ -14,7 +14,7 @@ const Joi = require('joi');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const settingsOf = require('./settings');
-const { soldAtOf } = require('./soldAt');
+const { soldAtOf, pickupAt } = require('./soldAt');
 const batches = require('./batch');
 const { ORDERABLE_KINDS, MIN_ORDERABLE_CENTS, publicModes } = require('./orderableItems');
 
@@ -129,8 +129,8 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
         ...(batch ? { batch } : {}),
       };
     });
-    const pickup = locations.find((l) => l.id === (profile?.primary_location_id || read.profile.primary_location_id))
-      || locations.find((l) => l.is_primary) || locations[0] || null;
+    // Open or closed is said of the place an order without a place of its own goes to.
+    const pickup = pickupAt(locations, profile?.primary_location_id || read.profile.primary_location_id);
     return { items: decorated, total, commerce: settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: pickup ? pickup.is_open_now : null }) };
   } catch (err) {
     logger.warn('businessCommerce.page_keys_unread', { businessUserId, error: err.message });
