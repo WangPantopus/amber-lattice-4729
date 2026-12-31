@@ -7,6 +7,7 @@
  *    can't be read or that belongs to nobody is a no. Nothing is kept of it, and no page shows the answer beforehand.
  *  - Asked where every day opens, whoever opens it, and before that where something would else be left half made: before a new day is saved, before a crew's yes to an
  *    offer, and before homes are offered another date, also by the clock.
+ *  - A date that was offered earlier is asked about again at the home's own yes, and once more when the clock carries out a move that both agreed on.
  *  - A no stops that one step. The draft, the offer, the review and every home that reserved stay as they are, and a day from before the pilot moves by its own rules.
  *  - The crew and staff read what to do. A home never reads that it was about insurance, nor for which date.
  */
@@ -48,4 +49,18 @@ async function must(businessUserId, dates, kind, field = 'service_date') {
 /** The same before visits of an open day are offered other dates. A day from before the pilot isn't asked about. */
 const mustToMove = async (day, dates) => (pilot.binds(day) ? must(day.business_user_id, dates, 'move', 'dates') : undefined);
 
-module.exports = { covers, must, mustToMove };
+/** Whether a visit of this day may go to that date: a day from before the pilot isn't asked about. */
+const reaches = async (day, date) => !pilot.binds(day) || covers(day.business_user_id, date);
+/** The home's own last word on a date it was offered earlier: asked anew. It reads that the day isn't possible, never why. `then`: what it can do. */
+async function mustStillReach(day, date, then) {
+  if (!await reaches(day, date)) throw new CrewDayError(409, 'DATE_NOT_POSSIBLE', `${rules.formatDay(date, { long: true })} isn't possible right now. ${then}`);
+}
+/** For staff alone, beside a free return visit that is offered or agreed: { date, text } while nobody can say that the crew is insured then, else null. It stops nothing: a person decides. */
+async function returnLine(booking, day) {
+  const { offer, return: visit } = booking.proposal?.case || {};
+  const date = visit?.status === 'booked' ? visit.date : ['open', 'checking'].includes(offer?.status) ? offer.date : null;
+  if (booking.problem_status !== 'open' || !date || date < rules.todayIn(day.timezone) || await reaches(day, date)) return null;
+  return { date, text: `Not known whether this crew is insured on ${rules.formatDay(date, { long: true })}. The return visit isn't stopped by itself. Look before it goes ahead.` };
+}
+
+module.exports = { covers, must, mustToMove, reaches, mustStillReach, returnLine };
