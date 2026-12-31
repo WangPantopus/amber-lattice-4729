@@ -4,6 +4,7 @@
 // (05B). From 1,024 px the two stand side by side; below that the offer opens on its own page. No list has a yes in it. The
 // order, the reasons and what they are left with are the seller's own: none of it is ever kept or sent anywhere.
 
+import { Lock } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
@@ -34,6 +35,7 @@ import YouReceive, { Receives } from './YouReceive';
 import { INBOX_KEY, useInbox } from './useItems';
 import { useItemTalkStep } from './useItemTalk';
 import { rowsOf, TradeRows, TradeWhole } from '@/components/trades/TradeWhole';
+import { firstOf as firstOfTrade } from '@/components/trades/words';
 import { useListingTrades } from '@/components/trades/useTrades';
 
 const LIVE = ['pending', 'countered'];
@@ -321,7 +323,10 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
 
   const offers = page?.offers ?? [];
   // Trades offered for this item stand below the offers of money; one opened from here takes the place beside the list.
-  const trades = rowsOf(useListingTrades(listingId, allowed).data, listingId);
+  const tradeRead = useListingTrades(listingId, allowed);
+  const trades = rowsOf(tradeRead.data, listingId);
+  // An agreed trade keeps it, whether they asked for it or get it for something of theirs: none of the offers can be accepted until it ends.
+  const keptBy = tradeRead.data?.find((one) => one.status === 'accepted');
   const [openTrade, setOpenTrade] = useState<string | null>(null);
   const trade = named ? null : trades.find((one) => one.id === openTrade) ?? null;
   const lookAt = (id: string) => { if (named) router.replace(offersPath(listingId)); setOpenTrade(id); if (!wide) window.scrollTo(0, 0); };
@@ -340,6 +345,7 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
       <div className="px-1">
         {wide ? null : <h2 className="text-[21px] font-bold leading-7 text-app-text" data-testid="inbox.count">{heading}</h2>}
         <p className="break-words text-[15px] leading-6 text-app-text-secondary"><Link href={listing} className="font-semibold text-primary-600 hover:underline">{page.title}</Link>{page.asking_line ? ` · ${page.asking_line}` : ''}</p>
+        {keptBy ? <p className="mt-1 flex gap-2 text-[15px] leading-6 text-app-text-secondary" data-testid="inbox.keptFor"><Lock aria-hidden className="mt-1 h-4 w-4 shrink-0" />Kept for {firstOfTrade(keptBy)}.</p> : null}
       </div>
       {page.empty && !trades.length ? <InfoCard tone="plain" title={page.empty.title} line={page.empty.line} testId="inbox.empty" /> : null}
       {ended ? <HandoverCard listingId={listingId} offer={ended} seller marked /> : null}
