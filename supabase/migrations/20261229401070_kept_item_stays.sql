@@ -80,7 +80,8 @@ END $$;
 CREATE TRIGGER trade_set_back_gives_back AFTER UPDATE OF status ON public."ListingTrade"
  FOR EACH ROW WHEN (OLD.status = 'completed' AND NEW.status = 'cancelled') EXECUTE FUNCTION public.trade_set_back_gives_back();
 
--- A trade is completed only while every item is kept for it, like its yes (20261229401040), or marked sold in this very step (move_listing_trade, which looks itself). The server in production
+-- A trade is completed only while every item is kept for it, like its yes (20261229401040), or marked sold in this very step, at the
+-- very time of the completion (move_listing_trade, which looks itself). The server in production
 -- doesn't look: it marked items sold that somebody else had by then. It takes this for a trade that isn't open any more. The one on dev looks before it asks.
 CREATE FUNCTION public.trade_completed_needs_its_items() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '500ms' AS $$
@@ -91,7 +92,7 @@ BEGIN
   PERFORM 1 FROM public."Listing" WHERE id = ANY (items) ORDER BY id FOR UPDATE;
  EXCEPTION WHEN lock_not_available THEN RETURN NULL;
  END;
- SELECT count(*) INTO kept FROM public."Listing" l WHERE l.id = ANY (items) AND (l.xmin = pg_current_xact_id()::xid OR (l.status = 'pending_pickup'
+ SELECT count(*) INTO kept FROM public."Listing" l WHERE l.id = ANY (items) AND ((l.xmin = pg_current_xact_id()::xid AND l.status = 'sold' AND l.sold_at = NEW.completed_at) OR (l.status = 'pending_pickup'
   AND NOT public.trade_just_took_item(l.id, NEW.id) AND NOT public.trade_item_held_elsewhere(l.id, OLD)));
  RETURN CASE WHEN kept = cardinality(items) THEN NEW END;
 END $$;
