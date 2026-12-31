@@ -33,11 +33,9 @@ const paidRoutes = () => require('./paidRoutes');
 const places = () => require('./places');
 const KINDS = { moved: 'other_day_moved', hidden: 'other_day_hidden' };
 const MOST = { shown: 3, looked: 20 };
-// How long a hold has to last after the visit to be kept: the day the home has to look, and half a day more.
-const KEEPS_HOURS = 36;
 const OPEN_HOLDS = ['authorized', 'authorize_pending', 'capture_pending'];
 // What belongs to the day a visit leaves: dates it was offered, its question about another one, a late crew's question, and how that day's route went.
-const OF_THE_DAY = ['id', 'reason', 'dates', 'deadline_at', 'note', 'sent_at', 'date_ask', 'late_ask', 'cant_reach', 'route'];
+const OF_THE_DAY = ['id', 'reason', 'dates', 'deadline_at', 'note', 'sent_at', 'date_ask', 'late_ask', 'cant_reach', 'route', 'other_day'];
 
 const m = (cents) => rules.formatReceipt(cents);
 const isOn = () => switches.on('another_day');
@@ -105,10 +103,8 @@ const asksSoon = (there, rows) => rules.holdsCards(there) && (Boolean(there.conf
 const soon = (there) => rules.hoursUntil(there.service_date, there.window_start, there.timezone) <= rules.holdHours(there);
 /** What becomes of its hold on that day: `kept`, `again`, `now` (none stands, and the day is near) or `later`. */
 function holdOn(b, there, rows, now = Date.now()) {
-  if (b.hold_state === 'placed' && Date.parse(b.hold_expires_at) > now) {
-    const until = rules.localInstant(there.service_date, there.window_end, there.timezone).plus({ hours: KEEPS_HOURS }).toMillis();
-    return Date.parse(b.hold_expires_at) >= until ? 'kept' : 'again';
-  }
+  // Kept by the same rule as for a new date (./money.js, moveVisit).
+  if (b.hold_state === 'placed' && Date.parse(b.hold_expires_at) > now) return money.covers({ ...b, service_date: there.service_date, window_start: there.window_start, window_end: there.window_end }, there, { spare: rules.MOVED_SPARE_HOURS }) ? 'kept' : 'again';
   return asksSoon(there, rows) ? 'now' : 'later';
 }
 /** Whether moving asks the bank for a hold right away. */
@@ -232,8 +228,10 @@ const without = (proposal, keys) => {
   const rest = Object.fromEntries(Object.entries(proposal || {}).filter(([key]) => !keys.includes(key)));
   return Object.keys(rest).length ? rest : null;
 };
-/** What the visit takes along, and, where its hold doesn't last, that it is to be let go. */
-const takenAlong = (b, plan) => ({ ...without(b.proposal, OF_THE_DAY), ...(plan === 'again' ? { letting_go: { invoice_id: b.invoice_id, since: new Date().toISOString() } } : {}) });
+/** Whether the visit is where the home moved it itself, to another open day. The mark lasts as long as it is there: for whoever looks whether its hold does (./proof.js). */
+const movedHere = (b) => Boolean(b.proposal?.other_day) && String(b.proposal.other_day.day_id) === String(b.crew_day_id) && b.proposal.other_day.date === b.service_date;
+/** What the visit takes along, that it came to this day by its home's own move, and, where its hold doesn't last, that it is to be let go. */
+const takenAlong = (b, plan, there) => ({ ...without(b.proposal, OF_THE_DAY), other_day: { day_id: there.id, date: there.service_date, at: new Date().toISOString() }, ...(plan === 'again' ? { letting_go: { invoice_id: b.invoice_id, since: new Date().toISOString() } } : {}) });
 
 /** The hold after the move: { booking, hold, approve }. The visit has its place by now, so nothing here takes that back, and nothing is asked before the old hold is gone. */
 async function afterwards(moved, there, agreed) {
@@ -290,7 +288,7 @@ async function move({ booking, day, to, yes, who }) {
   const visit = agreed.booking;
   const shown = view(visit, there, rows);
 
-  const { data: answer, error } = await supabaseAdmin.rpc('crew_day_booking_move', { p_booking: visit.id, p_updated_at: visit.updated_at, p_hold_attempts: visit.hold_attempts, p_to: there.id, p_proposal: takenAlong(visit, shown.hold) });
+  const { data: answer, error } = await supabaseAdmin.rpc('crew_day_booking_move', { p_booking: visit.id, p_updated_at: visit.updated_at, p_hold_attempts: visit.hold_attempts, p_to: there.id, p_proposal: takenAlong(visit, shown.hold, there) });
   if (error) {
     // It may have moved and only the answer is lost: the row says it.
     const now = await money.readBooking(booking.id);
@@ -315,4 +313,4 @@ async function move({ booking, day, to, yes, who }) {
   return { ...after, day: today, moved: true };
 }
 
-module.exports = { KINDS, mayMove, sameWork, whyNot, holdOn, forCard, offered, hide, couldGo, move };
+module.exports = { KINDS, mayMove, sameWork, whyNot, holdOn, movedHere, forCard, offered, hide, couldGo, move };
