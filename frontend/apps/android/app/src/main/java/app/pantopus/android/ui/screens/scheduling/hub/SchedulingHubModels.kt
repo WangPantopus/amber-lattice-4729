@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.scheduling.hub
 
 import androidx.compose.runtime.Immutable
+import app.pantopus.android.data.api.models.scheduling.BookingPageDto
 import app.pantopus.android.data.api.models.scheduling.BookingSummaryResponse
 import app.pantopus.android.data.api.models.scheduling.EventTypeDto
 import app.pantopus.android.data.scheduling.SchedulingOwner
@@ -24,6 +25,8 @@ sealed interface SchedulingHubUiState {
     data class Loaded(
         val pillar: SchedulingPillar,
         val canEdit: Boolean,
+        val isLive: Boolean,
+        val pageRoute: String,
         val isPaused: Boolean,
         val handle: String,
         val shareUrl: String,
@@ -141,3 +144,17 @@ internal fun oneOffLinkRow(owner: SchedulingOwner): HubManageItem =
         value = "For one person",
         route = SchedulingRoutes.oneOffLink(owner.routeKind, owner.ownerRouteId),
     )
+
+internal fun bookingHandle(p: BookingPageDto): String = if (p.slug.isNullOrBlank()) "pantopus.com/book/…" else "pantopus.com/book/${p.slug}"
+
+internal fun shareUrl(p: BookingPageDto): String = if (!p.isLive || p.slug.isNullOrBlank()) "" else "https://pantopus.com/book/${p.slug}"
+
+internal fun hubDisplayName(
+    p: BookingPageDto,
+    pillar: SchedulingPillar,
+): String =
+    p.title?.takeIf { it.isNotBlank() } ?: when (pillar) {
+        SchedulingPillar.Personal -> "Your booking page"
+        SchedulingPillar.Home -> "Household"
+        SchedulingPillar.Business -> "Your business"
+    }

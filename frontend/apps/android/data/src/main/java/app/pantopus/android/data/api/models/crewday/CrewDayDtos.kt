@@ -128,6 +128,14 @@ data class CrewDayViewerDto(
     @Json(name = "booking_id") val bookingId: String? = null,
     /** Every visit of this person on the day: they may book for more than one home. */
     @Json(name = "booking_ids") val bookingIds: List<String>? = null,
+    /** Ask Pantopus can read this day for this person. Missing: it can't. */
+    @Json(name = "may_ask") val mayAsk: Boolean = false,
+)
+
+/** Of `GET /api/ai/health`: 1 when Ask can read Crew Days for whoever may see them. */
+@JsonClass(generateAdapter = true)
+data class CrewDayAskReadsDto(
+    @Json(name = "crew_day_reads") val crewDayReads: Int? = null,
 )
 
 /** The backup date a crew names when it opens a day. Nothing is held for it, and each home still chooses. */
@@ -156,6 +164,8 @@ data class CrewDayOfferDto(
     @Json(name = "window_text") val windowText: String = "",
     /** Under the main button: "Reserve by …" or "Book by …"; null once booking has closed. */
     @Json(name = "book_by_line") val bookByLine: String? = null,
+    /** When a home's card is held on this day, one sentence; null from an older server, where it is always 24 to 48 hours before. */
+    @Json(name = "hold_text") val holdText: String? = null,
     val included: List<String> = emptyList(),
     val excluded: List<String> = emptyList(),
     @Json(name = "outside_only") val outsideOnly: Boolean = false,

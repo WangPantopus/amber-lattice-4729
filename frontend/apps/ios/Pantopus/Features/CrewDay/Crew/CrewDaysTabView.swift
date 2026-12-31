@@ -332,9 +332,7 @@ struct CrewDayDayRow: View {
                 VStack(alignment: .leading, spacing: Spacing.s1) { chips }
             }
             .padding(.top, Spacing.s1)
-            if day.state.key == "forming", let needed = day.minHomes, needed > 0 {
-                CrewDayProgress(committed: min(day.committed, needed), needed: needed).padding(.top, Spacing.s2)
-            }
+            if let bar = CrewDayProgress(day, minHomes: day.minHomes) { bar.padding(.top, Spacing.s2) }
         }
     }
 
@@ -389,6 +387,12 @@ private struct CrewDayDeclineStreetSheet: View {
 struct CrewDayProgress: View {
     let committed: Int
     let needed: Int
+
+    /// What the server's title counts; an older server leaves the counting to the app. Nil once the day is decided.
+    init?(_ day: CrewDayCardDTO, minHomes: Int?) {
+        guard day.state.key == "forming", let needed = day.state.progress?.of ?? minHomes, needed > 0 else { return nil }
+        (committed, self.needed) = (min(day.state.progress?.done ?? day.committed, needed), needed)
+    }
 
     var body: some View {
         HStack(spacing: 6) {
