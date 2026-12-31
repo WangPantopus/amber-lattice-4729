@@ -288,7 +288,7 @@ public struct BusinessCatalogView: View {
         return ScrollView {
             LazyVStack(spacing: Spacing.s2) {
                 if !isArchive { importCard }
-                if !isArchive { oldCounts(beside: beside) }
+                if !isArchive { oldCounts(onChange: rights.edits ? { open(.edit($0), beside: beside) } : nil) }
                 BusinessCatalogFilterBar(
                     filter: $filter,
                     itemCount: isArchive ? archivedRows.count : content.items.count,

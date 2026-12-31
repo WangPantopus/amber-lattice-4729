@@ -136,7 +136,8 @@ struct CatalogSizeCountsSection: View {
             caption("Which one is counted")
             ChipPicker(
                 options: groups.map { ChipPicker.Option(id: $0.id, label: $0.word) },
-                selection: Binding<String?>(get: { counted.id }, set: { draft.sizes.countBy = $0 }),
+                // Tapping the chosen one again would clear it: one is always chosen.
+                selection: Binding<String?>(get: { counted.id }, set: { draft.sizes.countBy = $0 ?? counted.id }),
                 style: .tinted,
                 identifier: "businessCatalog.editor.countedGroup"
             )

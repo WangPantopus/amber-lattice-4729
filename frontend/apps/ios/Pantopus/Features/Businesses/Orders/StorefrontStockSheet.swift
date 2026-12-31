@@ -48,7 +48,7 @@ final class StorefrontStockModel {
             let answer: BusinessCatalogManagedItemsResponse = try await api.request(BusinessCatalogEndpoints.items(businessId: businessId))
             items = answer.items
                 .filter { $0.isOrderable == true && $0.status != BusinessCatalogStatus.archived.rawValue }
-                .map(Self.item)
+                .map { Self.item($0) }
             state = .loaded
         } catch {
             guard state != .loaded else { return }
