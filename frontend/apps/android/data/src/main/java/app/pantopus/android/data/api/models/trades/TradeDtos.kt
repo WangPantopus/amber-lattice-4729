@@ -59,6 +59,8 @@ data class TradeDto(
     @Json(name = "reviewed_by_me") val reviewedByMe: Boolean = false,
     /** What this person may ask for now. A button shows only when its word is here. */
     val can: List<String> = emptyList(),
+    /** Why it can't be finished, once a "We've swapped" was refused: the server says it only then. */
+    @Transient val overLine: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

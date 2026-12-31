@@ -25,6 +25,10 @@ internal object TradeStatus {
 internal const val OWNER = "owner"
 internal const val PROPOSER = "proposer"
 private const val KEPT = "pending_pickup"
+
+/** The two reasons a kept trade can only be called off, as the card says them. */
+internal const val NOT_KEPT_LINE = "Something in it isn’t kept for you two any more. You can call the trade off."
+internal const val BLOCKED_LINE = "This action isn’t available for this listing. You can still call the trade off."
 private const val SOLD = "sold"
 
 internal val TradeDto.target: TradeListingDto get() = targetListing ?: TradeListingDto(id = "")

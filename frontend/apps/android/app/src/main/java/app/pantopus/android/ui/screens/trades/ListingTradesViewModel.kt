@@ -6,8 +6,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.listings.ListingDto
 import app.pantopus.android.data.api.models.trades.TradeDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.businesses.refusalCode
 import app.pantopus.android.data.listings.ListingsRepository
 import app.pantopus.android.data.trades.ListingTradesRepository
 import app.pantopus.android.data.transaction_reviews.TransactionReviewsRepository
@@ -54,6 +56,8 @@ data class TradeSendState(
     val error: String? = null,
 )
 
+private const val HTTP_FORBIDDEN = 403
+
 @HiltViewModel
 class ListingTradesViewModel
     @Inject
@@ -64,6 +68,9 @@ class ListingTradesViewModel
         private val auth: AuthRepository,
     ) : ViewModel() {
         private var listingId: String = ""
+
+        /** Trades whose "We've swapped" was refused for good, by id, with why. */
+        private val over = mutableMapOf<String, String>()
         private val _ui = MutableStateFlow(ListingTradesUi())
         val ui: StateFlow<ListingTradesUi> = _ui.asStateFlow()
 
@@ -85,7 +92,7 @@ class ListingTradesViewModel
             val answer = trades.list(asked)
             if (asked != listingId) return
             val found = (answer as? NetworkResult.Success)?.data?.trades
-            _ui.update { it.copy(trades = found ?: it.trades, loaded = true) }
+            _ui.update { it.copy(trades = (found ?: it.trades).map(::marked), loaded = true) }
         }
 
         fun accept(trade: TradeDto) = act(trade, "You accepted the trade.") { trades.accept(trade.id) }
@@ -101,7 +108,7 @@ class ListingTradesViewModel
             return "Called off. ${listed(mine).capitalFirst()} ${if (mine.size > 1) "are" else "is"} on sale again."
         }
 
-        fun saySwapped(trade: TradeDto) = act(trade) { trades.swapped(trade.id) }
+        fun saySwapped(trade: TradeDto) = act(trade, finishing = true) { trades.swapped(trade.id) }
 
         fun sayNotYet(trade: TradeDto) = act(trade) { trades.notYet(trade.id) }
 
@@ -111,18 +118,37 @@ class ListingTradesViewModel
         private fun act(
             trade: TradeDto,
             said: String? = null,
+            finishing: Boolean = false,
             call: suspend () -> NetworkResult<*>,
         ) {
             if (_ui.value.busyId != null) return
             _ui.update { it.copy(busyId = trade.id, said = null) }
             viewModelScope.launch {
                 val error = (call() as? NetworkResult.Failure)?.error
+                val why = error?.takeIf { finishing }?.let(::whyOver)
+                if (why != null) over[trade.id] = why
                 read()
-                _ui.update { it.copy(busyId = null, said = error?.message ?: said, revision = it.revision + 1) }
+                // Told by the refusal's code, never by its words: the card then says why in the app's own.
+                val line = if (why != null) "This trade can’t be finished." else error?.message ?: said
+                _ui.update { it.copy(busyId = null, said = line, revision = it.revision + 1) }
             }
         }
 
         fun saidShown() = _ui.update { it.copy(said = null) }
+
+        private fun whyOver(error: NetworkError): String? =
+            when {
+                error.refusalCode() == "TRADE_OVER" -> NOT_KEPT_LINE
+                // One of the two has blocked the other; it is never said who.
+                error.code == HTTP_FORBIDDEN -> BLOCKED_LINE
+                else -> null
+            }
+
+        /** Such a trade no longer offers "We've swapped": not on its card, and not in the bar. */
+        private fun marked(trade: TradeDto): TradeDto {
+            val why = over[trade.id] ?: return trade
+            return trade.copy(can = trade.can - "say_swapped" - "say_not_yet", overLine = why)
+        }
 
         /** My things on sale under my own name, without the item itself and without what is only wanted. */
         fun loadMyThings() {

@@ -272,12 +272,7 @@ private fun CannotFinish(
     actions: TradeCardActions,
 ) = TradeBox(
     title = "This trade can’t be finished",
-    line =
-        if (trade.isKept()) {
-            "This action isn’t available for this listing. You can still call the trade off."
-        } else {
-            "Something in it isn’t kept for you two any more. You can call the trade off."
-        },
+    line = trade.overLine ?: if (trade.isKept()) BLOCKED_LINE else NOT_KEPT_LINE,
     icon = PantopusIcon.AlertCircle,
     tone = TradeTone.Warn,
 ) {
