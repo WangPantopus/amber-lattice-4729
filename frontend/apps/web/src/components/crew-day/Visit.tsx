@@ -239,8 +239,8 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
         return false;
       }
       setProblem(key === 'report' ? notPaused(error) : apiError(error).message);
-      // The terms of a date are others by now: nothing is agreed to before they were read.
-      if (/^(date_ask|date_yes|dates)$/.test(key) && ['QUOTE_CHANGED', 'REVIEW_PAYMENT', 'HOLD_CHANGING'].includes(String(apiError(error).code))) { await reread(apiError(error).code === 'REVIEW_PAYMENT', error); return false; }
+      // The terms of a date are others by now, or the dates were settled elsewhere: nothing is agreed to before that was read.
+      if (/^(date_ask|date_yes|dates)$/.test(key) && ['QUOTE_CHANGED', 'REVIEW_PAYMENT', 'HOLD_CHANGING', 'NO_PROPOSAL'].includes(String(apiError(error).code))) { await reread(apiError(error).code === 'REVIEW_PAYMENT', error); return false; }
       if (['CHANGED', 'HOLD_UNSURE', 'QUOTE_CHANGED', 'DEADLINE_PASSED', 'QUOTE_EXPIRED', 'EXTRA_EXPIRED', 'EXTRA_NO_TIME', 'EXTRA_CLOSED', 'OFFER_CLOSED', 'NO_OPEN_PROBLEM', 'REPORT_IN_USE', 'ASK_CLOSED', 'ALREADY_ASKED', 'NOT_ASKABLE', 'TIME_TAKEN', 'EXTRA_OPEN'].includes(String(apiError(error).code))) ours(() => crewDays.readVisit(id, who)).then((r) => setVisit(r.booking)).catch(() => {});
       return false;
     } finally { setBusy(''); }
