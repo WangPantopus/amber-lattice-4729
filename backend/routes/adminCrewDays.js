@@ -20,6 +20,8 @@ const store = require('../services/crewDay/store');
 const paidRoutes = require('../services/crewDay/paidRoutes');
 const payouts = require('../services/crewDay/payouts');
 const people = require('../services/crewDay/people');
+const photoOut = require('../services/crewDay/photoOut');
+const bookings = require('../services/crewDay/bookings');
 const { CrewDayError } = require('../services/crewDay/rules');
 const pilot = require('../services/crewDay/pilot');
 const proof = require('../services/crewDay/proof');
@@ -84,6 +86,14 @@ router.post('/visits/:id/problem', answer('admin_problem', async (req) => {
   const booking = await problems.operatorAction(req.params.id, req.user.id, req.body || {});
   const people = await admin.households([booking]);
   return { visit: await admin.whole(booking, await store.getDay(booking.crew_day_id), people.get(String(booking.household_user_id)), { userId: req.user.id, staff: await caseFile.staff() }) };
+}));
+// One photo out of a report that was sent: gone for the home, the crew and every link. The file stays, for staff alone.
+router.post('/visits/:id/photos/take-out', answer('admin_photo_out', async (req) => {
+  const booking = await bookings.loadBooking(req.params.id);
+  const day = booking && await store.getDay(booking.crew_day_id, { kind: 'offer' });
+  if (!day) throw new CrewDayError(404, 'NOT_FOUND', 'We couldn\'t find that visit.');
+  await photoOut.takeOut(day, booking, { userId: req.user.id, side: 'operator' }, { path: req.body?.path });
+  return admin.detail(day.id, req.user.id);
 }));
 // Whether a card's hold still covers this visit. Nothing here charges anything.
 router.get('/visits/:id/proof', answer('admin_proof', async (req) => ({ proof: await proof.page(req.params.id) })));
