@@ -597,6 +597,7 @@ export interface AdminCrewDayDuty {
 /** What has to be open before anything new that is paid: money, people, product. Each by itself, with what is missing. */
 export interface AdminCrewDayGate { key: string; open: boolean; reasons: string[]; /** The gate is open for homes on open days, but no day can be opened: why. */ no_new_day?: string | null }
 export interface AdminCrewDayList {
+  /** Season reminders that may not have arrived, the newest first. `text` is the sentence, null when there is none; `count` null: it couldn't be read. Left out by an older server. */ seasons_not_known?: { count: number | null; text: string | null; visits: { booking_id: string; day_id: string; at: string }[] };
   duty?: AdminCrewDayDuty[] | null;
   tab: AdminCrewDayTab; counts: Record<Exclude<AdminCrewDayTab, 'payments'>, number> & { payments?: number }; items: (AdminCrewDayCard | AdminCrewDayVisit | AdminCrewDayRequest)[]; /** To whom a case may be handed. */ staff?: AdminCrewDayPerson[]; summary: Record<string, number>;
 }
@@ -680,6 +681,16 @@ export interface AdminCrewDayEconomics {
   at_risk: { cents: number; charges: number; text: string }; minutes: { total: number; visits: number; text: string }; compared: { visits: number; cents: number; without_record: number; text: string } | null;
 }
 export const adminEconomics = (from: string, to: string) => get<AdminCrewDayEconomics>(`${admin}/economics`, { from, to });
+/** The company's own figures for one month. Typed by staff for one answer and kept nowhere, so they go in the body and never in an address. */
+export interface AdminCrewDayCompany { contribution_cents: number; households: number; introduced: number; own: number }
+/** Scenarios, no forecast: no paid visit at all, or many more. It changes nothing. Some cents have parts of a cent, so show the sentences. */
+export interface AdminCrewDayWhatIf {
+  text: string; example: { price_cents: number; tax_cents: number; total_cents: number; stops: number; text: string }; spare: { cents: number; text: string }; shared: { cents: number; text: string }; own: { cents: number; text: string };
+  scenarios: { visits: number; leaves_cents: number; at_risk: { cents: number; charges: number }; /** Whether today's limit would hold it. */ fits_today: boolean; text: string }[];
+  at_risk: { each_cents: number; days: number; text: string }; today: { room_cents: number; charges: number; first_limit_charges: number; text: string };
+  /** Null without the company's figures. */ without_any: { contribution_cents: number; each_household_cents: number; before_cents: number; text: string } | null;
+}
+export const adminWhatIf = (company?: AdminCrewDayCompany) => post<AdminCrewDayWhatIf>(`${admin}/what-if`, company ? { company } : {});
 export const adminDayEconomics = (dayId: string) => get<AdminCrewDayEconomics>(`${admin}/${id(dayId)}/economics`);
 export interface AdminCrewDayMinutes { total: number; entries: { minutes: number; note: string | null; at: string; at_text: string; who: string }[] }
 export const adminMinutes = (visitId: string) => get<{ minutes: AdminCrewDayMinutes }>(`${admin}/visits/${id(visitId)}/minutes`);
