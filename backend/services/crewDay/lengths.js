@@ -9,7 +9,8 @@
  *    lock it takes for a place (crew_day_booking_admit). So two homes at once never get minutes that are there once.
  *  - A home counts as its option's kind; a private price as the shortest kind that is as long as the crew said. Whatever can't be told
  *    counts as the longest. The database goes by the same rule (crew_day_kind).
- *  - Only homes that come on the day's own date take time there.
+ *  - Only homes that come in the day's own hours take time there. One that moved away gave its time back: a way back, or to a date where
+ *    others of this day are, is open only while the time is there (hasRoom), and the database looks as well.
  *  - In a line a free place goes to the first whom it fits. One that needs longer keeps its rank and comes before anybody new.
  */
 
@@ -65,8 +66,11 @@ const countOf = (kinds, rows) => { const counts = kinds.map(() => 0); for (const
 
 /** What the day keeps, or null: then it counts homes alone. */
 const kept = (day) => day?.pilot?.places?.mixes || null;
-/** The homes that take time on the day's own date. */
-const here = (day, rows) => rows.filter((b) => rules.COMMITTED.includes(b.status) && b.service_date === day.service_date);
+const meets = (a, b) => rules.hhmm(a.window_start) < rules.hhmm(b.window_end) && rules.hhmm(a.window_end) > rules.hhmm(b.window_start);
+/** Whether a visit is in the day's own hours. One that moved to another date, or to other hours of the same, takes no time there. */
+const inside = (day, b) => b.service_date === day.service_date && meets(b, day);
+/** The homes that take time in the day's own hours. */
+const here = (day, rows) => rows.filter((b) => rules.COMMITTED.includes(b.status) && inside(day, b));
 
 /** What to keep on this day: { kinds, fit }, or nothing. `stretches`: its free minutes. `rows`: its homes, for the extra work they agreed to. */
 async function workedOut(day, stretches, rows = []) {
@@ -128,6 +132,39 @@ async function takes(day, booking, { asked = false, line = false } = {}) {
   return room(booking);
 }
 
+/** Whether these homes of a day that mixes lengths, reserved already, can all come at this other time: { date, window_start, window_end }. As crew_day_booking_admit in the database. */
+async function haveRoom(given, coming, to) {
+  if (!kept(given)) return true;
+  // What stands on the crew's calendar by now counts for the day's own hours.
+  const day = to.date === given.service_date ? await require('./places').keep(given) : given;
+  if (!kept(day)) return true;
+  const { kinds, fit } = kept(day);
+  const ids = new Set(coming.map((b) => String(b.id)));
+  const others = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => rules.COMMITTED.includes(b.status) && !ids.has(String(b.id)));
+  const at = { service_date: to.date, window_start: to.window_start, window_end: to.window_end };
+  if (inside(day, at)) return mixes.fits(countOf(kinds, [...here(day, others), ...coming]), fit);
+  const there = others.filter((b) => b.service_date === at.service_date && meets(b, at));
+  if (there.length + coming.length < 2) return true;
+  const clock = (hhmm) => Number(rules.hhmm(hhmm).slice(0, 2)) * 60 + Number(rules.hhmm(hhmm).slice(3, 5));
+  const span = Math.max(...[at, ...there].map((b) => clock(b.window_end))) - Math.min(...[at, ...there].map((b) => clock(b.window_start)));
+  return [...there, ...coming].reduce((sum, b) => sum + kinds[kindOf(kinds, b)].minutes, 0) <= Math.max(span, clock(day.window_end) - clock(day.window_start));
+}
+const hasRoom = (day, booking, to) => haveRoom(day, [booking], to);
+
+/** A private price is only sent for minutes that are there now: else its home would say yes and read that the last place just went. A day that is full altogether says so as ever. */
+async function mustFitNow(given, booking, minutes) {
+  if (!kept(given)) return;
+  const day = await require('./places').keep(given);
+  if (!kept(day)) return;
+  const asked = { ...booking, line_items: [{ kind: 'quote', minutes }] };
+  if (await takes(day, asked)) return;
+  const { kinds, fit } = kept(day);
+  const homes = here(day, (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => b.id !== booking.id));
+  const most = kinds.filter((_, i) => mixes.open(countOf(kinds, homes), fit)[i]).pop()?.minutes;
+  if (!most || !await takes(day, { ...booking, line_items: [{ kind: 'quote', minutes: most }] })) return;
+  throw new CrewDayError(422, 'VALIDATION', `Only a home of up to ${most} minutes still fits on this day. Say ${most} or less, or offer this home another day in a message.`, { field: 'minutes' });
+}
+
 /** The homes that are there still have to fit with these lengths. */
 function mustStillFit(day, next, rows) {
   if (!next || mixes.fits(countOf(next.kinds, here(day, rows)), next.fit)) return;
@@ -137,7 +174,7 @@ function mustStillFit(day, next, rows) {
 // ── What homes read, at the two fixed times (./publicly.js) ────
 
 /** Which kinds still take a home, given who was there: [true | false]. */
-const openWith = (day, there) => { const { kinds, fit } = kept(day); return day.pilot.places.none || there.length >= day.capacity ? kinds.map(() => false) : mixes.open(countOf(kinds, there.filter((b) => b.service_date === day.service_date)), fit); };
+const openWith = (day, there) => { const { kinds, fit } = kept(day); return day.pilot.places.none || there.length >= day.capacity ? kinds.map(() => false) : mixes.open(countOf(kinds, there.filter((b) => inside(day, b))), fit); };
 /** Whether this option still takes a home, given who was there. */
 const openFor = (day, there, optionId) => openWith(day, there)[kindOf(kept(day).kinds, { option_id: optionId })];
 /** For a home in line: a place is free, and it is too short for this one. Or null. */
@@ -171,11 +208,12 @@ function minutesFor(raw, day, booking) {
   if (raw === undefined || raw === null) return null;
   const minutes = Number(raw);
   if (!Number.isInteger(minutes) || minutes < 10 || minutes > 600) throw new CrewDayError(422, 'VALIDATION', 'Set 10 to 600 minutes for this home.', { field: 'minutes' });
-  if (!day.minutes_per_home) return null;
+  // Off, a private price counts as its kind, as before.
+  if (!day.minutes_per_home || (!on() && !kept(day))) return null;
   if (minutes > day.minutes_per_home) throw new CrewDayError(422, 'VALIDATION', `The longest home on this day takes ${day.minutes_per_home} minutes. Say ${day.minutes_per_home} or less, or change the day's minutes first.`, { field: 'minutes' });
   return minutes === (day.price_options || []).find((o) => o.id === booking.option_id)?.minutes ? null : minutes;
 }
 /** What a home pays for, without what only its crew said. */
 const forHome = (items) => (items || []).map(({ minutes: _minutes, ...item }) => item);
 
-module.exports = { on, ready, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, askedFromLine, leftOn, takes, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };
+module.exports = { on, ready, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, askedFromLine, leftOn, takes, haveRoom, hasRoom, mustFitNow, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };

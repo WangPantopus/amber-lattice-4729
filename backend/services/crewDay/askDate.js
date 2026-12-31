@@ -21,6 +21,7 @@ const logger = require('../../utils/logger');
 const store = require('./store');
 const money = require('./money');
 const cards = require('./cards');
+const lengths = require('./lengths');
 const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
@@ -140,6 +141,7 @@ async function ask(booking, day, who, body = {}) {
   return asked;
 }
 
+const FULL = 'That time just filled up. Your visit stays as it is.';
 const inPart = (part, start) => part === 'any' || (part === 'morning' ? start < '12:00' : start >= '12:00');
 const minutesOf = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 /**
@@ -212,6 +214,7 @@ async function answerCrew(booking, day, userId, body = {}) {
   if (pilot.binds(day)) await require('./duty').mayMove(day, to.date);
   const busy = await clash(day, to);
   if (busy) throw new CrewDayError(409, 'TIME_TAKEN', `You're busy ${dayText(date)}, ${busy.time_text}. Pick another time.`, { field: 'window_start' });
+  if (!await lengths.hasRoom(day, booking, to)) throw new CrewDayError(409, 'TIME_TAKEN', `There is no room left for this home on ${dayText(date)}. Pick another time.`, { field: 'window_start' });
   const named = asked.dates.some((d) => d.date === date && inPart(d.part, start));
   const why = named ? await asksAgain(booking, day, to) : 'other_time';
   const note = noteFrom(body.note);
@@ -245,6 +248,7 @@ async function answerHome(booking, day, who, body = {}) {
   pilot.mustFit(day, asked.offer);
   if (pilot.binds(day)) await require('./duty').mayMove(day, asked.offer.date, 'household');
   if (await clash(day, asked.offer)) throw new CrewDayError(409, 'TIME_TAKEN', 'The crew has something else at that time by now. Your visit stays as it is.');
+  if (!await lengths.hasRoom(day, booking, asked.offer)) throw new CrewDayError(409, 'TIME_TAKEN', FULL);
   await require('./insured').mustStillReach(day, asked.offer.date, 'Your visit stays as it is.');
   // The last thing before anything moves: the yes to this very date, on record.
   const paymentYes = require('./paymentYes');
@@ -303,7 +307,7 @@ async function finishMoves() {
         continue; // eslint-disable-line no-continue
       }
       const { offer: to, agreed_by: side, crew_note: note, due_at: until } = askOf(booking);
-      const lost = Date.parse(until) <= Date.now() || day.status !== 'open' || Boolean(await clash(day, to));
+      const lost = Date.parse(until) <= Date.now() || day.status !== 'open' || Boolean(await clash(day, to)) || !await lengths.hasRoom(day, booking, to);
       if (lost) {
         await endWaiting(booking, day);
         result.moves_ended += 1;
