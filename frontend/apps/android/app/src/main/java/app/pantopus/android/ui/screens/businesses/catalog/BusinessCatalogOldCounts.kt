@@ -172,7 +172,8 @@ internal fun BusinessCatalogOldCounts(
             HorizontalDivider(color = palette.borderSubtle)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s4)) {
                 if (untouched.size > 1) {
-                    QuietAnswer("All ${untouched.size} are still right", enabled = working.isEmpty(), tag = "businessCatalog.oldCounts.all") {
+                    val all = "All ${untouched.size} are still right"
+                    QuietAnswer(all, enabled = working.isEmpty(), tag = "businessCatalog.oldCounts.all") {
                         actions.onKeep(untouched.map { it to (it.stockLeft ?: 0) })
                     }
                 }
