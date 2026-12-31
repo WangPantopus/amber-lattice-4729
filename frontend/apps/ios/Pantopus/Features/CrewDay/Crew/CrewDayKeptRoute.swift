@@ -24,8 +24,10 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
     var label: String?
     var isStarted: Bool?
     var mayStop: Bool?
-    /// False for a home that was skipped: on its day it can be stopped, and there is nothing to report.
+    /// False where the page offered no report when it was read.
     var mayReport: Bool?
+    /// Skipped when the page was read: work done there after all is written down, and goes once there is a way in.
+    var isSkipped: Bool?
     /// The server's own times for this home, which count wherever this phone and its clock's zone are. Nil from an older server.
     var onDay: OnDay?
 
@@ -68,6 +70,11 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
         onDay?.isLate == true
     }
 
+    /// On its day the server takes the report of a skipped home only after hearing of a way in. The day after it takes it as it is.
+    var needsWayIn: Bool {
+        isSkipped == true && onDay?.isNow == true
+    }
+
     /// The reasons Stop may be pressed for now where no page can be read; none where it may not.
     @MainActor
     func reasons(on date: String) -> [CrewDayStopReason] {
@@ -84,8 +91,7 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
     @MainActor
     func canReport(on date: String) -> Bool {
         if let onDay {
-            // The day after, the server takes the report of a skipped home too; on the day it wants to hear of a way in first.
-            return onDay.report && (onDay.isLate || (onDay.isNow && (onDay.isAhead || mayReport != false)))
+            return onDay.report && (onDay.isLate || (onDay.isNow && (onDay.isAhead || mayReport != false || isSkipped == true)))
         }
         return mayReport != false && CrewDayKeptRoute.dates.contains(date)
     }
@@ -144,6 +150,7 @@ struct CrewDayKeptRoute: Codable, Hashable {
                 isStarted: home.isStarted,
                 mayStop: home.offers("stop"),
                 mayReport: Self.canReport(home),
+                isSkipped: home.skipped,
                 onDay: CrewDayWork.OnDay(home.onDay)
             )
         }

@@ -78,6 +78,15 @@ struct CrewDayFinishSheet: View {
                     words: "Photos and notes stay on this device until you're online. Nobody is told before that."
                 )
             }
+            // Before anybody takes a photo, not as a refusal after the whole report.
+            if work.needsWayIn {
+                CrewDayStateCard(
+                    tone: "warn",
+                    title: "You marked this home as skipped",
+                    words: "When you have a signal again, say that there is a way in first. Then your report can go."
+                )
+                .accessibilityIdentifier("crewDay.finish.skipped")
+            }
             photos
             if !asked.isEmpty { ticks }
             if let onUnfinished {

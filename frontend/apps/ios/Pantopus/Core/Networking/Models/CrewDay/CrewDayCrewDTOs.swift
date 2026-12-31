@@ -217,6 +217,8 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     @KeptPart var paysNowCents: Int?
     @KeptList var extras: [CrewDayTakenExtraDTO]
     @KeptPart var onDay: CrewDayOnDayDTO?
+    /// Nobody could get in, and the crew went on. Last on the route, until there is a way in.
+    @Kept var skipped: Bool
     /// Only on the home's own page.
     @KeptPart var managerPhone: CrewDayPhoneDTO?
 
@@ -246,7 +248,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, label, status, state, actions, details, note, scope, unread, address, problem, extra, stop, extras, fee, minutes
+        case id, label, status, state, actions, details, note, scope, unread, address, problem, extra, stop, extras, fee, minutes, skipped
         case aboutText = "about_text"
         case addressShared = "address_shared"
         case seesMoney = "sees_money"
