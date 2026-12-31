@@ -16,7 +16,7 @@ function sureHomes(day, rows) {
   // Each has its own time once a day goes ahead; before that there is one for everybody.
   const last = times.length ? rules.formatDeadline(times[times.length - 1], day.timezone) : null;
   const one = refused.length === 1;
-  const fixing = !refused.length ? null : `${one ? 'One more home is fixing its card. It joins if its card works' : `${refused.length} more homes are fixing their cards. Each joins if its card works`}${last ? `${times.length > 1 ? ', the last' : ''} by ${last}` : ''}.`;
+  const fixing = !refused.length ? null : `${one ? `${homes ? 'One more home' : 'One home'} is fixing its card. It joins if its card works` : `${refused.length} ${homes ? 'more ' : ''}homes are fixing their cards. Each joins if its card works`}${last ? `${times.length > 1 ? ', the last' : ''} by ${last}` : ''}.`;
   const text = `${homes ? `${count(homes, 'home is', 'homes are')} sure now.` : 'No home is sure right now.'}${fixing ? ` ${fixing}` : ''}${homes ? ' Look again, then confirm if it\'s still right for you.' : ''}`;
   return { homes, fixing: refused.length, fixing_text: fixing, text };
 }
