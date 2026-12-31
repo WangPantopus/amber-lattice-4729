@@ -36,6 +36,8 @@ export interface CrewDayOffer {
   service_date: string; window_start: string; window_end: string; date_text: string; window_text: string;
   booking_closes_at: string; booking_closes_text: string;
   commitment: 'guaranteed' | 'conditional'; confirmed: boolean; min_homes: number | null; decide_by: string | null; decide_by_text: string | null;
+  /** The minimum is counted in cards that hold, so enough homes alone don't decide it yet. Left out by an older server. */
+  decided_by_cards?: boolean;
   included: string[]; excluded: string[]; outside_only: boolean; prep_note: string | null; reply_hours: number; tax_included: boolean;
   price_from: CrewDayOption | null; price_options: CrewDayOption[]; add_ons: CrewDayOption[];
   /** The date the crew would offer if it rains. Each home still chooses it or cancels free. */
@@ -597,6 +599,7 @@ export interface AdminCrewDayDuty {
 /** What has to be open before anything new that is paid: money, people, product. Each by itself, with what is missing. */
 export interface AdminCrewDayGate { key: string; open: boolean; reasons: string[]; /** The gate is open for homes on open days, but no day can be opened: why. */ no_new_day?: string | null }
 export interface AdminCrewDayList {
+  /** Season reminders that may not have arrived, the newest first. `text` is the sentence, null when there is none; `count` null: it couldn't be read. Left out by an older server. */ seasons_not_known?: { count: number | null; text: string | null; visits: { booking_id: string; day_id: string; at: string }[] };
   duty?: AdminCrewDayDuty[] | null;
   tab: AdminCrewDayTab; counts: Record<Exclude<AdminCrewDayTab, 'payments'>, number> & { payments?: number }; items: (AdminCrewDayCard | AdminCrewDayVisit | AdminCrewDayRequest)[]; /** To whom a case may be handed. */ staff?: AdminCrewDayPerson[]; summary: Record<string, number>;
 }
@@ -680,6 +683,17 @@ export interface AdminCrewDayEconomics {
   at_risk: { cents: number; charges: number; text: string }; minutes: { total: number; visits: number; text: string }; compared: { visits: number; cents: number; without_record: number; text: string } | null;
 }
 export const adminEconomics = (from: string, to: string) => get<AdminCrewDayEconomics>(`${admin}/economics`, { from, to });
+/** The company's own figures for one month. Typed by staff for one answer and kept nowhere, so they go in the body and never in an address. */
+export interface AdminCrewDayCompany { contribution_cents: number; households: number; introduced: number; own: number }
+/** Scenarios, no forecast: no paid visit at all, or many more. It changes nothing. Some cents have parts of a cent, so show the sentences. */
+export interface AdminCrewDayWhatIf {
+  text: string; example: { price_cents: number; tax_cents: number; total_cents: number; stops: number; text: string }; spare: { cents: number; text: string }; shared: { cents: number; text: string }; own: { cents: number; text: string };
+  scenarios: { visits: number; leaves_cents: number; at_risk: { cents: number; charges: number }; /** Whether today's limit would hold it. */ fits_today: boolean; text: string }[];
+  /** What staff may type for `without_any`, in the server's words; `money` is typed in dollars and sent in cents. Left out by an older server. */ company_fields?: { key: keyof AdminCrewDayCompany; label: string; hint: string; money: boolean }[];
+  at_risk: { each_cents: number; days: number; text: string }; today: { room_cents: number; charges: number; first_limit_charges: number; text: string };
+  /** Null without the company's figures. */ without_any: { contribution_cents: number; each_household_cents: number; before_cents: number; text: string } | null;
+}
+export const adminWhatIf = (company?: AdminCrewDayCompany) => post<AdminCrewDayWhatIf>(`${admin}/what-if`, company ? { company } : {});
 export const adminDayEconomics = (dayId: string) => get<AdminCrewDayEconomics>(`${admin}/${id(dayId)}/economics`);
 export interface AdminCrewDayMinutes { total: number; entries: { minutes: number; note: string | null; at: string; at_text: string; who: string }[] }
 export const adminMinutes = (visitId: string) => get<{ minutes: AdminCrewDayMinutes }>(`${admin}/visits/${id(visitId)}/minutes`);
@@ -690,11 +704,14 @@ export const adminTellAgain = (visitId: string) => post<{ told: boolean; text: s
 export const adminReached = (visitId: string, note: string) => post<{ proof: AdminCrewDayProof }>(`${admin}/visits/${id(visitId)}/proof/reached`, { note });
 /** One difference between two records of the money, in the server's words. `mark` names it for whoever settles it. */
 export interface AdminCrewDayDifference { key: string; state: 'waits' | 'known' | 'unexplained' | 'uncompared' | 'settled'; what: string; cents: number; since: string | null; late: boolean; text: string; payment_id: string | null; booking_id: string | null; day_id: string | null; business_user_id: string | null; mark?: string; /** Only the bank's record showed it, at the last whole look, which was then. */ seen_at?: string; /** The two people who settled it. */ settled?: { cents: number; lost_cents: number; cause: string; proof: string; written_by: string; written_at: string; confirmed_by: string; confirmed_at: string } }
+/** In cents, each payment once: `open` is held + beside + under_way + not_known + stray + taken_unrecorded, and in no charge of ours. `said`: what the visits say is held. `taken_early` that our record knows of is in the charges too, and not in `open`. */
+export interface AdminCrewDayOnCards { visits: number; said: number; held: number; beside: number; under_way: number; not_known: number; stray: number; taken_early: number; taken_unrecorded: number; open: number }
 /** `shown` can be shorter than `total`. */
 export interface AdminCrewDayDifferences { total: number; cents: number; shown: AdminCrewDayDifference[] }
 /** Whether the money is where it was agreed to be. Read now; the run that counts for the gates is in `days`. */
 export interface AdminCrewDayMoneyCheck {
   checked_at: string; bank: 'compared' | 'not_connected' | 'unreadable'; bank_text: string; charges_compared: number; charges_known_of: number; sums: Record<string, number>; text: string;
+  /** What stands on homes' cards before their visits are paid. Left out by an older server. */ holds?: AdminCrewDayOnCards;
   waits: AdminCrewDayDifferences; known: AdminCrewDayDifferences; unexplained: AdminCrewDayDifferences; uncompared: AdminCrewDayDifferences; settled: AdminCrewDayDifferences;
   /** Causes that wait for the second person. */ written: { cause_id: string; mark: string; what: string; cents: number; lost_cents: number; cause: string; proof: string; booking_id: string | null; written_by: string; written_at: string; /** Whether the difference is still the one it was written for. Left out by an older server. */ stands?: boolean }[];
   /** Who wrote and who confirmed, by id. Left out by an older server. */ people?: Record<string, string | null>;

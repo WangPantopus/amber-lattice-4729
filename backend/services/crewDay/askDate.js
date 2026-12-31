@@ -303,13 +303,13 @@ async function finishMoves() {
         continue; // eslint-disable-line no-continue
       }
       // Its home said yes before its bank was asked, perhaps a day ago: does that yes still cover the sum, the card and the date?
-      const { failure } = await move(booking, day, to, side, note, undefined, (now) => !asksAgain(now, day, to));
+      const { failure } = await move(booking, day, to, side, note, undefined, async (now) => !await asksAgain(now, day, to));
       if (!failure) result.moves_finished += 1;
       else if (['bank', 'busy'].includes(failure)) result.moves_waiting += 1;
       else {
         // Its card was refused for the new time, or its yes is too old by now. It is asked once, not at every run: the home says yes anew, with this card or another, or keeps its visit as it is.
         const now = await bookings().loadBooking(booking.id);
-        if (moving(now) && DateTime.now() < lastMoment(now, day)) await offer(now, day, to, { why: failure === 'yes' ? asksAgain(now, day, to) || 'changed' : 'card', note });
+        if (moving(now) && DateTime.now() < lastMoment(now, day)) await offer(now, day, to, { why: failure === 'yes' ? await asksAgain(now, day, to) || 'changed' : 'card', note });
         else if (moving(now)) await endWaiting(now, day);
         result.moves_ended += 1;
       }

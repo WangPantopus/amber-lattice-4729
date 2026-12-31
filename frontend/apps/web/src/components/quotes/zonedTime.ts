@@ -2,7 +2,7 @@
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-function safeZone(timeZone?: string | null): string | undefined {
+export function safeZone(timeZone?: string | null): string | undefined {
   if (!timeZone) return undefined;
   try { new Intl.DateTimeFormat('en-US', { timeZone }); return timeZone; } catch { return undefined; }
 }

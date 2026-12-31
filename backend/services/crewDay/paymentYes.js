@@ -240,7 +240,7 @@ async function stillCovers(booking, _day, to, now = Date.now()) {
   const named = yes.to ? exact : dates.some((d) => d.date === to.date && inPart(d.part, rules.hhmm(to.window_start)));
   // Extra work with a hold of its own: on the new date the whole is one hold, and that is another yes.
   const same = Number.isInteger(yes.turn) && yes.total_cents === booking.price_cents && yes.payment_method_id === booking.payment_method_id && yes.items === itemsOf(booking) && !rules.extraHolds(booking).length;
-  return named && same && !await turnsAfter(booking.id, yes.turn) ? { ok: true, why: null } : no('changed');
+  return named && same && !(await turnsAfter(booking.id, yes.turn)).length ? { ok: true, why: null } : no('changed');
 }
 
 module.exports = { TERMS, CURRENCY, offer, page, turnsAfter, take, terms, mustBeSame, goneOn, doneBefore, stillCovers };
