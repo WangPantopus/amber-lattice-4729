@@ -3,6 +3,7 @@ package app.pantopus.android.data.crewday
 import android.content.Context
 import app.pantopus.android.data.auth.AuthRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -149,21 +150,30 @@ class CrewDayPayNotes
             visitId: String,
             kind: String,
             numbered: Boolean,
-        ): CrewDayPayNote? =
-            withContext(Dispatchers.IO) {
-                synchronized(disk) {
-                    val me = account()
-                    if (me == null || of(visitId) != null) return@synchronized null
-                    val note = CrewDayPayNote(me, kind, UUID.randomUUID().toString(), numbered)
-                    // Before any page can read it.
-                    leaves(note)
-                    val written = write(visitId, note)
-                    if (written && account() == me) return@synchronized note
-                    landed(note)
-                    if (written) fileOf(visitId).delete()
-                    null
+        ): CrewDayPayNote? {
+            var noted: CrewDayPayNote? = null
+            try {
+                return withContext(Dispatchers.IO) {
+                    synchronized(disk) {
+                        val me = account()
+                        if (me == null || of(visitId) != null) return@synchronized null
+                        val note = CrewDayPayNote(me, kind, UUID.randomUUID().toString(), numbered)
+                        // Before any page can read it.
+                        noted = note
+                        leaves(note)
+                        val written = write(visitId, note)
+                        if (written && account() == me) return@synchronized note
+                        landed(note)
+                        if (written) fileOf(visitId).delete()
+                        null
+                    }
                 }
+            } catch (gone: CancellationException) {
+                // The page was left meanwhile: nothing goes out for it. The note stays, and is asked about as any open one.
+                noted?.let(::landed)
+                throw gone
             }
+        }
 
         /** That the tap in [note] is over, also for when the app is opened again. It still takes the place of a new one. */
         suspend fun known(
