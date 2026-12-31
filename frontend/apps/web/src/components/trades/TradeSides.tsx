@@ -22,7 +22,7 @@ function Thing({ thing, theirs, done, own }: { thing: listings.TradeThing; /** I
       <Picture thing={thing} />
       <span className="min-w-0 flex-1">
         <span className="block break-words text-[16px] font-bold leading-6 text-app-text">{titleOf(thing)}</span>
-        <span className="block text-[14px] leading-5 text-app-text-secondary">{done ? 'Marked sold' : [priceLine(thing), theirs && thing.title ? 'See photos and details' : ''].filter(Boolean).join(' · ')}</span>
+        <span className="block text-[14px] leading-5 text-app-text-secondary">{done && thing.status === 'sold' ? 'Marked sold' : [priceLine(thing), theirs && thing.title ? 'See photos and details' : ''].filter(Boolean).join(' · ')}</span>
       </span>
     </>
   );
