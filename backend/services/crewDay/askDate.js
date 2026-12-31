@@ -76,8 +76,8 @@ function canAsk(b, day) {
 }
 
 /** Why the home has to say yes again before its visit moves to `to`, or null. Never told to the crew. */
-function asksAgain(b, day, to) {
-  const { why } = require('./paymentYes').stillCovers(b, day, to);
+async function asksAgain(b, day, to) {
+  const { why } = await require('./paymentYes').stillCovers(b, day, to);
   return !why ? null : why === 'over' ? 'too_old' : why !== 'changed' ? 'not_shown' : askOf(b).terms.payment_method_id !== b.payment_method_id ? 'card_changed' : 'changed';
 }
 
@@ -104,16 +104,9 @@ const noteFrom = (value) => {
 const unchanged = (b) => (q) => money.asRead(b)(q.is('started_at', null));
 /**
  * Every word on a request takes a turn of the visit, as a card does (./paymentYes.js): it raises `hold_attempts` by one and needs the old number. So of a yes, a no, taking it back, a new
- * offer and the clock only one is written on the visit as it was read, whatever the servers' clocks say. A yes to a date that the visit keeps goes along with the words on its own
- * request; anything else that raises the number, another card above all, leaves it behind, and then it covers nothing any more (stillCovers).
+ * offer and the clock only one is written on the visit as it was read, whatever the servers' clocks say.
  */
-function write(b, fields) {
-  const turn = (b.hold_attempts || 0) + 1;
-  const proposal = withAsk(b, fields);
-  const { terms } = proposal.date_ask;
-  if (terms && terms.turn === (b.hold_attempts || 0)) proposal.date_ask.terms = { ...terms, turn };
-  return bookings().transition(b, ['booked'], { proposal, hold_attempts: turn }, unchanged(b));
-}
+const write = (b, fields) => bookings().transition(b, ['booked'], { proposal: withAsk(b, fields), hold_attempts: (b.hold_attempts || 0) + 1 }, unchanged(b));
 const event = (day, booking, actor, kind, data) => store.addEvent({ day, booking, ...actor, kind, data, visibleTo: 'both' });
 const changedMeanwhile = () => new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
 const over = () => new CrewDayError(409, 'ASK_CLOSED', 'This is over. The visit stays as it is.');
@@ -214,7 +207,7 @@ async function answerCrew(booking, day, userId, body = {}) {
   const busy = await clash(day, to);
   if (busy) throw new CrewDayError(409, 'TIME_TAKEN', `You're busy ${dayText(date)}, ${busy.time_text}. Pick another time.`, { field: 'window_start' });
   const named = asked.dates.some((d) => d.date === date && inPart(d.part, start));
-  const why = named ? asksAgain(booking, day, to) : 'other_time';
+  const why = named ? await asksAgain(booking, day, to) : 'other_time';
   const note = noteFrom(body.note);
   // Those checks took a while. Whatever was written on the visit since makes the next write fail; its time may have passed all the same.
   if (Date.parse(asked.due_at) <= Date.now()) throw over();
