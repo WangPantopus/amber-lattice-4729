@@ -92,6 +92,8 @@ data class CrewBarrierDto(
     val id: String,
     val name: String,
     val minutes: Int = 0,
+    /** Latitude, then longitude, from one end to the other. */
+    val line: List<List<Double>> = emptyList(),
 )
 
 @JsonClass(generateAdapter = true)
@@ -117,7 +119,7 @@ data class CrewTeamDayDto(
 /** `GET /api/crew-days/business/:id/schedule`. [business] is what takes everybody's time. */
 @JsonClass(generateAdapter = true)
 data class CrewScheduleDto(
-    val from: String,
+    val from: String = "",
     val days: Int = 7,
     val teams: List<CrewScheduleTeamDto> = emptyList(),
     val business: List<CrewScheduleSpanDto> = emptyList(),

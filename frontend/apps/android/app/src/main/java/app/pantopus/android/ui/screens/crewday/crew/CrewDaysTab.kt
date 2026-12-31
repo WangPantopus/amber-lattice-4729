@@ -27,6 +27,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayRowDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayReports
+import app.pantopus.android.data.crewday.CrewTeamsRepository
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
@@ -55,6 +56,9 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.time.YearMonth
 import java.time.format.TextStyle
@@ -68,15 +72,37 @@ class CrewDaysTabViewModel
     constructor(
         private val repository: CrewDayCrewRepository,
         private val reports: CrewDayReports,
+        private val teams: CrewTeamsRepository,
         kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayListDto>() {
         val businessId: String = kept.get<String>(BUSINESS_ID_KEY).orEmpty()
+
+        private val _teamNames = MutableStateFlow<Map<String, String>?>(null)
+
+        /** Null: teams aren't open here, or it isn't known yet. */
+        val teamNames: StateFlow<Map<String, String>?> = _teamNames.asStateFlow()
+
+        private var askedForTeams = false
+
+        /** Asked once: most businesses have one crew, and nothing else here waits for the answer. */
+        private fun lookForTeams() {
+            if (askedForTeams) return
+            askedForTeams = true
+            viewModelScope.launch {
+                val page = (teams.teams(businessId) as? NetworkResult.Success)?.data
+                if (page == null) askedForTeams = false
+                _teamNames.value = page?.takeIf { it.on }?.teams?.associate { it.id to it.name }
+            }
+        }
 
         override suspend fun read(): NetworkResult<CrewDayListDto> {
             val asked = reports.beforeReading()
             return repository.list(businessId).also { read ->
                 when (read) {
-                    is NetworkResult.Success -> read.data.myStops?.let { reports.keepStops(businessId, it, asked) }
+                    is NetworkResult.Success -> {
+                        read.data.myStops?.let { reports.keepStops(businessId, it, asked) }
+                        if (read.data.canEdit) lookForTeams()
+                    }
                     // Refused: whether this person is still on the team is said by their own list alone.
                     is NetworkResult.Failure -> if (read.error.code in REFUSED) reports.askStops(businessId)
                 }
@@ -140,6 +166,8 @@ data class CrewDaysTabActions(
     val onResults: (businessId: String) -> Unit,
     /** What can still be done for the coming ones. */
     val onGrow: (businessId: String) -> Unit,
+    /** Who and what each team has; shown only where a business may run several. */
+    val onTeams: (businessId: String) -> Unit,
 )
 
 @Composable
@@ -149,6 +177,7 @@ fun CrewDaysTab(
     viewModel: CrewDaysTabViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val teamNames by viewModel.teamNames.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
@@ -229,6 +258,7 @@ fun CrewDaysTab(
             if (canCreate && empty) FirstDay(businessId, actions)
             OpenDays(list, open) { actions.onGrow(businessId) }
             Section("Drafts", list.drafts) { DayRow(it, open) }
+            TeamsDoor(teamNames) { actions.onTeams(businessId) }
             PastDays(list, open) { actions.onResults(businessId) }
             Templates(list, busy, viewModel::deleteTemplate)
             if (empty && !list.canEdit) CrewDayQuiet("No Crew Days yet.")
@@ -278,6 +308,15 @@ private fun OpenDays(
 }
 
 /** Finished days, and the way to how they went. */
+@Composable
+private fun TeamsDoor(
+    teamNames: Map<String, String>?,
+    onOpen: () -> Unit,
+) {
+    if (teamNames == null) return
+    CrewDayButton("Teams", onOpen, Modifier.testTag("crewDay.teams.enter"), CrewDayButtonStyle.Secondary, PantopusIcon.Users)
+}
+
 @Composable
 private fun PastDays(
     list: CrewDayListDto,
