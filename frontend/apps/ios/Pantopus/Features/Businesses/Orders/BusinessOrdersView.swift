@@ -62,6 +62,7 @@ struct BusinessOrdersView: View {
             }
         }
         .onChange(of: BusinessRefundAsksWanted.shared.businessId) { _, _ in viewModel.showWantedAsks() }
+        .looksAfterDeliveries(viewModel)
         .sensoryFeedback(.warning, trigger: viewModel.arrivals)
         .sheet(item: $sheet) { sheetBody($0) }
         .onChange(of: missedHasLeft) { _, hasLeft in
@@ -103,13 +104,15 @@ struct BusinessOrdersView: View {
             BusinessOrderRefundSheet(opened: order, viewModel: viewModel)
         case let .declineRefund(order):
             BusinessRefundDeclineSheet(order: order, viewModel: viewModel)
+        case .deliveryPeople, .leaveOut, .doorPhoto, .seal:
+            BusinessDeliverySheet(sheet: sheet, viewModel: viewModel)
         case .stock:
             StorefrontStockSheet(businessId: viewModel.businessId)
         case .orderable:
             StorefrontOrderableSheet(businessId: viewModel.businessId) { viewModel.nowOrderable($0) }
         case .settings:
             if let settings = viewModel.settings {
-                StorefrontSettingsSheet(settings: settings, onOpenPayments: onOpenPayments) { patch in
+                StorefrontSettingsSheet(businessId: viewModel.businessId, settings: settings, onOpenPayments: onOpenPayments) { patch in
                     await viewModel.change(patch, done: "Saved.")
                 }
                 // A long editor: a page-sized sheet on an iPad; phones keep their sheet.
@@ -182,12 +185,12 @@ struct BusinessOrdersView: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { queueHeight = $0 }
             .refreshable { await viewModel.refresh() }
-            .task(id: viewModel.focused.map { "\($0)-\(viewModel.tab)" }) {
+            .task(id: viewModel.focusedAt) {
                 guard let focused = viewModel.focused, viewModel.orders(viewModel.tab).contains(where: { $0.id == focused }) else { return }
-                try? await Task.sleep(for: .milliseconds(150))
-                withAnimation(.easeInOut(duration: 0.25)) { scroller.scrollTo(focused, anchor: .top) }
-                // Lit for a moment, so the eye finds it.
-                try? await Task.sleep(for: .seconds(4))
+                // Stopped where it moved or another list opened: that one goes to it, and it isn't forgotten before.
+                guard await (try? Task.sleep(for: .milliseconds(150))) != nil else { return }
+                withAnimation(.easeInOut(duration: 0.25)) { scroller.scrollTo(focused, anchor: .top) } // then lit for a moment
+                guard await (try? Task.sleep(for: .seconds(4))) != nil else { return }
                 viewModel.focusShown()
             }
         }
@@ -353,6 +356,7 @@ private extension BusinessOrdersView {
         case .scheduled: "Scheduled"
         case .inProgress: "In progress"
         case .ready: "Ready"
+        case .onTheWay: "On its way"
         case .completed: "Completed"
         case .refundAsks: "Refunds asked for"
         }
@@ -474,6 +478,7 @@ private extension BusinessOrdersView {
             onRefund: { sheet = .refund(order) },
             onDeclineRefund: { sheet = .declineRefund(order) },
             handOver: viewModel.handOverActions(for: order),
+            delivery: viewModel.deliveryActions(for: order) { sheet = $0 },
             missedQuestion: missedQuestion
         )
     }

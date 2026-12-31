@@ -152,6 +152,8 @@ public struct BusinessCatalogManagedItemDTO: Decodable, Sendable, Hashable, Iden
     public let details: Details?
     /// Its batch, open or over; nil for an item that has none.
     public let batch: ItemBatchDTO?
+    /// How it can be had: `pickup`, `local_delivery`.
+    public let fulfillmentModes: [String]?
 
     /// What an import kept beside the item.
     public struct Details: Decodable, Sendable, Hashable {
@@ -169,6 +171,7 @@ public struct BusinessCatalogManagedItemDTO: Decodable, Sendable, Hashable, Iden
 
     private enum CodingKeys: String, CodingKey {
         case id, name, description, kind, status, currency, category, modifiers, details, batch
+        case fulfillmentModes = "fulfillment_modes"
         case soldAt = "available_at_location_ids"
         case imageUrl = "image_url"
         case imageFileId = "image_file_id"

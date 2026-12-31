@@ -143,7 +143,7 @@ struct QuotePreview: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if let note = viewModel.typedNote {
+            if let note = viewModel.customerNote {
                 Text(note)
                     .scaledFont(13)
                     .italic()
@@ -223,10 +223,5 @@ private extension QuoteSendViewModel {
     var quotedTotal: Int? {
         guard let cents = preview?.quote.customerPaysCents, cents > 0 else { return nil }
         return cents
-    }
-
-    var typedNote: String? {
-        let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        return has(.note) && !words.isEmpty ? words : nil
     }
 }

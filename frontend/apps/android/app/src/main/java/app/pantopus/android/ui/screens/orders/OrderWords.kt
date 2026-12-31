@@ -3,22 +3,47 @@
 package app.pantopus.android.ui.screens.orders
 
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
+import app.pantopus.android.data.api.models.orders.DeliveryState
 import app.pantopus.android.data.api.models.orders.OrderItemDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.data.orders.clockWords
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 
-/** How far along the four steps an order is: sent, accepted, ready, picked up; null once it ended another way. */
+/** How far along its four steps ([stepNames]) an order is; null once it ended another way. */
 internal val BuyerOrderDto.step: Int?
     get() =
         when (if (isUnconfirmed) null else status) {
             OrderStatus.PENDING_PAYMENT, OrderStatus.PLACED -> 0
             OrderStatus.ACCEPTED, OrderStatus.PREPARING -> 1
-            OrderStatus.READY -> 2
+            // One the shop brings, packed or back at the shop: it isn't on its way, whatever happened before.
+            OrderStatus.READY -> if (delivery == null || delivery.state == DeliveryState.OUT) 2 else 1
             OrderStatus.COMPLETED -> 3
             else -> null
         }
+
+internal val BuyerOrderDto.stepNames: List<String>
+    get() = listOf("Sent", "Accepted") + if (delivery == null) listOf("Ready", "Picked up") else listOf("On its way", "Delivered")
+
+/** Not for a delivery that is being cancelled, or was collected at the shop after all: it goes no way that the steps draw. */
+internal val BuyerOrderDto.showsSteps: Boolean get() = step != null && delivery?.isCalledOff != true && delivery?.isCollected != true
+
+/** Where a delivery stands, once it was accepted: the server's own words, as on the shop's side. */
+private val BuyerOrderDto.deliveryLine: String?
+    get() {
+        val brought = delivery ?: return null
+        return when (status) {
+            OrderStatus.ACCEPTED, OrderStatus.PREPARING, OrderStatus.READY, OrderStatus.COMPLETED ->
+                statusText?.takeIf { it.isNotBlank() }
+                    ?: when {
+                        status == OrderStatus.COMPLETED -> if (brought.isCollected) "Collected" else "Delivered"
+                        brought.state == DeliveryState.OUT -> "On its way"
+                        brought.state == DeliveryState.BACK -> "Not delivered yet"
+                        else -> "Accepted"
+                    }
+            else -> null
+        }
+    }
 
 /** The order's state in one short line, with the time it should be ready. */
 internal val BuyerOrderDto.statusLine: String
@@ -26,6 +51,7 @@ internal val BuyerOrderDto.statusLine: String
         // An order for later is ready for its own pickup time, which stands beside this line.
         val ready = clockWords(readyByAt).takeIf { scheduledForAt == null }
         if (isUnconfirmed) return "Closed"
+        deliveryLine?.let { return it }
         return when (status) {
             OrderStatus.PENDING_PAYMENT -> "Payment not finished"
             OrderStatus.PLACED -> "Sent · waiting for an answer"
@@ -45,8 +71,15 @@ internal val BuyerOrderDto.statusTone: CommerceTone
         when (if (isUnconfirmed) null else status) {
             null -> CommerceTone.Plain
             OrderStatus.PLACED, OrderStatus.PENDING_PAYMENT -> CommerceTone.Wait
-            OrderStatus.ACCEPTED, OrderStatus.PREPARING -> CommerceTone.Business
-            OrderStatus.READY, OrderStatus.COMPLETED -> CommerceTone.Good
+            OrderStatus.ACCEPTED, OrderStatus.PREPARING -> if (delivery?.isCalledOff == true) CommerceTone.Wait else CommerceTone.Business
+            // One the shop brings isn't waiting for them once it is packed.
+            OrderStatus.READY ->
+                when {
+                    delivery == null -> CommerceTone.Good
+                    delivery.isCalledOff || delivery.state == DeliveryState.BACK -> CommerceTone.Wait
+                    else -> CommerceTone.Business
+                }
+            OrderStatus.COMPLETED -> CommerceTone.Good
             else -> CommerceTone.Bad
         }
 

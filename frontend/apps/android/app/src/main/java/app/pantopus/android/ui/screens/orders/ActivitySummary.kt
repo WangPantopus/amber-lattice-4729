@@ -56,8 +56,8 @@ data class ActivitySummary(
     /** Requests that wait for the person for another reason: a payment, new terms, a job marked done. */
     val requestsToAnswer: Int get() = requests.count { it.waitsForAnswer }
 
-    /** The pickup orders ready to collect. */
-    val readyPickups: List<BuyerOrderDto> get() = pickups.filter { it.status == OrderStatus.READY }
+    /** The pickup orders ready to collect. One the shop brings is packed, not waiting for them. */
+    val readyPickups: List<BuyerOrderDto> get() = pickups.filter { it.status == OrderStatus.READY && it.delivery == null }
 
     /** Everything open: the hub's Active segment is chosen first while this is above zero. */
     val activeTotal: Int get() = pickups.size + upcomingBookings.size + toDo + requests.size

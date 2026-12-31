@@ -49,6 +49,8 @@ data class OrderHelpReasonDto(
     val question: String? = null,
     /** "It should have been:", what the shop reads before their answer. */
     @Json(name = "answer_starts") val answerStarts: String? = null,
+    /** What was missing is chosen from the order's items (a sealed delivery, for a day). */
+    @Json(name = "choose_items") val choosesItems: Boolean = false,
 ) {
     /** Exactly what the shop reads, with [own] typed into the field. */
     fun reads(own: String): String? =
@@ -85,8 +87,11 @@ data class OrderHelpActionDto(
 @JsonClass(generateAdapter = true)
 data class OrderHelpRequest(
     val reason: String,
-    val words: String,
+    /** May stay out where [items] says it. */
+    val words: String?,
     val ask: Boolean,
+    /** What was missing, chosen from what was brought. */
+    val items: List<LeaveOutLine>? = null,
 )
 
 /** What a customer asks for, or wrote, as the shop's team reads it; only for someone who may refund. */
