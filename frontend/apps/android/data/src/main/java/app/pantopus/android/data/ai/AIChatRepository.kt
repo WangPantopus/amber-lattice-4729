@@ -6,6 +6,7 @@ import app.pantopus.android.data.BuildConfig
 import app.pantopus.android.data.api.models.ai.AIConversationMessagesResponse
 import app.pantopus.android.data.api.models.ai.AIConversationsResponse
 import app.pantopus.android.data.api.models.ideas.IdeaAnswerDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.AIApi
@@ -294,8 +295,20 @@ class AIChatRepository
          * the assistant remembers. It sends the chat request's card list, so
          * history holds only the cards this app shows. Route `backend/routes/ai.js:459`.
          */
-        suspend fun conversationMessages(id: String): NetworkResult<AIConversationMessagesResponse> =
-            safeApiCall { api.conversationMessages(id, cardsForRequest().joinToString(",")) }
+        suspend fun conversationMessages(id: String): NetworkResult<AIConversationMessagesResponse> {
+            val session = tokenStorage.sessionMarker() ?: return NetworkResult.Failure(NetworkError.Unauthorized)
+            val cards = cardsForRequest()
+            val result = safeApiCall { api.conversationMessages(id, cards.joinToString(",")) }
+            if (session != tokenStorage.sessionMarker()) return NetworkResult.Failure(NetworkError.Unauthorized)
+            if (result !is NetworkResult.Success || (IDENTITY_CARD in cards && appLock.passesSensitiveCheckNow())) return result
+
+            // A slow read can outlast the device check. Keep ordinary links and text.
+            val messages =
+                result.data.messages.map { message ->
+                    message.copy(links = message.links?.filterNot { it.url?.startsWith("pantopus://order/") == true })
+                }
+            return NetworkResult.Success(result.data.copy(messages = messages))
+        }
 
         /** A restored draft (`GET …/messages`) as the card a streamed one becomes. */
         fun draftCard(
