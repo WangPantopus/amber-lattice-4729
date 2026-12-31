@@ -620,7 +620,7 @@ class ListingOffersViewModel
             }
         }
 
-        private val listingId: String = savedStateHandle.get<String>(LISTING_ID_KEY) ?: ""
+        val listingId: String = savedStateHandle.get<String>(LISTING_ID_KEY) ?: ""
         private val listingTitleHint: String? = savedStateHandle.get<String>(LISTING_TITLE_HINT_KEY)
 
         private val _state = MutableStateFlow<ListOfRowsUiState>(ListOfRowsUiState.Loading)

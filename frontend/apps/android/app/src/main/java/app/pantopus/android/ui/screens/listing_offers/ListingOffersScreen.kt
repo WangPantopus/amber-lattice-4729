@@ -57,6 +57,8 @@ import app.pantopus.android.ui.screens.transaction_reviews.TransactionReviewShee
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
+import app.pantopus.android.ui.screens.trades.TradeListRoutes
+import app.pantopus.android.ui.screens.trades.rememberTradeList
 import app.pantopus.android.ui.theme.Spacing
 import com.stripe.android.paymentsheet.rememberPaymentSheet
 
@@ -78,6 +80,8 @@ fun ListingOffersScreen(
     /** "Message buyer" on an accepted or completed offer: the host opens the chat with that buyer. */
     onMessageBuyer: (ListingOfferDto) -> Unit = {},
     onEditPrice: () -> Unit = {},
+    /** Where the cards of trades about this item lead. */
+    tradeRoutes: TradeListRoutes? = null,
     viewModel: ListingOffersViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -100,10 +104,17 @@ fun ListingOffersScreen(
         viewModel.load()
     }
 
+    val trades =
+        tradeRoutes?.let { routes ->
+            rememberTradeList(viewModel.listingId, routes) { toastController.show(it) }
+        }
+
     Box(modifier = Modifier.fillMaxSize().testTag(LISTING_OFFERS_TAG)) {
         ListOfRowsScreen(
             title = "Listing offers",
-            state = state,
+            // With a trade to show, the list is not empty, though no money is offered.
+            state = if (trades != null && state is ListOfRowsUiState.Empty) ListOfRowsUiState.Loaded(emptyList(), false) else state,
+            tail = trades,
             onRefresh = { viewModel.refresh() },
             onEndReached = { viewModel.loadMoreIfNeeded() },
             topBarAction = topBarAction,

@@ -90,33 +90,37 @@ class ListingReviewViewModel
         suspend fun submit(
             target: TransactionReviewSheetTarget,
             draft: TransactionReviewDraft,
-        ): TransactionReviewSubmitResult {
-            val body =
-                CreateTransactionReviewBody(
-                    reviewedId = target.reviewedId,
-                    context = target.context.wireValue,
-                    listingId = target.listingId,
-                    offerId = target.offerId,
-                    tradeId = target.tradeId,
-                    gigId = target.gigId,
-                    rating = draft.rating,
-                    comment = draft.comment,
-                    communicationRating = draft.communicationRating,
-                    accuracyRating = draft.accuracyRating,
-                    punctualityRating = draft.punctualityRating,
-                )
-            val error = (reviews.create(body) as? NetworkResult.Failure)?.error
-            return when {
-                error == null -> TransactionReviewSubmitResult.Submitted
-                error is NetworkError.ClientError && error.code == ALREADY -> TransactionReviewSubmitResult.Duplicate
-                else -> TransactionReviewSubmitResult.Failed(error.message)
-            }
-        }
-
-        private companion object {
-            const val ALREADY = 409
-        }
+        ): TransactionReviewSubmitResult = reviews.send(target, draft)
     }
+
+/** Sends a review from the sheet: a second one for the same sale or trade is said to be there already. */
+internal suspend fun TransactionReviewsRepository.send(
+    target: TransactionReviewSheetTarget,
+    draft: TransactionReviewDraft,
+): TransactionReviewSubmitResult {
+    val body =
+        CreateTransactionReviewBody(
+            reviewedId = target.reviewedId,
+            context = target.context.wireValue,
+            listingId = target.listingId,
+            offerId = target.offerId,
+            tradeId = target.tradeId,
+            gigId = target.gigId,
+            rating = draft.rating,
+            comment = draft.comment,
+            communicationRating = draft.communicationRating,
+            accuracyRating = draft.accuracyRating,
+            punctualityRating = draft.punctualityRating,
+        )
+    val error = (create(body) as? NetworkResult.Failure)?.error
+    return when {
+        error == null -> TransactionReviewSubmitResult.Submitted
+        error is NetworkError.ClientError && error.code == ALREADY -> TransactionReviewSubmitResult.Duplicate
+        else -> TransactionReviewSubmitResult.Failed(error.message)
+    }
+}
+
+private const val ALREADY = 409
 
 /** "How was it with Kit N.?", over a listing that is sold. */
 @OptIn(ExperimentalMaterial3Api::class)

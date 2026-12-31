@@ -59,6 +59,8 @@ import app.pantopus.android.ui.screens.deals.ResultRow
 import app.pantopus.android.ui.screens.deals.cardFrom
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
+import app.pantopus.android.ui.screens.trades.TradeListRoutes
+import app.pantopus.android.ui.screens.trades.rememberTradeList
 import app.pantopus.android.ui.theme.PantopusColors
 
 /** The ways from a seller's offers. */
@@ -80,13 +82,17 @@ private const val OVER_THE_BUTTONS = 132
 fun OfferInboxScreen(
     routes: OfferInboxRoutes,
     sell: SellRoutes,
+    /** Where the cards of trades about this item lead. */
+    tradeRoutes: TradeListRoutes? = null,
     viewModel: OfferInboxViewModel = hiltViewModel(),
 ) {
+    val toasts = remember { ToastController() }
+    val trades = tradeRoutes?.let { rememberTradeList(viewModel.listingId, it) { said -> toasts.show(said) } }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val inbox = ui.inbox
     val pick = inbox?.offers?.firstOrNull { it.id == inbox.recommendation?.offerId }
     val taken = inbox?.offers?.firstOrNull { it.isTaken }
-    InboxFrame(viewModel) {
+    InboxFrame(viewModel, toasts) {
         CarePage(
             title = "Offers",
             onBack = routes.onBack,
@@ -97,7 +103,8 @@ fun OfferInboxScreen(
             if (inbox == null) {
                 InboxWaiting(ui, viewModel::retry)
             } else {
-                InboxList(inbox, pick, routes)
+                InboxList(inbox, pick, routes, hasTrades = trades != null)
+                trades?.invoke()
                 // After the yes (31B) what comes next stands right here.
                 taken?.let { AfterYes(it, viewModel, routes) }
                 ui.problem?.let { DealSaid(it, Modifier.testTag("inbox.problem")) }
@@ -121,6 +128,8 @@ private fun inboxFooter(
 @Composable
 internal fun InboxFrame(
     viewModel: OfferInboxViewModel,
+    /** Also says what a step about a trade said. */
+    controller: ToastController = remember { ToastController() },
     content: @Composable () -> Unit,
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -129,7 +138,6 @@ internal fun InboxFrame(
     }
     DisposableEffect(Unit) { onDispose { viewModel.unfollow() } }
     val toast by viewModel.toast.collectAsStateWithLifecycle()
-    val controller = remember { ToastController() }
     LaunchedEffect(toast) {
         toast?.let {
             controller.show(it)
@@ -166,13 +174,14 @@ private fun InboxList(
     inbox: OfferInboxDto,
     pick: InboxOfferDto?,
     routes: OfferInboxRoutes,
+    hasTrades: Boolean,
 ) {
     DealGroup {
         // Without offers the card below says it.
         if (inbox.empty == null) DealHeading(inbox.heading, Modifier.testTag("inbox.count"))
         DealNoteAction(inbox.askingLine?.let { "$it ·" }, inbox.title, routes.onListing, Modifier.testTag("inbox.listing"))
     }
-    inbox.empty?.let { DealCard(it.title, it.line, Modifier.testTag("inbox.empty")) }
+    inbox.empty?.takeIf { !hasTrades }?.let { DealCard(it.title, it.line, Modifier.testTag("inbox.empty")) }
     inbox.noPick?.let { DealCard(it, null, Modifier.testTag("inbox.noPick"), tone = DealTone.Warn) }
     pick?.let { offer ->
         DealGroup {

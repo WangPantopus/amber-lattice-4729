@@ -25,6 +25,7 @@ import app.pantopus.android.ui.screens.marketplace.ListingGradient
 import app.pantopus.android.ui.screens.marketplace.LookedFor
 import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
+import app.pantopus.android.ui.screens.trades.isOpenForTrades
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -188,6 +189,23 @@ class ListingDetailViewModel
         fun load() {
             if (readInFlight || isSending) return
             viewModelScope.launch { refreshContent() }
+        }
+
+        /** Read again behind what is on the screen, after an answer about a trade: what is kept or on sale changed. */
+        fun readAgain() {
+            if (readInFlight || isSending || rawListing == null) return
+            readInFlight = true
+            viewModelScope.launch {
+                try {
+                    (repo.detail(listingId) as? NetworkResult.Success)?.let {
+                        rawListing = it.data.listing
+                        refreshCheckout()
+                        rebuild()
+                    }
+                } finally {
+                    readInFlight = false
+                }
+            }
         }
 
         private suspend fun refreshContent() {
@@ -801,6 +819,9 @@ class ListingDetailViewModel
                     }
                     distanceLabel(listing.distanceMeters)?.let {
                         add(ContentDetailPill(id = "dist", label = it, tone = ContentDetailPill.Tone.Neutral))
+                    }
+                    if (listing.isOpenForTrades()) {
+                        add(ContentDetailPill(id = "trades", label = "Open to trades", icon = PantopusIcon.ArrowRightLeft))
                     }
                 }
 
