@@ -65,6 +65,8 @@ class BusinessCatalogItemRequestJsonAdapter {
                 writeOptions(writer, value.modifiers)
             }
             writeSizes(writer, value.sizes)
+            // Asked where they are counted for the first time: what was sold meanwhile isn't counted back in.
+            if (value.sizes is CatalogSizesToSend.Counted && !value.sendsStock) writer.name("seen_quantity").value(value.seenQuantity)
             writer.endObject()
         } finally {
             writer.serializeNulls = previous

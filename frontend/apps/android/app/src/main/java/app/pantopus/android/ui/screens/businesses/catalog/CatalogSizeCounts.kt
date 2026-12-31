@@ -56,7 +56,10 @@ data class CatalogSizesDraft(
     fun saw(now: Map<String, Int>): CatalogSizesDraft =
         copy(
             counts = counts + now.mapValues { it.value.toString() },
-            was = was?.let { it.copy(seen = it.seen + now) },
+            // Somebody else started counting them while this form did: from here on it has seen what they gave.
+            was =
+                (was?.takeIf { it.groupId == countBy } ?: countBy?.let { SeededSizes(it, emptyMap(), doubtful = false) })
+                    ?.let { it.copy(seen = it.seen + now) },
         )
 
     companion object {

@@ -55,6 +55,10 @@ internal fun BusinessCatalogItemDraft.saw(now: CatalogCountNow): BusinessCatalog
             copy(stockLeft = fresh.stockLeft, stockWas = fresh.stockWas, counting = fresh.counting)
         }
         now.sizes.isNotEmpty() -> copy(counting = counting.saw(now.sizes))
-        else -> copy(stockWas = now.count?.toString().orEmpty())
+        else -> {
+            val count = now.count?.toString().orEmpty()
+            // A number that was typed stays; one that wasn't is the count as it is now.
+            copy(stockWas = count, stockLeft = if (stockLeft.trim() == stockWas.trim()) count else stockLeft)
+        }
     }
 }
