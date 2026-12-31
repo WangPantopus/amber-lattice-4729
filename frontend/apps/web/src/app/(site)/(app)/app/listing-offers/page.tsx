@@ -192,7 +192,7 @@ function ListingOffersContent() {
                 </div>
               )}
 
-              {isPending && keptBy && <p className="mt-2 text-sm text-app-text-secondary">Kept for {firstOf(keptBy)}. You can accept this if it goes back on sale.</p>}
+              {(isPending || offer.status === 'countered') && keptBy && <p className="mt-2 text-sm text-app-text-secondary" data-testid="offer.keptFor">Kept for {firstOf(keptBy)}.{isPending ? ' You can accept this if it goes back on sale.' : ''}</p>}
 
               {counteringId === offer.id && !keptBy && (
                 <div className="flex items-center gap-2">
