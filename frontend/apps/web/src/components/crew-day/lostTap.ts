@@ -124,10 +124,12 @@ export const cardOn = (visit: crewDays.CrewDayVisit) => (visit.yes?.card?.shown 
 export class Elsewhere extends Error { constructor(readonly visit: crewDays.CrewDayVisit) { super(); } }
 /** Everything a yes at the bank is about, as it stands on the visit. Null where a part of it is missing: that never counts as the same. */
 const termsOf = (visit: crewDays.CrewDayVisit) => {
-  const card = visit.yes?.card;
+  const { card, date, new_date: dates } = visit.yes ?? {};
   const { pay, agreement, extra } = visit;
   if (!card?.shown || !agreement || (visit.status === 'payment_failed' && !pay)) return null;
-  return JSON.stringify([card.shown, card.total_cents, card.text, agreement.card_text, agreement.total_cents, pay ? [pay.with, pay.total_cents, pay.card_last4, pay.card_text, pay.text] : null, extra ? [extra.id, extra.total_cents, extra.additional_cents] : null]);
+  return JSON.stringify([card.shown, card.total_cents, card.text, agreement.card_text, agreement.total_cents, pay ? [pay.with, pay.total_cents, pay.card_last4, pay.card_text, pay.text] : null, extra ? [extra.id, extra.total_cents, extra.additional_cents] : null,
+    // Another date that is offered or asked for, with its own terms.
+    date ? [date.shown, date.total_cents] : null, dates ? Object.entries(dates).map(([day, one]) => [day, one.shown, one.total_cents]) : null]);
 };
 /** Whether an approval that came with the visit `before` is still for exactly what stands on it `now`. */
 export const sameTerms = (before: crewDays.CrewDayVisit, now: crewDays.CrewDayVisit) => { const terms = termsOf(before); return terms !== null && terms === termsOf(now); };
