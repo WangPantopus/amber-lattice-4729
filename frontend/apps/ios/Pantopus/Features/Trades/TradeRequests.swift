@@ -28,6 +28,33 @@ enum TradeRequests {
         await send(ListingTradesEndpoints.propose(listingId: listingId, body: body), api: api)
     }
 
+    /// Why a yes to "did you swap" was refused. `forGood`: it can't be finished, only called off.
+    struct SwapRefusal {
+        let words: String
+        let forGood: Bool
+    }
+
+    static func swapped(_ trade: ListingTradeDTO, answer: String, api: APIClient = .shared) async -> SwapRefusal? {
+        do {
+            _ = try await api.request(
+                ListingTradesEndpoints.swapped(tradeId: trade.id, answer: answer), as: EmptyResponse.self
+            )
+            return nil
+        } catch let error as APIError {
+            let words = error.errorDescription ?? "That didn\u{2019}t go through. Try again."
+            switch error {
+            case .forbidden:
+                return SwapRefusal(words: "\(words) You can still call the trade off.", forGood: answer == "yes")
+            case .clientError(409, _):
+                return SwapRefusal(words: words, forGood: answer == "yes" && words.contains("finished"))
+            default:
+                return SwapRefusal(words: words, forGood: false)
+            }
+        } catch {
+            return SwapRefusal(words: "That didn\u{2019}t go through. Try again.", forGood: false)
+        }
+    }
+
     private static func send(_ endpoint: Endpoint, api: APIClient) async -> String? {
         do {
             _ = try await api.request(endpoint, as: EmptyResponse.self)

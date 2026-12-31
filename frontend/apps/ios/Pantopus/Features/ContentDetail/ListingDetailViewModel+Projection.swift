@@ -68,7 +68,7 @@ extension ListingDetailViewModel {
         myOffer: ListingOfferDTO? = nil,
         deal: ListingDealLook = ListingDealLook(),
         isPuttingBack: Bool = false,
-        tradeWith: String? = nil
+        tradeDock: ContentDetailDock? = nil
     ) -> ContentDetailContent {
         let isViewerOwner: Bool = {
             guard let owner = listing.userId, !owner.isEmpty,
@@ -88,9 +88,7 @@ extension ListingDetailViewModel {
             deal: deal.given(away: listing.isFree == true)
         )
         // The two of an accepted trade message each other; the card above says the rest.
-        let buttons = tradeWith.map {
-            ContentDetailDock(primary: ContentDetailDockButton(label: "Message \($0)", icon: .send))
-        } ?? usual
+        let buttons = tradeDock ?? usual
         return ContentDetailContent(
             kind: .listing,
             cover: cover(for: listing, sold: sold),

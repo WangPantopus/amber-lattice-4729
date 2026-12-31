@@ -27,10 +27,12 @@ struct TradePicture: View {
 /// One item: its picture, its name and what it asks. The other person's opens its own page.
 struct TradeThingRow: View {
     let thing: TradeThingDTO
+    /// The trade is finished.
+    var isDone = false
     var onOpen: (@MainActor (String) -> Void)?
 
     var body: some View {
-        if let onOpen, thing.title != nil {
+        if let onOpen, thing.title != nil, !isDone {
             Button { onOpen(thing.id) } label: { row(opens: true).contentShape(Rectangle()).pointerRowHover() }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("trade.thing.open")
@@ -40,7 +42,8 @@ struct TradeThingRow: View {
     }
 
     private func under(opens: Bool) -> String {
-        [TradeWords.price(thing), opens ? "See photos and details" : ""]
+        if isDone { return "Marked sold" }
+        return [TradeWords.price(thing), opens ? "See photos and details" : ""]
             .filter { !$0.isEmpty }
             .joined(separator: " \u{00B7} ")
     }
@@ -92,14 +95,16 @@ private struct TradeMoneyRow: View {
 struct TradeSides: View {
     let trade: ListingTradeDTO
     var onOpenItem: (@MainActor (String) -> Void)?
+    /// Finished: what each gave and got.
+    var isDone = false
 
     var body: some View {
         let first = TradeWords.first(trade)
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            heading("You give")
-            ForEach(TradeWords.mine(trade)) { TradeThingRow(thing: $0) }
+            heading(isDone ? "You gave" : "You give")
+            ForEach(TradeWords.mine(trade)) { TradeThingRow(thing: $0, isDone: isDone) }
             if trade.isMine, let money = TradeWords.money(trade) {
-                TradeMoneyRow(dollars: money, line: "You give it to \(first) when you meet. It doesn\u{2019}t go through Pantopus.")
+                TradeMoneyRow(dollars: money, line: said("You give it to \(first) when you meet."))
             }
             HStack(spacing: Spacing.s2) {
                 Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
@@ -107,13 +112,18 @@ struct TradeSides: View {
                 Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
             }
             .accessibilityHidden(true)
-            heading("You get")
-            ForEach(TradeWords.theirs(trade)) { TradeThingRow(thing: $0, onOpen: onOpenItem) }
+            heading(isDone ? "You got" : "You get")
+            ForEach(TradeWords.theirs(trade)) { TradeThingRow(thing: $0, isDone: isDone, onOpen: onOpenItem) }
             if !trade.isMine, let money = TradeWords.money(trade) {
-                TradeMoneyRow(dollars: money, line: "\(first) gives it to you when you meet. It doesn\u{2019}t go through Pantopus.")
+                TradeMoneyRow(dollars: money, line: said("\(first) gives it to you when you meet."))
             }
         }
         .accessibilityIdentifier("trade.sides")
+    }
+
+    /// Under the money: who hands it over, or that it was theirs to settle.
+    private func said(_ who: String) -> String {
+        isDone ? "Settled between you two" : "\(who) It doesn\u{2019}t go through Pantopus."
     }
 
     private func heading(_ words: String) -> some View {

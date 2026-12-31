@@ -19,6 +19,10 @@ extension View {
                 titleVisibility: .visible,
                 presenting: model.question
             ) { question in
+                if TradeQuestions.offersYes(question) {
+                    Button("Yes, we\u{2019}ve swapped") { Task { await model.swapped(question.trade, "yes") } }
+                        .accessibilityIdentifier("trade.swap.yes")
+                }
                 Button(TradeQuestions.confirm(question.kind), role: .destructive) {
                     Task { await model.confirm(question) }
                 }
@@ -34,6 +38,11 @@ extension View {
 
 @MainActor
 enum TradeQuestions {
+    /// Calling off after the other one said "swapped": saying yes stands beside it.
+    static func offersYes(_ question: TradeQuestion) -> Bool {
+        question.kind == .callOff && question.trade.swap?.saidByThem == true && question.trade.allows("say_swapped")
+    }
+
     static func title(_ kind: TradeQuestion.Kind, _ trade: ListingTradeDTO) -> String {
         switch kind {
         case .decline: "Decline \(TradeWords.first(trade))\u{2019}s trade?"
@@ -68,8 +77,11 @@ enum TradeQuestions {
                 + "while \(TradeWords.title(trade.targetListing)) is on sale."
         case .callOff:
             let things = TradeWords.listed(TradeWords.everything(trade).map(TradeWords.title))
-            let said = trade.swap?.saidByMe == true ? " You said you\u{2019}d swapped."
-                : trade.swap?.saidByThem == true ? " \(first) said you\u{2019}d swapped." : ""
+            if trade.swap?.saidByThem == true, trade.swap?.saidByMe != true {
+                return "\(first) already said that you two swapped. If you did, say yes instead. If you call it off, "
+                    + "\(things) go back on sale right away. \(first) is told."
+            }
+            let said = trade.swap?.saidByMe == true ? " You said you\u{2019}d swapped." : ""
             return "\(things) go back on sale right away. \(first) is told that you called it off.\(said) "
                 + "You can\u{2019}t bring this trade back. \(trade.isMine ? "You" : first) can make a new offer."
         }

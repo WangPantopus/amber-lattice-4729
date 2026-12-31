@@ -91,7 +91,7 @@ public struct ListingDetailView: View {
             activeGlassActions: viewModel.isSaved ? [.bookmark] : [],
             onBack: onBack,
             onPrimaryAction: { primaryTapped() },
-            onSecondaryAction: { handleMessage() },
+            onSecondaryAction: { secondaryTapped() },
             onQuietAction: {
                 if viewModel.isOffSale, let listing = viewModel.rawListing { onViewOffers?(listing) }
                 if let start = viewModel.talks?.start { offering.suggest(start, listingId: viewModel.listingId) }
@@ -187,6 +187,16 @@ public struct ListingDetailView: View {
             viewModel.asksToPutBack = true
         } else {
             handlePrimaryAction()
+        }
+    }
+
+    private func secondaryTapped() {
+        if let trade = trades.accepted, viewModel.tradeDock?.canSay == true {
+            trades.sheet = .bothHave(trade.id)
+        } else if let trade = trades.accepted, viewModel.tradeDock?.isAsked == true {
+            if let message = tradePlaces.onMessage { message(trade) } else { handleMessage() }
+        } else {
+            handleMessage()
         }
     }
 

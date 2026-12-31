@@ -46,10 +46,13 @@ public struct ListingTradeDTO: Decodable, Sendable, Hashable, Identifiable {
     public struct Swap: Decodable, Sendable, Hashable {
         public let saidByMe: Bool?
         public let saidByThem: Bool?
+        /// When the first of the two said it.
+        public let saidAt: String?
 
         private enum CodingKeys: String, CodingKey {
             case saidByMe = "said_by_me"
             case saidByThem = "said_by_them"
+            case saidAt = "said_at"
         }
     }
 
@@ -67,6 +70,8 @@ public struct ListingTradeDTO: Decodable, Sendable, Hashable, Identifiable {
     public let message: String?
     public let createdAt: String?
     public let respondedAt: String?
+    public let completedAt: String?
+    public let reviewedByMe: Bool?
     public let swap: Swap?
     /// What this person may ask for now. A button is drawn only when its word is here.
     public let can: [String]?
@@ -87,6 +92,8 @@ public struct ListingTradeDTO: Decodable, Sendable, Hashable, Identifiable {
         case cashSupplement = "cash_supplement"
         case createdAt = "created_at"
         case respondedAt = "responded_at"
+        case completedAt = "completed_at"
+        case reviewedByMe = "reviewed_by_me"
     }
 }
 

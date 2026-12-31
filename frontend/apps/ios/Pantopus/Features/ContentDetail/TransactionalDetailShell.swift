@@ -1609,33 +1609,36 @@ public struct TransactionalDetailShell: View {
 
     private func dockButtons(_ dock: ContentDetailDock) -> some View {
         HStack(spacing: 10) {
-            if let secondary = dock.secondary {
-                Button(action: { onSecondaryAction?() }) {
-                    HStack(spacing: 6) {
-                        if let icon = secondary.icon {
-                            Icon(icon, size: 15, strokeWidth: 2.2, color: Theme.Color.appText)
-                        }
-                        Text(secondary.label)
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(Theme.Color.appText)
-                    }
-                    .padding(.horizontal, 18)
-                    .frame(maxWidth: dock.showsPrimary ? nil : .infinity)
-                    .frame(height: 48)
-                    .background(Theme.Color.appSurface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                            .stroke(Theme.Color.appBorder, lineWidth: 1)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                    .pointerLift(cornerRadius: Radii.lg)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("contentDetailDockSecondary")
-                .background { secondaryDialogs?() }
-            }
-            if dock.showsPrimary { primaryButton(dock.primary) }
+            if dock.primaryLeads { primaryButton(dock.primary) }
+            if let secondary = dock.secondary { secondaryButton(secondary, fills: !dock.showsPrimary) }
+            if dock.showsPrimary, !dock.primaryLeads { primaryButton(dock.primary) }
         }
+    }
+
+    private func secondaryButton(_ secondary: ContentDetailDockButton, fills: Bool) -> some View {
+        Button(action: { onSecondaryAction?() }) {
+            HStack(spacing: 6) {
+                if let icon = secondary.icon {
+                    Icon(icon, size: 15, strokeWidth: 2.2, color: Theme.Color.appText)
+                }
+                Text(secondary.label)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Theme.Color.appText)
+            }
+            .padding(.horizontal, 18)
+            .frame(maxWidth: fills ? .infinity : nil)
+            .frame(height: 48)
+            .background(Theme.Color.appSurface)
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                    .stroke(Theme.Color.appBorder, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift(cornerRadius: Radii.lg)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("contentDetailDockSecondary")
+        .background { secondaryDialogs?() }
     }
 
     private func primaryButton(_ button: ContentDetailDockButton) -> some View {

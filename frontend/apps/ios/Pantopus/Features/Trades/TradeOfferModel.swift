@@ -33,13 +33,8 @@ final class TradeOfferModel {
         !picked.isEmpty || !money.isEmpty || !note.isEmpty
     }
 
-    var sellerName: String {
-        target.creator?.resolvedDisplayName ?? "The seller"
-    }
-
     var first: String {
-        guard target.creator?.resolvedDisplayName != nil else { return "the seller" }
-        return sellerName.split(separator: " ").first.map(String.init) ?? "the seller"
+        TradeWords.known(target.creator)?.split(separator: " ").first.map(String.init) ?? "the seller"
     }
 
     /// The first word of a sentence.

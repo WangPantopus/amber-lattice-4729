@@ -24,6 +24,12 @@ public enum ListingTradesEndpoints {
         Endpoint(method: .post, path: "/api/trades/\(tradeId)/respond", body: ["action": action])
     }
 
+    /// `POST /api/trades/:tradeId/swapped` — `yes` we swapped, `not_yet` (clears the other one's yes) or `take_back` (mine).
+    /// The second yes finishes the trade.
+    public static func swapped(tradeId: String, answer: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/trades/\(tradeId)/swapped", body: ["answer": answer])
+    }
+
     /// `POST /api/trades/:tradeId/cancel` — taking an offer back, or calling a trade off.
     public static func cancel(tradeId: String) -> Endpoint {
         Endpoint(method: .post, path: "/api/trades/\(tradeId)/cancel")

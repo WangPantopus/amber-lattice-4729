@@ -33,6 +33,9 @@ final class ListingTradesModel {
     private(set) var trades: [ListingTradeDTO] = []
     private(set) var busyId: String?
     var question: TradeQuestion?
+    var sheet: TradeSheetKind?
+    /// The trade being reviewed.
+    var review: TransactionReviewSheetTarget?
     /// The one opened as a page of its own, by id.
     var looking: TradeLook?
 
@@ -78,7 +81,8 @@ final class ListingTradesModel {
         }
         guard let last = trades.first else { return nil }
         let mineToHear = last.isMine && (last.status == "declined" || (last.status == "cancelled" && last.ended == "no_answer"))
-        return mineToHear || (last.status == "cancelled" && last.ended == "called_off") ? last : nil
+        let calledOff = last.status == "cancelled" && last.ended == "called_off"
+        return mineToHear || calledOff || last.status == "completed" ? last : nil
     }
 
     // MARK: - Answers
@@ -105,6 +109,37 @@ final class ListingTradesModel {
         }
     }
 
+    /// `yes`, `not_yet` or `take_back`, of the swap. A yes that can't be taken is said, with what is left to do.
+    func swapped(_ trade: ListingTradeDTO, _ answer: String) async {
+        guard busyId == nil else { return }
+        busyId = trade.id
+        let refusal = await TradeRequests.swapped(trade, answer: answer, api: api)
+        sheet = nil
+        if let refusal {
+            if refusal.forGood {
+                sheet = .cannotFinish(trade.id, words: refusal.words)
+            } else {
+                onSaid?(refusal.words, true)
+            }
+        }
+        await read()
+        await onChanged?()
+        busyId = nil
+    }
+
+    func writeReview(_ trade: ListingTradeDTO) {
+        guard let person = trade.otherPerson?.personId else { return }
+        review = TransactionReviewSheetTarget(
+            id: trade.id,
+            context: .listingTrade,
+            reviewedId: person,
+            reviewedName: trade.otherPerson?.displayName,
+            transactionTitle: trade.targetListing.title ?? "your trade",
+            listingId: trade.targetListing.id,
+            tradeId: trade.id
+        )
+    }
+
     private func run(_ trade: ListingTradeDTO, said: String? = nil, _ call: () async -> String?) async {
         guard busyId == nil else { return }
         busyId = trade.id
@@ -117,6 +152,19 @@ final class ListingTradesModel {
         await read()
         await onChanged?()
         busyId = nil
+    }
+}
+
+/// What is asked over the item's page while finishing.
+enum TradeSheetKind: Identifiable, Hashable {
+    case bothHave(String)
+    case cannotFinish(String, words: String)
+
+    var id: String {
+        switch self {
+        case let .bothHave(trade): "both.\(trade)"
+        case let .cannotFinish(trade, _): "cannot.\(trade)"
+        }
     }
 }
 

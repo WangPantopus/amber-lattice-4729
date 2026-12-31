@@ -8,6 +8,31 @@
 
 import SwiftUI
 
+/// What an accepted trade puts in the item page's dock, for its two.
+struct ListingTradeDock: Equatable {
+    let first: String
+    /// "We've swapped" may be said, and nobody has.
+    let canSay: Bool
+    /// The other one said it: the answer is on the card, and "Message" is the quiet one.
+    let isAsked: Bool
+
+    @MainActor
+    init(_ trade: ListingTradeDTO) {
+        first = TradeWords.first(trade)
+        isAsked = trade.swap?.saidByThem == true && trade.swap?.saidByMe != true
+        canSay = !isAsked && trade.allows("say_swapped")
+    }
+
+    var dock: ContentDetailDock {
+        let message = ContentDetailDockButton(label: "Message \(first)", icon: .send)
+        if isAsked { return ContentDetailDock(only: message) }
+        guard canSay else { return ContentDetailDock(primary: message) }
+        return ContentDetailDock(
+            secondary: ContentDetailDockButton(label: "We\u{2019}ve swapped"), primary: message, primaryLeads: true
+        )
+    }
+}
+
 extension ListingDTO {
     /// Somebody else may offer a trade for it now.
     var takesTrades: Bool {
@@ -27,7 +52,7 @@ struct ItemTradeCards: View {
     private var wish: String? {
         guard listing?.openToTrades == true, listing?.isWanted != true,
               let words = listing?.tradePreferences, !words.isEmpty else { return nil }
-        let first = listing?.creator?.resolvedDisplayName?.split(separator: " ").first
+        let first = TradeWords.known(listing?.creator)?.split(separator: " ").first
         return "\(first.map { "\($0) would like:" } ?? "Would like:") \(words)"
     }
 
@@ -82,6 +107,25 @@ struct TradesOnItem: ViewModifier {
                     .readableColumn()
                     .pushedPage(look)
             }
+            .sheet(item: $model.sheet) { asked in
+                switch asked {
+                case let .bothHave(id):
+                    if let trade = model.trade(id) { TradeBothHaveSheet(model: model, trade: trade) }
+                case let .cannotFinish(id, words):
+                    if let trade = model.trade(id) { TradeCannotFinishSheet(model: model, trade: trade, words: words) }
+                }
+            }
+            .sheet(item: $model.review) { target in
+                TransactionReviewSheetView(
+                    target: target,
+                    onSubmit: { await TransactionReviewSender.send($0, about: target) },
+                    onClose: {
+                        model.review = nil
+                        Task { await model.read() }
+                    }
+                )
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
+            }
             .sheet(isPresented: $isOffering) {
                 if let target = listing.rawListing {
                     TradeOfferSheet(
@@ -98,6 +142,6 @@ struct TradesOnItem: ViewModifier {
     }
 
     private func tell() {
-        listing.tradesRead(with: model.accepted.map(TradeWords.first), waiting: model.rows.count)
+        listing.tradesRead(model.accepted.map(ListingTradeDock.init), waiting: model.rows.count)
     }
 }

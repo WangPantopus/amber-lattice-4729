@@ -31,29 +31,15 @@ struct TradeCard: View {
             : "Your \(TradeWords.listed(given)) \(given.count > 1 ? "are" : "is") still on sale."
         switch trade.status {
         case "accepted":
-            box(
-                trade.isMine ? "\(first) said yes to your trade" : "You and \(first) have a trade",
-                line: "Everything here is off sale and kept.",
-                kept: true
-            ) {
-                TradeSides(trade: trade, onOpenItem: onOpenItem)
-                Text("Next: agree in a message where and when to meet. A public place is a good idea.")
-                    .scaledFont(14)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !trade.isMine, let onOtherOffers {
-                    textButton("Other offers", color: Theme.Color.primaryInk, identifier: "trade.otherOffers") {
-                        onOtherOffers()
-                    }
-                }
-                if trade.allows("call_off") {
-                    textButton("Call off the trade", color: Theme.Color.error, identifier: "trade.callOff") {
-                        model.ask(.callOff, trade, at: "card")
-                    }
-                    .asksAboutTrade(model, .callOff, trade, at: "card")
-                    .disabled(model.busyId == trade.id)
-                }
+            if trade.swap?.saidByThem == true, trade.swap?.saidByMe != true {
+                asked(trade)
+            } else if trade.swap?.saidByMe == true {
+                waiting(trade)
+            } else {
+                agreed(trade)
             }
+        case "completed":
+            done(trade)
         case "proposed" where !trade.isMine:
             box("\(first) offers a trade", line: "\(TradeWords.offered(trade)) for your \(TradeWords.title(target))") {
                 PrimaryButton(title: "Look at it") { model.looking = TradeLook(id: trade.id) }
@@ -98,6 +84,98 @@ struct TradeCard: View {
                 box("This trade was called off", line: all ? "Everything in it is on sale again." : "") { EmptyView() }
             }
         }
+    }
+
+    /// The yes to the trade, before either says "swapped".
+    private func agreed(_ trade: ListingTradeDTO) -> some View {
+        let first = TradeWords.first(trade)
+        return box(
+            trade.isMine ? "\(first) said yes to your trade" : "You and \(first) have a trade",
+            line: "Everything here is off sale and kept.",
+            kept: true
+        ) {
+            TradeSides(trade: trade, onOpenItem: onOpenItem)
+            note("Next: agree in a message where and when to meet. A public place is a good idea.")
+            if !trade.isMine, let onOtherOffers {
+                textButton("Other offers", color: Theme.Color.primaryInk, identifier: "trade.otherOffers") {
+                    onOtherOffers()
+                }
+            }
+            callOff(trade)
+        }
+    }
+
+    /// The other one said they swapped.
+    private func asked(_ trade: ListingTradeDTO) -> some View {
+        let day = TradeWords.day(trade.swap?.saidAt)
+        let says = "\(TradeWords.first(trade)) says you did"
+        return box("Did you two swap?", line: day.isEmpty ? says : "\(says) \u{00B7} \(day)", kept: true) {
+            TradeSides(trade: trade, onOpenItem: onOpenItem)
+            note("Yes finishes the trade. Everything in it is marked sold, and it can\u{2019}t be opened again.")
+            if trade.allows("say_swapped") {
+                PrimaryButton(title: "Yes, we\u{2019}ve swapped", isLoading: model.busyId == trade.id) {
+                    await model.swapped(trade, "yes")
+                }
+                .accessibilityIdentifier("trade.swap.yes")
+            }
+            if trade.allows("say_not_yet") {
+                GhostButton(title: "Not yet") { await model.swapped(trade, "not_yet") }
+                    .accessibilityIdentifier("trade.swap.notYet")
+            }
+            callOff(trade)
+        }
+    }
+
+    private func waiting(_ trade: ListingTradeDTO) -> some View {
+        let day = TradeWords.day(trade.swap?.saidAt)
+        let words = "Waiting for \(TradeWords.first(trade)) to say so too"
+        return box("You said that you swapped", line: day.isEmpty ? words : "\(words) \u{00B7} \(day)") {
+            TradeSides(trade: trade, onOpenItem: onOpenItem)
+            note("Everything here stays off sale and kept until then.")
+            if trade.allows("take_back_swapped") {
+                GhostButton(title: "Take it back", isLoading: model.busyId == trade.id) {
+                    await model.swapped(trade, "take_back")
+                }
+                .accessibilityIdentifier("trade.swap.takeBack")
+            }
+            callOff(trade)
+        }
+    }
+
+    private func done(_ trade: ListingTradeDTO) -> some View {
+        let first = TradeWords.first(trade)
+        let both = trade.swap?.saidByMe == true && trade.swap?.saidByThem == true
+        let day = TradeWords.day(trade.completedAt ?? trade.respondedAt)
+        let reviewed = trade.reviewedByMe == true
+        return box(
+            reviewed ? "You traded this with \(first)" : "This trade is done",
+            line: reviewed || !both ? day : "You both said so \u{00B7} \(day)"
+        ) {
+            TradeSides(trade: trade, isDone: true)
+            if reviewed { note("Your review of \(first) is in.") }
+            if trade.allows("review") {
+                PrimaryButton(title: "Leave a review of \(first)") { model.writeReview(trade) }
+                    .accessibilityIdentifier("trade.review")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func callOff(_ trade: ListingTradeDTO) -> some View {
+        if trade.allows("call_off") {
+            textButton("Call off the trade", color: Theme.Color.error, identifier: "trade.callOff") {
+                model.ask(.callOff, trade, at: "card")
+            }
+            .asksAboutTrade(model, .callOff, trade, at: "card")
+            .disabled(model.busyId == trade.id)
+        }
+    }
+
+    private func note(_ words: String) -> some View {
+        Text(words)
+            .scaledFont(14)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder

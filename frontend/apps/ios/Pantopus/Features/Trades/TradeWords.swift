@@ -19,6 +19,11 @@ enum TradeWords {
         return name(trade).split(separator: " ").first.map(String.init) ?? "The other person"
     }
 
+    /// A seller's name where the listing has one: no stand-in words.
+    static func known(_ creator: GigCreator?) -> String? {
+        [creator?.displayName, creator?.name].compactMap(\.self).first { !$0.isEmpty }
+    }
+
     static func cash(_ dollars: Double) -> String {
         ListingDetailViewModel.usd(dollars)
     }
