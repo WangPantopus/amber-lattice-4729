@@ -49,23 +49,6 @@ struct CrewDayCardDTO: Decodable, Hashable, Identifiable {
 
 /// `GET /business/:id`: a crew's days, what needs it, and whether it can open one.
 struct CrewDayListDTO: Decodable, Hashable {
-    struct Readiness: Decodable, Hashable {
-        @Kept var ready: Bool
-        /// `publish_page`, `set_up_payouts`.
-        @Kept var missing: [String]
-        @KeptPart var documentsVerified: Bool?
-        /// Whether this crew may send offers, and what is still missing for it.
-        @KeptPart var canOffer: Bool?
-        @KeptPart var offerText: String?
-
-        private enum CodingKeys: String, CodingKey {
-            case ready, missing
-            case canOffer = "can_offer"
-            case offerText = "offer_text"
-            case documentsVerified = "documents_verified"
-        }
-    }
-
     struct Street: Decodable, Hashable, Identifiable {
         @Kept var id: String
         @Kept var service: String

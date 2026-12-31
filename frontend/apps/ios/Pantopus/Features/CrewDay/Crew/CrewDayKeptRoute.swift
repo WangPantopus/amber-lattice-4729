@@ -26,20 +26,23 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
     var mayStop: Bool?
     /// False for a home that was skipped: it can be stopped, and there is nothing to report.
     var mayReport: Bool?
-    /// The same for a route read before its day: from midnight there on. Nil once it was read on the day, whose steps decide.
+    /// The server's own times for this home, which count wherever this phone and its clock's zone are. Nil from an older server.
     var onDay: OnDay?
 
     struct OnDay: Codable, Hashable {
+        /// Midnight where the visit is, and the next one.
         let from: Date
         let until: Date
+        /// Read before its day: nothing read that morning says which steps there are, so these do.
+        let isAhead: Bool
         let report: Bool
         /// By key: before the work has begun, and once it has.
         let early: [String]
         let started: [String]
 
         init?(_ said: CrewDayOnDayDTO?) {
-            guard let said, let from = StorefrontTime.date(said.from), let until = StorefrontTime.date(said.until),
-                  Date() < from else { return nil }
+            guard let said, let from = StorefrontTime.date(said.from), let until = StorefrontTime.date(said.until) else { return nil }
+            isAhead = Date() < from
             self.from = from
             self.until = until
             report = said.report
@@ -48,16 +51,30 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
         }
 
         var isNow: Bool {
-            (from..<max(from, until)).contains(Date())
+            from <= Date() && Date() < until
         }
+
+        /// The day after: finished work can still be reported, and nothing else is asked.
+        var isLate: Bool {
+            until <= Date() && !isOver
+        }
+
+        var isOver: Bool {
+            Date() >= until.addingTimeInterval(24 * 60 * 60)
+        }
+    }
+
+    var isLate: Bool {
+        onDay?.isLate == true
     }
 
     /// The reasons Stop may be pressed for now where no page can be read; none where it may not.
     @MainActor
     func reasons(on date: String) -> [CrewDayStopReason] {
         if let onDay {
+            guard onDay.isNow, onDay.isAhead || mayStop == true else { return [] }
             let keys = isStarted == true ? onDay.started : onDay.early
-            return onDay.isNow ? CrewDayStopReason.allCases.filter { keys.contains($0.rawValue) } : []
+            return CrewDayStopReason.allCases.filter { keys.contains($0.rawValue) }
         }
         guard mayStop == true, CrewDayKeptRoute.dates.contains(date) else { return [] }
         return CrewDayStopReason.allCases.filter { $0.isEarly || isStarted == true }
@@ -66,7 +83,7 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
     /// Also a little after its day: a report finished late in the evening may still be written after midnight.
     @MainActor
     func canReport(on date: String) -> Bool {
-        if let onDay { return onDay.report && onDay.from <= Date() }
+        if let onDay { return onDay.report && (onDay.isNow || onDay.isLate) && (onDay.isAhead || mayReport != false) }
         return mayReport != false && CrewDayKeptRoute.dates.contains(date)
     }
 
@@ -98,9 +115,9 @@ struct CrewDayKeptRoute: Codable, Hashable {
         return kept.contains { $0.date == today } ? kept.filter { $0.date >= today } : kept
     }
 
-    /// Too old to be of any use: neither today's nor yesterday's, nor one to come.
+    /// Too old to be of any use: a day after its own has ended there.
     @MainActor var isOver: Bool {
-        date < (Self.dates.last ?? date)
+        stops.allSatisfy { $0.onDay?.isOver ?? (date < (Self.dates.last ?? date)) }
     }
 
     @MainActor
@@ -207,14 +224,15 @@ struct CrewDayUnreadPage<Value: Sendable & Equatable>: View {
     }
 
     private var unreported: some View {
-        CrewDayPanel(title: "Finished a stop?", identifier: "crewDay.keptStops") {
+        CrewDayPanel(title: stops.allSatisfy(\.isLate) ? "Finished work yesterday?" : "Finished a stop?", identifier: "crewDay.keptStops") {
             CrewDayWords(text: "Your route can't be shown without a connection. You can still write a report: it stays on this "
                 + "device and is sent when you're online.")
             ForEach(stops) { work in
                 CrewDayRowButton(icon: .checkCircle, identifier: "crewDay.keptStop", onOpen: { onWrite(work) }, content: {
-                    Text(work.place).scaledFont(15.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
+                    Text(work.isLate ? "\(work.label ?? work.place), yesterday" : work.place).scaledFont(15.5, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
                     let isStarted = CrewDayReports.shared.report(of: work.homeId) != nil
-                    if let words = isStarted ? "Report started. Open it to finish." : work.details {
+                    if let words = isStarted ? "Report started. Open it to finish." : work.isLate ? "Send a late report" : work.details {
                         Text(words).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary)
                     }
                 })
