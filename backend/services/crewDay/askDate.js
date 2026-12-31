@@ -210,11 +210,11 @@ async function answerCrew(booking, day, userId, body = {}) {
   const [{ date, window_start: start, window_end: end }] = require('./changes').parseDates(day, { dates: [body] }, 1);
   const to = { date, window_start: start, window_end: end };
   pilot.mustFit(day, to, { field: 'date' });
+  if (!await lengths.hasRoom(day, booking, to)) throw new CrewDayError(409, 'TIME_TAKEN', `There is no room left for this home on ${dayText(date)}. Pick another time.`, { field: 'window_start' });
   await require('./insured').mustToMove(day, to.date);
   if (pilot.binds(day)) await require('./duty').mayMove(day, to.date);
   const busy = await clash(day, to);
   if (busy) throw new CrewDayError(409, 'TIME_TAKEN', `You're busy ${dayText(date)}, ${busy.time_text}. Pick another time.`, { field: 'window_start' });
-  if (!await lengths.hasRoom(day, booking, to)) throw new CrewDayError(409, 'TIME_TAKEN', `There is no room left for this home on ${dayText(date)}. Pick another time.`, { field: 'window_start' });
   const named = asked.dates.some((d) => d.date === date && inPart(d.part, start));
   const why = named ? await asksAgain(booking, day, to) : 'other_time';
   const note = noteFrom(body.note);
@@ -246,9 +246,9 @@ async function answerHome(booking, day, who, body = {}) {
   if (body.answer !== 'yes') throw invalid('Pick an answer.', 'answer');
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'Answer the extra work first. Then you can move your visit.');
   pilot.mustFit(day, asked.offer);
+  if (!await lengths.hasRoom(day, booking, asked.offer)) throw new CrewDayError(409, 'TIME_TAKEN', FULL);
   if (pilot.binds(day)) await require('./duty').mayMove(day, asked.offer.date, 'household');
   if (await clash(day, asked.offer)) throw new CrewDayError(409, 'TIME_TAKEN', 'The crew has something else at that time by now. Your visit stays as it is.');
-  if (!await lengths.hasRoom(day, booking, asked.offer)) throw new CrewDayError(409, 'TIME_TAKEN', FULL);
   await require('./insured').mustStillReach(day, asked.offer.date, 'Your visit stays as it is.');
   // The last thing before anything moves: the yes to this very date, on record.
   const paymentYes = require('./paymentYes');
@@ -307,8 +307,14 @@ async function finishMoves() {
         continue; // eslint-disable-line no-continue
       }
       const { offer: to, agreed_by: side, crew_note: note, due_at: until } = askOf(booking);
-      const lost = Date.parse(until) <= Date.now() || day.status !== 'open' || Boolean(await clash(day, to)) || !await lengths.hasRoom(day, booking, to);
+      const lost = Date.parse(until) <= Date.now() || day.status !== 'open' || Boolean(await clash(day, to));
       if (lost) {
+        await endWaiting(booking, day);
+        result.moves_ended += 1;
+        continue; // eslint-disable-line no-continue
+      }
+      // Homes of this day took the minutes there meanwhile.
+      if (!await lengths.hasRoom(day, booking, to)) {
         await endWaiting(booking, day);
         result.moves_ended += 1;
         continue; // eslint-disable-line no-continue
