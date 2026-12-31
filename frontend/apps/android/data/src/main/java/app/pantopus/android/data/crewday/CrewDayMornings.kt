@@ -45,6 +45,8 @@ data class CrewDayMorningHome(
     val manager: CrewDayPhoneDto? = null,
     /** It was skipped when this was read: on its day the server first wants to hear that there is a way in. */
     val skipped: Boolean = false,
+    /** The kind of work, by Pantopus's own key (`gutter_cleaning`): the app has the words for it. */
+    val service: String? = null,
 ) {
     fun isOpen(now: Instant): Boolean = !now.isBefore(instant(onDay.from) ?: Instant.MAX) && !isOver(now)
 
@@ -58,12 +60,12 @@ data class CrewDayMorningHome(
     fun needsWayIn(now: Instant): Boolean = skipped && !isLate(now)
 
     /**
-     * After its day only the stop itself stays, for a late report: "Home A" and the server's times. Nothing anybody typed, no phone
-     * number, and nothing that says how far the work had come: the worker says what was done.
+     * After its day only the stop itself stays, for a late report: "Home A", the server's times and the kind of work. Nothing anybody
+     * typed, no phone number, and nothing that says how far the work had come: the worker says what was done.
      */
     fun asOf(now: Instant): CrewDayMorningHome =
         if (isLate(now)) {
-            CrewDayMorningHome(homeId, businessId, dayId, label, onDay = onDay.copy(stop = emptyList()))
+            CrewDayMorningHome(homeId, businessId, dayId, label, onDay = onDay.copy(stop = emptyList()), service = service)
         } else {
             this
         }

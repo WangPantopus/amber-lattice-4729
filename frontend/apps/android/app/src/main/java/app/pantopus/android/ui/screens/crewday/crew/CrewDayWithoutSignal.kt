@@ -32,6 +32,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
+import app.pantopus.android.ui.screens.crewday.mine.crewDayWork
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.Spacing
@@ -47,7 +48,7 @@ import javax.inject.Inject
 /** The homes of a day as this phone keeps them for a morning without signal; one the server names nothing for isn't kept. */
 internal fun CrewDayDetailDto.mornings(businessId: String): List<CrewDayMorningHome> =
     routes.flatMap { it.stops }.mapNotNull { home ->
-        home.morning(businessId, id, home.agreedWork(included, addOns))?.copy(manager = managerPhone)
+        home.morning(businessId, id, home.agreedWork(included, addOns))?.copy(manager = managerPhone, service = service.ifBlank { null })
     }
 
 internal fun CrewDayHomeDto.morning(
@@ -105,7 +106,11 @@ class CrewDayWithoutSignalViewModel
             viewModelScope.launch { reports.stopWork(home.home(), home.businessId, reason, title, note) }
         }
 
-        suspend fun beginReport(home: CrewDayMorningHome) = reports.begin(home.home(), home.businessId, home.agreed)
+        /** A late one has only the kind of work to tick, in the app's own words; without one the worker writes what was done. */
+        suspend fun beginReport(home: CrewDayMorningHome) {
+            val work = if (home.isLate(Instant.now())) listOfNotNull(crewDayWork(home.service)) else home.agreed
+            reports.begin(home.home(), home.businessId, work)
+        }
     }
 
 /** The time, for what changes at midnight while a page stays open. */

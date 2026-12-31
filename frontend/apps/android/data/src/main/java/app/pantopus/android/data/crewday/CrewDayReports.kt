@@ -27,6 +27,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -110,7 +111,10 @@ class CrewDayReports
             homeId: String,
             home: CrewDayMorningHome?,
         ) {
-            keepMornings(listOfNotNull(home)) { it.homeId == homeId }
+            load()
+            // A home's own page doesn't name the kind of work; its day did.
+            val before = ahead.kept.value.firstOrNull { it.homeId == homeId }?.service
+            keepMornings(listOfNotNull(home?.copy(service = home.service ?: before))) { it.homeId == homeId }
         }
 
         /** The server was asked for that day and refused: taken off its route, or it is gone. Nothing of it stays. */
@@ -467,8 +471,18 @@ class CrewDayReports
             return Delivery.LATER.takeIf { mine(report.homeId) != null }
         }
 
+        /** After its day nothing leaves the phone before the server has said that this home is still this person's. Null: it is. */
+        private suspend fun stillTheirs(report: CrewDayReport): Delivery? {
+            val now = Instant.now()
+            if (ahead.kept.value.any { it.homeId == report.homeId && !it.isLate(now) }) return null
+            return when (val home = repository.home(report.homeId)) {
+                is NetworkResult.Success -> null
+                is NetworkResult.Failure -> failed(report.homeId, home.error)
+            }
+        }
+
         private suspend fun deliver(report: CrewDayReport): Delivery {
-            photosUp(report)?.let { return it }
+            (stillTheirs(report) ?: photosUp(report))?.let { return it }
             val now = all.value[report.homeId] ?: return Delivery.DONE
             val paths = now.photos.mapNotNull { it.path }
             mark(now.homeId) { it.copy(posted = (it.posted + paths).distinct()) }

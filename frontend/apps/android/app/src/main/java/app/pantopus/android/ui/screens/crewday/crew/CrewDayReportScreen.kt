@@ -182,7 +182,7 @@ private fun Writing(
                 }
             }
             CrewDayField(
-                label = if (report.agreed.isEmpty()) "Say what you did." else "Note for the household (optional)",
+                label = if (report.agreed.isEmpty()) "Say what you did" else "Note for the household (optional)",
                 value = report.note,
                 onValue = viewModel::write,
                 placeholder = "Back left downspout was slow. It drains now.",
