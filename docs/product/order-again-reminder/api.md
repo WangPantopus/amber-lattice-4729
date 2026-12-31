@@ -73,7 +73,10 @@ All under `/api/orders/:orderId/reorder-reminder`, signed in.
 | `DELETE` | | Ends it. Ending one that is over is no refusal. |
 
 `GET /api/orders/reorder-reminders` is the person's own list, for the refusal at five:
-`{ "limit": 5, "reminders": [ { …as above, "shop_name": "…" } ] }`, soonest first, paused ones last.
+`{ "limit": 5, "reminders": [ { …as above, "shop_name": "Cedar Farm", "what": "Country loaf and 2 more" } ] }`, soonest first, paused ones last.
+
+`what` tells two orders at one shop apart: the order's first item, and how many other things it had. It is the name the order kept, also when the item is
+gone. One thing in two sizes counts once. A name of more than 40 letters ends after a whole word, with "…". `null` only when an order has no lines.
 
 ## Refusals
 
@@ -91,13 +94,14 @@ All under `/api/orders/:orderId/reorder-reminder`, signed in.
 
 ## The notice
 
-Title "Your regular order is ready to look at", body "Open Pantopus to see it. Nothing was ordered." It names no shop, item or price, because it can
+Title "Your regular order is ready to look at", body "Open Pantopus to see it. Nothing was ordered." It names no shop, item or price, and never `what`, because it can
 show on a locked phone. Type `order_reminder`, `link` `/order/<id>`, `metadata.deep_link` `pantopus://order/<id>`: the same as every other notice
 about an order, so apps that are already installed open it.
 
 ## Taken care of
 
-Each reminder is a row there: "Order again at <shop>", with the same `line`, a button to the order and "End it". Both are the kinds of buttons that
+Each reminder is a row there: "Order again at <shop>", under it "Country loaf and 2 more · Next: Friday, January 1, 2027", a button to the order and "End it".
+Paused, the second half is "Paused", or "Paused with everything else". Opened, it says the same with `line`: "Country loaf and 2 more · Every week on Friday, until …". Both are the kinds of buttons that
 installed apps know (`open`, `cancel_check_back`), so somebody can end one from an older app too.
 
 ## What each screen has to show

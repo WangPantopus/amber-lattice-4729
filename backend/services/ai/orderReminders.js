@@ -146,13 +146,30 @@ async function state(order, { row, now = Date.now(), ended = false } = {}) {
 
 const changed = async (order, now) => refused(409, 'REMINDER_CHANGED', 'This reminder was changed somewhere else. This is how it stands now.', { details: await state(order, { now }) });
 
-/** The person's own list, soonest first and paused ones last, with the shops' names. */
+const NAME_MOST = 40;
+/** A name as it stands in a row: a long one ends after a whole word, where there is one. */
+function shortName(name) {
+  const letters = Array.from(String(name || '').replace(/\s+/g, ' ').trim());
+  if (letters.length <= NAME_MOST) return letters.join('');
+  const cut = letters.slice(0, NAME_MOST).join('');
+  const space = cut.lastIndexOf(' ');
+  return `${(space >= NAME_MOST / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.(&/–-]+$/, '')}…`;
+}
+
+/** What the order was, by the names it has kept: "Country loaf and 2 more". The same thing in two sizes is one. Null: it has no lines. For the person's own pages, never for the notice. */
+function whatOf(lines) {
+  const names = [...(lines || [])].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)).map((line) => String(line.name_snapshot || '').trim()).filter(Boolean);
+  const more = new Set(names.map((name) => name.toLowerCase())).size - 1;
+  return names.length ? `${shortName(names[0])}${more > 0 ? ` and ${more} more` : ''}` : null;
+}
+
+/** The person's own list, soonest first and paused ones last, with the shops' names and what each order was. */
 async function list(userId) {
   const [rows, everythingPaused] = await Promise.all([waitingOf(userId), pauses.isPaused(userId)]);
   if (!rows.length) return [];
-  const orders = await read(supabaseAdmin.from('BusinessOrder').select('id, shop:business_user_id(name)').in('id', rows.map((row) => row.subject.id)).eq('customer_user_id', userId));
-  const nameOf = new Map(orders.map((order) => [order.id, order.shop?.name || null]));
-  return rows.map((row) => ({ ...shown(row, everythingPaused), shop_name: nameOf.get(row.subject.id) || 'a shop' }))
+  const orders = await read(supabaseAdmin.from('BusinessOrder').select('id, shop:business_user_id(name), lines:BusinessOrderItem(id, name_snapshot, created_at)').in('id', rows.map((row) => row.subject.id)).eq('customer_user_id', userId));
+  const orderOf = new Map(orders.map((order) => [order.id, order]));
+  return rows.map((row) => ({ ...shown(row, everythingPaused), shop_name: orderOf.get(row.subject.id)?.shop?.name || 'a shop', what: whatOf(orderOf.get(row.subject.id)?.lines) }))
     .sort((a, b) => (a.next_on || '9').localeCompare(b.next_on || '9'));
 }
 

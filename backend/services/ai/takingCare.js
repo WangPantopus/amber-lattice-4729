@@ -265,14 +265,16 @@ function checkBackRow(item, { now, state }) {
 
 /** "Remind me to order this again": skipping, pausing and changing one are on the order's own page. */
 function reminderRow(one, { state }) {
+  // Two orders at one shop are told apart by what they were.
+  const about = (line) => [one.what, line].filter(Boolean).join(' · ');
   return row({
     id: `order_reminder:${one.id}`, kind: 'check_back', title: `Order again at ${clip(one.shop_name, 80)}`, at: one.next_on && `${one.next_on}T12:00:00Z`,
-    line: one.next_line, sentence: `${one.line}.`, next: one.next_line, note: 'One notice on that day, when it can be ordered. Nothing is ordered by itself.',
+    line: about(one.next_line), sentence: `${about(one.line)}.`, next: one.next_line, note: 'One notice on that day, when it can be ordered. Nothing is ordered by itself.',
     controls: [
       control('open', 'Open the order', { link: `pantopus://order/${one.order_id}` }),
       control('cancel_check_back', 'End it', { style: 'destructive', id: one.id, confirm: { title: 'End this reminder?', body: "Pantopus won't remind you to order this again.", yes: 'End it', no: 'Keep it' } }),
     ],
-  }, { state });
+  }, { state, pausedLine: about(PAUSED_ROW) });
 }
 
 function alertRow(alert, { now, state, off }) {
