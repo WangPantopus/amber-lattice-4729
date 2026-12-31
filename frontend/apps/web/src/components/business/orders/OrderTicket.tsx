@@ -142,9 +142,9 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
       {order.returned_note && <p className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-app-text" data-testid="returned-note">{order.returned_note}</p>}
       {order.pickup_proof === 'unconfirmed' && <p className="mt-2 text-sm text-app-text-secondary">Closed after a day: nobody marked it as picked up.</p>}
       {order.decline_reason && <p className="mt-2 text-sm text-app-text-secondary">Reason: {order.decline_reason}</p>}
-      {order.external_sync && (
-        <p className={`mt-2 text-xs ${order.external_sync.error ? 'text-amber-700' : 'text-app-text-secondary'}`}>
-          {order.external_sync.error ? `Not in ${order.external_sync.provider === 'shopify' ? 'Shopify' : 'Square'} yet: ${order.external_sync.error}` : `Also in ${order.external_sync.provider === 'shopify' ? 'Shopify' : 'Square'}`}
+      {order.external_sync && (order.external_sync.todo || order.external_sync.error || order.external_sync.external_order_id) && (
+        <p className={`mt-2 text-xs ${order.external_sync.todo || order.external_sync.error ? 'text-amber-700' : 'text-app-text-secondary'}`} data-testid="register-line">
+          {order.external_sync.todo || order.external_sync.error || `Also in ${order.external_sync.provider === 'shopify' ? 'Shopify' : 'Square'}`}
         </p>
       )}
 
