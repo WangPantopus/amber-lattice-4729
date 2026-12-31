@@ -26,14 +26,15 @@ type Terms = crewDays.CrewDayYesTerms;
 /** The yes to the terms that were shown. Undefined where there are none. */
 const yesTo = (terms: Terms | null): crewDays.CrewDayYes | undefined => (terms ? { shown: terms.shown, total_cents: terms.total_cents } : undefined);
 
-/** The bank wants the household itself to approve the hold or the payment: its own step, then what Stripe says of it. `tryId`: the number of that step. */
-export async function approveWithBank(bookingId: string, approve: crewDays.CrewDayApprove, who: crewDays.CrewDayHousehold, tryId?: string) {
+/** The bank wants the household itself to approve the hold or the payment: its own step, then what Stripe says of it. `tryId`: the number of that step. `out`: said as the word to us goes out, once the bank's page has closed. */
+export async function approveWithBank(bookingId: string, approve: crewDays.CrewDayApprove, who: crewDays.CrewDayHousehold, tryId?: string, out?: () => void) {
   const stripe = approve.publishable_key ? await loadStripe(approve.publishable_key) : null;
   if (!stripe) throw new BankRefused("We couldn't open your bank's approval. Please try again.");
   const { error } = await stripe.confirmCardPayment(approve.client_secret, { payment_method: approve.payment_method_id });
   // Its own line broke: whether the bank said yes is not known.
   if (error && ['api_connection_error', 'api_error'].includes(error.type)) throw new Error('No answer from the bank');
   if (error) throw new BankRefused(error.message || "Your bank didn't approve this. Try another card.");
+  out?.();
   return crewDays.checkCard(bookingId, who, tryId);
 }
 

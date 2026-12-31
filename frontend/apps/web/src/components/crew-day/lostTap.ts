@@ -103,18 +103,31 @@ export const tryOf = (answer: unknown) => (answer as { try?: crewDays.CrewDayTry
 const underWay = new Map<string, Promise<unknown>>();
 const lockOf = (tap: SentTap) => `${KEY}${tap.id}`;
 const locks = () => (typeof navigator !== 'undefined' && 'locks' in navigator ? navigator.locks : null);
-/** Sends a tap that was written down, and marks it as under way until its answer is there or its line broke. */
-export async function sending<T>(tap: SentTap, send: () => Promise<T>): Promise<T> {
+/**
+ * Sends a tap that was written down, and marks it as under way until its answer is there or its line broke. `waits`: something comes before the request, such as the bank's own page;
+ * `send` says with `out` that the request goes now. Whoever leaves the page before that (`left`) takes the mark along, for the bank's page may never end then: the note stays, and the
+ * next reading asks about it.
+ */
+export async function sending<T>(tap: SentTap, send: (out: () => void) => Promise<T>, waits = false, left?: AbortSignal): Promise<T> {
+  let isOut = !waits;
   let work: Promise<T> | null = null;
-  const start = () => (work ??= send());
-  const all = (async () => {
-    const shared = locks();
+  let begun = () => {};
+  const started = new Promise<void>((done) => { begun = done; });
+  const start = () => { work ??= send(() => { isOut = true; }); begun(); return work; };
+  const gone = new Promise<void>((done) => {
+    const leave = () => { if (!isOut) done(); };
+    if (left?.aborted) leave(); else left?.addEventListener('abort', leave, { once: true });
+  });
+  const mark = () => Promise.race([start().then(() => {}, () => {}), gone]);
+  const marked = (async () => {
     // Where the browser gives no lock the tap goes out all the same: this tab still knows of it.
-    if (shared) try { return await shared.request(lockOf(tap), async () => start()); } catch (error) { if (work) throw error; }
-    return start();
+    try { await locks()?.request(lockOf(tap), mark); } catch { /* No lock. */ }
+    await mark();
+    underWay.delete(tap.id);
   })();
-  underWay.set(tap.id, all.catch(() => {}));
-  try { return await all; } finally { underWay.delete(tap.id); }
+  underWay.set(tap.id, marked);
+  await started;
+  try { return await start(); } finally { await marked; }
 }
 /** Whether this browser has the tap under way at this moment, in whatever tab. */
 export async function travelling(tap: SentTap): Promise<boolean> {

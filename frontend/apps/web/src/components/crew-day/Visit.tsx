@@ -112,6 +112,9 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
     setDoubt({ tap: end === 'ended' ? endedTap(id, who, tap) : tap, text: tryOf(heard)?.text ?? (heard.onItsWay ? ON_ITS_WAY : null) });
     return false;
   }, [id, who, setDoubt]);
+  // This page was left: what it has not sent yet isn't under way any more.
+  const left = useRef(new AbortController());
+  useEffect(() => { const page = new AbortController(); left.current = page; return () => page.abort(); }, []);
   const awaited = useRef(new Set<string>());
   const readAgain = useRef(() => {});
   /**
@@ -305,14 +308,14 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
    * One tap that takes money or holds it: written down first, then sent with its number. It answers, or fails, only once the server has said how that very tap ended. Where nobody knows
    * it, the page says so in the place of every button that pays, looks it up at once, and this ends with `NotKnown`.
    */
-  const tapped = async <T extends { booking: Visit; try?: crewDays.CrewDayTry; approve?: crewDays.CrewDayApprove | null }>(way: SentTap['way'], about: SentTap['about'], send: (tryId?: string) => Promise<T>): Promise<T> => {
+  const tapped = async <T extends { booking: Visit; try?: crewDays.CrewDayTry; approve?: crewDays.CrewDayApprove | null }>(way: SentTap['way'], about: SentTap['about'], send: (tryId?: string, out?: () => void) => Promise<T>): Promise<T> => {
     const before = lostTap(id, who);
     if (before) { setSheet(null); setDoubt({ tap: before, text: null }); throw new NotKnown(); }
     const tap = noteTap(visit, who, way, about);
     if (!tap) throw new NotStarted();
     const open = async (text: string | null = null) => { setBank(null); setSheet(null); setDoubt({ tap, text }); await look(tap); return new NotKnown(); };
     let answer: T;
-    try { answer = await sending(tap, () => send(tap.numbered ? tap.id : undefined)); } catch (error) {
+    try { answer = await sending(tap, (out) => send(tap.numbered ? tap.id : undefined, out), way === 'card-check', left.current.signal); } catch (error) {
       if (who && ['off', 'ended', 'account'].includes(String(goneLink(error)?.why))) throw error;
       // The bank's own page ended without a yes, and no word of it went to us: its number is closed before anything else is offered.
       if (tap.numbered && error instanceof BankRefused) {
@@ -338,7 +341,7 @@ export default function VisitPage({ first, who, onGone, onToken }: { first: Visi
   };
   /** The bank's own page, a step with a number of its own. */
   const atBank = (approve: crewDays.CrewDayApprove, about: SentTap['about']) => {
-    const ask = (tryId?: string) => approveWithBank(id, approve, who, tryId);
+    const ask = (tryId?: string, out?: () => void) => approveWithBank(id, approve, who, tryId, out);
     return about === 'hold' && !visit.tries?.includes('card-check') ? ask() : tapped('card-check', about, ask);
   };
   /** A tap didn't end in a payment. The page is read again before anything else is pressed. */
