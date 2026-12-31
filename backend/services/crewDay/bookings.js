@@ -521,6 +521,7 @@ async function sendQuote(bookingId, userId, body = {}) {
   const minutes = lengths.minutesFor(body.minutes, day, booking);
   const scope = text(body.scope, 500);
   if (!scope) throw invalid('Say what the price includes.', 'scope');
+  await lengths.mustFitNow(day, booking, minutes);
   const asked = (booking.line_items || []).filter((item) => item.kind !== 'quote' || item.asked);
   const quoted = await transition(booking, rules.ASKING, {
     status: 'price_offered', price_cents: total, tax_cents: rules.taxInside(total, day.tax_rate_bp), quote_scope: scope, quote_no: booking.quote_no + 1,
