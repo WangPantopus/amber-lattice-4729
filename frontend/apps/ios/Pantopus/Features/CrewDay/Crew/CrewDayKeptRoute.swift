@@ -35,6 +35,8 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
     var codes: [String]?
     /// Its day has ended, and everything that isn't needed for a late report has gone from this phone.
     var isPast: Bool?
+    /// Known only from the list of this worker's stops: nobody opened its day here. It goes when its day ends.
+    var isComing: Bool?
 
     struct OnDay: Codable, Hashable {
         /// Midnight where the visit is, and the next one.
@@ -62,8 +64,9 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
             OnDay(from: from, until: until, isAhead: isAhead, report: report)
         }
 
-        private init(from: Date, until: Date, isAhead: Bool, report: Bool) {
-            (self.from, self.until, self.isAhead, self.report, early, started) = (from, until, isAhead, report, [], [])
+        init(from: Date, until: Date, isAhead: Bool, report: Bool, reasons: [String] = []) {
+            (self.from, self.until, self.isAhead, self.report) = (from, until, isAhead, report)
+            (early, started) = (reasons, reasons)
         }
 
         var isNow: Bool {
@@ -112,7 +115,7 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
 
     /// What there is to tick: the work as it was agreed, and after its day the app's own words, or nothing.
     @MainActor var ticks: [String] {
-        guard isLate else { return asked }
+        guard isLate || isComing == true else { return asked }
         let known = CrewDayAskModel.services.filter { $0.key != "other" && codes?.contains($0.key) == true }
         return known.map(\.label)
     }
@@ -144,6 +147,8 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
 
 struct CrewDayKeptRoute: Codable, Hashable {
     let account: String
+    /// Whose crew: a list of stops speaks for one crew only.
+    var businessId: String?
     let dayId: String
     let date: String
     let stops: [CrewDayWork]
@@ -158,9 +163,9 @@ struct CrewDayKeptRoute: Codable, Hashable {
     /// The stops that can still be worked on, date by date: today's, yesterday's while something of it is still to report, and
     /// those to come that the server lets a phone act on once their day is there. None once the route went to somebody else.
     @MainActor
-    static func all(of day: CrewDayDetailDTO, account: String) -> [CrewDayKeptRoute] {
+    static func all(of day: CrewDayDetailDTO, businessId: String, account: String) -> [CrewDayKeptRoute] {
         guard day.onRoute != false else { return [] }
-        let kept = day.routes.compactMap { CrewDayKeptRoute(day, $0, account: account) }
+        let kept = day.routes.compactMap { CrewDayKeptRoute(day, $0, businessId: businessId, account: account) }
         let today = dates[0]
         return kept.contains { $0.date == today } ? kept.filter { $0.date >= today } : kept
     }
@@ -169,17 +174,11 @@ struct CrewDayKeptRoute: Codable, Hashable {
     @MainActor
     static func kept(_ routes: [CrewDayKeptRoute]) -> [CrewDayKeptRoute] {
         let kept = routes.filter { !$0.stops.isEmpty && !$0.isOver }.map { route in
-            let stops = route.stops.map { $0.kept(on: route.date) }
-            let isPast = stops.allSatisfy { $0.isPast == true }
-            return CrewDayKeptRoute(
-                account: route.account,
-                dayId: route.dayId,
-                date: route.date,
-                stops: stops,
-                manager: isPast ? nil : route.manager
-            )
+            // One whose day nobody opened here is gone with the end of that day.
+            let stops = route.stops.filter { $0.isComing != true || !$0.isLate }.map { $0.kept(on: route.date) }
+            return route.with(stops, manager: stops.allSatisfy { $0.isPast == true } ? nil : route.manager)
         }
-        return kept.sorted { ($0.dayId, $0.date) < ($1.dayId, $1.date) }
+        return kept.filter { !$0.stops.isEmpty }.sorted { ($0.dayId, $0.date) < ($1.dayId, $1.date) }
     }
 
     /// When the next of these has to change: at the end of its day, and a day after it.
@@ -194,12 +193,13 @@ struct CrewDayKeptRoute: Codable, Hashable {
     }
 
     @MainActor
-    private init?(_ day: CrewDayDetailDTO, _ route: CrewDayDetailDTO.Route, account: String) {
+    private init?(_ day: CrewDayDetailDTO, _ route: CrewDayDetailDTO.Route, businessId: String, account: String) {
         let open = route.stops.enumerated().filter { _, home in
             Self.canReport(home) || home.offers("stop") || home.onDay != nil
         }
         guard !open.isEmpty else { return nil }
         self.account = account
+        self.businessId = businessId
         dayId = day.id
         date = route.date
         manager = day.managerPhone
@@ -225,7 +225,8 @@ struct CrewDayKeptRoute: Codable, Hashable {
     func after(_ homes: [CrewDayHomeDTO]) -> CrewDayKeptRoute {
         let stops = stops.map { stop in
             guard let home = homes.first(where: { $0.id == stop.homeId }) else { return stop }
-            var stop = stop
+            // Its own page was opened: it is one of theirs like any other now, by the page's name for it.
+            var stop = stop.isComing == true ? stop.opened(as: home) : stop
             stop.isStarted = home.isStarted
             stop.mayStop = home.offers("stop")
             stop.mayReport = Self.canReport(home)
@@ -233,16 +234,21 @@ struct CrewDayKeptRoute: Codable, Hashable {
             stop.onDay = CrewDayWork.OnDay(home.onDay)
             return stop
         }
-        return CrewDayKeptRoute(account: account, dayId: dayId, date: date, stops: stops, manager: manager)
+        return with(stops, manager: manager)
     }
 
     func without(_ homeId: String) -> CrewDayKeptRoute {
         let left = stops.filter { $0.homeId != homeId }
-        return CrewDayKeptRoute(account: account, dayId: dayId, date: date, stops: left, manager: manager)
+        return with(left, manager: manager)
     }
 
-    private init(account: String, dayId: String, date: String, stops: [CrewDayWork], manager: CrewDayPhoneDTO?) {
+    func with(_ stops: [CrewDayWork], manager: CrewDayPhoneDTO?) -> CrewDayKeptRoute {
+        CrewDayKeptRoute(account: account, businessId: businessId, dayId: dayId, date: date, stops: stops, manager: manager)
+    }
+
+    init(account: String, businessId: String?, dayId: String, date: String, stops: [CrewDayWork], manager: CrewDayPhoneDTO?) {
         self.account = account
+        self.businessId = businessId
         self.dayId = dayId
         self.date = date
         self.stops = stops
@@ -284,9 +290,11 @@ struct CrewDayUnreadPage<Value: Sendable & Equatable>: View {
     let onWrite: @MainActor (CrewDayWork) -> Void
     let onStop: @MainActor () -> Void
     let retry: @MainActor () async -> Void
+    /// With a connection the kept stops are asked about before they are shown. Stopping never waits for it.
+    @State private var isAsked = false
 
     private var stops: [CrewDayWork] {
-        guard case .failed = phase else { return [] }
+        guard case .failed = phase, isAsked || !NetworkMonitor.shared.isOnline else { return [] }
         return CrewDayReports.shared.workToday.filter { dayId == nil || $0.dayId == dayId }
     }
 
@@ -299,6 +307,13 @@ struct CrewDayUnreadPage<Value: Sendable & Equatable>: View {
     }
 
     var body: some View {
+        content.task {
+            await CrewDayReports.shared.askAnew()
+            isAsked = true
+        }
+    }
+
+    @ViewBuilder private var content: some View {
         if CrewDayKeptReports.any(dayId: dayId) || !stops.isEmpty || mayStop {
             ScrollView {
                 VStack(spacing: Spacing.s4) {
@@ -331,8 +346,8 @@ struct CrewDayUnreadPage<Value: Sendable & Equatable>: View {
         CrewDayPanel(title: "Something wrong?", identifier: "crewDay.unread.stop") {
             CrewDayWords(text: "You can stop work without a connection. Until it's sent, call your manager.")
             CrewDayProblemButton(title: "Stop work or report a problem", perform: onStop)
-            // An unsent stop above has the number already.
-            if !CrewDayReports.shared.stops.mine.contains(where: \.isWaiting) { CrewDayCallManager(dayId: dayId) }
+            // An unsent stop above that has a number shows it already.
+            if !CrewDayReports.shared.waitingStopHasNumber(on: dayId) { CrewDayCallManager(dayId: dayId) }
         }
         .environment(\.mainButtonKind, .business)
     }
@@ -346,7 +361,7 @@ struct CrewDayUnreadPage<Value: Sendable & Equatable>: View {
                     Text(work.isLate ? "\(work.place), yesterday" : work.place).scaledFont(15.5, weight: .semibold)
                         .foregroundStyle(Theme.Color.appText)
                     let isStarted = CrewDayReports.shared.report(of: work.homeId) != nil
-                    if let words = isStarted ? "Report started. Open it to finish." : work.isLate ? "Send a late report" : work.details {
+                    if let words = isStarted ? "Report started. Open it to finish." : work.isLate ? "Send a late report" : work.line {
                         Text(words).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary)
                     }
                 })

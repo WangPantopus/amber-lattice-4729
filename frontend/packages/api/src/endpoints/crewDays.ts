@@ -585,7 +585,7 @@ export interface AdminCrewDayVisit {
   /** Money still on its way back, in words. Until it is all back, other decisions wait. */ refund_text?: string | null;
   /** Danger, damage or a wrong home that support hasn't answered. */ urgent?: boolean; stop?: CrewDayStop | null;
   /** Both sides of a report: what was offered, agreed and said, oldest first. */
-  case?: CrewDayCase | null;
+  case?: (CrewDayCase & { /** For staff alone, beside a free return visit that is offered or agreed: set while nobody can say that the crew is insured that day. It stops nothing: a person decides. */ return_insurance?: { date: string; text: string } | null }) | null;
 }
 export type AdminCrewDayCard = CrewDayCard & { crew: (CrewDayCrew & { published: boolean; payouts_enabled: boolean }) | null; /** Homes to go after the pilot's hours: somebody stays on duty until the last one is done. */ still_working?: { homes: number; text: string } | null };
 export interface AdminCrewDayRequest { id: string; title: string; city: string; state: string; months: string[]; note: string | null; status: string; created_at: string; crews_told: number; crews_passed: number; crews_started: number; /** By when its homes should hear from us; null while nothing is ours to do (for later, or offers are with the homes). */ next_update?: { due_at: string; text: string; late: boolean } | null }

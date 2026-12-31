@@ -69,6 +69,8 @@ struct CrewDayListDTO: Decodable, Hashable {
         @KeptPart var setupNote: String?
         /// This crew's own offer to it, wherever that stands.
         @KeptPart var myOffer: CrewDayProposalDTO?
+        /// Its homes share all offers, each says what works for it, and an offer stands for days.
+        @KeptPart var pool: Pool?
         /// A home asks whether the crew is still free: a new offer says yes.
         @Kept var askedAgain: Bool
         @Kept var canOffer: Bool
@@ -82,7 +84,7 @@ struct CrewDayListDTO: Decodable, Hashable {
 
         private enum CodingKeys: String, CodingKey {
             case offerFrom = "offer_from"
-            case id, service, city, state, months, note, center, detail
+            case id, service, city, state, months, note, center, detail, pool
             case anyCrew = "any_crew"
             case fitText = "fit_text"
             case setupNote = "setup_note"
@@ -132,6 +134,8 @@ struct CrewDayListDTO: Decodable, Hashable {
     @KeptList var active: [CrewDayCardDTO]
     @KeptList var drafts: [CrewDayCardDTO]
     @KeptList var past: [CrewDayCardDTO]
+    /// Nil from an older server, and where it couldn't be read: then what is kept stays.
+    @KeptPart var myStops: CrewDayMyStopsDTO?
     @KeptList var requests: [Street]
     /// With no street waiting: how one gets here.
     @KeptPart var requestsNote: String?
@@ -152,6 +156,7 @@ struct CrewDayListDTO: Decodable, Hashable {
         case usualPrices = "usual_prices"
         case requestsNote = "requests_note"
         case paidRoutes = "paid_routes"
+        case myStops = "my_stops"
         case holdTexts = "hold_texts"
     }
 }
@@ -281,9 +286,11 @@ struct CrewDayHomePageDTO: Decodable, Hashable, Identifiable {
         @Kept var title: String
         @Kept var windowStart: String
         @Kept var windowEnd: String
+        /// The street's own, for when its day ends.
+        @KeptPart var timezone: String?
 
         private enum CodingKeys: String, CodingKey {
-            case id, title
+            case id, title, timezone
             case windowStart = "window_start"
             case windowEnd = "window_end"
         }

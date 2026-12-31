@@ -345,6 +345,7 @@ private fun NavGraphBuilder.householdPages(
         CrewDayRequestScreen(
             onBack = back,
             onOpenInvitation = { nav.navigate(CrewDayRoutes.invitation(it, CrewDayVia.REQUEST)) },
+            onOpenVisit = { nav.navigate(CrewDayRoutes.visit(it)) },
             onAskPantopus = external.askPantopus,
         )
     }
