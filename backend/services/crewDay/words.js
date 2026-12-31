@@ -267,25 +267,7 @@ function crewProblem(b, day, state, line, canEdit) {
   if (visit?.status === 'reported' || offer?.status === 'open') return state('reported', 'Waiting for their answer', 'info', line);
   if (b.proposal?.case?.stopped) return state('needs_reply', 'Stopped', 'warn', `${canEdit ? 'Offer a price for what was done.' : 'Your manager offers a price for what was done.'} ${line}`);
   if (rules.lateReport(b)) return state('reported', 'Late report', 'warn', 'Pantopus looks at it before anyone is charged.');
-  const turn = require('./caseFile').next(b, day, 'crew');
-  if (turn?.who !== 'you') return state('reported', 'Problem reported', 'warn', line);
-  // The crew has until then to answer: it stands with everything else that waits for the crew.
-  return { ...state('needs_reply', 'Problem reported', 'warn', `${turn.by_text ? `Answer ${turn.by_text}.` : turn.text} ${line}`, b.problem_due_at), finished: true };
-}
-/** On the route and on its own page such a home is finished work all the same. */
-const finished = (home) => { const { finished: is, ...state } = home.state; return is ? { ...home, state: { ...state, group: 'reported' } } : home; };
-/** The reports of a day that wait for the crew's answer: { count, text }, or null. */
-function reported(day, rows) {
-  const theirs = rows.filter((b) => b.problem_status === 'open' && ['done', 'paid'].includes(b.status) && crewHome(b, day).finished);
-  if (!theirs.length) return null;
-  const first = theirs.map((b) => b.problem_due_at).filter((at) => at && Date.parse(at) > Date.now()).sort()[0];
-  return { count: theirs.length, text: `${count(theirs.length, 'home')} reported a problem.${first ? ` Answer by ${rules.formatDeadline(first, day.timezone)}.` : ' The time to answer is over. You can still answer.'}` };
-}
-/** Where a whole day stands, for its crew, with what its homes reported: at the top of its page and on the crew's board. */
-function crewDay(day, rows, reader) {
-  const now = whereDay(day, rows, reader);
-  const waits = ['in_progress', 'wrapping_up', 'done'].includes(now.key) ? reported(day, rows) : null;
-  return waits ? { ...now, tone: 'warn', body: `${waits.text} ${now.body}` } : now;
+  return require('./reported').home(b, day, state, line);
 }
 
 /** Stopped work, for its crew: what comes next for whoever reads it. Only those who set prices offer one. */
@@ -446,11 +428,11 @@ function cardChange(b) {
     : `${total}. The card is saved now, held a day or two before the visit and charged after the work.`;
 }
 
-/** Where a whole day stands, apart from what its homes reported. */
-function whereDay(day, rows, { onRoute = false } = {}) {
+/** Where a whole day stands, for its crew. */
+function crewDay(day, rows, { onRoute = false } = {}) {
   const committed = rows.filter((b) => rules.COMMITTED.includes(b.status)).length;
   const at = (iso) => rules.formatDeadline(iso, day.timezone);
-  const state = (key, label, tone, title, body) => ({ key, label, tone, title, body });
+  const state = (key, label, tone, title, body) => require('./reported').onDay({ key, label, tone, title, body }, day, rows);
   if (day.status === 'draft') return state('draft', 'Draft', 'neutral', 'Not open yet', 'Check the offer, then open it for booking.');
   if (day.status === 'awaiting_crew') return state('awaiting_crew', 'Needs your OK', 'warn', 'Pantopus set this up for you', 'Check the date, homes, scope, price and fee. Nobody can open the link until you approve it.');
   if (day.status === 'pending_review') return state('pending_review', 'With Pantopus', 'info', 'Waiting for Pantopus', 'We check a crew\'s first days until its documents are verified. We\'ll tell you within a business day.');
@@ -571,4 +553,4 @@ function threadLine(event, day, side, { money = true } = {}) {
   }
 }
 
-module.exports = { extraCard, extraCardText, ranOut, cardLine, heldNow, hasHolds, setAside, replaced, awaitingReport, household, householdActions, crewHome, finished, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };
+module.exports = { extraCard, extraCardText, ranOut, cardLine, heldNow, hasHolds, setAside, replaced, awaitingReport, household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };
