@@ -124,7 +124,8 @@ final class CrewDayPageModel {
         problemAt = id
         problemCode = nil
         do {
-            _ = try await APIClient.shared.request(endpoint, as: CrewDayHomeAnswer.self)
+            let answer: CrewDayHomeAnswer = try await APIClient.shared.request(endpoint)
+            CrewDayReports.shared.follow([answer.home.home])
             // The same home open beside the day reads again too.
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             if let tap = CrewDayTap(key) { toast = ToastMessage(text: tap.said, kind: .success) }

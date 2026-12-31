@@ -80,8 +80,8 @@ async function dayCards(days) {
 }
 
 async function caseWhole(b, day, userId, staff) {
-  const [both, own] = await Promise.all([caseFor(b, day), caseFile.forStaff(b, day, userId, staff)]);
-  return { ...both, ...own, can: { ...both.can, ...own.can } };
+  const [both, own, returning] = await Promise.all([caseFor(b, day), caseFile.forStaff(b, day, userId, staff), require('./insured').returnLine(b, day)]);
+  return { ...both, ...own, return_insurance: returning, can: { ...both.can, ...own.can } };
 }
 
 /** A visit with its stop and its case: the same in the queue, on the day's page and in the answer to a decision. */

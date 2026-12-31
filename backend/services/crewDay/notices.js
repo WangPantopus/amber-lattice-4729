@@ -80,7 +80,7 @@ async function email(to, { subject, lead, facts = [], rows = [], button, link, f
 
 /** The morning of the decision: a card that still can't. To this home alone. */
 async function cardStill(day, booking) {
-  await household(day, booking, { type: visit('card_problem'), title: 'Your card still needs attention', body: `${day.title} is decided ${by(booking.hold_fix_by, day)}. We couldn't hold ${m(booking.price_cents)} on ${cards.label(booking)}. Update your card before then to keep your spot. Nothing was charged.`, button: 'Update your card' });
+  await household(day, booking, { type: visit('card_problem'), title: 'Your card still needs attention', body: `${day.title} is decided ${by(booking.hold_fix_by, day)}. We couldn't hold ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)}. Update your card before then to keep your spot. Nothing was charged.`, button: 'Update your card' });
 }
 
 /** Tells one household. `mail` false: an account hears in the app alone (a guest always gets the email, its only way to hear). */
@@ -226,7 +226,7 @@ async function dayConfirmed(day, booking) {
 async function holdFailed(day, booking) {
   if (booking.hold_failure === again.CONFIRM) {
     await household(day, booking, { type: visit('card_problem'), title: 'Please confirm your new card', button: 'Confirm your card',
-      body: `The earlier hold is gone, and nothing was charged. Confirm by ${by(booking.hold_fix_by, day)} that we hold ${m(booking.price_cents)} on ${cards.label(booking)} to keep your spot.` });
+      body: `The earlier hold is gone, and nothing was charged. Confirm by ${by(booking.hold_fix_by, day)} that we hold ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)} to keep your spot.` });
     return;
   }
   if (booking.hold_failure === again.LOST) {
@@ -234,7 +234,7 @@ async function holdFailed(day, booking) {
       body: `We couldn't keep the hold of ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)}. Nothing was charged. Please confirm your card again by ${by(booking.hold_fix_by, day)} to keep your spot.` });
     return;
   }
-  await household(day, booking, { type: visit('card_problem'), title: 'Your card needs attention', body: `We couldn't hold ${m(booking.price_cents)} on ${cards.label(booking)}. Update your card by ${by(booking.hold_fix_by, day)} to keep your spot. Nothing was charged.`, button: 'Update your card' });
+  await household(day, booking, { type: visit('card_problem'), title: 'Your card needs attention', body: `We couldn't hold ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)}. Update your card by ${by(booking.hold_fix_by, day)} to keep your spot. Nothing was charged.`, button: 'Update your card' });
 }
 async function reminder(day, booking) {
   const when = booking.service_date === rules.todayIn(day.timezone) ? 'today' : 'tomorrow';

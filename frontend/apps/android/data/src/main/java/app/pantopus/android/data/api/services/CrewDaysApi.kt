@@ -74,6 +74,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
 import app.pantopus.android.data.api.models.crewday.CrewDayUploadResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayWalkUpsBody
+import app.pantopus.android.data.api.models.crewday.CrewDayWorksBody
 import app.pantopus.android.data.api.models.crewday.CrewDayWorthDto
 import app.pantopus.android.data.api.models.crewday.CrewDaysTodayResponse
 import app.pantopus.android.data.api.models.crewday.MyCrewDaysResponse
@@ -393,6 +394,13 @@ interface CrewDaysApi {
     suspend fun recommend(
         @Path("id") offerId: String,
         @Body body: CrewDayRecommendBody,
+    ): CrewDayRequestPageDto
+
+    /** A home's own yes to one offer, its first choice, or its yes taken back. It books nothing. Route backend/routes/crewDays.js */
+    @POST("api/crew-days/offers/{id}/works")
+    suspend fun sayWorks(
+        @Path("id") offerId: String,
+        @Body body: CrewDayWorksBody,
     ): CrewDayRequestPageDto
 
     /** What a home is asked for each kind of work. An older server has no such page. */

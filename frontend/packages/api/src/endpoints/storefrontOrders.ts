@@ -876,6 +876,11 @@ export const takeBackItemBatch = (businessId: string, itemId: string, ordinary =
 export interface BatchResults { version: number; sections: { key: string; title: string; rows: ResultsRow[] }[]; note: string | null }
 export const getBatchResults = (businessId: string, itemId: string) => get<BatchResults>(`${batchPath(businessId, itemId)}/results`);
 
+/** One pickup day counted for the shop (orders.manage), in finished words. Without `day` it is the latest one with orders. */
+export interface PickupDay { version: number; day: string; today: string; title: string; rows: ResultsRow[]; note: string }
+export const getPickupDay = (businessId: string, day?: string | null) =>
+  get<PickupDay>(`/api/businesses/${encodeURIComponent(businessId)}/pickup-day${day ? `?day=${encodeURIComponent(day)}` : ''}`);
+
 /** Lets people order these items (catalog.edit; up to 500). One that can't be ordered as it stands by now stays as it is. */
 export const makeItemsOrderable = (businessId: string, itemIds: string[]) =>
   post<{ updated: number; commerce_settings: CommerceSettings }>(`/api/businesses/${encodeURIComponent(businessId)}/catalog/items/orderable`, { item_ids: itemIds });
