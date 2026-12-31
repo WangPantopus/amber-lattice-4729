@@ -178,14 +178,18 @@ function onCards(mine, byIntent, now) {
   const paymentsOf = groupBy([...mine.payments, ...mine.uncaptured].filter((p) => p.metadata.crew_day_booking_id), (p) => p.metadata.crew_day_booking_id);
   const at = (payment) => ({ payment, bank: byIntent ? byIntent.get(payment.stripe_payment_intent_id) || null : undefined });
   const taken = new Set();
+  const ourIntents = new Set([...mine.payments, ...mine.uncaptured].map((p) => p.stripe_payment_intent_id));
+  const nobodys = groupBy([...(byIntent?.values() || [])].filter((c) => c.captured > 0 && c.booking_id && !ourIntents.has(c.intent_id)), (c) => c.booking_id);
   const visits = (mine.holding || []).map((booking) => {
     const base = rules.extraHolds(booking).reduce((left, h) => left - h.amount_cents, booking.price_cents);
     const hold = (ref, invoice, cents, expires) => ({ ref, invoice_id: invoice, cents, expires_at: expires, closed: mine.closed.has(String(invoice)) });
     const says = !BEFORE_PAID.includes(booking.status) ? [] : [...(booking.hold_state === 'placed' ? [hold(null, booking.invoice_id, base, booking.hold_expires_at)] : []), ...rules.extraHolds(booking).filter((h) => !h.paid).map((h) => hold(h.id, h.invoice_id, h.amount_cents, h.expires_at))];
     const payments = (paymentsOf.get(String(booking.id)) || []).map(at);
     payments.forEach(({ payment, bank }) => { if (bank?.captured > 0 && holdCheck.astray(booking, payment)) taken.add(payment.stripe_payment_intent_id); });
-    return holdCheck.of({ booking: { ...booking, price_cents: base }, date_text: rules.formatDay(booking.service_date, { long: true }), holds: says, payments, now,
+    const one = holdCheck.of({ booking: { ...booking, price_cents: base }, date_text: rules.formatDay(booking.service_date, { long: true }), holds: says, payments, charges: nobodys.get(String(booking.id)) || [], now,
       claimed: [booking.hold_claimed_at, booking.charge_claimed_at].some((when) => Date.parse(when) > now - CLAIM_MS) });
+    for (const charge of one.matched) taken.add(charge.intent_id);
+    return one;
   });
   const read = new Set((mine.holding || []).map((b) => String(b.id)));
   const strays = mine.uncaptured.filter((p) => p.metadata.crew_day_booking_id && !read.has(String(p.metadata.crew_day_booking_id))).map((p) => holdCheck.stray({ ...at(p), booking_id: p.metadata.crew_day_booking_id, business_user_id: p.payee_id, now }));
@@ -224,12 +228,20 @@ function markOf(one, charge) {
 }
 const OPEN = ['unexplained', 'uncompared'];
 const ofHold = new Set([...holdCheck.KINDS, ...holdCheck.KINDS.map((what) => `bank_${what}`)]);
-/** A visit without its payment and the bank's charge for that visit are one charge: the bank's says more. The same for what stands on a home's card. */
+/** A visit without its payment and the bank's charge for that visit are one charge: the bank's says more. The same for what stands on a home's card. But money that was taken of one hold is gone from the list only
+ * where the bank's side speaks of that very bill, or of a charge of that sum that we have no payment for: what it said of another one says nothing about it. */
 function onceEach(list) {
   const of = (test) => new Set(list.filter(test).map((one) => one.booking_id));
   const atBank = of((one) => one.what === 'bank_charge_unknown');
   const onCard = of((one) => one.what.startsWith('bank_') && ofHold.has(one.what));
-  return list.filter((one) => (one.what !== 'payment_missing' || !atBank.has(one.booking_id)) && !(holdCheck.KINDS.includes(one.what) && onCard.has(one.booking_id)));
+  const bills = new Set(list.filter((one) => one.what.startsWith('bank_') && ofHold.has(one.what)).flatMap((one) => (one.bills || []).map((id) => `${one.booking_id}|${id}`)));
+  const nobodys = list.filter((one) => one.what === 'bank_charge_unknown');
+  const said = (one) => {
+    if (one.bills.some((id) => bills.has(`${one.booking_id}|${id}`))) return true;
+    const at = one.payment_id ? -1 : nobodys.findIndex((charge) => charge.booking_id === one.booking_id && charge.cents === one.cents);
+    return at >= 0 && nobodys.splice(at, 1).length > 0;
+  };
+  return list.filter((one) => (one.what === 'taken_early' && one.bills ? !said(one) : (one.what !== 'payment_missing' || !atBank.has(one.booking_id)) && !(holdCheck.KINDS.includes(one.what) && onCard.has(one.booking_id))));
 }
 /** Everything as it is this moment. Writes nothing. Throws when our own records can't be read. */
 async function look({ bank = null, now = Date.now() } = {}) {
@@ -278,7 +290,7 @@ async function kept(limit = 1, { whole = false } = {}) {
 }
 const idOf = (date) => { const h = crypto.createHash('sha256').update(`${KEPT}|${date}`).digest('hex'); return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`; };
 // What only the bank's side can show is read from here until the next whole look, so its sentence is kept with it: sums, never a name.
-const short = ({ key, state, what, cents, since, late, mark, text, payment_id: payment, booking_id: booking, day_id: day, business_user_id: crew }) => ({ key, state, what, cents, since, late, mark, ...(OPEN.includes(state) || state === 'settled' ? { text } : {}), payment_id: payment, booking_id: booking, day_id: day, business_user_id: crew });
+const short = ({ key, state, what, cents, since, late, mark, text, payment_id: payment, booking_id: booking, day_id: day, business_user_id: crew, bills }) => ({ key, state, what, cents, since, late, mark, ...(OPEN.includes(state) || state === 'settled' ? { text } : {}), payment_id: payment, booking_id: booking, day_id: day, business_user_id: crew, ...(bills ? { bills } : {}) });
 
 /** A function (key) → when a kept look first said it, or undefined. */
 async function firstSeenBefore() {
