@@ -80,7 +80,9 @@ struct CrewDayTeamsView: View {
         CrewDayPanel(title: team.name, identifier: "crewDay.team") {
             CrewDayWords(text: names(team.people))
             ForEach(team.work, id: \.service) { work in
-                CrewDayQuietLine(icon: work.over ? .alertCircle : .wrench, text: work.text)
+                // The server words the date alone; the work it is for stands beside it.
+                let line = [work.label, work.text].filter { !$0.isEmpty }.joined(separator: ": ")
+                CrewDayQuietLine(icon: work.over ? .alertCircle : .wrench, text: line)
             }
             let has = page.equipment.filter { team.equipmentIds.contains($0.id) }.map(\.name)
             if !has.isEmpty { CrewDayQuietLine(icon: .truck, text: has.joined(separator: ", ")) }
