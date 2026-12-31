@@ -1,15 +1,18 @@
 -- Backwards compatible: yes. Adds one server-only table, "CrewDayDebit": a home's choice to pay one Crew Day visit from its bank account,
--- what it agreed to, and the one debit that comes of it. One trigger function guards its states. It changes nothing that exists. RLS on, no
+-- what it agreed to, and the one debit that comes of it. Two trigger functions guard its states and
+-- take away what was never asked. It changes nothing that exists. RLS on, no
 -- policies, no client grants. No server on dev reads it; the part that does is switched off (CREW_DAY_PAY_BANK).
 --
 -- A debit that is asked or pending is no money: nothing here marks a visit paid. One visit has one debit at most, also when two servers ask
--- at once, and one that failed is never tried again. What was agreed can't be changed afterwards. Safe to run twice.
+-- at once, and one that failed is never tried again. What was agreed can't be changed afterwards. It never keeps a visit, a crew or a home
+-- from being deleted. Safe to run twice.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 CREATE TABLE IF NOT EXISTS public."CrewDayDebit" (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  booking_id uuid NOT NULL REFERENCES public."CrewDayBooking"(id) ON DELETE RESTRICT,
+  -- Empty once the visit is gone. A row that was only chosen or dropped goes with it; one that was asked stays as a record of the money.
+  booking_id uuid REFERENCES public."CrewDayBooking"(id) ON DELETE SET NULL,
   household_user_id uuid REFERENCES public."User"(id) ON DELETE SET NULL,
   -- What the home agreed to: this sum, once, from this account, in these words.
   cents integer NOT NULL CHECK (cents > 0),
@@ -44,8 +47,12 @@ CREATE INDEX IF NOT EXISTS crew_day_debit_home_idx ON public."CrewDayDebit" (hou
 -- It only goes forward, and what was agreed stays as it was.
 CREATE OR REPLACE FUNCTION public.crew_day_debit_guard() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
 BEGIN
-  IF (NEW.booking_id, NEW.cents, NEW.customer_id, NEW.payment_method_id, NEW.mandate_id, NEW.agreed_text, NEW.agreed_at)
-    IS DISTINCT FROM (OLD.booking_id, OLD.cents, OLD.customer_id, OLD.payment_method_id, OLD.mandate_id, OLD.agreed_text, OLD.agreed_at)
+  -- Its visit never changes to another one, and is empty only when that visit is gone.
+  IF NEW.booking_id IS DISTINCT FROM OLD.booking_id AND (NEW.booking_id IS NOT NULL OR EXISTS (SELECT 1 FROM public."CrewDayBooking" WHERE id = OLD.booking_id)) THEN
+    RAISE EXCEPTION 'CREW_DAY_DEBIT_FIXED' USING ERRCODE = 'P0001';
+  END IF;
+  IF (NEW.cents, NEW.customer_id, NEW.payment_method_id, NEW.mandate_id, NEW.agreed_text, NEW.agreed_at)
+    IS DISTINCT FROM (OLD.cents, OLD.customer_id, OLD.payment_method_id, OLD.mandate_id, OLD.agreed_text, OLD.agreed_at)
     OR (OLD.intent_id IS NOT NULL AND NEW.intent_id IS DISTINCT FROM OLD.intent_id) THEN
     RAISE EXCEPTION 'CREW_DAY_DEBIT_FIXED' USING ERRCODE = 'P0001';
   END IF;
@@ -59,9 +66,18 @@ END $$;
 DROP TRIGGER IF EXISTS crew_day_debit_guard ON public."CrewDayDebit";
 CREATE TRIGGER crew_day_debit_guard BEFORE UPDATE ON public."CrewDayDebit" FOR EACH ROW EXECUTE FUNCTION public.crew_day_debit_guard();
 
+-- Nothing was ever asked for it, and its visit is gone: the account's codes needn't stay either. The server itself may not delete a row.
+CREATE OR REPLACE FUNCTION public.crew_day_debit_leave() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  DELETE FROM public."CrewDayDebit" WHERE id = NEW.id AND booking_id IS NULL AND state IN ('chosen', 'dropped');
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS crew_day_debit_leave ON public."CrewDayDebit";
+CREATE TRIGGER crew_day_debit_leave AFTER UPDATE OF booking_id ON public."CrewDayDebit" FOR EACH ROW WHEN (NEW.booking_id IS NULL AND NEW.state IN ('chosen', 'dropped')) EXECUTE FUNCTION public.crew_day_debit_leave();
+
 ALTER TABLE public."CrewDayDebit" ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public."CrewDayDebit" FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON public."CrewDayDebit" TO service_role;
 REVOKE DELETE, TRUNCATE ON public."CrewDayDebit" FROM service_role;
-REVOKE ALL ON FUNCTION public.crew_day_debit_guard() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.crew_day_debit_guard(), public.crew_day_debit_leave() FROM PUBLIC, anon, authenticated;
 COMMIT;
