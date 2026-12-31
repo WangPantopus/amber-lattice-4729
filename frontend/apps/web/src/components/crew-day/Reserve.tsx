@@ -8,7 +8,7 @@ import { toast } from '@/components/ui/toast-store';
 import CardForm from './CardForm';
 import { NotKnown, tryOf } from './lostTap';
 import { BankRefused, nobodyKnows } from './PayAgain';
-import { askAbout, dropReserveTap, lostReserveTap, mayAsk, noteReserveTap, onItsWay, type ReserveTap } from './reserveTap';
+import { askAbout, becameOf, dropReserveTap, lostReserveTap, mayAsk, noteReserveTap, onItsWay, type ReserveTap } from './reserveTap';
 import { Busy, Card, Checks, Choice, Problem, Rows, StateCard, Term, When, aboveFoot, besidePlus, dollars, footBar, primaryButton, quietButton, secondaryButton } from './parts';
 
 type Reservable = crewDays.CrewDayReservable;
@@ -141,12 +141,15 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
     if (!preview) throw new Error('Read it first.');
     const data = { ...choice, version: preview.version, consent: true as const };
     if (window.navigator.onLine === false) throw new BankRefused("You're offline. Nothing was sent. Try again once you're connected.");
-    const tap = all && noteReserveTap(requestId, mine ? 'change' : 'make', home, all);
+    const tap = all && noteReserveTap(requestId, mine ? 'change' : 'make', choice, all);
     if (!tap) throw new BankRefused("We couldn't start, and nothing was sent. Reload this page and try again.");
     const number = tap.numbered ? tap.id : undefined;
     setSending(true);
     try {
-      result.current = (await onItsWay(tap, () => (mine ? crewDays.changeReservation(requestId, { ...data, ...(setupId ? { setup_intent_id: setupId } : {}) }, number) : crewDays.makeReservation(requestId, { ...data, setup_intent_id: setupId as string }, number)))).reservation;
+      const answer = await onItsWay(tap, () => (mine ? crewDays.changeReservation(requestId, { ...data, ...(setupId ? { setup_intent_id: setupId } : {}) }, number) : crewDays.makeReservation(requestId, { ...data, setup_intent_id: setupId as string }, number)));
+      // An answer that doesn't say of this very number that it went through is looked up, never shown as a success.
+      if (number && becameOf(tap, answer.reservation.mine, answer.try) !== 'went') throw new NotKnown();
+      result.current = answer.reservation;
       dropReserveTap(requestId, tap);
     } catch (error) {
       // The server's word about this very number counts more than how its answer looks.
@@ -168,10 +171,10 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
       const { reservation, said, became } = await askAbout(requestId, lost);
       const stands = Boolean(reservation.mine) && reservation.mine?.status !== 'ended';
       if (became || lost.raw !== undefined) { dropReserveTap(requestId, lost); setLost(null); }
-      if (became === 'went' && stands) onDone(reservation);
+      if (became === 'went') onDone(reservation);
       // It never got there: what was read stands here still, to be agreed to once more.
       else if (became === 'not' && !stands) { if (said?.outcome !== 'void') { show(null); load(); } toast.info("It didn't go through, so you're not reserved. You can reserve again.", 10_000); }
-      else if (became || lost.raw !== undefined) { show(null); load(); toast.info(became === 'over' ? 'Your reservation moved on meanwhile, so it couldn\'t be changed. This is how it stands.' : !became ? 'This is how your reservation stands.' : became === 'not' ? 'It didn\'t go through. This is how your reservation stands.' : 'It went through, and your reservation has ended since. This is how it stands.', 10_000); }
+      else if (became || lost.raw !== undefined) { show(null); load(); toast.info(became === 'over' ? 'Your reservation moved on meanwhile, so it couldn\'t be changed. This is how it stands.' : !became ? 'This is how your reservation stands.' : became === 'not' ? 'It didn\'t go through. This is how your reservation stands.' : `It went through, and your reservation has ${stands ? 'changed' : 'ended'} since. This is how it stands.`, 10_000); }
       else setLookedFor(said ? 'It\'s still on its way. Check again in a moment. You can\'t be reserved twice, and nothing is charged now.' : 'Nothing of it has arrived yet. It can still be on its way, so please don\'t reserve again. Check again in a moment. You can\'t be reserved twice, and nothing is charged now.');
     } catch { setLookedFor("We couldn't look just now. Check your connection, then check again."); }
     setBusy(false);
