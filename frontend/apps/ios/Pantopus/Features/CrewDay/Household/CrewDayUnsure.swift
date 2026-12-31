@@ -196,6 +196,11 @@ struct CrewDayUnsure: Codable, Equatable {
         !isUnderWay || Self.atBank.contains(id)
     }
 
+    /// Both visits have a code to compare.
+    func canTell(_ visit: CrewDayVisitDTO?) -> Bool {
+        card != nil && visit.flatMap(Self.print) != nil
+    }
+
     // MARK: On this device
 
     private static let file = CrewDayNoteFile()
