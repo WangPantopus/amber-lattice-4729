@@ -5,6 +5,7 @@
 //  The note of one tap that takes money: written down before the tap goes out, and there until the server says how it ended.
 //
 
+import CryptoKit
 import Foundation
 
 struct CrewDayUnsure: Codable, Equatable {
@@ -16,6 +17,8 @@ struct CrewDayUnsure: Codable, Equatable {
     let isApproval: Bool
     /// Whose tap it was: nobody else on this device reads of it.
     let account: String
+    /// For the bank's approval: a print of the card, the sum and the hold it was opened for. It says nothing of them itself.
+    private(set) var card: String?
     /// The server took its number. Else the visit's own page decides what became of it.
     var isNumbered: Bool
     /// How it ended is certain, but something of the visit is still being asked: no other tap until the server allows one.
@@ -41,6 +44,20 @@ struct CrewDayUnsure: Codable, Equatable {
         (self.key, self.isApproval, account) = (key, isApproval, Self.me)
         let tap = isApproval ? "card-check" : Self.taps[key]
         isNumbered = tap.map { visit?.tries?.contains($0) == true } ?? false
+        card = isApproval ? visit.map(Self.print) : nil
+    }
+
+    /// The server's own code for what a new card would mean is another one after every card, sum and hold.
+    private static func print(_ visit: CrewDayVisitDTO) -> String {
+        let parts = [
+            visit.agreement?.cardText ?? "", "\(visit.pay?.totalCents ?? visit.agreement?.totalCents ?? 0)", visit.yes?.card?.shown ?? ""
+        ]
+        return SHA256.hash(data: Data(parts.joined(separator: "|").utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The visit still has the card and the hold that the bank's page was opened for. Else its word is about another one.
+    func isAbout(_ visit: CrewDayVisitDTO?) -> Bool {
+        card != nil && card == visit.map(Self.print)
     }
 
     private init(id: UUID?, key: String, account: String, isNumbered: Bool, isApproval: Bool) {
@@ -71,6 +88,7 @@ struct CrewDayUnsure: Codable, Equatable {
         self.init(id: number, key: key, account: account, isNumbered: isNumbered, isApproval: read(.isApproval) ?? false)
         isOver = read(.isOver) ?? false
         waitsForPage = read(.waitsForPage) ?? false
+        card = read(.card)
     }
 
     var title: String {
@@ -125,7 +143,7 @@ struct CrewDayUnsure: Codable, Equatable {
     /// The app closed before it asked how the bank's approval went, and the visit still asks for the payment: it is asked once
     /// more, with a new number.
     func asksBankAgain(_ attempt: CrewDayTryDTO?, _ visit: CrewDayVisitDTO) -> Bool {
-        isApproval && attempt?.outcome == "void" && Self.asks(visit)
+        isApproval && attempt?.outcome == "void" && Self.asks(visit) && isAbout(visit)
     }
 
     /// Whether anything on it takes money or a card: none of that before this tap's end is known.

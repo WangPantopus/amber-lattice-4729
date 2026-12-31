@@ -14,8 +14,8 @@ struct CrewDayNotStarted: Error {
 
     /// Another window has a tap of this visit on its way, or one whose end nobody knows.
     static let another = CrewDayNotStarted(words: "Another step for this visit is still being checked. Nothing was sent.")
-    /// Its end was asked about elsewhere while the bank's page was open.
-    static let overtaken = CrewDayNotStarted(words: "This was checked again meanwhile. The page shows how your visit stands.")
+    /// Something of the visit became another while the bank's page was open.
+    static let overtaken = CrewDayNotStarted(words: "This visit changed meanwhile. The page shows how it stands.")
 }
 
 /// A request with the number of its tap beside what it says.
@@ -54,9 +54,16 @@ extension CrewDayVisitModel {
 
     /// A tap that takes money, written down first. Nothing goes out where that can't be done.
     /// `older` is the tap it follows: the bank's approval takes the place of the one that led to it.
-    func noted(_ key: String, _ endpoint: Endpoint, isApproval: Bool = false, after older: UUID? = nil) throws -> Endpoint {
+    /// `of` is the visit it is about, where the page doesn't show that one yet.
+    func noted(
+        _ key: String,
+        _ endpoint: Endpoint,
+        isApproval: Bool = false,
+        after older: UUID? = nil,
+        of other: CrewDayVisitDTO? = nil
+    ) throws -> Endpoint {
         turn += 1
-        let mark = CrewDayUnsure(key: key, visit: visit, isApproval: isApproval)
+        let mark = CrewDayUnsure(key: key, visit: other ?? visit, isApproval: isApproval)
         guard mark.keep(for: id, after: older) else {
             guard let another = CrewDayUnsure.kept(for: id), another.id != older else { throw CrewDayNotStarted() }
             if noted == nil { (pending, pendingWords) = (another, nil) }
@@ -69,22 +76,32 @@ extension CrewDayVisitModel {
     /// The bank wants the household itself to approve it. Its page opens only with a note of its own on the device, in place of
     /// the first tap's, which is over with that.
     func bank(_ key: String) -> CrewDayCardFlow.Bank {
-        { open in
-            var check = try self.noted(key, CrewDayEndpoints.cardCheck(visit: self.id), isApproval: true, after: self.noted?.id)
-            if let mark = self.noted {
-                CrewDayUnsure.atBank.insert(mark.id)
-                await open()
-                CrewDayUnsure.atBank.remove(mark.id)
-                if CrewDayUnsure.kept(for: self.id)?.id != mark.id { check = try self.passOn(mark) }
-            }
-            return try await self.told(APIClient.shared.request(check))
+        { visit, open in
+            let endpoint = CrewDayEndpoints.cardCheck(visit: self.id)
+            let check = try self.noted(key, endpoint, isApproval: true, after: self.noted?.id, of: visit)
+            guard let mark = self.noted else { throw CrewDayNotStarted() }
+            CrewDayUnsure.atBank.insert(mark.id)
+            await open()
+            CrewDayUnsure.atBank.remove(mark.id)
+            return try await self.told(APIClient.shared.request(self.passOn(mark, check)))
         }
     }
 
-    /// The bank's page is back, and its tap was settled meanwhile: somebody checked again on another page. A yes of the bank still
-    /// has to reach the server, under a number of its own. Never for another person, and never past another tap.
-    private func passOn(_ mark: CrewDayUnsure) throws -> Endpoint {
-        guard mark.isMine, card.bankSaidYes else { throw CrewDayNotStarted.overtaken }
+    /// The bank's page is back. The visit is read first: its word is about one card and one hold, and never goes out for another.
+    /// Its tap may have been settled meanwhile, where somebody checked again on another page. A yes of the bank still has to reach
+    /// the server then, under a number of its own. Never for another person, and never past another tap.
+    private func passOn(_ mark: CrewDayUnsure, _ check: Endpoint) async throws -> Endpoint {
+        guard mark.isMine else { throw CrewDayNotStarted.overtaken }
+        let isRead = await readAgain()
+        let stands = CrewDayUnsure.kept(for: id)?.id == mark.id
+        // Nobody can say which card it is about now: "Check again" reads it.
+        if !isRead, stands { throw CrewDayOpenEnd(text: nil) }
+        guard isRead, mark.isMine, let visit, mark.isAbout(visit) else {
+            // The server often hears of the bank's yes before this page is back. Then nothing waits, and the visit says so itself.
+            throw isRead && visit.map(CrewDayUnsure.asks) == false ? CrewDayNotStarted(words: "") : CrewDayNotStarted.overtaken
+        }
+        if stands { return check }
+        guard card.bankSaidYes else { throw CrewDayNotStarted.overtaken }
         return try noted(mark.key, CrewDayEndpoints.cardCheck(visit: id), isApproval: true)
     }
 
