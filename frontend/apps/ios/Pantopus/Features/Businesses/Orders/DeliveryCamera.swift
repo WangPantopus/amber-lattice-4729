@@ -40,6 +40,8 @@ struct DeliveryCameraSheet<Below: View, Buttons: View>: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 640
+    /// What is asked below the photo shows without scrolling on an iPhone.
+    private let photoHeight: CGFloat = 260
 
     var body: some View {
         NavigationStack {
@@ -50,7 +52,7 @@ struct DeliveryCameraSheet<Below: View, Buttons: View>: View {
                             .resizable()
                             .scaledToFit()
                             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                            .frame(maxWidth: .infinity, maxHeight: 380)
+                            .frame(maxWidth: .infinity, maxHeight: photoHeight)
                             .accessibilityLabel(photoLabel)
                         below(taken)
                     } else if isUnread {

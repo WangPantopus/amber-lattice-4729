@@ -46,7 +46,7 @@ struct BusinessSealSheet: View {
         // A colleague sealed it: their photo of what is in it isn't replaced by one of a closed bag. The very same number is this one.
         .onChange(of: viewModel.shown(opened).delivery?.seal) { _, now in
             guard !isSending, let now, now.at != opened.delivery?.seal?.at else { return }
-            if now.number != number { viewModel.sayMoved(opened) }
+            if now.number != number { viewModel.saySealedFirst(opened, typed: number) }
             dismiss()
         }
     }
@@ -82,7 +82,7 @@ struct BusinessSealSheet: View {
         switch await viewModel.seal(opened, taken.jpeg, number: number, requestId: request.uuidString.lowercased()) {
         case .done: return dismiss()
         case .moved:
-            viewModel.sayMoved(opened)
+            viewModel.saySealedFirst(opened, typed: number)
             return dismiss()
         case let .refused(words): problem = words
         case .unsure: problem = "We couldn\u{2019}t tell if that went through. Send it again: it only counts once."

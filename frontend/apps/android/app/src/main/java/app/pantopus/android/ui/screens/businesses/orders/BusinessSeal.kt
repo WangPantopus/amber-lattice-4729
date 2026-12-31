@@ -78,7 +78,7 @@ internal fun SealPhotoSheet(
                 bitmap = it,
                 contentDescription = "Your photo of what is packed",
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.asPicture(it.width.toFloat() / it.height, most = 300.dp),
+                modifier = Modifier.asPicture(it.width.toFloat() / it.height, most = 260.dp),
             )
         }
         PantopusTextField(

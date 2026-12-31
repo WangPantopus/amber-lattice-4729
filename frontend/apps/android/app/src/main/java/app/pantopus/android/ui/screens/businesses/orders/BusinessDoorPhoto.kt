@@ -141,7 +141,7 @@ internal fun DoorPhotoSheet(
                 bitmap = it,
                 contentDescription = "Your photo of the order at the door",
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.asPicture(it.width.toFloat() / it.height, most = 360.dp),
+                modifier = Modifier.asPicture(it.width.toFloat() / it.height, most = 260.dp),
             )
         }
         door.shot.toCheck?.let { SealAtDoor(it, door, viewModel::saySeal) }
