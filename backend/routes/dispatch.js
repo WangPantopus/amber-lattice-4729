@@ -182,7 +182,8 @@ router.put('/helper-preferences', member, contentCreationLimiter, async (req, re
 });
 
 // A person can stop this even after losing eligibility. Never take an actor
-// from the request body or expose the Home or the grant behind a window.
+// from the request body. Only an active window with verified access can
+// identify the Home. The underlying membership grant stays private.
 // Older servers that cannot read the current revision must not take a write.
 function urgentWindowAvailable(_req, res, next) {
   if (typeof urgent.getUrgentWindow !== 'function' || typeof urgent.setUrgentWindow !== 'function') {
@@ -193,9 +194,16 @@ function urgentWindowAvailable(_req, res, next) {
 
 router.get('/urgent-window', member, urgentWindowAvailable, async (req, res) => {
   try {
-    const { revision, configured, paused, enabled, active, until, radius_miles, categories, channels } =
+    const { revision, configured, paused, enabled, active, eligibility_unknown, home_id, until, radius_miles, categories, channels } =
       await urgent.getUrgentWindow({ user: req.user });
-    res.json({ revision, configured, paused, enabled, active, ...(active === true ? { until, radius_miles, categories, channels } : {}) });
+    const state = { revision, configured, paused, enabled, active };
+    if (enabled === true && eligibility_unknown === true) {
+      return res.json({ ...state, active: false, eligibility_unknown: true });
+    }
+    if (enabled === true && active === true && home_id) {
+      return res.json({ ...state, home_id, until, radius_miles, categories, channels });
+    }
+    res.json({ ...state, active: false });
   } catch (err) {
     await sendError(req, res, err, "Couldn't check your availability");
   }
