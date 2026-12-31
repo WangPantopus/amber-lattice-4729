@@ -241,6 +241,16 @@ public enum StorefrontEndpoints {
         return Endpoint(method: .get, path: "/api/businesses/items/search", query: query)
     }
 
+    /// `GET /api/businesses/:businessId/items/:itemId/elsewhere?location_id=` — something like a thing that can't be
+    /// ordered at its shop now, at one other shop near it. Signed in or out. Route `backend/routes/businessItemSearch.js`.
+    public static func itemElsewhere(businessId: String, itemId: String, locationId: String?) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/businesses/\(businessId)/items/\(itemId)/elsewhere",
+            query: locationId.map { ["location_id": $0] } ?? [:]
+        )
+    }
+
     /// `GET /api/marketplace/saved-searches?shops=1` — "Watch for this": the person's watches for what shops sell, which the
     /// list of saved item searches leaves out. Route `backend/routes/marketplace.js`.
     public static func itemWatches() -> Endpoint {

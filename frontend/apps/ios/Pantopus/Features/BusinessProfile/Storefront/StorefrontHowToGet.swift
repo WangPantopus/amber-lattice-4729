@@ -13,12 +13,15 @@ struct StorefrontShop {
     let businessId: String
     let name: String
     let storefront: Storefront
+    /// The shop's own team, which buys nothing here.
+    let isTeam: Bool
 
     init?(_ page: BusinessProfileContent) {
         guard let storefront = page.storefront else { return nil }
         businessId = page.businessId
         name = page.header.displayName
         self.storefront = storefront
+        isTeam = page.viewerOnTeam
     }
 }
 
