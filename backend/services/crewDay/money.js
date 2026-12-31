@@ -699,8 +699,9 @@ async function letGoForSure(given, { card = null, lost = false, all = false } = 
  *
  * `booking` is as it was read. Whatever is written to the visit while the bank is asked wins (the ask taken back, a no, a stop):
  * then nothing moves, and the new hold is let go.
+ * `covered(visit)`: whether a yes from before still allows it (./paymentYes.js, stillCovers); else `failure` is 'yes', and nothing has moved.
  */
-async function moveVisit(booking, day, fields, { agreed = null } = {}) {
+async function moveVisit(booking, day, fields, { agreed = null, covered = null } = {}) {
   const next = { ...booking, ...fields };
   const apart = rules.extraHolds(booking).length > 0;
   const keeps = !apart && covers(next, day);
@@ -708,6 +709,7 @@ async function moveVisit(booking, day, fields, { agreed = null } = {}) {
   const soon = await holdsNow(next, day);
   if (claimLive(booking.hold_claimed_at) || claimLive(booking.charge_claimed_at)) return { failure: 'busy' };
   if (keeps || apart || !soon) {
+    if (covered && !keeps && !covered(booking)) return { failure: 'yes', booking };
     // Moving and giving up the hold of the old date are one write: a server that stops right after it leaves no visit that still names that hold. The clock goes on with it (askDate.js, finishMoves).
     const holds = rules.extraHolds(booking);
     const gives = !keeps && booking.hold_state === 'placed' && !holds.some((hold) => hold.paid);
@@ -724,6 +726,8 @@ async function moveVisit(booking, day, fields, { agreed = null } = {}) {
   const free = await letGoForSure(booking);
   if (!free) return { failure: 'busy' };
   if (!free.gone) return { failure: 'bank', booking: free.booking };
+  // The bank took its time: whether the home's yes from then still allows this is asked now, right before anything moves or a card is asked.
+  if (covered && !covered(free.booking)) return { failure: 'yes', booking: free.booking };
   if (booking.hold_state === 'placed') {
     const { letting_go: _gone, late_holds: _late, new_card: _card, ...kept } = fields.proposal || {};
     const moved = await patch(booking.id, { ...fields, proposal: kept }, (q) => q.eq('status', 'booked').is('started_at', null).eq('updated_at', free.booking.updated_at));
