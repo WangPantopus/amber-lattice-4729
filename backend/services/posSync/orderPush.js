@@ -87,17 +87,17 @@ const noAnswer = (err) => err instanceof PosError && err.code === 'POS_UPSTREAM_
   && (['timeout', 'unreachable'].includes(err.details?.reason) || /^status 5\d\d$/.test(err.details?.reason || ''));
 
 /**
- * Hands the order over. Where the register keeps the same request to one order (Square, by its key), a lost answer is asked for once more. Else, and
- * when that doesn't help, `mayBeThere` is on the error.
+ * Hands the order over. Where the register keeps the same request to one order (Square, by its key), a lost answer is asked for once more, if the
+ * order still goes there (`stillFits`, read again: the first try can take a while). Else, and when that doesn't help, `mayBeThere` is on the error.
  */
-async function handOver(api, accessToken, row, ticket) {
+async function handOver(api, accessToken, row, ticket, stillFits) {
   try {
     return await api.pushOrder(accessToken, row, ticket);
   } catch (err) {
     if (!noAnswer(err)) throw err;
     if (api.pushesOnce) {
       try {
-        return await api.pushOrder(accessToken, row, ticket);
+        if (await stillFits()) return await api.pushOrder(accessToken, row, ticket);
       } catch (_) { /* still not known */ }
     }
     throw Object.assign(err, { mayBeThere: true });
@@ -136,8 +136,9 @@ async function pushAcceptedOrder(order) {
     const accessToken = await posSync.tokenFor(row);
     const ticket = await ticketOf(order);
     // Once more, with nothing left to wait for: the shop may have closed that place, or given the register another one, since.
-    if (!(await registerPlace.stillTakes(row, order))) return { pushed: false };
-    const sent = await handOver(api, accessToken, row, ticket);
+    const stillFits = () => registerPlace.stillTakes(row, order);
+    if (!(await stillFits())) return { pushed: false };
+    const sent = await handOver(api, accessToken, row, ticket, stillFits);
     await note(order.id, { external_provider: provider, external_order_id: sent.external_order_id, external_sync_error: null });
     return { pushed: true, provider, external_order_id: sent.external_order_id };
   } catch (err) {
