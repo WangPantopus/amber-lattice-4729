@@ -224,6 +224,11 @@ async function dayConfirmed(day, booking) {
   await household(day, booking, { type: visit('confirmed'), title: `It's happening: ${day.title}`, body: `${await crewName(day)} confirmed the day at your ${m(booking.price_cents)} price. It stays the same if anyone else cancels.`, button: 'See your visit' });
 }
 async function holdFailed(day, booking) {
+  if (booking.hold_failure === again.CONFIRM) {
+    await household(day, booking, { type: visit('card_problem'), title: 'Please confirm your new card', button: 'Confirm your card',
+      body: `The earlier hold is gone, and nothing was charged. Confirm by ${by(booking.hold_fix_by, day)} that we hold ${m(booking.price_cents)} on ${cards.label(booking)} to keep your spot.` });
+    return;
+  }
   if (booking.hold_failure === again.LOST) {
     await household(day, booking, { type: visit('card_problem'), title: 'Please confirm your card again', button: 'Confirm your card',
       body: `We couldn't keep the hold of ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)}. Nothing was charged. Please confirm your card again by ${by(booking.hold_fix_by, day)} to keep your spot.` });
