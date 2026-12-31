@@ -45,12 +45,12 @@ const lowStock = (item) => inStock(item) && tracked(item) && item.stock_quantity
 const fromRegister = (item) => COUNTING_REGISTERS.has(item.external_provider);
 /**
  * Its count is too old to go by, whether or not something is left of it. By hand: nothing about the item has changed for a week. By a register: it hasn't
- * been read for two days. An item read without `last_synced_at` is never called old for its register.
+ * been read for two days, or nobody can say when. An item read without `last_synced_at` is never called old for its register.
  */
 const countIsOld = (item, nowMs = Date.now()) => {
   if (!tracked(item)) return false;
-  if (!fromRegister(item)) return nowMs - Date.parse(item.updated_at) > COUNT_GOOD_FOR_MS;
-  return item.last_synced_at !== undefined && nowMs - Date.parse(item.last_synced_at || item.updated_at) > REGISTER_GOOD_FOR_MS;
+  if (!fromRegister(item)) return !(nowMs - Date.parse(item.updated_at) <= COUNT_GOOD_FOR_MS);
+  return item.last_synced_at !== undefined && !(nowMs - Date.parse(item.last_synced_at) <= REGISTER_GOOD_FOR_MS);
 };
 /** It may have run out since it was counted. */
 const oldCount = (item, nowMs = Date.now()) => inStock(item) && countIsOld(item, nowMs);
