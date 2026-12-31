@@ -1,10 +1,11 @@
--- After 20261229401040, for the same server: what is given back beside a trade or a buyer, and an item that is kept for nobody.
+-- After 20261229401040, for the same server: what is given back beside a trade or a buyer, an item that is kept for nobody, and a completed trade that is
+-- set back to accepted.
 -- take_listing_back is replaced once more. It stands on the version of 20261229400660, with three differences:
 --  * An item that is kept for nobody can be taken back, whatever it was when the request began. The older server ends an item's trade in a step of its own before it asks here, so a trade
 --    that took the item in between was over by then, and the item stayed kept.
 --  * Its trades end before the item changes: while one stands that took it just now, the item stays kept, by the trigger here.
 --  * Whether a trade was completed in the last minute is read from the time the database wrote (updated_at), not from a server's clock.
--- New since the number was reserved: three parts became two. The trigger here, and take_listing_back; the yes itself is 20261229401040.
+-- New since the number was reserved: the yes itself moved to 20261229401040. Here are what goes back on sale, a completed trade that is set back, and take_listing_back.
 -- Backwards compatible: yes. The function keeps its name, its arguments and its answer. No table or column changes.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -20,6 +21,57 @@ BEGIN
 END $$;
 CREATE TRIGGER kept_item_stays BEFORE UPDATE OF status ON public."Listing"
  FOR EACH ROW WHEN (OLD.status = 'pending_pickup' AND NEW.status = 'active') EXECUTE FUNCTION public.kept_item_stays();
+
+-- As in 20261229400660, but for trades that are completed. It compared the times of two yeses, which two servers may have written: after an older server with a slow clock had said yes, a trade
+-- completed before that, whose item had honestly come back on sale, still seemed to have it. Then the trade that stands couldn't be completed, and called off it left the item kept. A
+-- completed trade has an item only until it is marked sold (trade_just_took_item).
+CREATE OR REPLACE FUNCTION public.trade_item_held_elsewhere(p_listing_id uuid, p_trade public."ListingTrade") RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ SELECT EXISTS (SELECT FROM public."ListingOffer" o WHERE o.listing_id = p_listing_id AND ((o.status = 'accepted' AND o.ending IS NULL) OR o.ending = 'charging'))
+  OR EXISTS (SELECT FROM public."ListingTrade" x WHERE x.id <> p_trade.id AND (x.target_listing_id = p_listing_id OR p_listing_id = ANY (x.offered_listing_ids))
+   AND ((x.status = 'accepted' AND (x.responded_at, x.id) > (coalesce(p_trade.responded_at, '-infinity'::timestamptz), p_trade.id))
+    OR (x.status = 'completed' AND x.updated_at > clock_timestamp() - interval '1 minute')));
+$$;
+
+-- An older server completes a trade first and marks its items sold after that. When that fails, it sets the trade back to accepted: the one in production without looking whether only the answer
+-- was lost, the one on dev also when an item isn't kept any more. Here the items say what is true:
+--  * All of them are still kept, for it: it is accepted again, and its yes counts from now.
+--  * All of them were marked sold at one time, not before its completion: that was this completion, only the answer was lost, and the trade stays completed. (One server writes both times. An
+--    item keeps its sold_at when it goes on sale again.)
+--  * Otherwise it can't stand any more, and is called off.
+CREATE FUNCTION public.trade_set_back_as_its_items_say() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '500ms' AS $$
+DECLARE items uuid[]; kept integer; sold integer; times integer;
+BEGIN
+ SELECT array_agg(DISTINCT i) INTO items FROM unnest(NEW.offered_listing_ids || NEW.target_listing_id) i;
+ -- The server in production doesn't repeat this step when it fails, so it must not be the one that a deadlock stops (see 20261229401040): it goes on with what it can read.
+ BEGIN
+  PERFORM 1 FROM public."Listing" WHERE id = ANY (items) ORDER BY id FOR UPDATE;
+ EXCEPTION WHEN lock_not_available THEN NULL;
+ END;
+ SELECT count(*) FILTER (WHERE l.status = 'pending_pickup' AND NOT public.trade_just_took_item(l.id, NEW.id) AND NOT public.trade_item_held_elsewhere(l.id, OLD)),
+  count(*) FILTER (WHERE l.sold_at >= OLD.completed_at), count(DISTINCT l.sold_at) INTO kept, sold, times FROM public."Listing" l WHERE l.id = ANY (items);
+ IF kept < cardinality(items) THEN
+  IF sold = cardinality(items) AND times = 1 THEN RETURN NULL; END IF;
+  NEW.status := 'cancelled';
+ END IF;
+ NEW.updated_at := clock_timestamp();
+ RETURN NEW;
+END $$;
+CREATE TRIGGER trade_set_back_as_its_items_say BEFORE UPDATE OF status ON public."ListingTrade"
+ FOR EACH ROW WHEN (OLD.status = 'completed' AND NEW.status = 'accepted') EXECUTE FUNCTION public.trade_set_back_as_its_items_say();
+
+-- Called off that way, what it still kept goes back on sale, but for what somebody else has, as when any trade ends (end_listing_trade). An item that somebody is changing at this moment is left
+-- to them.
+CREATE FUNCTION public.trade_set_back_gives_back() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+ UPDATE public."Listing" SET status = 'active', updated_at = NEW.updated_at WHERE id IN (SELECT l.id FROM public."Listing" l WHERE (l.id = NEW.target_listing_id
+  OR l.id = ANY (NEW.offered_listing_ids)) AND l.status = 'pending_pickup' AND public.trade_item_is_givers(l, NEW) AND NOT public.trade_item_held_elsewhere(l.id, NEW) ORDER BY l.id FOR UPDATE SKIP LOCKED);
+ RETURN NULL;
+END $$;
+CREATE TRIGGER trade_set_back_gives_back AFTER UPDATE OF status ON public."ListingTrade"
+ FOR EACH ROW WHEN (OLD.status = 'completed' AND NEW.status = 'cancelled') EXECUTE FUNCTION public.trade_set_back_gives_back();
 
 CREATE OR REPLACE FUNCTION public.take_listing_back(p_listing_id uuid, p_seller_id uuid, p_from text, p_to text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
@@ -69,7 +121,7 @@ BEGIN
  RETURN jsonb_build_object('listing', jsonb_build_object('id', l.id, 'status', l.status, 'sold_at', l.sold_at, 'archived_at', l.archived_at), 'title', l.title, 'ended', ended, 'trades', trades);
 END $$;
 
-REVOKE ALL ON FUNCTION public.kept_item_stays(), public.take_listing_back(uuid, uuid, text, text) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.kept_item_stays(), public.trade_item_held_elsewhere(uuid, public."ListingTrade"), public.trade_set_back_as_its_items_say(), public.trade_set_back_gives_back(), public.take_listing_back(uuid, uuid, text, text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.take_listing_back(uuid, uuid, text, text) TO service_role;
 
 NOTIFY pgrst, 'reload schema';
