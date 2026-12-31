@@ -144,14 +144,15 @@ struct TradeCard: View {
 
     private func done(_ trade: ListingTradeDTO) -> some View {
         let first = TradeWords.first(trade)
-        let both = trade.swap?.saidByMe == true && trade.swap?.saidByThem == true
+        let alone = TradeWords.endedAlone(trade)
         let day = TradeWords.day(trade.completedAt ?? trade.respondedAt)
         let reviewed = trade.reviewedByMe == true
         return box(
             reviewed ? "You traded this with \(first)" : "This trade is done",
-            line: reviewed || !both ? day : "You both said so \u{00B7} \(day)"
+            line: reviewed || alone ? day : "You both said so \u{00B7} \(day)"
         ) {
             TradeSides(trade: trade, isDone: true)
+            if alone { note(TradeWords.endedAloneWords) }
             if reviewed { note("Your review of \(first) is in.") }
             if trade.allows("review") {
                 PrimaryButton(title: "Leave a review of \(first)") { model.writeReview(trade) }
