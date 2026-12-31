@@ -869,3 +869,10 @@ export const resumeSeasonPlan = (businessId: string, location_id: string, price_
 export const setSeasonCredit = (businessId: string, dayId: string, homes: number) => put<CrewDaySeasonPage>(`${season(businessId)}/days/${id(dayId)}`, { homes });
 export const readSeasonStatement = (businessId: string, cycleId: string) => get<{ statement: CrewDaySeasonStatement }>(`${season(businessId)}/cycles/${id(cycleId)}`);
 export const seasonStatementCsvPath = (businessId: string, cycleId: string) => `${season(businessId)}/cycles/${id(cycleId)}/statement.csv`;
+
+/** Money back for a home from a sponsor or the crew's plan. Shown beside the price, never as a lower one. */
+export interface CrewDayCredit { cents: number; payer_name: string | null; text: string; note: string | null; /** Before a home reserves: how many are left. */ left?: number; /** After: what became of it. */ state?: 'promised' | 'on_its_way' | 'sent' | 'none' }
+export interface CrewDayDayCredit { kind: 'season' | 'sponsor'; payer_name: string | null; home_cents: number; crew_cents: number | null; places: number; taken: number; given: number; text: string; note: string }
+export interface CrewDayInvitation { credit?: CrewDayCredit | null }
+export interface CrewDayVisit { credit?: CrewDayCredit | null }
+export interface CrewDayDetail { credits?: CrewDayDayCredit[] }

@@ -247,3 +247,13 @@ export function Steps({ steps }: { steps: crewDays.CrewDayStep[] }) {
 export const WhoSees = ({ lines, className = '', children }: { lines: crewDays.CrewDaySees[]; className?: string; children?: ReactNode }) => (
   <Card title="Who sees your address" className={className}><ul className="space-y-2">{lines.map((line) => <li key={line.key} className="flex items-start gap-2 text-sm leading-5 text-app-text-strong"><Lock className="mt-0.5 h-4 w-4 flex-none text-app-text-secondary" aria-hidden />{line.text}</li>)}</ul>{children}</Card>
 );
+
+/** What a home gets back, beside the price. The words are the server's, and the price above stays the price. */
+export function CreditLine({ credit }: { credit: { text: string; note: string | null } }) {
+  return (
+    <div className="rounded-xl border border-app-border bg-app-surface p-3">
+      <p className="text-sm font-semibold leading-5 text-app-text">{credit.text}</p>
+      {credit.note && <p className="mt-1 text-[0.8125rem] leading-5 text-app-text-secondary">{credit.note}</p>}
+    </div>
+  );
+}
