@@ -132,11 +132,13 @@ async function doneBefore(booking, way, shown, card) {
 /** A refusal before anything was asked. It takes the visit along as it is now (../../routes/crewDays.js). */
 const refused = (now, message, extra = {}) => Object.assign(new CrewDayError(409, 'QUOTE_CHANGED', message, extra), { now });
 const TURNS = 4;
-/** Whether another yes to a card has had its turn after the turn `turn`: then what the visit has since may be that one's, also with the same card. A yes that never got its turn doesn't count. */
+// More words on dates than one visit can have between a page and its bank's answer.
+const WORDS = 30;
+/** The yeses that have had their turn after the turn `turn`, each { way, to, turn, shown, card }: what the visit has since may be theirs, also with the same card. One that never got its turn isn't among them. */
 async function turnsAfter(bookingId, turn) {
-  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('turn:data->turn').eq('booking_id', bookingId).eq('kind', 'card_yes').not('data->turn', 'is', null).limit(1000);
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('way:data->>way, to:data->to, turn:data->turn, shown:data->>shown, card:data->>payment_method_id').eq('booking_id', bookingId).eq('kind', 'card_yes').not('data->turn', 'is', null).limit(1000);
   if (error) throw store.unavailable('card_yes_turns', error);
-  return data.some((one) => Number(one.turn) > turn);
+  return data.filter((one) => Number(one.turn) > turn);
 }
 const goneOn = (now) => refused(now, 'This visit has changed while your bank was asking you. Look at how it stands now.');
 /**
@@ -151,6 +153,10 @@ async function mustBeSame(booking, day, shown) {
   const { pay: _pay, ...rest } = now.proposal || {};
   const told = now.hold_state === 'placed' ? { ...now, hold_state: 'failed' } : now.status === 'paid' ? { ...now, status: 'payment_failed', charge_attempts: now.charge_attempts - 1, proposal: rest } : null;
   if (same(now) || (told && same(told))) return now;
+  // A word on another date raises the visit's number too (./askDate.js, write), and a bank's approval can take minutes. That is no yes and overtakes none: the code still fits with the number of
+  // then, as long as no yes has had its turn since.
+  const last = Math.max(0, ...(await turnsAfter(now.id, 0)).map((one) => Number(one.turn)));
+  for (let number = now.hold_attempts - 1; number >= last && number >= now.hold_attempts - WORDS; number -= 1) if (same({ ...now, hold_attempts: number }) || (told && same({ ...told, hold_attempts: number }))) return now;
   throw goneOn(now);
 }
 
@@ -240,7 +246,7 @@ async function stillCovers(booking, _day, to, now = Date.now()) {
   const named = yes.to ? exact : dates.some((d) => d.date === to.date && inPart(d.part, rules.hhmm(to.window_start)));
   // Extra work with a hold of its own: on the new date the whole is one hold, and that is another yes.
   const same = Number.isInteger(yes.turn) && yes.total_cents === booking.price_cents && yes.payment_method_id === booking.payment_method_id && yes.items === itemsOf(booking) && !rules.extraHolds(booking).length;
-  return named && same && !await turnsAfter(booking.id, yes.turn) ? { ok: true, why: null } : no('changed');
+  return named && same && !(await turnsAfter(booking.id, yes.turn)).length ? { ok: true, why: null } : no('changed');
 }
 
 module.exports = { TERMS, CURRENCY, offer, page, turnsAfter, take, terms, mustBeSame, goneOn, doneBefore, stillCovers };
