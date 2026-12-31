@@ -138,6 +138,7 @@ private fun RainDate(
                 viewModel.change { it.copy(rainStart = start, rainEnd = end) }
             }
             rain?.hoursText?.let { CrewDayQuiet("Hours on that date: $it.") }
+            CrewDayDateLookLines(ui.rainLook, form.asked(rain = true), "crewDay.editor.rain")
             CrewDayCaution("This time isn't held for you. We check your calendar again before you offer it.", icon = PantopusIcon.Clock)
         }
     }
@@ -204,6 +205,7 @@ private fun WhereAndWhen(
             viewModel.change { it.at(start, end) }
         }
         picked?.hoursText?.let { CrewDayQuiet("Hours on that date: $it.") }
+        CrewDayDateLookLines(ui.look, form.asked(rain = false), "crewDay.editor")
         CrewDayChoice(
             ui.otherWork,
             { viewModel.setOtherWork(!ui.otherWork) },

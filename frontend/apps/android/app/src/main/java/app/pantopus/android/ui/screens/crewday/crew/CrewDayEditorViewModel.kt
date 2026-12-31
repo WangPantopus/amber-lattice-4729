@@ -150,6 +150,9 @@ data class CrewDayEditorUi(
     /** What the server says about the date, and about the rain date, that were picked; null until it was asked. */
     val pilotDay: CrewDayPickedDay? = null,
     val rainDay: CrewDayPickedDay? = null,
+    /** Daylight and the team for the picked date and hours, and for the rain date's; null until asked. */
+    val look: CrewDayDateLook? = null,
+    val rainLook: CrewDayDateLook? = null,
     /** The fields that may still change; null: all of them. */
     val editable: List<String>? = null,
     /** It can be opened from here: a new day, a draft, or one Pantopus sent back or set up. */
@@ -393,6 +396,9 @@ class CrewDayEditorViewModel
             askWorth()
             askPilot(rain = false)
             askPilot(rain = true)
+            lookedAt.clear()
+            askLook(rain = false)
+            askLook(rain = true)
         }
 
         /** In the pilot every day and every offer has its minutes: the template's for this work, else the usual ones. */
@@ -447,6 +453,8 @@ class CrewDayEditorViewModel
             _state.update { now -> now.loaded?.let { CrewDayUiState.Loaded(edit(it).fitted()) } ?: now }
             _state.value.loaded?.let { kept[TYPED_KEY] = it.keep() }
             askWorth()
+            askLook(rain = false)
+            askLook(rain = true)
         }
 
         /** The crew said how many homes: here, or when it saved the day. */
@@ -594,6 +602,27 @@ class CrewDayEditorViewModel
         }
 
         private val asking = mutableMapOf<Boolean, Job>()
+        private val looking = mutableMapOf<Boolean, Job>()
+        private val lookedAt = mutableMapOf<Boolean, CrewDayAsked>()
+
+        /** Asks about daylight and the team whenever the picked date or hours, or the rain date's, are new ones. */
+        private fun askLook(rain: Boolean) {
+            val now = _state.value.loaded ?: return
+            val asked = now.form.asked(rain)?.takeIf { now.editable == null }
+            if (asked == lookedAt[rain]) return
+            looking.remove(rain)?.cancel()
+            if (asked == null) {
+                lookedAt.remove(rain)
+                return
+            }
+            lookedAt[rain] = asked
+            looking[rain] =
+                viewModelScope.launch {
+                    val said = repository.look(businessId, asked.date, dayId, asked.start, asked.end) as? NetworkResult.Success
+                    val look = CrewDayDateLook(asked, said?.data?.daylight, said?.data?.team)
+                    ui { if (rain) it.copy(rainLook = look) else it.copy(look = look) }
+                }
+        }
 
         /** Asks about the picked date, or the rain date. Hours that nobody changed become those of that date. */
         private fun askPilot(rain: Boolean) {
