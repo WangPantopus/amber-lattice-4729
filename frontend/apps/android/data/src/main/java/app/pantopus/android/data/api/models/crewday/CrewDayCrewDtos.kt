@@ -623,6 +623,8 @@ data class CrewDayDetailDto(
     @Json(name = "walk_ups") val walkUps: CrewDayWalkUpsDto? = null,
     /** Null where a late crew moves every home alike: an older server, or a day from before the pilot. */
     @Json(name = "running_late") val runningLate: CrewDayRunningLateDto? = null,
+    /** For going ahead early: the homes that are sure and the server's words for them. Null where it can't, or isn't told. */
+    @Json(name = "confirm_with") val confirmWith: CrewDayConfirmWithDto? = null,
     val can: CrewDayCanDto = CrewDayCanDto(),
     /** What calling the day off does, said before it is confirmed. */
     @Json(name = "cancel_text") val cancelText: String? = null,
@@ -822,6 +824,22 @@ data class CrewDayDamageBody(
 )
 
 /** [notTaxed]: said while opening a day somebody else prepared. */
+/** [homes] counts only the homes a crew can count on: not one whose card was refused, which [fixingText] names. */
+@JsonClass(generateAdapter = true)
+data class CrewDayConfirmWithDto(
+    val homes: Int = 0,
+    val button: String = "",
+    val title: String = "",
+    val fixing: Int = 0,
+    @Json(name = "fixing_text") val fixingText: String? = null,
+)
+
+/** The number the button said; the server counts again and refuses when fewer homes are sure. */
+@JsonClass(generateAdapter = true)
+data class CrewDayConfirmBody(
+    val homes: Int? = null,
+)
+
 @JsonClass(generateAdapter = true)
 data class CrewDayOpenBody(
     @Json(name = "not_taxed") val notTaxed: Boolean? = null,

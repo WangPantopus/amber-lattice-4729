@@ -267,7 +267,10 @@ private fun BoardFirst(
         )
     }
     if (day.can.confirmEarly) {
-        CrewDayButton("Confirm with ${homes(day.committed)}", { onSheet(CrewDayBoardSheet.Confirm) }, Modifier.testTag("crewDay.confirm"))
+        // The server's words count only the homes that are sure; an older server says none, and every taken spot counts.
+        val words = day.confirmWith?.button ?: "Confirm with ${homes(day.committed)}"
+        CrewDayButton(words, { onSheet(CrewDayBoardSheet.Confirm) }, Modifier.testTag("crewDay.confirm"))
+        day.confirmWith?.fixingText?.let { CrewDayQuiet(it) }
     }
     day.rain?.let { rain ->
         CrewDayCard(title = "Answers to the new dates") {

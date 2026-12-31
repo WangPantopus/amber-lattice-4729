@@ -77,7 +77,8 @@ class CrewDayBoardViewModel
         fun openDay(notTaxed: Boolean = false) =
             act(OPEN, { "Your Crew Day is open. Share the link." }) { repository.open(dayId, notTaxed) }
 
-        fun confirm() = act(CONFIRM, { "Confirmed. We told every home." }) { repository.confirm(dayId) }
+        /** With the number the sheet's title says, so a day is never confirmed on a count that has gone down since. */
+        fun confirm(homes: Int?) = act(CONFIRM, { "Confirmed. We told every home." }) { repository.confirm(dayId, homes) }
 
         fun move(dates: CrewDayDatesBody) = act(MOVE, { "Sent. Each home answers for itself." }) { repository.move(dayId, dates) }
 

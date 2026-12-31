@@ -2,6 +2,7 @@
 
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.crewday.CrewDayConfirmBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayAskHomeBody
@@ -539,6 +540,7 @@ interface CrewDayCrewApi {
     @POST("api/crew-days/{id}/confirm")
     suspend fun confirm(
         @Path("id") dayId: String,
+        @Body body: CrewDayConfirmBody,
     ): CrewDayStepResponse
 
     /** Route backend/routes/crewDays.js:145 */
