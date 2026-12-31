@@ -7,7 +7,7 @@
 // picker. tz defaults to the browser zone, is user-overridable, and is threaded
 // into the slot reads + the handoff. Picking a slot STOPS here and hands off to
 // W6 via the [eventType]/confirm route (carrying the chosen start/end/tz).
-// A month with no open times offers "Get notified when times open", which
+// A day or month with no open times offers "Get notified when times open", which
 // opens the E13 waitlist sheet and joins the event type's waitlist.
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -16,7 +16,7 @@ import clsx from "clsx";
 import { MapPin } from "lucide-react";
 import type { FinishBy } from "@/components/quotes/zonedTime";
 import type { BookingSlot, PublicEventType, PublicBookingHost, PublicSlotsResponse } from "@pantopus/types";
-import { hasActiveSession, publicBooking } from "@pantopus/api";
+import { authSessionMarker, hasActiveSession, onTokenChange, publicBooking } from "@pantopus/api";
 import { buildBookingEventPath } from "@pantopus/utils";
 import {
   SlotPicker,
@@ -95,6 +95,9 @@ export default function PublicSlotPicker({
   const [picked, setPicked] = useState<string | null>(null);
   const [finishBy, setFinishBy] = useState<string | null>(initialFinish?.time ?? null);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
+  const [accountOnly, setAccountOnly] = useState(false);
+  const [waitlistDay, setWaitlistDay] = useState("");
+  const [session, setSession] = useState(authSessionMarker);
   const [viewer, setViewer] = useState<{ email?: string; name?: string } | null>(
     null,
   );
@@ -102,44 +105,43 @@ export default function PublicSlotPicker({
   const dur = durationLabel(eventType.default_duration);
   const price = priceLine(eventType);
 
-  // A signed-in visitor gets their email filled in. The join links the entry
-  // to their account when the emails match (trimmed, case-insensitive), so a
-  // promotion reaches them in the app; everyone else is emailed.
+  // Never carry a prefilled address or consent into another account.
   useEffect(() => {
-    if (!waitlistOpen || viewer || !hasActiveSession()) return;
+    const checkSession = () => {
+      const current = authSessionMarker();
+      if (current === session) return;
+      setWaitlistOpen(false);
+      setViewer(null);
+      setSession(current);
+    };
+    const unsubscribe = onTokenChange(checkSession);
+    window.addEventListener("storage", checkSession);
+    window.addEventListener("focus", checkSession);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("storage", checkSession);
+      window.removeEventListener("focus", checkSession);
+    };
+  }, [session]);
+
+  useEffect(() => {
+    if (!waitlistOpen || !accountOnly || viewer || authSessionMarker() !== session || !hasActiveSession()) return;
     let alive = true;
     fetchMe()
       .then((me) => {
-        if (!alive) return;
+        if (!alive || authSessionMarker() !== session) return;
         setViewer({
           email: me.email || undefined,
           name: me.name?.trim() || undefined,
         });
       })
       .catch(() => {
-        // Signed out after all, or the profile didn't load: the visitor types
-        // their email.
+        // The customer can still enter their account email. The server checks it.
       });
     return () => {
       alive = false;
     };
-  }, [waitlistOpen, viewer]);
-
-  const joinWaitlist = async ({
-    email,
-    name,
-  }: {
-    email: string;
-    name: string;
-  }) => {
-    await publicBooking.joinWaitlistPublic(slug, eventTypeSlug, {
-      email,
-      name: name || null,
-    });
-    const same = (a: string) => a.trim().toLowerCase();
-    const linked = !!viewer?.email && same(viewer.email) === same(email);
-    return { notifyVia: linked ? ("app" as const) : ("email" as const) };
-  };
+  }, [waitlistOpen, accountOnly, viewer, session]);
 
   // Opened from a mail coupon's "Order" (Wave E); read after mount, the server renders this page without it.
   const [hasCoupon, setHasCoupon] = useState(false);
@@ -163,6 +165,36 @@ export default function PublicSlotPicker({
     if (read === latestRead.current) setHosts(res.hosts ?? []);
     return slots;
   }, [slug, eventTypeSlug, eventType, hostId]);
+
+  const joinWaitlist = async ({
+    client_request_id,
+    email,
+    name,
+    desired_from,
+    desired_to,
+  }: {
+    client_request_id: string;
+    email: string;
+    name: string;
+    desired_from?: string;
+    desired_to?: string;
+  }) => {
+    if (hostId || authSessionMarker() !== session) throw new Error("Waitlist context changed");
+    const result = await publicBooking.joinWaitlistPublic(slug, eventTypeSlug, {
+      client_request_id,
+      expected_event_type_id: eventType.id,
+      email,
+      ...(accountOnly ? { account_only: true } : {}),
+      name: name || null,
+      desired_from,
+      desired_to,
+    });
+    if (!result.waitlist?.id || result.waitlist.status !== "waiting" || authSessionMarker() !== session) {
+      throw new Error("Waitlist not confirmed");
+    }
+    // The receipt records this request. Membership can change after the response.
+    return {};
+  };
 
   // A day tapped that has no time: the business learns which days people want, never who asked.
   const askDay = useCallback((day: string) => {
@@ -343,21 +375,29 @@ export default function PublicSlotPicker({
         }}
         onPick={handlePick}
         selected={picked}
-        onNotifyMe={hostId ? undefined : () => {
+        onNotifyMe={hostId ? undefined : (day) => {
           choice.current.changed = true;
+          // Pin the choice when the form opens, even if sign-in expires before submit.
+          setAccountOnly(hasActiveSession());
+          setWaitlistDay(day ?? "");
           setWaitlistOpen(true);
         }}
         onAskDay={askDay}
       />
 
       <WaitlistJoinSheet
-        open={waitlistOpen}
+        key={JSON.stringify([session, accountOnly, slug, eventTypeSlug, eventType.id, tz, waitlistDay, eventType.price_text, eventType.price_cents, eventType.currency])}
+        open={waitlistOpen && !hostId}
+        day={waitlistDay}
+        timezone={tz}
+        service={eventType}
         onClose={() => setWaitlistOpen(false)}
         hostName={hostName}
         eventTypeName={eventType.name}
         pillar={pillar}
-        defaultEmail={viewer?.email}
-        defaultName={viewer?.name}
+        accountOnly={accountOnly}
+        defaultEmail={accountOnly ? viewer?.email : undefined}
+        defaultName={accountOnly ? viewer?.name : undefined}
         onJoin={joinWaitlist}
       />
     </div>

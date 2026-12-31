@@ -96,7 +96,7 @@ const noteFrom = (value) => {
   if (String(value ?? '').length > 300) throw invalid('Keep it to 300 characters.', 'note');
   return value ? rules.withoutContact(String(value)) : null;
 };
-const unchanged = (b) => (q) => q.eq('updated_at', b.updated_at).is('started_at', null);
+const unchanged = (b) => (q) => money.asRead(b)(q.is('started_at', null));
 const write = (b, fields) => bookings().transition(b, ['booked'], { proposal: withAsk(b, fields) }, unchanged(b));
 const event = (day, booking, actor, kind, data) => store.addEvent({ day, booking, ...actor, kind, data, visibleTo: 'both' });
 const changedMeanwhile = () => new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');

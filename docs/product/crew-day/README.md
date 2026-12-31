@@ -83,6 +83,12 @@ There is no switch: once merged and released it is available, and it does nothin
 17. **Silence ends.** A crew asked by name is reminded after 2 days and the request ends after 10, with "ask any local crew
     instead". An open request ends when its months have passed, or after 60 days. Until then, crews that join or change what
     their page says are told once a day.
+18. **A guest's word on a paid visit is for the crew alone.** Somebody without an account rates its own paid visit by its
+    private link within 60 days: one word for each visit, that it may change or take back. It isn't on the crew's public page and doesn't
+    count in its stars. The crew must not be able to tell whose it is: new ones reach it in groups of three guests or more,
+    without a home, a day or a time, a change comes with the next group, and all of it only at 9 AM and 5 PM. Pantopus support
+    reads each with its visit
+    (`backend/services/crewDay/guestRating.js`).
 
 ## What every app must do
 

@@ -24,6 +24,10 @@ too little never is. The code is `unsettledHolds` in `backend/services/crewDay/m
 | paid, cancelled, declined, refunded | none | every one counts |
 | the same, and it remembers a lost hold | that hold, once | every other counts beside it |
 
+**Partly refunded:** the charge counts in full, not less what went back, because the limit is about what may still be asked back. Only
+whether a visit is paid in full is decided by what we kept: after a partial refund that falls short of its price, so a done visit that
+isn't marked paid counts beside its charge. These two sums, gross for the limit and net for the proof, stay apart.
+
 A line stands for one payment, the larger sum counts. Extra work has a line for each hold of its own until its bill was captured, and one
 while it is being approved.
 

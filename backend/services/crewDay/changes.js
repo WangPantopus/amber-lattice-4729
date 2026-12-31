@@ -91,7 +91,7 @@ async function offerHome(day, given, proposal) {
     if (asked) kept.letting_go = { ...asked, lost: true };
     try {
       moved = await bookings().transition(booking, ['booked', 'new_dates', 'on_the_way'], { status: 'new_dates', proposal: { ...proposal, ...kept }, ...closed, new_date_choice: null, eta_start: null, eta_end: null,
-        gate_ready_at: null, reminder_sent_at: null, route_position: null }, (q) => q.is('started_at', null).eq('updated_at', booking.updated_at));
+        gate_ready_at: null, reminder_sent_at: null, route_position: null }, (q) => money.asRead(booking)(q.is('started_at', null)));
     } catch (err) {
       if (err.code === 'CHANGED' && attempt < 2) continue;
       logger.warn('crewDay.home_not_offered_dates', { bookingId: booking.id, error: err.message });
@@ -182,7 +182,7 @@ async function answerDate(bookingId, who, body = {}) {
   // The pick is also the yes to hold the card for that date.
   const agreed = await require('./paymentYes').take('new_date', { booking, day, who, body, to: pick });
   const updated = await bookings().transition(agreed.booking, ['new_dates'], { status: 'booked', service_date: pick.date, window_start: pick.window_start, window_end: pick.window_end,
-    new_date_choice: answer, reminder_sent_at: null, route_position: null, missed_at: null, cant_get_in_at: null }, (q) => q.eq('proposal->>id', proposal.id).eq('updated_at', agreed.booking.updated_at));
+    new_date_choice: answer, reminder_sent_at: null, route_position: null, missed_at: null, cant_get_in_at: null }, (q) => money.asRead(agreed.booking)(q.eq('proposal->>id', proposal.id)));
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'date_picked', data: { id: proposal.id, ...pick }, visibleTo: 'both' });
   await notices.dateAnswered(day, updated).catch(() => {});
   // A date that is near enough is held for now, as at any reservation, once enough homes are in (./money.js, holdsNow). Else the clock does it.
