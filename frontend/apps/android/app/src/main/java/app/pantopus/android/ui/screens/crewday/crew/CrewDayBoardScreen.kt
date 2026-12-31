@@ -530,6 +530,7 @@ private fun ThisDay(day: CrewDayDetailDto) {
         )
         day.taxText?.takeIf { day.canEdit }?.let { CrewDayQuiet(it) }
         day.places?.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
+        day.mix?.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
         SavingsWaiting(day.priceOptions.orEmpty())
     }
 }

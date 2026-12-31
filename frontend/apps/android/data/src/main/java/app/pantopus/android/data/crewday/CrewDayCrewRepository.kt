@@ -289,7 +289,8 @@ open class CrewDayCrewRepository
             homeId: String,
             totalCents: Int,
             scope: String,
-        ): NetworkResult<CrewDayHomeDto> = homeOf { api.quoteHome(homeId, CrewDayPriceBody(totalCents, scope)) }
+            minutes: Int? = null,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.quoteHome(homeId, CrewDayPriceBody(totalCents, scope, minutes)) }
 
         open suspend fun declineHome(
             homeId: String,

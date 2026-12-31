@@ -622,6 +622,8 @@ data class CrewDayDetailDto(
     @Json(name = "rain_check") val rainCheck: CrewDayRainCheckDto? = null,
     /** Another job took places of this day away. Null: every place the crew set still fits. */
     val places: CrewDayPlacesDto? = null,
+    /** Which homes still fit a day whose kinds take different times. */
+    val mix: CrewDayMixDto? = null,
     /** Null from a server without the pilot's limits. */
     val pilot: CrewDayPilotDto? = null,
     /** Null from a server where nobody can join at the truck. */
@@ -776,6 +778,13 @@ data class CrewDayLateBody(
 data class CrewDayPriceBody(
     @Json(name = "total_cents") val totalCents: Int,
     val scope: String,
+    /** What this home takes, the way there included; left out, its kind's own. */
+    val minutes: Int? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayMixDto(
+    val text: String = "",
 )
 
 @JsonClass(generateAdapter = true)

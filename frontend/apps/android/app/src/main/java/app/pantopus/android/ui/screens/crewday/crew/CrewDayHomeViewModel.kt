@@ -63,9 +63,25 @@ class CrewDayHomeViewModel
             }
         }
 
+        private val _mixed = MutableStateFlow(false)
+
+        /** The day's kinds of home take different times, so a price of the crew's own may say its minutes. */
+        val mixed: StateFlow<Boolean> = _mixed.asStateFlow()
+
         override suspend fun read(): NetworkResult<CrewDayHomeDto> {
             val asked = reports.beforeReading()
-            return repository.home(id).also { keptAhead(it, asked) }
+            return repository.home(id).also {
+                keptAhead(it, asked)
+                lookForLengths((it as? NetworkResult.Success)?.data)
+            }
+        }
+
+        private fun lookForLengths(home: CrewDayHomeDto?) {
+            val day = home?.day?.id?.takeIf { home.has("quote") } ?: return
+            viewModelScope.launch {
+                val read = repository.day(day) as? NetworkResult.Success ?: return@launch
+                _mixed.value = read.data.priceOptions.orEmpty().any { it.minutes != null }
+            }
         }
 
         /** For when the signal goes: as the server has it now, also right after a tap. */
@@ -95,7 +111,8 @@ class CrewDayHomeViewModel
         fun quote(
             totalCents: Int,
             scope: String,
-        ) = step("quote", "Private quote sent.") { repository.quoteHome(id, totalCents, scope.trim()) }
+            minutes: Int?,
+        ) = step("quote", "Private quote sent.") { repository.quoteHome(id, totalCents, scope.trim(), minutes) }
 
         fun decline(note: String) = step("decline") { repository.declineHome(id, note.trim()) }
 

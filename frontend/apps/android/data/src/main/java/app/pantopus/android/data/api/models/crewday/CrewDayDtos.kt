@@ -79,6 +79,10 @@ data class CrewDayOptionDto(
     val between: Int? = null,
     val can: Map<String, Boolean>? = null,
     val covered: Boolean? = null,
+    /** What a home of this kind takes, where the kinds of one day differ; null: one length for all. */
+    val minutes: Int? = null,
+    /** False where a day of mixed lengths has no room left for this kind: it can still be picked, to wait. */
+    val open: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)

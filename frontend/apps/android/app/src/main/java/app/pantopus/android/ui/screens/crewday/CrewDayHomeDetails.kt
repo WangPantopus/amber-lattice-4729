@@ -47,6 +47,8 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
+private const val FULL_FOR_NOW = "Full for now. You can join the waitlist."
+
 /** One of the person's own homes, by its address. */
 data class CrewDayOwnHome(
     val id: String,
@@ -331,7 +333,7 @@ fun CrewDayHomeDetailsForm(
                     checked = draft.optionId == option.id,
                     onPick = { form.change { it.copy(optionId = option.id) } },
                     title = option.label,
-                    detail = "The crew sends you a private price".takeIf { option.needsLook },
+                    detail = if (option.open == false) FULL_FOR_NOW else "The crew sends you a private price".takeIf { option.needsLook },
                     aside = option.priceCents?.let(::crewDollars) ?: "Quote",
                     enabled = enabled,
                 )
