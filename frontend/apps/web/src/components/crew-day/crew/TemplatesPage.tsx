@@ -12,6 +12,7 @@ import { toast } from '@/components/ui/toast-store';
 import { Busy, Card, Choice, Field, Problem, TextArea, TextInput, aboveFoot, besidePlus, besideRound, crewButton, dollars, footBar, inputClass, quietButton, secondaryButton } from '../parts';
 import { Lines, Pills, PriceRow, REACH, blankForm, keeps } from './DayForm';
 import KindMinutes, { hasOwn, inOrder, wrongKind } from './KindMinutes';
+import { rateOf } from './TaxSaid';
 
 type Input = crewDays.CrewDayTemplateInput;
 const inputOf = (from: Input): Input => ({ price_options: from.price_options, add_ons: from.add_ons, included: from.included, excluded: from.excluded, outside_only: from.outside_only, prep_note: from.prep_note ?? '', tax_rate_bp: from.tax_rate_bp ?? 0, capacity: from.capacity, radius_m: from.radius_m, minutes_per_home: from.minutes_per_home ?? null });
@@ -37,8 +38,9 @@ function TemplateForm({ businessId, service, list, onDone }: { businessId: strin
   const set = (change: Partial<Input>) => { setProblem(''); setForm((now) => ({ ...now, ...change })); };
   const setPrices = (price_options: Input['price_options']) => set(inOrder(price_options));
   const kindWrong = wrongKind(form.price_options);
-  const rate = tax.trim() === '' ? 0 : Math.round(Number(tax) * 100);
-  const rateOk = Number.isFinite(rate) && rate >= 0;
+  const typedRate = rateOf(tax);
+  const rateOk = typedRate !== null;
+  const rate = typedRate ?? 0;
   const keep = (cents: number) => keeps(cents, rateOk ? rate : 0, list.fee_pct);
   const swap = <T,>(values: T[], at: number, next: T) => values.map((value, i) => (i === at ? next : value));
   const save = async () => {
@@ -46,7 +48,7 @@ function TemplateForm({ businessId, service, list, onDone }: { businessId: strin
     const half = [...form.price_options, ...form.add_ons].find((o) => !o.label.trim() || (!o.needs_look && !o.price_cents));
     if (half) { setProblem(half.label.trim() ? `Set a price for "${half.label.trim()}", or choose to look at each one.` : 'Give every price a name, or remove the line.'); return; }
     if (kindWrong) { setProblem(kindWrong.text); return; }
-    if (!rateOk) { setProblem('Enter the sales tax as a percent, like 8.7.'); return; }
+    if (!rateOk) { setProblem('Enter the sales tax as a percent from 0 to 15, like 8.7.'); return; }
     setBusy(true);
     const lines = (values: string[]) => values.map((v) => v.trim()).filter(Boolean);
     try {
