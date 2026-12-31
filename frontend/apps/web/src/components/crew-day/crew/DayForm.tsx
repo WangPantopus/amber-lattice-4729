@@ -590,6 +590,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
               <Card title="Your trip">
                 <p className="text-[0.9375rem] font-semibold leading-6 text-app-text">{form.street_label}, {form.city}. {form.service_date ? `${short(form.service_date)}, ${clock(form.window_start)} to ${clock(form.window_end)}.` : ''}</p>
                 <p className="mt-1 text-sm leading-5 text-app-text-secondary">{service?.label}. {REACH.find(([m]) => m === form.radius_m)?.[1] ?? `${form.radius_m} meters`}.{fitsText && ` ${fitsText}`}</p>
+<div className="mt-3 space-y-2 empty:hidden"><DateLook businessId={businessId} date={date0} from={form.window_start} to={form.window_end} day={dayId} /></div>
                 <button type="button" className={`${quietButton} -ml-3 mt-1 !text-app-business`} onClick={() => fold('trip')}><Pencil className="h-4 w-4" aria-hidden />Edit</button>
               </Card>
             )}
