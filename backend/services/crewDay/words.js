@@ -177,8 +177,6 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       return state('on_the_way', 'good', `${crewName} is on the way`, `Expected ${rules.formatInstantWindow(b.eta_start, b.eta_end, day.timezone)}.`, null);
     case 'done':
       if (b.problem_status === 'open') return problemState(b, day, state, 'The charge is paused.');
-      if (require('./debits').waitsForStaff(b.bank_debit)) return state('bank_pays', 'info', 'Your bank took its payment back', 'Nothing is charged right now. Pantopus looks at it and writes to you.', null);
-      if (require('./debits').busy(b.bank_debit)) return state('bank_pays', 'info', 'Your bank payment is on its way', `${m(b.bank_debit.cents)} from ${cards.label({ card_brand: b.bank_debit.bank_name, card_last4: b.bank_debit.bank_last4 })}. That can take until ${rules.formatDay(b.bank_debit.expected_on)}. Your card isn't charged meanwhile.`, null);
       if (again.checking(b)) { const said = again.household(b, crewName); return state('review', 'info', said.title, said.body, null); }
       if (!b.charge_due_at) return state('review', 'info', `${crewName} reported the work done`, 'Take a look at the photos. Nothing is charged before you had 24 hours for it. If something\'s wrong, tell us.', 'you');
       if (!again.chargesItself(b)) return state('review', 'info', `${crewName} reported the work done`, 'Look at the work, then approve your payment. If something\'s wrong, tell us.', 'you');
@@ -192,7 +190,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       if (require('./giveBack').pending(b)) return problemState(b, day, state, '');
       return state('paid', 'good', `Paid ${rules.formatReceipt(b.price_cents)}`, b.refunded_cents ? `${rules.formatReceipt(b.refunded_cents)} of it was refunded.` : 'Your receipt is ready.', null);
     case 'refunded':
-      return state('refunded', 'neutral', `Refunded ${rules.formatReceipt(b.refunded_cents)}`, `All of it went back to your ${rules.backTo(b)}. Your bank can take a few days to show it.`, null);
+      return state('refunded', 'neutral', `Refunded ${rules.formatReceipt(b.refunded_cents)}`, 'All of it went back to your card. Your bank can take a few days to show it.', null);
     case 'declined':
       return state('declined', 'neutral', `${crewName} can't take your home this time`, `${b.cancel_reason ? `${b.cancel_reason} ` : ''}You owe nothing.`, null);
     default:
@@ -305,7 +303,7 @@ function householdActions(b, day, { near = false, taking = false, reserving = tr
     if (!b.started_at && !b.missed_at && !rules.extraOpen(b)) out.push(act('access', b.access_note ? 'Edit access instructions' : 'Add access instructions', b.access_note || out.some((a) => a.style === 'primary') ? 'secondary' : 'primary'));
     if (!b.started_at) out.push(leave);
   }
-  if (b.status === 'done' && !require('./debits').busy(b.bank_debit) && !again.checking(b) && (b.problem_status !== 'open' || rules.lateReport(b))) out.push(act('looks_good', `Looks good, pay ${m(b.price_cents)}`, 'primary'));
+  if (b.status === 'done' && !again.checking(b) && (b.problem_status !== 'open' || rules.lateReport(b))) out.push(act('looks_good', `Looks good, pay ${m(b.price_cents)}`, 'primary'));
   if (b.status === 'payment_failed' && b.problem_status !== 'open' && !again.checking(b)) out.push(act('fix_card', again.waits(b) || again.bankAsks(b) ? 'Review and pay' : 'Pay with another card', 'primary'));
   if (['paid', 'refunded'].includes(b.status)) out.push(act('receipt', 'Open card receipt'));
   if (b.problem_status === 'open') out.push(act('add_to_report', 'Add a note or photo'));
@@ -361,8 +359,6 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true } =
       return state('ready', b.gate_ready_at ? 'Gate is ready' : 'On the way', 'good', `Told ${rules.formatInstantWindow(b.eta_start, b.eta_end, day.timezone)}`);
     case 'done':
       if (b.problem_status === 'open') return crewProblem(b, day, state, 'Payment is paused for this home only.', canEdit);
-      if (require('./debits').waitsForStaff(b.bank_debit)) return state('reported', 'Payment is looked at', 'info', 'The household\'s bank payment didn\'t stay. Pantopus is looking at it.');
-      if (require('./debits').busy(b.bank_debit)) return state('reported', 'Payment on its way', 'info', `From the household's bank, until ${rules.formatDay(b.bank_debit.expected_on)}. It counts once it has arrived.`);
       if (!b.charge_due_at) return state('reported', 'In review', 'info', 'We\'re telling the household. Its 24 hours to look start then.');
       if (!again.chargesItself(b)) return state('reported', 'In review', 'info', 'Payment comes after the household has looked.');
       return state('reported', 'In review', 'info', `Charged ${at(b.charge_due_at)}, or sooner if they confirm.`, b.charge_due_at);

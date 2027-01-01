@@ -40,7 +40,7 @@ const begins = (c, how) => String(c.reason || '').startsWith(`${how}:`);
 /** Nothing more is sent to its card: it refused, or the home gave the credit up. */
 const noMore = (c) => c.reason === NOT_TAKEN || begins(c, GIVEN_UP);
 /** Pure: a used credit that only a person can settle: its card refused it, or its visit is gone with the crew. */
-const toSettle = (c) => c.state === 'used' && !c.home_sent_at && !c.home_ref && (noMore(c) || !c.booking_id);
+const toSettle = (c) => c.state === 'used' && !c.home_sent_at && (noMore(c) || !c.booking_id);
 /** Pure: whether the clock still sends something of it by itself. */
 const stillSends = (c) => c.state === 'used' && Boolean(c.booking_id) && ((!c.home_sent_at && !noMore(c)) || (c.crew_cents > 0 && !c.crew_sent_at));
 const LIVE = ['claimed', 'used', 'reversed'];
@@ -158,13 +158,8 @@ async function offerOn(day, { booking = null, userId = null } = {}) {
     note: `${booking ? '' : `Once for each home, for a visit of ${m(fund.home_cents)} or more. `}Your card is held and charged for the full price. The credit goes back to it after your visit is paid. ${NAMED}` };
 }
 const HOME_TEXT = {
-  claimed: (c) => `${m(c.home_cents)} goes back to what you paid with after your visit is paid and the time to report a problem is over, ${byWhom(c.fund)}.`,
-  used: (c) => {
-    if (begins(c, GIVEN_UP)) return null;
-    if (begins(c, BY_STAFF)) return `Pantopus sent you the ${m(c.home_cents)} another way, ${byWhom(c.fund)}.`;
-    if (c.reason === NOT_TAKEN) return `Your bank didn't take the ${m(c.home_cents)} back, ${byWhom(c.fund)}. Pantopus gets in touch with you about it.`;
-    return c.home_sent_at ? `${m(c.home_cents)} went back to what you paid with, ${byWhom(c.fund)}. Your bank decides when it shows.` : `${m(c.home_cents)} is on its way back to what you paid with, ${byWhom(c.fund)}.`;
-  },
+  claimed: (c) => `${m(c.home_cents)} goes back to your card after your visit is paid and the time to report a problem is over, ${byWhom(c.fund)}.`,
+  used: (c) => (c.reason === NOT_TAKEN ? `Your card didn't take the ${m(c.home_cents)} back, ${byWhom(c.fund)}. Pantopus gets in touch with you about it.` : begins(c, GIVEN_UP) ? null : begins(c, BY_STAFF) ? `Pantopus sent you the ${m(c.home_cents)} another way, ${byWhom(c.fund)}.` : c.home_sent_at ? `${m(c.home_cents)} went back to your card, ${byWhom(c.fund)}. Your bank decides when it shows.` : `${m(c.home_cents)} is on its way back to your card, ${byWhom(c.fund)}.`),
   reversed: (c) => (c.reason === 'refunded' ? 'Your whole payment went back, so there is no credit on top.' : null),
 };
 /** On a home's own page: { state, cents, payer_name, text, note } or null. */
@@ -221,8 +216,7 @@ async function lookAgain(credit) {
   const mine = await take(credit);
   if (!mine) return null;
   // The mark says when this was looked at, and is old enough that nobody else has to wait for it.
-  const how = await creditBank.stands(mine.home_ref);
-  if (how) return note(mine, { asked_at: new Date(Date.now() - STALE_MS - 1000).toISOString(), ...(how === 'arrived' && !mine.home_sent_at ? { home_sent_at: nowIso() } : {}) });
+  if (await creditBank.stands(mine.home_ref)) return note(mine, { asked_at: new Date(Date.now() - STALE_MS - 1000).toISOString() });
   return note(mine, { home_ref: null, home_sent_at: null, asked_at: null });
 }
 
@@ -232,14 +226,13 @@ async function pay(credit, day, payments) {
   if (!mine) return 0;
   let sent = 0;
   let unanswered = null;
-  if (!mine.home_ref && !mine.home_sent_at && !noMore(mine)) {
+  if (!mine.home_sent_at && !noMore(mine)) {
     const payment = payingBack(mine, payments);
     if (payment) {
       // No answer from the bank about the home's part never keeps the crew's bonus back.
-      let [ref, how] = [null, false];
-      try { ref = await creditBank.toHome(mine, payment); how = ref && await creditBank.stands(ref); } catch (err) { unanswered = err; }
-      // It counts as sent once it arrived. To a bank account that takes days, and until then it is looked at again. One that isn't taken is for a person at Pantopus.
-      if (how) { await note(mine, { home_ref: ref, home_sent_at: how === 'arrived' ? nowIso() : null }); sent += 1; } else if (!ref && !unanswered) { await note(mine, { reason: NOT_TAKEN }); await notTaken(mine, day); }
+      const ref = await creditBank.toHome(mine, payment).catch((err) => { unanswered = err; return null; });
+      // Its card doesn't take it: a person at Pantopus sorts it out, and no machine tries for ever.
+      if (ref) { await note(mine, { home_ref: ref, home_sent_at: nowIso() }); sent += 1; } else if (!unanswered) { await note(mine, { reason: NOT_TAKEN }); await notTaken(mine, day); }
     }
   }
   if (mine.crew_cents > 0 && !mine.crew_sent_at) {
@@ -273,7 +266,7 @@ async function reverse(credit, day, payments, { reason, refunded, actor = null }
 /** GET /credits/to-settle, for staff: credits that no card takes, of plans and sponsors, the oldest first. */
 async function unsettled() {
   if (!on()) throw new CrewDayError(404, 'NOT_FOUND', 'This isn\'t available.');
-  const rows = await read(supabaseAdmin.from('CrewDayCredit').select('id, state, reason, booking_id, crew_day_id, home_cents, crew_cents, home_ref, home_sent_at, crew_sent_at, used_at, fund:fund_id!inner(id, kind, payer_name)').eq('state', 'used').is('home_sent_at', null).in('fund.kind', partsOn()).order('used_at').limit(1000), 'credits_unsettled');
+  const rows = await read(supabaseAdmin.from('CrewDayCredit').select('id, state, reason, booking_id, crew_day_id, home_cents, crew_cents, home_sent_at, crew_sent_at, used_at, fund:fund_id!inner(id, kind, payer_name)').eq('state', 'used').is('home_sent_at', null).in('fund.kind', partsOn()).order('used_at').limit(1000), 'credits_unsettled');
   return { credits: rows.filter(toSettle).map((c) => ({ id: c.id, booking_id: c.booking_id, crew_day_id: c.crew_day_id, cents: c.home_cents, kind: c.fund.kind, payer_name: c.fund.payer_name, since: c.used_at,
     text: `${m(c.home_cents)} ${byWhom(c.fund)}. ${c.booking_id ? 'The card refused it.' : 'The visit is gone, so no card can be asked.'} Ask the home, then write down how it was settled.` })) };
 }
@@ -294,7 +287,7 @@ async function settle(creditId, userId, { how, note: said } = {}) {
     if (!toSettle(credit) || begins(credit, GIVEN_UP)) throw new CrewDayError(409, 'CREDIT_CHANGED', 'There is nothing to settle for this credit any more. Look at it again.');
     if (how === 'given_up' && stillSends(credit)) throw new CrewDayError(409, 'BONUS_WAITS', 'The crew\'s bonus isn\'t sent yet. Write this down once it is.');
     const same = credit.reason === null ? (q) => q.is('reason', null) : (q) => q.eq('reason', credit.reason);
-    credit = await read(same(supabaseAdmin.from('CrewDayCredit').update({ reason: `${word}: ${text}`, ...(how === 'paid' ? { home_sent_at: nowIso(), home_ref: null } : {}), updated_at: nowIso() }).eq('id', credit.id).eq('state', 'used').is('home_sent_at', null).is('home_ref', null)).select('*').maybeSingle(), 'credit_settled') || await get();
+    credit = await read(same(supabaseAdmin.from('CrewDayCredit').update({ reason: `${word}: ${text}`, ...(how === 'paid' ? { home_sent_at: nowIso(), home_ref: null } : {}), updated_at: nowIso() }).eq('id', credit.id).eq('state', 'used').is('home_sent_at', null)).select('*').maybeSingle(), 'credit_settled') || await get();
     if (!begins(credit, word)) throw new CrewDayError(409, 'CREDIT_CHANGED', 'This credit was settled just now in another way. Look at it again.');
     logger.info('crewDay.credit_settled', { creditId: credit.id, how, by: userId });
     if (credit.crew_day_id) await store.addEvent({ day: { id: credit.crew_day_id }, booking: credit.booking_id ? { id: credit.booking_id } : null, actorUserId: userId, actorRole: 'operator', kind: 'credit_settled', data: { how, note: text, cents: credit.home_cents }, visibleTo: 'operator' });
@@ -312,10 +305,10 @@ function nextOf(credit, booking, day, payments, now = Date.now()) {
     return settled(booking, payments, now) ? 'used' : 'keep';
   }
   if (booking && wentBack(booking, payments)) return 'reverse';
-  const age = now - Date.parse(credit.home_sent_at || credit.used_at);
-  if (credit.home_ref && (!credit.home_sent_at || age < REFUSE_DAYS * 86400000) && !(now - Date.parse(credit.asked_at || credit.home_sent_at) < lookEvery(age))) return 'look';
   if (!booking) return 'keep';
-  const owes = (!credit.home_ref && !credit.home_sent_at && !noMore(credit)) || (credit.crew_cents > 0 && !credit.crew_sent_at);
+  const age = now - Date.parse(credit.home_sent_at);
+  if (credit.home_sent_at && credit.home_ref && age < REFUSE_DAYS * 86400000 && !(now - Date.parse(credit.asked_at || credit.home_sent_at) < lookEvery(age))) return 'look';
+  const owes = (!credit.home_sent_at && !noMore(credit)) || (credit.crew_cents > 0 && !credit.crew_sent_at);
   return owes && settled(booking, payments, now) ? 'pay' : 'keep';
 }
 
@@ -327,9 +320,7 @@ async function step(credit, booking, day) {
   if (next === 'keep') return null;
   if (next === 'look') {
     const after = await lookAgain(credit);
-    if (!after || (after.home_ref && !bonusOwed(after))) return null;
-    if (!booking && !after.home_ref) await notTaken(after, day);
-    if (!booking || !settled(booking, payments)) return null;
+    if (!after || (after.home_sent_at && !bonusOwed(after)) || !settled(booking, payments)) return null;
     return await pay(after, day, payments) ? 'paid' : null;
   }
   const used = next === 'used' ? await end(credit.id, 'used') : credit;

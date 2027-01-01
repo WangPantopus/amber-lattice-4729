@@ -22,7 +22,6 @@ const dayOf = require('../services/crewDay/dayOf');
 const money = require('../services/crewDay/money');
 const cards = require('../services/crewDay/cards');
 const guests = require('../services/crewDay/guests');
-const debits = require('../services/crewDay/debits');
 const links = require('../services/crewDay/links');
 const hearAgain = require('../services/crewDay/hearAgain');
 const season = require('../services/crewDay/season');
@@ -161,11 +160,7 @@ router.post('/visits/:id/email-code', codeLimiter, answer('visit_email_code', as
   const { booking, day } = await own(req.params.id, req.who);
   return page(await links.confirmEmail(booking, day, req.body || {}), { withToken: true });
 }));
-router.post('/visits/:id/card-setup', answer('visit_card_setup', async (req) => { const { booking, day } = await own(req.params.id, req.who); return require('../services/crewDay/wallets').setup(booking, day, req.body || {}); }));
-// Paying from a bank account in place of the card that is held (../services/crewDay/debits.js). 404 until its switch is on.
-router.post('/visits/:id/bank-setup', answer('visit_bank_setup', async (req) => { const { booking, day } = await own(req.params.id, req.who); return debits.setup(booking, day); }));
-router.post('/visits/:id/bank', visit('bank', async (id, who, body) => { const { booking, day } = await own(id, who); return debits.choose(booking, day, who, body); }));
-router.post('/visits/:id/bank-off', visit('bank_off', async (id, who) => { const { booking, day } = await own(id, who); return debits.off(booking, day, who); }));
+router.post('/visits/:id/card-setup', answer('visit_card_setup', async (req) => cards.setup((await own(req.params.id, req.who)).booking)));
 router.post('/visits/:id/reserve', visit('reserve', (id, who, body) => bookings.reserve(id, who, body)));
 tap('card', 'card', bookings.useCard);
 tap('pay', 'pay', bookings.payAgain);

@@ -55,11 +55,9 @@ async function toHome(credit, payment) {
   }
 }
 
-/** How a refund that was asked for stands: 'arrived', 'waits' (to a bank account it takes days), or false where the bank refused it, which it can do days after a yes. */
+/** Whether a refund that was sent still stands: a bank can say yes first and refuse it days later. */
 async function stands(refundId) {
-  const { status } = await bank().refunds.retrieve(refundId);
-  if (['failed', 'canceled'].includes(status)) return false;
-  return status === 'succeeded' ? 'arrived' : 'waits';
+  return !['failed', 'canceled'].includes((await bank().refunds.retrieve(refundId)).status);
 }
 
 /** To the crew's payout account: the transfer's id. */

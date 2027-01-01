@@ -140,7 +140,7 @@ function text(booking, side) {
   const { from_cents: from, to_cents: to } = refundOf(booking);
   const back = Math.max(0, Math.min(to, booking.refunded_cents || 0) - from);
   const rest = to - from - back;
-  const whose = `${side === 'household' ? 'your' : 'the household\'s'} ${rules.backTo(booking)}`;
+  const whose = side === 'household' ? 'your card' : 'the household\'s card';
   if (rest <= 0) return `${rules.formatReceipt(back)} went back to ${whose}.`;
   return back ? `${rules.formatReceipt(back)} went back to ${whose}. We're still sending the other ${rules.formatReceipt(rest)}, and keep trying.` : `${rules.formatReceipt(rest)} is on its way back to ${whose}. We keep trying until it is there.`;
 }

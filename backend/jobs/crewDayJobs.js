@@ -40,11 +40,9 @@ module.exports = {
   }),
   // The credits last, and by themselves: nothing that goes wrong with one keeps a charge or a payout waiting. They do nothing until their switches are on.
   crewDayCharges: logged('crewDayCharges', async () => {
-    // What a home's bank account pays first, by itself as well: once it failed the card is charged, and once it is there nothing else is.
-    const debits = await require('../services/crewDay/debits').run().catch((err) => { logger.error('crewDay.debits_not_run', { error: err.message }); return {}; });
     const result = { ...await money.runCharges(), ...await giveBack.run(), ...await payouts.run() };
     const credits = await (async () => ({ ...await require('../services/crewDay/funds').run(), ...await require('../services/crewDay/seasonPlan').run() }))().catch((err) => { logger.error('crewDay.credits_not_run', { error: err.message }); return {}; });
-    return { ...debits, ...result, ...credits };
+    return { ...result, ...credits };
   }),
   crewDayReminders: logged('crewDayReminders', async () => {
     const ratings = await require('../services/crewDay/guestRating').run().catch((err) => { logger.error('crewDay.ratings_not_run', { error: err.message }); return {}; });
