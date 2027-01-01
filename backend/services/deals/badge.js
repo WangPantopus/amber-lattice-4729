@@ -147,4 +147,7 @@ function forPrivate(state, { owner, status = null, free = false }) {
   return badge(DISPATCH[status] || 'booked');
 }
 
-module.exports = { badge, forBid, onBid, forReservation, forTalk, forOffer, ofOffer, forPrivate };
+/** The bank is being asked by Pantopus itself, and nobody is booked. */
+const CHECKING = Object.freeze(badge('checking'));
+
+module.exports = { CHECKING, badge, forBid, onBid, forReservation, forTalk, forOffer, ofOffer, forPrivate };

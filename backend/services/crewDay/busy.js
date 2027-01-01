@@ -30,7 +30,7 @@ const inside = (visit, day) => visit.service_date === day.service_date && visit.
 
 /**
  * The same with the day each span is of, for the crew itself (./oneRoute.js): { startMs, endMs, userIds, day_id, title, date, window_start, window_end, moved }.
- * Never for a booking page. `moved`: a home of that day, at another date or time.
+ * Never for a booking page. `moved`: a home of that day, at another date or time. With teams (./teams.js) also { team_id, equipment_ids, center }.
  */
 async function spansOf(businessId, fromMs, toMs) {
   if (!businessId || !Number.isFinite(fromMs) || !Number.isFinite(toMs)) throw new TypeError('crewDayBusyIntervals needs a business and two times');
@@ -38,13 +38,14 @@ async function spansOf(businessId, fromMs, toMs) {
   // A local date is never more than one away from the UTC one.
   const date = (ms, days) => DateTime.fromMillis(ms, { zone: 'utc' }).plus({ days }).toISODate();
   const [first, last] = [date(fromMs, -1), date(toMs, 1)];
+  const more = require('./teams').on() ? ', team_id, equipment_ids, center_latitude, center_longitude' : '';
   try {
     const [days, visits] = await Promise.all([
-      readAllRows((from, to) => supabaseAdmin.from('CrewDay').select('id, title, service_date, window_start, window_end, timezone, assigned_user_ids', { count: 'exact' })
+      readAllRows((from, to) => supabaseAdmin.from('CrewDay').select(`id, title, service_date, window_start, window_end, timezone, assigned_user_ids${more}`, { count: 'exact' })
         .eq('business_user_id', businessId).eq('kind', 'offer').in('status', ['open', 'in_progress'])
         .gte('service_date', first).lte('service_date', last).order('id').range(from, to)),
       readAllRows((from, to) => supabaseAdmin.from('CrewDayBooking')
-        .select('id, service_date, window_start, window_end, day:crew_day_id!inner(id, title, service_date, window_start, window_end, timezone, assigned_user_ids, business_user_id)', { count: 'exact' })
+        .select(`id, service_date, window_start, window_end, day:crew_day_id!inner(id, title, service_date, window_start, window_end, timezone, assigned_user_ids, business_user_id${more})`, { count: 'exact' })
         .eq('day.business_user_id', businessId).in('status', rules.ON_ROUTE)
         .gte('service_date', first).lte('service_date', last).order('id').range(from, to)),
     ]);
@@ -53,7 +54,8 @@ async function spansOf(businessId, fromMs, toMs) {
       const span = spanOf(row.service_date, row.window_start, row.window_end, day.timezone);
       if (span.startMs >= span.endMs || span.startMs >= toMs || span.endMs <= fromMs) return;
       const team = [...new Set((day.assigned_user_ids || []).map(String))].sort();
-      spans.push({ ...span, userIds: team.length ? team : null, day_id: day.id, title: day.title, date: row.service_date, window_start: row.window_start, window_end: row.window_end, moved: row !== day });
+      spans.push({ ...span, userIds: team.length ? team : null, day_id: day.id, title: day.title, date: row.service_date, window_start: row.window_start, window_end: row.window_end, moved: row !== day,
+        ...(more ? { team_id: day.team_id, equipment_ids: day.equipment_ids, center: { latitude: Number(day.center_latitude), longitude: Number(day.center_longitude) } } : {}) });
     };
     days.forEach((day) => add(day, day));
     visits.filter((visit) => !inside(visit, visit.day)).forEach((visit) => add(visit, visit.day));

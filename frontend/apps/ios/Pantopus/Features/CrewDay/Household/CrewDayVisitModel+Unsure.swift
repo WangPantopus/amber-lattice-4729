@@ -224,6 +224,7 @@ extension CrewDayVisitModel {
             answer = try await APIClient.shared.request(CrewDayEndpoints.settle(visit: id, number: mark.id))
         } catch {
             // An older server knows of no numbers: the visit's own page decides.
+            if !CrewDayErrors.isGone(error), denied(error) { return }
             let isLeft = asked == turn && pending == mark && CrewDayErrors.isGone(error)
             if isLeft, let visit, visit.tries == nil, !mark.isOffered(by: visit) { answered(mark) }
             return
@@ -277,7 +278,7 @@ extension CrewDayVisitModel {
                     await readAgain()
                     guard pending?.id == mark.id else { return }
                     pendingWords = "We still don't know. \(mark.please) Check again in a few minutes."
-                } else {
+                } else if !denied(error) {
                     toast = ToastMessage(text: CrewDayErrors.message(error), kind: .error)
                 }
             }
@@ -294,6 +295,7 @@ extension CrewDayVisitModel {
             settled(mark, answer)
             noted = nil
         } catch {
+            _ = denied(error)
             if leavesOpen(error) { return await lost(error) }
             let went = noted != nil
             refused(error)

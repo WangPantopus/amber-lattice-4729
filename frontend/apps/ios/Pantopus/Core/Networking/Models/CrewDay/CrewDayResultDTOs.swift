@@ -160,6 +160,7 @@ struct CrewDayStatementDTO: Decodable, Hashable {
         @Kept var id: String
         @Kept var label: String
         @KeptPart var state: String?
+        @KeptPart var movedText: String?
         /// Which rate it was, and why.
         @KeptPart var basisText: String?
         @KeptPart var paidCents: Int?
@@ -175,6 +176,7 @@ struct CrewDayStatementDTO: Decodable, Hashable {
 
         private enum CodingKeys: String, CodingKey {
             case id, label, state, final, counted, payout
+            case movedText = "moved_text"
             case basisText = "basis_text"
             case paidCents = "paid_cents"
             case refundedCents = "refunded_cents"

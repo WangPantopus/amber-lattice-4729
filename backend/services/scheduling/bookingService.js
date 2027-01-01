@@ -138,6 +138,9 @@ function eventTypeFor(booking, eventType) {
   // current minimum too, even when the appointment length was retired.
   return {
     ...service, default_duration: minutes, durations: [minutes],
+    // A seat booked exclusively stays exclusive on a move, even after
+    // the instructor opens more seats. Only offer an empty class.
+    ...(eventType.assignment_mode === 'group' && booking.enforce_exclusive === true ? { seat_cap: 1 } : {}),
     buffer_before_min: Math.max(booking.buffer_before_min || 0, eventType.buffer_before_min || 0),
     buffer_after_min: Math.max(booking.buffer_after_min || 0, eventType.buffer_after_min || 0),
   };
@@ -330,11 +333,20 @@ async function assertBookingLimits(eventType, startMs, invitee = {}, { recurrenc
     if (invitee.user_id) q = q.eq('invitee_user_id', invitee.user_id);
     else if (invitee.email) q = q.eq('invitee_email', normalizeEmail(invitee.email));
     else return; // anonymous with no identity to count against
-    const { count } = await q;
-    if ((count || 0) >= bookerCap) {
+    const { count, error } = await q;
+    if (error || !Number.isSafeInteger(count) || count < 0) {
+      throw new BookingError('Bookings are unavailable right now. Please try again.', 503, 'BOOKING_UNAVAILABLE');
+    }
+    if (count >= bookerCap) {
       throw new BookingError('You already have the maximum number of active bookings for this event.', 409, 'PER_BOOKER_CAP_REACHED');
     }
   }
+}
+
+// The slot grid checks the daily capacity for each possible start. At promotion
+// there is no chosen start yet, but the limits for this customer already apply.
+async function assertWaitlistInvitee(eventType, invitee) {
+  await assertBookingLimits({ ...eventType, daily_cap: 0 }, Date.now(), invitee);
 }
 
 const CANT_MOVE = "You can't move this booking. You can still cancel it.";
@@ -717,20 +729,20 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
   const { token, hash } = generateToken();
   await supabaseAdmin.from('BookingToken').insert(manageTokenRow(booking.id, hash, startMs));
 
-  // Payment (priced only). Roll back the booking on any failure so a doomed booking never leaves
-  // a phantom hold on the slot.
   let clientSecret = null;
   if (priced) {
     let pay;
     try {
       pay = await payments.createPaymentForBooking({ booking, eventType, coupon, guest });
     } catch (payErr) {
-      await supabaseAdmin.from('Booking').delete().eq('id', booking.id);
-      logger.error('[bookingService] payment setup threw; booking rolled back', { bookingId: booking.id, error: payErr.message });
-      throw new BookingError('Payment could not be started.', 400, 'PAYMENT_FAILED');
+      // The intent or its link may already have committed. Preserve the hold
+      // until the original payment can be checked by a retry or the sweep.
+      logger.error('[bookingService] payment setup uncertain', { bookingId: booking.id, code: payErr.code });
+      throw new BookingError("We couldn't check this checkout. Try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
     }
     if (!pay.success) {
-      await supabaseAdmin.from('Booking').delete().eq('id', booking.id);
+      if (pay.cancelled) await closeUnstarted(booking);
+      else if (!pay.keep) await rollbackCheckout(booking);
       throw new BookingError(pay.message || 'Payment could not be started.', pay.status || 400, pay.error || 'PAYMENT_FAILED');
     }
     clientSecret = pay.clientSecret;
@@ -752,6 +764,13 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
   }
 
   return { booking, manageToken: token, clientSecret, ...(credit ? { credit: { id: creditId, remaining: credit.remaining } } : {}) };
+}
+
+// Only a preflight rejection, before an intent could exist, can undo the insert.
+async function rollbackCheckout(booking) {
+  return supabaseAdmin.from('Booking').delete().eq('id', booking.id)
+    .eq('updated_at', booking.updated_at).eq('status', 'pending')
+    .is('payment_id', null).is('package_credit_id', null);
 }
 
 /** Throws what the customer is told when a session of their package can't pay for this. Nothing is written. */
@@ -889,6 +908,74 @@ function assertSameChoice(booking, chosenHost) {
   }
 }
 
+const checkoutChanged = () => new BookingError(
+  'This checkout no longer matches. Check your original booking before trying again.', 409, 'BOOKING_CHANGED',
+);
+
+// A retry can find the same service and start but a different visit length.
+// Never return that receipt as confirmation of the newly requested time.
+function assertSameInterval(booking, eventType, startMs, requested) {
+  const minutes = requested?.durationMin ?? eventType.default_duration;
+  if (!Number.isSafeInteger(minutes) || minutes <= 0 || !Number.isFinite(startMs)
+    || Date.parse(booking.start_at) !== startMs || Date.parse(booking.end_at) !== startMs + minutes * MIN_MS) {
+    throw checkoutChanged();
+  }
+}
+
+// The booking freezes the service price after a coupon. Its payment can be for just the deposit.
+// Never infer the original gross from that smaller payment or substitute a new coupon.
+function originalCharge(eventType, policy, requested) {
+  if (!policy || policy.quote_id || eventType.pay_when !== 'booking' || !payments.isPriced(eventType)
+    || !Number.isSafeInteger(eventType.price_cents) || eventType.currency?.toUpperCase() !== 'USD') throw checkoutChanged();
+  const coupon = policy.coupon;
+  const redemption = requested?.offerRedemptionId || null;
+  if ((coupon?.redemption_id || null) !== redemption || (coupon && requested?.creditId)) throw checkoutChanged();
+  let priced = eventType;
+  if (coupon) {
+    if (!redemption || coupon.list_price_cents !== eventType.price_cents
+      || !Number.isSafeInteger(coupon.discount_cents) || coupon.discount_cents <= 0
+      || coupon.list_price_cents - coupon.discount_cents !== policy.total_cents) throw checkoutChanged();
+    // The original net and deposit cap, without reserving or recalculating a coupon.
+    priced = pricedWithCoupon(eventType, policy.total_cents);
+  }
+  const expected = buildPolicySnapshot(priced);
+  if (Object.entries(expected).some(([key, value]) => value == null || policy[key] !== value)) throw checkoutChanged();
+  const payable = payments.chargeNowCents(priced);
+  if (!Number.isSafeInteger(payable) || payable <= 0) throw checkoutChanged();
+  return payable;
+}
+
+// Check the saved receipt before payingFor can settle or release anything. An ordinary booking
+// takes neither tax nor tip at this step. The payment writer omits zero tax and absent coupons.
+async function assertOriginalCheckout(booking, eventType, startMs, requested) {
+  const minutes = requested?.durationMin ?? eventType.default_duration;
+  assertSameInterval(booking, eventType, startMs, requested);
+  const chosen = requested?.chosenHost;
+  if (booking.owner_type !== 'business' || eventType.owner_type !== 'business' || booking.owner_id !== eventType.owner_id
+    || booking.event_type_id !== eventType.id || booking.package_credit_id || booking.location_mode !== eventType.location_mode
+    || !eventType.durations?.includes(minutes)
+    || selectedHostOnly(booking) !== Boolean(chosen) || (chosen && chosen.userId !== booking.host_user_id)) throw checkoutChanged();
+  const policy = booking.policy_snapshot;
+  const payable = originalCharge(eventType, policy, requested);
+  // Only an exact match can reach the existing timeout for a checkout that never started.
+  if (isUnstarted(booking)) return;
+  if (!booking.payment_id) throw stillBooking();
+  const { data: payment, error } = await supabaseAdmin.from('Payment')
+    .select('id, booking_id, payment_type, sold_type, sold_id, payer_id, is_guest, payee_id, amount_subtotal, amount_total, currency, tip_cents, metadata')
+    .eq('id', booking.payment_id).maybeSingle();
+  if (error) throw new BookingError("We couldn't check this checkout. Try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
+  const meta = payment?.metadata;
+  if (!payment || payment.id !== booking.payment_id || payment.payment_type !== 'booking_payment' || payment.booking_id !== booking.id
+    || payment.sold_type !== 'booking' || payment.sold_id !== booking.id || payment.payee_id !== booking.owner_id
+    || payment.payer_id !== booking.invitee_user_id || (!booking.invitee_user_id && !payment.is_guest)
+    || meta?.kind !== 'booking' || meta.booking_id !== booking.id || meta.event_type_id !== eventType.id
+    || meta.business_user_id !== booking.owner_id || payment.currency?.toUpperCase() !== 'USD'
+    || payment.amount_total !== payable || payment.amount_subtotal !== payable || (payment.tip_cents ?? 0) !== 0
+    || (meta.tax_cents ?? 0) !== 0 || (policy.tax_cents ?? 0) !== 0
+    || (meta.offer_redemption_id ?? null) !== (policy.coupon?.redemption_id ?? null)
+    || (meta.coupon_discount_cents ?? 0) !== (policy.coupon?.discount_cents ?? 0)) throw checkoutChanged();
+}
+
 /** The booking this guest's checkout already made, with the way to pay for it; null when there is none to answer with. */
 async function guestBooked(eventType, args, receipt, usedLink = null) {
   const read = async () => {
@@ -910,6 +997,7 @@ async function guestBooked(eventType, args, receipt, usedLink = null) {
   if (booking.status === 'pending') {
     let pay;
     try {
+      await assertOriginalCheckout(booking, eventType, Date.parse(args.startIso), args);
       pay = await payingFor(booking);
     } catch (err) {
       if (err instanceof BookingError) throw err;
@@ -930,6 +1018,7 @@ async function guestBooked(eventType, args, receipt, usedLink = null) {
     }
   }
   if (OPEN.includes(booking?.status)) {
+    assertSameInterval(booking, eventType, Date.parse(args.startIso), args);
     assertSameChoice(booking, args.chosenHost);
     return { booking, manageToken: await guestManageToken(booking, receipt), clientSecret, again: true };
   }
@@ -983,9 +1072,36 @@ async function sweepUnstarted({ limit = 100 } = {}) {
     logger.warn('[bookingService] unstarted bookings unread', { error: error.message });
     return 0;
   }
-  const left = (data || []).filter(isUnstarted);
-  for (const booking of left) await giveBackTime(booking, NOT_STARTED);
-  return left.length;
+  let released = 0;
+  for (const booking of (data || []).filter(isUnstarted)) {
+    if (await releaseUnstarted(booking)) released += 1;
+  }
+  return released;
+}
+
+// A payment is written before its id is set on Booking. Keep a partial link for repair.
+// Recheck the original row version, payment and package in the release itself.
+async function releaseUnstarted(booking) {
+  if (!isUnstarted(booking) || !booking.updated_at) return false;
+  const { data: linked, error: readError } = await supabaseAdmin.from('Payment').select('id, stripe_payment_intent_id, metadata')
+    .or(`booking_id.eq.${booking.id},and(sold_type.eq.booking,sold_id.eq.${booking.id})`).limit(2);
+  if (readError || !Array.isArray(linked) || linked.length > 1) return false;
+  if (linked.length) {
+    const decision = await payments.recoverCheckout(booking, linked[0]);
+    // On recovery, the next read uses the ordinary linked checkout checks.
+    if (!decision.cancelled) return false;
+  }
+  return closeUnstarted(booking);
+}
+
+async function closeUnstarted(booking) {
+  const { data, error } = await supabaseAdmin.from('Booking')
+    .update({ status: 'cancelled', cancel_reason: NOT_STARTED, ics_sequence: (booking.ics_sequence || 0) + 1, updated_at: new Date().toISOString() })
+    .eq('id', booking.id).eq('updated_at', booking.updated_at).eq('status', 'pending')
+    .is('payment_id', null).is('package_credit_id', null).select('id').maybeSingle();
+  if (error || !data) return false;
+  await syncCohostSiblings(booking.id, { status: 'cancelled' });
+  return true;
 }
 
 /** A booking with no payment left to make or give back is let go, quietly; a coupon still held for it is its customer's again. */
@@ -1006,8 +1122,8 @@ const isUnstarted = (b) => b.status === 'pending' && !b.payment_id && !b.package
  */
 async function payingFor(booking) {
   if (isUnstarted(booking)) {
-    if (Date.now() - Date.parse(booking.created_at) < NEVER_STARTED_MS) throw stillBooking();
-    await giveBackTime(booking, NOT_STARTED);
+    const age = Date.now() - Date.parse(booking.created_at);
+    if (!Number.isFinite(age) || age < NEVER_STARTED_MS || !(await releaseUnstarted(booking))) throw stillBooking();
     return { booking, closed: true };
   }
   const settled = await settlePaidBooking(booking.id);
@@ -1129,14 +1245,11 @@ async function alreadyBooked(eventType, startMs, user, details = null, usedLink 
   }
   if (!booking || (usedLink && !sameLinkUse(booking, usedLink))) return null;
   let clientSecret = null;
+  let requested;
   if (booking.status === 'pending' && (booking.payment_id || isUnstarted(booking))) {
     try {
-      // A different worker is a new choice, never permission to cancel the
-      // original payment while it may be settling.
-      const requested = details?.();
-      if (requested?.chosenHost && requested.chosenHost.userId !== booking.host_user_id) {
-        assertSameChoice(booking, requested.chosenHost);
-      }
+      requested = details?.();
+      await assertOriginalCheckout(booking, eventType, startMs, requested);
       const pay = await payingFor(booking);
       if (pay.closed) return null; // booked afresh
       ({ booking, clientSecret = null } = pay);
@@ -1146,13 +1259,9 @@ async function alreadyBooked(eventType, startMs, user, details = null, usedLink 
         await letGoUnpaid(booking.id).catch((err) => { throw err.code === 'BAD_STATE' ? stillBooking() : err; }); // paid, or let go, this moment
         return null;
       }
-      // Asked again with another coupon: it is booked afresh at that price, and one it held is theirs again. Asked without
-      // one, it keeps the coupon it was made with: a page opened again can't offer it while this very booking holds it.
-      const asked = requested?.offerRedemptionId || null;
-      const creditId = requested?.creditId;
-      // Their time is kept until the package is known to be good.
-      if (clientSecret && creditId) await assertCreditPays(eventType, requested);
-      if (clientSecret && (creditId || (asked && (booking.policy_snapshot?.coupon?.redemption_id || null) !== asked))) {
+      // An explicit switch to a valid package is separate from resuming an unchanged card checkout.
+      if (clientSecret && requested?.creditId) {
+        await assertCreditPays(eventType, requested);
         if (usedLink) throw new BookingError('Check your original booking before changing payment.', 409, 'BOOKING_CHANGED');
         await letGoUnpaid(booking.id).catch((err) => { throw err.code === 'BAD_STATE' ? stillBooking() : err; });
         return null;
@@ -1164,7 +1273,9 @@ async function alreadyBooked(eventType, startMs, user, details = null, usedLink 
       throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
     }
   }
-  assertSameChoice(booking, details?.().chosenHost);
+  requested ??= details?.();
+  if (requested) assertSameInterval(booking, eventType, startMs, requested);
+  assertSameChoice(booking, requested?.chosenHost);
   return { booking, manageToken: await manageTokenFor(booking.id, user), clientSecret, again: true };
 }
 
@@ -1831,6 +1942,16 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   // the policy as it was when they moved it, not from the new time. A move made while cancelling was still free, and
   // every host move, leave the refund measured from the new time; a business's move never costs its customer more.
   const policySnapshot = policyAfterMove(booking, actorRole, newStartMs);
+  // A linked team's copies move with the primary in the same transaction.
+  // Check before writing. A second copy update could collide with a later
+  // move and try to undo it after the original transaction committed.
+  let linkedTeam = false;
+  if (booking.owner_type === 'business' && mode === 'collective') {
+    const { data: claim, error: claimError } = await supabaseAdmin.from('BusinessResourceClaim')
+      .select('booking_id').eq('booking_id', booking.id).is('released_at', null).limit(1).maybeSingle();
+    if (claimError) throw new BookingError('We couldn’t check this booking. Please try again.', 503, 'BOOKING_UNAVAILABLE');
+    linkedTeam = Boolean(claim);
+  }
   const copy = switchesHost ? await releaseCohostCopy(bookingId, nextHost) : [];
 
   const { data: updated, error } = await updateWithChoice(booking, {
@@ -1845,7 +1966,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
     // boolean (`previous_start_at ? 1 : 0`) re-issued SEQUENCE:1 on every later move.
     ics_sequence: (booking.ics_sequence || 0) + 1,
     updated_at: new Date().toISOString(),
-  }, expectedVersion)
+  }, expectedVersion || (linkedTeam ? booking.updated_at : undefined))
     .in('status', ['pending', 'confirmed']) // a cancel that landed meanwhile wins
     .select('*')
     .maybeSingle();
@@ -1859,10 +1980,10 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   if (!updated && reviewed) throw changedSince();
   if (!updated) throw new BookingError('The booking has changed. Please check it again.', 409, 'BAD_STATE');
 
-  // Move collective co-host reservations with the primary (single statement — all-or-nothing).
+  // Only unlinked visits still need a separate update to move their cohosts.
   // If a co-host's new time was taken between the pre-check and now, the meeting cannot move:
   // revert the primary so the reservation never splits across two times, then 409.
-  const { error: sibMoveErr } = await supabaseAdmin
+  const { error: sibMoveErr } = linkedTeam ? {} : await supabaseAdmin
     .from('Booking')
     .update({ start_at: newStartIso, end_at: newEndIso, updated_at: new Date().toISOString() })
     .eq('cohost_of_booking_id', bookingId);
@@ -2143,6 +2264,7 @@ module.exports = {
   assertNoBlock,
   assertMayBook,
   assertMayBookFor,
+  assertWaitlistInvitee,
   accountToRebook,
   rebookAccount,
   otherTimes,

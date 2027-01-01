@@ -1,9 +1,9 @@
 'use strict';
 
 /**
- * One hold on a saved card with nobody there, at Stripe (docs/product/deal-agent/13-spending-rules.md, sections 4, 5 and 7). What is asked comes from the
- * attempt's own row alone, which is written before (reserve_item_hold): the same request each time, under the one key that row has. Nothing here
- * decides whether there may be a hold; services/deals/spend/hold.js does, with the database.
+ * One hold on a saved card with nobody there, at Stripe (docs/product/deal-agent/13-spending-rules.md, sections 4, 5 and 7), for a thing or for a helper (21-hiring-hold-contract.md, section 6). What is asked comes from the
+ * attempt's own row alone, which is written before (reserve_item_hold, reserve_task_hold): the same request each time, under the one key that row has. Nothing here
+ * decides whether there may be a hold; services/deals/spend/hold.js and taskHold.js do, with the database.
  */
 
 const { getStripeClient } = require('./getStripeClient');
@@ -17,14 +17,18 @@ const AGAIN_MS = 10 * 60 * 1000;
 const QUIET_MS = AGAIN_MS + 2 * 60 * 1000;
 const TYPE = 'listing_offer_checkout';
 
-const metadataOf = (attempt) => ({ type: TYPE, listing_id: attempt.terms_snapshot.listing_id, offer_id: attempt.terms_snapshot.offer_id, agent_attempt_id: attempt.id });
+const isTask = (attempt) => attempt.spend_category === 'home_service';
+/** What its payment says of itself. A task's is found by its task and by the open row of its booking, as one that somebody pays by hand (gigPaymentProof.js). */
+const metadataOf = (attempt) => (isTask(attempt) ? { acceptance_attempt_id: attempt.terms_snapshot.acceptance_id, agent_attempt_id: attempt.id } : { type: TYPE, listing_id: attempt.terms_snapshot.listing_id, offer_id: attempt.terms_snapshot.offer_id, agent_attempt_id: attempt.id });
+const aboutOf = ({ terms_snapshot: { seller_id: seller, helper_id: helper, gig_id: gigId, title }, ...attempt }) => (isTask(attempt) ? { payee: helper, gigId, description: `Pantopus task: ${title}` } : { payee: seller, gigId: '', description: `Pantopus listing: ${title}` });
 const requestFor = (attempt) => {
-  const { card, seller_id: sellerId, title } = attempt.terms_snapshot;
+  const { card } = attempt.terms_snapshot;
+  const { payee, gigId, description } = aboutOf(attempt);
   return {
     amount: attempt.reserved_cents, currency: 'usd', customer: card.customer_id, payment_method: card.stripe_id, payment_method_types: ['card'],
     // Only held, and never by the person themself at this moment: the bank is told so.
-    capture_method: 'manual', confirm: true, off_session: true, description: `Pantopus listing: ${title}`.slice(0, 500),
-    metadata: { payer_id: attempt.user_id, payee_id: sellerId, gig_id: '', off_session: 'true', ...metadataOf(attempt) }, expand: ['latest_charge'],
+    capture_method: 'manual', confirm: true, off_session: true, description: description.slice(0, 500),
+    metadata: { payer_id: attempt.user_id, payee_id: payee, gig_id: gigId, off_session: 'true', ...metadataOf(attempt) }, expand: ['latest_charge'],
   };
 };
 
@@ -51,14 +55,29 @@ async function ask(attempt) {
   }
 }
 
-/** What Stripe has for this attempt, or null. Lists are up to date at once; its search isn't. */
+// A list can catch an intent before the card has answered. Measure those two minutes
+// entirely on the processor clock. An absent or unreadable page date cannot establish
+// that the wait ended. A cancellation or an explicit refusal needs no inferred age.
+function recoveryAnswer(intent, page) {
+  const answer = read(intent);
+  if (answer.state !== 'refused' || intent.status === 'canceled' || intent.last_payment_error) return answer;
+  const date = page.lastResponse?.headers?.date;
+  const asOf = typeof date === 'string' ? Date.parse(date) : NaN;
+  if (!Number.isFinite(asOf) || new Date(asOf).toUTCString() !== date
+    || !Number.isSafeInteger(intent.created) || intent.created <= 0 || asOf - intent.created * 1000 < 120_000) {
+    return { state: 'unknown', intent };
+  }
+  return answer;
+}
+
+/** The answer for this attempt, including an inconclusive one, or null if not found. */
 async function find(attempt) {
   // A whole day more: our clock and Stripe's are two, and what it finds has to carry this attempt's own number anyway.
   const since = Math.floor(Date.parse(attempt.reserved_at) / 1000) - 24 * 60 * 60;
   for (let after = null; ;) {
     const page = await stripe.paymentIntents.list({ customer: attempt.terms_snapshot.card.customer_id, created: { gte: since }, limit: 100, expand: ['data.latest_charge'], ...(after ? { starting_after: after } : {}) });
     const mine = page.data.find((intent) => intent.metadata?.agent_attempt_id === attempt.id && intent.metadata.closes !== 'true');
-    if (mine) return mine;
+    if (mine) return recoveryAnswer(mine, page);
     if (!page.has_more) return null;
     after = page.data[page.data.length - 1].id;
   }

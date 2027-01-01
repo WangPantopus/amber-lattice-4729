@@ -5,10 +5,11 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, LockKeyhole, MessageCircle } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { clinicalDirectoryMessage } from '@/lib/clinicalDirectory';
+import { TaskQuotesButton, TaskQuotesSheet, type Asked } from '@/components/quotes/TaskQuotes';
 import { stopId } from './gigStopRecovery';
 import {
-  draftQuestion, inquirySlot, requestFor, sameTask, sendQuestion,
-  type Business, type Choices, type Job, type Preview, type Saved,
+  HOW_OFTEN, draftQuestion, inquirySlot, requestFor, sameTask, sendQuestion,
+  type Business, type Choices, type CleaningScope, type Job, type Preview, type Saved,
 } from './taskInquiryDraft';
 
 const card = 'rounded-xl border border-app-border bg-app-surface p-4 sm:p-5';
@@ -27,15 +28,23 @@ type Editor = { business: Business; scopeVersion: number; saved?: Saved };
 
 export default function TaskInquiry({ job, refreshKey }: { job: Preview; refreshKey: number }) {
   const key = [job.actorId, job.gigId, job.scopeVersion, job.updatedAt, refreshKey].join(':');
-  return <Inquiry key={key} initial={job} />;
+  // Kept here: what is below starts over when the Task is read again, and the open comparison shouldn't close with it.
+  const [comparing, setComparing] = useState<Asked[] | null>(null);
+  return (
+    <>
+      <Inquiry key={key} initial={job} onCompare={setComparing} />
+      {comparing && <TaskQuotesSheet actorId={job.actorId} gigId={job.gigId} asked={comparing} onClose={() => setComparing(null)} />}
+    </>
+  );
 }
 
-function Inquiry({ initial }: { initial: Preview }) {
+function Inquiry({ initial, onCompare }: { initial: Preview; onCompare: (asked: Asked[] | null) => void }) {
   const [preview] = useState(initial);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [view, setView] = useState<Choices | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [text, setText] = useState('');
+  const [scope, setScope] = useState<CleaningScope>({ rooms: '', often: '' });
   const [error, setError] = useState('');
   const [all, setAll] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -65,6 +74,7 @@ function Inquiry({ initial }: { initial: Preview }) {
       setEditor(null);
       setError('');
       setText('');
+      onCompare(null);
     }
     function storage(event: StorageEvent) {
       if (event.key === null || event.key === api.AUTH_SESSION_CHANGE_KEY) retire();
@@ -125,7 +135,7 @@ function Inquiry({ initial }: { initial: Preview }) {
       window.removeEventListener('focus', check);
       window.removeEventListener('pageshow', check);
     };
-  }, [preview, cycle]);
+  }, [preview, cycle, onCompare]);
 
   useEffect(() => {
     if (editor && !loading) start.current?.focus();
@@ -153,7 +163,7 @@ function Inquiry({ initial }: { initial: Preview }) {
     const saved = await inquirySlot(job, business.businessId).load();
     if (!valid()) return;
     setEditor({ business, scopeVersion: job.scopeVersion, saved: saved || undefined });
-    setText(saved?.value.text ?? draftQuestion(job, view.service));
+    setText(saved?.value.text ?? draftQuestion(job, view.service, scope));
     if (saved && saved.value.updatedAt !== view.updatedAt && !saved.value.attempt) {
       setError('This draft was written before the last change. Check the details before sending.');
     }
@@ -262,9 +272,18 @@ function Inquiry({ initial }: { initial: Preview }) {
     </section>
   ) : null;
 
+  const asked = view.businesses.filter((b) => b.sentAt);
   const returnTo = encodeURIComponent(`/app/gigs/${preview.gigId}`);
   const business = editor?.business;
   const pending = !!editor?.saved?.value.attempt;
+  // These rewrite the message, so they're offered only until the person changes it by hand.
+  const asksScope = view.service === 'Cleaning' && !!job && text === draftQuestion(job, view.service, scope);
+  const say = (change: Partial<CleaningScope>) => {
+    if (!job) return;
+    const next = { ...scope, ...change };
+    setScope(next);
+    setText(draftQuestion(job, view.service, next));
+  };
   const warning = error && <p role="alert" className="text-sm text-app-text">{error}</p>;
   if (business) return (
     <section className={card + ' space-y-4'} aria-label="Business inquiry">
@@ -293,6 +312,25 @@ function Inquiry({ initial }: { initial: Preview }) {
         </>
       ) : (
         <>
+          {asksScope && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-sm font-medium">
+                What to clean
+                <input value={scope.rooms} maxLength={200} disabled={busy} onChange={e => say({ rooms: e.target.value })}
+                  placeholder="Kitchen and two bathrooms" autoComplete="off"
+                  className="mt-2 block min-h-11 w-full rounded-lg border border-app-border bg-app-surface px-3 text-base font-normal text-app-text" />
+              </label>
+              <label className="block text-sm font-medium">
+                How often
+                <select value={scope.often} disabled={busy} onChange={e => say({ often: e.target.value })}
+                  className="mt-2 block min-h-11 w-full rounded-lg border border-app-border bg-app-surface px-3 text-base font-normal text-app-text">
+                  <option value="">Not decided</option>
+                  {HOW_OFTEN.map(choice => <option key={choice}>{choice}</option>)}
+                </select>
+              </label>
+              <p className={secondary + ' sm:col-span-2'}>These go in the message below. You can change any of it.</p>
+            </div>
+          )}
           <label className="block text-sm font-medium">
             Your message to {business.name}
             <textarea value={text} rows={5} maxLength={1000} disabled={busy} onChange={e => setText(e.target.value)}
@@ -348,6 +386,7 @@ function Inquiry({ initial }: { initial: Preview }) {
               </li>
             ))}
           </ul>
+          <TaskQuotesButton actorId={preview.actorId} gigId={preview.gigId} asked={asked} onOpen={() => onCompare(asked)} />
         </>
       )}
       {warning}

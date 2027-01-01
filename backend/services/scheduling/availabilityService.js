@@ -434,7 +434,7 @@ function computeSlotsCore({ membersFree, memberIds, requiredMemberIds, mode, eve
     }
     // Only seats in the same class share time. A service may have changed
     // length since an earlier seat was booked, including on a personal page.
-    if (groupTimes && groupTimes.some((t) => (t.startAt !== s || t.endAt !== e)
+    if (groupTimes && groupTimes.some((t) => (t.shareable === false || t.startAt !== s || t.endAt !== e)
       && t.start < e + bufAfterMs && t.end > s - bufBeforeMs)) continue;
 
     // Days already at the event type's daily_cap never render bookable slots — booking one
@@ -797,10 +797,14 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
     let query = supabaseAdmin
       .from('Booking')
       .select('id, owner_type, owner_id, host_user_id, event_type_id, enforce_exclusive, start_at, end_at, buffer_before_min, buffer_after_min', { count: 'exact' })
-      .in('host_user_id', hosts)
       .in('status', ['pending', 'confirmed'])
       .lt('start_at', toIso)
       .gt('end_at', fromIso);
+    // A change of instructor does not vacate an existing seat. Include just this
+    // event's bookings for other hosts, never their unrelated appointments.
+    query = groupEventTypeId
+      ? query.or(`host_user_id.in.(${hosts.join(',')}),event_type_id.eq.${groupEventTypeId}`)
+      : query.in('host_user_id', hosts);
     // A move should ignore the original booking and all its co-host reservations on every page.
     if (excludeBookingId) {
       query = query.neq('id', excludeBookingId)
@@ -808,17 +812,35 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
     }
     return query;
   };
-  const [bookings, tasks] = await Promise.all([calendarRows(bookingsQuery), taskIntervals(memberIds, fromMs, toMs, requireComplete)]);
+  const [bookings, tasks, crewDays] = await Promise.all([
+    calendarRows(bookingsQuery),
+    taskIntervals(memberIds, fromMs, toMs, requireComplete),
+    businessHostId ? crewDayBusyIntervals(businessHostId, fromMs, toMs).catch(() => {
+      throw scheduleUnavailable();
+    }) : [],
+  ]);
+
+  // A route without a named team occupies the whole business. Keep these
+  // intervals anonymous, including when a moved visit stands on its own.
+  for (const { startMs, endMs, userIds } of crewDays) {
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs >= endMs
+      || (userIds !== null && (!Array.isArray(userIds) || !userIds.length || !userIds.every(isUuid)))) throw scheduleUnavailable();
+    for (const id of memberIds) {
+      if (userIds === null || userIds.includes(id)) busy[id].push({ start: startMs, end: endMs });
+    }
+  }
   for (const { memberId, start, end } of tasks) busy[memberId].push({ start, end });
   for (const b of bookings) {
     // Seats on the group event we are computing for: count, don't block. Without this the
     // first attendee makes the host busy and every later seat disappears from the grid, so
     // a seat_cap of 10 could only ever sell 1.
-    if (groupEventTypeId && b.event_type_id === groupEventTypeId && b.enforce_exclusive === false) {
+    if (groupEventTypeId && b.event_type_id === groupEventTypeId) {
       const startMs = Date.parse(b.start_at);
       groupSeatCounts.set(startMs, (groupSeatCounts.get(startMs) || 0) + 1);
       const endMs = Date.parse(b.end_at);
       groupTimes.push({
+        // Sharing requires the same active instructor and an explicitly shared seat.
+        shareable: b.enforce_exclusive === false && b.host_user_id === memberIds[0],
         startAt: startMs, endAt: endMs,
         start: startMs - (b.buffer_before_min || 0) * MIN_MS,
         end: endMs + (b.buffer_after_min || 0) * MIN_MS,
@@ -1005,12 +1027,74 @@ async function keepsReservedTeam(businessId, bookingId, eventType, memberIds) {
       b.start_at === primary.start_at && b.end_at === primary.end_at);
 }
 
+// Staff time alone is insufficient for a linked service. The private rules
+// return whole alternatives for each qualified host. Never mix two bundles
+// or expose unit identifiers to the booking page.
+async function withAvailableResources(businessId, eventType, slots, excludeBookingId) {
+  if (!eventType.id || !slots.length) return slots;
+  const options = checked(await supabaseAdmin.rpc('business_booking_options', {
+    p_business_id: businessId,
+    p_event_type_id: eventType.id,
+  }));
+  if (options === null) return slots; // No resource link for this service.
+  if (!options?.bundles?.length || !Array.isArray(options.durations)
+    || options.before !== (eventType.buffer_before_min || 0)
+    || options.after !== (eventType.buffer_after_min || 0)) return [];
+
+  const alternatives = new Map();
+  for (const { host, units } of options.bundles) {
+    if (!host || !Array.isArray(units) || !units.length) throw scheduleUnavailable();
+    if (!alternatives.has(host)) alternatives.set(host, []);
+    alternatives.get(host).push(units);
+  }
+
+  const before = options.before * MIN_MS;
+  const after = options.after * MIN_MS;
+  const first = slots.reduce((min, slot) => Math.min(min, slot.startMs), Infinity) - before;
+  const last = slots.reduce((max, slot) => Math.max(max, slot.endMs), -Infinity) + after;
+  const claims = await calendarRows(() => {
+    const query = supabaseAdmin.from('BusinessResourceClaim')
+      .select('id, unit_id, guard_start, guard_end', { count: 'exact' })
+      .eq('business_id', businessId).is('released_at', null)
+      .lt('guard_start', new Date(last).toISOString()).gt('guard_end', new Date(first).toISOString());
+    // A route has no booking id. Keep its holds on every page when moving an appointment.
+    return excludeBookingId ? query.or(`booking_id.is.null,booking_id.neq.${excludeBookingId}`) : query;
+  });
+  const busy = new Map();
+  for (const row of claims) {
+    const start = Date.parse(row.guard_start);
+    const end = Date.parse(row.guard_end);
+    if (!row.unit_id || !(end > start)) throw scheduleUnavailable();
+    if (!busy.has(row.unit_id)) busy.set(row.unit_id, []);
+    busy.get(row.unit_id).push({ start, end });
+  }
+
+  const feasible = [];
+  for (const slot of slots) {
+    if (!options.durations.includes((slot.endMs - slot.startMs) / MIN_MS)) continue;
+    const free = (unit) => !busy.get(unit)?.some(({ start, end }) =>
+      start < slot.endMs + after && end > slot.startMs - before);
+    const eligibleHosts = slot.eligibleHosts.filter((host) =>
+      alternatives.get(host)?.some((units) => units.every(free)));
+    // Staff or service mode can change between the schedule and bundle reads.
+    // Never offer part of a collective team, even if one worker still fits.
+    if (eventType.assignment_mode === 'collective' || options.team) {
+      if (!Array.isArray(options.team) || eventType.assignment_mode !== 'collective'
+        || eligibleHosts.length !== slot.eligibleHosts.length || eligibleHosts.length !== options.team.length
+        || !options.team.every((host) => eligibleHosts.includes(host))) continue;
+    }
+    if (eligibleHosts.length) feasible.push({ ...slot, eligibleHosts });
+  }
+  return feasible;
+}
+
 /**
  * Main entry. Returns slots in the viewer's timezone plus UTC instants. `hostUserId`: the host of the booking being
  * moved, or the teammate asked about (a business's only).
  * @returns {Promise<Array<{ start: string, end: string, startLocal: string, eligibleHosts: string[] }>>}
  */
 async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTimezone, now, memberOverride, excludeBookingId, durationMin, hostUserId }) {
+  if (excludeBookingId && !isUuid(excludeBookingId)) throw scheduleUnavailable();
   const nowMs = now ? new Date(now).getTime() : Date.now();
   // Clamp `from` to now: slots can't start in the past, and a deeply back-dated `from`
   // otherwise exhausts buildWeeklyWindows' fixed expansion guard before reaching the
@@ -1099,8 +1183,11 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
     groupTimes,
   });
 
+  const available = ownerType === 'business'
+    ? await withAvailableResources(ownerId, eventType, slots, excludeBookingId)
+    : slots;
   const vtz = viewerTimezone || refTz;
-  return slots.map((s) => ({
+  return available.map((s) => ({
     start: new Date(s.startMs).toISOString(),
     end: new Date(s.endMs).toISOString(),
     startLocal: DateTime.fromMillis(s.startMs, { zone: vtz }).toISO(),
