@@ -730,6 +730,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
   await supabaseAdmin.from('BookingToken').insert(manageTokenRow(booking.id, hash, startMs));
 
   let clientSecret = null;
+  let couponVersion;
   if (priced) {
     let pay;
     try {
@@ -746,6 +747,7 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
       throw new BookingError(pay.message || 'Payment could not be started.', pay.status || 400, pay.error || 'PAYMENT_FAILED');
     }
     clientSecret = pay.clientSecret;
+    couponVersion = pay.coupon_reservation_version;
     booking.payment_id = pay.paymentId;
   }
 
@@ -763,7 +765,11 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
     });
   }
 
-  return { booking, manageToken: token, clientSecret, ...(credit ? { credit: { id: creditId, remaining: credit.remaining } } : {}) };
+  return {
+    booking, manageToken: token, clientSecret,
+    ...(couponVersion ? { coupon_reservation_version: couponVersion } : {}),
+    ...(credit ? { credit: { id: creditId, remaining: credit.remaining } } : {}),
+  };
 }
 
 // Only a preflight rejection, before an intent could exist, can undo the insert.
@@ -1954,6 +1960,12 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   let nextHost = booking.host_user_id;
   if (switchesHost) nextHost = avail.eligibleHosts.includes(requestedHostId) ? requestedHostId : avail.eligibleHosts[0];
   if (mode === 'round_robin' && !selectedHostOnly(booking)) {
+    // Someone else the business named does this visit, or it stays as it is: it never goes to a third person instead.
+    // The person it is with now isn't a choice: the phones send them when nobody was picked, which means anyone free.
+    if (actorRole === 'host' && requestedHostId && requestedHostId !== booking.host_user_id
+      && !avail.eligibleHosts.includes(requestedHostId)) {
+      throw new BookingError('That person isn’t free at this time. Pick someone else or another time.', 409, 'HOST_BUSY');
+    }
     const eligible = requestedHostId && avail.eligibleHosts.includes(requestedHostId) ? [requestedHostId] : avail.eligibleHosts;
     nextHost = (await pickRoundRobinHost(eventType.id, eligible)) || booking.host_user_id;
   }

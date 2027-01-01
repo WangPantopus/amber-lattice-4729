@@ -407,10 +407,13 @@ function inviteeUserIdFor(eventType, req) {
 }
 
 /** What the answer says besides the booking: who was chosen (while they still do it), and what is left of the package used. */
-const extrasOf = (result, host, guest = null) => ({
+const extrasOf = (result, host, guest, inviteeUserId) => ({
   ...(guest ? { guest_receipt_token: guest.receipt.token } : {}),
   ...(host && result.booking.policy_snapshot?.selected_host_only && result.booking.host_user_id === host.userId ? { host_name: host.name } : {}),
   ...(result.credit ? { credit: result.credit } : {}),
+  ...(!guest && inviteeUserId && result.booking.invitee_user_id === inviteeUserId
+    && !result.again && result.clientSecret && result.coupon_reservation_version
+    ? { coupon_reservation_version: result.coupon_reservation_version } : {}),
 });
 
 /** A guest's checkout counts towards their network's limit on guest payments; any other booking doesn't. */
@@ -637,7 +640,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
     eventType: await publicEventType(eventType),
     manageToken: result.manageToken,
     clientSecret: result.clientSecret || null,
-    ...extrasOf(result, host, guest),
+    ...extrasOf(result, host, guest, inviteeUserId),
   });
   const refuse = (err) => res.status(err.statusCode).json({ error: err.code || 'ERROR', message: takenWords(err, eventType, inviteeUserId) });
   try {
@@ -780,7 +783,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
       page: { confirmation_message: page.confirmation_message || null, timezone: page.timezone },
       manageToken: result.manageToken,
       clientSecret: result.clientSecret || null,
-      ...extrasOf(result, host, guest),
+      ...extrasOf(result, host, guest, inviteeUserId),
     });
   } catch (err) {
     // On a slot conflict, hand back a few nearest open times for the "Slot Taken" screen.
