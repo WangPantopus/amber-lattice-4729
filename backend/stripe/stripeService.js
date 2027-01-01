@@ -1062,7 +1062,10 @@ class StripeService {
    * card fee, the business pays only that tip share; where the business pays the card fee, it pays the whole fee.
    * `amountToPayeeCents` uses the 2.9% + 30¢ estimate until the charge's real fee is known (contract K9).
    *
-   *   charge          = sale + tax + tip
+   * `fulfillmentCents` is what the buyer pays to have an order brought or sent (a storefront order's delivery or shipping fee and its big
+   * items' charges): like the tax, it only enters the charge. It is the business's, and Pantopus's percent is never on it.
+   *
+   *   charge          = sale + tax + tip, and what bringing or sending it costs
    *   platform fee    = floor(sale × rate ÷ 100)
    *   tip card fee    = round(whole card fee × tip ÷ charge)        (0 without a tip)
    *   business's fee  = whole card fee (business pays) or tip card fee (Pantopus pays the sale's)
@@ -1073,7 +1076,7 @@ class StripeService {
    *   chargeCents: number, businessCardFeeCents: number, tipCardFeeCents: number,
    *   taxCollectedBy?: string, withheldTaxCents?: number, wholeCardFeeCents?: number }>}
    */
-  async priceSale({ businessUserId, soldType, amountCents, basis = 'pantopus', tipCents = 0, taxCents = 0, itemRate = null, taxCollectedBy }) {
+  async priceSale({ businessUserId, soldType, amountCents, basis = 'pantopus', tipCents = 0, taxCents = 0, fulfillmentCents = 0, itemRate = null, taxCollectedBy }) {
     // Only a resolved, single-service visit quote supplies a collector. Existing
     // sales retain their original shape and pass-through treatment.
     const visit = taxCollectedBy !== undefined;
@@ -1082,6 +1085,8 @@ class StripeService {
     if (!Number.isSafeInteger(amountCents) || amountCents < 0) throw new Error('priceSale: amountCents must be whole cents');
     if (!Number.isSafeInteger(tipCents) || tipCents < 0) throw new Error('priceSale: tipCents must be whole cents');
     if (!Number.isSafeInteger(taxCents) || taxCents < 0) throw new Error('priceSale: taxCents must be whole cents');
+    if (!Number.isSafeInteger(fulfillmentCents) || fulfillmentCents < 0) throw new Error('priceSale: fulfillmentCents must be whole cents');
+    if (fulfillmentCents && (soldType !== 'catalog_order' || itemRate)) throw new Error('priceSale: only a shop order has fulfillment charges');
     const feeBasis = basis === 'own' ? 'own' : 'pantopus';
     const tipKind = ['plan_tip', 'invoice_tip', 'booking_tip'].includes(soldType);
     const priced = ['plan_spot', 'plan_bill', 'invoice', 'pay_link', 'booking', 'package', 'catalog_order', 'gift_card'].includes(soldType);
@@ -1102,7 +1107,8 @@ class StripeService {
       ({ feePct, cardFeeBorneBy } = this.saleRate({ soldType, basis: feeBasis, businessRate, founding }));
     }
 
-    const chargeCents = amountCents + taxCents + tipCents;
+    const chargeCents = amountCents + taxCents + tipCents + fulfillmentCents;
+    if (!Number.isSafeInteger(chargeCents)) throw new Error('priceSale: charge must be whole cents');
     const platformFeeCents = itemRate ? this.itemFee(amountCents, itemRate).fee_cents : percentOfCents(amountCents, feePct);
     const wholeCardFeeCents = this.estimateCardFeeCents(chargeCents);
     const tipCardFeeCents = tipCents > 0 && chargeCents > 0 ? Math.round((wholeCardFeeCents * tipCents) / chargeCents) : 0;
@@ -1371,8 +1377,8 @@ class StripeService {
     // but paid to the business's owner).
     feeRateSubjectId,
     // What was sold, for a payment that records it (shared piece 4): { soldType, soldId, basis, tipCents, taxCents,
-    // payoutAfter }. The payment is then priced by priceSale for feeRateSubjectId (or the payee); without it, as before.
-    // `amount` is the whole charge: the sale plus its tax plus its tip.
+    // fulfillmentCents, payoutAfter }. The payment is then priced by priceSale for feeRateSubjectId (or the payee); without it, as before.
+    // `amount` is the whole charge: the sale plus its tax plus its tip, and what bringing or sending an order costs.
     sale,
     // A thing that somebody sells: itemRate's answer. Its payment is priced by it, and says so (metadata.fee_rate).
     itemRate = null,
@@ -1404,6 +1410,16 @@ class StripeService {
       }
       const payeeAccount = await this._getPayeeAccountOptional(payeeId);
       if (!payerId && !guest) throw conflict('A payment needs its payer');
+      // Only the server's priced sale can set the part excluded from commission.
+      if (sale?.fulfillmentCents !== undefined || metadata?.item_charges_cents !== undefined || metadata?.fulfillment_cents !== undefined) {
+        if (sale?.soldType !== 'catalog_order' || itemRate || metadata?.fulfillment_cents !== undefined) {
+          throw new Error('Unexpected fulfillment charge');
+        }
+        require('../services/businessMoney/shared').orderFulfillment({
+          sold_type: sale.soldType, amount_total: amount, tip_cents: sale.tipCents,
+          metadata: { ...metadata, tax_cents: sale.taxCents, fulfillment_cents: sale.fulfillmentCents },
+        });
+      }
       if (guest) metadata = { ...metadata, guest_ref: guest.ref };
       const customerId = guest ? guest.customerId || await this._guestCustomer(guest) : await this.getOrCreateCustomer(payerId);
       let fees;
@@ -1412,8 +1428,9 @@ class StripeService {
       if (sale) {
         const tipCents = sale.tipCents || 0;
         const taxCents = sale.taxCents || 0;
+        const fulfillmentCents = sale.fulfillmentCents ?? 0;
         const priced = await this.priceSale({ businessUserId: feeRateSubjectId || payeeId, soldType: sale.soldType,
-          amountCents: amount - tipCents - taxCents, basis: sale.basis, tipCents, taxCents, itemRate,
+          amountCents: amount - tipCents - taxCents - fulfillmentCents, basis: sale.basis, tipCents, taxCents, fulfillmentCents, itemRate,
           ...(sale[acceptedVisit] ? { taxCollectedBy: sale[acceptedVisit].tax.tax_collected_by } : {}) });
         if (sale[acceptedVisit]) {
           visitAmounts = require('../services/businessMoney/visitTax').paymentMetadata(sale[acceptedVisit], priced);
@@ -1432,6 +1449,7 @@ class StripeService {
         else if (priced.cardFeeBorneBy === 'business') metadata = { ...metadata, card_fee_by: 'business' };
         else if (priced.tipCardFeeCents > 0) metadata = { ...metadata, card_fee_by: 'pantopus', tip_card_fee_by: 'business' };
         if (taxCents > 0) metadata = { ...metadata, tax_cents: taxCents };
+        if (fulfillmentCents > 0) metadata = { ...metadata, fulfillment_cents: fulfillmentCents };
         saleColumns = {
           sold_type: sale.soldType,
           sold_id: sale.soldId || null,

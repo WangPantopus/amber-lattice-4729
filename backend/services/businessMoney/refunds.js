@@ -108,7 +108,8 @@ function visitShare({ total, remaining, pretax, taxCents, rate, collector, feePc
 /**
  * The business's share of a payment refunded in part, re-priced on what the customer paid in the end (spec 3C,
  * contract 10.4). Pure. The tip and the pass-through tax stay whole (a part never takes them back), so the sale left is
- * what was paid less the tip and the tax. Pantopus's percent is on that sale (fee_pct; on an older row that never
+ * what was paid less the tip and the tax, and less what bringing or sending a storefront order cost (metadata.fulfillment_cents), which
+ * goes back only once no goods are left. Pantopus's percent is on that sale (fee_pct; on an older row that never
  * stored it, the fee it took, in proportion). Where the business pays the card fee, its share follows what was paid:
  * round(fee × paid ÷ charged); where Pantopus pays the sale's fee, the business keeps paying only the tip's share,
  * round(fee × tip ÷ charged). Pantopus absorbs the rest.
@@ -132,14 +133,16 @@ function repricedShare(payment) {
   }
   const tip = Math.min(payment.tip_cents || 0, paidEnd);
   const tax = Math.min(Number(payment.metadata?.tax_cents || 0), paidEnd - tip);
-  const saleEnd = paidEnd - tip - tax;
+  const { total: fulfillment } = shared.orderFulfillment(payment);
+  const sent = Math.min(fulfillment, paidEnd - tip - tax);
+  const saleEnd = paidEnd - tip - tax - sent;
   let platformFeeCents;
   if (payment.fee_pct !== null && payment.fee_pct !== undefined) {
     // In whole numbers (the rate as basis points), as the sale was priced (stripeService.priceSale).
     platformFeeCents = Math.floor((saleEnd * Math.round(Number(payment.fee_pct) * 100)) / 10000);
   } else {
     const originalFee = Number(payment.metadata?.original_platform_fee_cents ?? payment.amount_platform_fee ?? 0);
-    const originalSale = charged - (payment.tip_cents || 0) - Number(payment.metadata?.tax_cents || 0);
+    const originalSale = charged - (payment.tip_cents || 0) - Number(payment.metadata?.tax_cents || 0) - fulfillment;
     platformFeeCents = originalSale > 0 ? Math.floor((originalFee * saleEnd) / originalSale) : 0;
   }
   const cardFee = Number(payment.metadata?.card_fee_cents ?? payment.amount_processing_fee ?? 0);

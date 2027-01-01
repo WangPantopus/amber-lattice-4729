@@ -20,6 +20,28 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 
+/**
+ * The card's delivery or shipping charge includes its share of large-item fees.
+ * Only a catalog order can exclude these amounts from the sale. Reject a
+ * broken split before it can change the price, a refund or a statement.
+ */
+function orderFulfillment(payment) {
+  const meta = payment.metadata || {};
+  if (payment.sold_type !== 'catalog_order'
+    || (meta.fulfillment_cents === undefined && meta.item_charges_cents === undefined)) {
+    return { total: 0, itemCharges: 0 };
+  }
+  const { fulfillment_cents: total, item_charges_cents: itemCharges = 0 } = meta;
+  const { amount_total: paid, tip_cents: tip = 0 } = payment;
+  const tax = meta.tax_cents ?? 0;
+  if (meta.type !== 'catalog_order' || !['local_delivery', 'shipping'].includes(meta.fulfillment_mode)
+    || ![paid, total, itemCharges, tax, tip ?? 0].every(n => Number.isSafeInteger(n) && n >= 0)
+    || itemCharges > total || total > paid - (tip ?? 0) - tax) {
+    throw new Error('Inconsistent order fulfillment amounts');
+  }
+  return { total, itemCharges };
+}
+
 function money(cents) {
   const n = Number(cents || 0);
   const sign = n < 0 ? '−' : '';
@@ -263,5 +285,5 @@ function orderTaxTerms(order, decision) {
 module.exports = {
   orderTaxTerms,
   money, dayText, businessTimeZone, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
-  personNames, withHouse, readAllRows, readByIds, isStripeFault,
+  personNames, withHouse, readAllRows, readByIds, isStripeFault, orderFulfillment,
 };
