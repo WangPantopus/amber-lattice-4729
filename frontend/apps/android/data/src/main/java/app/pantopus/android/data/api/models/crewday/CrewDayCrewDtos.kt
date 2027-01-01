@@ -656,8 +656,8 @@ data class CrewDayDetailDto(
     @Json(name = "walk_ups") val walkUps: CrewDayWalkUpsDto? = null,
     /** Null where a late crew moves every home alike: an older server, or a day from before the pilot. */
     @Json(name = "running_late") val runningLate: CrewDayRunningLateDto? = null,
-    /** For going ahead early: the homes that are sure and the server's words for them. Null where it can't, or isn't told. */
-    @Json(name = "confirm_with") val confirmWith: CrewDayConfirmWithDto? = null,
+    /** Moshi applies this default only for an absent key. An explicit null means no early confirmation. */
+    @Json(name = "confirm_with") val confirmWith: CrewDayConfirmWithDto? = CrewDayConfirmWithDto(legacy = true),
     val can: CrewDayCanDto = CrewDayCanDto(),
     /** What calling the day off does, said before it is confirmed. */
     @Json(name = "cancel_text") val cancelText: String? = null,
@@ -866,6 +866,7 @@ data class CrewDayConfirmWithDto(
     val title: String = "",
     val fixing: Int = 0,
     @Json(name = "fixing_text") val fixingText: String? = null,
+    @Transient val legacy: Boolean = false,
 )
 
 /** The number the button said; the server counts again and refuses when fewer homes are sure. */

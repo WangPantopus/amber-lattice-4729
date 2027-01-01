@@ -242,6 +242,15 @@ internal fun AddressNote(day: CrewDayDetailDto) {
     }
 }
 
+/** Only servers predating confirm_with used the number of occupied spots. */
+internal val CrewDayDetailDto.confirmHomes: Int?
+    get() {
+        if (!canEdit || !can.confirmEarly) return null
+        if (status != "open" || confirmed) return null
+        val offer = confirmWith ?: return null
+        return (if (offer.legacy) committed else offer.homes).takeIf { it > 0 }
+    }
+
 /** Only fall back to filled spots when an older server sends no count for the title. */
 internal fun CrewDayStateDto.formingProgress(
     committed: Int,
@@ -260,7 +269,7 @@ private fun BoardHead(day: CrewDayDetailDto) {
         CrewDayChip(day.state.label, day.state.tone)
         AddressNote(day)
     }
-    val progress = day.state.formingProgress(day.committed, day.minHomes)
+    val progress = day.state.formingProgress(day.confirmHomes ?: day.committed, day.minHomes)
     CrewDayStateCard(
         day.state.tone,
         day.state.title,
@@ -286,9 +295,8 @@ private fun BoardFirst(
             enabled = busy == null,
         )
     }
-    if (day.can.confirmEarly) {
-        // The server's words count only the homes that are sure; an older server says none, and every taken spot counts.
-        val words = day.confirmWith?.button ?: "Confirm with ${homes(day.committed)}"
+    day.confirmHomes?.let { count ->
+        val words = day.confirmWith?.button?.takeIf(String::isNotBlank) ?: "Confirm with ${homes(count)}"
         CrewDayButton(words, { onSheet(CrewDayBoardSheet.Confirm) }, Modifier.testTag("crewDay.confirm"))
         day.confirmWith?.fixingText?.takeUnless { it in day.state.body.orEmpty() }?.let { CrewDayQuiet(it) }
     }
