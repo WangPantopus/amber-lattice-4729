@@ -20,7 +20,7 @@ struct CrewDaySeasonView: View {
     var body: some View {
         VStack(spacing: Spacing.s0) {
             ContentDetailTopBar(title: "Season plan", onBack: onBack, action: nil, scalesType: true)
-            if let page = model.phase.value {
+            if model.current, let page = model.phase.value {
                 CrewDayColumns(onRefresh: model.load) { sections(page) }
                     .disabled(model.busy)
             } else {
@@ -31,7 +31,7 @@ struct CrewDaySeasonView: View {
         .sheet(item: $model.review) { choice in
             CrewDaySeasonSheet(model: model, choice: choice)
         }
-        .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.clear() }
+        .onChange(of: model.current) { _, current in if !current { model.clear() } }
         .onChange(of: scene) { _, state in if state == .background { model.clear() } }
         .onDisappear { model.clear() }
         .accessibilityElement(children: .contain)
@@ -109,6 +109,7 @@ struct CrewDaySeasonView: View {
                 if month.refundedCents > 0 { CrewDayWords(text: "\(CrewDayMoney.text(month.refundedCents)) refunded") }
                 if UUID(uuidString: month.id) != nil, page.cycles.filter({ $0.id == month.id }).count == 1 {
                     CrewDayIconButton(title: month.label, icon: .fileText) {
+                        guard model.leaveForStatement(month) else { return }
                         open(.crewDay(.seasonMonth(businessId: model.routes.businessId, monthId: month.id)))
                     }
                     .accessibilityIdentifier("crewDay.season.month")
@@ -180,7 +181,7 @@ struct CrewDayMonthView: View {
     let monthId: String
     let onBack: @MainActor () -> Void
     @State private var phase = CrewDayPhase<CrewDayMonthDTO>.loading
-    @State private var session = AuthManager.shared.requestSessionGeneration
+    @State private var reader = CrewDayReports.shared.asked
     @State private var turn = 0
     @Environment(\.scenePhase) private var scene
 
@@ -191,20 +192,21 @@ struct CrewDayMonthView: View {
     var body: some View {
         VStack(spacing: Spacing.s0) {
             ContentDetailTopBar(title: "Monthly statement", onBack: onBack, action: nil, scalesType: true)
-            if let statement = phase.value {
+            if reader.isCurrentReader, let statement = phase.value {
                 CrewDayColumns(onRefresh: read) { sections(statement) }
             } else {
                 CrewDayPhaseNote(phase: phase, gone: "This month's statement isn't available") { await read() }
             }
         }
         .readsAgain(every: .seconds(60)) { await read() }
-        .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in clear() }
+        .onChange(of: reader.isCurrentReader) { _, current in if !current { denied() } }
         .onChange(of: scene) { _, state in if state == .background { clear() } }
         .onDisappear(perform: clear)
         .accessibilityIdentifier("crewDay.season.statement")
     }
 
     private func denied() {
+        turn += 1
         phase = .gone
     }
 
@@ -213,24 +215,50 @@ struct CrewDayMonthView: View {
         phase = .loading
     }
 
+    private func fetch() async throws -> CrewDayMonthDTO {
+        let answer: CrewDayMonthAnswer = try await APIClient.shared.request(
+            routes.statement(month: monthId), expectedSessionGeneration: reader.session
+        )
+        return answer.statement
+    }
+
     private func read() async {
-        guard session == AuthManager.shared.requestSessionGeneration, UUID(uuidString: monthId) != nil else {
-            phase = .gone
-            return
-        }
+        guard reader.isCurrentReader, UUID(uuidString: monthId) != nil else { return denied() }
         turn += 1
         let asked = turn
         do {
-            let answer: CrewDayMonthAnswer = try await APIClient.shared.request(
-                routes.statement(month: monthId), expectedSessionGeneration: session
-            )
-            guard !Task.isCancelled, turn == asked else { return }
-            let statement = answer.statement
-            guard statement.id == nil || statement.id == monthId else { return clear() }
+            let statement = try await fetch()
+            guard !Task.isCancelled, turn == asked, reader.isCurrentReader else { return }
+            guard statement.id == monthId else { return denied() }
             phase = .loaded(statement)
         } catch {
-            if turn == asked { phase = .after(error, showing: .loading) }
+            guard turn == asked, reader.isCurrentReader else { return }
+            if CrewDayErrors.deniesAccess(error) { return denied() }
+            phase = .after(error, showing: .loading)
         }
+    }
+
+    /// The file has no month identifier. Recheck the private statement before requesting its CSV.
+    private func spreadsheet(_ statement: CrewDayMonthDTO) -> some View {
+        let asked = turn
+        let check: @MainActor @Sendable () throws -> Void = {
+            guard !Task.isCancelled, reader.isCurrentReader, turn == asked, statement.id == monthId,
+                  phase.value == statement else { throw CancellationError() }
+        }
+        return CrewDayStatementCSV(
+            endpoint: routes.statement(month: monthId, file: true, dispatchGuard: check),
+            onDenied: denied,
+            authorize: {
+                let latest = try await fetch()
+                guard latest.id == monthId else { throw APIError.notFound }
+                try check()
+                if latest != statement {
+                    phase = .loaded(latest)
+                    throw CancellationError()
+                }
+            },
+            check: check
+        )
     }
 
     @ViewBuilder
@@ -242,7 +270,7 @@ struct CrewDayMonthView: View {
                 .init(label: $0.label, value: CrewDayMoney.text($0.amountCents), isStrong: $0.key == "net")
             })
             if let terms = statement.credits { CrewDayWords(text: terms.text) }
-            CrewDayStatementCSV(endpoint: routes.statement(month: monthId, file: true), onDenied: denied)
+            spreadsheet(statement)
         }
         .crewDaySection(.leading, 0)
         CrewDayPanel(title: "Entries") {
