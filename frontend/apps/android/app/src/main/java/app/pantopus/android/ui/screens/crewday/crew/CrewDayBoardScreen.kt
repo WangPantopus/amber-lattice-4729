@@ -104,6 +104,7 @@ fun CrewDayBoardScreen(
     first: CrewDayBoardSheet? = null,
     viewModel: CrewDayBoardViewModel = hiltViewModel(),
 ) {
+    CrewCalendarPrompt(viewModel.calendarReview)
     val state by viewModel.state.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()

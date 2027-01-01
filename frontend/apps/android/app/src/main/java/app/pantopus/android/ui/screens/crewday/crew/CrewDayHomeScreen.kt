@@ -66,6 +66,7 @@ fun CrewDayHomeScreen(
     onReport: (businessId: String, homeId: String) -> Unit,
     viewModel: CrewDayHomeViewModel = hiltViewModel(),
 ) {
+    CrewCalendarPrompt(viewModel.calendarReview)
     val state by viewModel.state.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val held by viewModel.held.collectAsStateWithLifecycle()
