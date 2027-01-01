@@ -184,6 +184,7 @@ fun ListOfRowsScreen(
     monoFooter: String? = null,
     /** The screen's own cards after the last section, scrolling with the rows (an offers list's trades). */
     tail: (@Composable () -> Unit)? = null,
+    beforeSections: (@Composable () -> Unit)? = null,
     /**
      * Instant Screens: a read is running while [state] keeps showing what the screen had. The pull indicator
      * shows over the rows; the rows never drop to the loading skeleton.
@@ -338,6 +339,7 @@ fun ListOfRowsScreen(
                             top = top,
                             rowContent = rowContent,
                             tail = tail,
+                            beforeSections = beforeSections,
                         )
                     is ListOfRowsUiState.Empty ->
                         RefreshableFill(top) { minHeight ->
@@ -990,6 +992,7 @@ private fun LoadedList(
     /** The screen's own view for a flat section's row (see [ListOfRowsScreen]); the list then runs edge to edge. */
     rowContent: ((RowModel) -> (@Composable () -> Unit)?)? = null,
     tail: (@Composable () -> Unit)? = null,
+    beforeSections: (@Composable () -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
     val edgeToEdge = rowContent != null
@@ -1042,6 +1045,9 @@ private fun LoadedList(
         }
         if (banner != null) {
             item(key = "banner") { BannerCard(banner) }
+        }
+        if (beforeSections != null) {
+            item(key = "beforeSections") { beforeSections() }
         }
         state.sections.forEach { section ->
             if (section.header != null || section.count != null || section.onSeeAll != null) {

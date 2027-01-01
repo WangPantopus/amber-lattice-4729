@@ -107,7 +107,7 @@ fun OfferInboxScreen(
                 InboxWaiting(ui, viewModel::retry)
             } else {
                 InboxList(inbox, pick, routes, trades)
-                trades?.cards?.invoke()
+                if (trades?.keptFor == null) trades?.cards?.invoke()
                 // After the yes (31B) what comes next stands right here.
                 taken?.let { AfterYes(it, viewModel, routes) }
                 ui.problem?.let { DealSaid(it, Modifier.testTag("inbox.problem")) }
@@ -194,6 +194,7 @@ private fun InboxList(
     trades: TradeList?,
 ) {
     InboxHeading(inbox, routes, trades?.keptFor)
+    KeptTrade(inbox, trades)
     inbox.empty?.takeIf { trades?.cards == null }?.let { DealCard(it.title, it.line, Modifier.testTag("inbox.empty")) }
     inbox.noPick?.let { DealCard(it, null, Modifier.testTag("inbox.noPick"), tone = DealTone.Warn) }
     pick?.let { offer ->
@@ -360,3 +361,15 @@ private fun Said(
 ) = Text(text, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = color)
 
 private val CARD = RoundedCornerShape(14.dp)
+
+@Composable
+private fun KeptTrade(
+    inbox: OfferInboxDto,
+    trades: TradeList?,
+) {
+    if (trades?.keptFor == null) return
+    trades.cards?.invoke()
+    if (trades.count == 1 && inbox.offers.isNotEmpty() && inbox.offers.all { it.isWaiting }) {
+        DealLabel("Still waiting for your answer")
+    }
+}
