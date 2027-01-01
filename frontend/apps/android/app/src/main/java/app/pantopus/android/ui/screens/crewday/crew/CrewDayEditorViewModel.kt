@@ -282,6 +282,8 @@ class CrewDayEditorViewModel
         private val crews: CrewTeamsRepository,
         private val kept: SavedStateHandle,
     ) : ViewModel() {
+        internal val calendarReview = CrewCalendarReview()
+
         private val businessId: String = arg(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
         private val repeatOf: String? = arg(REPEAT_KEY)
 
@@ -747,7 +749,11 @@ class CrewDayEditorViewModel
                     if (id == null) {
                         repository.create(businessId, form, open = false, repeatOf = repeatOf, requestId = requestId)
                     } else {
-                        when (val edited = repository.edit(id, form, now.editable)) {
+                        val edited =
+                            calendarReview.submit(
+                                stillCurrent = { _state.value.loaded?.typedForm()?.withoutUnchangedTeam(now) == form },
+                            ) { repository.edit(id, form, now.editable, it) }
+                        when (edited) {
                             is NetworkResult.Success -> NetworkResult.Success(edited.data.day)
                             is NetworkResult.Failure -> edited
                         }

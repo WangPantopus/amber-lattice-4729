@@ -47,6 +47,8 @@ class CrewDayHomeViewModel
         private val reports: CrewDayReports,
         kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayHomeDto>() {
+        internal val calendarReview = CrewCalendarReview()
+
         val id: String = kept.get<String>(HOME_ID_KEY).orEmpty()
         val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
 
@@ -171,7 +173,10 @@ class CrewDayHomeViewModel
 
         fun withdrawExtra() = step("withdraw_extra") { repository.withdrawExtra(id) }
 
-        fun offerTime(dates: CrewDayDatesBody) = step("new_time", "Sent. They pick one or cancel free.") { repository.offerTime(id, dates) }
+        fun offerTime(dates: CrewDayDatesBody) =
+            step("new_time", "Sent. They pick one or cancel free.") {
+                calendarReview.submit { repository.offerTime(id, dates.copy(calendarChecked = it)) }
+            }
 
         /** One more photo, with what it should show, or the address: the home decides, and a price can go out without it. */
         fun askHome(
@@ -190,7 +195,8 @@ class CrewDayHomeViewModel
             note: String,
         ) = step(AGREE_DATE) {
             val words = note.trim().ifEmpty { null }
-            repository.answerAskedDate(id, CrewDayAskedDateAnswerBody(ask.id, day.date, day.windowStart, day.windowEnd, note = words))
+            val body = CrewDayAskedDateAnswerBody(ask.id, day.date, day.windowStart, day.windowEnd, note = words)
+            calendarReview.submit { repository.answerAskedDate(id, body.copy(calendarChecked = it)) }
         }
 
         fun refuseDate(

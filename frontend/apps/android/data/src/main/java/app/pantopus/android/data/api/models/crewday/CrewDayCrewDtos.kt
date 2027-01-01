@@ -193,6 +193,7 @@ data class CrewDayConfirmOfferBody(
     val discoverable: Boolean,
     /** Only when another team than the offer named goes. */
     @Json(name = "team_id") val teamId: String? = null,
+    @Json(name = "calendar_checked") val calendarChecked: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -753,6 +754,7 @@ data class CrewDayAskedDateAnswerBody(
     @Json(name = "window_end") val windowEnd: String? = null,
     val no: Boolean? = null,
     val note: String? = null,
+    @Json(name = "calendar_checked") val calendarChecked: Boolean? = null,
 )
 
 /** Every step on a home answers that home. */
@@ -780,6 +782,7 @@ data class CrewDayDateBody(
 data class CrewDayDatesBody(
     val dates: List<CrewDayDateBody>,
     val note: String? = null,
+    @Json(name = "calendar_checked") val calendarChecked: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -851,6 +854,7 @@ data class CrewDayDamageBody(
 @JsonClass(generateAdapter = true)
 data class CrewDayOpenBody(
     @Json(name = "not_taxed") val notTaxed: Boolean? = null,
+    @Json(name = "calendar_checked") val calendarChecked: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -877,6 +881,7 @@ data class CrewDayDoneBody(
 @JsonClass(generateAdapter = true)
 data class CrewDayTeamBody(
     @Json(name = "assigned_user_ids") val assignedUserIds: List<String>,
+    @Json(name = "calendar_checked") val calendarChecked: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)

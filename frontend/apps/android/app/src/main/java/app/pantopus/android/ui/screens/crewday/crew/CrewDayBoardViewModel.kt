@@ -47,6 +47,8 @@ class CrewDayBoardViewModel
         private val crews: CrewTeamsRepository,
         kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayDetailDto>() {
+        internal val calendarReview = CrewCalendarReview()
+
         val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
         val dayId: String = kept.get<String>(DAY_ID_KEY).orEmpty()
 
@@ -78,11 +80,16 @@ class CrewDayBoardViewModel
         }
 
         fun openDay(notTaxed: Boolean = false) =
-            act(OPEN, { "Your Crew Day is open. Share the link." }) { repository.open(dayId, notTaxed) }
+            act(OPEN, { "Your Crew Day is open. Share the link." }) {
+                calendarReview.submit { repository.open(dayId, notTaxed, it) }
+            }
 
         fun confirm() = act(CONFIRM, { "Confirmed. We told every home." }) { repository.confirm(dayId) }
 
-        fun move(dates: CrewDayDatesBody) = act(MOVE, { "Sent. Each home answers for itself." }) { repository.move(dayId, dates) }
+        fun move(dates: CrewDayDatesBody) =
+            act(MOVE, { "Sent. Each home answers for itself." }) {
+                calendarReview.submit { repository.move(dayId, dates.copy(calendarChecked = it)) }
+            }
 
         fun messageAll(text: String) = act(MESSAGE, { "Sent to ${homes(it.sent)}." }) { repository.messageAll(dayId, text.trim()) }
 
@@ -130,7 +137,10 @@ class CrewDayBoardViewModel
 
         fun setOrder(homeIds: List<String>) = act(ORDER, { null }) { repository.setOrder(dayId, homeIds) }
 
-        fun setTeam(userIds: List<String>) = act(TEAM, { "Saved." }) { repository.setTeam(dayId, userIds) }
+        fun setTeam(userIds: List<String>) =
+            act(TEAM, { "Saved." }) {
+                calendarReview.submit { repository.setTeam(dayId, userIds, it) }
+            }
 
         /** [asked]: the sheet asked for the people; the page reads them quietly, only to say who works the route. */
         fun loadTeam(asked: Boolean = true) {

@@ -152,9 +152,10 @@ open class CrewDayCrewRepository
             offerId: String,
             discoverable: Boolean,
             teamId: String? = null,
+            calendarChecked: Boolean? = null,
         ): NetworkResult<String> =
             crewDayCall {
-                val body = CrewDayConfirmOfferBody(discoverable, teamId)
+                val body = CrewDayConfirmOfferBody(discoverable, teamId, calendarChecked)
                 requireNotNull(api.confirmOffer(offerId, body).crewDay) { "no day in the answer" }.id
             }
 
@@ -227,18 +228,25 @@ open class CrewDayCrewRepository
             dayId: String,
             form: CrewDayForm,
             fields: List<String>?,
-        ): NetworkResult<CrewDayStep> = stepOf { api.edit(dayId, form.json(fields).also(form::teamInto).body()) }
+            calendarChecked: Boolean? = null,
+        ): NetworkResult<CrewDayStep> =
+            stepOf {
+                val body = form.json(fields).also(form::teamInto).put("calendar_checked", calendarChecked)
+                api.edit(dayId, body.body())
+            }
 
         open suspend fun setTeam(
             dayId: String,
             userIds: List<String>,
-        ): NetworkResult<CrewDayStep> = stepOf { api.setTeam(dayId, CrewDayTeamBody(userIds)) }
+            calendarChecked: Boolean? = null,
+        ): NetworkResult<CrewDayStep> = stepOf { api.setTeam(dayId, CrewDayTeamBody(userIds, calendarChecked)) }
 
         /** [notTaxed]: the crew's word that this work isn't taxed, where it wasn't said before. */
         open suspend fun open(
             dayId: String,
             notTaxed: Boolean = false,
-        ): NetworkResult<CrewDayStep> = stepOf { api.open(dayId, CrewDayOpenBody(true.takeIf { notTaxed })) }
+            calendarChecked: Boolean? = null,
+        ): NetworkResult<CrewDayStep> = stepOf { api.open(dayId, CrewDayOpenBody(true.takeIf { notTaxed }, calendarChecked)) }
 
         open suspend fun confirm(dayId: String): NetworkResult<CrewDayStep> = stepOf { api.confirm(dayId) }
 
