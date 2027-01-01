@@ -203,11 +203,16 @@ BEGIN
         AND t->'fee_pct' = to_jsonb(p.fee_pct) AND p.fee_pct BETWEEN 0 AND 100
         AND p.amount_platform_fee = i.fee_cents AND i.fee_cents = floor(i.subtotal_cents::numeric * p.fee_pct / 100)
         AND t->>'card_fee_by' IN ('business','pantopus') AND p.metadata->'card_fee_by' = t->'card_fee_by'
-        AND p.amount_processing_fee > 0 AND p.amount_to_payee >= 0
+        -- Only marked authorizations attest to this provisional cost. Both
+        -- bearers round half up. Only a business-borne fee reduces the payout.
+        AND p.metadata->'visit_fee_check' = '1'::jsonb
+        AND p.metadata->>'card_fee_source' = 'estimate'
         AND p.metadata->>'card_fee_reported_at' IS NULL
-        AND (NOT p.metadata ? 'card_fee_cents' OR p.metadata->'card_fee_cents' = to_jsonb(p.amount_processing_fee))
-        AND (NOT p.metadata ? 'business_card_fee_cents' OR p.metadata->'business_card_fee_cents' =
-          to_jsonb(CASE WHEN t->>'card_fee_by' = 'business' THEN p.amount_processing_fee ELSE 0 END))
+        AND p.amount_processing_fee = (p.amount_total::bigint * 29 + 500) / 1000 + 30
+        AND p.metadata->'card_fee_cents' = to_jsonb(p.amount_processing_fee)
+        AND p.metadata->'business_card_fee_cents' =
+          to_jsonb(CASE WHEN t->>'card_fee_by' = 'business' THEN p.amount_processing_fee ELSE 0 END)
+        AND p.amount_to_payee >= 0
         AND p.amount_to_payee = p.amount_total::bigint - p.amount_platform_fee
           - CASE WHEN t->>'card_fee_by' = 'business' THEN p.amount_processing_fee ELSE 0 END
           - CASE WHEN tax->>'tax_collected_by' = 'pantopus' THEN b.tax_cents ELSE 0 END
