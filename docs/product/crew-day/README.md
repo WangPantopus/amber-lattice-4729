@@ -52,6 +52,9 @@ There is no switch: once merged and released it is available, and it does nothin
    goes ahead, nothing takes that back.
 7. **Rain, a locked gate or a missed visit** is an offer of new dates to each home, answered one by one. Silence at the
    deadline releases that spot, free.
+   Where a home asked for another day itself, the crew's time goes to as many as fit, also when two say yes in the same moment:
+   a visit first writes that it is on its way there, then looks, and no bank is asked before the time is its own. Whoever comes
+   second keeps its visit and its hold. A look that broke off holds nobody up for longer than a minute (`backend/services/crewDay/sameTime.js`).
 8. **A problem pauses that home alone**, the charge or (after it) the crew's payout. Pantopus support owns it and answers by
    5 PM the next business day.
 9. **Privacy.** The invitation shows the offer, and a count only on a group-minimum day whose crew chose to show it. A home's
@@ -60,6 +63,12 @@ There is no switch: once merged and released it is available, and it does nothin
    time. A crew's calendar is used as hours, never whose job it was. Whoever sent a photo can cover a part of it, which is then
    gone from the file, and one that is left out or replaced is deleted from the storage once nothing of the visit uses it
    (`backend/services/crewDay/photoGone.js`).
+   A face seen only after the report was sent: the crew, or staff, take that one photo out of it (`backend/services/crewDay/photoOut.js`).
+   It is gone for the home and the crew at once, and so is every link to it. Both read that a photo was taken out, by which side and
+   when, never why. A report keeps at least one photo, so its last one goes only with another in its place. The file itself stays
+   for staff alone and isn't deleted, because a problem can still be reported for two weeks after the charge.
+   Stored photos that nothing names, because the answer to the upload got lost or they came after the report, are listed for staff with
+   their count once they are a week old (`backend/services/crewDay/photoList.js`). The clock looks once a day and deletes nothing.
 10. **Who can open a day.** A published business with payouts on. One whose documents Pantopus has checked opens at once; any
     other waits for Pantopus. A day Pantopus sets up waits for the crew's yes.
 11. **The waitlist goes first.** A spot that opens is offered to the home that waited longest, for 24 hours, then to the next;
@@ -104,8 +113,12 @@ There is no switch: once merged and released it is available, and it does nothin
    the visit has another card, attempt or sum by then, before a bank is asked.
    "Held" and "paid" are only said of a tap's own bill, never of one that another card has. And a charge begins only on the
    visit that was meant: its card, sum and bill, with no card, hold or charge begun since.
-   A yes to a date is such a tap too, picked or named by the crew, since it can hold the card at once. A visit moves and
-   gives up the hold of its old date in one write, so a server that stops in between leaves none behind.
+   A yes to a date is such a tap too, picked or named by the crew, since it can hold the card at once. A visit that
+   moves, is offered other dates or is missed gives up its hold in that same write (`money.withoutHold`). So a server that
+   stops or sleeps in between leaves none behind, and never takes one away that the home has said yes to since.
+   What becomes of the hold (it stays, is replaced, is a first one, waits for the bank) is part of that yes. A page that said
+   one of these is refused once it is another, also when only our rule changed, and a yes kept for the crew's later answer is
+   asked the same (`services/crewDay/paymentYes.js`, `does`).
 20. **Nobody works two routes at the same time.** Whoever is named on an open day can't be named on another open day of the same crew
     over the same hours, or where a home of either day moved. Asked when a day opens, when people are added to an open one and when
     homes are offered other dates; the crew reads who it is and which other day. A day that names nobody goes by the crew's

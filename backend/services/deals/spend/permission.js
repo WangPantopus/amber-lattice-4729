@@ -393,6 +393,7 @@ const DID = {
   // A private reason, none at all and a block read the same here as everywhere.
   ended: ({ by, why }) => (by === 'seller' && why === 'sold_elsewhere' ? 'The seller marked it as sold' : by === 'seller' && why ? 'The seller canceled' : { buyer: 'You canceled', clock: 'The time ran out' }[by] || 'It was canceled'), reported: () => 'Something was wrong, and a person was asked to look', looked_at: () => 'A person at Pantopus settled it', code_wrong: () => 'A wrong code was typed',
 };
+const BODY_VERIFIED = { password: 'You signed in again', face: 'By your face', fingerprint: 'By your fingerprint', biometric: 'By your face or fingerprint' };
 const monthView = (all, permission) => ({ text: `${words.dollars(all)} of ${words.dollars(permission.month_cents)}`, line: 'This month, with this one' });
 /** The way to the receipt, for each of this buyer's offers that a card was held for, or asked for, by itself: Map(offer id → { label, method, path, month }). For the buyer alone. `month` is null when nothing of it is held or was charged. */
 async function receiptsFor(userId, offerIds) {
@@ -407,10 +408,20 @@ async function receiptsFor(userId, offerIds) {
 }
 /** "See permission and receipt": what they allowed in the words they saw, what it had to be, and what happened. Only the buyer's own. */
 async function receipt(user, offerId) {
-  const { data, error } = await supabaseAdmin.from('AgentAttempt').select('id, terms_snapshot, events, reserved_cents, reservation_state, provider_hold_expires_at, watch:watch_id(permission)').eq('user_id', user.id).eq('provider_kind', 'pantopus_native').eq('provider_ref', offerId).maybeSingle();
+  // A task can have more than one attempt on the same bid. Its receipt follows the latest one.
+  const { data, error } = await supabaseAdmin.from('AgentAttempt')
+    .select('id, user_id, spend_category, provider_ref, payment_id, dispatch_state, occurrence_start_at, occurrence_end_at, terms_snapshot, events, reserved_cents, reservation_state, provider_hold_expires_at, watch:watch_id(user_id, permission)')
+    .eq('user_id', user.id).eq('provider_kind', 'pantopus_native').eq('provider_ref', offerId)
+    .in('spend_category', ['shopping', 'home_service']).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle();
   if (error) throw new Error(`Receipt read failed: ${error.message}`);
-  if (!data) throw new DealError(404, 'RECEIPT_NOT_FOUND', 'This isn’t here any more.');
+  const missing = () => new DealError(404, 'RECEIPT_NOT_FOUND', 'This isn’t here any more.');
+  if (!data?.watch?.permission || data.watch.user_id !== user.id || !data.terms_snapshot) throw missing();
   const { permission } = data.watch;
+  if (data.spend_category === 'home_service') {
+    const snapshot = data.terms_snapshot;
+    if (!snapshot.gig_id || snapshot.bid_id !== data.provider_ref || !snapshot.helper_id || !snapshot.task || !snapshot.offer || !snapshot.card) throw missing();
+    return require('./taskBooking').receipt(user, data, permission);
+  }
   const { terms, title, must, facts: item, card } = data.terms_snapshot;
   const now = words.at(Date.now(), permission.zone);
   const when = (value) => words.near(words.at(value, permission.zone), now);
@@ -419,7 +430,7 @@ async function receipt(user, offerId) {
     offer_id: offerId, title, price: words.dollars(data.reserved_cents), parts: terms.delivery_cents ? `${words.dollars(terms.item_cents)} + ${words.dollars(terms.delivery_cents)}` : null, free_until: held?.free_until || null, card_until: data.provider_hold_expires_at,
     // As on the way to it (receiptsFor): none when nothing of it is held or was charged.
     month: data.reservation_state === 'reserved' ? monthView(await monthOf(user.id, permission.zone), permission) : null,
-    allowed: { text: permission.text, text_version: permission.text_version, given: when(permission.given_at), verified: { password: 'You signed in again', face: 'By your face', fingerprint: 'By your fingerprint', biometric: 'By your face or fingerprint' }[permission.proof.by], card: `${BRANDS[String(card.brand).toLowerCase()] || 'Card'} ending in ${card.last4}` },
+    allowed: { text: permission.text, text_version: permission.text_version, given: when(permission.given_at), verified: BODY_VERIFIED[permission.proof.by], card: `${BRANDS[String(card.brand).toLowerCase()] || 'Card'} ending in ${card.last4}` },
     why: data.terms_snapshot.why || null,
     confirmed: must.map((one) => ({ key: one.key, label: `As the seller confirmed: ${words.lower(facts.mustText(item.kind, one))}` })),
     // (What the seller was paid is on our record, and theirs.)
@@ -436,4 +447,5 @@ async function endFor(row, { nothing = 'Nothing was stopped. Try again in a mome
   return data > 0;
 }
 
-module.exports = { endFor, receipt, receiptsFor, giveSchema, sheet, preview, give, takeBack, forPage, hoursSchema, hoursSheet, previewHours, changeHours, latest, stands, thingOf, TEXTS, MOST };
+const shared = { BODY_VERIFIED, monthOf, monthView, BRANDS };
+module.exports = { shared, endFor, receipt, receiptsFor, giveSchema, sheet, preview, give, takeBack, forPage, hoursSchema, hoursSheet, previewHours, changeHours, latest, stands, thingOf, TEXTS, MOST };

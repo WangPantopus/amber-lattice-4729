@@ -238,6 +238,39 @@ public struct BusinessGeoPoint: Decodable, Sendable, Hashable {
     }
 }
 
+/// Dashboard comparison only. Every action still checks authority on the server.
+public struct BusinessLocationPlanDTO: Decodable, Sendable, Hashable {
+    public struct Feature: Decodable, Sendable, Hashable {
+        public let key: String
+        public let label: String
+        public let tier: String
+        public let included: Bool
+        public let reason: String
+    }
+
+    public let revision: Int?
+    public let locationId: String?
+    public let tier: String?
+    public let reason: String?
+    public let features: [Feature]?
+    public let billingOwner: String?
+    public let paidThrough: String?
+    public let trialEndsAt: String?
+    public let paused: Bool?
+    public let cancelAtPeriodEnd: Bool?
+    public let nextTier: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case revision, tier, reason, features, paused
+        case locationId = "location_id"
+        case billingOwner = "billing_owner"
+        case paidThrough = "paid_through"
+        case trialEndsAt = "trial_ends_at"
+        case cancelAtPeriodEnd = "cancel_at_period_end"
+        case nextTier = "next_tier"
+    }
+}
+
 /// `BusinessLocation` row.
 public struct BusinessLocationDTO: Decodable, Sendable, Hashable, Identifiable {
     public let id: String
@@ -260,9 +293,17 @@ public struct BusinessLocationDTO: Decodable, Sendable, Hashable, Identifiable {
     public let showExactLocation: Bool?
     /// How far it travels from here, where the owner said.
     public let serviceArea: BusinessServiceAreaDTO?
+    public let locationPlan: BusinessLocationPlanDTO?
+
+    public var currentLocationPlan: BusinessLocationPlanDTO? {
+        guard let locationPlan, locationPlan.revision == 181, locationPlan.locationId == id,
+              locationPlan.features != nil else { return nil }
+        return locationPlan
+    }
 
     private enum CodingKeys: String, CodingKey {
         case id, label
+        case locationPlan = "location_plan"
         case isPrimary = "is_primary"
         case address, address2, city, state, zipcode, country
         case location, phone, email, timezone
