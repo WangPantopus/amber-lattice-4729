@@ -7,12 +7,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogManagedItemDto
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
+import app.pantopus.android.data.api.models.businesses.CatalogOptionCountsDto
+import app.pantopus.android.data.api.models.businesses.CatalogSizeCountRequest
+import app.pantopus.android.data.api.models.businesses.CatalogSizeCountsRequest
 import app.pantopus.android.data.api.models.orders.BusinessOrderCountsDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
 import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
 import app.pantopus.android.data.api.models.orders.ItemOptionRef
+import app.pantopus.android.data.api.models.orders.ItemStockDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.data.api.models.orders.RefundOrderRequest
 import app.pantopus.android.data.api.net.NetworkError
@@ -132,7 +136,12 @@ data class StockRow(
     val provider: String?,
     val left: Int?,
     val groups: List<CatalogModifierGroupDto> = emptyList(),
-)
+    /** Where each size is counted: what is left of each. */
+    val counts: CatalogOptionCountsDto? = null,
+) {
+    /** Counted by size with none left: its own switch can't say how many, so the sizes are asked. */
+    val asksBySize: Boolean get() = counts != null && left == 0
+}
 
 data class OrdersStockUi(
     val rows: List<StockRow>? = null,
@@ -885,7 +894,10 @@ class BusinessOrdersViewModel
             val unsure = (sheet as? OrdersSheet.Refund)?.let { sentRefunds.of(it.orderId) }?.let { RefundStep.Unsure(it) }
             val seen = (sheet as? OrdersSheet.Refund)?.let { _ui.value.order(it.orderId)?.refundedCents } ?: 0
             _ui.update { it.copy(sheet = sheet, sheetError = null, refund = unsure, refundSeen = seen) }
-            if (sheet == OrdersSheet.Stock) readStock()
+            if (sheet == OrdersSheet.Stock) {
+                readStock()
+                askEditsItems()
+            }
             if (sheet == OrdersSheet.Orderable) {
                 // Nothing starts ticked, also when the list was closed with something ticked.
                 _ui.update { it.copy(orderable = OrdersOrderableUi()) }
@@ -959,10 +971,43 @@ class BusinessOrdersViewModel
             inStock: Boolean,
             option: ItemOptionRef? = null,
         ) {
+            switchStock(itemId) { orders.setInStock(businessId, itemId, inStock, option) }
+        }
+
+        /** How many of a size that ran out there are now, and for sale again; [seen]: how many it showed. */
+        fun countSize(
+            itemId: String,
+            option: ItemOptionRef,
+            count: Int,
+            seen: Int,
+        ) {
+            // Refused, it moved meanwhile: the list is read again.
+            switchStock(itemId, onRefused = ::readStock) { orders.setInStock(businessId, itemId, true, option, count, seen) }
+        }
+
+        /** The counts by size, asked in place of the item's switch. [onDone] gets the server's words where it refused, else null. */
+        fun restock(
+            itemId: String,
+            groupId: String,
+            counts: List<CatalogSizeCountRequest>,
+            onDone: (String?) -> Unit,
+        ) {
+            viewModelScope.launch {
+                val result = catalog.setSizeCounts(businessId, itemId, CatalogSizeCountsRequest(groupId, counts))
+                readStock()
+                onDone((result as? NetworkResult.Failure)?.error?.commerceProblem(ACTION_FAILED)?.message)
+            }
+        }
+
+        private fun switchStock(
+            itemId: String,
+            onRefused: () -> Unit = {},
+            call: suspend () -> NetworkResult<ItemStockDto>,
+        ) {
             if (itemId in _ui.value.stock.working) return
             _ui.update { it.copy(stock = it.stock.copy(working = it.stock.working + itemId)) }
             viewModelScope.launch {
-                val result = orders.setInStock(businessId, itemId, inStock, option)
+                val result = call()
                 _ui.update { ui ->
                     val stock = ui.stock.copy(working = ui.stock.working - itemId)
                     if (result !is NetworkResult.Success) return@update ui.copy(stock = stock)
@@ -979,6 +1024,7 @@ class BusinessOrdersViewModel
                                                 inStock = now.inStock ?: row.inStock,
                                                 groups = now.modifiers ?: row.groups,
                                                 left = now.stockQuantity.takeIf { now.trackInventory == true },
+                                                counts = now.optionCounts,
                                             )
                                         }
                                     },
@@ -987,6 +1033,7 @@ class BusinessOrdersViewModel
                 }
                 if (result is NetworkResult.Failure) {
                     _notices.emit(OrdersNotice(result.error.commerceProblem(ACTION_FAILED).message, bad = true))
+                    onRefused()
                 }
             }
         }
@@ -1000,6 +1047,15 @@ class BusinessOrdersViewModel
             val settings = _ui.value.settings ?: return
             if (itemsRightAsked || (settings.itemsToTurnOn ?: 0) + (settings.itemsNeedingChoices ?: 0) == 0) return
             itemsRightAsked = true
+            viewModelScope.launch {
+                val access = (team.access(businessId) as? NetworkResult.Success)?.data
+                if (access != null) _ui.update { it.copy(editsItems = access.allows(BusinessPermission.CATALOG_EDIT)) }
+            }
+        }
+
+        /** Who may change items gives a count for every size at once; who may only switch stock, one by one. */
+        private fun askEditsItems() {
+            if (_ui.value.editsItems != null) return
             viewModelScope.launch {
                 val access = (team.access(businessId) as? NetworkResult.Success)?.data
                 if (access != null) _ui.update { it.copy(editsItems = access.allows(BusinessPermission.CATALOG_EDIT)) }
@@ -1084,6 +1140,7 @@ class BusinessOrdersViewModel
                 provider = dto.externalProvider,
                 left = dto.stockQuantity.takeIf { dto.trackInventory == true },
                 groups = dto.modifiers.orEmpty(),
+                counts = dto.optionCounts,
             )
 
         private fun countsOf(rows: List<BusinessOrderDto>) =

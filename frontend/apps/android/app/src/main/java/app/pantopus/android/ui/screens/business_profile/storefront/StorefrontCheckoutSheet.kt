@@ -53,6 +53,7 @@ import app.pantopus.android.data.api.models.rewards.OrderGiftCardDto
 import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.data.orders.StorefrontBag
 import app.pantopus.android.data.orders.capWords
+import app.pantopus.android.data.orders.forLine
 import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Shimmer
@@ -327,7 +328,7 @@ private fun BagLines(
                 line = line,
                 state =
                     BagLineState(
-                        gone = ui.soldOut.firstOrNull { it.itemId == line.itemId },
+                        gone = ui.soldOut.forLine(line),
                         notHere = "Not sold here. $elsewhere.".takeUnless { here },
                         changed = again?.let { it.soldOut?.let { name -> "$name is sold out" } ?: "Its options changed" },
                         batchPickup = ui.preview?.pickupWindow?.takeUnless { ui.delivery.isOn }?.pickupWords(line.itemId),

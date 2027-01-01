@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.models.orders
 
+import app.pantopus.android.data.api.models.businesses.CatalogOptionCountsDto
 import app.pantopus.android.data.api.models.notifications.LiveCardDto
 import app.pantopus.android.data.api.models.reviews.ReviewableDto
 import app.pantopus.android.data.api.models.rewards.PaidByGiftCardDto
@@ -405,6 +406,8 @@ data class ItemStockDto(
     @Json(name = "stock_quantity") val stockQuantity: Int? = null,
     /** Its choices, as they are marked now; null from an older server. */
     val modifiers: List<CatalogModifierGroupDto>? = null,
+    /** Only when each size is counted. */
+    @Json(name = "option_counts") val optionCounts: CatalogOptionCountsDto? = null,
 )
 
 /** `POST …/catalog/items/orderable`: let people order these items, at most 500 at once. */

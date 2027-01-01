@@ -313,7 +313,14 @@ open class StorefrontOrdersRepository
             itemId: String,
             inStock: Boolean,
             option: ItemOptionRef? = null,
-        ): NetworkResult<ItemStockDto> = safeApiCall { api.setStock(businessId, itemId, ItemStockRequest(inStock, option = option)).item }
+            /** With [option]: how many of that size there are now, and how many it showed. */
+            count: Int? = null,
+            seen: Int? = null,
+        ): NetworkResult<ItemStockDto> =
+            safeApiCall {
+                val body = ItemStockRequest(inStock, stockQuantity = count, option = option, seenQuantity = seen)
+                api.setStock(businessId, itemId, body).item
+            }
 
         /** How many there are, only if the count is still the number they [seen]. */
         open suspend fun keepCount(

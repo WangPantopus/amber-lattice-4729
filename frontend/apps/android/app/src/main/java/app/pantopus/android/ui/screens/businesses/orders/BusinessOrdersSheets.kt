@@ -56,7 +56,9 @@ import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.rememberWaitingSheet
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.businesses.catalog.CatalogSizeRestockDialog
 import app.pantopus.android.ui.screens.businesses.catalog.OptionStockMenu
+import app.pantopus.android.ui.screens.businesses.catalog.SizeStock
 import app.pantopus.android.ui.screens.businesses.money.MoneySegmented
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.orders.CommerceBanner
@@ -212,6 +214,17 @@ private fun StockSheet(
     val palette = commercePalette
     val rows = ui.stock.rows
     val error = ui.stock.error
+    // The item whose sizes are asked for, in place of its switch.
+    var restocking by remember { mutableStateOf<StockRow?>(null) }
+    // For someone who may not change items: how often each item's sizes were asked one by one.
+    var askSizes by remember { mutableStateOf(mapOf<String, Int>()) }
+    restocking?.let { row ->
+        row.counts?.let { counts ->
+            CatalogSizeRestockDialog(row.name, counts, onDismiss = { restocking = null }) { sizes, done ->
+                viewModel.restock(row.id, counts.groupId, sizes, done)
+            }
+        }
+    }
     OrdersSheetFrame(
         title = "Sold out items",
         text = "One tap shows an item as sold out on your page, the map and your live Moments.",
@@ -236,8 +249,23 @@ private fun StockSheet(
             else ->
                 rows.forEachIndexed { index, row ->
                     if (index > 0) HorizontalDivider(color = palette.borderSubtle)
-                    StockLine(row, working = row.id in ui.stock.working) { viewModel.setInStock(row.id, !row.inStock) }
-                    OptionStockMenu(row.id, row.name, row.groups, working = row.id in ui.stock.working) { inStock, option ->
+                    StockLine(row, working = row.id in ui.stock.working) {
+                        when {
+                            row.inStock || !row.asksBySize -> viewModel.setInStock(row.id, !row.inStock)
+                            ui.editsItems == true -> restocking = row
+                            else -> askSizes = askSizes + (row.id to (askSizes[row.id] ?: 0) + 1)
+                        }
+                    }
+                    OptionStockMenu(
+                        row.id,
+                        row.name,
+                        row.groups,
+                        working = row.id in ui.stock.working,
+                        sizes =
+                            SizeStock(row.counts, askSizes[row.id] ?: 0) { count, seen, option ->
+                                viewModel.countSize(row.id, option, count, seen)
+                            },
+                    ) { inStock, option ->
                         viewModel.setInStock(row.id, inStock, option)
                     }
                 }
