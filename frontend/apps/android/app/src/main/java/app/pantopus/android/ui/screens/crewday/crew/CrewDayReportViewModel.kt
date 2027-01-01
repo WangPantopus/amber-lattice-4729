@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOptionDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.data.crewday.CrewDayKeptStop
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -62,7 +64,7 @@ sealed interface CrewDayReportPage {
 
 /**
  * The report of one home's finished work. It opens from what is on the phone, so it works without signal; the server is
- * asked only when nothing is there yet, and for the photos it wants named after it has turned a report down.
+ * asked when nothing is there yet, or when access was lost and must be checked again.
  */
 @HiltViewModel
 class CrewDayReportViewModel
@@ -84,6 +86,13 @@ class CrewDayReportViewModel
         /** Reported already, as the server has it: opened again after the app was closed. */
         private val stored = MutableStateFlow<CrewDaySentReport?>(null)
 
+        private val reader = reports.beforeReading()
+        private val verified = MutableStateFlow(false)
+
+        private val current: Boolean get() = reports.routeAccess.current(reader, reports.beforeReading(), businessId, homeId)
+
+        private fun available(): Boolean = verified.value && current
+
         val state: StateFlow<CrewDayUiState<CrewDayReportPage>> =
             combine(reports.reports, reports.sending, reports.sent, stored, missing) { all, sending, sent, stored, missing ->
                 val report = all[homeId]
@@ -92,6 +101,14 @@ class CrewDayReportViewModel
                     report != null -> CrewDayUiState.Loaded(CrewDayReportPage.Kept(report, homeId in sending))
                     arrived != null -> CrewDayUiState.Loaded(CrewDayReportPage.Arrived(arrived))
                     else -> missing
+                }
+            }.combine(reports.routeAccess.changes) { page, _ ->
+                if (current) page else CrewDayUiState.Error(NetworkError.Forbidden)
+            }.combine(verified) { page, ready ->
+                when {
+                    !current -> CrewDayUiState.Error(NetworkError.Forbidden)
+                    ready -> page
+                    else -> missing.value
                 }
             }.stateIn(viewModelScope, SharingStarted.Eagerly, CrewDayUiState.Loading)
 
@@ -134,38 +151,62 @@ class CrewDayReportViewModel
          */
         private suspend fun learnNamedPhotos() {
             val wanted = (repository.home(homeId) as? NetworkResult.Success)?.data?.proofNeeded.orEmpty()
-            if (wanted.isNotEmpty()) reports.edit(homeId) { it.copy(proofNeeded = wanted) }
+            if (wanted.isNotEmpty()) edit { it.copy(proofNeeded = wanted) }
         }
 
         fun load() {
             viewModelScope.launch {
                 reports.load()
-                if (state.value is CrewDayUiState.Loaded) return@launch
+                val draft = reports.reports.first()[homeId]
+                if (!current) return@launch
+                val local = draft != null || homeId in reports.sent.value
+                if (local && draft?.closed != true && reports.routeAccess.latest(businessId, homeId) == 0) {
+                    verified.value = true
+                    return@launch
+                }
                 missing.value = CrewDayUiState.Loading
                 when (val home = repository.home(homeId)) {
-                    is NetworkResult.Success ->
-                        if (home.data.state.group == REPORTED) {
-                            stored.value = CrewDaySentReport(home.data)
-                        } else {
-                            _words.value = home.data.agreedWork(home.data.included)
-                            reports.begin(home.data, businessId, _words.value)
-                        }
-                    is NetworkResult.Failure -> missing.value = CrewDayUiState.Error(home.error)
+                    is NetworkResult.Success -> authorize(home.data)
+                    is NetworkResult.Failure -> {
+                        if (current) reports.homeRefused(homeId, home.error)
+                        missing.value = CrewDayUiState.Error(home.error)
+                    }
                 }
             }
         }
 
-        fun write(note: String) = reports.edit(homeId) { it.copy(note = note.take(it.noteRoom.coerceAtLeast(0))) }
+        private suspend fun authorize(home: CrewDayHomeDto) {
+            val route = reports.routeAccess
+            if (!current || home.id != homeId || route.latest(businessId, homeId, home.day?.id) > reader.losses) {
+                missing.value = CrewDayUiState.Error(NetworkError.Forbidden)
+                return
+            }
+            route.remember(home.day?.id, homeId, businessId)
+            if (home.state.group == REPORTED) {
+                stored.value = CrewDaySentReport(home)
+            } else {
+                _words.value = home.agreedWork(home.included)
+                reports.keepHome(homeId, home.morning(businessId, home.day?.id.orEmpty(), _words.value), reader)
+                if (current) reports.begin(home, businessId, _words.value)
+            }
+            verified.value = current
+        }
 
-        fun tick(line: String) = reports.edit(homeId) { it.copy(ticked = it.agreed.filter { l -> (l in it.ticked) != (l == line) }) }
+        private fun edit(update: (CrewDayReport) -> CrewDayReport) {
+            if (available()) reports.edit(homeId, update)
+        }
 
-        fun removePhoto(id: String) = reports.edit(homeId) { it.copy(photos = it.photos.filterNot { p -> p.id == id }) }
+        fun write(note: String) = edit { it.copy(note = note.take(it.noteRoom.coerceAtLeast(0))) }
 
-        fun writeProofNote(note: String) = reports.edit(homeId) { it.copy(proofNote = note.take(PROOF_NOTE_MAX)) }
+        fun tick(line: String) = edit { it.copy(ticked = it.agreed.filter { l -> (l in it.ticked) != (l == line) }) }
+
+        fun removePhoto(id: String) = edit { it.copy(photos = it.photos.filterNot { p -> p.id == id }) }
+
+        fun writeProofNote(note: String) = edit { it.copy(proofNote = note.take(PROOF_NOTE_MAX)) }
 
         /** What the photos being taken or picked show; kept while the camera is in front, then each photo carries it. */
         fun showing(key: String?) {
-            saved[SHOWING_KEY] = key
+            if (available()) saved[SHOWING_KEY] = key
         }
 
         /** Keeps what was picked, or the camera's own [original], which is deleted once it is read. */
@@ -174,6 +215,7 @@ class CrewDayReportViewModel
             uris: List<Uri>,
             original: File? = null,
         ) {
+            if (!available()) return
             _problem.value = null
             val room = { MAX_PHOTOS - (kept()?.photos?.size ?: 0) }
             check.take(context, uris, original, room, shows = saved.get<String>(SHOWING_KEY)) {
@@ -184,21 +226,23 @@ class CrewDayReportViewModel
         /** They were looked at: now they join the report, and go up with it. */
         fun useChecked() =
             check.use { file, shows ->
-                if (!reports.addPhoto(homeId, withContext(Dispatchers.IO) { file.readBytes() }, shows)) {
-                    _problem.value = FULL
-                }
+                val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+                if (!available()) return@use
+                if (!reports.addPhoto(homeId, bytes, shows)) _problem.value = FULL
                 file.delete()
             }
 
         private fun kept(): CrewDayReport? = ((state.value as? CrewDayUiState.Loaded)?.data as? CrewDayReportPage.Kept)?.report
 
         /** A photo's own bytes, read once by its place in the page. */
-        suspend fun photo(id: String): ByteArray? = reports.photo(homeId, id)
+        suspend fun photo(id: String): ByteArray? = if (available()) reports.photo(homeId, id)?.takeIf { available() } else null
 
         fun send() {
             _problem.value = null
+            if (!available()) return
             val reviewed = kept() ?: return
             viewModelScope.launch {
+                if (!available()) return@launch
                 _problem.value =
                     when (reports.send(reviewed)) {
                         null -> "Check the stop and review this report before sending it again."
@@ -209,21 +253,23 @@ class CrewDayReportViewModel
         }
 
         fun tryNow() {
-            viewModelScope.launch { reports.deliver(homeId) }
+            viewModelScope.launch { if (available()) reports.deliver(homeId) }
         }
 
         fun change() {
+            if (!available()) return
             val turnedDown = kept()?.let { it.stage == CrewDayReport.REFUSED && it.proofNeeded.isEmpty() } == true
             val back = reports.change(homeId)
             if (turnedDown) {
                 viewModelScope.launch {
                     back.join()
-                    learnNamedPhotos()
+                    if (available()) learnNamedPhotos()
                 }
             }
         }
 
         fun discard(then: () -> Unit) {
+            if (!available()) return
             check.clear()
             viewModelScope.launch {
                 reports.discard(homeId)

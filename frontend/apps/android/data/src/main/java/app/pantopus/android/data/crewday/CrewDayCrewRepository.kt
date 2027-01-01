@@ -335,7 +335,8 @@ open class CrewDayCrewRepository
             homeId: String,
             path: String,
             instead: List<String>,
-        ): NetworkResult<CrewDayHomeDto> = homeOf { api.takePhotoOut(homeId, CrewDayPhotoOutBody(path, instead)) }
+            guard: AuthenticatedDispatchGuard,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.takePhotoOut(homeId, CrewDayPhotoOutBody(path, instead), guard) }
 
         open suspend fun proposeExtra(
             homeId: String,

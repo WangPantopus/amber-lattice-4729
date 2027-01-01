@@ -728,6 +728,7 @@ interface CrewDayCrewApi {
     suspend fun takePhotoOut(
         @Path("id") homeId: String,
         @Body body: CrewDayPhotoOutBody,
+        @Tag guard: AuthenticatedDispatchGuard,
     ): CrewDayHomeResponse
 
     /** Route backend/routes/crewDays.js:163 */
